@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+- **A phone shows one thing at a time** (Peter, 8 Dec 2026: "we do not have a successful mobile
+  strategy"). Narrow, the page had been one long column: the places, who's in, then the thing
+  you opened, with the field you write in at its far end (in spec, four and a half screens
+  down). Five rules now, in the stylesheets alone, built on Gemini's first pass (one size for
+  anything tapped, larger on a touch screen; room for the phone's own bars):
+  - **One thing at a time** (`src/page.css`): the places and who's in, or the one you opened,
+    with a way back at its head (`.back`, a link, in each page).
+  - **What you write keeps to the foot of the screen,** and the line of words goes to its head,
+    clear of the field and the thumb. In lists, sharing stands above it, after the list.
+  - **A row keeps to one row.** The rules that broke a row in two are gone; a point's marks
+    are at its right again, a dish's name gives way to its fields.
+  - **One width** (42rem), said in `src/page.css`; the café had its own.
+  - **The café:** the open order is the page's main part, the kitchen beside it. On a phone an
+    order shows its lines and, beneath them, the menu as tiles to tap; who only cooks sees the
+    tickets first.
+  - Measured at 375 wide, before and after, things tapped that are under 44 px: spec 29 of 29,
+    now its text fields only; the café 34 of 34, now 2 of 46 (two tick boxes, whose words are
+    the thing to tap). Seen in a browser at phone width: lists, spec, the café's two screens.
+  - Not done: the café's main button (Ring in, Run) is at the head of the order, not the foot
+    (todo 31). Not tried on a real phone, with its keyboard up, or on its side.
+
 - **The customer's link opened a blank page** (Peter, 8 Dec 2026: "I cannot make the customer
   link work"). A browser tells an element already in the page its attributes before it tells
   it that it is connected, so a document asked for its socket before it was counted among the

@@ -8,10 +8,12 @@ main:not(:has(the-list)) #new-item {
 a-share {
   color: var(--hue, inherit);
 }
-a-list:hover,
-an-item:hover,
-a-link:hover {
-  background: color-mix(in srgb, currentColor 7%, transparent);
+@media (hover: hover) {
+  a-list:hover,
+  an-item:hover,
+  a-link:hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
 }
 a-link::part(words) {
   cursor: pointer;
@@ -29,9 +31,11 @@ a-list {
 }
 a-list::part(open) {
   flex: 1;
+  min-inline-size: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   padding: 0.3rem 0.5rem;
   color: inherit;
   text-decoration: none;
@@ -40,10 +44,20 @@ a-list::part(open) {
 a-list::part(words) {
   flex: 0 1 auto;
 }
+a-list::part(whose) {
+  flex: none;
+}
 /* its name and whose it is stand on one line of writing */
 the-list {
   order: -2;
+  flex-wrap: wrap;
   align-items: baseline;
+}
+the-list::part(name) {
+  flex: 0 1 auto;
+}
+the-list::part(whose) {
+  flex: none;
 }
 /* deleting it keeps to the row's end, away from its name */
 the-list::part(drop) {
@@ -51,12 +65,14 @@ the-list::part(drop) {
 }
 an-item::part(toggle) {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
 }
 an-item::part(tick) {
-  width: 1.1rem;
-  height: 1.1rem;
+  flex: none;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin-block-start: 0.2em;
   border: 1.5px solid;
   border-radius: 50%;
   box-sizing: border-box;
@@ -76,10 +92,12 @@ a-share {
   border: 1px solid var(--line);
   padding: 0 0.2rem 0 0.6rem;
   border-radius: 1rem;
+  gap: 0.2rem;
 }
 /* those it's shared with stand in a row beneath its name, wrapping; everything else has a row of its own */
 #list {
   flex-flow: row wrap;
+  gap: 0.3rem;
 }
 #list > * {
   flex: 1 0 100%;
@@ -87,23 +105,53 @@ a-share {
 }
 #list > a-share {
   flex: none;
+  max-inline-size: 100%;
 }
 a-share:not([mine="1"]) {
-  padding-right: 0.6rem;
+  padding-inline-end: 0.6rem;
 }
 a-link {
   order: 1;
   font-size: 0.85rem;
+  gap: 0.25rem;
+  padding: 0 0.25rem 0 0;
 }
 the-list:not([mine="1"])::part(does),
 a-share:not([mine="1"])::part(does) {
   display: none;
 }
-an-item,
-a-link {
-  padding: 0 0.5rem 0 0;
+an-item {
+  padding: 0 0.25rem 0 0;
 }
-an-item::part(toggle),
+an-item::part(toggle) {
+  padding: 0.35rem 0.25rem 0.35rem 0.5rem;
+}
 a-link::part(words) {
-  padding: 0.3rem 0 0.3rem 0.5rem;
+  padding: 0.3rem 0.25rem 0.3rem 0.35rem;
+}
+@media (pointer: coarse) {
+  an-item::part(toggle) {
+    padding-block: 0.55rem;
+  }
+  a-link::part(words) {
+    min-block-size: var(--target);
+  }
+  a-share {
+    padding-block: 0.1rem;
+  }
+  a-share::part(does) {
+    min-inline-size: 2.1rem;
+    min-block-size: 2.1rem;
+  }
+}
+
+/* Narrow (the shared width): "Add" keeps to the foot of the screen, so sharing sits above it, after the list. */
+@media (max-width: 42rem) {
+  #new-item {
+    order: 1;
+  }
+  /* sharing is the list's last thing, and stands clear of the field at the foot */
+  #new-share {
+    margin-block-end: 1.5rem;
+  }
 }

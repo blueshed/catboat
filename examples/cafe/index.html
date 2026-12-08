@@ -46,15 +46,14 @@
         <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
       </section>
     </nav>
-    <main>
-      <section id="order-pane" hidden>
-        <simple-doc id="order"></simple-doc>
-      </section>
-      <section id="kitchen-pane">
-        <h2>Kitchen</h2>
-        <simple-doc id="kitchen" doc="kitchen"></simple-doc>
-      </section>
+    <main id="order-pane" hidden>
+      <a class="back" href="#">Orders</a>
+      <simple-doc id="order"></simple-doc>
     </main>
+    <section id="kitchen-pane">
+      <h2>Kitchen</h2>
+      <simple-doc id="kitchen" doc="kitchen"></simple-doc>
+    </section>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>
   </body>
