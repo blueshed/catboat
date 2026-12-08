@@ -23,6 +23,11 @@ Each row is a thing in a document, as one person sees it: `body` is its JSON. Th
 - **Who can** is `select who`.
 - **Who hears** is the view's difference across a write, for what each person has open.
 
+A document is asked for one person at a time (`where who = ? and doc = ?`), so write the view so
+that `who` reaches the tables: type the columns that hold ids (`integer`), index what the view
+joins by, and make a part the view uses twice a view of its own, not a `with`. `bun run bench`
+shows what a write costs.
+
 ## One message, both ways
 
 ```json

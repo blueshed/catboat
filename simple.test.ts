@@ -260,8 +260,7 @@ test("a write goes through the document, and those who can read it hear it", asy
   // closed, nothing is kept of what they had open
   peter.close();
   sam.close();
-  while (db.query(`select 1 from open`).get()) await Bun.sleep(5);
-  expect(db.query(`select count(*) n from heard`).get()).toEqual({ n: 0 });
+  while (db.query(`select 1 from heard`).get()) await Bun.sleep(5);
 });
 
 test("a list is deleted by its maker, with all that's on it", async () => {

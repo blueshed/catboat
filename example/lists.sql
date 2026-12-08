@@ -1,40 +1,56 @@
 -- Lists: what is committed. A rule a row must keep is on its table, named in the words a refusal says.
+-- A column that holds an id says so (integer): joined to an id, only then can its index be used.
 create table if not exists member (
   id integer primary key,
   name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
-  inviter references member
+  inviter integer references member
 );
 create table if not exists link (
   id integer primary key,
   token unique default (lower(hex(randomblob(16)))),
-  who references member,
+  who integer references member,
   label constraint "a link for an agent needs a name" check (label is null or trim(label) <> '')
 );
 create table if not exists list (
   id integer primary key,
   name constraint "a list needs a name" check (name is not null and trim(name) <> ''),
-  maker references member
+  maker integer references member
 );
-create table if not exists share (list references list, member references member, primary key (list, member));
+create table if not exists share (
+  list integer references list,
+  member integer references member,
+  primary key (list, member)
+);
 create table if not exists item (
   id integer primary key,
-  list references list,
+  list integer references list,
   text constraint "an item needs words" check (text is not null and trim(text) <> ''),
   done default 0
 );
 
+-- What the view joins by: a document is asked for one person at a time, and these keep that to what is theirs.
+create index if not exists list_maker on list (maker);
+create index if not exists share_member on share (member);
+create index if not exists item_list on item (list);
+create index if not exists link_who on link (who);
+create index if not exists member_inviter on member (inviter);
+
 -- What is said, and to whom. The view and its triggers hold nothing, so they are made anew at
 -- each start: what they say is always what this file says.
 drop view if exists document;
+drop view if exists a_list;
+drop view if exists sees;
+
+-- A list is seen by its maker and by those it's shared with. (A view of its own, not a `with` inside the
+-- next: asked for one person, a view is read for that person alone; a `with` used twice is built whole.)
+create view sees (who, list) as select maker, id from list union select member, list from share;
+
+-- A list says whose it is, and if it's mine.
+create view a_list (who, id, body) as
+  select s.who, l.id, json_object('name', l.name, 'by', m.name, 'mine', l.maker = s.who)
+  from sees s join list l on l.id = s.list join member m on m.id = l.maker;
+
 create view document (who, doc, kind, id, body) as
-with
-  -- a list is seen by its maker and by those it's shared with
-  sees (who, list) as (select maker, id from list union select member, list from share),
-  -- and says whose it is, and if it's mine
-  a_list (who, id, body) as (
-    select s.who, l.id, json_object('name', l.name, 'by', m.name, 'mine', l.maker = s.who)
-    from sees s join list l on l.id = s.list join member m on m.id = l.maker
-  )
 select who, 'lists', 'a-list', id, body from a_list
 union all
 -- among my lists it is a list to open; in its own document it is the list itself, to name
@@ -50,9 +66,9 @@ union all
 -- by whose it is and by whoever invited them
 select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
     'yours', m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
-    'path', '/in/' || l.token)
+    'path', iif(me.id in (m.id, m.inviter), '/in/' || l.token, null))
   from member me join member m left join member i on i.id = m.inviter
-  left join link l on l.who = m.id and l.label is null and me.id in (m.id, m.inviter)
+  left join link l on l.who = m.id and l.label is null
 union all
 -- a link a member made for an agent is seen by that member alone
 select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || l.token)

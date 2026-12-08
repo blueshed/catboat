@@ -12,43 +12,45 @@ export type Write = {
   body?: object | null;
 };
 type Socket = ServerWebSocket<{ who: Who; docs: string[] }>;
-type Said = {
-  who: Who;
-  doc: string;
-  kind: string;
-  id: Who;
-  body: string | null;
-};
+type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
+type Heard = { who: Who; doc: string; things: string };
 
 export type Simple = ReturnType<typeof simple>;
 
 export function simple(db: Database) {
-  // what each person has open, and what they have been told of it
-  db.run(`create temp table if not exists open (who, doc, n, primary key (who, doc))`);
-  db.run(`create temp table if not exists heard (who, doc, kind, id, body)`);
-  const now = `select who, doc, kind, id, body from document where (who, doc) in (select who, doc from open)`;
-  const thing = ({ kind, id, body }: Said) => ({
-    kind,
-    id,
-    body: body && JSON.parse(body),
-  });
+  // each document someone has open (by how many pages), and what they have been told is in it
+  db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
+  // one person's one document, whole, as the view orders it: asked so, the view reads only what is theirs
+  const ask = db.query<{ things: string }, [Who, string]>(
+    `select json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
+     from document where who = ? and doc = ?`,
+  );
+  const key = (t: Thing) => `${t.kind} ${t.id}`;
   let server: Server<Socket["data"]> | undefined;
 
   /** Whose link this is, or null. */
   const who = (link?: string | null) =>
     db.query<{ who: Who }, [string]>(`select who from link where token = ?`).get(link ?? "")?.who ?? null;
 
-  /** Tell everyone what changed in what they have open. Answers what was told. */
+  /** Tell everyone what changed in what they have open: each open document is asked again, and only one that
+   * no longer reads as it did is looked into. Answers what was told. */
   const tell = db.transaction(() => {
-    const said = db
-      .query<Said, []>(
-        `select who, doc, kind, id, null body from heard except select who, doc, kind, id, null from (${now})`,
-      )
-      .all()
-      .concat(db.query<Said, []>(`${now} except select * from heard`).all());
-    if (said.length) db.run(`delete from heard; insert into heard ${now}`);
-    for (const s of said) server?.publish(`${s.who} ${s.doc}`, JSON.stringify({ doc: s.doc, ...thing(s) }));
-    return said.map((s) => ({ who: s.who, doc: s.doc, ...thing(s) }));
+    const said: (Thing & { who: Who; doc: string })[] = [];
+    for (const { who, doc, things } of db.query<Heard, []>(`select who, doc, things from heard`).all()) {
+      const now = ask.get(who, doc)!.things;
+      if (now === things) continue;
+      const was = new Map((JSON.parse(things) as Thing[]).map((t) => [key(t), t]));
+      const put = (JSON.parse(now) as Thing[]).filter((t) => {
+        const before = was.get(key(t));
+        was.delete(key(t));
+        return !before || JSON.stringify(before.body) !== JSON.stringify(t.body);
+      });
+      const gone = [...was.values()].map((t) => ({ ...t, body: null }));
+      for (const t of [...gone, ...put]) said.push({ who, doc, ...t });
+      db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
+    }
+    for (const { who, doc, ...t } of said) server?.publish(`${who} ${doc}`, JSON.stringify({ doc, ...t }));
+    return said;
   });
 
   /** The documents someone can read. */
@@ -60,16 +62,18 @@ export function simple(db: Database) {
 
   /** Open a document: what's in it now, and from here on its changes are told. */
   function open(me: Who, doc: string) {
-    db.run(`insert into open values (?, ?, 1) on conflict do update set n = n + 1`, [me, doc]);
-    db.run(`delete from heard where who = ? and doc = ?`, [me, doc]);
-    db.run(`insert into heard select * from document where who = ? and doc = ?`, [me, doc]);
-    return db.query<Said, Who[]>(`select * from heard where who = ? and doc = ?`).all(me, doc).map(thing);
+    const { things } = ask.get(me, doc)!;
+    db.run(`insert into heard values (?, ?, 1, ?) on conflict do update set n = n + 1, things = excluded.things`, [
+      me,
+      doc,
+      things,
+    ]);
+    return JSON.parse(things) as Thing[];
   }
 
   function close(me: Who, docs: string[]) {
-    for (const doc of docs) db.run(`update open set n = n - 1 where who = ? and doc = ?`, [me, doc]);
-    db.run(`delete from open where n = 0`);
-    db.run(`delete from heard where (who, doc) not in (select who, doc from open)`);
+    for (const doc of docs) db.run(`update heard set n = n - 1 where who = ? and doc = ?`, [me, doc]);
+    db.run(`delete from heard where n <= 0`);
   }
 
   /** A write through a document: no id adds, no body deletes, else some of a body changes it.
@@ -78,6 +82,8 @@ export function simple(db: Database) {
     // an id comes back from a page as an attribute: words, whatever it was
     const at = `who = ? and doc = ? and kind = ? and cast(id as text) = cast(? as text)`;
     const json = JSON.stringify(body ?? {});
+    const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
+    const before = changes();
     try {
       if (id == null) db.run(`insert into document (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
       else if (body == null) db.run(`delete from document where ${at}`, [me, doc, kind, id]);
@@ -86,6 +92,8 @@ export function simple(db: Database) {
       // a rule on a table refuses by its name
       throw new Error((e as Error).message.replace(/^[A-Z ]+ constraint failed: /, ""));
     }
+    // no row was written, so nothing is asked: refused by its being nothing, at no cost
+    if (changes() === before) throw new Error("nothing changed");
     const said = tell();
     if (!said.length) throw new Error("nothing changed");
     return said;

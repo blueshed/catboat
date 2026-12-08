@@ -11,10 +11,12 @@ type Case = {
   /** People, and items on each list. */
   people: number;
   items: number;
+  /** Lists each person has made (1, unless said). */
+  lists?: number;
   /** One list each, or one list shared with everyone. */
   shared: boolean;
-  /** Who has their list open: everyone, or the writer alone. */
-  open: "all" | "one";
+  /** Who has their list open: everyone, the writer alone, or so many people. */
+  open: "all" | "one" | number;
   /** Everyone has the members open too. */
   members?: boolean;
 };
@@ -31,15 +33,19 @@ function run(c: Case) {
       member.run(p, `p${p}`, p === 1 ? null : 1);
       db.run(`insert into link (who) values (?)`, [p]);
       if (c.shared ? p === 1 : true) {
-        list.run(p, `list ${p}`, p);
-        for (let i = 0; i < c.items; i++) item.run(p, `item ${i}`);
+        // a person's first list has their own id; the rest follow everyone's first
+        for (let l = 0; l < (c.lists ?? 1); l++) {
+          const id = l ? c.people + (p - 1) * (c.lists ?? 1) + l : p;
+          list.run(id, `list ${id}`, p);
+          for (let i = 0; i < c.items; i++) item.run(id, `item ${i}`);
+        }
       } else share.run(p);
     }
   })();
   const s = simple(db);
   const docOf = (p: number) => `list/${c.shared ? 1 : p}`;
   const opened = performance.now();
-  for (let p = 1; p <= (c.open === "all" ? c.people : 1); p++) {
+  for (let p = 1; p <= (c.open === "all" ? c.people : c.open === "one" ? 1 : c.open); p++) {
     s.open(p, docOf(p));
     if (c.members) s.open(p, "members");
   }
@@ -56,7 +62,7 @@ function run(c: Case) {
     times.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);
-  const rows = (db.query(`select count(*) n from heard`).get() as { n: number }).n;
+  const rows = (db.query(`select coalesce(sum(json_array_length(things)), 0) n from heard`).get() as { n: number }).n;
   db.close();
   return { ...c, rows, told, ms: times[times.length >> 1]!, opening };
 }
@@ -71,6 +77,26 @@ for (const people of [1, 10, 100, 1000])
   }
 for (const people of [10, 100, 300])
   cases.push({ name: "a list each + members, all open", people, items: 10, shared: false, open: "all", members: true });
+
+// lifelike: much is kept, little of it is open
+cases.push({
+  name: "20 lists each, 30 people at one of theirs + members",
+  people: 100,
+  items: 100,
+  lists: 20,
+  shared: false,
+  open: 30,
+  members: true,
+});
+cases.push({
+  name: "20 lists each, 30 people at one of theirs + members",
+  people: 1000,
+  items: 50,
+  lists: 20,
+  shared: false,
+  open: 30,
+  members: true,
+});
 
 const only = process.argv[2];
 console.log(`| case | people | items | rows open | told | ms a write | ms to open all |`);

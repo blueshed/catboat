@@ -2,6 +2,39 @@
 
 ## [Unreleased]
 
+- **The difference, asked a document at a time** (todo 1; Peter, 8 Dec 2026: "Yes, change it").
+  - **`src/simple.ts`:** after a write, each open document is asked again for its one person,
+    whole, as one JSON text, and compared with what they were told; only one that no longer reads
+    as it did is looked into, thing by thing. Asked so, the view reads what is that person's, not
+    all that exists. What's open and what was told are one table now (`heard`), a row a
+    document; `open` is gone. A write that writes no row (`total_changes()`) is "nothing
+    changed" without asking anything.
+  - **`example/lists.sql`**, three faults of mine the new bench showed, each keeping a document's
+    asking from being its person's alone: no indexes on what the view joins by (five now); the
+    shared parts of the view as `with` clauses, built whole each time (now views of their own,
+    `sees` and `a_list`); and id columns with no type, which SQLite can't join by an index
+    (`integer` now, on a new store; a store already made keeps its tables, and works).
+  - **Measured again** (`bun run bench`, same machine; ms a write):
+
+  | case | people | items a list | before | library | and the SQL |
+  |---|---:|---:|---:|---:|---:|
+  | a list each, all open | 100 | 100 | 16 | 4.85 | 3.73 |
+  | a list each, all open | 1,000 | 100 | 170 | 127 | 37 |
+  | a list each, only mine open | 1,000 | 100 | 32 | 0.33 | 0.17 |
+  | one list shared, all open | 1,000 | 100 | 2,299 | 902 | 667 |
+  | a list each and the members, all open | 100 | 10 | 62 | 23 | 6.15 |
+  | a list each and the members, all open | 300 | 10 | 1,347 | 463 | 48 |
+  | 20 lists each; 30 people at one, and the members | 1,000 | 50 | not measured | 559 | 19 |
+
+  - **What it says now:** a write costs what is open, about 0.4 ms for each thousand rows, and
+    nothing for what is only kept. A thousand people with a million rows kept and thirty pages
+    open is 19 ms a write. One list open on a thousand pages is still two thirds of a second.
+  - **Not done** (todo 12): every open document is still asked after every write. "Only those a
+    write could have touched" has no sound answer from the view alone; it would take the app
+    saying more.
+  - Tested: the 7 tests pass unchanged but for the table they look in. Walked in the pane on
+    Peter's store as it was: a tick and back, a table's refusal, a write to nothing.
+
 - **The difference, measured** (todo 1; Peter, 8 Dec 2026: "Yes, measure it"). `bench/difference.ts`
   (`bun run bench`): the example's store in memory, documents opened as pages would, one item
   ticked through its document; the median of up to 15 writes, each the write and the difference
