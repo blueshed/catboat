@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The apps wear the logo** (Peter added `artwork/`, 8 Dec 2026; "Yes, add it"): the sail is
+  the tab icon of lists, spec and the café's two pages, one file (`artwork/lightsail-icon.svg`)
+  in place of four copies of a blue dot. Bun bundles it with each page; served in production
+  mode, checked.
+
 - **It is called lightsail** (Peter, 8 Dec 2026: "let's call this project lightsail and push
   to github as private"; then "Rename it all"). Until now it was `simple`. The package and its
   imports (`lightsail`, `lightsail/door`, `lightsail/doc`, `lightsail/thing`,
