@@ -1,0 +1,155 @@
+-- Lists: what is committed. A rule a row must keep is on its table, named in the words a refusal says.
+create table if not exists member (
+  id integer primary key,
+  name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
+  inviter references member
+);
+create table if not exists link (
+  id integer primary key,
+  token unique default (lower(hex(randomblob(16)))),
+  who references member,
+  label constraint "a link for an agent needs a name" check (label is null or trim(label) <> '')
+);
+create table if not exists list (
+  id integer primary key,
+  name constraint "a list needs a name" check (name is not null and trim(name) <> ''),
+  maker references member
+);
+create table if not exists share (list references list, member references member, primary key (list, member));
+create table if not exists item (
+  id integer primary key,
+  list references list,
+  text constraint "an item needs words" check (text is not null and trim(text) <> ''),
+  done default 0
+);
+
+-- What is said, and to whom. The view and its triggers hold nothing, so they are made anew at
+-- each start: what they say is always what this file says.
+drop view if exists document;
+create view document (who, doc, kind, id, body) as
+with
+  -- a list is seen by its maker and by those it's shared with
+  sees (who, list) as (select maker, id from list union select member, list from share),
+  -- and says whose it is, and if it's mine
+  a_list (who, id, body) as (
+    select s.who, l.id, json_object('name', l.name, 'by', m.name, 'mine', l.maker = s.who)
+    from sees s join list l on l.id = s.list join member m on m.id = l.maker
+  )
+select who, 'lists', 'a-list', id, body from a_list
+union all
+-- among my lists it is a list to open; in its own document it is the list itself, to name
+select who, 'list/' || id, 'the-list', id, body from a_list
+union all
+select s.who, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text, 'done', i.done)
+  from sees s join item i on i.list = s.list
+union all
+select s.who, 'list/' || h.list, 'a-share', h.member, json_object('name', m.name, 'mine', l.maker = s.who)
+  from sees s join share h on h.list = s.list join member m on m.id = h.member join list l on l.id = h.list
+union all
+-- everyone sees who's in, and who invited them; `yours` are those I may remove; `path` is their link, seen
+-- by whose it is and by whoever invited them
+select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
+    'yours', m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
+    'path', '/in/' || l.token)
+  from member me join member m left join member i on i.id = m.inviter
+  left join link l on l.who = m.id and l.label is null and me.id in (m.id, m.inviter)
+union all
+-- a link a member made for an agent is seen by that member alone
+select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || l.token)
+  from link l where l.label is not null;
+
+-- What a write to a document means beneath it.
+
+-- The trust network: you invite as yourself, and the invitation is a link.
+create trigger invite instead of insert on document when new.doc = 'members' and new.kind = 'a-member' begin
+  select raise(abort, 'somebody has that name') where exists (select 1 from member where name = trim(new.body ->> 'name'));
+  insert into member (name, inviter) values (trim(new.body ->> 'name'), new.who);
+  insert into link (who) values (last_insert_rowid());
+end;
+
+create trigger name_member instead of update on document
+when new.kind = 'a-member' and new.body ->> 'name' is not old.body ->> 'name' begin
+  select raise(abort, 'you name only yourself') where old.id <> old.who;
+  select raise(abort, 'somebody has that name')
+    where exists (select 1 from member where name = trim(new.body ->> 'name') and id <> old.id);
+  update member set name = trim(new.body ->> 'name') where id = old.id;
+end;
+
+-- Any change to a member's link replaces it: the old one opens nothing.
+create trigger replace_member_link instead of update on document
+when new.kind = 'a-member' and new.body ->> 'path' is not old.body ->> 'path' begin
+  select raise(abort, 'you replace only your own link, or one you gave') where old.body ->> 'path' is null;
+  select raise(abort, 'the first link is ROOT_TOKEN') where old.body ->> 'by' is null;
+  delete from link where who = old.id and label is null;
+  insert into link (who) values (old.id);
+end;
+
+-- Those they invited, and the lists they made, move up to whoever invited them.
+create trigger remove_member instead of delete on document when old.kind = 'a-member' begin
+  select raise(abort, 'you remove only those you invited') where not old.body ->> 'yours';
+  delete from share where member = old.id
+    or (list in (select id from list where maker = old.id) and member = (select inviter from member where id = old.id));
+  update list set maker = (select inviter from member where id = old.id) where maker = old.id;
+  update member set inviter = (select inviter from member where id = old.id) where inviter = old.id;
+  delete from link where who = old.id;
+  delete from member where id = old.id;
+end;
+
+-- A link of your own for an agent: it acts as you.
+create trigger agent_link instead of insert on document when new.doc = 'members' and new.kind = 'a-link' begin
+  insert into link (who, label) values (new.who, coalesce(trim(new.body ->> 'name'), ''));
+end;
+
+-- Any change to it replaces it, and it can be taken away.
+create trigger replace_link instead of update on document when new.kind = 'a-link' begin
+  insert into link (who, label) select who, label from link where id = old.id;
+  delete from link where id = old.id;
+end;
+
+create trigger drop_link instead of delete on document when old.kind = 'a-link' begin
+  delete from link where id = old.id;
+end;
+
+-- Lists.
+create trigger make_list instead of insert on document when new.doc = 'lists' and new.kind = 'a-list' begin
+  insert into list (name, maker) values (new.body ->> 'name', new.who);
+end;
+
+create trigger name_list instead of update on document when new.kind = 'the-list' begin
+  select raise(abort, 'only its maker names a list') where not old.body ->> 'mine';
+  update list set name = new.body ->> 'name' where id = old.id;
+end;
+
+-- A list deleted takes its items and its shares with it.
+create trigger drop_list instead of delete on document when old.kind = 'the-list' begin
+  select raise(abort, 'only its maker deletes a list') where not old.body ->> 'mine';
+  delete from item where list = old.id;
+  delete from share where list = old.id;
+  delete from list where id = old.id;
+end;
+
+-- Adding is asked of the document: the list comes from what the writer sees there.
+create trigger add_item instead of insert on document when new.kind = 'an-item' begin
+  insert into item (list, text)
+    select id, new.body ->> 'text' from document where who = new.who and doc = new.doc and kind = 'the-list';
+end;
+
+create trigger change_item instead of update on document when new.kind = 'an-item' begin
+  update item set text = new.body ->> 'text', done = new.body ->> 'done' where id = old.id;
+end;
+
+create trigger drop_item instead of delete on document when old.kind = 'an-item' begin
+  delete from item where id = old.id;
+end;
+
+-- Sharing is its maker's.
+create trigger share_list instead of insert on document when new.kind = 'a-share' begin
+  select raise(abort, 'nobody of that name') where not exists (select 1 from member where name = new.body ->> 'name');
+  insert into share (list, member)
+    select d.id, m.id from document d join member m on m.name = new.body ->> 'name'
+    where d.who = new.who and d.doc = new.doc and d.kind = 'the-list' and d.body ->> 'mine' and m.id <> new.who;
+end;
+
+create trigger unshare_list instead of delete on document when old.kind = 'a-share' and old.body ->> 'mine' begin
+  delete from share where member = old.id and 'list/' || list = old.doc;
+end;

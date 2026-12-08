@@ -1,0 +1,20 @@
+import { Thing, define, drop, template } from "./thing.ts";
+
+const display = template(
+  `<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}`,
+);
+
+/** A link I made for an agent, one row as a member's is: its name copies it, ↻ replaces it, × takes it away. */
+export class ALink extends Thing {
+  static observedAttributes = ["name"];
+
+  constructor() {
+    super(display);
+    this.$("words").addEventListener("click", () => this.copy());
+    this.$("replace").addEventListener("click", () => this.write({}));
+  }
+  attributeChangedCallback() {
+    this.$("words").textContent = `${this.getAttribute("name")} · agent`;
+  }
+}
+define("a-link", ALink);

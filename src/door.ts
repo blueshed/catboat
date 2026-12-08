@@ -1,0 +1,89 @@
+// The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
+import type { BunRequest } from "bun";
+import type { Simple, Who } from "./simple.ts";
+
+const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const skill = await Bun.file(new URL("../.claude/skills/simple-door/SKILL.md", import.meta.url)).text();
+
+const doc = { type: "string", description: "the document's name, as list_docs gives it" };
+const kind = { type: "string", description: "the kind of thing, as read_doc shows it" };
+const id = { type: ["integer", "string"], description: "the thing's id, as read_doc shows it" };
+const body = { type: "object", description: "the thing's fields" };
+const tool = (name: string, description: string, properties: object) => ({
+  name,
+  description,
+  inputSchema: { type: "object", properties, required: Object.keys(properties) },
+});
+const TOOLS = [
+  tool("read_skill", "How this door is used. Read it before a first write.", {}),
+  tool("list_docs", "The documents you can read.", {}),
+  tool("read_doc", "A document as you see it: its things, each a kind, an id and a body.", { doc }),
+  tool("add_thing", "Add a thing to a document. Answers what changed there.", { doc, kind, body }),
+  tool("edit_thing", "Change some of a thing's fields. Answers what changed there.", { doc, kind, id, body }),
+  tool("remove_thing", "Take a thing out of a document. Answers what changed there.", { doc, kind, id }),
+];
+
+/** The app's own words for an agent go after the door's. */
+export function door(s: Simple, words = "") {
+  function call(me: Who, name: string, a: Record<string, any>): unknown {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (!tool) throw new Error(`no tool called ${name}`);
+    // a verb takes just what its schema says, so an edit without its id is never an add
+    for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
+    if (name === "read_skill") return skill;
+    if (name === "list_docs") return s.list(me);
+    // the document is open for the length of the call, so a write answers what changed in it
+    const things = s.open(me, a.doc);
+    try {
+      if (name === "read_doc") return things;
+      return s
+        .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as any)
+        .filter((t) => t.who === me && t.doc === a.doc)
+        .map(({ kind, id, body }) => ({ kind, id, body }));
+    } finally {
+      s.close(me, [a.doc]);
+    }
+  }
+
+  return async function mcp(req: BunRequest<"/mcp/:link">) {
+    const rpc = (id: unknown, answer: object, status = 200) =>
+      Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
+    const fail = (id: unknown, code: number, message: string, status = 200) =>
+      rpc(id, { error: { code, message } }, status);
+    if (req.method !== "POST")
+      return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
+    const me = s.who(req.params.link);
+    if (me == null) return fail(null, -32001, "That link opens nothing.", 401);
+    const m = await req.json().catch(() => null);
+    if (!m || typeof m !== "object" || Array.isArray(m))
+      return fail(null, -32700, "one JSON-RPC message at a time", 400);
+    if (m.id === undefined) return new Response(null, { status: 202 });
+    const done = (result: object) => rpc(m.id, { result });
+
+    switch (m.method) {
+      case "initialize":
+        return done({
+          protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
+          capabilities: { tools: {} },
+          serverInfo: { name: "simple", version: "0" },
+          instructions:
+            `Documents, read and written by name. You act as member ${me}. Before a first write, read_skill.\n\n${words}`.trim(),
+        });
+      case "ping":
+        return done({});
+      case "tools/list":
+        return done({ tools: TOOLS });
+      case "tools/call":
+        try {
+          const answer = call(me, m.params?.name, m.params?.arguments ?? {});
+          return done({
+            content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }],
+          });
+        } catch (e) {
+          // a refusal changes nothing and says why, in the app's words
+          return done({ content: [{ type: "text", text: (e as Error).message }], isError: true });
+        }
+    }
+    return fail(m.id, -32601, `no method called ${m.method}`);
+  };
+}

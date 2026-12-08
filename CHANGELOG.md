@@ -1,0 +1,169 @@
+# Changelog
+
+## [Unreleased]
+
+- **One script in the page** (Peter, 8 Dec 2026: "bun bundles ts so why do you import seperate
+  scripts?"). `index.html` named each component in a tag of its own, my choice and a needless
+  one. It names `page.ts` alone, which imports the document element and the six components.
+
+- **One row for each member, and a list can be deleted** (Peter, 8 Dec 2026: "how do you delete a
+  list?"; "the agent button is a copy link - can the user button not be the same? having two rows
+  per user is inconsistent"; "alignment - not baseline?").
+  - **A list is deleted by its maker**, from its own head (`the-list`, ×), asked once; its items
+    and shares go with it (`drop_list`, `example/lists.sql`). I had left it out. A list that has
+    gone, deleted or no longer shared with me, is no longer the open one: `<simple-doc>` says
+    `gone` (a thing's kind and id) and the page hears it (`src/simple-doc.ts`, `example/page.ts`).
+  - **A member is one thing.** Their link is their `path`, on the member, where it's mine to see
+    (theirs, or whoever invited them); an `a-link` is only a link made for an agent. A member's
+    row copies their link as an agent's does; ↻ replaces it (a change of `path`); ✎ on my own
+    row is where I name myself, the field taking the name's place while I type.
+    `a member keeps their link…` is gone with the row it refused; replacing one not mine to see
+    is refused: "you replace only your own link, or one you gave".
+  - **Whose a list is stands on its name's baseline**, and its × is no longer bold.
+  - Tested (`simple.test.ts`, 7 tests, 84 expects): a list deleted by its maker, refused to
+    another, told to both; the trust network retold with one thing a member; an agent's link
+    replaced.
+  - Walked in the pane with real clicks: a list deleted (the question it asks seen by a stand-in
+    for the browser's own dialog, which I didn't open), then two others opened; my name changed
+    by the pencil and back; Sam's row copied her link (it is on Peter's clipboard).
+  - Found on the way, fixed before it was seen: closing the open list on any clearing of its
+    element also closed it when the socket came back or another list was opened.
+
+- **A list's row is its link** (Peter, 8 Dec 2026: "I create a list and click on it but it does not
+  become the current list! Button is dead?"). In the rewrite the link was only the list's name,
+  58 of the row's 204 pixels, while the whole row lit under the pointer: a click beside the name
+  did nothing. I had checked it by calling the link's `click()`, not by clicking where a person
+  does. The link is now the whole row, its padding too (`components/a-list.ts`, `lists.css`),
+  and an item's tick and a link's copy reach their rows' edges the same way. Checked with real
+  clicks in the pane: a new list's row away from its name, a row's very edge, an item's rim.
+
+- **The components, written as web components are** (Peter, 8 Dec 2026: "are your components
+  canonical?"; "Yes, rewrite them").
+  - **A thing asks, and the document writes.** A component dispatches `write` (some of its body,
+    or null to be taken away) and `<simple-doc>` hears it from its own children
+    (`src/simple-doc.ts`); no component reaches up to its parent. `doc.write()` stays, for an add.
+  - **Display state is the element's own.** The list that's open is `a-list:state(here)`, not an
+    attribute written into the document.
+  - **Real controls, so a keyboard works.** An item is a checkbox button (`role`, `aria-checked`),
+    a list among mine is a link (`<a href="#list/1">`), a link's copy is a button, and a name
+    written where it stands is a field, read-only unless it's mine.
+  - **Built once.** Each kind's display is a `<template>`, copied in its constructor; listeners
+    are added there, on its own controls, never as `onclick` on the element. Each class is named
+    and exported, watches only its own attributes, and is defined once (a hot reload no longer
+    throws).
+  - **One component, one job:** the list at the head of its own document is a kind of its own,
+    `the-list` (`example/lists.sql`, `components/the-list.ts`); `a-list` is a list among mine.
+    Naming a list is an edit of `the-list`.
+  - `example/lists.css` reaches the new parts (`toggle`, `name`), and shows where the keyboard is.
+  - Walked in the pane: a list opened by its link and marked by its state; an item ticked and
+    unticked by the space bar; a list named by typing and Return, heard in both documents. On the
+    way my first keyboard try pressed × and removed "sparkling water" from Peter's test list; it
+    is back, with a new id.
+  - Not done: todo 11.
+
+- **Each web component a file, and the styles a stylesheet** (Peter, 8 Dec 2026: "web components
+  should be in their own file and import css in the index.html"; "a components folder?").
+  - `example/components/`: `a-list.ts`, `an-item.ts`, `a-share.ts`, `a-member.ts`, `a-link.ts`,
+    each one element, and `thing.ts`, what they share. `example/page.ts` is the page's own: which
+    list is open, its line of words, where to type. `views.ts` is gone; `index.html` names each.
+  - `example/lists.css`, linked from `index.html`, is every style: the page's (out of its
+    `<style>`) and the components' (out of a string in the script). A component's display is
+    still its shadow DOM; it names its parts (`words`, `does`, `drop`, `tick`, `whose`) and the
+    stylesheet reaches them with `::part()`.
+  - A list among mine marks itself as the one open (it listens for the hash), and a link says its
+    notice by an event (`said`), so no component knows the page.
+  - Found on the walk, fixed: a browser that refuses the copy of a link (the page not in front)
+    threw; it is said now, as a refusal.
+  - Looked at in the pane: the same page; a tick, the open list's mark, what's offered to whom.
+
+- **`src/`** (Peter, 8 Dec 2026: "create src folder"). The library's three files are in it:
+  `src/simple.ts`, `src/simple-doc.ts`, `src/door.ts`. The example and the test import them from
+  there; entries below name them as they were.
+
+- **A simplicity pass** (Peter, 8 Dec 2026: "is it dry kiss and yagni?"; "Yes, do the pass"). It only
+  removes. Measured before and after, formatted at 120 wide:
+  - **The door, 174 lines to 89** (`door.ts`). One era of MCP (`initialize`; 2025-06-18 and
+    older): the 2026-07-28 era, copied from joined, is gone until a client asks. The skill is
+    served one way (`read_skill`); the resource is gone. A verb needs what its own schema says,
+    read from the schema, and one open and close serves a read and a write alike.
+  - **Rules on the tables** (`example/lists.sql`): a name that can't be empty is a named check on
+    its table, and a link's token is its column's default. `raise` 15 times to 8, the token made
+    in 3 places to 1; a list's body is said once (a CTE) for the two documents it is in.
+    `simple.ts` says a table's refusal by its constraint's name (150 lines, was 152). The file
+    itself is longer, 127 lines to 138: the tables take a line a column now.
+  - **A link replaced is a new link** (a row put in, the old taken out), so a page hears the old
+    one go and the new one come.
+  - **Dropped, unused:** `tell` handed out by `simple()`, `ROOT_NAME`, the package's `exports`.
+  - **Tests that stand alone** (`simple.test.ts`, 459 lines to 347; 6 tests, 76 expects): each
+    starts the example on a store of its own. New: a table's rule refused by its name, to a page
+    and through the door; an edit without its id is refused and never an add.
+  - Walked on a fresh store in the pane (the three table rules refused in their words, a link
+    replaced) and through the running door as an agent.
+  - Left as it is: the brute difference, until it's measured (todo 1).
+
+- **A list says whose it is** (Peter, 8 Dec 2026: "ux does not say who owns a document? just who it
+  is shared with"). The view gives a list `by` (its maker's name) and `mine`, and a share
+  `mine` (`example/lists.sql`). The page draws "Peter’s" beside an open list's name, and the
+  maker's name beside another's list among mine. What only its maker may do is offered only to
+  them: naming it, sharing it, and a share's ×. The tests state both bodies (`his`, `hers`).
+  Looked at in the pane as Peter and as Sam.
+
+- **A document opened once, and closed** (Peter's Web Inspector, 8 Dec 2026: `{"open":"list/1"}`
+  sent twice, and the list told twice). `<simple-doc>` read its name after waiting for the
+  socket, by when the page had named it and opened it again. It now opens when it is named, once;
+  naming another, or leaving the page, sends `{"close": "…"}`, a third word of the socket's
+  (`simple.ts`), so a document off the page is told no more. Todo 4 is done by it.
+  - Tested (`simple.test.ts`, 4 tests, 72 expects): a closed document is told no more; closing one
+    never opened does nothing.
+  - Checked in the pane: after a load, one close left the list told nothing while an agent added
+    to it, so it had been open once; opening it again sent one open and told its four things.
+
+- **Trust by links, the door and its skill** (Peter, 8 Dec 2026: "we used links to create trust
+  network in the other three apps can we do the same here and keep it really simple? And the mcp
+  and skills?"; of the door's tools, "I think you liked windmills mcp tool better"). Read first:
+  joined's, Windmill's and Patchwork's members, links, MCP doors and skills, in their code.
+  - **A link is who you are.** simple now asks one thing of an app, `link (token, who)`, and
+    takes no `who` function: `/in/<token>` signs a browser in (`simple.ts`, now 145 lines).
+  - **The trust network is a document** in the example (`example/lists.sql`, now 127 lines):
+    `members` holds who's in and the links you may see; inviting, naming yourself, removing,
+    an agent's link and replacing a link are its triggers. A link is made in SQL. Those a removed
+    member invited, and their lists, move up to whoever invited them. The first member's link is
+    `ROOT_TOKEN` (`foo` on your own machine; production refuses to start without it).
+  - **The door** (`door.ts`, 174 lines): `/mcp/<token>`, one POST route, nothing kept between
+    requests; `list_docs`, `read_doc`, `add_thing`, `edit_thing`, `remove_thing`, `read_skill`.
+    A write answers what changed in its document. It speaks MCP 2025-06-18 and older by
+    `initialize`, and 2026-07-28 by its version on each request.
+  - **The skill** (`.claude/skills/simple-door/SKILL.md`, 39 lines, written by hand), served by
+    the door; an app's own words go after the door's (`door(s, words)`).
+  - Tested (`simple.test.ts`, 4 tests, 68 expects): no link refused at the socket, the visit and
+    the door; the visit's cookie; the whole of the trust network over the wire; an agent through
+    the door, its write heard on two pages; the door shut when its link is taken away.
+  - Walked in the browser pane: named myself, invited Sam, made an agent's link, went through the
+    running door as that agent (the page heard it), replaced and copied a link. The copy put
+    Sam's test link on Peter's clipboard.
+  - Found on the walk, fixed: a list could be named nothing, and an item added with no words
+    (refused now, tested); a page with no link said nothing (it says "You need your link to come
+    in."); a change to `lists.sql` didn't restart the server, nor reach a store already made
+    (imported as text; the view and triggers are dropped and made at each start); a member and
+    their link read as one name twice; a notice was shown in the refusal's red.
+  - `bunfig.toml`: `bun fmt` at 120 wide, as joined.
+  - Not done: todo 5 to 10.
+
+- **simple, written as small as it goes** (Peter, 8 Dec 2026: "nosql is a response to a sql query
+  with json"; "write it as small as you can"; "you have bun - no dependancies!"). A document is a
+  view, `document (who, doc, kind, id, body)`: read is select, a write goes through the document
+  as insert, update or delete on the view, who can is `select who`, and who hears is the view's
+  difference across a write for what each person has open. One message both ways.
+  - `simple.ts` (105 lines) and `simple-doc.ts` (67 lines), on Bun and its SQLite alone.
+  - `example/`: lists shared by their maker; `lists.sql` (60 lines) is the tables, the view and
+    the triggers.
+  - Tested (`simple.test.ts`, 2 tests, 21 expects): a socket with no member refused; add, change,
+    delete; a write to what you can't see changes nothing; the app's refusal in its own words;
+    one row heard in two documents; sharing and unsharing heard as the list coming and going.
+  - Walked in the browser pane as Peter, with Sam writing from a second connection, and across a
+    server restart.
+  - Found on the walk: a page sends a thing's id as words (it's an attribute), and it matched no
+    row. Ids are now compared as words; the test sends one so and fails without it.
+  - Types are checked with Bun's definitions borrowed from fewer (`bun check -p` on a tsconfig
+    outside the repo), as simple installs nothing.
+  - Not done: todo 1 to 4.

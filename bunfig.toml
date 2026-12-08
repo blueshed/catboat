@@ -1,0 +1,3 @@
+[fmt]
+# as joined formats: a line may be 120 wide
+printWidth = 120

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lists</title>
+    <link rel="stylesheet" href="./lists.css" />
+  </head>
+  <body>
+    <nav>
+      <simple-doc id="lists" doc="lists"></simple-doc>
+      <input id="new-list" placeholder="New list" aria-label="New list" />
+      <simple-doc id="members" doc="members"></simple-doc>
+      <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
+      <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
+    </nav>
+    <main hidden>
+      <simple-doc id="list"></simple-doc>
+      <input id="new-item" placeholder="Add" aria-label="Add an item" />
+      <input id="new-share" placeholder="Share with" aria-label="Share with" />
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>

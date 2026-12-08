@@ -1,0 +1,10 @@
+{
+  "name": "simple",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch example/server.ts",
+    "test": "bun test"
+  }
+}

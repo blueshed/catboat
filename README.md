@@ -1,0 +1,95 @@
+# simple
+
+SQL is the transaction. The document is the communication. simple is the join between them: a
+query that answers in JSON, and a change that goes back through it.
+
+Bun and its SQLite. No dependencies.
+
+## A document is a view
+
+An app says what is said, and to whom, as one view:
+
+```sql
+create view document (who, doc, kind, id, body) as …
+```
+
+Each row is a thing in a document, as one person sees it: `body` is its JSON. Then:
+
+- **Read** is `select` where `who` is me.
+- **Write, add, delete** are `update`, `insert`, `delete` on the view. The app's `instead of`
+  triggers say what each means beneath, and refuse in words (`raise(abort, '…')`). A rule a row
+  must keep is on its table, once, named in the words its refusal says:
+  `constraint "a list needs a name" check (…)`.
+- **Who can** is `select who`.
+- **Who hears** is the view's difference across a write, for what each person has open.
+
+## One message, both ways
+
+```json
+{ "doc": "list/1", "kind": "an-item", "id": 2, "body": { "text": "bread", "done": 1 } }
+```
+
+From a page: no `id` adds, no `body` deletes, some of a body changes it. To a page: the whole
+body, or `"body": null` when it has gone. A write that is refused, or changes nothing, is
+answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`.
+A page opens a document with `{ "open": "list/1" }` and is told what is there in the same words.
+
+## A link is who you are
+
+An app says whose each link is, as a table or a view: `link (token, who)`. simple asks it and
+nothing else: `/in/<token>` signs a browser in, `/mcp/<token>` is an agent's door.
+
+So the trust network is a document like any other. In the example, `members` holds who's in and
+the links you may see; inviting is an add to it, removing is a delete, and the rules are its
+triggers:
+
+- you invite as yourself, and the invitation is a link, made in SQL;
+- you name only yourself;
+- you remove only those you invited (the first member, anyone); those they invited, and what
+  they made, move up to whoever invited them;
+- a member's link is on the member (`path`), seen by whose it is and by whoever invited them; any
+  change to it replaces it;
+- a member makes links of their own for agents (`a-link`), which act as them.
+
+The first member's link is `ROOT_TOKEN`.
+
+## The door
+
+`src/door.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
+requests. Six tools, the
+page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
+`remove_thing`, and `read_skill`. A write answers what changed in that document, and every open
+page hears it. A refusal is in the app's words.
+
+The skill an agent reads is `.claude/skills/simple-door/SKILL.md`, served by the door's
+`read_skill`. An app adds its own words about its documents: `door(s, words)`.
+
+## The files
+
+- `src/simple.ts`: `simple(db)` gives the routes (`in`, `live`), the socket's handlers, and `who`,
+  `list`, `open`, `close`, `write` for the door.
+- `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
+  body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
+  is a write.
+- `src/door.ts`: `door(s, words)` is the MCP route.
+
+## The example
+
+`example/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
+the page: its view and triggers are made anew at each start.
+
+The page is `index.html`: it links `lists.css`, every style, and one script, `page.ts`, which
+imports each web component, a file of its own in `components/`. A component's display is its shadow DOM; it names its parts and the
+stylesheet reaches them with `::part()`. A component never writes: it dispatches `write`
+(some of its body, or null to be taken away) and the `<simple-doc>` it is in hears it.
+
+```bash
+bun run dev
+```
+
+Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
+(`NODE_ENV=production` refuses to start without it).
+
+```bash
+bun test
+```
