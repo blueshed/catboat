@@ -1,7 +1,7 @@
-import { asks, define, template, Thing } from "./thing.ts";
+import { asks, define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
-  `<input part="name" aria-label="This list's name" /><small part="whose"></small><button part="does drop delete" aria-label="Delete this list" title="Delete this list">×</button>` +
+  `<input part="name" aria-label="This list's name" /><small part="whose"></small>${drop("Delete this list")}` +
     asks("Delete “{name}” and everything on it?", "Delete"),
 );
 

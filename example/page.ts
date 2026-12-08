@@ -19,6 +19,8 @@ const say = (words: string, ok = false) => {
 };
 addEventListener("no", (e) => say((e as CustomEvent).detail));
 addEventListener("said", (e) => say((e as CustomEvent).detail, true));
+// what it said before is done with once something is written
+addEventListener("write", () => say(""));
 
 function here() {
   // a list alone is opened here, whatever the address says

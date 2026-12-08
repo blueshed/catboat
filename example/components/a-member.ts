@@ -3,6 +3,7 @@ import { asks, define, drop, template, Thing } from "./thing.ts";
 const display = template(
   `<button part="words"></button><input part="name" aria-label="My name" hidden />` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +
+    `<form part="leave" method="post" action="/out"><button part="does out" aria-label="Sign out" title="Sign out">⇥</button></form>` +
     `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
     asks(
       "Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them.",
@@ -11,7 +12,7 @@ const display = template(
 );
 
 /** A member, one row: their name copies their link, where it's mine to see; ↻ replaces it; ✎ is for my own
- * name; × removes one of those I may, asked first. */
+ * name, and ⇥ beside it signs this browser out; × removes one of those I may, asked first. */
 export class AMember extends Thing {
   static observedAttributes = ["name", "path"];
 

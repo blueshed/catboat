@@ -10,8 +10,12 @@ const { db, server } = lists(":memory:", 0, "foo");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
-/** Whether a document says its socket is lost (`:state(lost)`). */
-const isLost = (doc: string | Element) => states.get(typeof doc === "string" ? $(doc) : doc)!.has("lost");
+/** How a document says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
+ * a `!`, that nothing in it can be used. */
+const stands = (doc: string | Element) => {
+  const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
+  return [...states.get(d)!].join() + (d.inert ? "!" : "");
+};
 const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
 /** The delays the page asked to wait, and each wait's end, held until the test runs it. */
@@ -28,30 +32,30 @@ afterAll(async () => {
   server.stop(true);
 });
 
-test("with no link, the page says so once, and tries again more slowly each time", async () => {
+test("with no server to be had, the page says it's lost, and tries again more slowly each time", async () => {
   waiting = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms: number) =>
     waits.push({ ms, run })) as never);
+  browser.link = "foo";
+  browser.down = true;
   await import("../example/page.ts");
-  expect(isLost("#lists")).toBe(false); // not yet tried
+  expect(stands("#lists")).toBe(""); // not yet tried
   await until(() => waits.length === 1, "the first try to end");
-  expect(isLost("#lists")).toBe(true);
-  expect(said()).toBe("You need your link to come in.");
-  $("#no").textContent = "";
+  // lost: nothing in a document can be used, and nothing is said in words (the stylesheet says it)
+  expect([stands("#lists"), stands("#members"), stands("#list"), said()]).toEqual(["lost!", "lost!", "lost!", ""]);
   waits[0]!.run();
   await until(() => waits.length === 2, "the second try to end");
   waits[1]!.run();
   await until(() => waits.length === 3, "the third try to end");
   expect(waits.map((w) => w.ms)).toEqual([1000, 2000, 4000]);
-  expect(said()).toBe("");
 });
 
-test("by its link, it opens what the page names, and draws each thing", async () => {
-  browser.link = "foo";
+test("the server back, it opens what the page names, and draws each thing", async () => {
+  browser.down = false;
   waits[2]!.run();
   waiting!.mockRestore();
   await until(() => $("#members > a-member"), "the first member");
   expect(things("#members")).toEqual(["a-member:Root"]);
-  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([false, false, false]);
+  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["", "", ""]);
   expect(part(all("#members > a-member")[0], "words").textContent).toBe("Root");
   expect($("main").hidden).toBe(true);
 });
@@ -59,6 +63,9 @@ test("by its link, it opens what the page names, and draws each thing", async ()
 test("a member names themself by the pencil, and Escape leaves the name be", async () => {
   const me = $("#members > a-member");
   const [words, field] = [part(me, "words"), part<HTMLInputElement>(me, "name")];
+  // beside the pencil, the way out: a button that asks it of the server, as a thing done is
+  const leave = part<HTMLButtonElement>(me, "out").form!;
+  expect([leave.getAttribute("action"), leave.method]).toEqual(["/out", "post"]);
   part(me, "rename").click();
   expect([words.hidden, field.hidden, field.value, field.readOnly]).toEqual([true, false, "Root", false]);
   // Return while a word is still being composed (an IME) is the word's, not the field's
@@ -167,7 +174,10 @@ test("a list is made, opened by its link, and worked", async () => {
     "checkbox",
     "false",
   ]);
+  // what the line said before is done with once something is written
+  $("#no").textContent = "old words";
   tick.click();
+  expect(said()).toBe("");
   await until(() => milk.getAttribute("done") === "1", "the tick");
   expect(tick.ariaChecked).toBe("true");
   tick.click();
@@ -246,19 +256,25 @@ test("a socket lost is opened again, and every document with it", async () => {
   $<SimpleDoc>("#lists").write("a-list", null, { name: "Lost" });
   await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
   expect(sent).not.toHaveBeenCalled();
-  // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come,
-  // and a write made meanwhile is sent then
+  // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
   await until(() => lost.readyState === WebSocket.CLOSED, "the socket to close");
   const tries = sockets.length;
-  // every document says it's lost, and one put on the page meanwhile says so too
-  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([true, true, true]);
+  // a document named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
+  // there could be written through the new name. Named as it was again, it is opened when the socket comes
+  expect(things("#list").length).toBeGreaterThan(0);
+  $("#list").setAttribute("doc", "list/9");
+  expect(things("#list")).toEqual([]);
+  $("#list").setAttribute("doc", "list/1");
+  // every document says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
+  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
   $<SimpleDoc>("#members").open();
-  // (written through one document, which then names another: the write is still the first's)
   const stray = document.body.appendChild(document.createElement("simple-doc")) as SimpleDoc;
   stray.setAttribute("doc", "lists");
-  stray.write("a-list", null, { name: " " });
-  stray.setAttribute("doc", "members");
-  expect(isLost(stray)).toBe(true);
+  expect(stands(stray)).toBe("lost!");
+  // a write made meanwhile isn't kept to be sent late: it isn't sent, and its document says so
+  $("#no").textContent = "";
+  stray.write("a-list", null, { name: "Late" });
+  await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
   stray.remove();
   await Bun.sleep(20);
   expect(sockets.length).toBe(tries);
@@ -267,10 +283,9 @@ test("a socket lost is opened again, and every document with it", async () => {
     "the page to come back",
   );
   expect(things("#lists")).toEqual(["a-list:Food"]);
-  await until(() => said() === "a list needs a name", "the write made meanwhile to be answered");
   // one socket came, and each document is open on it once
   expect(sockets.length).toBe(tries + 1);
-  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([false, false, false]);
+  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["", "", ""]);
   expect(db.query(`select doc, n from heard order by doc`).all()).toEqual([
     { doc: "list/1", n: 1 },
     { doc: "lists", n: 1 },
@@ -281,10 +296,23 @@ test("a socket lost is opened again, and every document with it", async () => {
 test("a list is deleted by its maker, asked in the page, and no list is open", async () => {
   const head = $("#list > the-list");
   const ask = part<HTMLDialogElement>(head, "ask");
-  // × asks, in a dialog of the page's own; Keep keeps the list, and so does Escape (closed, unanswered)
+  // × asks, in a dialog of the page's own; Cancel keeps the list, and so does Escape (closed, unanswered)
   part(head, "drop").click();
   expect([ask.open, part(head, "asks").textContent]).toEqual([true, "Delete “Food” and everything on it?"]);
-  part(head, "keep").click();
+  // Cancel then Delete, as they read and as the keyboard goes; Delete, at the right, is where it starts
+  const [keep, sure] = [part<HTMLButtonElement>(head, "keep"), part<HTMLButtonElement>(head, "sure")];
+  expect([keep.nextElementSibling === sure, keep.hasAttribute("autofocus"), sure.hasAttribute("autofocus")]).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  // Return held down from the × isn't an answer: only a key pressed here is
+  const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  const pressed = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  sure.dispatchEvent(held);
+  sure.dispatchEvent(pressed);
+  expect([held.defaultPrevented, pressed.defaultPrevented, ask.open]).toEqual([true, false, true]);
+  keep.click();
   expect(ask.open).toBe(false);
   part(head, "drop").click();
   ask.close();
@@ -316,6 +344,13 @@ test("another's list says whose it is, and offers no name to change", async () =
   const head = document.createElement("the-list");
   for (const [name, value] of Object.entries({ name: "Walks", by: "Sam", mine: "0" })) head.setAttribute(name, value);
   expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
+  // a name is asked about as it's written, whatever is in it
+  const odd = document.body.appendChild(document.createElement("the-list"));
+  odd.setAttribute("name", "US$$ & $&");
+  part(odd, "drop").click();
+  expect(part(odd, "asks").textContent).toBe("Delete “US$$ & $&” and everything on it?");
+  part(odd, "keep").click();
+  odd.remove();
   // a member whose link isn't mine to see is only a name
   const other = document.createElement("a-member");
   other.setAttribute("name", "Luke");
@@ -350,7 +385,8 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   addEventListener("no", () => nos++);
   $<SimpleDoc>("#lists").write("a-list", null, { name: "Mine still?" });
   await until(() => said() === "That link opens nothing.", "the page to say so");
-  expect([things("#members"), nos, isLost("#members")]).toEqual([[], 1, true]);
+  // out, not lost: it isn't trying, and nothing can be used
+  expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
   // what's written after is not sent, and the page goes on saying why
   $("#no").textContent = "";
   $<SimpleDoc>("#lists").write("a-list", null, { name: "And now?" });

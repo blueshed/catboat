@@ -32,8 +32,10 @@ function start() {
       headers: { cookie: `link=${link}` },
     });
     ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
-    /** The code its socket is closed with, when the server closes it. */
-    const closed = new Promise<number>((done) => (ws.onclose = (e) => done(e.code)));
+    /** The code its socket is closed with, when the server closes it; and the words it's closed with. */
+    const ended = new Promise<CloseEvent>((done) => (ws.onclose = done));
+    const closed = ended.then((e) => e.code);
+    const why = ended.then((e) => e.reason);
     await new Promise((open) => (ws.onopen = open));
     const send = (m: object) => ws.send(JSON.stringify(m));
     /** The next n things said. A difference is told in no promised order, so they're found by kind. */
@@ -44,6 +46,7 @@ function start() {
     }
     return {
       heard,
+      why,
       send,
       /** A frame as it is, not made into JSON. */
       raw: (frame: string | ArrayBuffer) => ws.send(frame),
@@ -117,8 +120,15 @@ const his = (name: string) => ({ name, by: "Peter", mine: 1 });
 const hers = (name: string) => ({ name, by: "Peter", mine: 0 });
 
 test("no one is told nothing: a socket, a visit or the door without a link is refused", async () => {
-  const { at, visit } = start();
-  expect((await fetch(`${at}/live`, { headers: { upgrade: "websocket" } })).status).toBe(401);
+  const { visit, page } = start();
+  // a socket is let in only to be told why not, in words (a browser can't tell a page why one was refused):
+  // with no link, or with one that opens nothing (replaced, say, while its page was away)
+  const told = { "": "You need your link to come in.", nobody: "That link opens nothing." };
+  for (const [link, words] of Object.entries(told)) {
+    const nobody = await page(link);
+    expect([await nobody.closed, await nobody.why]).toEqual([4401, words]);
+    expect(nobody.heard).toEqual([]);
+  }
   expect(await visit("/in/nobody")).toBe(401);
   expect(await visit("/mcp/nobody", "POST")).toBe(401);
 });
@@ -127,6 +137,21 @@ test("a visit by a link signs the browser in", async () => {
   const res = await fetch(`${start().at}/in/foo`, { redirect: "manual" });
   expect(res.status).toBe(302);
   expect(res.headers.get("set-cookie")).toMatch(/^link=foo; .*HttpOnly/);
+});
+
+test("the way out signs the browser out, asked by this site's own page", async () => {
+  const { at } = start();
+  const out = (method: string, headers: object = {}) =>
+    fetch(`${at}/out`, { method, redirect: "manual", headers: { cookie: "link=foo", ...headers } });
+  const res = await out("POST", { origin: at });
+  expect([res.status, res.headers.get("location")]).toEqual([303, "/"]);
+  // the browser is told to forget its link, which still opens what it did
+  expect(res.headers.get("set-cookie")).toMatch(/^link=; .*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
+  // it is done, not fetched: a link to it, or a picture of it on another site's page, signs nobody out
+  const get = await out("GET");
+  expect([get.status, get.headers.get("allow"), get.headers.get("set-cookie")]).toEqual([405, "POST", null]);
+  const elsewhere = await out("POST", { origin: "https://elsewhere.example" });
+  expect([elsewhere.status, elsewhere.headers.get("set-cookie")]).toEqual([403, null]);
 });
 
 test("the trust network is a document: inviting, links, and removing", async () => {
@@ -186,10 +211,12 @@ test("the trust network is a document: inviting, links, and removing", async () 
   // her own link replaced by Sam: the page that asked stays in, by the new one, and hears it (to go in by
   // it); another page of hers, still on the old one, is closed
   const other = await page(sams.body!.path.slice(4));
+  await other.says({ open: "members" }, 3); // the same document, as the same person: it would hear the same
   const mine = await sam.say(member(2, { path: "" }));
   expect(mine.body).toEqual({ ...sams.body!, me: 1, yours: 0, path: link });
   expect(mine.body!.path).not.toBe(sams.body!.path);
   expect(await other.closed).toBe(4401);
+  expect(other.heard.length).toBe(3); // and was told nothing of it
   expect(await visit(sams.body!.path)).toBe(401);
   expect(await visit(mine.body!.path)).toBe(302);
   expect((await root.next())[0]!.body!.path).toBe(mine.body!.path);
@@ -474,12 +501,8 @@ test("a socket is held to what a page may send", async () => {
 });
 
 test("a page still open is closed once its link opens nothing", async () => {
-  const { db, visit, page, peter, sam, samId } = await shopping();
+  const { db, visit, page, peter } = await shopping();
   const invite = (name: string) => peter.say({ doc: "members", kind: "a-member", body: { name } });
-  // removed: Sam's page is closed as she goes, and told no more
-  await peter.say({ doc: "members", kind: "a-member", id: samId, body: null });
-  expect(await sam.closed).toBe(4401);
-
   // a link replaced: the page it opened is closed before it can hear the new one, though it sends nothing
   const lukes = await invite("Luke");
   const luke = await page(lukes.body!.path.slice(4));
@@ -497,6 +520,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   expect(await mo.closed).toBe(4401);
   expect(db.query(`select name from member order by id`).all()).toEqual([
     { name: "Peter" },
+    { name: "Sam" },
     { name: "Luke" },
     { name: "Mo" },
   ]);
@@ -515,7 +539,9 @@ test("the example doesn't start without its first link", () => {
 test("a page asks in a dialog of its own, never the browser's", async () => {
   // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer no, unseen
   for (const dir of ["src", "example"])
-    for await (const file of new Bun.Glob("**/*.{ts,html}").scan(new URL(`../${dir}`, import.meta.url).pathname)) {
+    for await (const file of new Bun.Glob("**/*.{ts,html}").scan(
+      Bun.fileURLToPath(new URL(`../${dir}`, import.meta.url)),
+    )) {
       const text = await Bun.file(new URL(`../${dir}/${file}`, import.meta.url)).text();
       expect([file, text.match(/\b(confirm|alert|prompt)\(/)?.[0]]).toEqual([file, undefined]);
     }

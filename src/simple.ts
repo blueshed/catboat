@@ -7,9 +7,8 @@ import type { BunRequest, Server, ServerWebSocket } from "bun";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
-type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[] }>;
+type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
-type Heard = { who: Who; doc: string; things: string };
 
 export type Simple = ReturnType<typeof simple>;
 
@@ -32,6 +31,13 @@ export function simple(db: Database) {
   const pages = new Set<Socket>();
   const SHUT = [4401, "That link opens nothing."] as const;
 
+  /** Whether a request is from this site's own pages: it says no origin, or this one. An origin that is no
+   * address ("null": a sandboxed frame, a file) is not here either. */
+  const here = (req: Request) => {
+    const origin = req.headers.get("origin");
+    return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
+  };
+
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) =>
     db
@@ -45,7 +51,9 @@ export function simple(db: Database) {
    * reads as it did is looked into. */
   const changed = db.transaction(() => {
     const said: (Thing & { who: Who; doc: string })[] = [];
-    for (const { who, doc, things } of db.query<Heard, []>(`select who, doc, things from heard`).all()) {
+    for (const { who, doc, things } of db
+      .query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`)
+      .all()) {
       const now = ask.get(who, doc)!.things;
       if (now === things) continue;
       const was = new Map((JSON.parse(things) as Thing[]).map((t) => [key(t), t]));
@@ -142,7 +150,7 @@ export function simple(db: Database) {
     write,
     /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
     in(req: BunRequest<"/in/:link">) {
-      if (who(req.params.link) == null) return new Response("That link opens nothing.", { status: 401 });
+      if (who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
       req.cookies.set("link", req.params.link, {
         httpOnly: true,
         sameSite: "lax",
@@ -153,20 +161,30 @@ export function simple(db: Database) {
       });
       return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
     },
-    /** `/live`: the route a page's socket comes in by, from this site's own pages alone. */
+    /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did. It is a
+     * thing done (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
+    out(req: BunRequest) {
+      if (req.method !== "POST")
+        return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
+      if (!here(req)) return new Response("not from here", { status: 403 });
+      req.cookies.delete({ name: "link", path: "/" });
+      return new Response(null, { status: 303, headers: { location: "/" } });
+    },
+    /** `/live`: the route a page's socket comes in by, from this site's own pages alone. One that isn't let in
+     * is told so by its socket, closed with 4401 and the words for why. */
     live(req: BunRequest, s: Server<Socket["data"]>) {
       server = s;
-      // an origin that is no address ("null": a sandboxed frame, a file) is not here either
-      const origin = req.headers.get("origin");
-      if (origin != null && !(URL.canParse(origin) && new URL(origin).host === req.headers.get("host")))
-        return new Response("not from here", { status: 403 });
+      if (!here(req)) return new Response("not from here", { status: 403 });
+      // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
+      // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
       const link = req.cookies.get("link") ?? "";
       const me = who(link);
-      if (me == null) return new Response("who?", { status: 401 });
-      if (!s.upgrade(req, { data: { link, who: me, docs: [] } })) return new Response(null, { status: 400 });
+      const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
+      if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } })) return new Response(null, { status: 400 });
     },
     websocket: {
       open(ws: Socket) {
+        if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
         pages.add(ws);
       },
       message(ws: Socket, text: string | Buffer) {

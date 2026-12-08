@@ -5,7 +5,6 @@
     17px/1.5 system-ui,
     sans-serif;
   --line: color-mix(in srgb, currentColor 15%, transparent);
-  --wash: color-mix(in srgb, currentColor 7%, transparent);
   --blue: light-dark(#1d5fd1, #7fb0ff);
 }
 body {
@@ -20,9 +19,6 @@ body {
   body {
     grid-template-columns: 1fr;
   }
-}
-main[hidden] {
-  display: none;
 }
 body > * > input {
   font: inherit;
@@ -80,6 +76,19 @@ body:has(simple-doc:state(lost)) #no:not(:empty)::before {
 simple-doc:state(lost) {
   opacity: 0.5;
 }
+/* and nothing can be written until it's back: a document's things can't be used (it sees to that), nor can
+   the page's fields, which keep their places */
+body:has(simple-doc:state(lost)) input {
+  visibility: hidden;
+}
+/* not let in (no link, or one that opens nothing): nothing is here to use, and the line says why, mid-page */
+body:has(simple-doc:state(out)) input {
+  display: none;
+}
+body:has(simple-doc:state(out)) #no {
+  top: 40%;
+  bottom: auto;
+}
 
 /* A document, and the things in it: each a row, its display reached by its parts. */
 simple-doc {
@@ -109,21 +118,29 @@ simple-doc > ::part(does) {
   padding: 0;
   margin: 0;
   text-align: start;
-  text-decoration: none;
   border-radius: 0.25rem;
 }
 simple-doc > ::part(words),
 simple-doc > ::part(toggle) {
   flex: 1;
 }
+/* each as wide as the next, so down a document's rows they stand in columns */
 simple-doc > ::part(does) {
   font-weight: 400;
   opacity: 0.6;
-  padding: 0 0.3rem;
+  inline-size: 1.6rem;
+  text-align: center;
+}
+/* a button that asks something of the server is in a form, which takes no room of its own */
+simple-doc > ::part(leave) {
+  display: contents;
 }
 /* what a tap does something with, and where the keyboard is */
-:is(a-list, an-item, a-link, a-member[path]):hover {
-  background: var(--wash);
+a-list:hover,
+an-item:hover,
+a-link:hover,
+a-member[path]:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
 }
 a-link::part(words),
 a-member[path]::part(words),
@@ -136,7 +153,9 @@ simple-doc > ::part(words):focus-visible,
 simple-doc > ::part(open):focus-visible,
 simple-doc > ::part(toggle):focus-visible,
 simple-doc > ::part(name):focus-visible,
-simple-doc > ::part(does):focus-visible {
+simple-doc > ::part(does):focus-visible,
+simple-doc > ::part(keep):focus-visible,
+simple-doc > ::part(sure):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -186,7 +205,7 @@ the-list {
   align-items: baseline;
 }
 /* deleting it keeps to the row's end, away from its name */
-the-list::part(delete) {
+the-list::part(drop) {
   margin-inline-start: auto;
 }
 /* a question the page asks is a dialog of its own, never the browser's */
@@ -195,11 +214,8 @@ simple-doc > ::part(ask) {
   padding: 1rem 1.25rem;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
-  font: inherit;
   font-size: 1rem;
   font-weight: 400;
-  color: CanvasText;
-  background: Canvas;
 }
 simple-doc > ::part(ask)::backdrop {
   background: rgb(0 0 0 / 0.35);
@@ -207,11 +223,10 @@ simple-doc > ::part(ask)::backdrop {
 simple-doc > ::part(asks) {
   margin: 0 0 1rem;
 }
-/* its buttons keep to the right, what it does furthest right. That one is first in the dialog, so the keyboard
-   starts there (the default): laid out the other way round, first is right-most */
+/* its buttons keep to the right, what it does furthest right */
 simple-doc > ::part(answers) {
   display: flex;
-  flex-direction: row-reverse;
+  justify-content: flex-end;
   gap: 0.5rem;
 }
 simple-doc > ::part(keep),
@@ -229,11 +244,6 @@ simple-doc > ::part(sure) {
   color: Canvas;
   background: light-dark(#b3261e, #ff8a80);
   border-color: transparent;
-}
-simple-doc > ::part(keep):focus-visible,
-simple-doc > ::part(sure):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
 }
 
 an-item::part(toggle) {
@@ -285,13 +295,16 @@ the-list:not([mine="1"])::part(does),
 a-share:not([mine="1"])::part(does),
 a-member:not([yours="1"])::part(drop),
 a-member:not([me="1"])::part(rename),
+a-member:not([me="1"])::part(out),
 a-member:not([path])::part(replace),
 a-member:not([by])::part(replace) {
   display: none;
 }
 
 /* an item's tick and a link's copy reach their row's edges too: no dead rim where the row lights */
-:is(an-item, a-link, a-member) {
+an-item,
+a-link,
+a-member {
   padding: 0 0.5rem 0 0;
 }
 an-item::part(toggle),

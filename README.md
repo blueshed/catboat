@@ -45,10 +45,17 @@ A page opens a document with `{ "open": "list/1" }` and is told what is there in
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
 for a person's own link, a name for one made for an agent. simple asks it and nothing else:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens.
+`/out` signs the browser out: it forgets its link, which still opens what it did. It is a thing
+done (a POST) by one of this site's own pages, so a link to it, or another site, signs nobody out.
 A link is asked at every message and after every write: one replaced, or its member removed, opens
 nothing from then on. Its page is closed (4401) before it can be told anything more, emptied, and
 says so. One page is spared: the one whose own write replaced its own link. It stays in by the new
-one and hears it, so it can send its browser there.
+one and hears it, so it can send its browser there. (So a person has one link of their own. And
+another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
+
+A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
+closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
+refused, so the page would only guess, and go on trying.
 
 So the trust network is a document like any other. In the example, `members` holds who's in and
 the links you may see; inviting is an add to it, removing is a delete, and the rules are its
@@ -77,12 +84,14 @@ words about its documents: `door(s, words)`.
 
 ## The files
 
-- `src/simple.ts`: `simple(db)` gives the routes (`in`, `live`), the socket's handlers, and `who`,
+- `src/simple.ts`: `simple(db)` gives the routes (`in`, `out`, `live`), the socket's handlers, and `who`,
   `list`, `open`, `close`, `write` for the door.
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
-  is a write. A body has no field called `key`: that is the thing's id, on its element. While
-  the page's socket is lost, each document says so, `:state(lost)`, for a stylesheet to draw.
+  is a write. A body has no field called `key`: that is the thing's id, on its element. Each
+  document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
+  dropped and it tries again, `:state(out)` when it isn't let in and tries no more. In either,
+  nothing in a document can be used (it is `inert`) and a write isn't sent: it is refused, in words.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 
 ## The example

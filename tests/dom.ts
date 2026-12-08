@@ -8,9 +8,10 @@ const Native = globalThis.WebSocket;
 /** The states each element has set (`:state(here)`): happy-dom has no ElementInternals, so they're kept here. */
 export const states = new WeakMap<Element, Set<string>>();
 
-/** Every socket a page has opened, newest last; and the link its browser holds, sent as its cookie. */
+/** Every socket a page has opened, newest last; the link its browser holds, sent as its cookie; and whether
+ * there's no server to be had (`down`: a socket then goes where nothing answers). */
 export const sockets: WebSocket[] = [];
-export const browser = { link: "" };
+export const browser = { link: "", down: false };
 
 export function enter(url: string) {
   const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
@@ -20,8 +21,9 @@ export function enter(url: string) {
   // a browser sends its cookie with a socket; Bun's WebSocket is told to
   globalThis.WebSocket = class extends Native {
     constructor(to: string | URL) {
+      const headers = { cookie: `link=${browser.link}`, origin: new URL(url).origin };
       // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
-      super(to, { headers: { cookie: `link=${browser.link}`, origin: new URL(url).origin } });
+      super(browser.down ? "ws://localhost:1/" : to, { headers });
       sockets.push(this);
     }
   } as typeof WebSocket;

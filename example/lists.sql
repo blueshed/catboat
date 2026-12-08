@@ -179,8 +179,8 @@ create trigger share_list instead of insert on document when new.kind = 'a-share
     from share h join member m on m.id = h.member
     where m.name = trim(new.body ->> 'name') and h.list = cast(substr(new.doc, 6) as integer);
   insert into share (list, member)
-    select d.id, m.id from document d join member m on m.name = trim(new.body ->> 'name')
-    where d.who = new.who and d.doc = new.doc and d.kind = 'the-list' and d.body ->> 'mine' and m.id <> new.who;
+    select cast(substr(new.doc, 6) as integer), id from member
+    where name = trim(new.body ->> 'name') and id <> new.who;
 end;
 
 create trigger unshare_list instead of delete on document when old.kind = 'a-share' begin

@@ -2,6 +2,83 @@
 
 ## [Unreleased]
 
+- **Review 004, made one, and most of it done** (Peter, 8 Dec 2026: "please consolidate 004 and
+  begin to complete the work"). Gemini's review of `9f9faf3` and the lenses' are one file,
+  `feedback/004-9f9faf3.md`: each finding once, where it came from, how it stands, Gemini's
+  text below as written. Done here, a failing test first where a test can see it:
+  - **The way out is a thing done** (Gemini 7): a POST from this site's own pages (`/out`
+    answers a GET with 405, another site's page with 403), by a button in a form on my row.
+    A link to it, or a picture of it on another site, signs nobody out.
+  - **The dialog's default by the platform** (Gemini 6). Peter asked for the right-most button
+    to be the default, cheating by layout if need be; `autofocus` does it without the cheat. The
+    buttons are Cancel then the action, as they read and as Tab goes, in the dialog's own form,
+    which closes it with the button's value. Seen in a browser: the keyboard starts at Remove,
+    at the right.
+  - **Return held down isn't an answer** (the lenses' suspicion): held from the ×, it would
+    have landed on the default, which deletes.
+  - **The line of words is done with once something is written** (Gemini 5).
+  - **Icons stand in columns** (Peter: "they do not form nice columns"): each of a row's small
+    buttons is as wide as the next. Measured in a browser: ✎ over ↻, ⇥ over ×, on every row.
+  - **Taken away** (the `delete` lens): a duplicate focus rule, `main[hidden]`, three
+    declarations a dialog already has, `--wash`, two `:is()`, `text-decoration` in the reset,
+    `type Heard`, a test of the same thing twice, the list's own ×, and a view read in
+    `share_list`. The README says a person has one link of their own.
+  - Not done, and why: todo 21 (two things). The sizes review 003 asked for are further off:
+    `src/` 455 lines, `example/` 880, `tests/` 1,193.
+    26 tests, 231 expects, every line and function; Lighthouse 100, 100, 100, 100.
+
+- **Not connected is two things, and neither can be written in** (Peter, 8 Dec 2026: "So a not
+  connected still tries and has inputs - this is not clean"; "Yes, build it"). A page signed
+  out, or with no link, tried again every 30 seconds for ever and showed its fields as if they
+  could be used: it couldn't tell not being let in from a dropped socket, because a browser
+  doesn't say why a socket was refused.
+  - **The server says which.** `/live` lets every socket in. One with no link, or a link that
+    opens nothing, is closed at once with 4401 and the words: "You need your link to come in.",
+    "That link opens nothing." (Before: a 401, which the page never saw.)
+  - **Two states.** A document says `:state(lost)` while its socket has dropped and it tries
+    again, `:state(out)` when it isn't let in: then it tries no more. The page no longer guesses
+    ("the usual why is no link"), and a link replaced while its page was away is told so when it
+    comes back, where it had said "Not connected" for good.
+  - **Nothing can be written in either.** The library makes each document `inert`, and a write
+    isn't kept to be sent late: it is refused ("That wasn’t sent: try again in a moment.", or
+    the server's words when out). That is todo 18, done. The example's stylesheet hides the
+    page's fields while lost and takes them away when out, where the one line says why,
+    mid-page, and "Not connected" is said only while lost.
+  - **One wait at a time, with nothing kept.** A try that never opened is waited for still by
+    whoever waited; it had made a new promise each time, each holding the last (Gemini's 004,
+    1).
+  - Gemini's review of `9f9faf3` (`feedback/004-9f9faf3.md`), each claim checked: 1 and 3 are
+    done here; 2 and 4 in the entry below; the rest is todo 22.
+    26 tests, 226 expects, every line and function; Lighthouse 100, 100, 100, 100. Walked in a
+    browser on the store in memory: with no link, only "You need your link to come in.",
+    mid-page, no fields; then in, the server stopped: dimmed, no fields, "Not connected"; the
+    server back: in again. `src/` is 446 lines (438 before this).
+
+- **Two faults in `9f9faf3`, found by the lenses** (Peter, 8 Dec 2026: "want to give them a
+  run?"; "Yes, do both"). `size` is the coder's; `diff` and `delete` were each run by a reader
+  that hadn't seen the work, and what they found is in `feedback/004-9f9faf3.md`, checked
+  against the code. Fixed here, a failing test first for each:
+  - **A document named anew while the socket is lost kept the other's things** (mine, in
+    `9f9faf3`: `open()` waited for the socket before it emptied). With one list open and
+    another gone to while the page waited, the first's things stayed under the second's name,
+    and × on a share there would have unshared the second list. It is emptied at once.
+  - **A `$` in a name garbled the question** asked before a delete: a list named `US$$` was
+    asked about as “US$”. The name is put in as it's written.
+  - todo 18 and one test comment, which the readers found stale, say what is so.
+  - Not done: the rest of that review (its test gaps, what `delete` found can go, about 25
+    lines): todo 21.
+    26 tests, 225 expects, every line and function.
+
+- **A way out** (Peter, 8 Dec 2026: "we need a logout button next to the pencil of the current
+  user!"). `simple(db)` gives a third route, `out`: the browser is told to forget its link and
+  sent to `/`. The link itself is as it was, and opens what it did. The example has it at
+  `/out`, and on my own row, beside the pencil, ⇥ is a link there ("Sign out"). It doesn't ask
+  first: the link isn't lost (whoever invited you sees it, and yours is on your own row to
+  copy before you go). 26 tests, 222 expects, every line and function; Lighthouse 100, 100,
+  100, 100. Pressed in a browser on a store in memory: the page came back empty, saying "Not
+  connected · You need your link to come in." Another tab of the same browser, open at the
+  time, stays in until it is loaded again (todo 20).
+
 - **A page asks in a dialog of its own** (Peter, 8 Dec 2026: "I don't seem to be able to delete a
   list"; "Make it a rule only to use html modals never javascript prompts"). Deleting a list
   asked by `confirm()`. The Claude app's browser pane shows no such dialog and answers Cancel,

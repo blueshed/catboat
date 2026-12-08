@@ -11,53 +11,55 @@ const docs = new Set<SimpleDoc>();
 /** The fields a thing's element was last given, so one a body no longer has is taken off. */
 const given = new WeakMap<Element, string[]>();
 let socket: Promise<WebSocket> | undefined;
-let been = false;
 let wait = WAIT;
-/** Why the server shut this page out, once it has. */
-let shut = "";
+/** How the page stands with the server: in (""), `lost` (its socket dropped: it tries again), or `out` (not let
+ * in, with no link or one that opens nothing: it tries no more, and `why` is the server's words for it). Every
+ * document says which by a state, `:state(lost)` or `:state(out)`, and in either nothing in it can be used. */
+let state: "" | "lost" | "out" = "";
+let why = "";
+const says = (d: SimpleDoc) => {
+  for (const s of ["lost", "out"]) d.states[s === state ? "add" : "delete"](s);
+  d.inert = state !== "";
+};
+const stand = (now: typeof state) => ((state = now), docs.forEach(says));
 
-/** Whether the socket is lost. Every document says so, `:state(lost)`, for a page to draw. */
-let lost = false;
-const says = (d: SimpleDoc) => d.states[lost ? "add" : "delete"]("lost");
-const lose = (now: boolean) => ((lost = now), docs.forEach(says));
+const connect = () => (socket ??= new Promise(dial));
 
-/** What the socket itself has to say is said once, by the first document on the page. */
-const refuse = (no: string) => [...docs][0]?.hear({ no } as Said);
-
-const connect = (): Promise<WebSocket> =>
-  (socket ??= new Promise((ready) => {
-    const ws = new WebSocket(`${location.origin.replace("http", "ws")}/live`);
-    ws.onopen = () => {
-      been = true;
-      wait = WAIT;
-      lose(false);
-      ready(ws);
-      for (const d of docs) d.open();
-    };
-    ws.onmessage = (e) => {
-      const said: Said = JSON.parse(e.data);
-      for (const d of docs) if (d.doc === said.doc) d.hear(said);
-    };
-    ws.onclose = (e) => {
-      lose(true);
-      // closed because its link opens nothing now: every document is emptied, it's said, and no more is tried.
-      // The socket is kept, closed, so nothing more is sent. A new link is a new page.
-      if (e.code === 4401) {
-        shut = e.reason || "That link opens nothing.";
-        for (const d of docs) d.replaceChildren();
-        return void refuse(shut);
-      }
-      // never let in: a socket can’t say why, and the usual why is no link. Said once, not at every try.
-      if (!been && wait === WAIT) refuse("You need your link to come in.");
-      // tried again after a wait: whatever asks for a socket meanwhile waits for that one, and opens none
-      socket = new Promise((again) => setTimeout(again, wait)).then(() => ((socket = undefined), connect()));
-      socket.then(ready);
-      wait = Math.min(wait * 2, LONGEST);
-    };
-  }));
+/** Try for a socket, and when it opens give it to whoever waits for one (`ready`). */
+function dial(ready: (ws: WebSocket) => void) {
+  const ws = new WebSocket(`${location.origin.replace("http", "ws")}/live`);
+  let opened = false;
+  ws.onopen = () => {
+    opened = true;
+    wait = WAIT;
+    stand("");
+    ready(ws);
+    for (const d of docs) d.open();
+  };
+  ws.onmessage = (e) => {
+    const said: Said = JSON.parse(e.data);
+    for (const d of docs) if (d.doc === said.doc) d.hear(said);
+  };
+  ws.onclose = (e) => {
+    // not let in, and the server says why: every document is emptied, it's said once (by the first), and no
+    // more is tried. The socket is kept, closed, so nothing more is sent. A new link is a new page.
+    if (e.code === 4401) {
+      why = e.reason || "That link opens nothing.";
+      stand("out");
+      for (const d of docs) d.replaceChildren();
+      return void [...docs][0]?.hear({ no: why } as Said);
+    }
+    stand("lost");
+    // tried again after a wait, twice as long each time. A socket that had opened is done with, and the next
+    // is waited for anew; one that never opened is waited for still, by whoever was waiting
+    if (opened) socket = new Promise((again) => setTimeout(() => dial(again), wait));
+    else setTimeout(() => dial(ready), wait);
+    wait = Math.min(wait * 2, LONGEST);
+  };
+}
 
 /** Say it on the socket while it's open, and answer whether it was said. What's open is opened again when the
- * next socket opens; a write is not written again, so its document says it wasn't sent. */
+ * next socket opens; a write is never kept to be sent late, so its document says it wasn't sent. */
 const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (ws.send(JSON.stringify(m)), true);
 
 export class SimpleDoc extends HTMLElement {
@@ -93,6 +95,8 @@ export class SimpleDoc extends HTMLElement {
   /** Open the document it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
   async open() {
+    // named anew, what it shows is another document's: that goes at once, not when the socket comes
+    if ((this.isConnected ? this.doc : "") !== this.#open) this.replaceChildren();
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
     const was = this.#on === ws ? this.#open : "";
@@ -107,8 +111,8 @@ export class SimpleDoc extends HTMLElement {
   async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
     // the document it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
-    if (!send(await connect(), { doc, kind, id, body }))
-      this.hear({ no: shut || "That wasn’t sent: try again in a moment." } as Said);
+    if (state || !send(await connect(), { doc, kind, id, body }))
+      this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
   hear({ kind, id, body, no }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));

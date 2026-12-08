@@ -32,6 +32,7 @@ export function lists(
     routes: {
       "/": page,
       "/in/:link": (req) => s.in(req),
+      "/out": (req) => s.out(req),
       "/live": (req, server) => s.live(req, server),
       "/mcp/:link": door(s, words),
     },

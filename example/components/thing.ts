@@ -10,11 +10,12 @@ export const drop = (label: string) => `<button part="does drop" aria-label="${l
 
 /** A question asked before the thing is taken away (`{name}` is its name), in a dialog of its own, never the
  * browser's, which isn't shown everywhere. Laid out as Apple's guidelines say: its buttons to the right, what
- * it does furthest right, and that the default. A dialog starts the keyboard at its first button, so what it
- * does is first here and the stylesheet lays the pair out the other way round. Return does it; Escape cancels. */
+ * it does furthest right, and that the default (`autofocus`: the keyboard starts there). A button of the
+ * dialog's own form closes it with its value. Return does it; Escape cancels. */
 export const asks = (question: string, sure: string) =>
   `<dialog part="ask" aria-labelledby="asks" data-asks="${question}"><p id="asks" part="asks"></p>` +
-  `<div part="answers"><button part="sure">${sure}</button><button part="keep">Cancel</button></div></dialog>`;
+  `<form method="dialog" part="answers"><button part="keep" value="">Cancel</button>` +
+  `<button part="sure" value="sure" autofocus>${sure}</button></form></dialog>`;
 
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
@@ -32,14 +33,13 @@ export abstract class Thing extends HTMLElement {
     const ask = this.root.querySelector<HTMLDialogElement>(`[part~="ask"]`);
     this.root.querySelector(`[part~="drop"]`)?.addEventListener("click", () => {
       if (!ask) return this.write(null);
-      this.$("asks").textContent = (ask.dataset.asks ?? "").replace("{name}", this.getAttribute("name") ?? "");
+      this.$("asks").textContent = (ask.dataset.asks ?? "").replace("{name}", () => this.getAttribute("name") ?? "");
       ask.returnValue = "";
       ask.showModal();
     });
-    if (!ask) return;
-    this.$("keep").addEventListener("click", () => ask.close());
-    this.$("sure").addEventListener("click", () => ask.close("sure"));
-    ask.addEventListener("close", () => ask.returnValue && this.write(null));
+    // Return held down from the × isn't an answer to what it asks
+    ask?.addEventListener("keydown", (e) => e.repeat && e.preventDefault());
+    ask?.addEventListener("close", () => ask.returnValue && this.write(null));
   }
 
   /** A part of its display, by name. */
