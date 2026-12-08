@@ -3,7 +3,7 @@
 SQL is the transaction. The document is the communication. simple is the join between them: a
 query that answers in JSON, and a change that goes back through it.
 
-Bun and its SQLite. No dependencies.
+Bun and its SQLite: nothing else to run it. Bun's types are its one development dependency.
 
 ## A document is a view
 
@@ -95,6 +95,16 @@ bun run dev
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
 (`NODE_ENV=production` refuses to start without it).
 
+The gate: the tests (`tests/`), the types, the format.
+
 ```bash
 bun test
+```
+
+```bash
+bun check
+```
+
+```bash
+bun fmt --check
 ```

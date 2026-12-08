@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { lists } from "./example/server.ts";
+import { lists } from "../example/server.ts";
 
 type Said = { doc: string; kind?: string; id?: number; body?: Record<string, any> | null; no?: string };
 

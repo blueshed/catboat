@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **The door has met a real client** (todo 8; Peter, 8 Dec 2026: "Yes, try it"). Claude Code 2.1.335,
+  run headless with the door as its only connector (an agent's link on the preview, `:3430`), was
+  asked, with no other guidance, to find out what it holds, add eggs to the shopping list and tick
+  milk. It connected, listed the six tools, called `list_docs` and `read_skill` first, read each
+  document, then `add_thing` and `edit_thing`, and read the list again: 14 turns, nothing refused
+  by the app. Its first four `read_doc` calls named the document `url`, a guess (the client had
+  not shown it the tool's schema yet); the door's refusal, "read_doc needs doc", put it right.
+  The eggs and the tick are on Peter's test list. Not tried: Claude as a connector in a chat,
+  which needs the door somewhere it can reach.
+
+- **`tests/`, and Bun's types** (Peter, 8 Dec 2026: "we need a tests folder and to install bun
+  types"). The test is `tests/simple.test.ts`. `@types/bun` is installed, a development
+  dependency, the only one (`bun.lock`; `node_modules` ignored), and `tsconfig.json` names it: `bun
+check` now checks the repo as it stands, where before I borrowed fewer's types from outside.
+  Nothing is needed to run simple but Bun.
+
 - **The difference, asked a document at a time** (todo 1; Peter, 8 Dec 2026: "Yes, change it").
   - **`src/simple.ts`:** after a write, each open document is asked again for its one person,
     whole, as one JSON text, and compared with what they were told; only one that no longer reads
@@ -16,16 +32,15 @@
     (`integer` now, on a new store; a store already made keeps its tables, and works).
   - **Measured again** (`bun run bench`, same machine; ms a write):
 
-  | case | people | items a list | before | library | and the SQL |
-  |---|---:|---:|---:|---:|---:|
-  | a list each, all open | 100 | 100 | 16 | 4.85 | 3.73 |
-  | a list each, all open | 1,000 | 100 | 170 | 127 | 37 |
-  | a list each, only mine open | 1,000 | 100 | 32 | 0.33 | 0.17 |
-  | one list shared, all open | 1,000 | 100 | 2,299 | 902 | 667 |
-  | a list each and the members, all open | 100 | 10 | 62 | 23 | 6.15 |
-  | a list each and the members, all open | 300 | 10 | 1,347 | 463 | 48 |
-  | 20 lists each; 30 people at one, and the members | 1,000 | 50 | not measured | 559 | 19 |
-
+  | case                                             | people | items a list |       before | library | and the SQL |
+  | ------------------------------------------------ | -----: | -----------: | -----------: | ------: | ----------: |
+  | a list each, all open                            |    100 |          100 |           16 |    4.85 |        3.73 |
+  | a list each, all open                            |  1,000 |          100 |          170 |     127 |          37 |
+  | a list each, only mine open                      |  1,000 |          100 |           32 |    0.33 |        0.17 |
+  | one list shared, all open                        |  1,000 |          100 |        2,299 |     902 |         667 |
+  | a list each and the members, all open            |    100 |           10 |           62 |      23 |        6.15 |
+  | a list each and the members, all open            |    300 |           10 |        1,347 |     463 |          48 |
+  | 20 lists each; 30 people at one, and the members |  1,000 |           50 | not measured |     559 |          19 |
   - **What it says now:** a write costs what is open, about 0.4 ms for each thousand rows, and
     nothing for what is only kept. A thousand people with a million rows kept and thirty pages
     open is 19 ms a write. One list open on a thousand pages is still two thirds of a second.
@@ -40,17 +55,16 @@
   ticked through its document; the median of up to 15 writes, each the write and the difference
   told after it, no sockets. On Peter's Mac, Bun 1.4.5, SQLite 3.54.0:
 
-  | case | people | items a list | rows open | told | ms a write |
-  |---|---:|---:|---:|---:|---:|
-  | a list each, all open | 10 | 100 | 1,010 | 1 | 1.62 |
-  | a list each, all open | 100 | 100 | 10,100 | 1 | 16 |
-  | a list each, all open | 1,000 | 100 | 101,000 | 1 | 170 |
-  | a list each, only mine open | 1,000 | 100 | 101 | 1 | 32 |
-  | one list shared, all open | 100 | 100 | 20,000 | 100 | 32 |
-  | one list shared, all open | 1,000 | 100 | 1,100,000 | 1,000 | 2,299 |
-  | a list each and the members, all open | 100 | 10 | 11,100 | 1 | 62 |
-  | a list each and the members, all open | 300 | 10 | 93,300 | 1 | 1,347 |
-
+  | case                                  | people | items a list | rows open |  told | ms a write |
+  | ------------------------------------- | -----: | -----------: | --------: | ----: | ---------: |
+  | a list each, all open                 |     10 |          100 |     1,010 |     1 |       1.62 |
+  | a list each, all open                 |    100 |          100 |    10,100 |     1 |         16 |
+  | a list each, all open                 |  1,000 |          100 |   101,000 |     1 |        170 |
+  | a list each, only mine open           |  1,000 |          100 |       101 |     1 |         32 |
+  | one list shared, all open             |    100 |          100 |    20,000 |   100 |         32 |
+  | one list shared, all open             |  1,000 |          100 | 1,100,000 | 1,000 |      2,299 |
+  | a list each and the members, all open |    100 |           10 |    11,100 |     1 |         62 |
+  | a list each and the members, all open |    300 |           10 |    93,300 |     1 |      1,347 |
   - **A write costs what everyone has open, not what it changed:** about 1.6 ms for each thousand
     rows open, whoever's they are. Ticking one item among a hundred people is 16 ms; among a
     thousand, 170 ms.
