@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- **The difference, measured** (todo 1; Peter, 8 Dec 2026: "Yes, measure it"). `bench/difference.ts`
+  (`bun run bench`): the example's store in memory, documents opened as pages would, one item
+  ticked through its document; the median of up to 15 writes, each the write and the difference
+  told after it, no sockets. On Peter's Mac, Bun 1.4.5, SQLite 3.54.0:
+
+  | case | people | items a list | rows open | told | ms a write |
+  |---|---:|---:|---:|---:|---:|
+  | a list each, all open | 10 | 100 | 1,010 | 1 | 1.62 |
+  | a list each, all open | 100 | 100 | 10,100 | 1 | 16 |
+  | a list each, all open | 1,000 | 100 | 101,000 | 1 | 170 |
+  | a list each, only mine open | 1,000 | 100 | 101 | 1 | 32 |
+  | one list shared, all open | 100 | 100 | 20,000 | 100 | 32 |
+  | one list shared, all open | 1,000 | 100 | 1,100,000 | 1,000 | 2,299 |
+  | a list each and the members, all open | 100 | 10 | 11,100 | 1 | 62 |
+  | a list each and the members, all open | 300 | 10 | 93,300 | 1 | 1,347 |
+
+  - **A write costs what everyone has open, not what it changed:** about 1.6 ms for each thousand
+    rows open, whoever's they are. Ticking one item among a hundred people is 16 ms; among a
+    thousand, 170 ms.
+  - **It costs what exists, too:** with one small list open among a thousand people's, a write is
+    32 ms. A probe showed why: asked for one person's one document the view answers in 0.25 ms
+    (with an index on what it joins by; 2.78 ms without), but asked for "whatever is open" it is
+    built whole, 10 ms, and a write asks so three times. Indexes don't change that.
+  - **The members are the wall.** Everyone sees everyone, so the document is people squared: with
+    300 people who have it open, any write at all, a tick of milk, is 1.3 s.
+  - So: sound for a household or a team (tens of people: a millisecond or two), slow by a
+    hundred with big documents, and not usable by a thousand as it stands. Todo 1 stays open
+    with what was found; nothing in `src/` is changed.
+
 - **One script in the page** (Peter, 8 Dec 2026: "bun bundles ts so why do you import seperate
   scripts?"). `index.html` named each component in a tag of its own, my choice and a needless
   one. It names `page.ts` alone, which imports the document element and the six components.

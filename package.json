@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch example/server.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "bench": "bun bench/difference.ts"
   }
 }
