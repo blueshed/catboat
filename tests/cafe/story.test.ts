@@ -385,15 +385,21 @@ test("12: Ana's agent rings in an order through the door, and its write to fire 
   expect(
     await bot("edit_thing", { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } }),
   ).toEqual({ no: "no document called kitchen is yours to write: see list_docs" });
-  // Agent link can be renamed, replaced, and dropped
-  const [renamed] = await bot("edit_thing", {
-    doc: "members",
-    kind: "a-link",
-    id: link.id,
-    body: { name: "pos-bot" },
+  // the agent stands for Ana, and is told no link: not hers, not one she gave, not its own. Nor does it deal
+  // in them, or invite
+  const staff = await bot("read_doc", { doc: "members" });
+  expect(JSON.stringify(staff)).not.toMatch(/\/in\/|\/mcp\//);
+  expect(staff.map((t: Said) => t.kind)).not.toContain("a-link");
+  const members = (kind: string, body: object) => bot("add_thing", { doc: "members", kind, body });
+  expect(await members("a-member", { name: "Mallory", front: 1 })).toEqual({ no: "an agent doesn't invite" });
+  expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
+  expect(await bot("edit_thing", { doc: "members", kind: "a-link", id: link.id, body: { name: "x" } })).toEqual({
+    no: `there is no a-link ${link.id} in members`,
   });
-  expect(renamed.body.name).toBe("pos-bot");
-  await ana.next();
+  // its link is Ana's to name, replace and take away
+  expect((await ana.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "pos-bot" } })).body!.name).toBe(
+    "pos-bot",
+  );
   const replaced = await ana.says({ doc: "members", kind: "a-link", id: link.id, body: { path: "" } }, 2);
   const newLink = replaced.find((m) => m.body !== null)!;
   expect(await bot("list_docs")).toEqual({ no: "That link opens nothing." });

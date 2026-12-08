@@ -20,7 +20,9 @@ Worked calls:
 - Open an order: \`add_thing {"doc": "orders", "kind": "an-order", "body": {"label": "Window"}}\`.
 - Put a dish on it: \`add_thing {"doc": "order/1", "kind": "an-order-line", "body": {"dish": 1, "qty": 2}}\`.
 - Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "id": 1, "body": {"status": "in"}}\`.
-- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "id": 1, "body": {"status": "fired"}}\` then \`"up"\`.`;
+- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "id": 1, "body": {"status": "fired"}}\` then \`"up"\`.
+
+An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, and doesn't make or change links.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";

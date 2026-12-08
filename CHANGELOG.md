@@ -12,7 +12,10 @@
   `src/` but the door's greeting.
   - A store from before this kept its links in a table called `link`; it is brought forward
     at the start (renamed, with what's in it). Tried on a copy of a real one.
-  - The café still has it (todo 32): it is not deployed. Spec never did.
+  - **The café the same** (Peter: "why has it still the same bug? I thought I asked you to fix
+    it"; I had fixed lists alone, as the one deployed). Ana's agent stands for Ana: it rings
+    in, and is refused the kitchen's, as before; it is told no link, doesn't invite, and its
+    own link is Ana's to name, replace and take away. Spec never had it. Todo 32 is done.
     57 tests, every line and function; Lighthouse 100, 100, 100, 100.
 
 - **Lists is on Railway** (Peter, 8 Dec 2026: "can we deploy these three apps to railway?

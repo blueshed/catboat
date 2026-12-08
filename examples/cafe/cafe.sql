@@ -52,11 +52,12 @@ create index if not exists order_line_dish on order_line (dish);
 -- Views and triggers hold nothing, so they are made anew at each start.
 drop view if exists document;
 drop view if exists an_order;
+drop view if exists asks;
 drop view if exists link;
 
 -- A who is a bearer: a member's own link, a member's agent link, or an order's own link (not a member).
 create view link (token, who, label) as
-select token, member, label from member_link
+select token, iif(label is null, member, 'agent/' || id), label from member_link
 union all
 select token, 'order/' || id, null from orders;
 
@@ -68,24 +69,31 @@ select o.id, o.label, o.status,
   '/order?link=' || o.token
 from orders o;
 
+-- Who asks, and for which member: a member for themself, an agent for the member whose link it has. An
+-- agent sees and does what its member may, but for links: it is told none, and deals in none.
+create view asks (who, member, agent) as
+select id, id, 0 from member
+union all
+select 'agent/' || id, member, 1 from member_link where label is not null;
+
 create view document (who, doc, kind, id, body) as
 -- menu: front of house and kitchen both read and write it
-select m.id, 'menu', 'a-dish', d.id, json_object('name', d.name, 'price', d.price, 'count', d.count)
-  from member m join dish d where m.front or m.kitchen
+select a.who, 'menu', 'a-dish', d.id, json_object('name', d.name, 'price', d.price, 'count', d.count)
+  from asks a join member m on m.id = a.member join dish d where m.front or m.kitchen
 union all
 -- orders: front of house sees orders not yet paid or void
-select m.id, 'orders', 'an-order', o.id,
+select a.who, 'orders', 'an-order', o.id,
   json_object('label', o.label, 'status', o.status, 'total', o.total, 'dishes', o.dishes, 'path', o.path)
-  from member m join an_order o where m.front and o.status not in ('paid', 'void')
+  from asks a join member m on m.id = a.member join an_order o where m.front and o.status not in ('paid', 'void')
 union all
 -- order/<id>: front of house works one order
-select m.id, 'order/' || o.id, 'the-order', o.id,
+select a.who, 'order/' || o.id, 'the-order', o.id,
   json_object('label', o.label, 'status', o.status, 'total', o.total, 'path', o.path)
-  from member m join an_order o where m.front
+  from asks a join member m on m.id = a.member join an_order o where m.front
 union all
-select m.id, 'order/' || l.ord, 'an-order-line', l.id,
+select a.who, 'order/' || l.ord, 'an-order-line', l.id,
   json_object('dish', l.dish, 'name', l.name, 'qty', l.qty, 'price', l.price, 'subtotal', l.qty * l.price)
-  from member m join order_line l where m.front
+  from asks a join member m on m.id = a.member join order_line l where m.front
 union all
 -- order: the customer sees only their own order (without its path), read-only
 select 'order/' || o.id, 'order', 'the-order', o.id,
@@ -97,20 +105,20 @@ select 'order/' || l.ord, 'order', 'an-order-line', l.id,
   from order_line l
 union all
 -- kitchen: tickets rung in, fired, or up; lines flat and grouped by their ticket
-select m.id, 'kitchen', 'a-ticket', o.id, json_object('label', o.label, 'status', o.status)
-  from member m join orders o where m.kitchen and o.status in ('in', 'fired', 'up')
+select a.who, 'kitchen', 'a-ticket', o.id, json_object('label', o.label, 'status', o.status)
+  from asks a join member m on m.id = a.member join orders o where m.kitchen and o.status in ('in', 'fired', 'up')
 union all
-select m.id, 'kitchen', 'a-ticket-line', l.id, json_object('ticket', l.ord, 'name', l.name, 'qty', l.qty)
-  from member m join orders o on o.status in ('in', 'fired', 'up')
+select a.who, 'kitchen', 'a-ticket-line', l.id, json_object('ticket', l.ord, 'name', l.name, 'qty', l.qty)
+  from asks a join member m on m.id = a.member join orders o on o.status in ('in', 'fired', 'up')
   join order_line l on l.ord = o.id where m.kitchen
 union all
 -- members: as in lists, with each member's roles
-select me.id, 'members', 'a-member', m.id,
+select a.who, 'members', 'a-member', m.id,
   json_object('name', m.name, 'front', m.front, 'kitchen', m.kitchen, 'by', i.name, 'me', m.id = me.id,
     'colour', (m.id - 1) % 6 + 1,
     'yours', m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
-    'path', iif(me.id in (m.id, m.inviter), '/in/' || l.token, null))
-  from member me join member m left join member i on i.id = m.inviter
+    'path', iif(not a.agent and me.id in (m.id, m.inviter), '/in/' || l.token, null))
+  from asks a join member me on me.id = a.member join member m left join member i on i.id = m.inviter
   left join member_link l on l.member = m.id and l.label is null
 union all
 -- agent links: seen by their member alone
@@ -120,7 +128,8 @@ select l.member, 'members', 'a-link', l.id,
 
 -- Members. Only front of house invites; otherwise as in lists.
 create trigger invite instead of insert on document
-when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from member where id = new.who) begin
+when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from asks where who = new.who) begin
+  select raise(abort, 'an agent doesn''t invite') where exists (select 1 from asks where who = new.who and agent);
   select raise(abort, 'only front of house invites')
     where not exists (select 1 from member where id = new.who and front);
   select raise(abort, 'somebody has that name')
@@ -136,7 +145,7 @@ end;
 
 create trigger name_member instead of update on document
 when old.doc = 'members' and old.kind = 'a-member' and trim(new.body ->> 'name') is not old.body ->> 'name' begin
-  select raise(abort, 'you name only yourself') where old.id <> old.who;
+  select raise(abort, 'you name only yourself') where old.id is not (select member from asks where who = old.who);
   select raise(abort, 'somebody has that name')
     where exists (select 1 from member where name = trim(new.body ->> 'name') and id <> old.id);
   update member set name = trim(new.body ->> 'name') where id = old.id;
@@ -160,7 +169,8 @@ end;
 
 -- Agent links: any member may make links of their own for agents.
 create trigger agent_link instead of insert on document
-when new.doc = 'members' and new.kind = 'a-link' and exists (select 1 from member where id = new.who) begin
+when new.doc = 'members' and new.kind = 'a-link' and exists (select 1 from asks where who = new.who) begin
+  select raise(abort, 'links are a person''s to give') where exists (select 1 from asks where who = new.who and agent);
   insert into member_link (member, label) values (new.who, coalesce(trim(new.body ->> 'name'), ''));
 end;
 
@@ -183,7 +193,7 @@ end;
 
 -- Menu: shared by front of house and kitchen.
 create trigger add_dish instead of insert on document
-when new.doc = 'menu' and new.kind = 'a-dish' and exists (select 1 from member where id = new.who and (front or kitchen)) begin
+when new.doc = 'menu' and new.kind = 'a-dish' and exists (select 1 from asks a join member m on m.id = a.member where a.who = new.who and (m.front or m.kitchen)) begin
   select raise(abort, 'a dish with that name is already on the menu')
     where exists (select 1 from dish where name = trim(new.body ->> 'name'));
   insert into dish (name, price, count) values (
@@ -215,7 +225,7 @@ end;
 
 -- Orders: front of house alone.
 create trigger open_order instead of insert on document
-when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from member where id = new.who and front) begin
+when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from asks a join member m on m.id = a.member where a.who = new.who and m.front) begin
   insert into orders (label) values (coalesce(trim(new.body ->> 'label'), ''));
 end;
 
