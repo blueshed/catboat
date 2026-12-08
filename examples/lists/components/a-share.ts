@@ -1,4 +1,4 @@
-import { define, drop, template, Thing } from "simple/thing";
+import { define, drop, template, Thing } from "lightsail/thing";
 
 const display = template(`<span part="words"></span>${drop("Stop sharing")}`);
 

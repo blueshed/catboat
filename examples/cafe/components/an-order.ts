@@ -1,4 +1,4 @@
-import { define, template, Thing } from "simple/thing";
+import { define, template, Thing } from "lightsail/thing";
 
 import { money } from "./money.ts";
 

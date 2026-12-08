@@ -1,5 +1,5 @@
 // The café's staff page: front of house, kitchen, or both — each role's documents appear as given.
-import "simple/doc";
+import "lightsail/doc";
 import "./components/a-dish.ts";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
@@ -8,13 +8,13 @@ import "./components/a-ticket.ts";
 import "./components/a-ticket-line.ts";
 import "./components/a-member.ts";
 import "./components/a-link.ts";
-import type { SimpleDoc } from "simple/doc";
+import type { LightsailDoc } from "lightsail/doc";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const orders = $<SimpleDoc>("orders");
-const menu = $<SimpleDoc>("menu");
-const members = $<SimpleDoc>("members");
-const order = $<SimpleDoc>("order");
+const orders = $<LightsailDoc>("orders");
+const menu = $<LightsailDoc>("menu");
+const members = $<LightsailDoc>("members");
+const order = $<LightsailDoc>("order");
 
 /** A refusal (a document's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {

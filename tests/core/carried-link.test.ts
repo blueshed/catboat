@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 // socket for `?link=` alone, never falling back to the cookie, and serves with `referrer-policy: no-referrer`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { simple } from "simple";
+import { lightsail } from "lightsail";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import { browser, enter, leave, states, until } from "../dom.ts";
@@ -16,9 +16,9 @@ db.run(`insert into member (id, name) values (1, 'Root')`);
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into member_link (token, who) values ('foo', 1), ('sam-token', 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
-const s = simple(db);
+const s = lightsail(db);
 const shell = () =>
-  new Response(`<simple-doc id="lists" doc="lists"></simple-doc>`, {
+  new Response(`<lightsail-doc id="lists" doc="lists"></lightsail-doc>`, {
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 const server = Bun.serve({
@@ -101,11 +101,11 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   });
   expect(await rootRes.text()).toContain(`name="Sam list"`);
 
-  // Through <simple-doc carried> in happy-dom: dials `/_live/carry?link=sam-token` even when browser cookie is `foo`
+  // Through <lightsail-doc carried> in happy-dom: dials `/_live/carry?link=sam-token` even when browser cookie is `foo`
   browser.link = "foo";
   enter(`${at}/carry?link=sam-token`);
-  document.body.innerHTML = `<simple-doc id="lists" doc="lists" carried></simple-doc>`;
-  await import("simple/doc");
+  document.body.innerHTML = `<lightsail-doc id="lists" doc="lists" carried></lightsail-doc>`;
+  await import("lightsail/doc");
   await until(() => document.querySelector("#lists > a-list"), "Sam's list via carried link");
   expect(document.querySelector("#lists > a-list")!.getAttribute("name")).toBe("Sam list");
   expect([...states.get(document.querySelector("#lists")!)!]).toEqual([]);

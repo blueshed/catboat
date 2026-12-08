@@ -1,4 +1,4 @@
-import { asks, define, drop, template, Thing } from "simple/thing";
+import { asks, define, drop, template, Thing } from "lightsail/thing";
 
 const display = template(
   `<input part="name" aria-label="This spec's name" />${drop("Delete this spec")}` +

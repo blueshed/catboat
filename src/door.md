@@ -1,4 +1,4 @@
-# A simple document, through its door
+# A lightsail document, through its door
 
 Your link is a member's: you see and may change what that member does, no more.
 

@@ -1,4 +1,4 @@
-import { asks, define, drop, icon, PERSON, template, Thing } from "simple/thing";
+import { asks, define, drop, icon, PERSON, template, Thing } from "lightsail/thing";
 
 const display = template(
   `${icon(PERSON, "kind", "Person")}<button part="words"></button><input part="name" aria-label="My name" hidden />` +

@@ -1,4 +1,4 @@
-// <simple-doc doc="…">: the document on arrival. Each thing in it is an element named by its
+// <lightsail-doc doc="…">: the document on arrival. Each thing in it is an element named by its
 // kind, its body as attributes (and `key`, its id: a body has no field of that name). A page's
 // own custom elements are the view.
 import { attrs } from "./attrs.ts";
@@ -16,7 +16,7 @@ type Said = {
 const WAIT = 1000;
 const LONGEST = 30000;
 
-const docs = new Set<SimpleDoc>();
+const docs = new Set<LightsailDoc>();
 let socket: Promise<WebSocket> | undefined;
 let wait = WAIT;
 /** How the page stands with the server: in (""), `lost` (its socket dropped: it tries again), or `out` (not let
@@ -24,7 +24,7 @@ let wait = WAIT;
  * document says which by a state, `:state(lost)` or `:state(out)`, and in either nothing in it can be used. */
 let state: "" | "lost" | "out" = "";
 let why = "";
-const says = (d: SimpleDoc) => {
+const says = (d: LightsailDoc) => {
   for (const s of ["lost", "out"]) d.states[s === state ? "add" : "delete"](s);
   d.inert = state !== "";
 };
@@ -71,7 +71,7 @@ function dial(ready: (ws: WebSocket) => void) {
  * next socket opens; a write is never kept to be sent late, so its document says it wasn't sent. */
 const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (ws.send(JSON.stringify(m)), true);
 
-export class SimpleDoc extends HTMLElement {
+export class LightsailDoc extends HTMLElement {
   static observedAttributes = ["doc"];
   readonly states = this.attachInternals().states;
   #open = "";
@@ -149,4 +149,4 @@ export class SimpleDoc extends HTMLElement {
     for (const [name, value] of next) el.setAttribute(name, value);
   }
 }
-if (!customElements.get("simple-doc")) customElements.define("simple-doc", SimpleDoc);
+if (!customElements.get("lightsail-doc")) customElements.define("lightsail-doc", LightsailDoc);

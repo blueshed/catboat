@@ -1,14 +1,14 @@
 // The page: its document element and each kind of thing it draws, which spec is open, its one line of words,
 // and where to type.
-import "simple/doc";
+import "lightsail/doc";
 import "./components/a-spec.ts";
 import "./components/the-spec.ts";
 import "./components/a-point.ts";
 import "./components/a-member.ts";
-import type { SimpleDoc } from "simple/doc";
+import type { LightsailDoc } from "lightsail/doc";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const spec = $<SimpleDoc>("spec");
+const spec = $<LightsailDoc>("spec");
 
 /** A refusal (a document's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {
@@ -33,7 +33,7 @@ spec.addEventListener("gone", (e) => {
 });
 
 /** Return writes what's typed (not while a word is still being composed); leaving the field doesn't. */
-const typed = (id: string, doc: SimpleDoc, kind: string, field = "name", more = {}) =>
+const typed = (id: string, doc: LightsailDoc, kind: string, field = "name", more = {}) =>
   $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing) return;
     const input = e.target as HTMLInputElement;

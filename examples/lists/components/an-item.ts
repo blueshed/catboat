@@ -1,4 +1,4 @@
-import { define, drop, template, Thing } from "simple/thing";
+import { define, drop, template, Thing } from "lightsail/thing";
 
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>${drop("Remove")}`,

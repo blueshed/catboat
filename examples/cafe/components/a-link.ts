@@ -1,4 +1,4 @@
-import { AGENT, asks, define, drop, icon, template, Thing } from "simple/thing";
+import { AGENT, asks, define, drop, icon, template, Thing } from "lightsail/thing";
 
 const display = template(
   `${icon(AGENT, "kind", "Agent")}<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +

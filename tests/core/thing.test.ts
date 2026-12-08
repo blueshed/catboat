@@ -1,4 +1,4 @@
-// `simple/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
+// `lightsail/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
 // (default `name` and custom key/blank), link copying (default and custom label), and confirmation dialogs
 // (on × deletion and on a custom trigger/write).
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
@@ -13,7 +13,7 @@ let custom: HTMLElement;
 
 beforeAll(async () => {
   enter("http://localhost/");
-  const { AGENT, asks, define, drop, icon, template, Thing } = await import("simple/thing");
+  const { AGENT, asks, define, drop, icon, template, Thing } = await import("lightsail/thing");
   const display = template(
     `${icon(AGENT, "kind", "Agent")}${icon(AGENT, "quiet")}<button part="words"></button><input part="name" />` +
       drop("Remove") +

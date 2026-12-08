@@ -1,5 +1,5 @@
-/* Lists' own things, over simple/page.css. */
-@import "simple/page.css";
+/* Lists' own things, over lightsail/page.css. */
+@import "lightsail/page.css";
 /* sharing is its maker's: offered once the list is here and says it's mine */
 main:not(:has(the-list[mine="1"])) #new-share,
 main:not(:has(the-list)) #new-item {

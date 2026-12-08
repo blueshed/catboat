@@ -2,7 +2,7 @@
 // the file, walked in order as a person would. (The document element's own tests are tests/core/doc.test.ts.)
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import type { SimpleDoc } from "simple/doc";
+import type { LightsailDoc } from "lightsail/doc";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part, sockets, states, type, until } from "../dom.ts";
@@ -242,7 +242,7 @@ test("a member is removed by whoever may", async () => {
 
 test("another's list says whose it is, and offers no name to change", async () => {
   // as the page would hear it, of a list made by someone else
-  const lists = $<SimpleDoc>("#lists");
+  const lists = $<LightsailDoc>("#lists");
   lists.hear({ doc: "lists", kind: "a-list", id: 7, body: { name: "Walks", by: "Sam", mine: 0 } });
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
   const head = document.createElement("the-list");
@@ -263,7 +263,7 @@ test("another's list says whose it is, and offers no name to change", async () =
 
 test("my own link replaced by me, the browser goes in by the new one", () => {
   const go = spyOn(location, "assign").mockImplementation(() => {});
-  const members = $<SimpleDoc>("#members");
+  const members = $<LightsailDoc>("#members");
   const hear = (id: number, me: number, path: string | null) =>
     members.hear({ doc: "members", kind: "a-member", id, body: path ? { name: `M${id}`, by: "Sam", me, path } : null });
   // told as it is, and told again: nowhere to go

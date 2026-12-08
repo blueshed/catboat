@@ -1,6 +1,6 @@
-# simple
+# lightsail
 
-SQL is the transaction. The document is the communication. simple is the join between them: a
+SQL is the transaction. The document is the communication. lightsail is the join between them: a
 query that answers in JSON, and a change that goes back through it.
 
 Bun and its SQLite: nothing else to run it. To develop it: Bun's types, and happy-dom for the
@@ -44,7 +44,7 @@ filled) and is told what is there in the same words — or nothing, if its `rev`
 ## A link is who you are
 
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
-for a person's own link, a name for one made for an agent. simple asks it and nothing else:
+for a person's own link, a name for one made for an agent. lightsail asks it and nothing else:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
 and a page opened with `?link=<token>` in its address comes in by that link alone (with
 `referrer-policy: no-referrer`, never setting or falling back to the browser's cookie).
@@ -89,17 +89,17 @@ words about its documents: `door(s, words)`.
 
 ## The files
 
-- `src/simple.ts`: `simple(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
+- `src/lightsail.ts`: `lightsail(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
   `Bun.serve`: its shell bundle, the filled page at `path`, and when `carried` a socket taking `?link=…`),
   `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door.
-- `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
+- `src/lightsail-doc.ts`: `<lightsail-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
   document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
   dropped and it tries again, `:state(out)` when it isn't let in and tries no more. In either,
   nothing in a document can be used (it is `inert`) and a write isn't sent: it is refused, in words.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
-  `src/simple.ts` and `src/simple-doc.ts`.
+  `src/lightsail.ts` and `src/lightsail-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 - `src/thing.ts`: `Thing`, what an app's own elements are made from: its display in a shadow DOM,
   named by parts; `write` asked of its document; a question asked in a `<dialog>` before it is
@@ -113,24 +113,24 @@ words about its documents: `door(s, words)`.
 
 `package.json` says what `src/` gives, and an app imports by those names, wherever it is:
 
-| Import            | What it is                                                              |
-| ----------------- | ----------------------------------------------------------------------- |
-| `simple`          | `simple(db)`: the join (`src/simple.ts`)                                |
-| `simple/door`     | `door(s, words)`: the MCP route                                         |
-| `simple/doc`      | `<simple-doc>`, the page's document element                             |
-| `simple/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
-| `simple/page.css` | what every page shares; an app's stylesheet imports it                  |
+| Import               | What it is                                                              |
+| -------------------- | ----------------------------------------------------------------------- |
+| `lightsail`          | `lightsail(db)`: the join (`src/lightsail.ts`)                          |
+| `lightsail/door`     | `door(s, words)`: the MCP route                                         |
+| `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |
+| `lightsail/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
+| `lightsail/page.css` | what every page shares; an app's stylesheet imports it                  |
 
 ## The examples
 
 `examples/lists/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
 the page: its view and triggers are made anew at each start.
 
-The page is `index.html`: it links `lists.css` (which imports `simple/page.css`) and one script,
+The page is `index.html`: it links `lists.css` (which imports `lightsail/page.css`) and one script,
 `page.ts`, which imports each web component, a file of its own in `components/`. A component's
 display is its shadow DOM; it names its parts and the stylesheet reaches them with `::part()`. A
 component never writes: it dispatches `write` (some of its body, or null to be taken away) and
-the `<simple-doc>` it is in hears it.
+the `<lightsail-doc>` it is in hears it.
 
 A page asks in a `<dialog>` of its own, never by the browser's `confirm`, `alert` or `prompt`: those
 aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
@@ -154,7 +154,7 @@ itself; a point is its sayer's to change; a tick on it is somebody else's agreem
 everyone else has ticked is agreed. On the page a point is its words; beneath them who said it,
 in their colour, and its number; and a mark for each of the others, ticked or waited for.
 `spec.sql` is the whole of it beneath the page. It names nothing of lists: like lists, it imports
-only `simple/…`. Its story is `feedback/spec-story.md`.
+only `lightsail/…`. Its story is `feedback/spec-story.md`.
 
 ```bash
 bun run spec

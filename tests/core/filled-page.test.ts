@@ -65,7 +65,7 @@ test("matching rev keeps SSR children, stale rev clears gone things, and quotes/
 
   // a stale rev on a document that is now empty still empties its stale SSR children
   db.run(`delete from list`);
-  const staleEmpty = document.createElement("simple-doc");
+  const staleEmpty = document.createElement("lightsail-doc");
   staleEmpty.setAttribute("doc", "lists");
   staleEmpty.setAttribute("rev", "old");
   const ghost = document.createElement("a-list");

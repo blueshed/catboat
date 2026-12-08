@@ -1,4 +1,4 @@
-import { define, drop, template, Thing } from "simple/thing";
+import { define, drop, template, Thing } from "lightsail/thing";
 
 import { AGENT, hue, icon, members, PERSON, TICK } from "./who.ts";
 

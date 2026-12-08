@@ -2,7 +2,7 @@
 import type { BunRequest } from "bun";
 
 import skill from "./door.md" with { type: "text" };
-import type { Simple, Who } from "./simple.ts";
+import type { Lightsail, Who } from "./lightsail.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -25,7 +25,7 @@ const TOOLS = [
 ];
 
 /** The app's own words for an agent go after the door's. */
-export function door(s: Simple, words = "") {
+export function door(s: Lightsail, words = "") {
   function call(me: Who, name: string, a: Record<string, any>): unknown {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
@@ -80,7 +80,7 @@ export function door(s: Simple, words = "") {
         return done({
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: "simple", version: "0" },
+          serverInfo: { name: "lightsail", version: "0" },
           instructions: `Documents, read and written by name. Your who here is ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
         });
       case "ping":

@@ -9,7 +9,7 @@ import { lists } from "../../examples/lists/server.ts";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const form = process.argv[2] === "mobile" ? "mobile" : "desktop";
-const out = join(tmpdir(), `simple-lighthouse-${process.pid}.json`);
+const out = join(tmpdir(), `lightsail-lighthouse-${process.pid}.json`);
 
 const { db, server } = lists(":memory:", 0, "foo");
 db.run(`update member set name = 'Peter' where id = 1`);

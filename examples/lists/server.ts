@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 
-import { simple } from "simple";
-import { door } from "simple/door";
+import { lightsail } from "lightsail";
+import { door } from "lightsail/door";
 
 import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
@@ -36,7 +36,7 @@ export function lists(
   db.run(`insert into member (id, name) values (1, 'Root') on conflict do nothing`);
   db.run(`delete from member_link where who = 1 and label is null`);
   db.run(`insert into member_link (token, who) values (?, 1)`, [root]);
-  const s = simple(db);
+  const s = lightsail(db);
 
   const server = Bun.serve({
     port,

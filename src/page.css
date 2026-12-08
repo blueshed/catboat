@@ -132,30 +132,30 @@ body > * > input {
 }
 /* the socket is lost (a document says so): the line says that before whatever else it says, for as long as
    it's so; and what's on the page, which may be old, dims */
-body:has(simple-doc:state(lost)) #no {
+body:has(lightsail-doc:state(lost)) #no {
   display: block;
   color: light-dark(#b3261e, #ff8a80);
   border-color: currentColor;
 }
-body:has(simple-doc:state(lost)) #no::before {
+body:has(lightsail-doc:state(lost)) #no::before {
   content: "Not connected";
 }
-body:has(simple-doc:state(lost)) #no:not(:empty)::before {
+body:has(lightsail-doc:state(lost)) #no:not(:empty)::before {
   content: "Not connected · ";
 }
-simple-doc:state(lost) {
+lightsail-doc:state(lost) {
   opacity: 0.5;
 }
 /* and nothing can be written until it's back: a document's things can't be used (it sees to that), nor can
    the page's fields, which keep their places */
-body:has(simple-doc:state(lost)) input {
+body:has(lightsail-doc:state(lost)) input {
   visibility: hidden;
 }
 /* not let in (no link, or one that opens nothing): nothing is here to use, and the line says why, mid-page */
-body:has(simple-doc:state(out)) input {
+body:has(lightsail-doc:state(out)) input {
   display: none;
 }
-body:has(simple-doc:state(out)) #no {
+body:has(lightsail-doc:state(out)) #no {
   top: 40%;
   bottom: auto;
 }
@@ -187,18 +187,18 @@ body:has(simple-doc:state(out)) #no {
   --hue: var(--m6);
 }
 /* what someone is, at the head of their row, and a name that says whose: in their colour */
-simple-doc > ::part(kind) {
+lightsail-doc > ::part(kind) {
   flex: none;
   inline-size: 1.1rem;
   block-size: 1.1rem;
   margin-inline-start: 0.45rem;
   color: var(--hue);
 }
-simple-doc > ::part(whose) {
+lightsail-doc > ::part(whose) {
   color: var(--hue, inherit);
 }
 /* A document, and the things in it: each a row, its display reached by its parts. */
-simple-doc {
+lightsail-doc {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -206,7 +206,7 @@ simple-doc {
 #members {
   margin-top: 2rem;
 }
-simple-doc > * {
+lightsail-doc > * {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -214,10 +214,10 @@ simple-doc > * {
   border-radius: 0.5rem;
 }
 /* every control in a thing starts plain: it looks like the words it is */
-simple-doc > ::part(words),
-simple-doc > ::part(toggle),
-simple-doc > ::part(name),
-simple-doc > ::part(does) {
+lightsail-doc > ::part(words),
+lightsail-doc > ::part(toggle),
+lightsail-doc > ::part(name),
+lightsail-doc > ::part(does) {
   font: inherit;
   color: inherit;
   background: none;
@@ -227,14 +227,14 @@ simple-doc > ::part(does) {
   text-align: start;
   border-radius: 0.25rem;
 }
-simple-doc > ::part(words),
-simple-doc > ::part(toggle) {
+lightsail-doc > ::part(words),
+lightsail-doc > ::part(toggle) {
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: break-word;
 }
 /* each as wide as the next, so down a document's rows they stand in columns */
-simple-doc > ::part(does) {
+lightsail-doc > ::part(does) {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -245,7 +245,7 @@ simple-doc > ::part(does) {
   text-align: center;
 }
 /* a button that asks something of the server is in a form, which takes no room of its own */
-simple-doc > ::part(leave) {
+lightsail-doc > ::part(leave) {
   display: contents;
 }
 /* what a tap does something with, and where the keyboard is */
@@ -255,37 +255,37 @@ simple-doc > ::part(leave) {
   }
 }
 a-member[path]::part(words),
-simple-doc > ::part(open),
-simple-doc > ::part(toggle),
-simple-doc > ::part(does) {
+lightsail-doc > ::part(open),
+lightsail-doc > ::part(toggle),
+lightsail-doc > ::part(does) {
   cursor: pointer;
 }
-simple-doc > ::part(words):focus-visible,
-simple-doc > ::part(open):focus-visible,
-simple-doc > ::part(toggle):focus-visible,
-simple-doc > ::part(name):focus-visible,
-simple-doc > ::part(does):focus-visible,
-simple-doc > ::part(keep):focus-visible,
-simple-doc > ::part(sure):focus-visible {
+lightsail-doc > ::part(words):focus-visible,
+lightsail-doc > ::part(open):focus-visible,
+lightsail-doc > ::part(toggle):focus-visible,
+lightsail-doc > ::part(name):focus-visible,
+lightsail-doc > ::part(does):focus-visible,
+lightsail-doc > ::part(keep):focus-visible,
+lightsail-doc > ::part(sure):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 /* a name written where it stands: a field as wide as its words, plain until it's mine to change */
-simple-doc > ::part(name) {
+lightsail-doc > ::part(name) {
   field-sizing: content;
   min-inline-size: 2ch;
   max-inline-size: 100%;
 }
-simple-doc > ::part(name):read-only {
+lightsail-doc > ::part(name):read-only {
   outline: none;
   cursor: default;
 }
-simple-doc > ::part(whose) {
+lightsail-doc > ::part(whose) {
   font-weight: 400;
   font-size: smaller;
 }
 /* a question the page asks is a dialog of its own, never the browser's */
-simple-doc > ::part(ask) {
+lightsail-doc > ::part(ask) {
   box-sizing: border-box;
   max-width: min(22rem, calc(100% - 2rem));
   padding: 1rem 1.25rem;
@@ -294,22 +294,22 @@ simple-doc > ::part(ask) {
   font-size: 1rem;
   font-weight: 400;
 }
-simple-doc > ::part(ask)::backdrop {
+lightsail-doc > ::part(ask)::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
-simple-doc > ::part(asks) {
+lightsail-doc > ::part(asks) {
   margin: 0 0 1rem;
   text-wrap: pretty;
 }
 /* its buttons keep to the right, what it does furthest right */
-simple-doc > ::part(answers) {
+lightsail-doc > ::part(answers) {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
 }
-simple-doc > ::part(keep),
-simple-doc > ::part(sure) {
+lightsail-doc > ::part(keep),
+lightsail-doc > ::part(sure) {
   font: inherit;
   color: inherit;
   background: none;
@@ -320,7 +320,7 @@ simple-doc > ::part(sure) {
   cursor: pointer;
 }
 /* the default, where Return lands: filled, and red, for what it does can't be undone */
-simple-doc > ::part(sure) {
+lightsail-doc > ::part(sure) {
   color: Canvas;
   background: light-dark(#b3261e, #ff8a80);
   border-color: transparent;
@@ -353,11 +353,11 @@ a-member::part(name) {
   }
   a-member::part(words),
   a-member::part(name),
-  simple-doc > ::part(open),
-  simple-doc > ::part(toggle) {
+  lightsail-doc > ::part(open),
+  lightsail-doc > ::part(toggle) {
     min-block-size: var(--target);
   }
-  simple-doc > ::part(open) {
+  lightsail-doc > ::part(open) {
     align-items: center;
   }
 }

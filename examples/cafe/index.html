@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="The café: front of house, kitchen, and each customer's own order. Built on simple."
+      content="The café: front of house, kitchen, and each customer's own order. Built on lightsail."
     />
     <title>The café</title>
     <link
@@ -18,7 +18,7 @@
     <nav>
       <section id="orders-pane">
         <h2>Orders</h2>
-        <simple-doc id="orders" doc="orders"></simple-doc>
+        <lightsail-doc id="orders" doc="orders"></lightsail-doc>
         <form id="open-order">
           <input id="new-order" placeholder="Table or name" aria-label="New order label" />
           <button type="submit">Open</button>
@@ -26,7 +26,7 @@
       </section>
       <section id="menu-pane">
         <h2>Menu</h2>
-        <simple-doc id="menu" doc="menu"></simple-doc>
+        <lightsail-doc id="menu" doc="menu"></lightsail-doc>
         <form id="add-dish">
           <input id="dish-name" placeholder="Dish" aria-label="Dish name" />
           <input id="dish-price" type="number" min="0" placeholder="p" aria-label="Price in pence" />
@@ -36,7 +36,7 @@
       </section>
       <section id="members-pane">
         <h2>Staff</h2>
-        <simple-doc id="members" doc="members"></simple-doc>
+        <lightsail-doc id="members" doc="members"></lightsail-doc>
         <form id="invite">
           <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
           <label><input id="role-front" type="checkbox" checked /> Front</label>
@@ -48,11 +48,11 @@
     </nav>
     <main id="order-pane" hidden>
       <a class="back" href="#">Orders</a>
-      <simple-doc id="order"></simple-doc>
+      <lightsail-doc id="order"></lightsail-doc>
     </main>
     <section id="kitchen-pane">
       <h2>Kitchen</h2>
-      <simple-doc id="kitchen" doc="kitchen"></simple-doc>
+      <lightsail-doc id="kitchen" doc="kitchen"></lightsail-doc>
     </section>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

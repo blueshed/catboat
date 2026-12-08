@@ -1,5 +1,5 @@
 {
-  "name": "simple",
+  "name": "lightsail",
   "version": "0.0.0",
   "type": "module",
   "private": true,
@@ -18,9 +18,9 @@
     "@types/bun": "^1.4.5"
   },
   "exports": {
-    ".": "./src/simple.ts",
+    ".": "./src/lightsail.ts",
     "./door": "./src/door.ts",
-    "./doc": "./src/simple-doc.ts",
+    "./doc": "./src/lightsail-doc.ts",
     "./thing": "./src/thing.ts",
     "./page.css": "./src/page.css"
   }

@@ -1,4 +1,4 @@
-// simple: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
+// lightsail: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
 // `link (token, who, label)`: a person's own (label null), or one made for an agent (its name).
 // Read is select. Write is insert, update or delete on the view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
@@ -13,12 +13,12 @@ type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: str
 type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
-export type Simple = ReturnType<typeof simple>;
+export type Lightsail = ReturnType<typeof lightsail>;
 
 /** How many documents one page may have open: each is asked again after every write. */
 export const OPEN = 64;
 
-export function simple(db: Database) {
+export function lightsail(db: Database) {
   // each document someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
   // one person's one document, whole, as the view orders it: asked so, the view reads only what is theirs
@@ -179,7 +179,7 @@ export function simple(db: Database) {
         me == null && !carried
           ? raw
           : new HTMLRewriter()
-              .on("simple-doc[doc]", {
+              .on("lightsail-doc[doc]", {
                 element(el) {
                   if (carried) el.setAttribute("carried", "");
                   if (me == null) return;

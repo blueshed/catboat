@@ -1,4 +1,4 @@
-import { define, template, Thing } from "simple/thing";
+import { define, template, Thing } from "lightsail/thing";
 
 const display = template(`<a part="open"><span part="words"></span><small part="whose"></small></a>`);
 

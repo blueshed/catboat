@@ -1,4 +1,4 @@
-import { asks, define, drop, template, Thing } from "simple/thing";
+import { asks, define, drop, template, Thing } from "lightsail/thing";
 
 import { AGENT, icon, members, PERSON, told } from "./who.ts";
 

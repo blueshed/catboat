@@ -1,16 +1,16 @@
 // The page: its document element and each kind of thing it draws, which list is open, its one line of words,
 // and where to type. index.html names this file alone: Bun bundles what it imports.
-import "simple/doc";
+import "lightsail/doc";
 import "./components/a-list.ts";
 import "./components/the-list.ts";
 import "./components/an-item.ts";
 import "./components/a-share.ts";
 import "./components/a-member.ts";
 import "./components/a-link.ts";
-import type { SimpleDoc } from "simple/doc";
+import type { LightsailDoc } from "lightsail/doc";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const list = $<SimpleDoc>("list");
+const list = $<LightsailDoc>("list");
 
 /** A refusal (a document's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {
@@ -35,7 +35,7 @@ list.addEventListener("gone", (e) => {
   if ((e as CustomEvent).detail.kind === "the-list") location.hash = "";
 });
 
-const typed = (id: string, doc: SimpleDoc, kind: string, field = "name") =>
+const typed = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
   // Return writes what's typed; leaving the field doesn't
   $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
     // Return while a word is still being composed (an IME) is the word's

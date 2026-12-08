@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 
-import { simple } from "simple";
-import { door } from "simple/door";
+import { lightsail } from "lightsail";
+import { door } from "lightsail/door";
 
 import page from "./index.html";
 import sql from "./spec.sql" with { type: "text" };
@@ -34,7 +34,7 @@ export function spec(
   db.run(`insert into member (id, name) values (1, 'Root') on conflict do nothing`);
   db.run(`delete from link where who = 1`);
   db.run(`insert into link (token, who) values (?, 1)`, [root]);
-  const s = simple(db);
+  const s = lightsail(db);
 
   const server = Bun.serve({
     port,

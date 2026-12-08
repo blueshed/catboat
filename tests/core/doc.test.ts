@@ -1,8 +1,8 @@
-// The document element, in happy-dom, against a real server: a page of nothing but `<simple-doc>`s (the things
+// The document element, in happy-dom, against a real server: a page of nothing but `<lightsail-doc>`s (the things
 // in them are plain elements), walked in order. Lost, back, what it's told and asks and leaves, lost again, out.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import type { SimpleDoc } from "simple/doc";
+import type { LightsailDoc } from "lightsail/doc";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../dom.ts";
@@ -28,8 +28,8 @@ let waiting: ReturnType<typeof spyOn> | undefined;
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
   document.body.innerHTML =
-    `<simple-doc id="lists" doc="lists"></simple-doc><simple-doc id="members" doc="members"></simple-doc>` +
-    `<main><simple-doc id="list" doc="list/1"></simple-doc></main><p id="no"></p>`;
+    `<lightsail-doc id="lists" doc="lists"></lightsail-doc><lightsail-doc id="members" doc="members"></lightsail-doc>` +
+    `<main><lightsail-doc id="list" doc="list/1"></lightsail-doc></main><p id="no"></p>`;
   // a page says a document's refusal where it likes: here, in its one line
   addEventListener("no", (e) => ($("#no").textContent = (e as CustomEvent).detail));
 });
@@ -43,7 +43,7 @@ test("with no server to be had, the page says it's lost, and tries again more sl
     waits.push({ ms, run })) as never);
   browser.link = "foo";
   browser.down = true;
-  await import("simple/doc");
+  await import("lightsail/doc");
   expect(stands("#lists")).toBe(""); // not yet tried
   await until(() => waits.length === 1, "the first try to end");
   // lost: nothing in a document can be used, and nothing is said in words (the stylesheet says it)
@@ -69,7 +69,7 @@ test("the server back, it opens what the page names, and draws each thing", asyn
 });
 
 test("the document element: what it's told, what it asks, and what it leaves", async () => {
-  const doc = $<SimpleDoc>("#list");
+  const doc = $<LightsailDoc>("#list");
   // a field a body no longer has is taken off; `key` is the thing's id, whatever a body says
   doc.hear({ doc: doc.doc, kind: "an-item", id: 9, body: { text: "tea", done: 1, key: "x", note: "hot" } });
   const tea = all("#list > an-item").at(-1)!;
@@ -109,7 +109,7 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   await until(() => $("#list > the-list"), "the list, opened again");
   expect(sent.mock.calls[1]![0]).toBe(JSON.stringify({ open: "list/1" }));
   // named while off the page, it waits
-  const loose = document.createElement("simple-doc");
+  const loose = document.createElement("lightsail-doc");
   loose.setAttribute("doc", "lists");
   await Bun.sleep(10);
   expect(sent.mock.calls.length).toBe(2);
@@ -121,7 +121,7 @@ test("a socket lost is opened again, and every document with it", async () => {
   // a write while it closes is not sent, and the page says so; what's open is opened again by the next
   const sent = spyOn(lost, "send");
   lost.close();
-  $<SimpleDoc>("#lists").write("a-list", null, { name: "Lost" });
+  $<LightsailDoc>("#lists").write("a-list", null, { name: "Lost" });
   await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
   expect(sent).not.toHaveBeenCalled();
   // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
@@ -135,8 +135,8 @@ test("a socket lost is opened again, and every document with it", async () => {
   $("#list").setAttribute("doc", "list/1");
   // every document says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
-  $<SimpleDoc>("#members").open();
-  const stray = document.body.appendChild(document.createElement("simple-doc")) as SimpleDoc;
+  $<LightsailDoc>("#members").open();
+  const stray = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
   stray.setAttribute("doc", "lists");
   expect(stands(stray)).toBe("lost!");
   // a write made meanwhile isn't kept to be sent late: it isn't sent, and its document says so
@@ -167,13 +167,13 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);
-  $<SimpleDoc>("#lists").write("a-list", null, { name: "Mine still?" });
+  $<LightsailDoc>("#lists").write("a-list", null, { name: "Mine still?" });
   await until(() => said() === "That link opens nothing.", "the page to say so");
   // out, not lost: it isn't trying, and nothing can be used
   expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
   // what's written after is not sent, and the page goes on saying why
   $("#no").textContent = "";
-  $<SimpleDoc>("#lists").write("a-list", null, { name: "And now?" });
+  $<LightsailDoc>("#lists").write("a-list", null, { name: "And now?" });
   await until(() => said() === "That link opens nothing.", "the page to say so again");
   await Bun.sleep(1100);
   expect(sockets.length).toBe(tries);

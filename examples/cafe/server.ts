@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 
-import { simple } from "simple";
-import { door } from "simple/door";
+import { lightsail } from "lightsail";
+import { door } from "lightsail/door";
 
 import sql from "./cafe.sql" with { type: "text" };
 import page from "./index.html";
@@ -40,7 +40,7 @@ export function cafe(
   db.run(`insert into member (id, name, front, kitchen) values (1, 'Root', 1, 0) on conflict do nothing`);
   db.run(`delete from member_link where member = 1 and label is null`);
   db.run(`insert into member_link (token, member) values (?, 1)`, [root]);
-  const s = simple(db);
+  const s = lightsail(db);
 
   const server = Bun.serve({
     port,

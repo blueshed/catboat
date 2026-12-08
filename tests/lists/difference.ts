@@ -3,7 +3,7 @@
 // write through a document: the write itself, and the difference told after it (no sockets).
 import { Database } from "bun:sqlite";
 
-import { simple } from "simple";
+import { lightsail } from "lightsail";
 
 const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
 
@@ -45,7 +45,7 @@ function run(c: Case) {
       } else share.run(p);
     }
   })();
-  const s = simple(db);
+  const s = lightsail(db);
   const docOf = (p: number) => `list/${c.shared ? 1 : p}`;
   const opened = performance.now();
   for (let p = 1; p <= (c.open === "all" ? c.people : c.open === "one" ? 1 : c.open); p++) {

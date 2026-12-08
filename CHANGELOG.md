@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **It is called lightsail** (Peter, 8 Dec 2026: "let's call this project lightsail and push
+  to github as private"; then "Rename it all"). Until now it was `simple`. The package and its
+  imports (`lightsail`, `lightsail/door`, `lightsail/doc`, `lightsail/thing`,
+  `lightsail/page.css`), the function (`lightsail(db)`), the page's element
+  (`<lightsail-doc>`), the files (`src/lightsail.ts`, `src/lightsail-doc.ts`) and the README.
+  Private at github.com/blueshed/lightsail. Entries below, and the reviews in `feedback/`,
+  say `simple`, `<simple-doc>` and `src/simple.ts`, as it was when they were written.
+
 - **An agent is told no link** (Peter, 8 Dec 2026: "let's fix that leak"). In lists an agent
   acted as its member, the same who, so through the door it read `members` as they do, and
   their own row carries their sign-in link: the lesser key could read the greater. Found on

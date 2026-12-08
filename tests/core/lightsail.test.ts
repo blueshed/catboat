@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { OPEN, simple } from "simple";
+import { lightsail, OPEN } from "lightsail";
 
 import { lists } from "../../examples/lists/server.ts";
 
@@ -427,7 +427,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   ]);
   // the skill, and the app's own words after it
   const skill = await claude.call("read_skill");
-  expect(skill).toContain("# A simple document, through its door");
+  expect(skill).toContain("# A lightsail document, through its door");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
   const post = (body: string) => fetch(at + link.body!.path, { method: "POST", body });
@@ -580,7 +580,7 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
 });
 
 test("a store from before agents had a who of their own is brought forward, with its links", () => {
-  const file = `${require("node:os").tmpdir()}/simple-old-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/lightsail-old-${process.pid}.sqlite`;
   const old = new (require("bun:sqlite").Database)(file);
   old.run(`create table member (id integer primary key, name unique, inviter integer)`);
   old.run(`create table link (id integer primary key, token unique, who integer, label)`);
@@ -618,7 +618,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   const revs = (html: string) => {
     const out: Record<string, string | null> = {};
     new HTMLRewriter()
-      .on("simple-doc", {
+      .on("lightsail-doc", {
         element(el) {
           out[el.getAttribute("id")!] = el.getAttribute("rev");
         },
@@ -668,13 +668,15 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
 
   // in production (`fresh = false`) the shell is fetched once and kept
   let shells = 0;
-  const prod = simple(db);
+  const prod = lightsail(db);
   const srv = Bun.serve({
     port: 0,
     routes: {
       ...prod.page("/", () => {
         shells++;
-        return new Response(`<simple-doc doc="lists"></simple-doc>`, { headers: { "content-type": "text/html" } });
+        return new Response(`<lightsail-doc doc="lists"></lightsail-doc>`, {
+          headers: { "content-type": "text/html" },
+        });
       }),
     },
     websocket: prod.websocket,

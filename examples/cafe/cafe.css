@@ -1,5 +1,5 @@
-/* The café's own things, over simple/page.css. */
-@import "simple/page.css";
+/* The café's own things, over lightsail/page.css. */
+@import "lightsail/page.css";
 
 body {
   --page: 62rem;
@@ -29,12 +29,12 @@ body:not(.customer):not(:has(a-member[me="1"][front="1"])) #invite,
 body:not(.customer):not(:has(a-member[me="1"][kitchen="1"])) #kitchen-pane {
   display: none;
 }
-body:has(simple-doc:state(lost)) form,
-body:has(simple-doc:state(lost)) #new-link {
+body:has(lightsail-doc:state(lost)) form,
+body:has(lightsail-doc:state(lost)) #new-link {
   visibility: hidden;
 }
-body:has(simple-doc:state(out)) form,
-body:has(simple-doc:state(out)) #new-link {
+body:has(lightsail-doc:state(out)) form,
+body:has(lightsail-doc:state(out)) #new-link {
   display: none;
 }
 
@@ -269,8 +269,8 @@ an-order-line::part(subtotal) {
   font-size: 0.9rem;
   white-space: nowrap;
 }
-simple-doc[doc="order"] an-order-line::part(does),
-simple-doc:not(:has(the-order[status="open"], the-order[status="in"])) an-order-line::part(does) {
+lightsail-doc[doc="order"] an-order-line::part(does),
+lightsail-doc:not(:has(the-order[status="open"], the-order[status="in"])) an-order-line::part(does) {
   display: none;
 }
 /* Kitchen tickets */
