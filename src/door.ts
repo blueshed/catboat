@@ -42,6 +42,18 @@ export function door(s: Simple, words = "") {
         .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as any)
         .filter((t) => t.who === me && t.doc === a.doc)
         .map(({ kind, id, body }) => ({ kind, id, body }));
+    } catch (e) {
+      // a write that did nothing: which nothing is said from what the document holds for them, so an agent
+      // (who can't see a page) knows what to do next
+      if ((e as Error).message !== "nothing changed") throw e;
+      const { doc, kind, id } = a;
+      if (!things.length && !s.list(me).includes(doc))
+        throw new Error(`no document called ${doc} is yours to write: see list_docs`);
+      if (name === "add_thing") throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`);
+      if (!things.some((t) => t.kind === kind && String(t.id) === String(id)))
+        throw new Error(`there is no ${kind} ${id} in ${doc}`);
+      if (name === "remove_thing") throw new Error(`${kind} ${id} isn't taken away through ${doc}`);
+      throw new Error("nothing changed: it is already so, or those fields are read, not written");
     } finally {
       s.close(me, [a.doc]);
     }
@@ -69,8 +81,7 @@ export function door(s: Simple, words = "") {
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "simple", version: "0" },
-          instructions:
-            `Documents, read and written by name. You act as member ${me}. Before a first write, read_skill.\n\n${words}`.trim(),
+          instructions: `Documents, read and written by name. You act as member ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
         });
       case "ping":
         return done({});

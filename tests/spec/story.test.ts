@@ -4,6 +4,9 @@ import { afterEach, expect, test } from "bun:test";
 
 import { spec } from "../../examples/spec/server.ts";
 
+/** What the door says of an edit that changed nothing. */
+const same = "nothing changed: it is already so, or those fields are read, not written";
+
 type Said = { doc?: string; kind?: string; id?: number; body?: Record<string, any> | null; no?: string };
 
 const stops: (() => void)[] = [];
@@ -153,7 +156,7 @@ test("2, 3, 4: each says what it thinks, and every point says whose it is", asyn
   expect(await gemini("add_thing", { ...say, body: { text: " " } })).toEqual({ no: "a point needs words" });
   // a spec there isn't has nothing to say a point in
   expect(await claude("add_thing", { doc: "spec/99", kind: "a-point", body: { text: "x" } })).toEqual({
-    no: "nothing changed",
+    no: "no document called spec/99 is yours to write: see list_docs",
   });
 });
 
@@ -170,7 +173,7 @@ test("5, 7, 8: a tick is somebody's, nobody ticks their own, and a point everyon
   expect(await gemini("edit_thing", point(said.id, { ticked: null }))).toEqual({ no: "ticked is 0 or 1" });
   const [ticked] = await gemini("edit_thing", point(said.id, { ticked: true }));
   expect(ticked.body).toMatchObject({ ticked: 1, ticks: "Gemini", waits: "Peter" });
-  expect(await gemini("edit_thing", point(said.id, { ticked: 1 }))).toEqual({ no: "nothing changed" });
+  expect(await gemini("edit_thing", point(said.id, { ticked: 1 }))).toEqual({ no: same });
   expect(await waiting(gemini)).toBe(null);
   // Peter sees whose tick it is, and that it waits for him; his tick agrees it
   expect((await peter.next())[0]!.body).toMatchObject({ ticked: 0, ticks: "Gemini", waits: "Peter" });
@@ -192,9 +195,7 @@ test("6: only who said a point changes it or takes it away, and changed it loses
   });
   expect(await gemini("remove_thing", point(said.id, null))).toEqual({ no: "only who said a point takes it away" });
   expect(await claude("edit_thing", point(said.id, { text: " " }))).toEqual({ no: "a point needs words" });
-  expect(await claude("edit_thing", point(said.id, { text: " A who is a person. " }))).toEqual({
-    no: "nothing changed",
-  });
+  expect(await claude("edit_thing", point(said.id, { text: " A who is a person. " }))).toEqual({ no: same });
   const [changed] = await claude("edit_thing", point(said.id, { text: "A who is a bearer." }));
   expect(changed.body).toMatchObject({ text: "A who is a bearer.", ticks: null, waits: "Peter, Gemini" });
   expect(await claude("remove_thing", point(said.id, null))).toEqual([{ kind: "a-point", id: said.id, body: null }]);
@@ -226,15 +227,22 @@ test("whoever invited a member removes them: their link opens nothing, and their
   await gemini("add_thing", { doc, kind: "a-point", body: { text: "Gemini's." } });
   const [said] = await claude("add_thing", { doc, kind: "a-point", body: { text: "Claude's." } });
   await gemini("edit_thing", point(said.id, { ticked: 1 }));
-  // those Gemini invited pass to whoever invited Gemini
-  await gemini("add_thing", { doc: "members", kind: "a-member", body: { name: "Sam" } });
+  // people invite; an agent doesn't
+  expect(await gemini("add_thing", { doc: "members", kind: "a-member", body: { name: "Sam" } })).toEqual({
+    no: "an agent doesn't invite",
+  });
+  // Dana, whom Peter invited, invited Sam
+  db.run(`insert into member (id, name, inviter) values (4, 'Dana', 1), (5, 'Sam', 4)`);
+  db.run(`insert into link (who) values (4), (5)`);
   expect(await claude("remove_thing", member(3))).toEqual({ no: "you remove only those you invited" });
   expect(await claude("remove_thing", member(2))).toEqual({ no: "you remove only those you invited" });
   // Peter at another page, with only who's in open: the first member stays, and he hears Gemini go
   const root = await page("foo");
-  await root.says({ open: "members" }, 4);
+  await root.says({ open: "members" }, 5);
   expect(await root.say(member(1))).toEqual({ doc: "members", no: "you remove only those you invited" });
   expect(await root.say(member(3))).toEqual(member(3));
+  // those Dana invited pass to whoever invited Dana
+  await root.say(member(4));
   expect(await gemini("list_docs")).toEqual({ no: "That link opens nothing." });
   expect(db.query(`select by, text from point`).all()).toEqual([{ by: 2, text: "Claude's." }]);
   expect(db.query(`select count(*) n from tick`).get()).toEqual({ n: 0 });

@@ -62,8 +62,10 @@ select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'me', m.i
     'path', iif(me.id in (m.id, m.inviter), iif(l.label is null, '/in/', '/mcp/') || l.token, null))
   from member me join member m join link l on l.who = m.id;
 
--- Members. An invitation is a link: a person's, or (agent) an agent's, which is then a member itself.
+-- Members. An invitation is a link: a person's, or (agent) an agent's, which is then a member itself. People
+-- invite; an agent doesn't.
 create trigger invite instead of insert on document when new.doc = 'members' and new.kind = 'a-member' begin
+  select raise(abort, 'an agent doesn''t invite') where exists (select 1 from link where who = new.who and label is not null);
   select raise(abort, 'somebody has that name') where exists (select 1 from member where name = trim(new.body ->> 'name'));
   insert into member (name, inviter) values (trim(new.body ->> 'name'), new.who);
   insert into link (who, label) values (last_insert_rowid(), iif(new.body ->> 'agent', 'agent', null));

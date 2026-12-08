@@ -3,7 +3,7 @@
 // Read is select. Write is insert, update or delete on the view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
 
-import type { BunRequest, Server, ServerWebSocket } from "bun";
+import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs } from "./attrs.ts";
 
@@ -11,6 +11,7 @@ export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
+type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Simple = ReturnType<typeof simple>;
 
@@ -151,19 +152,37 @@ export function simple(db: Database) {
     return tell(by);
   }
 
-  /** `/`: the page from `/_shell`, each `<simple-doc doc="…">` filled for its viewer (kept once, unless `fresh`). */
-  function page(fresh = false) {
+  /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
+   * closed with 4401 and the words for why. A carried socket takes `?link=…` alone and never falls back to a cookie. */
+  const upgrade = (carried: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
+    server = s;
+    if (!here(req)) return new Response("not from here", { status: 403 });
+    // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
+    // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
+    const link = carried ? (new URL(req.url).searchParams.get("link") ?? "") : (req.cookies.get("link") ?? "");
+    const me = who(link);
+    const no = me != null ? undefined : carried || link ? SHUT[1] : "You need your link to come in.";
+    if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } })) return new Response(null, { status: 400 });
+  };
+
+  /** Routes for one page to spread into `Bun.serve({ routes })`: its shell bundle, the filled page at `path`
+   * (cached once, unless `fresh`), and — when `carried` — its own socket taking `?link=…` from the address. */
+  function page(path: string, html: Shell, { fresh = false, carried = false } = {}) {
+    const suffix = path === "/" ? "" : path;
+    const from = `/_shell${suffix}`;
     let shell: Promise<string> | undefined;
-    const load = (s: Server<Socket["data"]>) => fetch(new URL("/_shell", s.url)).then((r) => r.text());
-    return async (req: BunRequest<"/">, s: Server<Socket["data"]>) => {
-      const html = await (fresh ? load(s) : (shell ??= load(s)));
-      const me = who(req.cookies.get("link"));
+    const load = (s: Server<Socket["data"]>) => fetch(new URL(from, s.url)).then((r) => r.text());
+    const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
+      const raw = await (fresh ? load(s) : (shell ??= load(s)));
+      const me = who(carried ? new URL(req.url).searchParams.get("link") : req.cookies.get("link"));
       const body =
-        me == null
-          ? html
+        me == null && !carried
+          ? raw
           : new HTMLRewriter()
               .on("simple-doc[doc]", {
                 element(el) {
+                  if (carried) el.setAttribute("carried", "");
+                  if (me == null) return;
                   const doc = el.getAttribute("doc");
                   if (!doc) return;
                   const { things } = ask.get(me, doc)!;
@@ -171,11 +190,20 @@ export function simple(db: Database) {
                   el.setInnerContent((JSON.parse(things) as Thing[]).map(tag).join(""), { html: true });
                 },
               })
-              .transform(html);
-      return new Response(body, {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-      });
+              .transform(raw);
+      const headers: Record<string, string> = {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      };
+      if (carried) headers["referrer-policy"] = "no-referrer";
+      return new Response(body, { headers });
     };
+    const routes: Record<string, Shell | typeof serve | ReturnType<typeof upgrade>> = {
+      [from]: html,
+      [path]: serve,
+    };
+    if (carried) routes[`/_live${suffix}`] = upgrade(true);
+    return routes;
   }
 
   return {
@@ -185,7 +213,7 @@ export function simple(db: Database) {
     close,
     write,
     page,
-    /** The HTTP routes to spread into `Bun.serve({ routes: { "/": s.page(dev), "/_shell": page, ...s.routes } })`. */
+    /** The HTTP routes to spread into `Bun.serve({ routes: { ...s.page("/", page, { fresh: dev }), ...s.routes } })`. */
     routes: {
       /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
       "/in/:link"(req: BunRequest<"/in/:link">) {
@@ -209,19 +237,8 @@ export function simple(db: Database) {
         req.cookies.delete({ name: "link", path: "/" });
         return new Response(null, { status: 303, headers: { location: "/" } });
       },
-      /** `/live`: the route a page's socket comes in by, from this site's own pages alone. One that isn't let in
-       * is told so by its socket, closed with 4401 and the words for why. */
-      "/live"(req: BunRequest<"/live">, s: Server<Socket["data"]>) {
-        server = s;
-        if (!here(req)) return new Response("not from here", { status: 403 });
-        // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
-        // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-        const link = req.cookies.get("link") ?? "";
-        const me = who(link);
-        const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
-        if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } }))
-          return new Response(null, { status: 400 });
-      },
+      /** `/live`: the route a page's socket comes in by, from this site's own pages alone (cookie only). */
+      "/live": upgrade(false),
     },
     websocket: {
       open(ws: Socket) {

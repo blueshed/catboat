@@ -7,7 +7,14 @@ import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
 import sql from "./lists.sql" with { type: "text" };
 
-const words = `Lists, shared by their maker. "lists" holds the lists you see; "list/<id>" holds one: itself (the-list: name it there, or remove it to delete the list and all on it), its items (an-item: text, done 0 or 1) and who it's shared with (a-share: add one by name). "members" holds who's in (a-member: path is their link, where you may see it) and the links you made for agents (a-link).`;
+const words = `Lists, shared by their maker.
+
+- \`lists\`: the lists you see (a-list: name; by: whose it is; mine: 1 if yours; colour: the page's colour for its maker). Add one to make a list.
+- \`list/<id>\`: one list: itself (the-list: name it there, or remove it to delete the list and all on it, if it is yours), its items (an-item: text; done: 0 or 1) and who it's shared with (a-share: add one by name, if the list is yours).
+- \`members\`: who's in (a-member: name; by: who invited them; me: 1 on your own row; yours: 1 if you may remove them; path: their link, where it is yours to see) and the links you made for agents (a-link: name, path).
+
+- Add an item: \`add_thing {"doc": "list/1", "kind": "an-item", "body": {"text": "bread"}}\`.
+- Tick it: \`edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}\`.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
@@ -31,8 +38,7 @@ export function lists(
   const server = Bun.serve({
     port,
     routes: {
-      "/": s.page(dev),
-      "/_shell": page,
+      ...s.page("/", page, { fresh: dev }),
       ...s.routes,
       "/mcp/:link": door(s, words),
     },

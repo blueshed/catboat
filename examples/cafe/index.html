@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="The café: front of house, kitchen, and each customer's own order. Built on simple."
+    />
+    <title>The café</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%231d5fd1'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./cafe.css" />
+  </head>
+  <body>
+    <nav>
+      <section id="orders-pane">
+        <h2>Orders</h2>
+        <simple-doc id="orders" doc="orders"></simple-doc>
+        <form id="open-order">
+          <input id="new-order" placeholder="Table or name" aria-label="New order label" />
+          <button type="submit">Open</button>
+        </form>
+      </section>
+      <section id="menu-pane">
+        <h2>Menu</h2>
+        <simple-doc id="menu" doc="menu"></simple-doc>
+        <form id="add-dish">
+          <input id="dish-name" placeholder="Dish" aria-label="Dish name" />
+          <input id="dish-price" type="number" min="0" placeholder="p" aria-label="Price in pence" />
+          <input id="dish-count" type="number" min="0" placeholder="Count" aria-label="Dish count" />
+          <button type="submit">Add</button>
+        </form>
+      </section>
+      <section id="members-pane">
+        <h2>Staff</h2>
+        <simple-doc id="members" doc="members"></simple-doc>
+        <form id="invite">
+          <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
+          <label><input id="role-front" type="checkbox" checked /> Front</label>
+          <label><input id="role-kitchen" type="checkbox" /> Kitchen</label>
+          <button type="submit">Invite</button>
+        </form>
+        <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
+      </section>
+    </nav>
+    <main>
+      <section id="order-pane" hidden>
+        <simple-doc id="order"></simple-doc>
+      </section>
+      <section id="kitchen-pane">
+        <h2>Kitchen</h2>
+        <simple-doc id="kitchen" doc="kitchen"></simple-doc>
+      </section>
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>

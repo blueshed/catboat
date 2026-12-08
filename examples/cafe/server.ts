@@ -1,0 +1,54 @@
+import { Database } from "bun:sqlite";
+
+import { simple } from "simple";
+import { door } from "simple/door";
+
+import sql from "./cafe.sql" with { type: "text" };
+import page from "./index.html";
+import orderPage from "./order.html";
+
+const words = `The café: front of house, kitchen, and each customer's own order.
+
+- \`menu\` (front of house and kitchen): dishes (a-dish: name; price in whole pence; count, where 0 is 86'd). Both roles add, rename, reprice, set count, or remove dishes not on an active order.
+- \`orders\` (front of house): active orders (an-order: label, status, total, dishes, path — the customer's link). Add one to open an order.
+- \`order/<id>\` (front of house): one order itself (the-order: label, status, total, path; edit \`label\` or \`status\`, never both; status moves \`open\` -> \`in\` -> [kitchen] -> \`run\` -> \`paid\`, or \`void\` before fired) and its lines (an-order-line: dish, name, qty, price, subtotal).
+- \`kitchen\` (kitchen): tickets rung in, fired, or up (a-ticket: label, status) and their lines (a-ticket-line: ticket, name, qty).
+- \`members\`: staff (a-member: name, front, kitchen, by, me, yours, path) and your own agent links (a-link: name, path). Front of house invites.
+
+Worked calls:
+- Add a dish: \`add_thing {"doc": "menu", "kind": "a-dish", "body": {"name": "Croissant", "price": 320, "count": 6}}\`.
+- Open an order: \`add_thing {"doc": "orders", "kind": "an-order", "body": {"label": "Window"}}\`.
+- Put a dish on it: \`add_thing {"doc": "order/1", "kind": "an-order-line", "body": {"dish": 1, "qty": 2}}\`.
+- Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "id": 1, "body": {"status": "in"}}\`.
+- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "id": 1, "body": {"status": "fired"}}\` then \`"up"\`.`;
+
+/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else. */
+export const dev = process.env.NODE_ENV !== "production";
+export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
+
+export function cafe(
+  file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
+  port = Number(process.env.PORT ?? 3450),
+  root = ROOT,
+) {
+  if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
+  const db = new Database(file);
+  db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  db.run(sql);
+  db.run(`insert into member (id, name, front, kitchen) values (1, 'Root', 1, 0) on conflict do nothing`);
+  db.run(`delete from member_link where member = 1 and label is null`);
+  db.run(`insert into member_link (token, member) values (?, 1)`, [root]);
+  const s = simple(db);
+
+  const server = Bun.serve({
+    port,
+    routes: {
+      ...s.page("/", page, { fresh: dev }),
+      ...s.page("/order", orderPage, { fresh: dev, carried: true }),
+      ...s.routes,
+      "/mcp/:link": door(s, words),
+    },
+    websocket: s.websocket,
+  });
+  return { db, server };
+}

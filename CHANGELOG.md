@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+- **The café** (`examples/cafe`, written by Gemini to the story in `feedback/cafe-spec.md`;
+  Peter, of what it was for: "a story that expressed the use cases that would give crisp
+  expression to anonymous and roles"). Front of house, kitchen, and each customer's own
+  order. A role is the documents you're given: `only front of house invites` is the one place
+  a write asks who is writing. A customer is a who, known by their order's link, and reads
+  one document. The count crosses roles: the kitchen sets it on the menu, and a dish put on
+  an order takes from it; at none it is 86'd. `bun run cafe`, port 3450.
+  - **The one thing asked of `src/`:** a page may say its link is carried in its own address
+    (`s.page(path, html, { carried: true })`), and its socket with it. A carried link is the
+    only one asked there, never the browser's own, so Ana opens a customer's order and stays
+    Ana. Only a page that says so takes one.
+  - **Reviewed by Claude** (`feedback/006-d8a3017.md`), walked in a browser as Ana, Ben and a
+    customer. Done from it: the customer's page has no button (the test now looks at what is
+    drawn); a carried link is taken only where a page asks for it; an order's lines keep each
+    dish's name and price as rung in, so a paid order's total holds and a dish can leave the
+    menu; `Thing` asks before anything that can't be undone, by any button, and copies a link
+    by whatever the thing is called (the order's component is 71 lines, from 95); a dish's
+    name and price are changed at the page; the story is tested a few lines at a time; the
+    café's words for agents list each document and field.
+  - Not done: the members part is written three times, in lists, spec and the café (todo 30).
+    Tests for it are `tests/cafe`, which alone hold all of the café.
+    55 tests, 585 expects, every line and function; Lighthouse 100, 100, 100, 100 on lists.
+
+- **The door, after four Claudes used it knowing nothing** (Peter, 8 Dec 2026: "can you run
+  get claudes of different models to test the mcp?"). Haiku, Sonnet, Opus and a fresh Fable
+  were each given a spec door link and no more. All four came in and wrote at about their
+  eighth call, first time. What more than one of them said, and what was done:
+  - **A write that did nothing says which nothing** (`src/door.ts`; three of four). It was
+    `nothing changed` for five different things. Now: `no document called … is yours to
+write: see list_docs`; `there is no <kind> <id> in <doc>`; `nothing was added: <doc> takes
+no such <kind> from you`; `<kind> <id> isn't taken away through <doc>`; and `nothing
+changed: it is already so, or those fields are read, not written`. Said from what the
+    document holds for them; a page is told as before.
+  - **Said once** (three of four): the greeting says who you are and to read the skill; the
+    app's words are in the skill alone. The skill lists each answer and what to do.
+  - **Every field explained, and a worked write** (all four): spec's and lists' words name
+    each document, each field and whether it is written or read, with the call that adds and
+    the call that ticks.
+  - **In spec an agent doesn't invite.** It could (anyone invited), and one did, as a probe.
+    Nobody had chosen that. An agent still starts a spec.
+  - Not done: a name that is no document reads as an empty one (todo 28); a point changed
+    after you ticked it says nothing of what it said before (todo 29).
+
 - **Review 005 (`feedback/005-3fef0f9.md`), all findings done.**
   - **Accessible icons, marks, and contrast** (Lighthouse was failing `svg-img-alt` on lists and
     `svg-img-alt`, `aria-prohibited-attr`, and `color-contrast` on spec): `icon()` (`src/thing.ts`)

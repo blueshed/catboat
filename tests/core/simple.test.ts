@@ -378,7 +378,7 @@ test("a document closed is told no more", async () => {
 });
 
 test("an agent comes through the door by a link of its member's own", async () => {
-  const { at, agent, visit, peter, doc, milk } = await shopping();
+  const { at, agent, visit, peter, doc, milk, made } = await shopping();
   const link = await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
   expect(link.body).toEqual({ name: "claude", colour: 1, path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/) });
   // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
@@ -413,7 +413,10 @@ test("an agent comes through the door by a link of its member's own", async () =
 
   const hello = await claude.rpc("initialize", { protocolVersion: "2025-06-18" });
   expect(hello.result.protocolVersion).toBe("2025-06-18");
-  expect(hello.result.instructions).toContain("You act as member 1");
+  // it says who you are and where to read the rest, once: the app's words are in the skill
+  expect(hello.result.instructions).toBe(
+    "Documents, read and written by name. You act as member 1. Before anything else, read_skill: it says how this door is used and what this app is.",
+  );
   expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
     "read_skill",
     "list_docs",
@@ -453,7 +456,21 @@ test("an agent comes through the door by a link of its member's own", async () =
 
   // refused as a page is; and a verb without what it needs says so, and never does another's work
   const edit = (args: object) => claude.call("edit_thing", { doc, kind: "an-item", ...args });
-  expect(await edit({ id: 999, body: { done: 1 } })).toEqual({ no: "nothing changed" });
+  // a write that did nothing says which nothing: no such thing, already so, no such document, not a thing
+  // that document takes, not taken away there
+  expect(await edit({ id: 999, body: { done: 1 } })).toEqual({ no: `there is no an-item 999 in ${doc}` });
+  expect(await edit({ id: milk.id, body: { text: milk.body!.text } })).toEqual({
+    no: "nothing changed: it is already so, or those fields are read, not written",
+  });
+  expect(await claude.call("add_thing", { doc: "list/999", kind: "an-item", body: { text: "x" } })).toEqual({
+    no: "no document called list/999 is yours to write: see list_docs",
+  });
+  expect(await claude.call("add_thing", { doc, kind: "a-note", body: { text: "x" } })).toEqual({
+    no: `nothing was added: ${doc} takes no such a-note from you`,
+  });
+  expect(await claude.call("remove_thing", { doc: "lists", kind: "a-list", id: made.id })).toEqual({
+    no: `a-list ${made.id} isn't taken away through lists`,
+  });
   expect(await edit({ id: milk.id, body: { text: "" } })).toEqual({ no: "an item needs words" });
   expect(await edit({ body: { text: "not an add" } })).toEqual({ no: "edit_thing needs id" });
   expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a document is named in words" });
@@ -614,12 +631,12 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   const srv = Bun.serve({
     port: 0,
     routes: {
-      "/": prod.page(),
-      "/_shell": () => {
+      ...prod.page("/", () => {
         shells++;
         return new Response(`<simple-doc doc="lists"></simple-doc>`, { headers: { "content-type": "text/html" } });
-      },
+      }),
     },
+    websocket: prod.websocket,
   });
   stops.push(() => srv.stop(true));
   expect(await (await fetch(srv.url, { headers: { cookie: "link=foo" } })).text()).toContain("Shopping");

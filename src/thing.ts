@@ -8,7 +8,7 @@ export const template = (html: string) => Object.assign(document.createElement("
 /** A small button that takes the thing away. */
 export const drop = (label: string) => `<button part="does drop" aria-label="${label}" title="${label}">×</button>`;
 
-/** A question asked before the thing is taken away (`{name}` is its name), in a dialog of its own, never the
+/** A question asked before an irreversible action (`{name}` is its name), in a dialog of its own, never the
  * browser's, which isn't shown everywhere. Laid out as Apple's guidelines say: its buttons to the right, what
  * it does furthest right, and that the default (`autofocus`: the keyboard starts there). A button of the
  * dialog's own form closes it with its value. Return does it; Escape cancels. */
@@ -38,16 +38,11 @@ export abstract class Thing extends HTMLElement {
     super();
     this.root.append(display.content.cloneNode(true));
     // × takes it away: at once, or asked first where its display has the question (`asks`)
-    const ask = this.root.querySelector<HTMLDialogElement>(`[part~="ask"]`);
-    this.root.querySelector(`[part~="drop"]`)?.addEventListener("click", () => {
-      if (!ask) return this.write(null);
-      this.$("asks").textContent = (ask.dataset.asks ?? "").replace("{name}", () => this.getAttribute("name") ?? "");
-      ask.returnValue = "";
-      ask.showModal();
-    });
-    // Return held down from the × isn't an answer to what it asks
-    ask?.addEventListener("keydown", (e) => e.repeat && e.preventDefault());
-    ask?.addEventListener("close", () => ask.returnValue && this.write(null));
+    const drop = this.root.querySelector(`[part~="drop"]`);
+    if (drop) {
+      if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
+      else drop.addEventListener("click", () => this.write(null));
+    }
   }
 
   /** A part of its display, by name. */
@@ -60,10 +55,26 @@ export abstract class Thing extends HTMLElement {
     this.dispatchEvent(new CustomEvent("write", { detail: body, bubbles: true }));
   }
 
+  /** Wire `trigger` to ask in the thing's `<dialog part="ask">` and send `write` when answered sure. */
+  protected ask(
+    trigger: Element,
+    write: Record<string, unknown> | null,
+    label = () => this.getAttribute("name") ?? "",
+  ) {
+    const dialog = this.$<HTMLDialogElement>("ask");
+    trigger.addEventListener("click", () => {
+      this.$("asks").textContent = (dialog.dataset.asks ?? "").replace("{name}", label);
+      dialog.returnValue = "";
+      dialog.showModal();
+    });
+    // Return held down from the trigger isn't an answer to what it asks
+    dialog.addEventListener("keydown", (e) => e.repeat && e.preventDefault());
+    dialog.addEventListener("close", () => dialog.returnValue && this.write(write));
+  }
+
   /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed):
    * that is said too, never thrown. */
-  protected copy() {
-    const name = this.getAttribute("name");
+  protected copy(name = this.getAttribute("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
     navigator.clipboard.writeText(location.origin + this.getAttribute("path")).then(
@@ -72,26 +83,26 @@ export abstract class Thing extends HTMLElement {
     );
   }
 
-  /** A field its name is written in, where it stands: a change of it asks for one write. Until the document
-   * says so, the field says what the document says. */
-  protected names(field: HTMLInputElement) {
+  /** A field its name (or `key`) is written in, where it stands: a change of it asks for one write. Until the
+   * document says so, the field says what the document says. */
+  protected names(field: HTMLInputElement, key = "name", blank = false) {
     field.addEventListener("change", () => {
-      const name = field.value.trim();
-      field.value = this.getAttribute("name") ?? "";
-      if (name && name !== field.value) this.write({ name });
+      const value = field.value.trim();
+      field.value = this.getAttribute(key) ?? "";
+      if ((blank || value) && value !== field.value) this.write({ [key]: value });
     });
     // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
-      if (e.key === "Escape") field.value = this.getAttribute("name") ?? "";
+      if (e.key === "Escape") field.value = this.getAttribute(key) ?? "";
       if (e.key === "Enter" || e.key === "Escape") field.blur();
     });
   }
 
-  /** Show its name in that field, to be changed only by who may. */
-  protected named(field: HTMLInputElement, mine: boolean) {
-    field.value = this.getAttribute("name") ?? "";
-    field.size = Math.max(field.value.length, 1);
+  /** Show its name (or `key`) in that field, to be changed only by who may. */
+  protected named(field: HTMLInputElement, mine: boolean, key = "name") {
+    field.value = this.getAttribute(key) ?? "";
+    field.size = Math.max(field.value.length, field.placeholder.length, 1);
     field.readOnly = !mine;
   }
 }

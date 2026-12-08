@@ -1,0 +1,595 @@
+// examples/cafe: the twelve-line story in feedback/cafe-spec.md, plus every rule, snapshot, and refusal.
+import { afterEach, expect, test } from "bun:test";
+
+import { cafe } from "../../examples/cafe/server.ts";
+
+type Said = { doc?: string; kind?: string; id?: number; body?: Record<string, any> | null; no?: string };
+
+const stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+});
+
+function start() {
+  const { db, server } = cafe(":memory:", 0, "foo");
+  stops.push(() => server.stop(true));
+  const at = `http://localhost:${server.port}`;
+
+  /** Someone at a page, by cookie (`/live`) or by a carried order link (`/_live/order?link=…`). */
+  async function page(link: string, carried?: string) {
+    const heard: Said[] = [];
+    let seen = 0;
+    let waiting: (() => void) | undefined;
+    const url =
+      carried != null
+        ? `ws://localhost:${server.port}/_live/order?link=${encodeURIComponent(carried)}`
+        : `ws://localhost:${server.port}/live`;
+    const ws = new WebSocket(url, {
+      // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+      headers: link ? { cookie: `link=${link}` } : {},
+    });
+    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
+    const closed = new Promise<{ code: number; reason: string }>(
+      (done) => (ws.onclose = (e) => done({ code: e.code, reason: e.reason })),
+    );
+    await new Promise((open) => (ws.onopen = open));
+    const send = (m: object) => ws.send(JSON.stringify(m));
+    async function next(n = 1) {
+      seen += n;
+      while (heard.length < seen) await new Promise<void>((r) => (waiting = r));
+      return heard.slice(seen - n, seen);
+    }
+    return {
+      closed,
+      next,
+      send,
+      close: () => ws.close(),
+      says: async (m: object, n = 1) => (send(m), next(n)),
+      say: async (m: object) => (send(m), (await next())[0]!),
+    };
+  }
+
+  /** An agent at the door, by its link. */
+  function agent(path: string) {
+    return async (name: string, args: object = {}) => {
+      const res = await fetch(at + path, {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const { result, error } = (await res.json()) as any;
+      if (error) return { no: error.message };
+      const text = result.content[0].text;
+      return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+    };
+  }
+
+  return { db, at, page, agent };
+}
+
+/** Story 1 setup: Ana (front), Cara (front), Ben (kitchen). */
+async function morning() {
+  const app = start();
+  const ana = await app.page("foo");
+  await ana.say({ open: "members" });
+  await ana.say({ doc: "members", kind: "a-member", id: 1, body: { name: "Ana" } });
+  const caras = (await ana.say({ doc: "members", kind: "a-member", body: { name: "Cara", front: 1 } })).body!;
+  const bens = (await ana.say({ doc: "members", kind: "a-member", body: { name: "Ben", kitchen: 1 } })).body!;
+  const cara = await app.page(caras.path.slice(4));
+  const ben = await app.page(bens.path.slice(4));
+  return { ...app, ana, cara, ben, caras, bens };
+}
+
+/** Story 1–3 setup: morning staff + Croissant (320p, count 2) & Espresso (280p, count 10), plus a rung-in order. */
+async function rungIn() {
+  const ctx = await morning();
+  const { ana, cara, ben } = ctx;
+  ana.send({ open: "menu" });
+  cara.send({ open: "menu" });
+  ben.send({ open: "menu" });
+  const croissant = await cara.say({ doc: "menu", kind: "a-dish", body: { name: "Croissant", price: 320, count: 2 } });
+  await ben.next(1);
+  await ana.next(1);
+  const espresso = await ben.say({ doc: "menu", kind: "a-dish", body: { name: "Espresso", price: 280, count: 10 } });
+  await cara.next(1);
+  await ana.next(1);
+
+  ana.send({ open: "orders" });
+  cara.send({ open: "orders" });
+  ben.send({ open: "kitchen" });
+  const opened = await ana.say({ doc: "orders", kind: "an-order", body: { label: "Window" } });
+  const orderPath = opened.body!.path as string;
+  const orderToken = new URL(`http://x${orderPath}`).searchParams.get("link")!;
+  await cara.next(1);
+
+  const orderDoc = `order/${opened.id}`;
+  await ana.says({ open: orderDoc }, 1);
+  ana.send({ doc: orderDoc, kind: "an-order-line", body: { dish: croissant.id, qty: 2 } });
+  await ana.next(4);
+  await ben.next(1);
+  await cara.next(2);
+  ana.send({ doc: orderDoc, kind: "an-order-line", body: { dish: espresso.id, qty: 1 } });
+  await ana.next(4);
+  await ben.next(1);
+  await cara.next(2);
+
+  ana.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "in" } });
+  await ana.next(2);
+  await cara.next(1);
+  const ticket = await ben.next(3); // a-ticket + 2 a-ticket-lines
+  return { ...ctx, croissant, espresso, opened, orderDoc, orderPath, orderToken, ticket };
+}
+
+test("1–3: staff invite, agree menu and counts live, and ring in an order", async () => {
+  const { at, ana, cara, ben, caras, bens } = await morning();
+  expect([caras.front, caras.kitchen, bens.front, bens.kitchen]).toEqual([1, 0, 0, 1]);
+  expect((await fetch(at + caras.path, { redirect: "manual" })).status).toBe(302);
+  expect((await fetch(at + bens.path, { redirect: "manual" })).status).toBe(302);
+
+  // Front of house (Cara) and kitchen (Ben) agree the menu and counts live
+  ana.send({ open: "menu" });
+  cara.send({ open: "menu" });
+  ben.send({ open: "menu" });
+  const croissant = await cara.say({ doc: "menu", kind: "a-dish", body: { name: "Croissant", price: 320, count: 3 } });
+  expect(croissant.body).toEqual({ name: "Croissant", price: 320, count: 3 });
+  expect((await ben.next())[0]).toEqual(croissant);
+  expect((await ana.next())[0]).toEqual(croissant);
+
+  const espresso = await ben.say({ doc: "menu", kind: "a-dish", body: { name: "Espresso", price: 280, count: 10 } });
+  expect((await cara.next())[0]).toEqual(espresso);
+  expect((await ana.next())[0]).toEqual(espresso);
+
+  const adjusted = await cara.say({ doc: "menu", kind: "a-dish", id: croissant.id, body: { count: 2 } });
+  expect(adjusted.body!.count).toBe(2);
+  expect((await ben.next())[0]!.body!.count).toBe(2);
+  expect((await ana.next())[0]!.body!.count).toBe(2);
+
+  // Open an order, add two croissants (count drops to 0) and an espresso, and ring it in
+  ana.send({ open: "orders" });
+  cara.send({ open: "orders" });
+  ben.send({ open: "kitchen" });
+  const opened = await ana.say({ doc: "orders", kind: "an-order", body: { label: "Window" } });
+  expect(opened.body).toEqual({
+    label: "Window",
+    status: "open",
+    total: 0,
+    dishes: 0,
+    path: expect.stringMatching(/^\/order\?link=[0-9a-f]{32}$/),
+  });
+  expect((await cara.next())[0]!.body!.label).toBe("Window");
+
+  const orderDoc = `order/${opened.id}`;
+  await ana.says({ open: orderDoc }, 1);
+  ana.send({ doc: orderDoc, kind: "an-order-line", body: { dish: croissant.id, qty: 2 } });
+  const anaGot = await ana.next(4);
+  expect(anaGot.find((m) => m.doc === "menu")!.body!.count).toBe(0);
+  expect((await ben.next())[0]!.body!.count).toBe(0);
+  await cara.next(2);
+  ana.send({ doc: orderDoc, kind: "an-order-line", body: { dish: espresso.id, qty: 1 } });
+  await ana.next(4);
+  await ben.next(1);
+  await cara.next(2);
+
+  ana.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "in" } });
+  const rung = await ana.next(2);
+  expect(rung.find((m) => m.doc === orderDoc)!.body!.status).toBe("in");
+  expect((await cara.next())[0]!.body!.status).toBe("in");
+  const kitchenHeard = await ben.next(3);
+  expect(kitchenHeard.find((m) => m.kind === "a-ticket")!.body).toEqual({ label: "Window", status: "in" });
+  expect(kitchenHeard.filter((m) => m.kind === "a-ticket-line").map((m) => m.body)).toEqual([
+    { ticket: opened.id, name: "Croissant", qty: 2 },
+    { ticket: opened.id, name: "Espresso", qty: 1 },
+  ]);
+});
+
+test("4–6, 10: customer sees only their order, Ana stays Ana opening it, and customer writes change nothing", async () => {
+  const { at, page, croissant, espresso, opened, orderDoc, orderPath, orderToken } = await rungIn();
+
+  // Customer fetches their carried link: SSR filled, no-referrer, no cookie, no token echoed
+  const res = await fetch(at + orderPath);
+  expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(res.headers.get("set-cookie")).toBeNull();
+  const html = await res.text();
+  expect(html).toContain(`label="Window"`);
+  expect(html).toContain(`name="Croissant"`);
+  expect(html).not.toContain(orderToken);
+
+  const customer = await page("", orderToken);
+  const custOrder = await customer.says({ open: "order" }, 3);
+  expect(custOrder[0]!.body).toEqual({ label: "Window", status: "in", total: 920 });
+  expect(custOrder[0]!.body!.path).toBeUndefined();
+  expect(custOrder.slice(1).map((m) => m.body)).toEqual([
+    { dish: croissant.id, name: "Croissant", qty: 2, price: 320, subtotal: 640 },
+    { dish: espresso.id, name: "Espresso", qty: 1, price: 280, subtotal: 280 },
+  ]);
+  for (const forbidden of ["menu", "orders", "kitchen", "members", orderDoc]) customer.send({ open: forbidden });
+
+  // Ana opens the customer's link in her own browser (carrying Ana's cookie) and stays Ana
+  const anaViewing = await fetch(at + orderPath, { headers: { cookie: "link=foo" } });
+  expect(anaViewing.headers.get("set-cookie")).toBeNull();
+  expect(anaViewing.headers.get("referrer-policy")).toBe("no-referrer");
+  const anaCustSocket = await page("foo", orderToken);
+  expect((await anaCustSocket.says({ open: "order" }, 3))[0]!.body).toEqual({
+    label: "Window",
+    status: "in",
+    total: 920,
+  });
+
+  // Bad or missing link on /order closes 4401, never falling back to Ana's cookie
+  for (const bad of ["not-a-real-order", ""]) {
+    const ws = await page("foo", bad);
+    expect(await ws.closed).toEqual({ code: 4401, reason: "That link opens nothing." });
+  }
+  const badHtml = await (await fetch(`${at}/order?link=bad`, { headers: { cookie: "link=foo" } })).text();
+  expect(badHtml).not.toContain("<the-order");
+
+  // 10. Whatever the customer sends, nothing is changed
+  for (const write of [
+    { doc: "order", kind: "the-order", id: opened.id, body: { label: "Hack" } },
+    { doc: "order", kind: "the-order", id: opened.id, body: { status: "void" } },
+    { doc: "order", kind: "the-order", id: opened.id, body: null },
+    { doc: "order", kind: "an-order-line", body: { dish: espresso.id, qty: 1 } },
+    { doc: "order", kind: "an-order-line", id: 1, body: { qty: 99 } },
+    { doc: "order", kind: "an-order-line", id: 1, body: null },
+    { doc: "menu", kind: "a-dish", body: { name: "Free", price: 0, count: 1 } },
+    { doc: "orders", kind: "an-order", body: { label: "Free" } },
+    { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "up" } },
+    { doc: "members", kind: "a-member", body: { name: "Mallory", front: 1 } },
+    { doc: "members", kind: "a-link", body: { name: "bot" } },
+  ]) {
+    expect(await customer.say(write)).toEqual({ doc: write.doc, no: "nothing changed" });
+  }
+});
+
+test("7–9: roles hold, Ben fires and bumps, customer sees Ready live, Cara runs and takes money", async () => {
+  const { page, ana, cara, ben, opened, orderDoc, orderToken } = await rungIn();
+  const customer = await page("", orderToken);
+  await customer.says({ open: "order" }, 3);
+
+  // 8. Ana can't fire or bump; Ben can't open, ring in, run, or take money
+  for (const write of [
+    { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } },
+    { doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "fired" } },
+    { doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "up" } },
+  ]) {
+    expect(await ana.say(write)).toEqual({ doc: write.doc, no: "nothing changed" });
+  }
+  for (const write of [
+    { doc: "orders", kind: "an-order", body: { label: "Sneaky" } },
+    { doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "run" } },
+    { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "run" } },
+    { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "paid" } },
+  ]) {
+    expect(await ben.say(write)).toEqual({ doc: write.doc, no: "nothing changed" });
+  }
+
+  // 7. Ben fires the ticket (can't bump before firing); everyone hears it live
+  expect(await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "up" } })).toEqual({
+    doc: "kitchen",
+    no: "fire it first",
+  });
+  const fired = await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } });
+  expect(fired.body!.status).toBe("fired");
+  expect((await ana.next(2)).every((m) => m.body!.status === "fired")).toBe(true);
+  expect((await cara.next())[0]!.body!.status).toBe("fired");
+  expect((await customer.next())[0]!.body!.status).toBe("fired");
+
+  // 9. Ben bumps -> Ready live; Cara runs -> leaves kitchen; Cara takes money -> leaves orders
+  const bumped = await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "up" } });
+  expect(bumped.body!.status).toBe("up");
+  expect(await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } })).toEqual({
+    doc: "kitchen",
+    no: "that ticket isn't waiting",
+  });
+  expect((await customer.next())[0]!.body!.status).toBe("up");
+  await ana.next(2);
+  await cara.next(1);
+
+  await cara.says({ open: orderDoc }, 3);
+  expect(await cara.say({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "paid" } })).toEqual({
+    doc: orderDoc,
+    no: "run it first",
+  });
+  cara.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "run" } });
+  expect((await cara.next(2)).every((m) => m.body!.status === "run")).toBe(true);
+  expect((await ben.next(3)).every((m) => m.body === null)).toBe(true);
+  expect((await customer.next())[0]!.body!.status).toBe("run");
+  await ana.next(2);
+
+  cara.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "paid" } });
+  const paid = await cara.next(2);
+  expect(paid.find((m) => m.doc === "orders")!.body).toBeNull();
+  expect(paid.find((m) => m.doc === orderDoc)!.body!.status).toBe("paid");
+  expect((await customer.next())[0]!.body!.status).toBe("paid");
+  await ana.next(2);
+
+  // Paid order refuses voiding, renaming, and line edits with "that order is already paid"
+  for (const write of [
+    { doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "void" } },
+    { doc: orderDoc, kind: "the-order", id: opened.id, body: { label: "Late" } },
+    { doc: orderDoc, kind: "an-order-line", body: { dish: 1, qty: 1 } },
+    { doc: orderDoc, kind: "an-order-line", id: 1, body: { qty: 3 } },
+    { doc: orderDoc, kind: "an-order-line", id: 1, body: null },
+  ]) {
+    expect(await cara.say(write)).toEqual({ doc: orderDoc, no: "that order is already paid" });
+  }
+});
+
+test("11 & snapshots: 86'd until restocked, line merging, price snapshot, and removing a paid dish", async () => {
+  const { page, ana, ben, croissant, opened, orderDoc, orderToken } = await rungIn();
+
+  // 11. Croissants are 86'd (count 0): refused until Ben restocks to 6; adding twice merges into one line
+  const o2 = await ana.say({ doc: "orders", kind: "an-order", body: { label: "Bar" } });
+  const o2Doc = `order/${o2.id}`;
+  await ana.says({ open: o2Doc }, 1);
+  expect(await ana.say({ doc: o2Doc, kind: "an-order-line", body: { dish: croissant.id, qty: 1 } })).toEqual({
+    doc: o2Doc,
+    no: "that's 86'd",
+  });
+  await ben.say({ doc: "menu", kind: "a-dish", id: croissant.id, body: { count: 6 } });
+  await ana.next(1);
+  ana.send({ doc: o2Doc, kind: "an-order-line", body: { dish: croissant.id, qty: 1 } });
+  await ana.next(4);
+  ana.send({ doc: o2Doc, kind: "an-order-line", body: { dish: croissant.id, qty: 2 } });
+  const merged = await ana.next(4);
+  expect(merged.find((m) => m.kind === "an-order-line")!.body!.qty).toBe(3);
+  expect(merged.find((m) => m.doc === "menu")!.body!.count).toBe(3);
+
+  // Changing croissant's name and price on the menu does NOT change the existing order's snapshot or total
+  await ben.say({ doc: "menu", kind: "a-dish", id: croissant.id, body: { name: "Brioche", price: 500 } });
+  await ana.next(1);
+  const cust = await page("", orderToken);
+  const snap = await cust.says({ open: "order" }, 3);
+  expect(snap[0]!.body!.total).toBe(920);
+  expect(snap[1]!.body).toEqual({ dish: croissant.id, name: "Croissant", qty: 2, price: 320, subtotal: 640 });
+
+  // While croissant is on an active order, it can't leave the menu; once all its orders are paid or void, it can
+  expect(await ana.say({ doc: "menu", kind: "a-dish", id: croissant.id, body: null })).toEqual({
+    doc: "menu",
+    no: "that dish is on an order",
+  });
+  ana.send({ doc: o2Doc, kind: "the-order", id: o2.id, body: { status: "void" } });
+  await ana.next(3);
+  await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } });
+  await ana.next(2);
+  await ben.say({ doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "up" } });
+  await ana.next(2);
+  ana.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "run" } });
+  await ana.next(2);
+  ana.send({ doc: orderDoc, kind: "the-order", id: opened.id, body: { status: "paid" } });
+  await ana.next(2);
+
+  expect((await ana.say({ doc: "menu", kind: "a-dish", id: croissant.id, body: null })).body).toBeNull();
+  // Historical paid order still shows the deleted dish's original name, price, and total
+  const after = await page("", orderToken);
+  const kept = await after.says({ open: "order" }, 3);
+  expect(kept[0]!.body!.total).toBe(920);
+  expect(kept[1]!.body).toEqual({ dish: null, name: "Croissant", qty: 2, price: 320, subtotal: 640 });
+});
+
+test("12: Ana's agent rings in an order through the door, and its write to fire it changes nothing", async () => {
+  const { agent, ana, ben } = await morning();
+  ben.send({ open: "menu" });
+  await ben.say({ doc: "menu", kind: "a-dish", body: { name: "Latte", price: 350, count: 4 } });
+  const link = await ana.say({ doc: "members", kind: "a-link", body: { name: "till-bot" } });
+  const bot = agent(link.body!.path);
+
+  expect(await bot("read_skill")).toContain("The café: front of house, kitchen");
+  expect(await bot("list_docs")).toEqual(expect.arrayContaining(["menu", "members"]));
+  expect(await bot("list_docs")).not.toContain("kitchen");
+
+  const [opened] = await bot("add_thing", { doc: "orders", kind: "an-order", body: { label: "Counter" } });
+  const doc = `order/${opened.id}`;
+  await bot("add_thing", { doc, kind: "an-order-line", body: { dish: 1, qty: 2 } });
+  const [rung] = await bot("edit_thing", { doc, kind: "the-order", id: opened.id, body: { status: "in" } });
+  expect(rung.body.status).toBe("in");
+  expect(
+    await bot("edit_thing", { doc: "kitchen", kind: "a-ticket", id: opened.id, body: { status: "fired" } }),
+  ).toEqual({ no: "no document called kitchen is yours to write: see list_docs" });
+  // Agent link can be renamed, replaced, and dropped
+  const [renamed] = await bot("edit_thing", {
+    doc: "members",
+    kind: "a-link",
+    id: link.id,
+    body: { name: "pos-bot" },
+  });
+  expect(renamed.body.name).toBe("pos-bot");
+  await ana.next();
+  const replaced = await ana.says({ doc: "members", kind: "a-link", id: link.id, body: { path: "" } }, 2);
+  const newLink = replaced.find((m) => m.body !== null)!;
+  expect(await bot("list_docs")).toEqual({ no: "That link opens nothing." });
+  expect((await ana.say({ doc: "members", kind: "a-link", id: newLink.id, body: null })).body).toBeNull();
+});
+
+test("counts, voiding, dual roles, and every refusal in §5", async () => {
+  const { ana, ben, page } = await morning();
+  ana.send({ open: "menu" });
+  ana.send({ open: "orders" });
+  ben.send({ open: "kitchen" });
+
+  // Menu refusals
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: " ", price: 100, count: 1 } })).toEqual({
+    doc: "menu",
+    no: "a dish needs a name",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: "free", count: 1 } })).toEqual({
+    doc: "menu",
+    no: "a price must be a whole number of pence",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: -1, count: 1 } })).toEqual({
+    doc: "menu",
+    no: "a price can't be negative",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: 200, count: "lots" } })).toEqual({
+    doc: "menu",
+    no: "a count must be a whole number",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: 200, count: -1 } })).toEqual({
+    doc: "menu",
+    no: "a count can't be negative",
+  });
+  const tea = await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: 250, count: 2 } });
+  const cake = await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Cake", price: 400, count: 5 } });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", body: { name: "Tea", price: 250, count: 1 } })).toEqual({
+    doc: "menu",
+    no: "a dish with that name is already on the menu",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", id: cake.id, body: { name: "Tea" } })).toEqual({
+    doc: "menu",
+    no: "a dish with that name is already on the menu",
+  });
+  expect(await ana.say({ doc: "menu", kind: "a-dish", id: cake.id, body: { count: 5 } })).toEqual({
+    doc: "menu",
+    no: "nothing changed",
+  });
+
+  // Order & line refusals, count restoration on reduce/void line/void order
+  const o = await ana.say({ doc: "orders", kind: "an-order", body: { label: "T1" } });
+  const doc = `order/${o.id}`;
+  await ana.says({ open: doc }, 1);
+  expect(await ana.say({ doc, kind: "the-order", id: o.id, body: null })).toEqual({ doc, no: "nothing changed" });
+  expect(await ana.say({ doc, kind: "the-order", id: o.id, body: { status: "in" } })).toEqual({
+    doc,
+    no: "an order needs at least one dish",
+  });
+  expect(await ana.say({ doc, kind: "the-order", id: o.id, body: { label: "T2", status: "in" } })).toEqual({
+    doc,
+    no: "change the label or the status, not both",
+  });
+  expect(await ana.say({ doc, kind: "the-order", id: o.id, body: { status: "run" } })).toEqual({
+    doc,
+    no: "it isn't up yet",
+  });
+  expect(await ana.say({ doc, kind: "an-order-line", body: { dish: 999, qty: 1 } })).toEqual({
+    doc,
+    no: "no such dish",
+  });
+  expect(await ana.say({ doc, kind: "an-order-line", body: { dish: tea.id, qty: 0 } })).toEqual({
+    doc,
+    no: "quantity must be at least one",
+  });
+  expect(await ana.say({ doc, kind: "an-order-line", body: { dish: tea.id, qty: 3 } })).toEqual({
+    doc,
+    no: "not enough left",
+  });
+
+  // Take all 2 teas -> count 0 (86'd); reducing to 1 is never refused and restores count to 1
+  ana.send({ doc, kind: "an-order-line", body: { dish: tea.id, qty: 2 } });
+  const added = await ana.next(4);
+  const teaLine = added.find((m) => m.kind === "an-order-line")!;
+  expect(added.find((m) => m.doc === "menu")!.body!.count).toBe(0);
+  expect(await ana.say({ doc, kind: "an-order-line", id: teaLine.id, body: { qty: 3 } })).toEqual({
+    doc,
+    no: "that's 86'd",
+  });
+  ana.send({ doc, kind: "an-order-line", id: teaLine.id, body: { qty: 1 } });
+  expect((await ana.next(4)).find((m) => m.doc === "menu")!.body!.count).toBe(1);
+  expect(await ana.say({ doc, kind: "an-order-line", id: teaLine.id, body: { qty: 3 } })).toEqual({
+    doc,
+    no: "not enough left",
+  });
+  expect(await ana.say({ doc, kind: "an-order-line", id: teaLine.id, body: { qty: 0 } })).toEqual({
+    doc,
+    no: "quantity must be at least one",
+  });
+  expect((await ana.say({ doc: "menu", kind: "a-dish", id: cake.id, body: null })).body).toBeNull();
+
+  // Ring in, then try to void the last line -> refused; voiding the order succeeds and gives count back
+  ana.send({ doc, kind: "the-order", id: o.id, body: { status: "in" } });
+  await ana.next(2);
+  await ben.next(2);
+  expect(await ana.say({ doc, kind: "an-order-line", id: teaLine.id, body: null })).toEqual({
+    doc,
+    no: "void the order instead",
+  });
+  expect(await ana.say({ doc, kind: "the-order", id: o.id, body: { status: "open" } })).toEqual({
+    doc,
+    no: "an order doesn't go back",
+  });
+  ana.send({ doc, kind: "the-order", id: o.id, body: { status: "void" } });
+  const voided = await ana.next(3);
+  expect(voided.find((m) => m.doc === "menu")!.body!.count).toBe(2);
+  expect((await ben.next(2)).every((m) => m.body === null)).toBe(true);
+  for (const write of [
+    { doc, kind: "the-order", id: o.id, body: { label: "Nope" } },
+    { doc, kind: "the-order", id: o.id, body: { status: "in" } },
+    { doc, kind: "an-order-line", body: { dish: tea.id, qty: 1 } },
+    { doc, kind: "an-order-line", id: teaLine.id, body: { qty: 2 } },
+    { doc, kind: "an-order-line", id: teaLine.id, body: null },
+  ]) {
+    expect(await ana.say(write)).toEqual({ doc, no: "that order is void" });
+  }
+
+  // Fired order can't be voided, renamed, or edited
+  const o2 = await ana.say({ doc: "orders", kind: "an-order", body: { label: "T2" } });
+  const doc2 = `order/${o2.id}`;
+  await ana.says({ open: doc2 }, 1);
+  ana.send({ doc: doc2, kind: "an-order-line", body: { dish: tea.id, qty: 1 } });
+  const line2 = (await ana.next(4)).find((m) => m.kind === "an-order-line")!;
+  ana.send({ doc: doc2, kind: "the-order", id: o2.id, body: { status: "in" } });
+  await ana.next(2);
+  await ben.next(2);
+  await ben.say({ doc: "kitchen", kind: "a-ticket", id: o2.id, body: { status: "fired" } });
+  await ana.next(2);
+  for (const write of [
+    { doc: doc2, kind: "the-order", id: o2.id, body: { status: "void" } },
+    { doc: doc2, kind: "the-order", id: o2.id, body: { label: "Late" } },
+    { doc: doc2, kind: "an-order-line", body: { dish: tea.id, qty: 1 } },
+    { doc: doc2, kind: "an-order-line", id: line2.id, body: { qty: 2 } },
+    { doc: doc2, kind: "an-order-line", id: line2.id, body: null },
+  ]) {
+    expect(await ana.say(write)).toEqual({ doc: doc2, no: "that order is already fired" });
+  }
+  expect(await ana.say({ doc: doc2, kind: "the-order", id: o2.id, body: { status: "in" } })).toEqual({
+    doc: doc2,
+    no: "an order doesn't go back",
+  });
+
+  // Member rules & dual-role member holding both front and kitchen
+  expect(await ben.say({ doc: "members", kind: "a-member", body: { name: "Dan", kitchen: 1 } })).toEqual({
+    doc: "members",
+    no: "only front of house invites",
+  });
+  expect(await ana.say({ doc: "members", kind: "a-member", body: { name: "Dan", front: 0, kitchen: 0 } })).toEqual({
+    doc: "members",
+    no: "a member has a role",
+  });
+  expect(await ana.say({ doc: "members", kind: "a-member", body: { name: " ", front: 1 } })).toEqual({
+    doc: "members",
+    no: "a member needs a name",
+  });
+  expect(await ana.say({ doc: "members", kind: "a-member", body: { name: "Ben", front: 1 } })).toEqual({
+    doc: "members",
+    no: "somebody has that name",
+  });
+  expect(await ana.say({ doc: "members", kind: "a-member", id: 2, body: { name: "C" } })).toEqual({
+    doc: "members",
+    no: "you name only yourself",
+  });
+  expect(await ana.say({ doc: "members", kind: "a-member", id: 1, body: { path: "" } })).toEqual({
+    doc: "members",
+    no: "the first link is ROOT_TOKEN",
+  });
+
+  const sams = (await ana.say({ doc: "members", kind: "a-member", body: { name: "Sam", front: 1, kitchen: 1 } })).body!;
+  const sam = await page(sams.path.slice(4));
+  await sam.says({ open: "orders" }, 1);
+  const o3 = await sam.say({ doc: "orders", kind: "an-order", body: { label: "Sam's" } });
+  const doc3 = `order/${o3.id}`;
+  await sam.says({ open: doc3 }, 1);
+  await sam.says({ doc: doc3, kind: "an-order-line", body: { dish: tea.id, qty: 1 } }, 3);
+  await sam.says({ doc: doc3, kind: "the-order", id: o3.id, body: { status: "in" } }, 2);
+  await sam.says({ open: "kitchen" }, 4);
+  const firedBySam = await sam.says({ doc: "kitchen", kind: "a-ticket", id: o3.id, body: { status: "fired" } }, 3);
+  expect(firedBySam.some((m) => m.kind === "a-ticket" && m.id === o3.id && m.body!.status === "fired")).toBe(true);
+  await ben.next(3);
+  await ana.next(5);
+  const replaced = await ana.say({ doc: "members", kind: "a-member", id: 4, body: { path: "" } });
+  expect(replaced.body!.path).not.toBe(sams.path);
+  expect((await sam.closed).code).toBe(4401);
+  expect(await ben.say({ doc: "members", kind: "a-member", id: 1, body: null })).toEqual({
+    doc: "members",
+    no: "you remove only those you invited",
+  });
+  expect((await ana.say({ doc: "members", kind: "a-member", id: 4, body: null })).body).toBeNull();
+  expect(() => cafe(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
+});

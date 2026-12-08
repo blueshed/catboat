@@ -45,7 +45,9 @@ filled) and is told what is there in the same words — or nothing, if its `rev`
 
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
 for a person's own link, a name for one made for an agent. simple asks it and nothing else:
-`/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens.
+`/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
+and a page opened with `?link=<token>` in its address comes in by that link alone (with
+`referrer-policy: no-referrer`, never setting or falling back to the browser's cookie).
 `/out` signs the browser out: it forgets its link, which still opens what it did. It is a thing
 done (a POST) by one of this site's own pages, so a link to it, or another site, signs nobody out.
 A link is asked at every message and after every write: one replaced, or its member removed, opens
@@ -58,7 +60,7 @@ A page's socket (`/live`) is always let in, and one with no link, or a link that
 closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
 refused, so the page would only guess, and go on trying.
 
-So the trust network is a document like any other. In the example, `members` holds who's in and
+So the trust network is a document like any other. In lists, `members` holds who's in and
 the links you may see; inviting is an add to it, removing is a delete, and the rules are its
 triggers:
 
@@ -85,9 +87,9 @@ words about its documents: `door(s, words)`.
 
 ## The files
 
-- `src/simple.ts`: `simple(db)` gives `page(fresh)` (serves `/` from `/_shell`, filling each
-  `<simple-doc doc="…">` for its viewer with a `rev`), `routes` (`/in/:link`, `/out`, `/live`),
-  `websocket`, and `who`, `list`, `open`, `close`, `write` for the door.
+- `src/simple.ts`: `simple(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
+  `Bun.serve`: its shell bundle, the filled page at `path`, and when `carried` a socket taking `?link=…`),
+  `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door.
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
@@ -97,6 +99,13 @@ words about its documents: `door(s, words)`.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
   `src/simple.ts` and `src/simple-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
+- `src/thing.ts`: `Thing`, what an app's own elements are made from: its display in a shadow DOM,
+  named by parts; `write` asked of its document; a question asked in a `<dialog>` before it is
+  taken away; a name written where it stands; a link copied; and the icons for a person and an
+  agent.
+- `src/page.css`: what every page shares: the page, its one line of words, a document and the
+  things in it by their parts, the dialog, a member's row, and a colour for each member (a thing
+  that says `colour` is drawn in whose it is).
 
 ## One way to import
 
@@ -115,11 +124,11 @@ words about its documents: `door(s, words)`.
 `examples/lists/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
 the page: its view and triggers are made anew at each start.
 
-The page is `index.html`: it links `lists.css` (which imports `simple/page.css`, what every
-page shares) and one script, `page.ts`, which
-imports each web component, a file of its own in `components/`. A component's display is its shadow DOM; it names its parts and the
-stylesheet reaches them with `::part()`. A component never writes: it dispatches `write`
-(some of its body, or null to be taken away) and the `<simple-doc>` it is in hears it.
+The page is `index.html`: it links `lists.css` (which imports `simple/page.css`) and one script,
+`page.ts`, which imports each web component, a file of its own in `components/`. A component's
+display is its shadow DOM; it names its parts and the stylesheet reaches them with `::part()`. A
+component never writes: it dispatches `write` (some of its body, or null to be taken away) and
+the `<simple-doc>` it is in hears it.
 
 A page asks in a `<dialog>` of its own, never by the browser's `confirm`, `alert` or `prompt`: those
 aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
@@ -137,11 +146,13 @@ Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROO
 
 ## Spec
 
-`examples/spec/`: something worked out by several, a point at a time, people at a page and agents at the
-door. Lists, but for whose a point is and whose a tick: an agent is a member itself; a point is
-its sayer's to change; a tick on it is somebody else's agreement, and a point everyone else has
-ticked is agreed. `spec.sql` is the whole of it; the page borrows the example's stylesheet and its
-member. Its story is `feedback/spec-story.md`.
+`examples/spec/`: something worked out by several, a point at a time, people at a page and
+agents at the door. Lists, but for whose a point is and whose a tick: an agent is a member
+itself; a point is its sayer's to change; a tick on it is somebody else's agreement, and a point
+everyone else has ticked is agreed. On the page a point is its words; beneath them who said it,
+in their colour, and its number; and a mark for each of the others, ticked or waited for.
+`spec.sql` is the whole of it beneath the page. It names nothing of lists: like lists, it imports
+only `simple/…`. Its story is `feedback/spec-story.md`.
 
 ```bash
 bun run spec
@@ -149,13 +160,30 @@ bun run spec
 
 Port 3440, the same first link.
 
-Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
-`examples/spec/spec.sqlite`), unless `LISTS` or `SPEC` says where.
+## The café
 
-The tests are sorted by what they test: `tests/core` (the library, through lists), `tests/lists`
-and `tests/spec`. The gate is the format, the types, and the tests at every line and function of
-what runs, the page's side in happy-dom:
+`examples/cafe/`: front of house, kitchen, and each customer's own order. A role is the documents
+you're given (`menu`, `orders`, `order/<id>`, `kitchen`, `members`), and roles add; a customer is
+a bearer holding their order's own link (`/order?link=…`), seeing only `order` read-only without
+touching the browser's cookie. `cafe.sql` is the whole of it beneath the page. Its story and spec
+are `feedback/cafe-spec.md`.
+
+```bash
+bun run cafe
+```
+
+Port 3450, the same first link.
+
+Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
+`examples/spec/spec.sqlite`, `examples/cafe/cafe.sqlite`), unless `LISTS`, `SPEC` or `CAFE` says where.
+
+The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/spec` and `tests/cafe`,
+and each holds its own alone (core every line of `src/`, an example's all of that example). The gate
+is the format, the types, and the tests at every line and function of what runs, the page's side in
+happy-dom:
 
 ```bash
 bun run verify
 ```
+
+`bun run lighthouse` checks lists' page in Chrome (100 on all four is the bar).

@@ -4,7 +4,8 @@ Your link is a member's: you see and may change what that member does, no more.
 
 ## Read first
 
-- `list_docs` names the documents you can read. A document you can't read isn't there for you.
+- `list_docs` names the documents you can read. A document you can't read isn't there for you:
+  `read_doc` of it answers `[]`, as an empty one does.
 - `read_doc` answers a document's things. Each is a `kind`, an `id` and a `body` of fields:
   `{"kind": "an-item", "id": 2, "body": {"text": "bread", "done": 0}}`.
 - The same thing can be in two documents. Others change them while you work, on their pages:
@@ -26,9 +27,15 @@ written: a write of one changes nothing.
 
 ## Refused
 
-A refusal changes nothing and says why.
+A refusal changes nothing and says why. Never make the same write twice.
 
-- In the app's words (`only its maker names a list`): that write isn't yours to make. Do what
-  the words say, or tell your person; never the same write twice.
-- `nothing changed`: the thing isn't in that document for you, or it already was as you wrote it.
-  Read the document again.
+- In the app's words (as it might be `only its maker names a list`): that write isn't yours to
+  make. Do what the words say, or tell your person.
+- `no document called … is yours to write`: the name is wrong, or it isn't shared with you.
+  `list_docs` names the ones you have.
+- `there is no <kind> <id> in <doc>`: it has gone, or it was never in that document. Read it again.
+- `nothing was added: <doc> takes no such <kind> from you`: that kind isn't added there (or
+  that one is there already). `read_doc` shows the kinds a document holds.
+- `<kind> <id> isn't taken away through <doc>`: the same thing is in another document, and is
+  removed there.
+- `nothing changed: it is already so, or those fields are read, not written`.

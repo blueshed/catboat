@@ -34,7 +34,9 @@ const connect = () => (socket ??= new Promise(dial));
 
 /** Try for a socket, and when it opens give it to whoever waits for one (`ready`). */
 function dial(ready: (ws: WebSocket) => void) {
-  const ws = new WebSocket(`${location.origin.replace("http", "ws")}/live`);
+  const carried = [...docs].some((d) => d.hasAttribute("carried"));
+  const at = carried ? `/_live${location.pathname === "/" ? "" : location.pathname}${location.search}` : "/live";
+  const ws = new WebSocket(`${location.origin.replace("http", "ws")}${at}`);
   let opened = false;
   ws.onopen = () => {
     opened = true;
