@@ -105,6 +105,9 @@ export class SimpleDoc extends HTMLElement {
   /** Open the document it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
   async open() {
+    // a browser says a document's name before it says it is in the page: it is one of the page's documents
+    // from the first, so the socket asked for here goes where the page's link is carried
+    if (this.isConnected) docs.add(this);
     const next = this.isConnected ? this.doc : "";
     if (!next) this.removeAttribute("rev");
     // named anew, what it shows is another document's: that goes at once, not when the socket comes

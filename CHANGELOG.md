@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **The customer's link opened a blank page** (Peter, 8 Dec 2026: "I cannot make the customer
+  link work"). A browser tells an element already in the page its attributes before it tells
+  it that it is connected, so a document asked for its socket before it was counted among the
+  page's documents, and the socket went to the staff's route: there the customer's link is
+  nobody's, and their filled page was emptied. A document is now one of the page's from its
+  first open (`src/simple-doc.ts`, three lines). happy-dom tells them the other way round, so
+  every test passed; `tests/core/carried-first.test.ts` makes the browser's order by hand, and
+  failed first. Seen in a browser: the customer's page says Preparing, then Ready as Ben bumps
+  it. It was broken in `b5e15b9`, which I committed without walking it again.
+
 - **The café** (`examples/cafe`, written by Gemini to the story in `feedback/cafe-spec.md`;
   Peter, of what it was for: "a story that expressed the use cases that would give crisp
   expression to anonymous and roles"). Front of house, kitchen, and each customer's own
