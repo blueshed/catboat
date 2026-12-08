@@ -1,21 +1,20 @@
 // simple: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
-// `link (token, who)`. Read is select. Write is insert, update or delete on the view. Who hears
-// is its difference.
+// `link (token, who, label)`: a person's own (label null), or one made for an agent (its name).
+// Read is select. Write is insert, update or delete on the view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
+
 import type { BunRequest, Server, ServerWebSocket } from "bun";
 
 export type Who = string | number;
-export type Write = {
-  doc: string;
-  kind: string;
-  id?: Who | null;
-  body?: object | null;
-};
-type Socket = ServerWebSocket<{ who: Who; docs: string[] }>;
+export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
+type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[] }>;
 type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
 type Heard = { who: Who; doc: string; things: string };
 
 export type Simple = ReturnType<typeof simple>;
+
+/** How many documents one page may have open: each is asked again after every write. */
+export const OPEN = 64;
 
 export function simple(db: Database) {
   // each document someone has open (by how many pages), and what they have been told is in it
@@ -25,16 +24,20 @@ export function simple(db: Database) {
     `select json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
      from document where who = ? and doc = ?`,
   );
-  const key = (t: Thing) => `${t.kind} ${t.id}`;
+  // two names as one, whatever is in them
+  const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
+  const key = (t: Thing) => pair(t.kind, t.id);
   let server: Server<Socket["data"]> | undefined;
 
-  /** Whose link this is, or null. */
-  const who = (link?: string | null) =>
-    db.query<{ who: Who }, [string]>(`select who from link where token = ?`).get(link ?? "")?.who ?? null;
+  /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
+  const who = (link: string | null | undefined, agent = false) =>
+    db
+      .query<{ who: Who }, [string, number]>(`select who from link where token = ? and (label is not null) = ?`)
+      .get(link ?? "", agent ? 1 : 0)?.who ?? null;
 
-  /** Tell everyone what changed in what they have open: each open document is asked again, and only one that
-   * no longer reads as it did is looked into. Answers what was told. */
-  const tell = db.transaction(() => {
+  /** What changed in what anyone has open: each open document is asked again, and only one that no longer
+   * reads as it did is looked into. */
+  const changed = db.transaction(() => {
     const said: (Thing & { who: Who; doc: string })[] = [];
     for (const { who, doc, things } of db.query<Heard, []>(`select who, doc, things from heard`).all()) {
       const now = ask.get(who, doc)!.things;
@@ -49,9 +52,15 @@ export function simple(db: Database) {
       for (const t of [...gone, ...put]) said.push({ who, doc, ...t });
       db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
     }
-    for (const { who, doc, ...t } of said) server?.publish(`${who} ${doc}`, JSON.stringify({ doc, ...t }));
     return said;
   });
+
+  /** Tell everyone what changed in what they have open, once it is kept. Answers what was told. */
+  function tell() {
+    const said = changed();
+    for (const { who, doc, ...t } of said) server?.publish(pair(who, doc), JSON.stringify({ doc, ...t }));
+    return said;
+  }
 
   /** The documents someone can read. */
   const list = (me: Who) =>
@@ -76,9 +85,22 @@ export function simple(db: Database) {
     db.run(`delete from heard where n <= 0`);
   }
 
+  /** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named
+   * check), never the store's, which name its tables. */
+  function refusal(e: unknown) {
+    const { code, message } = e as { code?: string; message: string };
+    if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
+    if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
+    console.error("a write the app has no words for:", message);
+    return "that couldn't be written";
+  }
+
   /** A write through a document: no id adds, no body deletes, else some of a body changes it.
-   * Refused in words (thrown), or answers what was told. */
+   * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed). */
   function write(me: Who, { doc, kind, id, body }: Write) {
+    if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its document and its kind");
+    if (body != null && (typeof body !== "object" || Array.isArray(body)))
+      throw new Error("a body is a set of named fields");
     // an id comes back from a page as an attribute: words, whatever it was
     const at = `who = ? and doc = ? and kind = ? and cast(id as text) = cast(? as text)`;
     const json = JSON.stringify(body ?? {});
@@ -89,14 +111,11 @@ export function simple(db: Database) {
       else if (body == null) db.run(`delete from document where ${at}`, [me, doc, kind, id]);
       else db.run(`update document set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
     } catch (e) {
-      // a rule on a table refuses by its name
-      throw new Error((e as Error).message.replace(/^[A-Z ]+ constraint failed: /, ""));
+      throw new Error(refusal(e));
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (changes() === before) throw new Error("nothing changed");
-    const said = tell();
-    if (!said.length) throw new Error("nothing changed");
-    return said;
+    return tell();
   }
 
   return {
@@ -105,47 +124,57 @@ export function simple(db: Database) {
     open,
     close,
     write,
-    /** `/in/:link`: a visit signs this browser in as whoever the link is. */
+    /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
     in(req: BunRequest<"/in/:link">) {
       if (who(req.params.link) == null) return new Response("That link opens nothing.", { status: 401 });
       req.cookies.set("link", req.params.link, {
         httpOnly: true,
         sameSite: "lax",
-        secure: new URL(req.url).protocol === "https:",
+        // behind a proxy that ends TLS, the request itself is plain: the proxy says what it was
+        secure: (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol).startsWith("https"),
         maxAge: 31536000,
         path: "/",
       });
-      return new Response(null, {
-        status: 302,
-        headers: { location: "/", "referrer-policy": "no-referrer" },
-      });
+      return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
     },
-    /** `/live`: the route a page's socket comes in by. */
+    /** `/live`: the route a page's socket comes in by, from this site's own pages alone. */
     live(req: BunRequest, s: Server<Socket["data"]>) {
       server = s;
-      const me = who(req.cookies.get("link"));
+      const origin = req.headers.get("origin");
+      if (origin && new URL(origin).host !== req.headers.get("host"))
+        return new Response("not from here", { status: 403 });
+      const link = req.cookies.get("link") ?? "";
+      const me = who(link);
       if (me == null) return new Response("who?", { status: 401 });
-      if (!s.upgrade(req, { data: { who: me, docs: [] } })) return new Response(null, { status: 400 });
+      if (!s.upgrade(req, { data: { link, who: me, docs: [] } })) return new Response(null, { status: 400 });
     },
     websocket: {
-      message(ws: Socket, text: string) {
-        const m = JSON.parse(text);
-        const me = ws.data.who;
-        if (m.close) {
+      message(ws: Socket, text: string | Buffer) {
+        let m: Record<string, any> | undefined;
+        try {
+          m = JSON.parse(String(text));
+        } catch {}
+        if (!m || typeof m !== "object") return void ws.send(JSON.stringify({ no: "that isn't a message" }));
+        // a link is asked each time: one replaced, or its member removed, opens nothing from then on
+        const me = who(ws.data.link);
+        if (me == null) return ws.close(4401, "that link opens nothing");
+        if (typeof m.close === "string") {
           const i = ws.data.docs.indexOf(m.close);
           if (i < 0) return;
           ws.data.docs.splice(i, 1);
-          if (!ws.data.docs.includes(m.close)) ws.unsubscribe(`${me} ${m.close}`);
+          if (!ws.data.docs.includes(m.close)) ws.unsubscribe(pair(me, m.close));
           return close(me, [m.close]);
         }
-        if (m.open) {
+        if (typeof m.open === "string") {
+          if (ws.data.docs.length >= OPEN)
+            return void ws.send(JSON.stringify({ doc: m.open, no: "too many documents are open on this page" }));
           ws.data.docs.push(m.open);
-          ws.subscribe(`${me} ${m.open}`);
+          ws.subscribe(pair(me, m.open));
           for (const t of open(me, m.open)) ws.send(JSON.stringify({ doc: m.open, ...t }));
           return;
         }
         try {
-          write(me, m);
+          write(me, m as Write);
         } catch (e) {
           ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message }));
         }

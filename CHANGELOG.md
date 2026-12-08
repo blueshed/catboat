@@ -2,6 +2,55 @@
 
 ## [Unreleased]
 
+- **`.env.example`** (Peter, 8 Dec 2026: "can we have a .env.example?"): the example's four settings,
+  `ROOT_TOKEN`, `PORT`, `LISTS` and `NODE_ENV`, each said. `.env` is ignored.
+
+- **Gemini's review of `c13233d`, and Windmill's gate** (Peter, 8 Dec 2026: "windmill got to 100%
+  coverage by using happy dom - it also used bun fmt and bun check - can you do the same and while
+  you are at it address the feedback to the current commit from gemini"). The review
+  (`feedback/c13233d.md`) is folded in here and in the todo, each claim checked against the code
+  first, and removed. Nearly all of it was true.
+  - **The gate is `bun run verify`:** `bun fmt --check`, `bun check`, `bun test --coverage`, held
+    at every line and function of what runs (`bunfig.toml`). 22 tests, 163 expects. The page's
+    side is tested in happy-dom (`@happy-dom/global-registrator`, a second development
+    dependency) against the real server: `tests/page.test.ts` walks the page as a person does,
+    the document element, each component and the page's own script. `tests/dom.ts` is what they
+    share. The example's entry is `example/main.ts`, three lines, the one file no test runs.
+  - **A page still open could act after its member was removed** (review 1; todo 7): it could
+    invite, make a link, make a list. A socket's link is now asked at every message; one that
+    opens nothing closes it (4401) with nothing written. A replaced link's page closes the same
+    way. The example turns `foreign_keys` on (and WAL, and a busy timeout).
+  - **A link opens its own way in and no other** (review 2): an agent's link no page, a person's
+    no door. The app's `link` has a third column, `label`: null for a person's own.
+  - **The socket is held to what a page may send** (review 3): a frame that isn't a message is
+    said to be none (it threw); a body is a set of named fields (a string or a list replaced the
+    whole body); a socket comes from this site's pages alone (`Origin`); a page has at most 64
+    documents open; a cookie set behind a proxy that ends TLS is `Secure`.
+  - **A refusal is the app's words or none of the store's** (review 4): a trigger's `raise` and a
+    named check are said; anything else is "that couldn't be written", and logged. Sharing a
+    list twice had said `share.list, share.member`; it says "it is shared with them already".
+  - **A write is kept, so it isn't called a refusal** (review 5): one that changed rows nobody has
+    open answers nothing, not "nothing changed". What's told is published after it is kept.
+  - **An item is done or it isn't** (review 6), a named check; untyped or null, `done` is refused.
+  - **`<simple-doc>`** (review 7): a thing is found by its kind and key, not a selector made of
+    them; a field a body no longer has is taken off; `key` is the thing's id whatever a body
+    says; taken off the page it closes its document and keeps its name; a lost socket is tried
+    again after 1 s, then twice as long each time up to 30 s, and "You need your link" is said
+    once; nothing is sent on a socket that isn't open.
+  - **Names joined as JSON, not by a space** (review 8): a socket's topic and a thing's key.
+  - **The example:** every name and text trimmed; "only its maker shares a list" and "…stops
+    sharing a list" said, not "nothing changed"; one own link a member (a unique index); an
+    agent's link renamed by its name and replaced only by a change of its path; the app's words
+    follow the skill in `read_skill`; only a list is opened by the address; Return writes what's
+    typed and leaving a field doesn't; Escape leaves a name as it was; "Share with" is offered
+    once the list says it's mine (it flashed).
+  - **Checked and left:** two rapid opens are sent in the order made (the review feared not).
+  - **Not done:** an agent's reach over the members (todo 13); a list's document asked by a name
+    SQLite can't search by (14); what's typed is lost when a write is refused (15); the door reads
+    its skill from `.claude/` as it's imported (16).
+  - Walked in the pane on Peter's store with real keys: Tab left "tea" unwritten, Return added
+    it; sharing again was refused in its words.
+
 - **The door has met a real client** (todo 8; Peter, 8 Dec 2026: "Yes, try it"). Claude Code 2.1.335,
   run headless with the door as its only connector (an agent's link on the preview, `:3430`), was
   asked, with no other guidance, to find out what it holds, add eggs to the shopping list and tick

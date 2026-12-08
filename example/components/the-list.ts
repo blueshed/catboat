@@ -1,4 +1,4 @@
-import { Thing, define, template } from "./thing.ts";
+import { define, template, Thing } from "./thing.ts";
 
 const display = template(
   `<input part="name" aria-label="This list's name" /><small part="whose"></small><button part="does delete" aria-label="Delete this list" title="Delete this list">×</button>`,

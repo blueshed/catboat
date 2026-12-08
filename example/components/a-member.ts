@@ -1,4 +1,4 @@
-import { Thing, define, drop, template } from "./thing.ts";
+import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<button part="words"></button><input part="name" aria-label="My name" hidden />` +

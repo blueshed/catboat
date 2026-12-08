@@ -25,7 +25,7 @@ create table if not exists item (
   id integer primary key,
   list integer references list,
   text constraint "an item needs words" check (text is not null and trim(text) <> ''),
-  done default 0
+  done integer default 0 constraint "an item is done or it isn't" check (done is not null and done in (0, 1))
 );
 
 -- What the view joins by: a document is asked for one person at a time, and these keep that to what is theirs.
@@ -34,6 +34,8 @@ create index if not exists share_member on share (member);
 create index if not exists item_list on item (list);
 create index if not exists link_who on link (who);
 create index if not exists member_inviter on member (inviter);
+-- a member has one link of their own
+create unique index if not exists link_own on link (who) where label is null;
 
 -- What is said, and to whom. The view and its triggers hold nothing, so they are made anew at
 -- each start: what they say is always what this file says.
@@ -116,8 +118,14 @@ create trigger agent_link instead of insert on document when new.doc = 'members'
   insert into link (who, label) values (new.who, coalesce(trim(new.body ->> 'name'), ''));
 end;
 
--- Any change to it replaces it, and it can be taken away.
-create trigger replace_link instead of update on document when new.kind = 'a-link' begin
+-- Its name is changed as any name is; a change to its path replaces it; and it can be taken away.
+create trigger name_link instead of update on document
+when new.kind = 'a-link' and new.body ->> 'name' is not old.body ->> 'name' begin
+  update link set label = coalesce(trim(new.body ->> 'name'), '') where id = old.id;
+end;
+
+create trigger replace_link instead of update on document
+when new.kind = 'a-link' and new.body ->> 'path' is not old.body ->> 'path' begin
   insert into link (who, label) select who, label from link where id = old.id;
   delete from link where id = old.id;
 end;
@@ -128,12 +136,12 @@ end;
 
 -- Lists.
 create trigger make_list instead of insert on document when new.doc = 'lists' and new.kind = 'a-list' begin
-  insert into list (name, maker) values (new.body ->> 'name', new.who);
+  insert into list (name, maker) values (trim(new.body ->> 'name'), new.who);
 end;
 
 create trigger name_list instead of update on document when new.kind = 'the-list' begin
   select raise(abort, 'only its maker names a list') where not old.body ->> 'mine';
-  update list set name = new.body ->> 'name' where id = old.id;
+  update list set name = trim(new.body ->> 'name') where id = old.id;
 end;
 
 -- A list deleted takes its items and its shares with it.
@@ -147,11 +155,11 @@ end;
 -- Adding is asked of the document: the list comes from what the writer sees there.
 create trigger add_item instead of insert on document when new.kind = 'an-item' begin
   insert into item (list, text)
-    select id, new.body ->> 'text' from document where who = new.who and doc = new.doc and kind = 'the-list';
+    select id, trim(new.body ->> 'text') from document where who = new.who and doc = new.doc and kind = 'the-list';
 end;
 
 create trigger change_item instead of update on document when new.kind = 'an-item' begin
-  update item set text = new.body ->> 'text', done = new.body ->> 'done' where id = old.id;
+  update item set text = trim(new.body ->> 'text'), done = new.body ->> 'done' where id = old.id;
 end;
 
 create trigger drop_item instead of delete on document when old.kind = 'an-item' begin
@@ -160,12 +168,19 @@ end;
 
 -- Sharing is its maker's.
 create trigger share_list instead of insert on document when new.kind = 'a-share' begin
-  select raise(abort, 'nobody of that name') where not exists (select 1 from member where name = new.body ->> 'name');
+  select raise(abort, 'nobody of that name')
+    where not exists (select 1 from member where name = trim(new.body ->> 'name'));
+  select raise(abort, 'only its maker shares a list')
+    where not exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-list' and body ->> 'mine');
+  select raise(abort, 'it is shared with them already')
+    from share h join member m on m.id = h.member
+    where m.name = trim(new.body ->> 'name') and 'list/' || h.list = new.doc;
   insert into share (list, member)
-    select d.id, m.id from document d join member m on m.name = new.body ->> 'name'
+    select d.id, m.id from document d join member m on m.name = trim(new.body ->> 'name')
     where d.who = new.who and d.doc = new.doc and d.kind = 'the-list' and d.body ->> 'mine' and m.id <> new.who;
 end;
 
-create trigger unshare_list instead of delete on document when old.kind = 'a-share' and old.body ->> 'mine' begin
-  delete from share where member = old.id and 'list/' || list = old.doc;
+create trigger unshare_list instead of delete on document when old.kind = 'a-share' begin
+  select raise(abort, 'only its maker stops sharing a list') where not old.body ->> 'mine';
+  delete from share where member = old.id and list = cast(substr(old.doc, 6) as integer);
 end;

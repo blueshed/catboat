@@ -4,11 +4,13 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bun --watch example/server.ts",
+    "dev": "bun --watch example/main.ts",
     "test": "bun test",
+    "verify": "bun fmt --check && bun check && bun test --coverage",
     "bench": "bun bench/difference.ts"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
     "@types/bun": "^1.4.5"
   }
 }

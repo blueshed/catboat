@@ -1,4 +1,4 @@
-import { Thing, define, drop, template } from "./thing.ts";
+import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>${drop("Remove")}`,

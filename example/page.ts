@@ -21,7 +21,8 @@ addEventListener("no", (e) => say((e as CustomEvent).detail));
 addEventListener("said", (e) => say((e as CustomEvent).detail, true));
 
 function here() {
-  const doc = location.hash.slice(1);
+  // a list alone is opened here, whatever the address says
+  const doc = location.hash.startsWith("#list/") ? location.hash.slice(1) : "";
   list.setAttribute("doc", doc);
   list.parentElement!.hidden = !doc;
 }
@@ -33,7 +34,9 @@ list.addEventListener("gone", (e) => {
 });
 
 const typed = (id: string, doc: SimpleDoc, kind: string, field = "name") =>
-  ($<HTMLInputElement>(id).onchange = (e) => {
+  // Return writes what's typed; leaving the field doesn't
+  $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
     const input = e.target as HTMLInputElement;
     say("");
     if (input.value.trim()) doc.write(kind, null, { [field]: input.value.trim() });

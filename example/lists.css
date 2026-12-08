@@ -35,8 +35,8 @@ body > * > input {
   background: none;
   color: inherit;
 }
-/* sharing is its maker's */
-main:has(the-list[mine="0"]) #new-share {
+/* sharing is its maker's: offered once the list is here and says it's mine */
+main:not(:has(the-list[mine="1"])) #new-share {
   display: none;
 }
 /* the page's one line of words: a refusal, or (ok) a notice */

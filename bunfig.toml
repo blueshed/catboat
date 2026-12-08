@@ -1,3 +1,15 @@
+[test]
+root = "tests"
+coverageSkipTestFiles = true
+# every line and function of what runs, the page's side too (happy-dom): `bun run verify` holds it
+coverageThreshold = { lines = 1.0, functions = 1.0 }
+coveragePathIgnorePatterns = [
+  # what the tests share is not what they test
+  "tests/**",
+]
+
 [fmt]
 # as joined formats: a line may be 120 wide
 printWidth = 120
+sortImports = true
+ignorePatterns = ["feedback/", "coverage/"]

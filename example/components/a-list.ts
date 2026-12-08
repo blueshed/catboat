@@ -1,4 +1,4 @@
-import { Thing, define, template } from "./thing.ts";
+import { define, template, Thing } from "./thing.ts";
 
 const display = template(`<a part="open"><span part="words"></span><small part="whose"></small></a>`);
 

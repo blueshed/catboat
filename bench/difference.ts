@@ -2,6 +2,7 @@
 // Each case builds the example's store in memory, opens documents as pages would, and times one
 // write through a document: the write itself, and the difference told after it (no sockets).
 import { Database } from "bun:sqlite";
+
 import { simple } from "../src/simple.ts";
 
 const sql = await Bun.file(new URL("../example/lists.sql", import.meta.url)).text();

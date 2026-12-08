@@ -1,4 +1,4 @@
-import { Thing, define, drop, template } from "./thing.ts";
+import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}`,
@@ -11,7 +11,7 @@ export class ALink extends Thing {
   constructor() {
     super(display);
     this.$("words").addEventListener("click", () => this.copy());
-    this.$("replace").addEventListener("click", () => this.write({}));
+    this.$("replace").addEventListener("click", () => this.write({ path: "" }));
   }
   attributeChangedCallback() {
     this.$("words").textContent = `${this.getAttribute("name")} · agent`;

@@ -1,5 +1,6 @@
 // The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
 import type { BunRequest } from "bun";
+
 import type { Simple, Who } from "./simple.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -30,7 +31,7 @@ export function door(s: Simple, words = "") {
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its id is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_skill") return skill;
+    if (name === "read_skill") return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     if (name === "list_docs") return s.list(me);
     // the document is open for the length of the call, so a write answers what changed in it
     const things = s.open(me, a.doc);
@@ -52,7 +53,8 @@ export function door(s: Simple, words = "") {
       rpc(id, { error: { code, message } }, status);
     if (req.method !== "POST")
       return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
-    const me = s.who(req.params.link);
+    // an agent's link alone opens the door: a person's own is for their page
+    const me = s.who(req.params.link, true);
     if (me == null) return fail(null, -32001, "That link opens nothing.", 401);
     const m = await req.json().catch(() => null);
     if (!m || typeof m !== "object" || Array.isArray(m))

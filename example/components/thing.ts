@@ -53,7 +53,11 @@ export abstract class Thing extends HTMLElement {
       field.value = this.getAttribute("name") ?? "";
       if (name && name !== field.value) this.write({ name });
     });
-    field.addEventListener("keydown", (e) => e.key === "Enter" && field.blur());
+    // Return writes it; Escape leaves it as it was
+    field.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") field.value = this.getAttribute("name") ?? "";
+      if (e.key === "Enter" || e.key === "Escape") field.blur();
+    });
   }
 
   /** Show its name in that field, to be changed only by who may. */

@@ -3,7 +3,8 @@
 SQL is the transaction. The document is the communication. simple is the join between them: a
 query that answers in JSON, and a change that goes back through it.
 
-Bun and its SQLite: nothing else to run it. Bun's types are its one development dependency.
+Bun and its SQLite: nothing else to run it. To develop it: Bun's types, and happy-dom for the
+page's tests.
 
 ## A document is a view
 
@@ -41,8 +42,10 @@ A page opens a document with `{ "open": "list/1" }` and is told what is there in
 
 ## A link is who you are
 
-An app says whose each link is, as a table or a view: `link (token, who)`. simple asks it and
-nothing else: `/in/<token>` signs a browser in, `/mcp/<token>` is an agent's door.
+An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
+for a person's own link, a name for one made for an agent. simple asks it and nothing else:
+`/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens.
+A link is asked at every message: one replaced, or its member removed, opens nothing from then on.
 
 So the trust network is a document like any other. In the example, `members` holds who's in and
 the links you may see; inviting is an add to it, removing is a delete, and the rules are its
@@ -75,7 +78,7 @@ The skill an agent reads is `.claude/skills/simple-door/SKILL.md`, served by the
   `list`, `open`, `close`, `write` for the door.
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
-  is a write.
+  is a write. A body has no field called `key`: that is the thing's id, on its element.
 - `src/door.ts`: `door(s, words)` is the MCP route.
 
 ## The example
@@ -92,19 +95,15 @@ stylesheet reaches them with `::part()`. A component never writes: it dispatches
 bun run dev
 ```
 
+(`example/main.ts` starts it; `example/server.ts` is the app, which the tests start too.)
+
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
-(`NODE_ENV=production` refuses to start without it).
+(`NODE_ENV=production` refuses to start without it). `.env.example` says each setting: copy it to
+`.env`.
 
-The gate: the tests (`tests/`), the types, the format.
-
-```bash
-bun test
-```
+The gate is the format, the types, and the tests at every line and function of what runs, the
+page's side in happy-dom:
 
 ```bash
-bun check
-```
-
-```bash
-bun fmt --check
+bun run verify
 ```

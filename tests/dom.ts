@@ -1,0 +1,61 @@
+// A page for the tests, in Bun: happy-dom's window and document, with Bun's own fetch and WebSocket kept,
+// so a page test speaks to the real server. `leave()` puts every global back, for the tests after.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+const NATIVE = ["fetch", "WebSocket", "Request", "Response", "Headers", "AbortController", "AbortSignal"] as const;
+const Native = globalThis.WebSocket;
+
+/** The states each element has set (`:state(here)`): happy-dom has no ElementInternals, so they're kept here. */
+export const states = new WeakMap<Element, Set<string>>();
+
+/** Every socket a page has opened, newest last; and the link its browser holds, sent as its cookie. */
+export const sockets: WebSocket[] = [];
+export const browser = { link: "" };
+
+export function enter(url: string) {
+  const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
+  GlobalRegistrator.register({ url });
+  for (const [name, was] of kept) Object.defineProperty(globalThis, name, was);
+
+  // a browser sends its cookie with a socket; Bun's WebSocket is told to
+  globalThis.WebSocket = class extends Native {
+    constructor(to: string | URL) {
+      // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+      super(to, { headers: { cookie: `link=${browser.link}`, origin: new URL(url).origin } });
+      sockets.push(this);
+    }
+  } as typeof WebSocket;
+
+  Object.defineProperty(HTMLElement.prototype, "attachInternals", {
+    configurable: true,
+    value(this: HTMLElement) {
+      states.set(this, new Set());
+      return { states: states.get(this) };
+    },
+  });
+}
+
+export async function leave() {
+  for (const ws of sockets.splice(0)) ws.close();
+  globalThis.WebSocket = Native;
+  await GlobalRegistrator.unregister();
+}
+
+/** Wait until it's so: a page hears by a socket, a moment after it asks. */
+export async function until(so: () => unknown, what = "it") {
+  for (let n = 0; n < 400; n++) {
+    if (so()) return;
+    await Bun.sleep(5);
+  }
+  throw new Error(`never so: ${what}`);
+}
+
+/** A part of a thing's display, by name. */
+export const part = <T extends HTMLElement = HTMLElement>(thing: Element | null | undefined, name: string) =>
+  thing!.shadowRoot!.querySelector(`[part~="${name}"]`) as T;
+
+/** Type into a field and press a key. */
+export function type(field: HTMLInputElement, words: string, key = "Enter") {
+  field.value = words;
+  field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+}
