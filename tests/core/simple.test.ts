@@ -415,7 +415,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(hello.result.protocolVersion).toBe("2025-06-18");
   // it says who you are and where to read the rest, once: the app's words are in the skill
   expect(hello.result.instructions).toBe(
-    "Documents, read and written by name. You act as member 1. Before anything else, read_skill: it says how this door is used and what this app is.",
+    `Documents, read and written by name. Your who here is agent/${link.id}. Before anything else, read_skill: it says how this door is used and what this app is.`,
   );
   expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
     "read_skill",
@@ -477,6 +477,27 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
   expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
   await peter.quiet();
+
+  // an agent stands for its member, and is told no link: not its member's own, not one its member gave,
+  // not another agent's. Nor does it deal in them: links are a person's to give
+  const seen = await claude.call("read_doc", { doc: "members" });
+  expect(seen.map((t: Said) => [t.kind, t.body!.name, t.body!.me, t.body!.path ?? null])).toEqual([
+    ["a-member", "Peter", 1, null],
+    ["a-member", "Sam", 0, null],
+  ]);
+  const members = (kind: string, body: object, id?: number) =>
+    claude.call(id ? "edit_thing" : "add_thing", { doc: "members", kind, body, ...(id ? { id } : {}) });
+  expect(await members("a-member", { name: "Mallory" })).toEqual({ no: "an agent doesn't invite" });
+  expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
+  expect(await members("a-member", { path: "" }, 1)).toEqual({ no: "you replace only your own link, or one you gave" });
+  // what it makes is its member's: a list it makes is Peter's, and it may name Peter, and nobody else
+  const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", body: { name: "By claude" } });
+  expect(mine.body).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
+  expect((await peter.next())[0]!.body).toEqual(mine.body); // Peter's page hears it, as his own
+  expect(await members("a-member", { name: "Samantha" }, 2)).toEqual({ no: "you name only yourself" });
+  expect(await members("a-member", { name: " Peter " }, 1)).toEqual({
+    no: "nothing changed: it is already so, or those fields are read, not written",
+  });
 
   // the link taken away, the door is shut
   expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: null })).toEqual({ ...link, body: null });
@@ -541,7 +562,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   // a link that goes by no write of anyone's: what its page sends next closes it, unwritten
   const mos = await invite("Mo");
   const mo = await page(mos.body!.path.slice(4));
-  db.run(`delete from link where who = ?`, [mos.id!]);
+  db.run(`delete from member_link where who = ?`, [mos.id!]);
   mo.send({ doc: "members", kind: "a-member", body: { name: "Mallory" } });
   expect(await mo.closed).toBe(4401);
   expect(db.query(`select name from member order by id`).all()).toEqual([
@@ -558,14 +579,34 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
   expect(res.headers.get("set-cookie")).toMatch(/; Secure/);
 });
 
+test("a store from before agents had a who of their own is brought forward, with its links", () => {
+  const file = `${require("node:os").tmpdir()}/simple-old-${process.pid}.sqlite`;
+  const old = new (require("bun:sqlite").Database)(file);
+  old.run(`create table member (id integer primary key, name unique, inviter integer)`);
+  old.run(`create table link (id integer primary key, token unique, who integer, label)`);
+  old.run(`insert into member (id, name) values (1, 'Root'), (2, 'Sam')`);
+  old.run(
+    `insert into link (token, who, label) values ('old-root', 1, null), ('sams', 2, null), ('agents', 2, 'claude')`,
+  );
+  old.close();
+  const { db, server } = lists(file, 0, "foo");
+  stops.push(() => (server.stop(true), db.close(), require("node:fs").rmSync(file, { force: true })));
+  expect(db.query(`select token, who, label from link order by token`).all()).toEqual([
+    { token: "agents", who: "agent/3", label: "claude" },
+    { token: "foo", who: 1, label: null },
+    { token: "sams", who: 2, label: null },
+  ]);
+});
+
 test("the example doesn't start without its first link", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
 });
 
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
   const { db, at, page, peter, made } = await shopping();
-  const samToken = db.query<{ token: string }, []>(`select token from link where who = 2 and label is null`).get()!
-    .token;
+  const samToken = db
+    .query<{ token: string }, []>(`select token from member_link where who = 2 and label is null`)
+    .get()!.token;
   const tricky = `Say "hi" & <b>bold</b> &amp;`;
   const second = await peter.say({ doc: "lists", kind: "a-list", body: { name: tricky } });
   await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });

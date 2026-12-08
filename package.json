@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "bun --watch examples/lists/main.ts",
     "spec": "bun --watch examples/spec/main.ts",

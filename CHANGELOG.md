@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- **An agent is told no link** (Peter, 8 Dec 2026: "let's fix that leak"). In lists an agent
+  acted as its member, the same who, so through the door it read `members` as they do, and
+  their own row carries their sign-in link: the lesser key could read the greater. Found on
+  the live app, where the door showed Claude Peter's own link. Now an agent has a who of its
+  own (`agent/<id>`), which stands for its member (`asks`, a view): it sees and does what
+  they may, but it is told no link (its member's, one they gave, another agent's), doesn't
+  invite, and doesn't make or change links. What it makes is its member's. Nothing changed in
+  `src/` but the door's greeting.
+  - A store from before this kept its links in a table called `link`; it is brought forward
+    at the start (renamed, with what's in it). Tried on a copy of a real one.
+  - The café still has it (todo 32): it is not deployed. Spec never did.
+    57 tests, every line and function; Lighthouse 100, 100, 100, 100.
+
+- **Lists is on Railway** (Peter, 8 Dec 2026: "can we deploy these three apps to railway?
+  … Infact just lists"): https://lists-production-ce114c34.up.railway.app. Project `simple`,
+  service `lists`, uploaded from this Mac (`railway up --service lists --detach`; the repo has
+  no remote). Its store is on a volume (`LISTS=/data/lists.sqlite`), `NODE_ENV=production`,
+  and `ROOT_TOKEN` a random one held by Railway. The service's own setting says how it
+  starts (`bun examples/lists/main.ts`), so the other two can be services beside it.
+  `package.json` pins Bun (`packageManager`). Checked there: the page serves, a wrong link is
+  refused, the first member's link signs in and the page arrives filled.
+
 - **A phone shows one thing at a time** (Peter, 8 Dec 2026: "we do not have a successful mobile
   strategy"). Narrow, the page had been one long column: the places, who's in, then the thing
   you opened, with the field you write in at its far end (in spec, four and a half screens

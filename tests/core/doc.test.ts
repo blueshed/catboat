@@ -163,7 +163,7 @@ test("a socket lost is opened again, and every document with it", async () => {
 
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
-  db.run(`update link set token = 'bar' where token = 'foo'`);
+  db.run(`update member_link set token = 'bar' where token = 'foo'`);
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);

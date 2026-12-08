@@ -70,7 +70,9 @@ triggers:
   they made, move up to whoever invited them;
 - a member's link is on the member (`path`), seen by whose it is and by whoever invited them; any
   change to it replaces it; replaced by its own member, their page goes in by the new one;
-- a member makes links of their own for agents (`a-link`), which act as them.
+- a member makes links of their own for agents (`a-link`). An agent has a who of its own, which
+  stands for its member: it sees and does what they may, but for links. It is told none (not
+  its member's own, not one they gave, not another agent's) and deals in none.
 
 The first member's link is `ROOT_TOKEN`.
 

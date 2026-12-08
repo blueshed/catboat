@@ -14,7 +14,7 @@ db.run(`pragma foreign_keys = on`);
 db.run(sql);
 db.run(`insert into member (id, name) values (1, 'Root')`);
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
-db.run(`insert into link (token, who) values ('foo', 1), ('sam-token', 2)`);
+db.run(`insert into member_link (token, who) values ('foo', 1), ('sam-token', 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
 const s = simple(db);
 const shell = () =>

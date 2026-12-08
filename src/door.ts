@@ -81,7 +81,7 @@ export function door(s: Simple, words = "") {
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "simple", version: "0" },
-          instructions: `Documents, read and written by name. You act as member ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
+          instructions: `Documents, read and written by name. Your who here is ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
         });
       case "ping":
         return done({});

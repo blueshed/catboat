@@ -28,7 +28,7 @@ function run(c: Case) {
   db.run(sql);
   db.transaction(() => {
     const member = db.query(`insert into member (id, name, inviter) values (?, ?, ?)`);
-    const link = db.query(`insert into link (who) values (?)`);
+    const link = db.query(`insert into member_link (who) values (?)`);
     const list = db.query(`insert into list (id, name, maker) values (?, ?, ?)`);
     const item = db.query(`insert into item (list, text) values (?, ?)`);
     const share = db.query(`insert into share (list, member) values (1, ?)`);

@@ -11,7 +11,7 @@ const words = `Lists, shared by their maker.
 
 - \`lists\`: the lists you see (a-list: name; by: whose it is; mine: 1 if yours; colour: the page's colour for its maker). Add one to make a list.
 - \`list/<id>\`: one list: itself (the-list: name it there, or remove it to delete the list and all on it, if it is yours), its items (an-item: text; done: 0 or 1) and who it's shared with (a-share: add one by name, if the list is yours).
-- \`members\`: who's in (a-member: name; by: who invited them; me: 1 on your own row; yours: 1 if you may remove them; path: their link, where it is yours to see) and the links you made for agents (a-link: name, path).
+- \`members\`: who's in (a-member: name; by: who invited them; me: 1 on your own row; yours: 1 if you may remove them; path: their link, where it is yours to see) and, for a person, the links they made for agents (a-link: name, path). An agent stands for the member who made its link: it is told no link, doesn't invite, and doesn't make or change links.
 
 - Add an item: \`add_thing {"doc": "list/1", "kind": "an-item", "body": {"text": "bread"}}\`.
 - Tick it: \`edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}\`.`;
@@ -29,10 +29,13 @@ export function lists(
   const db = new Database(file);
   // a row may not point at one that isn't there; and a file is written so that readers needn't wait
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  // a store from before agents had a who of their own kept its links in a table called `link`
+  if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'link'`).get())
+    db.run(`alter table link rename to member_link`);
   db.run(sql);
   db.run(`insert into member (id, name) values (1, 'Root') on conflict do nothing`);
-  db.run(`delete from link where who = 1 and label is null`);
-  db.run(`insert into link (token, who) values (?, 1)`, [root]);
+  db.run(`delete from member_link where who = 1 and label is null`);
+  db.run(`insert into member_link (token, who) values (?, 1)`, [root]);
   const s = simple(db);
 
   const server = Bun.serve({
