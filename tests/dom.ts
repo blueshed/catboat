@@ -54,8 +54,8 @@ export async function until(so: () => unknown, what = "it") {
 export const part = <T extends HTMLElement = HTMLElement>(thing: Element | null | undefined, name: string) =>
   thing!.shadowRoot!.querySelector(`[part~="${name}"]`) as T;
 
-/** Type into a field and press a key. */
-export function type(field: HTMLInputElement, words: string, key = "Enter") {
+/** Type into a field and press a key (`composing`: while a word is still being composed, as an IME does). */
+export function type(field: HTMLInputElement, words: string, key = "Enter", composing = false) {
   field.value = words;
-  field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, isComposing: composing }));
 }

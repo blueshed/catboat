@@ -53,8 +53,9 @@ export abstract class Thing extends HTMLElement {
       field.value = this.getAttribute("name") ?? "";
       if (name && name !== field.value) this.write({ name });
     });
-    // Return writes it; Escape leaves it as it was
+    // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       if (e.key === "Escape") field.value = this.getAttribute("name") ?? "";
       if (e.key === "Enter" || e.key === "Escape") field.blur();
     });

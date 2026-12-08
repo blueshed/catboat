@@ -1,10 +1,10 @@
 // The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
 import type { BunRequest } from "bun";
 
+import skill from "./door.md" with { type: "text" };
 import type { Simple, Who } from "./simple.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const skill = await Bun.file(new URL("../.claude/skills/simple-door/SKILL.md", import.meta.url)).text();
 
 const doc = { type: "string", description: "the document's name, as list_docs gives it" };
 const kind = { type: "string", description: "the kind of thing, as read_doc shows it" };
@@ -33,6 +33,7 @@ export function door(s: Simple, words = "") {
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
     if (name === "read_skill") return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     if (name === "list_docs") return s.list(me);
+    if (typeof a.doc !== "string") throw new Error("a document is named in words");
     // the document is open for the length of the call, so a write answers what changed in it
     const things = s.open(me, a.doc);
     try {

@@ -56,6 +56,9 @@ test("a member names themself by the pencil, and Escape leaves the name be", asy
   const [words, field] = [part(me, "words"), part<HTMLInputElement>(me, "name")];
   part(me, "rename").click();
   expect([words.hidden, field.hidden, field.value, field.readOnly]).toEqual([true, false, "Root", false]);
+  // Return while a word is still being composed (an IME) is the word's, not the field's
+  type(field, "Nobody", "Enter", true);
+  expect(field.hidden).toBe(false);
   type(field, "Nobody", "Escape");
   field.dispatchEvent(new Event("change"));
   field.dispatchEvent(new Event("blur"));
@@ -72,6 +75,7 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   // leaving a field writes nothing; Return does, and empties it
   const invite = $<HTMLInputElement>("#new-member");
   type(invite, "Sam", "Tab");
+  type(invite, "Sam", "Enter", true); // a word still being composed
   expect(invite.value).toBe("Sam");
   type(invite, "  ");
   type(invite, "Sam");
@@ -220,11 +224,11 @@ test("the document element: what it's told, what it asks, and what it leaves", a
 
 test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
-  // what's said while it closes is not sent: it's said again when the next opens
+  // a write while it closes is not sent, and the page says so; what's open is opened again by the next
   const sent = spyOn(lost, "send");
   lost.close();
   $<SimpleDoc>("#lists").write("a-list", null, { name: "Lost" });
-  await Bun.sleep(10);
+  await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
   expect(sent).not.toHaveBeenCalled();
   await until(
     () => sockets.at(-1) !== lost && $("#list > the-list") && $("#members > a-member"),
@@ -264,4 +268,16 @@ test("another's list says whose it is, and offers no name to change", async () =
   const other = document.createElement("a-member");
   other.setAttribute("name", "Luke");
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
+});
+
+test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
+  // as when whoever gave the link replaces it
+  db.run(`update link set token = 'bar' where token = 'foo'`);
+  const tries = sockets.length;
+  $<SimpleDoc>("#lists").write("a-list", null, { name: "Mine still?" });
+  await until(() => said() === "That link opens nothing.", "the page to say so");
+  expect(things("#members")).toEqual([]);
+  await Bun.sleep(1100);
+  expect(sockets.length).toBe(tries);
+  expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 0 });
 });

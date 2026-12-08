@@ -45,7 +45,9 @@ A page opens a document with `{ "open": "list/1" }` and is told what is there in
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
 for a person's own link, a name for one made for an agent. simple asks it and nothing else:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens.
-A link is asked at every message: one replaced, or its member removed, opens nothing from then on.
+A link is asked at every message and after every write: one replaced, or its member removed, opens
+nothing from then on. Its page is closed (4401) before it can be told anything more, emptied, and
+says so.
 
 So the trust network is a document like any other. In the example, `members` holds who's in and
 the links you may see; inviting is an add to it, removing is a delete, and the rules are its
@@ -69,8 +71,8 @@ page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_t
 `remove_thing`, and `read_skill`. A write answers what changed in that document, and every open
 page hears it. A refusal is in the app's words.
 
-The skill an agent reads is `.claude/skills/simple-door/SKILL.md`, served by the door's
-`read_skill`. An app adds its own words about its documents: `door(s, words)`.
+The skill an agent reads is `src/door.md`, served by the door's `read_skill`. An app adds its own
+words about its documents: `door(s, words)`.
 
 ## The files
 
@@ -79,7 +81,7 @@ The skill an agent reads is `.claude/skills/simple-door/SKILL.md`, served by the
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element.
-- `src/door.ts`: `door(s, words)` is the MCP route.
+- `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 
 ## The example
 

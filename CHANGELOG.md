@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+- **Gemini's review of `5e74ebb`** (Peter, 8 Dec 2026: "Yes, fix 002"). The review
+  (`feedback/002-5e74ebb.md`) is folded in here and in the todo, each claim checked against the
+  code first, a failing test written for each, then the fix. All of it was true. The gate holds:
+  23 tests, 177 expects, every line and function.
+  - **A replaced link's page was told the new link** (review 1). A link was asked only when its
+    page sent something, so a page that kept quiet went on hearing, the member's new link too.
+    Now after every write each open page's link is asked, and one that opens nothing is closed
+    (4401) before anything is told. A removed member's page is closed the same way: it is no
+    longer told that everything has gone. Asking a thousand pages' links is 0.39 ms a write
+    (measured apart, on a table of a thousand links).
+  - **An `Origin` that is no address was a 500** (review 2): `null`, as a sandboxed frame or a
+    file sends, or anything unreadable. It is a 403. Whether it was http or https is still not
+    compared (todo 17).
+  - **Written as it already is, a thing isn't changed** (review 3): an item, or a list's name,
+    written as it stood answered nothing; it says "nothing changed", as the door's skill says.
+  - **A page whose link opens nothing says so and stops** (review 4): it went blank and tried
+    again for ever. It is emptied, says "That link opens nothing." once, and tries no more.
+  - **A write that isn't sent is said not to be** (review 5): one made while the socket closes was
+    dropped in silence, and a comment said otherwise. Its document says "That wasn’t sent: try
+    again in a moment." One made while there is no socket at all is todo 18.
+  - **A link named and replaced in one write keeps the new name** (review 6).
+  - **Small things:** a message that is a list is no message; the door wants a document named in
+    words; sharing finds its list by its id; Return while a word is still being composed (an
+    IME) is the word's, in the page's fields and a name's.
+  - The reviews stay in `feedback/` (the café's spec points at 002), not removed as the first was.
+
 - **`.env.example`** (Peter, 8 Dec 2026: "can we have a .env.example?"): the example's four settings,
   `ROOT_TOKEN`, `PORT`, `LISTS` and `NODE_ENV`, each said. `.env` is ignored.
 

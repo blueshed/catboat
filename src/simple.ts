@@ -28,6 +28,9 @@ export function simple(db: Database) {
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
   const key = (t: Thing) => pair(t.kind, t.id);
   let server: Server<Socket["data"]> | undefined;
+  /** Every page's socket that is open. */
+  const pages = new Set<Socket>();
+  const SHUT = [4401, "That link opens nothing."] as const;
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) =>
@@ -55,8 +58,15 @@ export function simple(db: Database) {
     return said;
   });
 
-  /** Tell everyone what changed in what they have open, once it is kept. Answers what was told. */
+  /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
+   * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:
+   * a replaced link's page would hear the new one. */
   function tell() {
+    for (const ws of pages) {
+      if (who(ws.data.link) != null) continue;
+      for (const doc of ws.data.docs) ws.unsubscribe(pair(ws.data.who, doc));
+      ws.close(...SHUT);
+    }
     const said = changed();
     for (const { who, doc, ...t } of said) server?.publish(pair(who, doc), JSON.stringify({ doc, ...t }));
     return said;
@@ -140,8 +150,9 @@ export function simple(db: Database) {
     /** `/live`: the route a page's socket comes in by, from this site's own pages alone. */
     live(req: BunRequest, s: Server<Socket["data"]>) {
       server = s;
+      // an origin that is no address ("null": a sandboxed frame, a file) is not here either
       const origin = req.headers.get("origin");
-      if (origin && new URL(origin).host !== req.headers.get("host"))
+      if (origin != null && !(URL.canParse(origin) && new URL(origin).host === req.headers.get("host")))
         return new Response("not from here", { status: 403 });
       const link = req.cookies.get("link") ?? "";
       const me = who(link);
@@ -149,15 +160,19 @@ export function simple(db: Database) {
       if (!s.upgrade(req, { data: { link, who: me, docs: [] } })) return new Response(null, { status: 400 });
     },
     websocket: {
+      open(ws: Socket) {
+        pages.add(ws);
+      },
       message(ws: Socket, text: string | Buffer) {
         let m: Record<string, any> | undefined;
         try {
           m = JSON.parse(String(text));
         } catch {}
-        if (!m || typeof m !== "object") return void ws.send(JSON.stringify({ no: "that isn't a message" }));
-        // a link is asked each time: one replaced, or its member removed, opens nothing from then on
+        if (!m || typeof m !== "object" || Array.isArray(m))
+          return void ws.send(JSON.stringify({ no: "that isn't a message" }));
+        // a link is asked each time: one that went by no write of anyone's opens nothing from then on
         const me = who(ws.data.link);
-        if (me == null) return ws.close(4401, "that link opens nothing");
+        if (me == null) return ws.close(...SHUT);
         if (typeof m.close === "string") {
           const i = ws.data.docs.indexOf(m.close);
           if (i < 0) return;
@@ -180,6 +195,7 @@ export function simple(db: Database) {
         }
       },
       close(ws: Socket) {
+        pages.delete(ws);
         close(ws.data.who, ws.data.docs);
       },
     },

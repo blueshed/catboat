@@ -43,6 +43,7 @@ function start() {
       return heard.slice(seen - n, seen);
     }
     return {
+      heard,
       send,
       /** A frame as it is, not made into JSON. */
       raw: (frame: string | ArrayBuffer) => ws.send(frame),
@@ -179,7 +180,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   expect(await visit(replaced.body!.path)).toBe(302);
   await root.quiet(); // it was never Peter's to see
 
-  // Sam removed by Peter: Luke, his link, and what Sam made, move up to Peter; Sam is told everything has gone
+  // Sam removed by Peter: Luke, his link, and what Sam made, move up to Peter; Sam's page is closed
   sam.send({ open: "lists" });
   await sam.say({ doc: "lists", kind: "a-list", body: { name: "Sam's" } });
   root.send({ open: "lists" });
@@ -190,7 +191,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
       { doc: "lists", kind: "a-list", id: 1, body: his("Sam's") },
     ]),
   );
-  expect((await sam.next(4)).every((t) => t.body === null)).toBe(true);
+  expect(await sam.closed).toBe(4401);
   expect(await visit(sams.body!.path)).toBe(401);
   expect(db.query(`select name, inviter from member order by id`).all()).toEqual([
     { name: "Peter", inviter: null },
@@ -248,6 +249,10 @@ test("a write goes through the document, and those who can read it hear it", asy
   });
   for (const done of ["nope", null, 2])
     expect(await peter.say({ ...milk, body: { done } })).toEqual({ doc, no: "an item is done or it isn't" });
+  // written as it already is, a thing isn't changed: nobody is told, and the writer is told so
+  expect(await peter.say({ ...milk, body: { text: " milk ", done: 1 } })).toEqual({ doc, no: "nothing changed" });
+  expect(await peter.say({ ...list, body: { name: "Shopping" } })).toEqual({ doc, no: "nothing changed" });
+  await sam.quiet();
   // a rule on a table refuses by its name
   expect(await peter.say({ ...list, body: { name: " " } })).toEqual({ doc, no: "a list needs a name" });
   expect(await peter.say({ ...milk, body: { text: "" } })).toEqual({ doc, no: "an item needs words" });
@@ -334,8 +339,12 @@ test("an agent comes through the door by a link of its member's own", async () =
     path: link.body!.path,
   });
   await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
-  const [gone, again] = await peter.says({ doc: "members", kind: "a-link", id: link.id, body: { path: "" } }, 2);
-  expect([gone!.body, again!.body!.name]).toEqual([null, "claude"]);
+  // named in the same write, the new one has the new name
+  const [gone, again] = await peter.says(
+    { doc: "members", kind: "a-link", id: link.id, body: { name: "Claude", path: "" } },
+    2,
+  );
+  expect([gone!.body, again!.body!.name]).toEqual([null, "Claude"]);
   expect(await visit(link.body!.path, "POST")).toBe(401);
   Object.assign(link, again);
   const claude = agent(link.body!.path);
@@ -388,6 +397,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(await edit({ id: 999, body: { done: 1 } })).toEqual({ no: "nothing changed" });
   expect(await edit({ id: milk.id, body: { text: "" } })).toEqual({ no: "an item needs words" });
   expect(await edit({ body: { text: "not an add" } })).toEqual({ no: "edit_thing needs id" });
+  expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a document is named in words" });
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
   expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
   await peter.quiet();
@@ -400,7 +410,7 @@ test("an agent comes through the door by a link of its member's own", async () =
 test("a socket is held to what a page may send", async () => {
   const { db, at, peter, doc, milk } = await shopping();
   // not a message at all: said so, and the socket stays
-  for (const frame of ["not json", "null", "7", new Uint8Array([1, 2, 3]).buffer]) {
+  for (const frame of ["not json", "null", "7", "[]", new Uint8Array([1, 2, 3]).buffer]) {
     peter.raw(frame);
     expect(await peter.next()).toEqual([{ no: "that isn't a message" }]);
   }
@@ -435,25 +445,38 @@ test("a socket is held to what a page may send", async () => {
 
   // a socket comes from this site's pages alone, and only as a socket
   const live = (headers: object) => fetch(`${at}/live`, { headers: { cookie: "link=foo", ...headers } });
-  expect((await live({ upgrade: "websocket", origin: "https://elsewhere.example" })).status).toBe(403);
+  for (const origin of ["https://elsewhere.example", "null", "not an address"])
+    expect((await live({ upgrade: "websocket", origin })).status).toBe(403);
   expect((await live({})).status).toBe(400);
 });
 
-test("a page still open can do nothing more once its link opens nothing", async () => {
+test("a page still open is closed once its link opens nothing", async () => {
   const { db, visit, page, peter, sam, samId } = await shopping();
-  // removed, Sam's page (her lists open, and empty) hears nothing; what it sends next closes it, unwritten
+  const invite = (name: string) => peter.say({ doc: "members", kind: "a-member", body: { name } });
+  // removed: Sam's page is closed as she goes, and told no more
   await peter.say({ doc: "members", kind: "a-member", id: samId, body: null });
-  sam.send({ doc: "members", kind: "a-member", body: { name: "Mallory" } });
   expect(await sam.closed).toBe(4401);
-  expect(db.query(`select name from member order by id`).all()).toEqual([{ name: "Peter" }]);
 
-  // a link replaced: the page it opened is closed the same way
-  const lukes = await peter.say({ doc: "members", kind: "a-member", body: { name: "Luke" } });
+  // a link replaced: the page it opened is closed before it can hear the new one, though it sends nothing
+  const lukes = await invite("Luke");
   const luke = await page(lukes.body!.path.slice(4));
-  await peter.say({ doc: "members", kind: "a-member", id: lukes.id, body: { path: "" } });
-  luke.send({ open: "lists" });
+  await luke.says({ open: "members" }, 2);
+  const replaced = await peter.say({ doc: "members", kind: "a-member", id: lukes.id, body: { path: "" } });
   expect(await luke.closed).toBe(4401);
+  expect(JSON.stringify(luke.heard)).not.toContain(replaced.body!.path);
   expect(await visit(lukes.body!.path)).toBe(401);
+
+  // a link that goes by no write of anyone's: what its page sends next closes it, unwritten
+  const mos = await invite("Mo");
+  const mo = await page(mos.body!.path.slice(4));
+  db.run(`delete from link where who = ?`, [mos.id!]);
+  mo.send({ doc: "members", kind: "a-member", body: { name: "Mallory" } });
+  expect(await mo.closed).toBe(4401);
+  expect(db.query(`select name from member order by id`).all()).toEqual([
+    { name: "Peter" },
+    { name: "Luke" },
+    { name: "Mo" },
+  ]);
 });
 
 test("a visit behind a proxy that ends TLS keeps its cookie to https", async () => {

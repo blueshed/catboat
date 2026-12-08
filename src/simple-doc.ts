@@ -26,7 +26,16 @@ const connect = () =>
       const said: Said = JSON.parse(e.data);
       for (const d of docs) if (d.doc === said.doc) d.hear(said);
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
+      // closed because its link opens nothing now: every document is emptied, it's said once, and no more is
+      // tried. The socket is kept, closed, so nothing more is sent. A new link is a new page.
+      if (e.code === 4401) {
+        for (const d of docs) {
+          d.replaceChildren();
+          d.hear({ no: e.reason } as Said);
+        }
+        return;
+      }
       socket = undefined;
       // never let in: a socket can’t say why, and the usual why is no link. Said once, not at every try.
       if (!been && wait === WAIT) for (const d of docs) d.hear({ no: "You need your link to come in." } as Said);
@@ -35,8 +44,9 @@ const connect = () =>
     };
   }));
 
-/** Say it on the socket while it's open: what's said to one closing is said again when the next opens. */
-const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+/** Say it on the socket while it's open, and answer whether it was said. What's open is opened again when the
+ * next socket opens; a write is not written again, so its document says it wasn't sent. */
+const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (ws.send(JSON.stringify(m)), true);
 
 export class SimpleDoc extends HTMLElement {
   static observedAttributes = ["doc"];
@@ -79,7 +89,8 @@ export class SimpleDoc extends HTMLElement {
   }
   /** Add (no id), change (some of its body), or delete (no body) a thing in this document. */
   async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
-    send(await connect(), { doc: this.doc, kind, id, body });
+    if (!send(await connect(), { doc: this.doc, kind, id, body }))
+      this.hear({ no: "That wasn’t sent: try again in a moment." } as Said);
   }
   hear({ kind, id, body, no }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));

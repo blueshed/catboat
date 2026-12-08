@@ -1,8 +1,3 @@
----
-name: simple-door
-description: Use when reading or changing a document through a simple app's MCP door (list_docs, read_doc, add_thing, edit_thing, remove_thing), for what a document is, how a write goes and what a refusal means.
----
-
 # A simple document, through its door
 
 Your link is a member's: you see and may change what that member does, no more.

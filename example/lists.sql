@@ -119,6 +119,7 @@ create trigger agent_link instead of insert on document when new.doc = 'members'
 end;
 
 -- Its name is changed as any name is; a change to its path replaces it; and it can be taken away.
+-- Both in one write: whichever of the two is done first, the new link has the new name.
 create trigger name_link instead of update on document
 when new.kind = 'a-link' and new.body ->> 'name' is not old.body ->> 'name' begin
   update link set label = coalesce(trim(new.body ->> 'name'), '') where id = old.id;
@@ -126,7 +127,7 @@ end;
 
 create trigger replace_link instead of update on document
 when new.kind = 'a-link' and new.body ->> 'path' is not old.body ->> 'path' begin
-  insert into link (who, label) select who, label from link where id = old.id;
+  insert into link (who, label) select who, coalesce(trim(new.body ->> 'name'), '') from link where id = old.id;
   delete from link where id = old.id;
 end;
 
@@ -141,7 +142,7 @@ end;
 
 create trigger name_list instead of update on document when new.kind = 'the-list' begin
   select raise(abort, 'only its maker names a list') where not old.body ->> 'mine';
-  update list set name = trim(new.body ->> 'name') where id = old.id;
+  update list set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
 end;
 
 -- A list deleted takes its items and its shares with it.
@@ -158,8 +159,10 @@ create trigger add_item instead of insert on document when new.kind = 'an-item' 
     select id, trim(new.body ->> 'text') from document where who = new.who and doc = new.doc and kind = 'the-list';
 end;
 
+-- Written as it already is, an item isn't changed (as a list named what it's named isn't).
 create trigger change_item instead of update on document when new.kind = 'an-item' begin
-  update item set text = trim(new.body ->> 'text'), done = new.body ->> 'done' where id = old.id;
+  update item set text = trim(new.body ->> 'text'), done = new.body ->> 'done'
+    where id = old.id and (text is not trim(new.body ->> 'text') or done is not new.body ->> 'done');
 end;
 
 create trigger drop_item instead of delete on document when old.kind = 'an-item' begin
@@ -174,7 +177,7 @@ create trigger share_list instead of insert on document when new.kind = 'a-share
     where not exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-list' and body ->> 'mine');
   select raise(abort, 'it is shared with them already')
     from share h join member m on m.id = h.member
-    where m.name = trim(new.body ->> 'name') and 'list/' || h.list = new.doc;
+    where m.name = trim(new.body ->> 'name') and h.list = cast(substr(new.doc, 6) as integer);
   insert into share (list, member)
     select d.id, m.id from document d join member m on m.name = trim(new.body ->> 'name')
     where d.who = new.who and d.doc = new.doc and d.kind = 'the-list' and d.body ->> 'mine' and m.id <> new.who;

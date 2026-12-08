@@ -36,7 +36,8 @@ list.addEventListener("gone", (e) => {
 const typed = (id: string, doc: SimpleDoc, kind: string, field = "name") =>
   // Return writes what's typed; leaving the field doesn't
   $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
+    // Return while a word is still being composed (an IME) is the word's
+    if (e.key !== "Enter" || e.isComposing) return;
     const input = e.target as HTMLInputElement;
     say("");
     if (input.value.trim()) doc.write(kind, null, { [field]: input.value.trim() });
