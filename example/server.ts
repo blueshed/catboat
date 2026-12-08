@@ -30,10 +30,9 @@ export function lists(
   const server = Bun.serve({
     port,
     routes: {
-      "/": page,
-      "/in/:link": (req) => s.in(req),
-      "/out": (req) => s.out(req),
-      "/live": (req, server) => s.live(req, server),
+      "/": s.page(dev),
+      "/_shell": page,
+      ...s.routes,
       "/mcp/:link": door(s, words),
     },
     websocket: s.websocket,

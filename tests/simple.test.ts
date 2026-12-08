@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { lists } from "../example/server.ts";
-import { OPEN } from "../src/simple.ts";
+import { OPEN, simple } from "../src/simple.ts";
 
 type Said = {
   doc?: string;
@@ -9,6 +9,7 @@ type Said = {
   id?: number;
   body?: Record<string, any> | null;
   no?: string;
+  clear?: boolean;
 };
 
 const stops: (() => void)[] = [];
@@ -116,8 +117,8 @@ async function shopping() {
   return { ...app, peter, sam, samId, made, doc, list, among, milk };
 }
 /** A list's body as its maker Peter sees it, and as Sam does, shared with her: it says whose it is. */
-const his = (name: string) => ({ name, by: "Peter", mine: 1 });
-const hers = (name: string) => ({ name, by: "Peter", mine: 0 });
+const his = (name: string) => ({ name, by: "Peter", mine: 1, colour: 1 });
+const hers = (name: string) => ({ name, by: "Peter", mine: 0, colour: 1 });
 
 test("no one is told nothing: a socket, a visit or the door without a link is refused", async () => {
   const { visit, page } = start();
@@ -157,7 +158,13 @@ test("the way out signs the browser out, asked by this site's own page", async (
 test("the trust network is a document: inviting, links, and removing", async () => {
   const { db, page, visit } = start();
   const root = await page("foo");
-  const member = (id: number, body: object | null) => ({ doc: "members", kind: "a-member", id, body });
+  // each member has a colour, one of six, by the order they joined
+  const member = (id: number, body: object | null) => ({
+    doc: "members",
+    kind: "a-member",
+    id,
+    body: body && { ...body, colour: ((id - 1) % 6) + 1 },
+  });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
   expect(await root.say({ open: "members" })).toEqual(
@@ -258,14 +265,14 @@ test("a write goes through the document, and those who can read it hear it", asy
     doc,
     kind: "a-share",
     id: samId,
-    body: { name: "Sam", mine: 1 },
+    body: { name: "Sam", mine: 1, colour: 2 },
   });
   expect(await sam.next(4)).toEqual(
     expect.arrayContaining([
       { ...among, body: hers("Shopping") },
       { ...list, body: hers("Shopping") },
       milk,
-      { doc, kind: "a-share", id: samId, body: { name: "Sam", mine: 0 } },
+      { doc, kind: "a-share", id: samId, body: { name: "Sam", mine: 0, colour: 2 } },
     ]),
   );
 
@@ -372,12 +379,13 @@ test("a document closed is told no more", async () => {
 test("an agent comes through the door by a link of its member's own", async () => {
   const { at, agent, visit, peter, doc, milk } = await shopping();
   const link = await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
-  expect(link.body).toEqual({ name: "claude", path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/) });
+  expect(link.body).toEqual({ name: "claude", colour: 1, path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/) });
   // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
   expect(
     (await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude code" } })).body,
   ).toEqual({
     name: "claude code",
+    colour: 1,
     path: link.body!.path,
   });
   await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
@@ -536,9 +544,91 @@ test("the example doesn't start without its first link", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
 });
 
+test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
+  const { db, at, page, peter, made } = await shopping();
+  const samToken = db.query<{ token: string }, []>(`select token from link where who = 2 and label is null`).get()!
+    .token;
+  const tricky = `Say "hi" & <b>bold</b> &amp;`;
+  const second = await peter.say({ doc: "lists", kind: "a-list", body: { name: tricky } });
+  await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
+
+  const get = async (link?: string) => {
+    const res = await fetch(`${at}/`, link ? { headers: { cookie: `link=${link}` } } : undefined);
+    return { res, html: await res.text() };
+  };
+  const revs = (html: string) => {
+    const out: Record<string, string | null> = {};
+    new HTMLRewriter()
+      .on("simple-doc", {
+        element(el) {
+          out[el.getAttribute("id")!] = el.getAttribute("rev");
+        },
+      })
+      .transform(html);
+    return out;
+  };
+
+  // no link or a link that opens nothing gets the bare shell
+  for (const link of [undefined, "nobody"]) {
+    const { html } = await get(link);
+    expect(revs(html)).toEqual({ lists: null, members: null, list: null });
+    expect(html).not.toContain("<a-list");
+    expect(html).not.toContain("<a-member");
+  }
+
+  // Peter's HTML holds his lists, members, agent link, and revs; the hash-named open list is left empty
+  const p = await get("foo");
+  expect(p.res.headers.get("cache-control")).toBe("no-store");
+  const pRevs = revs(p.html);
+  expect([typeof pRevs.lists, typeof pRevs.members, pRevs.list]).toEqual(["string", "string", null]);
+  expect(p.html).toContain(`key="${made.id}"`);
+  expect(p.html).toContain(`name="Shopping"`);
+  expect(p.html).toContain(`name="Say &quot;hi&quot; &amp; &lt;b&gt;bold&lt;/b&gt; &amp;amp;"`);
+  expect(p.html).toContain(`name="claude"`);
+
+  // Sam's HTML holds none of Peter's lists, none of Peter's links
+  const s = await get(samToken);
+  expect(revs(s.html).lists).toEqual(expect.any(String));
+  expect(s.html).not.toContain("Shopping");
+  expect(s.html).not.toContain("/in/foo");
+  expect(s.html).not.toContain("claude");
+  expect(s.html).toContain(`name="Sam"`);
+
+  // matching rev: registers open and sends nothing, yet hears what changes after
+  const fresh = await page("foo");
+  fresh.send({ open: "lists", rev: pRevs.lists });
+  await fresh.quiet();
+  const third = await peter.say({ doc: "lists", kind: "a-list", body: { name: "Later" } });
+  expect(await fresh.next()).toEqual([third]);
+
+  // stale rev: sends clear and every current thing
+  const stale = await page("foo");
+  const told = await stale.says({ open: "lists", rev: "stale" }, 4);
+  expect(told[0]).toEqual({ doc: "lists", clear: true });
+  expect(told.slice(1)).toEqual([made, second, third]);
+
+  // in production (`fresh = false`) the shell is fetched once and kept
+  let shells = 0;
+  const prod = simple(db);
+  const srv = Bun.serve({
+    port: 0,
+    routes: {
+      "/": prod.page(),
+      "/_shell": () => {
+        shells++;
+        return new Response(`<simple-doc doc="lists"></simple-doc>`, { headers: { "content-type": "text/html" } });
+      },
+    },
+  });
+  stops.push(() => srv.stop(true));
+  expect(await (await fetch(srv.url, { headers: { cookie: "link=foo" } })).text()).toContain("Shopping");
+  expect(await (await fetch(srv.url, { headers: { cookie: "link=foo" } })).text()).toContain("Shopping");
+  expect(shells).toBe(1);
+});
+
 test("a page asks in a dialog of its own, never the browser's", async () => {
   // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer no, unseen
-  for (const dir of ["src", "example"])
+  for (const dir of ["src", "example", "spec"])
     for await (const file of new Bun.Glob("**/*.{ts,html}").scan(
       Bun.fileURLToPath(new URL(`../${dir}`, import.meta.url)),
     )) {

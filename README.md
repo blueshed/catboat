@@ -20,7 +20,7 @@ Each row is a thing in a document, as one person sees it: `body` is its JSON. Th
 - **Write, add, delete** are `update`, `insert`, `delete` on the view. The app's `instead of`
   triggers say what each means beneath, and refuse in words (`raise(abort, '…')`). A rule a row
   must keep is on its table, once, named in the words its refusal says:
-  `constraint "a list needs a name" check (…)`.
+  `constraint "a list needs a name" check (…).`
 - **Who can** is `select who`.
 - **Who hears** is the view's difference across a write, for what each person has open.
 
@@ -38,7 +38,8 @@ shows what a write costs.
 From a page: no `id` adds, no `body` deletes, some of a body changes it. To a page: the whole
 body, or `"body": null` when it has gone. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`.
-A page opens a document with `{ "open": "list/1" }` and is told what is there in the same words.
+A page opens a document with `{ "open": "list/1" }` (with `rev`, when the page arrived already
+filled) and is told what is there in the same words — or nothing, if its `rev` still holds.
 
 ## A link is who you are
 
@@ -84,14 +85,17 @@ words about its documents: `door(s, words)`.
 
 ## The files
 
-- `src/simple.ts`: `simple(db)` gives the routes (`in`, `out`, `live`), the socket's handlers, and `who`,
-  `list`, `open`, `close`, `write` for the door.
+- `src/simple.ts`: `simple(db)` gives `page(fresh)` (serves `/` from `/_shell`, filling each
+  `<simple-doc doc="…">` for its viewer with a `rev`), `routes` (`/in/:link`, `/out`, `/live`),
+  `websocket`, and `who`, `list`, `open`, `close`, `write` for the door.
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
   document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
   dropped and it tries again, `:state(out)` when it isn't let in and tries no more. In either,
   nothing in a document can be used (it is `inert`) and a write isn't sent: it is refused, in words.
+- `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
+  `src/simple.ts` and `src/simple-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 
 ## The example
@@ -106,7 +110,7 @@ stylesheet reaches them with `::part()`. A component never writes: it dispatches
 
 A page asks in a `<dialog>` of its own, never by the browser's `confirm`, `alert` or `prompt`: those
 aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
-holds `src/` and `example/` to it.
+holds `src/`, `example/` and `spec/` to it.
 
 ```bash
 bun run dev
@@ -117,6 +121,20 @@ bun run dev
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
 (`NODE_ENV=production` refuses to start without it). `.env.example` says each setting: copy it to
 `.env`.
+
+## Spec
+
+`spec/`: something worked out by several, a point at a time, people at a page and agents at the
+door. Lists, but for whose a point is and whose a tick: an agent is a member itself; a point is
+its sayer's to change; a tick on it is somebody else's agreement, and a point everyone else has
+ticked is agreed. `spec.sql` is the whole of it; the page borrows the example's stylesheet and its
+member. Its story is `feedback/spec-story.md`.
+
+```bash
+bun run spec
+```
+
+Port 3440, the same first link.
 
 The gate is the format, the types, and the tests at every line and function of what runs, the
 page's side in happy-dom:

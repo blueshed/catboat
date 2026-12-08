@@ -1,7 +1,7 @@
-import { asks, define, drop, template, Thing } from "./thing.ts";
+import { asks, define, drop, icon, PERSON, template, Thing } from "./thing.ts";
 
 const display = template(
-  `<button part="words"></button><input part="name" aria-label="My name" hidden />` +
+  `${icon(PERSON)}<button part="words"></button><input part="name" aria-label="My name" hidden />` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +
     `<form part="leave" method="post" action="/out"><button part="does out" aria-label="Sign out" title="Sign out">⇥</button></form>` +
     `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +

@@ -5,6 +5,8 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, Server, ServerWebSocket } from "bun";
 
+import { attrs } from "./attrs.ts";
+
 export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
@@ -26,6 +28,11 @@ export function simple(db: Database) {
   // two names as one, whatever is in them
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
   const key = (t: Thing) => pair(t.kind, t.id);
+  const rev = (things: string) => Bun.hash(things).toString(36);
+  const tag = ({ kind, id, body }: Thing) =>
+    `<${kind}${attrs(id, body)
+      .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
+      .join("")}></${kind}>`;
   let server: Server<Socket["data"]> | undefined;
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();
@@ -92,16 +99,18 @@ export function simple(db: Database) {
       .all(me)
       .map((d) => d.doc);
 
-  /** Open a document: what's in it now, and from here on its changes are told. */
-  function open(me: Who, doc: string) {
+  function join(me: Who, doc: string) {
     const { things } = ask.get(me, doc)!;
     db.run(`insert into heard values (?, ?, 1, ?) on conflict do update set n = n + 1, things = excluded.things`, [
       me,
       doc,
       things,
     ]);
-    return JSON.parse(things) as Thing[];
+    return things;
   }
+
+  /** Open a document: what's in it now, and from here on its changes are told. */
+  const open = (me: Who, doc: string) => JSON.parse(join(me, doc)) as Thing[];
 
   function close(me: Who, docs: string[]) {
     for (const doc of docs) db.run(`update heard set n = n - 1 where who = ? and doc = ?`, [me, doc]);
@@ -142,45 +151,77 @@ export function simple(db: Database) {
     return tell(by);
   }
 
+  /** `/`: the page from `/_shell`, each `<simple-doc doc="…">` filled for its viewer (kept once, unless `fresh`). */
+  function page(fresh = false) {
+    let shell: Promise<string> | undefined;
+    const load = (s: Server<Socket["data"]>) => fetch(new URL("/_shell", s.url)).then((r) => r.text());
+    return async (req: BunRequest<"/">, s: Server<Socket["data"]>) => {
+      const html = await (fresh ? load(s) : (shell ??= load(s)));
+      const me = who(req.cookies.get("link"));
+      const body =
+        me == null
+          ? html
+          : new HTMLRewriter()
+              .on("simple-doc[doc]", {
+                element(el) {
+                  const doc = el.getAttribute("doc");
+                  if (!doc) return;
+                  const { things } = ask.get(me, doc)!;
+                  el.setAttribute("rev", rev(things));
+                  el.setInnerContent((JSON.parse(things) as Thing[]).map(tag).join(""), { html: true });
+                },
+              })
+              .transform(html);
+      return new Response(body, {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      });
+    };
+  }
+
   return {
     who,
     list,
     open,
     close,
     write,
-    /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
-    in(req: BunRequest<"/in/:link">) {
-      if (who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
-      req.cookies.set("link", req.params.link, {
-        httpOnly: true,
-        sameSite: "lax",
-        // behind a proxy that ends TLS, the request itself is plain: the proxy says what it was
-        secure: (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol).startsWith("https"),
-        maxAge: 31536000,
-        path: "/",
-      });
-      return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
-    },
-    /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did. It is a
-     * thing done (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
-    out(req: BunRequest) {
-      if (req.method !== "POST")
-        return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
-      if (!here(req)) return new Response("not from here", { status: 403 });
-      req.cookies.delete({ name: "link", path: "/" });
-      return new Response(null, { status: 303, headers: { location: "/" } });
-    },
-    /** `/live`: the route a page's socket comes in by, from this site's own pages alone. One that isn't let in
-     * is told so by its socket, closed with 4401 and the words for why. */
-    live(req: BunRequest, s: Server<Socket["data"]>) {
-      server = s;
-      if (!here(req)) return new Response("not from here", { status: 403 });
-      // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
-      // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-      const link = req.cookies.get("link") ?? "";
-      const me = who(link);
-      const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
-      if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } })) return new Response(null, { status: 400 });
+    page,
+    /** The HTTP routes to spread into `Bun.serve({ routes: { "/": s.page(dev), "/_shell": page, ...s.routes } })`. */
+    routes: {
+      /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
+      "/in/:link"(req: BunRequest<"/in/:link">) {
+        if (who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
+        req.cookies.set("link", req.params.link, {
+          httpOnly: true,
+          sameSite: "lax",
+          // behind a proxy that ends TLS, the request itself is plain: the proxy says what it was
+          secure: (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol).startsWith("https"),
+          maxAge: 31536000,
+          path: "/",
+        });
+        return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
+      },
+      /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did. It is a
+       * thing done (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
+      "/out"(req: BunRequest<"/out">) {
+        if (req.method !== "POST")
+          return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
+        if (!here(req)) return new Response("not from here", { status: 403 });
+        req.cookies.delete({ name: "link", path: "/" });
+        return new Response(null, { status: 303, headers: { location: "/" } });
+      },
+      /** `/live`: the route a page's socket comes in by, from this site's own pages alone. One that isn't let in
+       * is told so by its socket, closed with 4401 and the words for why. */
+      "/live"(req: BunRequest<"/live">, s: Server<Socket["data"]>) {
+        server = s;
+        if (!here(req)) return new Response("not from here", { status: 403 });
+        // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
+        // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
+        const link = req.cookies.get("link") ?? "";
+        const me = who(link);
+        const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
+        if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } }))
+          return new Response(null, { status: 400 });
+      },
     },
     websocket: {
       open(ws: Socket) {
@@ -209,7 +250,12 @@ export function simple(db: Database) {
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many documents are open on this page" }));
           ws.data.docs.push(m.open);
           ws.subscribe(pair(me, m.open));
-          for (const t of open(me, m.open)) ws.send(JSON.stringify({ doc: m.open, ...t }));
+          const things = join(me, m.open);
+          if (typeof m.rev === "string") {
+            if (m.rev === rev(things)) return;
+            ws.send(JSON.stringify({ doc: m.open, clear: true }));
+          }
+          for (const t of JSON.parse(things) as Thing[]) ws.send(JSON.stringify({ doc: m.open, ...t }));
           return;
         }
         try {

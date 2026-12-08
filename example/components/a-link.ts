@@ -1,11 +1,11 @@
-import { asks, define, drop, template, Thing } from "./thing.ts";
+import { AGENT, asks, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
-  `<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
+  `${icon(AGENT)}<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
     asks("Delete the link “{name}”? An agent using it is shut out.", "Delete"),
 );
 
-/** A link I made for an agent, one row as a member's is: its name copies it, ↻ replaces it, × takes it away, asked first. */
+/** A link I made for an agent, one row as a member's is, begun with a robot in my colour: its name copies it, ↻ replaces it, × takes it away, asked first. */
 export class ALink extends Thing {
   static observedAttributes = ["name"];
 
@@ -15,7 +15,7 @@ export class ALink extends Thing {
     this.$("replace").addEventListener("click", () => this.write({ path: "" }));
   }
   attributeChangedCallback() {
-    this.$("words").textContent = `${this.getAttribute("name")} · agent`;
+    this.$("words").textContent = this.getAttribute("name");
   }
 }
 define("a-link", ALink);

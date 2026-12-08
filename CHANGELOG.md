@@ -2,6 +2,79 @@
 
 ## [Unreleased]
 
+- **The page arrives with its documents filled** (Peter, 8 Dec 2026: "in other projects we had the
+  dom element injected into the index html so we did not have to subscribe like now").
+  - **`s.page(fresh)`** (`src/simple.ts`): Bun's static HTML bundle stays at `/_shell`, and `/`
+    reads it (kept once in production, fetched each time in dev so hot reload works) and runs
+    `HTMLRewriter` over each `<simple-doc doc="…">` for whoever the `link` cookie names, with
+    `cache-control: no-store`. With no link, or one that opens nothing, the bare shell is served
+    as it is. Both `example/server.ts` and `spec/server.ts` use it, with no change to any
+    component.
+  - **One mapping, not two** (`src/attrs.ts`, 7 lines): a thing's `id` and non-null `body` fields
+    to attributes, shared by `src/simple.ts` (escaped with `Bun.escapeHTML`, since
+    `HTMLRewriter.setAttribute` does not escape `&` and cannot create child elements) and `hear()`
+    in `src/simple-doc.ts`. `hear()` now diffs against `el.attributes` rather than a `WeakMap`, so
+    an attribute that arrived from the server and later becomes `null` is taken off.
+  - **No resending on open.** Each filled `<simple-doc>` carries `rev`, a hash (`Bun.hash`) of the
+    document's JSON. The page opens with `{ open, rev }`: if `rev` still holds, the server registers
+    the open and sends nothing, and the page keeps its children; if stale, the server sends
+    `{ doc, clear: true }` before the current things so nothing that has gone stays behind.
+  - **`s.routes`** (`src/simple.ts`): `/in/:link`, `/out` and `/live` are spread into `Bun.serve`
+    as one object beside `"/": s.page(dev)` and `"/_shell": page`.
+  - **Small fixes met on the way:** `background: Canvas` on `:root` (`example/lists.css`) so
+    Lighthouse reads dark-mode contrast against the canvas instead of white; and happy-dom's
+    `customElements.define` is shimmed in `tests/dom.ts` to invoke `attributeChangedCallback` on
+    upgraded elements as browsers do.
+  - Not yet: todo 26 (the open list or spec is named after `#`, which the server never sees, so
+    only fixed-name documents arrive filled).
+    `src/` is 557 lines (497 before this, +60). 38 tests, 345 expects, every line and function;
+    Lighthouse 100, 100, 100, 100.
+
+- **Spec, an app in `spec/`** (Peter, 8 Dec 2026: "can't we write a spec mcp where you can
+  exchange ideas with gemini and I don't have to type so much?"; "Why is it not the same as
+  lists?"; and, after we had used a list for it, "So the story of spec is not quite the list
+  story"). Lists, but for whose a point is and whose a tick: the story in
+  `feedback/spec-story.md`, its tests named by the story's lines.
+  - **An agent is a member itself.** Invited as an agent, its one link opens the door and no
+    page, and what it says is its own. (In lists an agent's link acts as whoever made it.)
+  - **A point says whose it is,** and only who said it changes it or takes it away. Changed, it
+    loses its ticks.
+  - **A tick is somebody's:** anyone's but the sayer's, given and taken back by whose it is. A
+    point says who agrees (`ticks`) and who it still waits for (`waits`); waiting for nobody,
+    it is agreed. A spec says how many of its points wait for you.
+  - Nothing changed in `src/`. The page draws a member as lists does and uses its stylesheet;
+    three components of its own (`a-spec`, `the-spec`, `a-point`). `bun run spec`, port 3440.
+  - Two pages are now tested (happy-dom), so each test file has its own globals and modules:
+    `bun test --isolate`.
+  - Walked in a browser with two agents at the door by curl: points arrive as said, each with
+    whose it is; a tick of another's point agrees it; changing another's point and ticking
+    one's own are refused in words.
+  - **Whoever invited a member removes them,** asked first (Peter, the same day: "I cannot
+    delete an invited user. I put gemini in the wrong input"); the first member removes anyone
+    but themself. Their link opens nothing, their points and ticks go with them, and those
+    they invited pass up. Spec has a member row of its own for it, so the question it asks is
+    true of spec.
+  - **A member's row begins with what they are** (Peter: "can we not use lucides robot … so we
+    do not need the 'agent' word on each line?"): Lucide's `user` or `bot`, drawn in the
+    component, nothing installed. Seen in a browser.
+  - **Marks, not a line of words** (Peter, of who had ticked what: "that information is not
+    clear"; "use better signifiers - colour or marks"; "the words are primary, who should be
+    the second line"). Each member has a colour, one of six by the order they joined, said in
+    the document (`colour`). A point is its words; beneath them who said it, in their colour,
+    and its number, so "point 9" can be found; and a mark for each of the others, filled and
+    ticked in their colour if they agree, an outline if it waits for them. My own mark is my
+    tick. A bar down its side says it is agreed. Built to a drawing he approved; seen in a
+    browser on his own spec.
+  - **The same for lists** (Peter: "can we apply the same grace to the example without adding
+    to much code?"). Every body that names someone says their `colour`; a row that says it is
+    drawn in it, by the stylesheet alone. A member's row begins with a person and an agent's
+    link with a robot (the word "agent" gone), a list says whose it is in their colour, and so
+    does each share. The icons and the six colours are the example's now; spec uses them and
+    its own copy is gone. Thirty lines more across both pages. Seen in a browser.
+  - Not yet: todos 23 (replace a link), 24 (change a point at the page), 25
+    (nobody is told it's their turn).
+    36 tests, 306 expects, every line and function.
+
 - **Review 004, made one, and most of it done** (Peter, 8 Dec 2026: "please consolidate 004 and
   begin to complete the work"). Gemini's review of `9f9faf3` and the lenses' are one file,
   `feedback/004-9f9faf3.md`: each finding once, where it came from, how it stands, Gemini's

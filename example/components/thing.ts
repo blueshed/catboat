@@ -17,6 +17,13 @@ export const asks = (question: string, sure: string) =>
   `<form method="dialog" part="answers"><button part="keep" value="">Cancel</button>` +
   `<button part="sure" value="sure" autofocus>${sure}</button></form></dialog>`;
 
+/** What someone is, drawn at the head of their row: Lucide's `user` and `bot` (ISC licence), kept here so
+ * nothing is fetched or installed. The stylesheet colours it by the row's `colour`. */
+export const PERSON = `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`;
+export const AGENT = `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`;
+export const icon = (inside: string, part = "kind") =>
+  `<svg part="${part}" role="img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
+
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);

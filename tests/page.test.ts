@@ -104,7 +104,13 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   type($<HTMLInputElement>("#new-link"), "claude");
   await until(() => $("#members > a-link"), "the agent's link");
   const link = $("#members > a-link");
-  expect(part(link, "words").textContent).toBe("claude · agent");
+  // a robot at its head says what it is, and a person at a member's, each in whose colour it is
+  expect([part(link, "words").textContent, part(link, "kind").innerHTML.includes("<rect")]).toEqual(["claude", true]);
+  expect([
+    part(sam, "kind").innerHTML.includes("<circle"),
+    sam.getAttribute("colour"),
+    link.getAttribute("colour"),
+  ]).toEqual([true, "2", "1"]);
 
   // copied: said as a notice; refused by the browser: said as a refusal
   const copied: string[] = [];

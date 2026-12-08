@@ -5,8 +5,9 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch example/main.ts",
-    "test": "bun test",
-    "verify": "bun fmt --check && bun check && bun test --coverage",
+    "spec": "bun --watch spec/main.ts",
+    "test": "bun test --isolate",
+    "verify": "bun fmt --check && bun check && bun test --isolate --coverage",
     "bench": "bun tests/difference.ts",
     "lighthouse": "bun tests/lighthouse.ts"
   },

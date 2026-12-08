@@ -1,15 +1,22 @@
 // <simple-doc doc="…">: the document on arrival. Each thing in it is an element named by its
 // kind, its body as attributes (and `key`, its id: a body has no field of that name). A page's
 // own custom elements are the view.
-type Said = { doc: string; kind: string; id: string | number; body: Record<string, unknown> | null; no?: string };
+import { attrs } from "./attrs.ts";
+
+type Said = {
+  doc: string;
+  kind: string;
+  id: string | number;
+  body: Record<string, unknown> | null;
+  clear?: boolean;
+  no?: string;
+};
 
 /** How long before the first try at a lost socket, and the longest between tries: each try waits twice the last. */
 const WAIT = 1000;
 const LONGEST = 30000;
 
 const docs = new Set<SimpleDoc>();
-/** The fields a thing's element was last given, so one a body no longer has is taken off. */
-const given = new WeakMap<Element, string[]>();
 let socket: Promise<WebSocket> | undefined;
 let wait = WAIT;
 /** How the page stands with the server: in (""), `lost` (its socket dropped: it tries again), or `out` (not let
@@ -89,23 +96,27 @@ export class SimpleDoc extends HTMLElement {
     docs.delete(this);
     this.open();
   }
-  attributeChangedCallback() {
+  attributeChangedCallback(_name: string, was: string | null, now: string | null) {
+    if (was != null && was !== now) this.removeAttribute("rev");
     if (this.isConnected) this.open();
   }
   /** Open the document it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
   async open() {
+    const next = this.isConnected ? this.doc : "";
+    if (!next) this.removeAttribute("rev");
     // named anew, what it shows is another document's: that goes at once, not when the socket comes
-    if ((this.isConnected ? this.doc : "") !== this.#open) this.replaceChildren();
+    if (next !== this.#open && !this.hasAttribute("rev")) this.replaceChildren();
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
     const was = this.#on === ws ? this.#open : "";
     if (doc === was) return;
     this.#on = ws;
     this.#open = doc;
-    this.replaceChildren();
+    const rev = this.getAttribute("rev");
+    if (!rev) this.replaceChildren();
     if (was) send(ws, { close: was });
-    if (doc) send(ws, { open: doc });
+    if (doc && send(ws, rev ? { open: doc, rev } : { open: doc })) this.removeAttribute("rev");
   }
   /** Add (no id), change (some of its body), or delete (no body) a thing in this document. */
   async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
@@ -114,23 +125,23 @@ export class SimpleDoc extends HTMLElement {
     if (state || !send(await connect(), { doc, kind, id, body }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
-  hear({ kind, id, body, no }: Said) {
+  hear({ kind, id, body, clear, no }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
+    if (clear) return void this.replaceChildren();
     let el = [...this.children].find((c) => c.localName === kind && c.getAttribute("key") === String(id));
     // a thing the document says has gone is taken away, and the page is told: `gone`, its kind and id
     if (!body) {
       el?.remove();
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, id } }));
     }
+    const next = new Map(attrs(id, body));
     if (!el) {
       el = document.createElement(kind);
       el.setAttribute("key", String(id));
       this.append(el);
     }
-    const fields = Object.keys(body).filter((name) => name !== "key" && body[name] != null);
-    for (const name of given.get(el) ?? []) if (!fields.includes(name)) el.removeAttribute(name);
-    for (const name of fields) el.setAttribute(name, String(body[name]));
-    given.set(el, fields);
+    for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
+    for (const [name, value] of next) el.setAttribute(name, value);
   }
 }
 if (!customElements.get("simple-doc")) customElements.define("simple-doc", SimpleDoc);

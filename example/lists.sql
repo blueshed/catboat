@@ -47,9 +47,10 @@ drop view if exists sees;
 -- next: asked for one person, a view is read for that person alone; a `with` used twice is built whole.)
 create view sees (who, list) as select maker, id from list union select member, list from share;
 
--- A list says whose it is, and if it's mine.
+-- A list says whose it is, and if it's mine. Whoever is named has a colour too, one of six by the order
+-- they joined: `colour` says whose.
 create view a_list (who, id, body) as
-  select s.who, l.id, json_object('name', l.name, 'by', m.name, 'mine', l.maker = s.who)
+  select s.who, l.id, json_object('name', l.name, 'by', m.name, 'mine', l.maker = s.who, 'colour', (m.id - 1) % 6 + 1)
   from sees s join list l on l.id = s.list join member m on m.id = l.maker;
 
 create view document (who, doc, kind, id, body) as
@@ -61,19 +62,19 @@ union all
 select s.who, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text, 'done', i.done)
   from sees s join item i on i.list = s.list
 union all
-select s.who, 'list/' || h.list, 'a-share', h.member, json_object('name', m.name, 'mine', l.maker = s.who)
+select s.who, 'list/' || h.list, 'a-share', h.member, json_object('name', m.name, 'mine', l.maker = s.who, 'colour', (m.id - 1) % 6 + 1)
   from sees s join share h on h.list = s.list join member m on m.id = h.member join list l on l.id = h.list
 union all
 -- everyone sees who's in, and who invited them; `yours` are those I may remove; `path` is their link, seen
 -- by whose it is and by whoever invited them
-select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
+select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id, 'colour', (m.id - 1) % 6 + 1,
     'yours', m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
     'path', iif(me.id in (m.id, m.inviter), '/in/' || l.token, null))
   from member me join member m left join member i on i.id = m.inviter
   left join link l on l.who = m.id and l.label is null
 union all
 -- a link a member made for an agent is seen by that member alone
-select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || l.token)
+select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || l.token, 'colour', (l.who - 1) % 6 + 1)
   from link l where l.label is not null;
 
 -- What a write to a document means beneath it.

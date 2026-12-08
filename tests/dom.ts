@@ -35,6 +35,21 @@ export function enter(url: string) {
       return { states: states.get(this) };
     },
   });
+
+  // happy-dom upgrades pre-existing custom elements without calling attributeChangedCallback for observed attributes
+  const define = customElements.define.bind(customElements);
+  customElements.define = (name, kind, options) => {
+    define(name, kind, options);
+    const observed = (kind as unknown as { observedAttributes?: string[] }).observedAttributes ?? [];
+    for (const el of document.querySelectorAll(name))
+      for (const attr of observed) {
+        const value = el.getAttribute(attr);
+        if (value != null)
+          (
+            el as HTMLElement & { attributeChangedCallback?: (...a: (string | null)[]) => void }
+          ).attributeChangedCallback?.(attr, null, value);
+      }
+  };
 }
 
 export async function leave() {

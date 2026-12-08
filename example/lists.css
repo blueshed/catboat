@@ -1,6 +1,7 @@
 /* The page. */
 :root {
   color-scheme: light dark;
+  background: Canvas;
   font:
     17px/1.5 system-ui,
     sans-serif;
@@ -90,6 +91,46 @@ body:has(simple-doc:state(out)) #no {
   bottom: auto;
 }
 
+/* A colour for each member, one of six: a thing that says `colour` is drawn in whose it is. */
+:root {
+  --m1: light-dark(#993c1d, #f0997b);
+  --m2: light-dark(#534ab7, #afa9ec);
+  --m3: light-dark(#0f6e56, #5dcaa5);
+  --m4: light-dark(#993556, #ed93b1);
+  --m5: light-dark(#185fa5, #85b7eb);
+  --m6: light-dark(#854f0b, #ef9f27);
+}
+[colour="1"] {
+  --hue: var(--m1);
+}
+[colour="2"] {
+  --hue: var(--m2);
+}
+[colour="3"] {
+  --hue: var(--m3);
+}
+[colour="4"] {
+  --hue: var(--m4);
+}
+[colour="5"] {
+  --hue: var(--m5);
+}
+[colour="6"] {
+  --hue: var(--m6);
+}
+/* what someone is, at the head of their row, and a name that says whose: in their colour */
+simple-doc > ::part(kind) {
+  flex: none;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin-inline-start: 0.5rem;
+  color: var(--hue);
+}
+simple-doc > ::part(whose),
+a-share {
+  color: var(--hue, inherit);
+}
+
 /* A document, and the things in it: each a row, its display reached by its parts. */
 simple-doc {
   display: flex;
@@ -172,7 +213,6 @@ simple-doc > ::part(name):read-only {
 simple-doc > ::part(whose) {
   font-weight: 400;
   font-size: smaller;
-  opacity: 0.6;
 }
 
 a-list,
@@ -279,6 +319,17 @@ a-share {
   padding: 0 0.2rem 0 0.6rem;
   border-radius: 1rem;
 }
+/* those it's shared with stand in a row beneath its name, wrapping; everything else has a row of its own */
+#list {
+  flex-flow: row wrap;
+}
+#list > * {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+}
+#list > a-share {
+  flex: none;
+}
 a-share:not([mine="1"]) {
   padding-right: 0.6rem;
 }
@@ -286,7 +337,6 @@ a-share:not([mine="1"]) {
 a-link {
   order: 1;
   font-size: 0.85rem;
-  color: var(--blue);
 }
 
 /* offered only to who may: a list's and a share's × to the list's maker; a member's × to who may remove them,
