@@ -1,4 +1,10 @@
-# lightsail
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="artwork/lightsail-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="artwork/lightsail-logo-light.svg" />
+    <img alt="lightsail" src="artwork/lightsail-logo-light.svg" width="256" height="72" />
+  </picture>
+</h1>
 
 SQL is the transaction. The document is the communication. lightsail is the join between them: a
 query that answers in JSON, and a change that goes back through it.
