@@ -1,0 +1,109 @@
+/* Lists' own things, over simple/page.css. */
+@import "simple/page.css";
+/* sharing is its maker's: offered once the list is here and says it's mine */
+main:not(:has(the-list[mine="1"])) #new-share,
+main:not(:has(the-list)) #new-item {
+  display: none;
+}
+a-share {
+  color: var(--hue, inherit);
+}
+a-list:hover,
+an-item:hover,
+a-link:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+a-link::part(words) {
+  cursor: pointer;
+}
+a-list,
+the-list {
+  font-weight: 600;
+}
+a-list:state(here) {
+  color: var(--blue);
+}
+/* its link is the whole of its row: where the row lights, a tap opens it */
+a-list {
+  padding: 0;
+}
+a-list::part(open) {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 0.5rem;
+}
+a-list::part(words) {
+  flex: 0 1 auto;
+}
+/* its name and whose it is stand on one line of writing */
+the-list {
+  order: -2;
+  align-items: baseline;
+}
+/* deleting it keeps to the row's end, away from its name */
+the-list::part(drop) {
+  margin-inline-start: auto;
+}
+an-item::part(toggle) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+an-item::part(tick) {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+an-item[done="1"]::part(tick) {
+  background: currentColor;
+  opacity: 0.6;
+}
+an-item[done="1"]::part(words) {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+a-share {
+  order: -1;
+  align-self: start;
+  font-size: 0.85rem;
+  border: 1px solid var(--line);
+  padding: 0 0.2rem 0 0.6rem;
+  border-radius: 1rem;
+}
+/* those it's shared with stand in a row beneath its name, wrapping; everything else has a row of its own */
+#list {
+  flex-flow: row wrap;
+}
+#list > * {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+}
+#list > a-share {
+  flex: none;
+}
+a-share:not([mine="1"]) {
+  padding-right: 0.6rem;
+}
+a-link {
+  order: 1;
+  font-size: 0.85rem;
+}
+the-list:not([mine="1"])::part(does),
+a-share:not([mine="1"])::part(does) {
+  display: none;
+}
+an-item,
+a-link {
+  padding: 0 0.5rem 0 0;
+}
+an-item::part(toggle),
+a-link::part(words) {
+  padding: 0.3rem 0 0.3rem 0.5rem;
+}

@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+- **Review 005 (`feedback/005-3fef0f9.md`), all findings done.**
+  - **Accessible icons, marks, and contrast** (Lighthouse was failing `svg-img-alt` on lists and
+    `svg-img-alt`, `aria-prohibited-attr`, and `color-contrast` on spec): `icon()` (`src/thing.ts`)
+    emits `role="img" aria-label="…"` only when labelled and `aria-hidden="true"` otherwise;
+    non-button marks on a point carry `role="img"`; and the dimmed `opacity: 0.6` on
+    `a-spec::part(whose)` over `var(--blue)` is gone.
+  - **Keyboard focus kept on a tick** (`examples/spec/components/a-point.ts`): marks are updated in
+    place keyed by `data-who` (and drawn once per microtask), keeping the exact `<button>` element
+    across ticks and unticks.
+  - **Typed `ticked` and cleaner triggers** (`examples/spec/spec.sql`, `examples/spec/components/a-member.ts`):
+    `change_point` refuses invalid `ticked` values (`null`, strings, other ints) with
+    `"ticked is 0 or 1"`; `remove_member` drops the redundant `tick` cascade; `a-member` skips
+    updating `members` / firing `told()` when only `path` changes.
+  - 43 tests, 374 expects, 100% lines and functions across all 23 runtime files; Lighthouse
+    100 / 100 / 100 / 100 (and Agentic Browsing 100) on both `examples/lists` and `examples/spec`.
+
+- **The apps are `examples/lists` and `examples/spec`** (Peter, 8 Dec 2026: "we need example to
+  become examples/lists and spec to be examples/spec then we can have a strategy for how to
+  show each site"). Moved with their history; imports, tests, scripts (`bun run dev`,
+  `bun run spec`) and the README follow. Spec borrows from `examples/lists/`. Entries below
+  name the folders as they were.
+  - **Each example's store is beside its own code** (Peter: "the database files are in the
+    examples themselves"): `examples/lists/lists.sqlite`, `examples/spec/spec.sqlite`, unless
+    `LISTS` or `SPEC` says otherwise. The two stores there were are moved, whole.
+  - **The tests are sorted by what they test** (Peter: "organised with core, lists, and
+    spec"): `tests/core`, `tests/lists`, `tests/spec`; what they share is `tests/dom.ts`. Each
+    holds its own alone: core every line and function of `src/`, lists all of lists, spec all
+    of spec. For that the document element's tests left lists' page for a page of their own,
+    of nothing but documents (`tests/core/doc.test.ts`; todo 27).
+  - **One way to import, and spec no longer borrows from lists** (Peter: "the imports of spec
+    are wrong they were refering to lists"; "surely src should be described in package.json
+    and then shared should be in core and we'd have a universal import route?").
+    `package.json` says what `src/` gives: `simple`, `simple/door`, `simple/doc`,
+    `simple/thing`, `simple/page.css`. What both examples used is in `src/` now: the base a
+    thing's element is made from with its dialog and icons (`thing.ts`), and the page's
+    stylesheet (`page.css`), which each example's own stylesheet imports. Examples and tests
+    import by those names; no example names another.
+    `simple/thing` has a test of its own in core, on two elements made for it, with no server.
+  - **A point is drawn once for all that changed together.** A tick changes three fields; drawn
+    between them, my mark was taken away and made again, and lost the keyboard.
+
 - **The page arrives with its documents filled** (Peter, 8 Dec 2026: "in other projects we had the
   dom element injected into the index html so we did not have to subscribe like now").
   - **`s.page(fresh)`** (`src/simple.ts`): Bun's static HTML bundle stays at `/_shell`, and `/`

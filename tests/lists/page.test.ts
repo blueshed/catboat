@@ -1,0 +1,282 @@
+// Lists' page, in happy-dom, against the real server: each component, and the page's own script. One page for
+// the file, walked in order as a person would. (The document element's own tests are tests/core/doc.test.ts.)
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+
+import type { SimpleDoc } from "simple/doc";
+
+import { lists } from "../../examples/lists/server.ts";
+import { browser, enter, leave, part, sockets, states, type, until } from "../dom.ts";
+
+const { db, server } = lists(":memory:", 0, "foo");
+const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
+const all = (q: string) => [...document.querySelectorAll(q)];
+const said = () => $("#no").textContent;
+/** How a document says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
+ * a `!`, that nothing in it can be used. */
+const stands = (doc: string | Element) => {
+  const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
+  return [...states.get(d)!].join() + (d.inert ? "!" : "");
+};
+const things = (doc: string) =>
+  all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
+/** The delays the page asked to wait, and each wait's end, held until the test runs it. */
+const waits: { ms: number; run: () => void }[] = [];
+let waiting: ReturnType<typeof spyOn> | undefined;
+
+beforeAll(async () => {
+  enter(`http://localhost:${server.port}/`);
+  const html = await Bun.file(new URL("../../examples/lists/index.html", import.meta.url)).text();
+  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  browser.link = "foo";
+  await import("../../examples/lists/page.ts");
+});
+afterAll(async () => {
+  await leave();
+  server.stop(true);
+});
+
+test("it opens what the page names, and draws each thing", async () => {
+  await until(() => $("#members > a-member"), "the first member");
+  expect(things("#members")).toEqual(["a-member:Root"]);
+  expect(part(all("#members > a-member")[0], "words").textContent).toBe("Root");
+  expect($("main").hidden).toBe(true);
+});
+
+test("a member names themself by the pencil, and Escape leaves the name be", async () => {
+  const me = $("#members > a-member");
+  const [words, field] = [part(me, "words"), part<HTMLInputElement>(me, "name")];
+  // beside the pencil, the way out: a button that asks it of the server, as a thing done is
+  const leave = part<HTMLButtonElement>(me, "out").form!;
+  expect([leave.getAttribute("action"), leave.method]).toEqual(["/out", "post"]);
+  part(me, "rename").click();
+  expect([words.hidden, field.hidden, field.value, field.readOnly]).toEqual([true, false, "Root", false]);
+  // Return while a word is still being composed (an IME) is the word's, not the field's
+  type(field, "Nobody", "Enter", true);
+  expect(field.hidden).toBe(false);
+  type(field, "Nobody", "Escape");
+  field.dispatchEvent(new Event("change"));
+  field.dispatchEvent(new Event("blur"));
+  expect([words.hidden, field.hidden, me.getAttribute("name")]).toEqual([false, true, "Root"]);
+
+  part(me, "rename").click();
+  type(field, "Peter");
+  field.dispatchEvent(new Event("change"));
+  await until(() => me.getAttribute("name") === "Peter", "the name to be heard");
+  expect(words.textContent).toBe("Peter");
+});
+
+test("inviting, an agent's link, copying a link and replacing one", async () => {
+  // leaving a field writes nothing; Return does, and empties it
+  const invite = $<HTMLInputElement>("#new-member");
+  type(invite, "Sam", "Tab");
+  type(invite, "Sam", "Enter", true); // a word still being composed
+  expect(invite.value).toBe("Sam");
+  type(invite, "  ");
+  type(invite, "Sam");
+  expect(invite.value).toBe("");
+  await until(() => all("#members > a-member").length === 2, "Sam");
+  const sam = all("#members > a-member")[1]!;
+  expect(part<HTMLButtonElement>(sam, "words").disabled).toBe(false);
+
+  // a refusal is said in the page's one line
+  type(invite, "Sam");
+  await until(() => said() === "somebody has that name", "the refusal");
+  expect($("#no").hasAttribute("ok")).toBe(false);
+
+  type($<HTMLInputElement>("#new-link"), "claude");
+  await until(() => $("#members > a-link"), "the agent's link");
+  const link = $("#members > a-link");
+  // a robot at its head says what it is, and a person at a member's, each in whose colour it is, with accessible labels
+  expect([
+    part(link, "words").textContent,
+    part(link, "kind").innerHTML.includes("<rect"),
+    part(link, "kind").getAttribute("aria-label"),
+  ]).toEqual(["claude", true, "Agent"]);
+  expect([
+    part(sam, "kind").innerHTML.includes("<circle"),
+    part(sam, "kind").getAttribute("aria-label"),
+    sam.getAttribute("colour"),
+    link.getAttribute("colour"),
+  ]).toEqual([true, "Person", "2", "1"]);
+
+  // copied: said as a notice; refused by the browser: said as a refusal
+  const copied: string[] = [];
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));
+  part(sam, "words").click();
+  await until(() => said() === "Sam’s link is copied", "the notice");
+  expect($("#no").hasAttribute("ok")).toBe(true);
+  expect(copied[0]).toBe(location.origin + sam.getAttribute("path"));
+  clipboard.mockImplementation(() => Promise.reject(new Error("not allowed")));
+  part(link, "words").click();
+  await until(() => said() === "claude’s link couldn’t be copied here", "the refusal");
+  expect($("#no").hasAttribute("ok")).toBe(false);
+  clipboard.mockRestore();
+
+  // replaced: a member's link changes where it stands; an agent's is a new one
+  const was = sam.getAttribute("path");
+  part(sam, "replace").click();
+  await until(() => sam.getAttribute("path") !== was, "Sam's new link");
+  part(link, "replace").click();
+  await until(() => $("#members > a-link") !== link && $("#members > a-link"), "the agent's new link");
+  // taking a link away is asked first, as deleting a list is: it can't be got back
+  const again = $("#members > a-link");
+  part(again, "drop").click();
+  expect([part<HTMLDialogElement>(again, "ask").open, part(again, "asks").textContent]).toEqual([
+    true,
+    "Delete the link “claude”? An agent using it is shut out.",
+  ]);
+  part(again, "keep").click();
+  await Bun.sleep(20);
+  expect($("#members > a-link")).toBe(again);
+  part(again, "drop").click();
+  part(again, "sure").click();
+  await until(() => !$("#members > a-link"), "the agent's link to go");
+});
+
+test("a list is made, opened by its link, and worked", async () => {
+  type($<HTMLInputElement>("#new-list"), "Shopping");
+  await until(() => $("#lists > a-list"), "the list");
+  const among = $("#lists > a-list");
+  const link = part<HTMLAnchorElement>(among, "open");
+  expect([part(among, "words").textContent, part(among, "whose").textContent, link.hash]).toEqual([
+    "Shopping",
+    "",
+    "#list/1",
+  ]);
+  expect(states.get(among)!.has("here")).toBe(false);
+
+  // an address that isn't a list opens nothing
+  location.hash = "members";
+  await until(() => location.hash === "#members");
+  expect($("main").hidden).toBe(true);
+  location.hash = link.hash;
+  await until(() => $("#list > the-list"), "the list itself");
+  expect([$("main").hidden, states.get(among)!.has("here")]).toEqual([false, true]);
+  const head = $("#list > the-list");
+  expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").textContent]).toEqual([
+    "Shopping",
+    "Peter’s",
+  ]);
+
+  type($<HTMLInputElement>("#new-item"), "milk");
+  await until(() => $("#list > an-item"), "milk");
+  const milk = $("#list > an-item");
+  const tick = part(milk, "toggle");
+  expect([part(milk, "words").textContent, tick.getAttribute("role"), tick.ariaChecked]).toEqual([
+    "milk",
+    "checkbox",
+    "false",
+  ]);
+  // what the line said before is done with once something is written
+  $("#no").textContent = "old words";
+  tick.click();
+  expect(said()).toBe("");
+  await until(() => milk.getAttribute("done") === "1", "the tick");
+  expect(tick.ariaChecked).toBe("true");
+  tick.click();
+  await until(() => milk.getAttribute("done") === "0", "the tick taken off");
+
+  type($<HTMLInputElement>("#new-share"), "Sam");
+  await until(() => $("#list > a-share"), "the share");
+  expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
+  part($("#list > a-share"), "drop").click();
+  await until(() => !$("#list > a-share"), "the share to go");
+  part(milk, "drop").click();
+  await until(() => !$("#list > an-item"), "milk to go");
+});
+
+test("a list is named where its name stands, heard in both documents", async () => {
+  const field = part<HTMLInputElement>($("#list > the-list"), "name");
+  type(field, "Food");
+  field.dispatchEvent(new Event("change"));
+  await until(() => part($("#lists > a-list"), "words").textContent === "Food", "the name among my lists");
+  expect([field.value, field.size, field.readOnly]).toEqual(["Food", 4, false]);
+  // a name of nothing is no write: the field says what the document says
+  type(field, "  ");
+  field.dispatchEvent(new Event("change"));
+  expect(field.value).toBe("Food");
+});
+
+test("a list is deleted by its maker, asked in the page, and no list is open", async () => {
+  const head = $("#list > the-list");
+  const ask = part<HTMLDialogElement>(head, "ask");
+  // × asks, in a dialog of the page's own; Cancel keeps the list, and so does Escape (closed, unanswered)
+  part(head, "drop").click();
+  expect([ask.open, part(head, "asks").textContent]).toEqual([true, "Delete “Food” and everything on it?"]);
+  // Cancel then Delete, as they read and as the keyboard goes; Delete, at the right, is where it starts
+  const [keep, sure] = [part<HTMLButtonElement>(head, "keep"), part<HTMLButtonElement>(head, "sure")];
+  expect([keep.nextElementSibling === sure, keep.hasAttribute("autofocus"), sure.hasAttribute("autofocus")]).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  // Return held down from the × isn't an answer: only a key pressed here is
+  const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  const pressed = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  sure.dispatchEvent(held);
+  sure.dispatchEvent(pressed);
+  expect([held.defaultPrevented, pressed.defaultPrevented, ask.open]).toEqual([true, false, true]);
+  keep.click();
+  expect(ask.open).toBe(false);
+  part(head, "drop").click();
+  ask.close();
+  await Bun.sleep(20);
+  expect($("#list > the-list")).not.toBeNull();
+  // Delete deletes it
+  part(head, "drop").click();
+  part(head, "sure").click();
+  await until(() => location.hash === "" && $("main").hidden, "no list to be open");
+  await until(() => !$("#lists > a-list"), "the list to go from among mine");
+  expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 0 });
+});
+
+test("a member is removed by whoever may", async () => {
+  const sam = all("#members > a-member")[1];
+  part(sam, "drop").click();
+  expect(part(sam, "asks").textContent).toBe(
+    "Remove Sam? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them.",
+  );
+  part(sam, "sure").click();
+  await until(() => all("#members > a-member").length === 1, "Sam to go");
+});
+
+test("another's list says whose it is, and offers no name to change", async () => {
+  // as the page would hear it, of a list made by someone else
+  const lists = $<SimpleDoc>("#lists");
+  lists.hear({ doc: "lists", kind: "a-list", id: 7, body: { name: "Walks", by: "Sam", mine: 0 } });
+  expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
+  const head = document.createElement("the-list");
+  for (const [name, value] of Object.entries({ name: "Walks", by: "Sam", mine: "0" })) head.setAttribute(name, value);
+  expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
+  // a name is asked about as it's written, whatever is in it
+  const odd = document.body.appendChild(document.createElement("the-list"));
+  odd.setAttribute("name", "US$$ & $&");
+  part(odd, "drop").click();
+  expect(part(odd, "asks").textContent).toBe("Delete “US$$ & $&” and everything on it?");
+  part(odd, "keep").click();
+  odd.remove();
+  // a member whose link isn't mine to see is only a name
+  const other = document.createElement("a-member");
+  other.setAttribute("name", "Luke");
+  expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
+});
+
+test("my own link replaced by me, the browser goes in by the new one", () => {
+  const go = spyOn(location, "assign").mockImplementation(() => {});
+  const members = $<SimpleDoc>("#members");
+  const hear = (id: number, me: number, path: string | null) =>
+    members.hear({ doc: "members", kind: "a-member", id, body: path ? { name: `M${id}`, by: "Sam", me, path } : null });
+  // told as it is, and told again: nowhere to go
+  hear(8, 1, "/in/old");
+  hear(8, 1, "/in/old");
+  expect(go).not.toHaveBeenCalled();
+  hear(8, 1, "/in/new");
+  expect(go.mock.calls).toEqual([["/in/new"]]);
+  // another's link, replaced by me, is theirs to go in by
+  hear(9, 0, "/in/old");
+  hear(9, 0, "/in/new");
+  expect(go.mock.calls.length).toBe(1);
+  hear(8, 1, null);
+  hear(9, 0, null);
+  go.mockRestore();
+});

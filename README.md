@@ -98,25 +98,38 @@ words about its documents: `door(s, words)`.
   `src/simple.ts` and `src/simple-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 
-## The example
+## One way to import
 
-`example/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
+`package.json` says what `src/` gives, and an app imports by those names, wherever it is:
+
+| Import            | What it is                                                              |
+| ----------------- | ----------------------------------------------------------------------- |
+| `simple`          | `simple(db)`: the join (`src/simple.ts`)                                |
+| `simple/door`     | `door(s, words)`: the MCP route                                         |
+| `simple/doc`      | `<simple-doc>`, the page's document element                             |
+| `simple/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
+| `simple/page.css` | what every page shares; an app's stylesheet imports it                  |
+
+## The examples
+
+`examples/lists/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
 the page: its view and triggers are made anew at each start.
 
-The page is `index.html`: it links `lists.css`, every style, and one script, `page.ts`, which
+The page is `index.html`: it links `lists.css` (which imports `simple/page.css`, what every
+page shares) and one script, `page.ts`, which
 imports each web component, a file of its own in `components/`. A component's display is its shadow DOM; it names its parts and the
 stylesheet reaches them with `::part()`. A component never writes: it dispatches `write`
 (some of its body, or null to be taken away) and the `<simple-doc>` it is in hears it.
 
 A page asks in a `<dialog>` of its own, never by the browser's `confirm`, `alert` or `prompt`: those
 aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
-holds `src/`, `example/` and `spec/` to it.
+holds `src/` and `examples/` to it.
 
 ```bash
 bun run dev
 ```
 
-(`example/main.ts` starts it; `example/server.ts` is the app, which the tests start too.)
+(`examples/lists/main.ts` starts it; `examples/lists/server.ts` is the app, which the tests start too.)
 
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
 (`NODE_ENV=production` refuses to start without it). `.env.example` says each setting: copy it to
@@ -124,7 +137,7 @@ Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROO
 
 ## Spec
 
-`spec/`: something worked out by several, a point at a time, people at a page and agents at the
+`examples/spec/`: something worked out by several, a point at a time, people at a page and agents at the
 door. Lists, but for whose a point is and whose a tick: an agent is a member itself; a point is
 its sayer's to change; a tick on it is somebody else's agreement, and a point everyone else has
 ticked is agreed. `spec.sql` is the whole of it; the page borrows the example's stylesheet and its
@@ -136,8 +149,12 @@ bun run spec
 
 Port 3440, the same first link.
 
-The gate is the format, the types, and the tests at every line and function of what runs, the
-page's side in happy-dom:
+Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
+`examples/spec/spec.sqlite`), unless `LISTS` or `SPEC` says where.
+
+The tests are sorted by what they test: `tests/core` (the library, through lists), `tests/lists`
+and `tests/spec`. The gate is the format, the types, and the tests at every line and function of
+what runs, the page's side in happy-dom:
 
 ```bash
 bun run verify

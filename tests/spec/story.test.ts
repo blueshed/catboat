@@ -1,0 +1,252 @@
+// examples/spec: the story in feedback/spec-story.md, line by line. Peter at a page; Claude and Gemini each at the door,
+// each as itself.
+import { afterEach, expect, test } from "bun:test";
+
+import { spec } from "../../examples/spec/server.ts";
+
+type Said = { doc?: string; kind?: string; id?: number; body?: Record<string, any> | null; no?: string };
+
+const stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+});
+
+function start() {
+  const { db, server } = spec(":memory:", 0, "foo");
+  stops.push(() => server.stop(true));
+  const at = `http://localhost:${server.port}`;
+
+  /** Someone at a page, by their link. */
+  async function page(link: string) {
+    const heard: Said[] = [];
+    let seen = 0;
+    let waiting: (() => void) | undefined;
+    const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
+      // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+      headers: { cookie: `link=${link}` },
+    });
+    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
+    const closed = new Promise<number>((done) => (ws.onclose = (e) => done(e.code)));
+    await new Promise((open) => (ws.onopen = open));
+    const send = (m: object) => ws.send(JSON.stringify(m));
+    async function next(n = 1) {
+      seen += n;
+      while (heard.length < seen) await new Promise<void>((r) => (waiting = r));
+      return heard.slice(seen - n, seen);
+    }
+    return {
+      closed,
+      next,
+      send,
+      says: async (m: object, n = 1) => (send(m), next(n)),
+      say: async (m: object) => (send(m), (await next())[0]!),
+    };
+  }
+
+  /** An agent at the door, by its link. */
+  function agent(path: string) {
+    return async (name: string, args: object = {}) => {
+      const res = await fetch(at + path, {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const { result, error } = (await res.json()) as any;
+      if (error) return { no: error.message };
+      const text = result.content[0].text;
+      return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+    };
+  }
+
+  const visit = async (path: string, method = "GET") => (await fetch(at + path, { method, redirect: "manual" })).status;
+  return { db, at, page, agent, visit };
+}
+
+/** Peter (the first member) at his page, a spec made, and Claude and Gemini each invited as an agent. */
+async function three() {
+  const app = start();
+  const peter = await app.page("foo");
+  await peter.say({ open: "members" });
+  await peter.say({ doc: "members", kind: "a-member", id: 1, body: { name: "Peter" } });
+  const invite = async (name: string) =>
+    (await peter.say({ doc: "members", kind: "a-member", body: { name, agent: 1 } })).body!;
+  const [claudes, geminis] = [await invite("Claude"), await invite("Gemini")];
+  const [claude, gemini] = [app.agent(claudes.path), app.agent(geminis.path)];
+  peter.send({ open: "specs" });
+  const made = await peter.say({ doc: "specs", kind: "a-spec", body: { name: "The café" } });
+  const doc = `spec/${made.id}`;
+  peter.send({ close: "specs" });
+  await peter.says({ open: doc }, 1);
+  const point = (id: number, body: object | null) => ({ doc, kind: "a-point", id, body });
+  return { ...app, peter, claude, gemini, claudes, geminis, doc, point };
+}
+
+test("1: Peter makes a place, and gives Claude and Gemini each a link of their own", async () => {
+  const { peter, claude, gemini, claudes, visit } = await three();
+  // an agent's link opens the door, as itself, and no page
+  expect(claudes).toEqual({
+    name: "Claude",
+    me: 0,
+    agent: 1,
+    colour: 2,
+    yours: 1,
+    path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/),
+  });
+  expect(await visit(claudes.path.replace("/mcp/", "/in/"))).toBe(401);
+  expect(await claude("list_docs")).toEqual(expect.arrayContaining(["specs", "spec/1", "members"]));
+  const who = (ms: Said[]) => ms.map((m) => [m.body!.name, m.body!.me, m.body!.path ?? null]);
+  expect(who(await claude("read_doc", { doc: "members" }))).toEqual([
+    ["Peter", 0, null],
+    ["Claude", 1, claudes.path],
+    ["Gemini", 0, null],
+  ]);
+  expect(who(await gemini("read_doc", { doc: "members" }))[1]).toEqual(["Claude", 0, null]);
+
+  const no = (words: string) => ({ doc: "members", no: words });
+  const member = (id: number, body: object) => ({ doc: "members", kind: "a-member", id, body });
+  expect(await peter.say({ doc: "members", kind: "a-member", body: { name: "Claude" } })).toEqual(
+    no("somebody has that name"),
+  );
+  expect(await peter.say({ doc: "members", kind: "a-member", body: { name: " " } })).toEqual(
+    no("a member needs a name"),
+  );
+  // a person invited has a link of their own, for a page
+  const sams = (await peter.say({ doc: "members", kind: "a-member", body: { name: "Sam" } })).body!;
+  expect(sams).toEqual({
+    name: "Sam",
+    me: 0,
+    agent: null,
+    colour: 4,
+    yours: 1,
+    path: expect.stringMatching(/^\/in\//),
+  });
+  expect(await visit(sams.path)).toBe(302);
+  expect(await visit("/out", "POST")).toBe(303);
+  // you name yourself, and only yourself
+  expect(await peter.say(member(2, { name: "Claudia" }))).toEqual(no("you name only yourself"));
+  expect(await peter.say(member(1, { name: "Gemini" }))).toEqual(no("somebody has that name"));
+  expect((await claude("edit_thing", member(2, { name: "Claude 2" })))[0].body.name).toBe("Claude 2");
+});
+
+test("2, 3, 4: each says what it thinks, and every point says whose it is", async () => {
+  const { peter, claude, gemini, doc } = await three();
+  const say = { doc, kind: "a-point" };
+  const [mine] = await claude("add_thing", { ...say, body: { text: " A who is a bearer. " } });
+  // Claude's, to Claude; and it waits for the other two
+  expect(mine).toEqual({
+    kind: "a-point",
+    id: 1,
+    body: { text: "A who is a bearer.", by: "Claude", mine: 1, ticked: 0, ticks: null, waits: "Peter, Gemini" },
+  });
+  // Peter's page hears it as it's said, and whose it is
+  expect((await peter.next())[0]!.body).toMatchObject({ text: "A who is a bearer.", by: "Claude", mine: 0 });
+  await gemini("add_thing", { ...say, body: { text: "A role is the documents you're given." } });
+  await peter.next();
+  expect((await peter.say({ ...say, body: { text: "Consistency is key." } })).body).toMatchObject({
+    by: "Peter",
+    mine: 1,
+  });
+  expect((await gemini("read_doc", { doc })).slice(1).map((p: Said) => [p.body!.by, p.body!.mine])).toEqual([
+    ["Claude", 0],
+    ["Gemini", 1],
+    ["Peter", 0],
+  ]);
+  expect(await gemini("add_thing", { ...say, body: { text: " " } })).toEqual({ no: "a point needs words" });
+  // a spec there isn't has nothing to say a point in
+  expect(await claude("add_thing", { doc: "spec/99", kind: "a-point", body: { text: "x" } })).toEqual({
+    no: "nothing changed",
+  });
+});
+
+test("5, 7, 8: a tick is somebody's, nobody ticks their own, and a point everyone else has ticked is agreed", async () => {
+  const { peter, claude, gemini, doc, point } = await three();
+  const [said] = await claude("add_thing", { doc, kind: "a-point", body: { text: "A who is a bearer." } });
+  await peter.next();
+  // the specs say, to each, how many points wait for them: whose turn it is
+  const waiting = async (agent: typeof claude) => (await agent("read_doc", { doc: "specs" }))[0].body.waiting;
+  expect([await waiting(claude), await waiting(gemini)]).toEqual([null, 1]);
+
+  expect(await claude("edit_thing", point(said.id, { ticked: 1 }))).toEqual({ no: "nobody ticks their own point" });
+  expect(await gemini("edit_thing", point(said.id, { ticked: "no" }))).toEqual({ no: "ticked is 0 or 1" });
+  expect(await gemini("edit_thing", point(said.id, { ticked: null }))).toEqual({ no: "ticked is 0 or 1" });
+  const [ticked] = await gemini("edit_thing", point(said.id, { ticked: true }));
+  expect(ticked.body).toMatchObject({ ticked: 1, ticks: "Gemini", waits: "Peter" });
+  expect(await gemini("edit_thing", point(said.id, { ticked: 1 }))).toEqual({ no: "nothing changed" });
+  expect(await waiting(gemini)).toBe(null);
+  // Peter sees whose tick it is, and that it waits for him; his tick agrees it
+  expect((await peter.next())[0]!.body).toMatchObject({ ticked: 0, ticks: "Gemini", waits: "Peter" });
+  expect((await peter.say(point(said.id, { ticked: 1 }))).body).toMatchObject({ ticks: "Peter, Gemini", waits: null });
+  // a tick is taken back by whose it is
+  expect((await gemini("edit_thing", point(said.id, { ticked: 0 })))[0].body).toMatchObject({
+    ticked: 0,
+    ticks: "Peter",
+    waits: "Gemini",
+  });
+});
+
+test("6: only who said a point changes it or takes it away, and changed it loses its ticks", async () => {
+  const { db, page, claude, gemini, doc, point } = await three();
+  const [said] = await claude("add_thing", { doc, kind: "a-point", body: { text: "A who is a person." } });
+  await gemini("edit_thing", point(said.id, { ticked: 1 }));
+  expect(await gemini("edit_thing", point(said.id, { text: "A who is a bearer." }))).toEqual({
+    no: "only who said a point changes it",
+  });
+  expect(await gemini("remove_thing", point(said.id, null))).toEqual({ no: "only who said a point takes it away" });
+  expect(await claude("edit_thing", point(said.id, { text: " " }))).toEqual({ no: "a point needs words" });
+  expect(await claude("edit_thing", point(said.id, { text: " A who is a person. " }))).toEqual({
+    no: "nothing changed",
+  });
+  const [changed] = await claude("edit_thing", point(said.id, { text: "A who is a bearer." }));
+  expect(changed.body).toMatchObject({ text: "A who is a bearer.", ticks: null, waits: "Peter, Gemini" });
+  expect(await claude("remove_thing", point(said.id, null))).toEqual([{ kind: "a-point", id: said.id, body: null }]);
+
+  // a spec is named and deleted by its maker; deleted, it takes its points and their ticks
+  await claude("add_thing", { doc, kind: "a-point", body: { text: "Another." } });
+  await gemini("edit_thing", point(2, { ticked: 1 }));
+  const spec = { doc, kind: "the-spec", id: 1 };
+  expect(await claude("edit_thing", { ...spec, body: { name: "Mine" } })).toEqual({
+    no: "only its maker names a spec",
+  });
+  expect(await claude("remove_thing", spec)).toEqual({ no: "only its maker deletes a spec" });
+  expect(await claude("add_thing", { doc: "specs", kind: "a-spec", body: { name: " " } })).toEqual({
+    no: "a spec needs a name",
+  });
+  // Peter at another page, the specs open: he hears there what he does to one
+  const peter = await page("foo");
+  await peter.says({ open: "specs" }, 1);
+  expect((await peter.say({ ...spec, body: { name: " The café, as a story " } })).body!.name).toBe(
+    "The café, as a story",
+  );
+  expect(await peter.say({ ...spec, body: null })).toEqual({ doc: "specs", kind: "a-spec", id: 1, body: null });
+  expect(db.query(`select (select count(*) from point) + (select count(*) from tick) n`).get()).toEqual({ n: 0 });
+});
+
+test("whoever invited a member removes them: their link opens nothing, and their points and ticks go with them", async () => {
+  const { db, page, claude, gemini, doc, point } = await three();
+  const member = (id: number) => ({ doc: "members", kind: "a-member", id, body: null });
+  await gemini("add_thing", { doc, kind: "a-point", body: { text: "Gemini's." } });
+  const [said] = await claude("add_thing", { doc, kind: "a-point", body: { text: "Claude's." } });
+  await gemini("edit_thing", point(said.id, { ticked: 1 }));
+  // those Gemini invited pass to whoever invited Gemini
+  await gemini("add_thing", { doc: "members", kind: "a-member", body: { name: "Sam" } });
+  expect(await claude("remove_thing", member(3))).toEqual({ no: "you remove only those you invited" });
+  expect(await claude("remove_thing", member(2))).toEqual({ no: "you remove only those you invited" });
+  // Peter at another page, with only who's in open: the first member stays, and he hears Gemini go
+  const root = await page("foo");
+  await root.says({ open: "members" }, 4);
+  expect(await root.say(member(1))).toEqual({ doc: "members", no: "you remove only those you invited" });
+  expect(await root.say(member(3))).toEqual(member(3));
+  expect(await gemini("list_docs")).toEqual({ no: "That link opens nothing." });
+  expect(db.query(`select by, text from point`).all()).toEqual([{ by: 2, text: "Claude's." }]);
+  expect(db.query(`select count(*) n from tick`).get()).toEqual({ n: 0 });
+  expect(db.query(`select name, inviter from member where name = 'Sam'`).get()).toEqual({ name: "Sam", inviter: 1 });
+});
+
+test("the door says what this app is, the page arrives filled, and the app doesn't start without its first link", async () => {
+  const { at, claude } = await three();
+  expect(await claude("read_skill")).toContain("## This app\n\nSomething worked out by several");
+  const html = await (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
+  expect(html).toContain(`name="The café"`);
+  expect(html).toContain(`name="Claude"`);
+  expect(await (await fetch(`${at}/`)).text()).not.toContain("<a-spec");
+  expect(() => spec(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
+});

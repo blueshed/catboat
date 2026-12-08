@@ -1,0 +1,639 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+
+import { OPEN, simple } from "simple";
+
+import { lists } from "../../examples/lists/server.ts";
+
+type Said = {
+  doc?: string;
+  kind?: string;
+  id?: number;
+  body?: Record<string, any> | null;
+  no?: string;
+  clear?: boolean;
+};
+
+const stops: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+});
+
+/** The example on a store of its own: every test starts from nothing but the first member. */
+function start() {
+  const { db, server } = lists(":memory:", 0, "foo");
+  stops.push(() => server.stop(true));
+  const at = `http://localhost:${server.port}`;
+
+  /** Someone at a page, by their link: what they've heard, and a way to wait for the next thing said. */
+  async function page(link: string) {
+    const heard: Said[] = [];
+    let seen = 0;
+    let waiting: (() => void) | undefined;
+    const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
+      // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+      headers: { cookie: `link=${link}` },
+    });
+    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
+    /** The code its socket is closed with, when the server closes it; and the words it's closed with. */
+    const ended = new Promise<CloseEvent>((done) => (ws.onclose = done));
+    const closed = ended.then((e) => e.code);
+    const why = ended.then((e) => e.reason);
+    await new Promise((open) => (ws.onopen = open));
+    const send = (m: object) => ws.send(JSON.stringify(m));
+    /** The next n things said. A difference is told in no promised order, so they're found by kind. */
+    async function next(n = 1) {
+      seen += n;
+      while (heard.length < seen) await new Promise<void>((r) => (waiting = r));
+      return heard.slice(seen - n, seen);
+    }
+    return {
+      heard,
+      why,
+      send,
+      /** A frame as it is, not made into JSON. */
+      raw: (frame: string | ArrayBuffer) => ws.send(frame),
+      closed,
+      next,
+      /** A write, and the n things it says to them. */
+      async says(m: object, n = 1) {
+        send(m);
+        return next(n);
+      },
+      /** A write, and the one thing it says to them. */
+      async say(m: object) {
+        send(m);
+        return (await next())[0]!;
+      },
+      /** Nothing more was said to them: a round trip of their own comes back first. */
+      async quiet() {
+        send({ doc: "lists", kind: "a-list", id: 0, body: {} });
+        expect(await next()).toEqual([{ doc: "lists", no: "nothing changed" }]);
+        expect(heard.length).toBe(seen);
+      },
+      close: () => ws.close(),
+    };
+  }
+
+  /** An agent at the door, by its link. */
+  function agent(path: string) {
+    const rpc = async (method: string, params: object = {}) =>
+      (
+        await fetch(at + path, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })
+      ).json() as Promise<any>;
+    return {
+      rpc,
+      async call(name: string, args: object = {}) {
+        const { result } = await rpc("tools/call", { name, arguments: args });
+        const text = result.content[0].text;
+        return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+      },
+    };
+  }
+
+  /** What a visit by a link answers. */
+  const visit = async (path: string, method = "GET") =>
+    (await fetch(at + path, { method, body: method === "POST" ? "{}" : undefined, redirect: "manual" })).status;
+
+  return { db, at, page, agent, visit };
+}
+
+/** Peter (the first member) and Sam, whom he invited, each with their lists open; and Peter's list, open to
+ * him, with milk on it. */
+async function shopping() {
+  const app = start();
+  const peter = await app.page("foo");
+  await peter.say({ open: "members" });
+  await peter.say({ doc: "members", kind: "a-member", id: 1, body: { name: "Peter" } });
+  const invited = await peter.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
+  const samId = invited.id!;
+  const sam = await app.page(invited.body!.path.slice(4));
+  peter.send({ open: "lists" });
+  sam.send({ open: "lists" });
+  const made = await peter.say({ doc: "lists", kind: "a-list", body: { name: "Shopping" } });
+  const doc = `list/${made.id}`;
+  const list = { doc, kind: "the-list", id: made.id };
+  const among = { doc: "lists", kind: "a-list", id: made.id };
+  await peter.say({ open: doc });
+  const milk = await peter.say({ doc, kind: "an-item", body: { text: "milk" } });
+  return { ...app, peter, sam, samId, made, doc, list, among, milk };
+}
+/** A list's body as its maker Peter sees it, and as Sam does, shared with her: it says whose it is. */
+const his = (name: string) => ({ name, by: "Peter", mine: 1, colour: 1 });
+const hers = (name: string) => ({ name, by: "Peter", mine: 0, colour: 1 });
+
+test("no one is told nothing: a socket, a visit or the door without a link is refused", async () => {
+  const { visit, page } = start();
+  // a socket is let in only to be told why not, in words (a browser can't tell a page why one was refused):
+  // with no link, or with one that opens nothing (replaced, say, while its page was away)
+  const told = { "": "You need your link to come in.", nobody: "That link opens nothing." };
+  for (const [link, words] of Object.entries(told)) {
+    const nobody = await page(link);
+    expect([await nobody.closed, await nobody.why]).toEqual([4401, words]);
+    expect(nobody.heard).toEqual([]);
+  }
+  expect(await visit("/in/nobody")).toBe(401);
+  expect(await visit("/mcp/nobody", "POST")).toBe(401);
+});
+
+test("a visit by a link signs the browser in", async () => {
+  const res = await fetch(`${start().at}/in/foo`, { redirect: "manual" });
+  expect(res.status).toBe(302);
+  expect(res.headers.get("set-cookie")).toMatch(/^link=foo; .*HttpOnly/);
+});
+
+test("the way out signs the browser out, asked by this site's own page", async () => {
+  const { at } = start();
+  const out = (method: string, headers: object = {}) =>
+    fetch(`${at}/out`, { method, redirect: "manual", headers: { cookie: "link=foo", ...headers } });
+  const res = await out("POST", { origin: at });
+  expect([res.status, res.headers.get("location")]).toEqual([303, "/"]);
+  // the browser is told to forget its link, which still opens what it did
+  expect(res.headers.get("set-cookie")).toMatch(/^link=; .*(Max-Age=0|Expires=Thu, 01 Jan 1970)/);
+  // it is done, not fetched: a link to it, or a picture of it on another site's page, signs nobody out
+  const get = await out("GET");
+  expect([get.status, get.headers.get("allow"), get.headers.get("set-cookie")]).toEqual([405, "POST", null]);
+  const elsewhere = await out("POST", { origin: "https://elsewhere.example" });
+  expect([elsewhere.status, elsewhere.headers.get("set-cookie")]).toEqual([403, null]);
+});
+
+test("the trust network is a document: inviting, links, and removing", async () => {
+  const { db, page, visit } = start();
+  const root = await page("foo");
+  // each member has a colour, one of six, by the order they joined
+  const member = (id: number, body: object | null) => ({
+    doc: "members",
+    kind: "a-member",
+    id,
+    body: body && { ...body, colour: ((id - 1) % 6) + 1 },
+  });
+  const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
+  // a member is one thing: who they are, and their link where it's mine to see
+  expect(await root.say({ open: "members" })).toEqual(
+    member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo" }),
+  );
+
+  // you name yourself
+  expect((await root.say(member(1, { name: "Peter" }))).body!.name).toBe("Peter");
+  const no = (words: string) => ({ doc: "members", no: words });
+  // named what they're named, spaces or no, nothing is changed; named nothing is refused
+  expect(await root.say(member(1, { name: " Peter " }))).toEqual(no("nothing changed"));
+  expect(await root.say(member(1, { name: "  " }))).toEqual(no("a member needs a name"));
+
+  // an invitation is a member, and their link is seen by whoever invited them
+  const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
+  expect(sams).toEqual(member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: link }));
+  expect(await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } })).toEqual(
+    no("somebody has that name"),
+  );
+  expect(await root.say({ doc: "members", kind: "a-member", body: { name: " " } })).toEqual(
+    no("a member needs a name"),
+  );
+  expect(await root.say({ doc: "members", kind: "a-link", body: {} })).toEqual(no("a link for an agent needs a name"));
+
+  // Sam comes in by it and sees her own link, not Peter's; she invites Luke and sees his; Peter doesn't
+  const sam = await page(sams.body!.path.slice(4));
+  expect(await sam.says({ open: "members" }, 2)).toEqual([
+    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null }),
+    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.body!.path }),
+  ]);
+  const lukes = await sam.say({ doc: "members", kind: "a-member", body: { name: "Luke" } });
+  expect(lukes).toEqual(member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: link }));
+  // the first member may remove anyone
+  expect(await root.next()).toEqual([member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: null })]);
+  await root.quiet();
+
+  // the rules, in the app's words
+  expect(await sam.say(member(1, { name: "Mine" }))).toEqual(no("you name only yourself"));
+  for (const id of [1, 2]) expect(await sam.say(member(id, null))).toEqual(no("you remove only those you invited"));
+  expect(await root.say(member(1, { path: "" }))).toEqual(no("the first link is ROOT_TOKEN"));
+  expect(await sam.say(member(1, { path: "" }))).toEqual(no("you replace only your own link, or one you gave"));
+  expect(await root.say(member(3, { path: "" }))).toEqual(no("you replace only your own link, or one you gave"));
+
+  // a link replaced: the old one opens nothing, the new one does
+  const replaced = await sam.say(member(3, { path: "" }));
+  expect(replaced.body!.path).not.toBe(lukes.body!.path);
+  expect(await visit(lukes.body!.path)).toBe(401);
+  expect(await visit(replaced.body!.path)).toBe(302);
+  await root.quiet(); // it was never Peter's to see
+
+  // her own link replaced by Sam: the page that asked stays in, by the new one, and hears it (to go in by
+  // it); another page of hers, still on the old one, is closed
+  const other = await page(sams.body!.path.slice(4));
+  await other.says({ open: "members" }, 3); // the same document, as the same person: it would hear the same
+  const mine = await sam.say(member(2, { path: "" }));
+  expect(mine.body).toEqual({ ...sams.body!, me: 1, yours: 0, path: link });
+  expect(mine.body!.path).not.toBe(sams.body!.path);
+  expect(await other.closed).toBe(4401);
+  expect(other.heard.length).toBe(3); // and was told nothing of it
+  expect(await visit(sams.body!.path)).toBe(401);
+  expect(await visit(mine.body!.path)).toBe(302);
+  expect((await root.next())[0]!.body!.path).toBe(mine.body!.path);
+  sams.body!.path = mine.body!.path;
+
+  // Sam removed by Peter: Luke, his link, and what Sam made, move up to Peter; Sam's page is closed
+  sam.send({ open: "lists" });
+  await sam.say({ doc: "lists", kind: "a-list", body: { name: "Sam's" } });
+  root.send({ open: "lists" });
+  expect(await root.says(member(2, null), 3)).toEqual(
+    expect.arrayContaining([
+      member(2, null),
+      member(3, { name: "Luke", by: "Peter", me: 0, yours: 1, path: replaced.body!.path }),
+      { doc: "lists", kind: "a-list", id: 1, body: his("Sam's") },
+    ]),
+  );
+  expect(await sam.closed).toBe(4401);
+  expect(await visit(sams.body!.path)).toBe(401);
+  expect(db.query(`select name, inviter from member order by id`).all()).toEqual([
+    { name: "Peter", inviter: null },
+    { name: "Luke", inviter: 1 },
+  ]);
+});
+
+test("a write goes through the document, and those who can read it hear it", async () => {
+  const { db, peter, sam, samId, made, doc, list, among, milk } = await shopping();
+  // adding has no id; a list says whose it is
+  expect(made).toEqual({ doc: "lists", kind: "a-list", id: expect.any(Number), body: his("Shopping") });
+  expect(milk).toEqual({ doc, kind: "an-item", id: expect.any(Number), body: { text: "milk", done: 0 } });
+  await sam.quiet(); // it isn't Sam's to see
+
+  // Sam can't read it, so can't write it or add to it
+  sam.send({ open: doc });
+  expect(await sam.say({ doc, kind: "an-item", body: { text: "gin" } })).toEqual({ doc, no: "nothing changed" });
+  expect(await sam.say({ ...list, body: { name: "Sam's" } })).toEqual({ doc, no: "nothing changed" });
+
+  // changing who can is heard like any other change: Sam hears the list, and all that's in it
+  expect(await peter.say({ doc, kind: "a-share", body: { name: "Sam" } })).toEqual({
+    doc,
+    kind: "a-share",
+    id: samId,
+    body: { name: "Sam", mine: 1, colour: 2 },
+  });
+  expect(await sam.next(4)).toEqual(
+    expect.arrayContaining([
+      { ...among, body: hers("Shopping") },
+      { ...list, body: hers("Shopping") },
+      milk,
+      { doc, kind: "a-share", id: samId, body: { name: "Sam", mine: 0, colour: 2 } },
+    ]),
+  );
+
+  // a change says only what changed, and both hear the whole of it
+  // (its id as a page sends it, from an attribute)
+  const done = { ...milk, body: { text: "milk", done: 1 } };
+  expect(await sam.say({ doc, kind: "an-item", id: String(milk.id), body: { done: 1 } })).toEqual(done);
+  expect(await peter.next()).toEqual([done]);
+
+  // may read but not write: refused in the app's own words, to the writer alone
+  expect(await sam.say({ ...list, body: { name: "Sam's" } })).toEqual({ doc, no: "only its maker names a list" });
+  expect(await sam.say({ doc, kind: "a-share", id: samId, body: null })).toEqual({
+    doc,
+    no: "only its maker stops sharing a list",
+  });
+  expect(await sam.say({ doc, kind: "a-share", body: { name: "Peter" } })).toEqual({
+    doc,
+    no: "only its maker shares a list",
+  });
+  expect(await peter.say({ doc, kind: "a-share", body: { name: " Sam " } })).toEqual({
+    doc,
+    no: "it is shared with them already",
+  });
+  for (const done of ["nope", null, 2])
+    expect(await peter.say({ ...milk, body: { done } })).toEqual({ doc, no: "an item is done or it isn't" });
+  // written as it already is, a thing isn't changed: nobody is told, and the writer is told so
+  expect(await peter.say({ ...milk, body: { text: " milk ", done: 1 } })).toEqual({ doc, no: "nothing changed" });
+  expect(await peter.say({ ...list, body: { name: "Shopping" } })).toEqual({ doc, no: "nothing changed" });
+  await sam.quiet();
+  // a rule on a table refuses by its name
+  expect(await peter.say({ ...list, body: { name: " " } })).toEqual({ doc, no: "a list needs a name" });
+  expect(await peter.say({ ...milk, body: { text: "" } })).toEqual({ doc, no: "an item needs words" });
+  expect(await peter.say({ doc, kind: "an-item", body: {} })).toEqual({ doc, no: "an item needs words" });
+  expect(await peter.say({ doc, kind: "a-share", body: { name: "Nobody" } })).toEqual({
+    doc,
+    no: "nobody of that name",
+  });
+
+  // one row, two documents: its maker names it, and it's heard in both
+  await peter.says({ ...list, body: { name: "Food" } }, 2);
+  expect(await sam.next(2)).toEqual(
+    expect.arrayContaining([
+      { ...among, body: hers("Food") },
+      { ...list, body: hers("Food") },
+    ]),
+  );
+
+  // deleting: no body
+  expect(await sam.say({ ...milk, body: null })).toEqual({ ...milk, body: null });
+  expect(await peter.next()).toEqual([{ ...milk, body: null }]);
+
+  // unshared, Sam is told everything of it has gone
+  peter.send({ doc, kind: "a-share", id: samId, body: null });
+  expect(await sam.next(3)).toEqual(
+    expect.arrayContaining([
+      { ...among, body: null },
+      { ...list, body: null },
+      { doc, kind: "a-share", id: samId, body: null },
+    ]),
+  );
+
+  // who can is data that can be asked
+  expect(db.query(`select distinct who from document where doc = ?`).all(doc)).toEqual([{ who: 1 }]);
+
+  // closed, nothing is kept of what they had open
+  peter.close();
+  sam.close();
+  while (db.query(`select 1 from heard`).get()) await Bun.sleep(5);
+});
+
+test("a list is deleted by its maker, with all that's on it", async () => {
+  const { db, peter, sam, samId, doc, list, among, milk } = await shopping();
+  await peter.say({ doc, kind: "a-share", body: { name: "Sam" } });
+  await sam.next();
+  await sam.says({ open: doc }, 3);
+  expect(await sam.say({ ...list, body: null })).toEqual({ doc, no: "only its maker deletes a list" });
+
+  const gone = [
+    { ...among, body: null },
+    { ...list, body: null },
+    { ...milk, body: null },
+    { doc, kind: "a-share", id: samId, body: null },
+  ];
+  expect(await peter.says({ ...list, body: null }, 4)).toEqual(expect.arrayContaining(gone));
+  expect(await sam.next(4)).toEqual(expect.arrayContaining(gone));
+  expect(
+    db.query(`select (select count(*) from list) + (select count(*) from item) + (select count(*) from share) n`).get(),
+  ).toEqual({ n: 0 });
+});
+
+test("a document closed is told no more", async () => {
+  const { peter, sam, doc, list, among } = await shopping();
+  await peter.say({ doc, kind: "a-share", body: { name: "Sam" } });
+  expect(await sam.next()).toEqual([{ ...among, body: hers("Shopping") }]);
+
+  // one never opened closes nothing
+  sam.send({ close: "nothing" });
+  sam.send({ close: "lists" });
+  await peter.says({ ...list, body: { name: "Food" } }, 2);
+  await sam.quiet();
+  expect(await sam.say({ open: "lists" })).toEqual({ ...among, body: hers("Food") });
+});
+
+test("an agent comes through the door by a link of its member's own", async () => {
+  const { at, agent, visit, peter, doc, milk } = await shopping();
+  const link = await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
+  expect(link.body).toEqual({ name: "claude", colour: 1, path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/) });
+  // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
+  expect(
+    (await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude code" } })).body,
+  ).toEqual({
+    name: "claude code",
+    colour: 1,
+    path: link.body!.path,
+  });
+  await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
+  for (const [name, words] of [
+    [" claude ", "nothing changed"],
+    ["  ", "a link for an agent needs a name"],
+  ])
+    expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name } })).toEqual({
+      doc: "members",
+      no: words,
+    });
+  // named in the same write, the new one has the new name
+  const [gone, again] = await peter.says(
+    { doc: "members", kind: "a-link", id: link.id, body: { name: "Claude", path: "" } },
+    2,
+  );
+  expect([gone!.body, again!.body!.name]).toEqual([null, "Claude"]);
+  expect(await visit(link.body!.path, "POST")).toBe(401);
+  Object.assign(link, again);
+  const claude = agent(link.body!.path);
+  // a link opens its own way in and no other: an agent's no page, a person's no door
+  expect(await visit(link.body!.path.replace("/mcp/", "/in/"))).toBe(401);
+  expect(await visit("/mcp/foo", "POST")).toBe(401);
+
+  const hello = await claude.rpc("initialize", { protocolVersion: "2025-06-18" });
+  expect(hello.result.protocolVersion).toBe("2025-06-18");
+  expect(hello.result.instructions).toContain("You act as member 1");
+  expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
+    "read_skill",
+    "list_docs",
+    "read_doc",
+    "add_thing",
+    "edit_thing",
+    "remove_thing",
+  ]);
+  // the skill, and the app's own words after it
+  const skill = await claude.call("read_skill");
+  expect(skill).toContain("# A simple document, through its door");
+  expect(skill).toContain("## This app\n\nLists, shared by their maker.");
+  // the door is POST alone, one message at a time; a notification is taken and not answered
+  const post = (body: string) => fetch(at + link.body!.path, { method: "POST", body });
+  expect((await fetch(at + link.body!.path)).status).toBe(405);
+  expect((await post("not json")).status).toBe(400);
+  expect((await post("[]")).status).toBe(400);
+  expect((await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }))).status).toBe(202);
+  expect((await claude.rpc("ping")).result).toEqual({});
+  expect((await claude.rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-06-18");
+  expect(await claude.call("list_docs")).toEqual(expect.arrayContaining(["lists", doc, "members"]));
+  expect(await claude.call("read_doc", { doc })).toEqual(
+    expect.arrayContaining([{ kind: "an-item", id: milk.id, body: milk.body }]),
+  );
+
+  // its write is heard on a page, and answered with what changed
+  const [bread] = await claude.call("add_thing", { doc, kind: "an-item", body: { text: "bread" } });
+  expect(bread).toEqual({ kind: "an-item", id: expect.any(Number), body: { text: "bread", done: 0 } });
+  expect(await peter.next()).toEqual([{ doc, ...bread }]);
+  const ticked = { ...bread, body: { text: "bread", done: 1 } };
+  expect(await claude.call("edit_thing", { doc, kind: "an-item", id: bread.id, body: { done: 1 } })).toEqual([ticked]);
+  expect(await claude.call("remove_thing", { doc, kind: "an-item", id: bread.id })).toEqual([{ ...bread, body: null }]);
+  expect(await peter.next(2)).toEqual([
+    { doc, ...ticked },
+    { doc, ...bread, body: null },
+  ]);
+
+  // refused as a page is; and a verb without what it needs says so, and never does another's work
+  const edit = (args: object) => claude.call("edit_thing", { doc, kind: "an-item", ...args });
+  expect(await edit({ id: 999, body: { done: 1 } })).toEqual({ no: "nothing changed" });
+  expect(await edit({ id: milk.id, body: { text: "" } })).toEqual({ no: "an item needs words" });
+  expect(await edit({ body: { text: "not an add" } })).toEqual({ no: "edit_thing needs id" });
+  expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a document is named in words" });
+  expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
+  expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
+  await peter.quiet();
+
+  // the link taken away, the door is shut
+  expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: null })).toEqual({ ...link, body: null });
+  expect(await visit(link.body!.path, "POST")).toBe(401);
+});
+
+test("a socket is held to what a page may send", async () => {
+  const { db, at, peter, doc, milk } = await shopping();
+  // not a message at all: said so, and the socket stays
+  for (const frame of ["not json", "null", "7", "[]", new Uint8Array([1, 2, 3]).buffer]) {
+    peter.raw(frame);
+    expect(await peter.next()).toEqual([{ no: "that isn't a message" }]);
+  }
+  // a write names its document and its kind, and a body is fields
+  expect(await peter.say({ kind: "an-item", body: { text: "x" } })).toEqual({
+    no: "a write names its document and its kind",
+  });
+  for (const body of ["milk", ["milk"], 7])
+    expect(await peter.say({ ...milk, body })).toEqual({ doc, no: "a body is a set of named fields" });
+
+  // a refusal the app has no words for is never said in the store's
+  db.run(
+    `create trigger boom instead of insert on document when new.kind = 'a-boom' begin insert into nowhere values (1); end`,
+  );
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  expect(await peter.say({ doc, kind: "a-boom", body: {} })).toEqual({ doc, no: "that couldn't be written" });
+  expect(logged.mock.calls[0]).toEqual(["a write the app has no words for:", "no such table: main.nowhere"]);
+  logged.mockRestore();
+
+  // a write is kept though nobody has open what it changed: nothing is said, and nothing is called a refusal
+  peter.send({ close: doc });
+  peter.send({ ...milk, body: { done: 1 } });
+  await peter.quiet();
+  expect(db.query(`select done from item where id = ?`).get(milk.id!)).toEqual({ done: 1 });
+
+  // only so many documents on one page
+  for (let n = 3; n <= OPEN; n++) peter.send({ open: `nothing/${n}` });
+  expect(await peter.say({ open: "one too many" })).toEqual({
+    doc: "one too many",
+    no: "too many documents are open on this page",
+  });
+
+  // a socket comes from this site's pages alone, and only as a socket
+  const live = (headers: object) => fetch(`${at}/live`, { headers: { cookie: "link=foo", ...headers } });
+  for (const origin of ["https://elsewhere.example", "null", "not an address"])
+    expect((await live({ upgrade: "websocket", origin })).status).toBe(403);
+  expect((await live({})).status).toBe(400);
+});
+
+test("a page still open is closed once its link opens nothing", async () => {
+  const { db, visit, page, peter } = await shopping();
+  const invite = (name: string) => peter.say({ doc: "members", kind: "a-member", body: { name } });
+  // a link replaced: the page it opened is closed before it can hear the new one, though it sends nothing
+  const lukes = await invite("Luke");
+  const luke = await page(lukes.body!.path.slice(4));
+  await luke.says({ open: "members" }, 2);
+  const replaced = await peter.say({ doc: "members", kind: "a-member", id: lukes.id, body: { path: "" } });
+  expect(await luke.closed).toBe(4401);
+  expect(JSON.stringify(luke.heard)).not.toContain(replaced.body!.path);
+  expect(await visit(lukes.body!.path)).toBe(401);
+
+  // a link that goes by no write of anyone's: what its page sends next closes it, unwritten
+  const mos = await invite("Mo");
+  const mo = await page(mos.body!.path.slice(4));
+  db.run(`delete from link where who = ?`, [mos.id!]);
+  mo.send({ doc: "members", kind: "a-member", body: { name: "Mallory" } });
+  expect(await mo.closed).toBe(4401);
+  expect(db.query(`select name from member order by id`).all()).toEqual([
+    { name: "Peter" },
+    { name: "Sam" },
+    { name: "Luke" },
+    { name: "Mo" },
+  ]);
+});
+
+test("a visit behind a proxy that ends TLS keeps its cookie to https", async () => {
+  const { at } = start();
+  const res = await fetch(`${at}/in/foo`, { redirect: "manual", headers: { "x-forwarded-proto": "https" } });
+  expect(res.headers.get("set-cookie")).toMatch(/; Secure/);
+});
+
+test("the example doesn't start without its first link", () => {
+  expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
+});
+
+test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
+  const { db, at, page, peter, made } = await shopping();
+  const samToken = db.query<{ token: string }, []>(`select token from link where who = 2 and label is null`).get()!
+    .token;
+  const tricky = `Say "hi" & <b>bold</b> &amp;`;
+  const second = await peter.say({ doc: "lists", kind: "a-list", body: { name: tricky } });
+  await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
+
+  const get = async (link?: string) => {
+    const res = await fetch(`${at}/`, link ? { headers: { cookie: `link=${link}` } } : undefined);
+    return { res, html: await res.text() };
+  };
+  const revs = (html: string) => {
+    const out: Record<string, string | null> = {};
+    new HTMLRewriter()
+      .on("simple-doc", {
+        element(el) {
+          out[el.getAttribute("id")!] = el.getAttribute("rev");
+        },
+      })
+      .transform(html);
+    return out;
+  };
+
+  // no link or a link that opens nothing gets the bare shell
+  for (const link of [undefined, "nobody"]) {
+    const { html } = await get(link);
+    expect(revs(html)).toEqual({ lists: null, members: null, list: null });
+    expect(html).not.toContain("<a-list");
+    expect(html).not.toContain("<a-member");
+  }
+
+  // Peter's HTML holds his lists, members, agent link, and revs; the hash-named open list is left empty
+  const p = await get("foo");
+  expect(p.res.headers.get("cache-control")).toBe("no-store");
+  const pRevs = revs(p.html);
+  expect([typeof pRevs.lists, typeof pRevs.members, pRevs.list]).toEqual(["string", "string", null]);
+  expect(p.html).toContain(`key="${made.id}"`);
+  expect(p.html).toContain(`name="Shopping"`);
+  expect(p.html).toContain(`name="Say &quot;hi&quot; &amp; &lt;b&gt;bold&lt;/b&gt; &amp;amp;"`);
+  expect(p.html).toContain(`name="claude"`);
+
+  // Sam's HTML holds none of Peter's lists, none of Peter's links
+  const s = await get(samToken);
+  expect(revs(s.html).lists).toEqual(expect.any(String));
+  expect(s.html).not.toContain("Shopping");
+  expect(s.html).not.toContain("/in/foo");
+  expect(s.html).not.toContain("claude");
+  expect(s.html).toContain(`name="Sam"`);
+
+  // matching rev: registers open and sends nothing, yet hears what changes after
+  const fresh = await page("foo");
+  fresh.send({ open: "lists", rev: pRevs.lists });
+  await fresh.quiet();
+  const third = await peter.say({ doc: "lists", kind: "a-list", body: { name: "Later" } });
+  expect(await fresh.next()).toEqual([third]);
+
+  // stale rev: sends clear and every current thing
+  const stale = await page("foo");
+  const told = await stale.says({ open: "lists", rev: "stale" }, 4);
+  expect(told[0]).toEqual({ doc: "lists", clear: true });
+  expect(told.slice(1)).toEqual([made, second, third]);
+
+  // in production (`fresh = false`) the shell is fetched once and kept
+  let shells = 0;
+  const prod = simple(db);
+  const srv = Bun.serve({
+    port: 0,
+    routes: {
+      "/": prod.page(),
+      "/_shell": () => {
+        shells++;
+        return new Response(`<simple-doc doc="lists"></simple-doc>`, { headers: { "content-type": "text/html" } });
+      },
+    },
+  });
+  stops.push(() => srv.stop(true));
+  expect(await (await fetch(srv.url, { headers: { cookie: "link=foo" } })).text()).toContain("Shopping");
+  expect(await (await fetch(srv.url, { headers: { cookie: "link=foo" } })).text()).toContain("Shopping");
+  expect(shells).toBe(1);
+});
+
+test("a page asks in a dialog of its own, never the browser's", async () => {
+  // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer no, unseen
+  for (const dir of ["src", "examples"])
+    for await (const file of new Bun.Glob("**/*.{ts,html}").scan(
+      Bun.fileURLToPath(new URL(`../../${dir}`, import.meta.url)),
+    )) {
+      const text = await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text();
+      expect([file, text.match(/\b(confirm|alert|prompt)\(/)?.[0]]).toEqual([file, undefined]);
+    }
+});
