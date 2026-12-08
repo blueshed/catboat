@@ -7,7 +7,8 @@
     "dev": "bun --watch example/main.ts",
     "test": "bun test",
     "verify": "bun fmt --check && bun check && bun test --coverage",
-    "bench": "bun bench/difference.ts"
+    "bench": "bun tests/difference.ts",
+    "lighthouse": "bun tests/lighthouse.ts"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",

@@ -87,7 +87,7 @@ simple-doc > ::part(toggle) {
 }
 simple-doc > ::part(does) {
   font-weight: 400;
-  opacity: 0.4;
+  opacity: 0.6;
   padding: 0 0.3rem;
 }
 /* what a tap does something with, and where the keyboard is */
@@ -122,7 +122,7 @@ simple-doc > ::part(name):read-only {
 simple-doc > ::part(whose) {
   font-weight: 400;
   font-size: smaller;
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 a-list,
@@ -173,11 +173,11 @@ an-item::part(tick) {
 }
 an-item[done="1"]::part(tick) {
   background: currentColor;
-  opacity: 0.5;
+  opacity: 0.6;
 }
 an-item[done="1"]::part(words) {
   text-decoration: line-through;
-  opacity: 0.5;
+  opacity: 0.6;
 }
 
 /* a member whose link isn't mine to see is only a name */

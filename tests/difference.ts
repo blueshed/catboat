@@ -1,4 +1,4 @@
-// How long a write takes, as people and documents grow (todo 1). `bun bench/difference.ts`
+// How long a write takes, as people and documents grow (todos 12, 14). `bun run bench` (or `bun tests/difference.ts`)
 // Each case builds the example's store in memory, opens documents as pages would, and times one
 // write through a document: the write itself, and the difference told after it (no sockets).
 import { Database } from "bun:sqlite";
@@ -24,15 +24,17 @@ type Case = {
 
 function run(c: Case) {
   const db = new Database(":memory:");
+  db.run(`pragma foreign_keys = on`);
   db.run(sql);
   db.transaction(() => {
     const member = db.query(`insert into member (id, name, inviter) values (?, ?, ?)`);
+    const link = db.query(`insert into link (who) values (?)`);
     const list = db.query(`insert into list (id, name, maker) values (?, ?, ?)`);
     const item = db.query(`insert into item (list, text) values (?, ?)`);
     const share = db.query(`insert into share (list, member) values (1, ?)`);
     for (let p = 1; p <= c.people; p++) {
       member.run(p, `p${p}`, p === 1 ? null : 1);
-      db.run(`insert into link (who) values (?)`, [p]);
+      link.run(p);
       if (c.shared ? p === 1 : true) {
         // a person's first list has their own id; the rest follow everyone's first
         for (let l = 0; l < (c.lists ?? 1); l++) {
