@@ -4,8 +4,8 @@
 type Said = { doc: string; kind: string; id: string | number; body: Record<string, unknown> | null; no?: string };
 
 /** How long before the first try at a lost socket, and the longest between tries: each try waits twice the last. */
-export const WAIT = 1000;
-export const LONGEST = 30000;
+const WAIT = 1000;
+const LONGEST = 30000;
 
 const docs = new Set<SimpleDoc>();
 /** The fields a thing's element was last given, so one a body no longer has is taken off. */
@@ -13,33 +13,45 @@ const given = new WeakMap<Element, string[]>();
 let socket: Promise<WebSocket> | undefined;
 let been = false;
 let wait = WAIT;
+/** Why the server shut this page out, once it has. */
+let shut = "";
 
-const connect = () =>
+/** Whether the socket is lost. Every document says so, `:state(lost)`, for a page to draw. */
+let lost = false;
+const says = (d: SimpleDoc) => d.states[lost ? "add" : "delete"]("lost");
+const lose = (now: boolean) => ((lost = now), docs.forEach(says));
+
+/** What the socket itself has to say is said once, by the first document on the page. */
+const refuse = (no: string) => [...docs][0]?.hear({ no } as Said);
+
+const connect = (): Promise<WebSocket> =>
   (socket ??= new Promise((ready) => {
     const ws = new WebSocket(`${location.origin.replace("http", "ws")}/live`);
     ws.onopen = () => {
       been = true;
       wait = WAIT;
+      lose(false);
       ready(ws);
+      for (const d of docs) d.open();
     };
     ws.onmessage = (e) => {
       const said: Said = JSON.parse(e.data);
       for (const d of docs) if (d.doc === said.doc) d.hear(said);
     };
     ws.onclose = (e) => {
-      // closed because its link opens nothing now: every document is emptied, it's said once, and no more is
-      // tried. The socket is kept, closed, so nothing more is sent. A new link is a new page.
+      lose(true);
+      // closed because its link opens nothing now: every document is emptied, it's said, and no more is tried.
+      // The socket is kept, closed, so nothing more is sent. A new link is a new page.
       if (e.code === 4401) {
-        for (const d of docs) {
-          d.replaceChildren();
-          d.hear({ no: e.reason } as Said);
-        }
-        return;
+        shut = e.reason || "That link opens nothing.";
+        for (const d of docs) d.replaceChildren();
+        return void refuse(shut);
       }
-      socket = undefined;
       // never let in: a socket can’t say why, and the usual why is no link. Said once, not at every try.
-      if (!been && wait === WAIT) for (const d of docs) d.hear({ no: "You need your link to come in." } as Said);
-      setTimeout(() => docs.forEach((d) => d.open(true)), wait);
+      if (!been && wait === WAIT) refuse("You need your link to come in.");
+      // tried again after a wait: whatever asks for a socket meanwhile waits for that one, and opens none
+      socket = new Promise((again) => setTimeout(again, wait)).then(() => ((socket = undefined), connect()));
+      socket.then(ready);
       wait = Math.min(wait * 2, LONGEST);
     };
   }));
@@ -50,7 +62,9 @@ const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (
 
 export class SimpleDoc extends HTMLElement {
   static observedAttributes = ["doc"];
+  readonly states = this.attachInternals().states;
   #open = "";
+  #on?: WebSocket;
 
   get doc() {
     return this.getAttribute("doc") ?? "";
@@ -66,6 +80,7 @@ export class SimpleDoc extends HTMLElement {
   }
   connectedCallback() {
     docs.add(this);
+    says(this);
     this.open();
   }
   disconnectedCallback() {
@@ -75,22 +90,25 @@ export class SimpleDoc extends HTMLElement {
   attributeChangedCallback() {
     if (this.isConnected) this.open();
   }
-  /** Open the document it names, once: again only when the socket is new. Naming another, or leaving the
-   * page, closes the one it had. */
-  async open(again = false) {
+  /** Open the document it names on the socket there is: asked again, nothing; on a new socket, again. Naming
+   * another, or leaving the page, closes the one it had. */
+  async open() {
+    const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
-    const was = this.#open;
-    if (doc === was && !again) return;
+    const was = this.#on === ws ? this.#open : "";
+    if (doc === was) return;
+    this.#on = ws;
     this.#open = doc;
     this.replaceChildren();
-    const ws = await connect();
-    if (was && !again) send(ws, { close: was });
+    if (was) send(ws, { close: was });
     if (doc) send(ws, { open: doc });
   }
   /** Add (no id), change (some of its body), or delete (no body) a thing in this document. */
   async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
-    if (!send(await connect(), { doc: this.doc, kind, id, body }))
-      this.hear({ no: "That wasn’t sent: try again in a moment." } as Said);
+    // the document it's written through is the one named now, not whichever is named when the socket comes
+    const doc = this.doc;
+    if (!send(await connect(), { doc, kind, id, body }))
+      this.hear({ no: shut || "That wasn’t sent: try again in a moment." } as Said);
   }
   hear({ kind, id, body, no }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));

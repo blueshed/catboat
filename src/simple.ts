@@ -38,6 +38,9 @@ export function simple(db: Database) {
       .query<{ who: Who }, [string, number]>(`select who from link where token = ? and (label is not null) = ?`)
       .get(link ?? "", agent ? 1 : 0)?.who ?? null;
 
+  /** A person's own link, as it is now. */
+  const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
+
   /** What changed in what anyone has open: each open document is asked again, and only one that no longer
    * reads as it did is looked into. */
   const changed = db.transaction(() => {
@@ -60,12 +63,14 @@ export function simple(db: Database) {
 
   /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
    * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:
-   * a replaced link's page would hear the new one. */
-  function tell() {
+   * a replaced link's page would hear the new one. But the page that wrote, its own link replaced by its own
+   * write, stays in by the new one, and hears it. */
+  function tell(by?: Socket) {
     for (const ws of pages) {
       if (who(ws.data.link) != null) continue;
-      for (const doc of ws.data.docs) ws.unsubscribe(pair(ws.data.who, doc));
-      ws.close(...SHUT);
+      const mine = ws === by && own.get(ws.data.who);
+      if (mine) ws.data.link = mine.token;
+      else ws.close(...SHUT);
     }
     const said = changed();
     for (const { who, doc, ...t } of said) server?.publish(pair(who, doc), JSON.stringify({ doc, ...t }));
@@ -106,8 +111,9 @@ export function simple(db: Database) {
   }
 
   /** A write through a document: no id adds, no body deletes, else some of a body changes it.
-   * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed). */
-  function write(me: Who, { doc, kind, id, body }: Write) {
+   * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed).
+   * `by` is the page that wrote, when a page did. */
+  function write(me: Who, { doc, kind, id, body }: Write, by?: Socket) {
     if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its document and its kind");
     if (body != null && (typeof body !== "object" || Array.isArray(body)))
       throw new Error("a body is a set of named fields");
@@ -125,7 +131,7 @@ export function simple(db: Database) {
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (changes() === before) throw new Error("nothing changed");
-    return tell();
+    return tell(by);
   }
 
   return {
@@ -189,7 +195,7 @@ export function simple(db: Database) {
           return;
         }
         try {
-          write(me, m as Write);
+          write(me, m as Write, ws);
         } catch (e) {
           ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message }));
         }

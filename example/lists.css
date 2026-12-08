@@ -36,18 +36,49 @@ body > * > input {
   color: inherit;
 }
 /* sharing is its maker's: offered once the list is here and says it's mine */
-main:not(:has(the-list[mine="1"])) #new-share {
+main:not(:has(the-list[mine="1"])) #new-share,
+main:not(:has(the-list)) #new-item {
   display: none;
 }
-/* the page's one line of words: a refusal, or (ok) a notice */
+/* the page's one line of words, at its foot wherever the page is scrolled: a refusal, or (ok) a notice.
+   With nothing to say it isn't there. */
 #no {
-  grid-column: 1 / -1;
+  position: fixed;
+  bottom: 0.75rem;
+  left: 50%;
+  translate: -50%;
+  box-sizing: border-box;
+  max-width: calc(100% - 1.5rem);
+  margin: 0;
+  padding: 0.15rem 0.7rem;
+  border-radius: 1rem;
+  font-size: 0.85rem;
   color: light-dark(#b3261e, #ff8a80);
-  min-height: 1.5em;
-  margin: 0.5rem 0 0;
+  border: 1px solid currentColor;
+  background: Canvas;
 }
 #no[ok] {
   color: inherit;
+  border-color: var(--line);
+}
+#no:empty {
+  display: none;
+}
+/* the socket is lost (a document says so): the line says that before whatever else it says, for as long as
+   it's so; and what's on the page, which may be old, dims */
+body:has(simple-doc:state(lost)) #no {
+  display: block;
+  color: light-dark(#b3261e, #ff8a80);
+  border-color: currentColor;
+}
+body:has(simple-doc:state(lost)) #no::before {
+  content: "Not connected";
+}
+body:has(simple-doc:state(lost)) #no:not(:empty)::before {
+  content: "Not connected · ";
+}
+simple-doc:state(lost) {
+  opacity: 0.5;
 }
 
 /* A document, and the things in it: each a row, its display reached by its parts. */
@@ -158,6 +189,52 @@ the-list {
 the-list::part(delete) {
   margin-inline-start: auto;
 }
+/* a question the page asks is a dialog of its own, never the browser's */
+simple-doc > ::part(ask) {
+  max-width: min(22rem, calc(100% - 3rem));
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: CanvasText;
+  background: Canvas;
+}
+simple-doc > ::part(ask)::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+simple-doc > ::part(asks) {
+  margin: 0 0 1rem;
+}
+/* its buttons keep to the right, what it does furthest right. That one is first in the dialog, so the keyboard
+   starts there (the default): laid out the other way round, first is right-most */
+simple-doc > ::part(answers) {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 0.5rem;
+}
+simple-doc > ::part(keep),
+simple-doc > ::part(sure) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+/* the default, where Return lands: filled, and red, for what it does can't be undone */
+simple-doc > ::part(sure) {
+  color: Canvas;
+  background: light-dark(#b3261e, #ff8a80);
+  border-color: transparent;
+}
+simple-doc > ::part(keep):focus-visible,
+simple-doc > ::part(sure):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 
 an-item::part(toggle) {
   display: flex;
@@ -180,10 +257,6 @@ an-item[done="1"]::part(words) {
   opacity: 0.6;
 }
 
-/* a member whose link isn't mine to see is only a name */
-a-member::part(words):disabled {
-  cursor: default;
-}
 a-member::part(name) {
   flex: 1;
 }

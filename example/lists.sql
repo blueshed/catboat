@@ -86,7 +86,7 @@ create trigger invite instead of insert on document when new.doc = 'members' and
 end;
 
 create trigger name_member instead of update on document
-when new.kind = 'a-member' and new.body ->> 'name' is not old.body ->> 'name' begin
+when new.kind = 'a-member' and trim(new.body ->> 'name') is not old.body ->> 'name' begin
   select raise(abort, 'you name only yourself') where old.id <> old.who;
   select raise(abort, 'somebody has that name')
     where exists (select 1 from member where name = trim(new.body ->> 'name') and id <> old.id);
@@ -121,7 +121,7 @@ end;
 -- Its name is changed as any name is; a change to its path replaces it; and it can be taken away.
 -- Both in one write: whichever of the two is done first, the new link has the new name.
 create trigger name_link instead of update on document
-when new.kind = 'a-link' and new.body ->> 'name' is not old.body ->> 'name' begin
+when new.kind = 'a-link' and coalesce(trim(new.body ->> 'name'), '') is not old.body ->> 'name' begin
   update link set label = coalesce(trim(new.body ->> 'name'), '') where id = old.id;
 end;
 

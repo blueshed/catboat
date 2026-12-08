@@ -1,13 +1,17 @@
-import { define, drop, template, Thing } from "./thing.ts";
+import { asks, define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<button part="words"></button><input part="name" aria-label="My name" hidden />` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +
-    `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}`,
+    `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
+    asks(
+      "Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them.",
+      "Remove",
+    ),
 );
 
 /** A member, one row: their name copies their link, where it's mine to see; ↻ replaces it; ✎ is for my own
- * name; × removes one of those I may. */
+ * name; × removes one of those I may, asked first. */
 export class AMember extends Thing {
   static observedAttributes = ["name", "path"];
 
@@ -27,7 +31,9 @@ export class AMember extends Thing {
     this.names(field);
     field.addEventListener("blur", () => naming(false));
   }
-  attributeChangedCallback() {
+  attributeChangedCallback(name: string, was: string | null, now: string | null) {
+    // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
+    if (name === "path" && was && now && was !== now && this.getAttribute("me") === "1") location.assign(now);
     const words = this.$<HTMLButtonElement>("words");
     words.textContent = this.getAttribute("name");
     words.disabled = !this.hasAttribute("path");

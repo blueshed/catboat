@@ -47,7 +47,8 @@ for a person's own link, a name for one made for an agent. simple asks it and no
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens.
 A link is asked at every message and after every write: one replaced, or its member removed, opens
 nothing from then on. Its page is closed (4401) before it can be told anything more, emptied, and
-says so.
+says so. One page is spared: the one whose own write replaced its own link. It stays in by the new
+one and hears it, so it can send its browser there.
 
 So the trust network is a document like any other. In the example, `members` holds who's in and
 the links you may see; inviting is an add to it, removing is a delete, and the rules are its
@@ -58,7 +59,7 @@ triggers:
 - you remove only those you invited (the first member, anyone); those they invited, and what
   they made, move up to whoever invited them;
 - a member's link is on the member (`path`), seen by whose it is and by whoever invited them; any
-  change to it replaces it;
+  change to it replaces it; replaced by its own member, their page goes in by the new one;
 - a member makes links of their own for agents (`a-link`), which act as them.
 
 The first member's link is `ROOT_TOKEN`.
@@ -80,7 +81,8 @@ words about its documents: `door(s, words)`.
   `list`, `open`, `close`, `write` for the door.
 - `src/simple-doc.ts`: `<simple-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
-  is a write. A body has no field called `key`: that is the thing's id, on its element.
+  is a write. A body has no field called `key`: that is the thing's id, on its element. While
+  the page's socket is lost, each document says so, `:state(lost)`, for a stylesheet to draw.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 
 ## The example
@@ -92,6 +94,10 @@ The page is `index.html`: it links `lists.css`, every style, and one script, `pa
 imports each web component, a file of its own in `components/`. A component's display is its shadow DOM; it names its parts and the
 stylesheet reaches them with `::part()`. A component never writes: it dispatches `write`
 (some of its body, or null to be taken away) and the `<simple-doc>` it is in hears it.
+
+A page asks in a `<dialog>` of its own, never by the browser's `confirm`, `alert` or `prompt`: those
+aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
+holds `src/` and `example/` to it.
 
 ```bash
 bun run dev

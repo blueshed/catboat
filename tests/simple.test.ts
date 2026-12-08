@@ -141,11 +141,14 @@ test("the trust network is a document: inviting, links, and removing", async () 
 
   // you name yourself
   expect((await root.say(member(1, { name: "Peter" }))).body!.name).toBe("Peter");
+  const no = (words: string) => ({ doc: "members", no: words });
+  // named what they're named, spaces or no, nothing is changed; named nothing is refused
+  expect(await root.say(member(1, { name: " Peter " }))).toEqual(no("nothing changed"));
+  expect(await root.say(member(1, { name: "  " }))).toEqual(no("a member needs a name"));
 
   // an invitation is a member, and their link is seen by whoever invited them
   const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
   expect(sams).toEqual(member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: link }));
-  const no = (words: string) => ({ doc: "members", no: words });
   expect(await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } })).toEqual(
     no("somebody has that name"),
   );
@@ -179,6 +182,18 @@ test("the trust network is a document: inviting, links, and removing", async () 
   expect(await visit(lukes.body!.path)).toBe(401);
   expect(await visit(replaced.body!.path)).toBe(302);
   await root.quiet(); // it was never Peter's to see
+
+  // her own link replaced by Sam: the page that asked stays in, by the new one, and hears it (to go in by
+  // it); another page of hers, still on the old one, is closed
+  const other = await page(sams.body!.path.slice(4));
+  const mine = await sam.say(member(2, { path: "" }));
+  expect(mine.body).toEqual({ ...sams.body!, me: 1, yours: 0, path: link });
+  expect(mine.body!.path).not.toBe(sams.body!.path);
+  expect(await other.closed).toBe(4401);
+  expect(await visit(sams.body!.path)).toBe(401);
+  expect(await visit(mine.body!.path)).toBe(302);
+  expect((await root.next())[0]!.body!.path).toBe(mine.body!.path);
+  sams.body!.path = mine.body!.path;
 
   // Sam removed by Peter: Luke, his link, and what Sam made, move up to Peter; Sam's page is closed
   sam.send({ open: "lists" });
@@ -339,6 +354,14 @@ test("an agent comes through the door by a link of its member's own", async () =
     path: link.body!.path,
   });
   await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
+  for (const [name, words] of [
+    [" claude ", "nothing changed"],
+    ["  ", "a link for an agent needs a name"],
+  ])
+    expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name } })).toEqual({
+      doc: "members",
+      no: words,
+    });
   // named in the same write, the new one has the new name
   const [gone, again] = await peter.says(
     { doc: "members", kind: "a-link", id: link.id, body: { name: "Claude", path: "" } },
@@ -487,4 +510,13 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
 
 test("the example doesn't start without its first link", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
+});
+
+test("a page asks in a dialog of its own, never the browser's", async () => {
+  // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer no, unseen
+  for (const dir of ["src", "example"])
+    for await (const file of new Bun.Glob("**/*.{ts,html}").scan(new URL(`../${dir}`, import.meta.url).pathname)) {
+      const text = await Bun.file(new URL(`../${dir}/${file}`, import.meta.url)).text();
+      expect([file, text.match(/\b(confirm|alert|prompt)\(/)?.[0]]).toEqual([file, undefined]);
+    }
 });

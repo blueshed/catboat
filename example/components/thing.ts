@@ -8,6 +8,14 @@ export const template = (html: string) => Object.assign(document.createElement("
 /** A small button that takes the thing away. */
 export const drop = (label: string) => `<button part="does drop" aria-label="${label}" title="${label}">×</button>`;
 
+/** A question asked before the thing is taken away (`{name}` is its name), in a dialog of its own, never the
+ * browser's, which isn't shown everywhere. Laid out as Apple's guidelines say: its buttons to the right, what
+ * it does furthest right, and that the default. A dialog starts the keyboard at its first button, so what it
+ * does is first here and the stylesheet lays the pair out the other way round. Return does it; Escape cancels. */
+export const asks = (question: string, sure: string) =>
+  `<dialog part="ask" aria-labelledby="asks" data-asks="${question}"><p id="asks" part="asks"></p>` +
+  `<div part="answers"><button part="sure">${sure}</button><button part="keep">Cancel</button></div></dialog>`;
+
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);
@@ -20,7 +28,18 @@ export abstract class Thing extends HTMLElement {
   constructor(display: HTMLTemplateElement) {
     super();
     this.root.append(display.content.cloneNode(true));
-    this.root.querySelector(`[part~="drop"]`)?.addEventListener("click", () => this.write(null));
+    // × takes it away: at once, or asked first where its display has the question (`asks`)
+    const ask = this.root.querySelector<HTMLDialogElement>(`[part~="ask"]`);
+    this.root.querySelector(`[part~="drop"]`)?.addEventListener("click", () => {
+      if (!ask) return this.write(null);
+      this.$("asks").textContent = (ask.dataset.asks ?? "").replace("{name}", this.getAttribute("name") ?? "");
+      ask.returnValue = "";
+      ask.showModal();
+    });
+    if (!ask) return;
+    this.$("keep").addEventListener("click", () => ask.close());
+    this.$("sure").addEventListener("click", () => ask.close("sure"));
+    ask.addEventListener("close", () => ask.returnValue && this.write(null));
   }
 
   /** A part of its display, by name. */

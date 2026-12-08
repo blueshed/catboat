@@ -1,10 +1,11 @@
-import { define, drop, template, Thing } from "./thing.ts";
+import { asks, define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
-  `<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}`,
+  `<button part="words"></button><button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
+    asks("Delete the link “{name}”? An agent using it is shut out.", "Delete"),
 );
 
-/** A link I made for an agent, one row as a member's is: its name copies it, ↻ replaces it, × takes it away. */
+/** A link I made for an agent, one row as a member's is: its name copies it, ↻ replaces it, × takes it away, asked first. */
 export class ALink extends Thing {
   static observedAttributes = ["name"];
 

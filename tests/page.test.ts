@@ -10,6 +10,8 @@ const { db, server } = lists(":memory:", 0, "foo");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
+/** Whether a document says its socket is lost (`:state(lost)`). */
+const isLost = (doc: string | Element) => states.get(typeof doc === "string" ? $(doc) : doc)!.has("lost");
 const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
 /** The delays the page asked to wait, and each wait's end, held until the test runs it. */
@@ -30,7 +32,9 @@ test("with no link, the page says so once, and tries again more slowly each time
   waiting = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms: number) =>
     waits.push({ ms, run })) as never);
   await import("../example/page.ts");
+  expect(isLost("#lists")).toBe(false); // not yet tried
   await until(() => waits.length === 1, "the first try to end");
+  expect(isLost("#lists")).toBe(true);
   expect(said()).toBe("You need your link to come in.");
   $("#no").textContent = "";
   waits[0]!.run();
@@ -47,6 +51,7 @@ test("by its link, it opens what the page names, and draws each thing", async ()
   waiting!.mockRestore();
   await until(() => $("#members > a-member"), "the first member");
   expect(things("#members")).toEqual(["a-member:Root"]);
+  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([false, false, false]);
   expect(part(all("#members > a-member")[0], "words").textContent).toBe("Root");
   expect($("main").hidden).toBe(true);
 });
@@ -113,7 +118,18 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   await until(() => sam.getAttribute("path") !== was, "Sam's new link");
   part(link, "replace").click();
   await until(() => $("#members > a-link") !== link && $("#members > a-link"), "the agent's new link");
-  part($("#members > a-link"), "drop").click();
+  // taking a link away is asked first, as deleting a list is: it can't be got back
+  const again = $("#members > a-link");
+  part(again, "drop").click();
+  expect([part<HTMLDialogElement>(again, "ask").open, part(again, "asks").textContent]).toEqual([
+    true,
+    "Delete the link “claude”? An agent using it is shut out.",
+  ]);
+  part(again, "keep").click();
+  await Bun.sleep(20);
+  expect($("#members > a-link")).toBe(again);
+  part(again, "drop").click();
+  part(again, "sure").click();
   await until(() => !$("#members > a-link"), "the agent's link to go");
 });
 
@@ -230,29 +246,65 @@ test("a socket lost is opened again, and every document with it", async () => {
   $<SimpleDoc>("#lists").write("a-list", null, { name: "Lost" });
   await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
   expect(sent).not.toHaveBeenCalled();
+  // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come,
+  // and a write made meanwhile is sent then
+  await until(() => lost.readyState === WebSocket.CLOSED, "the socket to close");
+  const tries = sockets.length;
+  // every document says it's lost, and one put on the page meanwhile says so too
+  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([true, true, true]);
+  $<SimpleDoc>("#members").open();
+  // (written through one document, which then names another: the write is still the first's)
+  const stray = document.body.appendChild(document.createElement("simple-doc")) as SimpleDoc;
+  stray.setAttribute("doc", "lists");
+  stray.write("a-list", null, { name: " " });
+  stray.setAttribute("doc", "members");
+  expect(isLost(stray)).toBe(true);
+  stray.remove();
+  await Bun.sleep(20);
+  expect(sockets.length).toBe(tries);
   await until(
     () => sockets.at(-1) !== lost && $("#list > the-list") && $("#members > a-member"),
     "the page to come back",
   );
   expect(things("#lists")).toEqual(["a-list:Food"]);
+  await until(() => said() === "a list needs a name", "the write made meanwhile to be answered");
+  // one socket came, and each document is open on it once
+  expect(sockets.length).toBe(tries + 1);
+  expect([isLost("#lists"), isLost("#members"), isLost("#list")]).toEqual([false, false, false]);
+  expect(db.query(`select doc, n from heard order by doc`).all()).toEqual([
+    { doc: "list/1", n: 1 },
+    { doc: "lists", n: 1 },
+    { doc: "members", n: 1 },
+  ]);
 }, 10_000);
 
-test("a list is deleted by its maker, asked once, and no list is open", async () => {
-  const ask = spyOn(globalThis, "confirm").mockReturnValue(false);
-  part($("#list > the-list"), "delete").click();
+test("a list is deleted by its maker, asked in the page, and no list is open", async () => {
+  const head = $("#list > the-list");
+  const ask = part<HTMLDialogElement>(head, "ask");
+  // × asks, in a dialog of the page's own; Keep keeps the list, and so does Escape (closed, unanswered)
+  part(head, "drop").click();
+  expect([ask.open, part(head, "asks").textContent]).toEqual([true, "Delete “Food” and everything on it?"]);
+  part(head, "keep").click();
+  expect(ask.open).toBe(false);
+  part(head, "drop").click();
+  ask.close();
   await Bun.sleep(20);
-  expect(ask.mock.calls[0]).toEqual(["Delete “Food” and everything on it?"]);
   expect($("#list > the-list")).not.toBeNull();
-  ask.mockReturnValue(true);
-  part($("#list > the-list"), "delete").click();
+  // Delete deletes it
+  part(head, "drop").click();
+  part(head, "sure").click();
   await until(() => location.hash === "" && $("main").hidden, "no list to be open");
   await until(() => !$("#lists > a-list"), "the list to go from among mine");
-  ask.mockRestore();
   expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 0 });
 });
 
 test("a member is removed by whoever may", async () => {
-  part(all("#members > a-member")[1], "drop").click();
+  const sam = all("#members > a-member")[1];
+  part(sam, "drop").click();
+  expect(part(sam, "asks").textContent).toBe(
+    "Remove Sam? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them.",
+  );
+  part(sam, "sure").click();
   await until(() => all("#members > a-member").length === 1, "Sam to go");
 });
 
@@ -270,13 +322,39 @@ test("another's list says whose it is, and offers no name to change", async () =
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
 });
 
+test("my own link replaced by me, the browser goes in by the new one", () => {
+  const go = spyOn(location, "assign").mockImplementation(() => {});
+  const members = $<SimpleDoc>("#members");
+  const hear = (id: number, me: number, path: string | null) =>
+    members.hear({ doc: "members", kind: "a-member", id, body: path ? { name: `M${id}`, by: "Sam", me, path } : null });
+  // told as it is, and told again: nowhere to go
+  hear(8, 1, "/in/old");
+  hear(8, 1, "/in/old");
+  expect(go).not.toHaveBeenCalled();
+  hear(8, 1, "/in/new");
+  expect(go.mock.calls).toEqual([["/in/new"]]);
+  // another's link, replaced by me, is theirs to go in by
+  hear(9, 0, "/in/old");
+  hear(9, 0, "/in/new");
+  expect(go.mock.calls.length).toBe(1);
+  hear(8, 1, null);
+  hear(9, 0, null);
+  go.mockRestore();
+});
+
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
   db.run(`update link set token = 'bar' where token = 'foo'`);
   const tries = sockets.length;
+  let nos = 0;
+  addEventListener("no", () => nos++);
   $<SimpleDoc>("#lists").write("a-list", null, { name: "Mine still?" });
   await until(() => said() === "That link opens nothing.", "the page to say so");
-  expect(things("#members")).toEqual([]);
+  expect([things("#members"), nos, isLost("#members")]).toEqual([[], 1, true]);
+  // what's written after is not sent, and the page goes on saying why
+  $("#no").textContent = "";
+  $<SimpleDoc>("#lists").write("a-list", null, { name: "And now?" });
+  await until(() => said() === "That link opens nothing.", "the page to say so again");
   await Bun.sleep(1100);
   expect(sockets.length).toBe(tries);
   expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 0 });

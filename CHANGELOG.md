@@ -2,6 +2,96 @@
 
 ## [Unreleased]
 
+- **A page asks in a dialog of its own** (Peter, 8 Dec 2026: "I don't seem to be able to delete a
+  list"; "Make it a rule only to use html modals never javascript prompts"). Deleting a list
+  asked by `confirm()`. The Claude app's browser pane shows no such dialog and answers Cancel,
+  so there the × did nothing, and said nothing. The list now asks in a `<dialog>` in its own
+  display: "Delete “Foods” and everything on it?", Keep it (where the keyboard starts) or
+  Delete it; Escape keeps it. The rule is in the README and a test holds it: no `confirm(`,
+  `alert(` or `prompt(` in `src/` or `example/`. 25 tests, 216 expects, every line and
+  function. Seen in the pane on Peter's running example: the dialog came, and Keep it kept his
+  list. Delete it is tested, not pressed there.
+  - **A link and a member ask too** (Peter, the same day: "I deleted claude's link testing to
+    see if it confirmed? It did not"). Only a list asked. A link taken away can't be got back,
+    and a member removed is more than that, so their × asks first, in the same dialog: its
+    question is said beside the thing's display (`asks(question, sure)` in `thing.ts`), and
+    `Thing` does the asking for any kind that has one. An item and a share still go at once.
+    25 tests, 219 expects, every line and function. Seen in the pane: Sam's × asked, and Keep
+    it kept her.
+  - **Laid out as Apple's guidelines say** (Peter, the same day: "buttons to the right and
+    action furthest right"; "I also hope they support escape key for cancel too"). The buttons
+    keep to the right, what the dialog does furthest right ("Delete", "Remove", in red), Cancel
+    to its left, filled, the default. No trick was needed for the default: a dialog starts the
+    keyboard at its first button, Cancel is first, and the stylesheet only moves the pair to the
+    right. Cancel is the default, not the action, because what's asked can't be undone, as the
+    guidelines say of such. Escape is the dialog's own. Pressed in the pane on Peter's running
+    example: the keyboard started at Cancel; Escape closed it and kept Sam; Return did the same.
+  - **The right-most button is the default** (Peter, the same day: "The default action it the
+    right most button - but the browser takes the first button so using layout you can cheat
+    it - please"). The line above is no longer so: the default is what the dialog does, not Cancel.
+    It is first in the dialog, so the keyboard starts there, and the stylesheet lays the pair
+    out the other way round (`row-reverse`), so first is right-most: Cancel, then Delete, filled
+    red. Return does it; Escape cancels. Seen in the pane: the keyboard started at Delete, at
+    the right. Escape was pressed in the pane with the layout before; with this one it is the
+    dialog's own still, and not pressed again (Peter was using the tab).
+
+- **The page speaks in one place** (Peter, 8 Dec 2026: "so that is a toast - should we consolidate
+  that with the feedback we are already giving in the application?"; "Yes, build it"). The badge
+  of the entry below is gone. The page's one line (`#no`: refusals, notices, the socket's own
+  words) is drawn as the toast, at the foot of the page wherever it's scrolled, and isn't there
+  when it has nothing to say. While a document is lost the line says "Not connected", before
+  whatever else it says ("Not connected · somebody has that name"), for as long as it's so. The
+  stylesheet alone; no script changed. Walked in a browser on a store in memory: a refusal
+  alone, the same with the server stopped, and the line emptied. The gate holds (24 tests, 199
+  expects), Lighthouse 100, 100, 100, 100. `example/` is 795 lines (790 with the badge).
+  Not tried: how a screen reader says the words the stylesheet adds (todo 19).
+
+- **A page says when it isn't connected** (Peter, 8 Dec 2026: "we have not connection state
+  feedback"; "Yes, build it"; "some visual connection badge would help?"). While its socket is
+  lost, each `<simple-doc>` says so by a state, `:state(lost)`: set when the socket closes
+  (lost, never let in, or shut out), taken off when the next one opens; a document put on the
+  page meanwhile says it too. The library says no more than that; a page draws it. The example
+  draws a badge, "Not connected", at the foot of the page (`#lost`, shown by
+  `body:has(simple-doc:state(lost))`), and dims its documents, which may be old. Tested with the
+  page (24 tests, 199 expects, every line and function). Walked in a browser on a store in
+  memory: the server stopped, the badge came and the lists dimmed. Its going when the server
+  comes back is tested, not walked: starting the preview loads the page anew. Lighthouse 100, 100,
+  100, 100. `src/` is 433 lines (424 before it), `example/` 790 (765).
+
+- **Gemini's review of `7f7b1c0`** (Peter, 8 Dec 2026: "Yes, fix 003"; and, of its first finding,
+  "surely replacing your own link should redirect the page there?!"). The review
+  (`feedback/003-7f7b1c0.md`, lenses `diff`, `size`, `delete`) is folded in here and in the todo,
+  each claim checked first, a failing test for each. All of it was true. 24 tests, 193 expects,
+  every line and function; Lighthouse 100, 100, 100, 100.
+  - **Replacing your own link sends your page in by the new one** (review 1, Peter's answer, not
+    the review's). Since the entry below, a member who pressed ↻ on their own row was shut out:
+    their page was closed before it heard the new link. The review would have had only an inviter
+    replace a link. Instead the page whose own write replaced its own link stays in by the new
+    one (`simple.ts`), hears it, and the example's `a-member` sends the browser there, which sets
+    its cookie. Another page of theirs on the old link is closed as before. Walked in a browser
+    on a store in memory (preview `simple-walk`, :3431): invited, came in, pressed ↻, was at `/`
+    by the new link, the old one a 401.
+  - **The page's socket, one at a time** (review 2). While it waits to try again, whatever asks
+    for a socket waits for that one, where it had opened another and left the first try running
+    to open every document twice. A document is opened on the socket there is, once, however
+    often asked. A write made in the wait is sent when the socket comes (todo 18). Shut out
+    (4401), the page says so once, not once a document, and a write after it says the same, not
+    "That wasn’t sent". With no list open there is no field to add an item.
+  - **A write goes through the document it was written in** (Peter, 8 Dec 2026, passing on
+    Claude's review). One made while the page waited for its socket named its document only
+    when the socket came: with another list opened meanwhile, it was written there. It is named
+    as it's written.
+  - **Named what it's named, spaces or no, nothing is changed** (review 3): a member and an
+    agent's link, as an item and a list already were.
+  - **Taken away** (review 4): a style that did nothing (a disabled name's cursor); `WAIT` and
+    `LONGEST` are the page's own, not exported; the unsubscribing before a page is closed (Bun
+    does it: the tests pass without). Kept, against the review: the components' `export` and
+    `define()` (Peter's "named exported classes, defined once"), and `export type Write`, which
+    is how an app names what it writes.
+  - **Size**, which the review asked not to grow: `src/` is 424 lines (was 409; asked: 415 or
+    fewer), `example/` 765 (was 766; asked: 760 or fewer), `tests/` 1,084 (was 1,019). The page
+    staying in by its new link, and one socket at a time, are what `src/` grew by.
+
 - **Gemini's review of `5e74ebb`** (Peter, 8 Dec 2026: "Yes, fix 002"). The review
   (`feedback/002-5e74ebb.md`) is folded in here and in the todo, each claim checked against the
   code first, a failing test written for each, then the fix. All of it was true. The gate holds:
