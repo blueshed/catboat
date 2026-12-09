@@ -1,9 +1,11 @@
 // The trust network, for an app to take: `members(db, sql, { key, root })` puts it around the app's own SQL.
 // Its tables and views are made first (members.sql), so the app's `document` can say who's in
 // (`union all select * from members`) and ask for whom a who asks (`asks`); its rules are made after
-// (members.rules.sql), on the `document` the app has made.
+// (members.rules.sql), on the `document` the app has made. A store from before is brought forward
+// (`forward`): an app whose members were once its own, kept another way, has a step of its own before this.
 import type { Database } from "bun:sqlite";
 
+import { forward, has } from "./forward.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import tables from "./members.sql" with { type: "text" };
 import { seals } from "./seal.ts";
@@ -20,24 +22,21 @@ type Options = {
 export function members(db: Database, sql: string, { key, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   seals(db, key);
-  const has = (table: string, column?: string) =>
-    db
-      .query<{ name: string }, [string]>(`select name from pragma_table_info(?)`)
-      .all(table)
-      .some((c) => column == null || c.name === column);
-  const table = (name: string) =>
-    db.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(name) != null;
-  // a store from before agents had a who of their own kept its links in a table called `link`
-  if (table("link") && has("link", "id")) db.run(`alter table link rename to member_link`);
-  // an example's store from when its members were its own, kept another way, isn't brought forward
-  if (table("link") || (has("member_link") && !has("member_link", "who")))
-    throw new Error("this store is from before members were shared: start it anew");
+  const step = forward(db);
+  step("links are kept in member_link", () => {
+    // a store from before agents had a who of their own kept them in a table called `link`
+    if (has(db, "link", "id")) db.run(`alter table link rename to member_link`);
+  });
   db.run(tables);
-  // and one from before the trust network was shared, or links were sealed, is brought forward
-  if (!has("member", "agent")) db.run(`alter table member add column agent integer default 0`);
-  if (!has("member", "said")) db.run(`alter table member add column said default '{}'`);
-  if (!has("member_link", "until")) db.run(`alter table member_link add column until`);
-  db.run(`update member_link set token = seal(token) where token not like 'sealed.%'`);
+  step("a member may be an agent, and keeps what their invitation said", () => {
+    if (!has(db, "member", "agent")) db.run(`alter table member add column agent integer default 0`);
+    if (!has(db, "member", "said")) db.run(`alter table member add column said default '{}'`);
+  });
+  step("a link may have an end", () => {
+    if (!has(db, "member_link", "until")) db.run(`alter table member_link add column until`);
+  });
+  // each sealed where it stands, so it opens what it did
+  step("links are kept sealed", `update member_link set token = seal(token) where token not like 'sealed.%'`);
   // (the first member's own is said anew at every start, whatever sealed the last)
   const lost = db
     .query<{ n: number }, []>(

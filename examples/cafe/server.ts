@@ -2,7 +2,9 @@ import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
+import { forward, has } from "lightsail/forward";
 import { members } from "lightsail/members";
+import { seals } from "lightsail/seal";
 
 import sql from "./cafe.sql" with { type: "text" };
 import page from "./index.html";
@@ -39,6 +41,30 @@ export function cafe(
 ) {
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  // a store from when the café's members were its own: their roles in columns of their own, their links by
+  // `member`, and a customer's link kept as it is. Each keeps their role and their link
+  seals(db, key);
+  forward(db)("members are lightsail's", () => {
+    if (!has(db, "member", "front")) return;
+    db.run(`
+      drop view if exists document; drop view if exists an_order; drop view if exists asks; drop view if exists link;
+      create table member_now (
+        id integer primary key,
+        name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
+        inviter integer references member,
+        agent integer default 0,
+        said default '{}'
+      );
+      insert into member_now (id, name, inviter, said)
+        select id, name, inviter, json_object('front', front, 'kitchen', kitchen) from member;
+      drop table member;
+      alter table member_now rename to member;
+      drop index if exists member_link_member;
+      drop index if exists member_link_own;
+      alter table member_link rename column member to who;
+      update orders set token = seal(token);
+    `);
+  });
   // the first member is front of house
   members(db, sql, { key, root, said: { front: 1 } });
   const s = lightsail(db, key);

@@ -147,7 +147,8 @@ end;
 -- Orders: front of house alone.
 create trigger open_order instead of insert on document
 when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from asks a join staff m on m.id = a.member where a.who = new.who and m.front) begin
-  insert into orders (label) values (coalesce(trim(new.body ->> 'label'), ''));
+  -- its link is said here, not left to the table: a store from before sealed nothing by itself
+  insert into orders (label, token) values (coalesce(trim(new.body ->> 'label'), ''), seal(lower(hex(randomblob(16)))));
 end;
 
 -- A write changes one thing: label or status, never both. Front of house rings in, runs, takes money, or voids.

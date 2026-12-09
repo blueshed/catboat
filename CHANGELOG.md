@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+- **A store is brought forward a step at a time, and spec's and the café's are** (Peter,
+  9 Dec 2026: "this seems very sad - you had discussed migrations but have not considered
+  implementing and so now spec and cafe are cul-de-sacs". He was right: I had written steps
+  down as a thing deferred, and in the same change told two stores to start anew).
+  - **`lightsail/forward`** (`src/forward.ts`). `const step = forward(db)`, asked before
+    anything is made; then `step(name, how)` for each change to the tables, SQL or a function.
+    A step is run once, in one transaction with the record that it was (`brought_forward`), so
+    a store says how far it has come, and a step that fails leaves it as it stood. A new store
+    has had every step. While a step runs a row may point at one that isn't there yet (a table
+    is made again as SQLite says to: another made, and named as the first was); once it's done
+    none may, or it isn't kept.
+  - Lists' and the members' own changes are steps now (an item's file; links renamed, sealed,
+    given an end; a member an agent). They still ask the store's shape, as any step from
+    before the record must: a store with none may have had them.
+  - **Spec**: its `link` table (one each, an agent's labelled) becomes `member_link`, and an
+    agent a member that says so. Everyone keeps their link, and what they said and ticked.
+  - **The café**: `member` is made again without its role columns, each role kept as what
+    their invitation said; links are by `who`; a customer's link is sealed where it stands,
+    and an order opened now says its own link, sealed (the old table would have kept one as
+    it is). Roles, links, agents' links and orders are as they were.
+  - Tested from stores of the old shape, and tried on real ones: made by the code as it was
+    (a checkout of the commit before), started twice by the code as it is.
+  - 72 tests, every line and function.
+
 - **Links are kept sealed, the trust network is lightsail's, and a thing holds a file** (Peter,
   9 Dec 2026, of what would make this more than PocketBase for him: "1,2 & 7 - as bun has
   native s3 too"). Todos 5, 9 and 30.
@@ -33,8 +57,8 @@
     - **A link made for an agent may have an end** (`until`). Past it, it opens nothing and
       says `ended`. At the page it is a day beneath the link's name (`lightsail/a-link`, the
       row, shared by lists and the café).
-    - A spec or café store from before isn't brought forward: it says so at the start
-      ("start it anew"). Neither was deployed. Lists' is.
+    - A spec or café store from before is brought forward too (below): at first I had them
+      say "start it anew".
   - **Files** (`lightsail/files`). A thing holds a file by its name, `file:<sha256>.<ext>`,
     and a file is let out through a document that holds it, to whoever that document is said
     to. So the view says who reads a file, and the triggers who gives one. `PUT /file/<name>`

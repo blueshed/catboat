@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
 import { files, folder, type Store } from "lightsail/files";
+import { forward, has } from "lightsail/forward";
 import { members } from "lightsail/members";
 
 import page from "./index.html";
@@ -36,12 +37,9 @@ export function lists(
   const db = new Database(file);
   // a row may not point at one that isn't there; and a file is written so that readers needn't wait
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
-  // a store from before an item could hold a file is brought forward
-  const item = db
-    .query<{ name: string }, []>(`select name from pragma_table_info('item')`)
-    .all()
-    .map((c) => c.name);
-  if (item.length && !item.includes("file")) db.run(`alter table item add column file`);
+  forward(db)("an item may hold a file", () => {
+    if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
+  });
   members(db, sql, { key, root });
   const s = lightsail(db, key);
 

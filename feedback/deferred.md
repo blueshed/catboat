@@ -97,6 +97,13 @@ aren't: `create table if not exists` leaves an old one as it was. Three stores h
 forward by hand so far (links renamed, links sealed, an item's `file`), each a few lines in the
 example's server or in `members`, each with its own test.
 
+**Built, the same day** (shape 2, by name not number): Peter, on reading this, "you had discussed
+migrations but have not considered implementing and so now spec and cafe are cul-de-sacs".
+`lightsail/forward`: a step is named, run once, and kept with its record; an app's steps and the
+members' are each in their own order, and where one must come before the other the app says so by
+when it asks. Spec's and the café's old stores are brought forward by it. What follows is as it was
+written.
+
 1. **Keep doing it by hand**, where it is needed, tested against a store as it was.
    - **Pro:** nothing in `src/`; each is read where it applies.
    - **Con:** nothing says which have run, so each must ask the store what it looks like.

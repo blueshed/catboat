@@ -113,6 +113,24 @@ the table (spec, where an agent is always a member, makes no link for one to act
 
 `lightsail/a-link` is the row such a link is drawn as: an app's page imports it.
 
+## A store is brought forward
+
+The view and its triggers are made anew at each start; the tables beneath them are not, and hold
+what was written when they were another shape. A change to them is a step (`lightsail/forward`):
+
+```ts
+const step = forward(db); // asked before anything is made
+step("an item may hold a file", `alter table item add column file`);
+```
+
+A step is named, and run once: in one transaction with the record that it was, so a store says how
+far it has come (`brought_forward`), and a step that fails leaves it as it stood. A store that is new
+has had every step: it is made as its SQL says now. While a step runs, a row may point at one that
+isn't there yet, so a table can be made again (another made, and named as the first was); once it is
+done none may. `members` brings its own tables forward so, and an app whose members were once its
+own has a step before it: spec's and the café's stores from then keep their members, links and all
+they held.
+
 ## Files
 
 A thing holds a file by its name, `file:<sha256>.<ext>`: a field of its body like any other, so who
@@ -167,6 +185,8 @@ words about its documents: `door(s, words)`.
   `src/members.sql` (its tables, `member_links`, `link`, `asks` and the `members` document) before,
   `src/members.rules.sql` (what a write to `members` means) after. A store from before is brought
   forward: its links sealed where they stand, so they open what they did.
+- `src/forward.ts`: `forward(db)` gives `step(name, how)`: a change to the tables, run once and kept with
+  its record. `has(db, table, column)` asks a store's shape.
 - `src/files.ts`: `files(s, store, { max })` is the `/file/:name` route, and `folder(path)` a store.
 - `src/a-link.ts`: `<a-link>`, the row a link made for an agent is drawn as.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
@@ -190,6 +210,7 @@ words about its documents: `door(s, words)`.
 | `lightsail/door`     | `door(s, words)`: the MCP route                                         |
 | `lightsail/members`  | `members(db, sql, { key, root })`: the trust network, around an app     |
 | `lightsail/files`    | `files(s, store)`: the files route; `folder(path)`, a store             |
+| `lightsail/forward`  | `forward(db)`: a store brought forward, a step at a time                |
 | `lightsail/seal`     | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
 | `lightsail/a-link`   | `<a-link>`, the row a link made for an agent is drawn as                |
 | `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |

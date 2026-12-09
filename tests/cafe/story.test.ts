@@ -599,3 +599,92 @@ test("counts, voiding, dual roles, and every refusal in §5", async () => {
   expect((await ana.say({ doc: "members", kind: "a-member", id: 4, body: null })).body).toBeNull();
   expect(() => cafe(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
 });
+
+test("a store from when the café's members were its own is brought forward: roles, links and orders as they were", async () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-cafe-old-${process.pid}.sqlite`;
+  const old = new (require("bun:sqlite").Database)(file);
+  old.run(`
+    create table member (
+      id integer primary key,
+      name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
+      front integer default 0 constraint "a member has a role" check (
+        typeof(front) = 'integer' and front in (0, 1) and typeof(kitchen) = 'integer' and kitchen in (0, 1) and (front or kitchen)
+      ),
+      kitchen integer default 0,
+      inviter integer references member
+    );
+    create table member_link (
+      id integer primary key,
+      token unique default (lower(hex(randomblob(16)))),
+      member integer references member,
+      label constraint "a link for an agent needs a name" check (label is null or trim(label) <> '')
+    );
+    create table dish (id integer primary key, name unique, price integer, count integer);
+    create table orders (
+      id integer primary key,
+      label not null default '',
+      status not null default 'open' check (status in ('open', 'in', 'fired', 'up', 'run', 'paid', 'void')),
+      token unique default (lower(hex(randomblob(16))))
+    );
+    create table order_line (id integer primary key, ord integer references orders,
+      dish integer references dish on delete set null, name not null, price integer not null, qty integer, unique (ord, dish));
+    create index member_inviter on member (inviter);
+    create index member_link_member on member_link (member);
+    create unique index member_link_own on member_link (member) where label is null;
+    create view asks (who, member, agent) as select id, id, 0 from member;
+    create view link (token, who, label) as select token, member, label from member_link;
+    create view document (who, doc, kind, id, body) as select m.id, 'members', 'a-member', m.id, '{}' from member m where m.front;
+    insert into member (id, name, front, kitchen, inviter) values (1, 'Ana', 1, 0, null), (2, 'Ben', 0, 1, 1);
+    insert into member_link (token, member, label) values ('old-root', 1, null), ('bens', 2, null), ('ana-bot', 1, 'bot');
+    insert into dish (id, name, price, count) values (1, 'Croissant', 320, 5);
+    insert into orders (id, label, status, token) values (1, 'Window', 'in', 'cust-tok');
+    insert into order_line (ord, dish, name, price, qty) values (1, 1, 'Croissant', 320, 2);
+  `);
+  old.close();
+  const starts = () => {
+    const { db, server } = cafe(file, 0, "foo");
+    stops.push(() => (server.stop(true), db.close()));
+    return { db, at: `http://localhost:${server.port}` };
+  };
+  const { db, at } = starts();
+  stops.push(() => require("node:fs").rmSync(file, { force: true }));
+  // each has the role they had, and the link
+  expect(db.query(`select name, front, kitchen, inviter from staff order by id`).all()).toEqual([
+    { name: "Ana", front: 1, kitchen: 0, inviter: null },
+    { name: "Ben", front: 0, kitchen: 1, inviter: 1 },
+  ]);
+  const visit = async (path: string) => (await fetch(at + path, { redirect: "manual" })).status;
+  expect([await visit("/in/foo"), await visit("/in/bens"), await visit("/in/old-root")]).toEqual([302, 302, 401]);
+  // a customer's link opens their order still, and nothing in the store says it
+  expect(await (await fetch(`${at}/order?link=cust-tok`)).text()).toContain(`label="Window"`);
+  expect(db.query(`select count(*) n from orders where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect(db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  // Ana's agent rings as it did; and an order opened now has a link of its own, sealed, though the old
+  // table would have kept one as it is
+  const bot = async (name: string, args: object) =>
+    JSON.parse(
+      (
+        (await (
+          await fetch(`${at}/mcp/ana-bot`, {
+            method: "POST",
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+          })
+        ).json()) as any
+      ).result.content[0].text,
+    );
+  const [opened] = await bot("add_thing", { doc: "orders", kind: "an-order", body: { label: "Door" } });
+  expect(opened.body.path).toMatch(/^\/order\?link=[0-9a-f]{32}$/);
+  expect(await (await fetch(at + opened.body.path)).text()).toContain(`label="Door"`);
+  // an invitation is refused, and made, as it is in a new store
+  const page = new WebSocket(`ws://localhost:${new URL(at).port}/live`, {
+    // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+    headers: { cookie: "link=bens" },
+  });
+  const said = new Promise<Said>((done) => (page.onmessage = (e) => done(JSON.parse(e.data))));
+  page.onopen = () => page.send(JSON.stringify({ doc: "members", kind: "a-member", body: { name: "Cy", kitchen: 1 } }));
+  expect(await said).toEqual({ doc: "members", no: "only front of house invites" });
+  page.close();
+  // started again, it is not brought forward twice
+  const again = starts();
+  expect(again.db.query(`select count(*) n from member`).get()).toEqual({ n: 2 });
+});

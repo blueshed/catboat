@@ -261,3 +261,62 @@ test("the door says what this app is, the page arrives filled, and the app doesn
   expect(await (await fetch(`${at}/`)).text()).not.toContain("<a-spec");
   expect(() => spec(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
 });
+
+test("a store from when spec's members were its own is brought forward: everyone keeps their link and what they said", async () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-spec-old-${process.pid}.sqlite`;
+  const old = new (require("bun:sqlite").Database)(file);
+  old.run(`
+    create table member (id integer primary key, name unique, inviter integer references member);
+    create table link (token unique default (lower(hex(randomblob(16)))), who integer unique references member, label);
+    create table spec (id integer primary key, name, maker integer references member);
+    create table point (id integer primary key, spec integer not null references spec on delete cascade,
+      by integer not null references member, text);
+    create table tick (point integer references point on delete cascade, by integer references member, primary key (point, by));
+    create view document (who, doc, kind, id, body) as select who, 'members', 'a-member', who, '{}' from link;
+    insert into member (id, name, inviter) values (1, 'Peter', null), (2, 'Claude', 1), (3, 'Sam', 1);
+    insert into link (token, who, label) values ('old-root', 1, null), ('claudes', 2, 'agent'), ('sams', 3, null);
+    insert into spec (id, name, maker) values (1, 'The café', 3);
+    insert into point (id, spec, by, text) values (1, 1, 2, 'It opens at eight.');
+    insert into tick (point, by) values (1, 3);
+  `);
+  old.close();
+  const starts = () => {
+    const { db, server } = spec(file, 0, "foo");
+    stops.push(() => (server.stop(true), db.close()));
+    return { db, at: `http://localhost:${server.port}` };
+  };
+  const { at } = starts();
+  stops.push(() => require("node:fs").rmSync(file, { force: true }));
+  const status = async (path: string, method = "GET") =>
+    (await fetch(at + path, { method, body: method === "POST" ? "{}" : undefined, redirect: "manual" })).status;
+  // a person's link opens their page, and an agent's the door, as each did
+  expect([await status("/in/foo"), await status("/in/sams"), await status("/in/claudes")]).toEqual([302, 302, 401]);
+  const claude = async (name: string, args: object) =>
+    JSON.parse(
+      (
+        (await (
+          await fetch(`${at}/mcp/claudes`, {
+            method: "POST",
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+          })
+        ).json()) as any
+      ).result.content[0].text,
+    );
+  expect((await claude("read_doc", { doc: "members" })).map((m: Said) => [m.body!.name, m.body!.agent])).toEqual([
+    ["Peter", null],
+    ["Claude", 1],
+    ["Sam", null],
+  ]);
+  // what was said, and who agreed, is as it was
+  expect((await claude("read_doc", { doc: "spec/1" }))[1].body).toMatchObject({
+    text: "It opens at eight.",
+    mine: 1,
+    ticks: "Sam",
+  });
+  // started again, it is not brought forward twice
+  const again = starts();
+  expect(again.db.query(`select count(*) n from member_link`).get()).toEqual({ n: 3 });
+  expect(again.db.query(`select step from brought_forward order by rowid limit 1`).get()).toEqual({
+    step: "members are lightsail's",
+  });
+});

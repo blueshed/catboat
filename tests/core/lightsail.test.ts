@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { lightsail, OPEN } from "lightsail";
-import { members } from "lightsail/members";
+import { forward, has } from "lightsail/forward";
 import { seals } from "lightsail/seal";
 
 import { lists } from "../../examples/lists/server.ts";
@@ -611,6 +611,14 @@ test("a store from before agents had a who of their own, or links were sealed, i
   expect(db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
   expect((await fetch(`${server.url}in/sams`, { redirect: "manual" })).status).toBe(302);
   expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
+  // and it says how far it has come
+  expect(db.query(`select step from brought_forward order by rowid`).all()).toEqual([
+    { step: "an item may hold a file" },
+    { step: "links are kept in member_link" },
+    { step: "a member may be an agent, and keeps what their invitation said" },
+    { step: "a link may have an end" },
+    { step: "links are kept sealed" },
+  ]);
 });
 
 test("a link is kept sealed: the store holds none as it is, and without the key none is opened", async () => {
@@ -717,15 +725,55 @@ test("another key than a store's links were sealed with is said at the start; a 
   ]);
 });
 
-test("a store whose members were an example's own, kept another way, isn't brought forward", () => {
-  for (const was of [
-    `create table link (token unique, who integer unique, label)`,
-    `create table member_link (id integer primary key, token unique, member integer, label)`,
-  ]) {
-    const old = new Database(":memory:");
-    old.run(was);
-    expect(() => members(old, "", { key: "a key", root: "foo" })).toThrow("start it anew");
-  }
+test("a store is brought forward a step at a time: each run once, kept with its record, or not at all", () => {
+  const old = new Database(":memory:");
+  old.run(`create table thing (id integer primary key, name)`);
+  old.run(`insert into thing (name) values ('one')`);
+  const step = forward(old);
+  let runs = 0;
+  const steps = () => {
+    step("a thing has a colour", `alter table thing add column colour default 'red'`);
+    step("and is counted", () => void runs++);
+  };
+  steps();
+  steps(); // asked again, as at every start: nothing is run twice
+  expect([has(old, "thing", "colour"), has(old, "thing", "size"), has(old, "nothing"), runs]).toEqual([
+    true,
+    false,
+    false,
+    1,
+  ]);
+  expect(old.query(`select step from brought_forward order by rowid`).all()).toEqual([
+    { step: "a thing has a colour" },
+    { step: "and is counted" },
+  ]);
+  // a step that fails leaves the store as it stood, and isn't recorded: it is tried again at the next start
+  const fails = () =>
+    step("a thing is renamed", () => {
+      old.run(`update thing set name = 'two'`);
+      old.run(`alter table missing add column x`);
+    });
+  expect(fails).toThrow("no such table");
+  expect(old.query(`select name from thing`).get()).toEqual({ name: "one" });
+  expect(old.query(`select count(*) n from brought_forward`).get()).toEqual({ n: 2 });
+  // while a step runs a row may point at one that isn't there yet; once it's done, none may
+  old.run(`pragma foreign_keys = on`);
+  old.run(`create table part (id integer primary key, thing integer references thing)`);
+  old.run(`insert into part (thing) values (1)`);
+  expect(() => step("things are made again", `delete from thing`)).toThrow(
+    `"things are made again" leaves a row pointing at one that isn't there`,
+  );
+  step("things are made again", `delete from thing; insert into thing (id, name) values (1, 'one again')`);
+  expect(old.query(`pragma foreign_keys`).get()).toEqual({ foreign_keys: 1 });
+  expect(old.query(`select name from thing`).get()).toEqual({ name: "one again" });
+
+  // a new store is made as its SQL says now: it has had every step, and none is run
+  const fresh = new Database(":memory:");
+  const first = forward(fresh);
+  const second = forward(fresh); // an app's own, and the members' after it: new to both
+  first("a thing has a colour", `alter table thing add column colour`);
+  second("links are kept sealed", () => void runs++);
+  expect([runs, fresh.query(`select count(*) n from brought_forward`).get()]).toEqual([1, { n: 2 }]);
 });
 
 test("the example doesn't start without its first link, or the key its links are sealed with", () => {
