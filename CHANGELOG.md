@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **Lists keeps its files in a Railway bucket** (Peter, 9 Dec 2026: "push and redeploy - with
+  uploads to a railway bucket?"). Bucket `lists-files` (Amsterdam, where lists runs), said to
+  the service by Bun's own five settings (`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`); no `LINK_KEY`, so links are kept as they are.
+  The live store was brought forward by the deploy: its lists, items and links as they were.
+  - Proved on the live app, the first time `lightsail/files` has met a real bucket: a picture
+    kept through the page's route (201), held by an item, read back (200), read forty times at
+    once (forty 200s), refused with no link (401) and through a document that doesn't hold it
+    (404); then the app redeployed, and all of that again.
+  - Railway's bucket endpoint dropped connections under load on 27 Oct 2026 (another app of
+    Peter's). `lightsail/files` doesn't try again after one (todo 40). None was seen here.
+
 - **The key is for whoever wants one** (Peter, 9 Dec 2026: "we said initially that this was for
   trust networks - can we no make this aweful key optional?"). `lightsail(db)` asks for nothing,
   and a link is kept as it is, as it was before links were sealed. Say a key and they are sealed.
