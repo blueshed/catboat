@@ -10,7 +10,7 @@ import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
 import sql from "./lists.sql" with { type: "text" };
 
-const words = `Lists, shared by their maker.
+export const words = `Lists, shared by their maker.
 
 - \`lists\`: the lists you see (a-list: name; by: whose it is; mine: 1 if yours; colour: the page's colour for its maker). Add one to make a list.
 - \`list/<id>\`: one list: itself (the-list: name it there, or remove it to delete the list and all on it, if it is yours), its items (an-item: text; done: 0 or 1; file: a file it holds, by its name, which a person gives it at their page and you may take off by writing null) and who it's shared with (a-share: add one by name, if the list is yours).

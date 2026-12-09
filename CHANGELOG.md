@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- **Views kept in the store, and lists written into a blank page** (Peter, 9 Dec 2026, of a page
+  whose components are data: "Make changes local and approval moves it to everyone?", and then
+  "yes build it - an the example to see would be build lists from a blank write page!").
+  - **`lightsail/views`**: `members(db, views(sql), { root })`, and the app's `document` says
+    `union all select * from views`. A view is `page.html`, `lists.css` or `an-item.js`: what the
+    page is made of, how it looks, what it runs. Written (at a page, or by an agent at the door),
+    it is a draft: on its writer's page alone, at once. Approved, by a person, it is everyone's,
+    and every open page has it. Anyone may try another's draft on their own page first. Each
+    version is kept with who wrote it, by which agent, and who approved it.
+  - **`lightsail/a-view`** draws them: `.html` is put in the page, `.css` is its look, `.js` is run
+    once with `lightsail/thing` in reach. A look or a page changes where it stands; what was run
+    can't be taken back, so the page is loaded again. **`lightsail/a-draft`** is a draft's row:
+    Try, Approve, ×.
+  - **Nothing in the core changed**: not the join, the page's document element, or the door. It
+    is the members' shape again: SQL before and after the app's, and two elements.
+  - **`examples/blank/`**: lists' own SQL, and a page with nothing on it. `bun run blank`, then
+    `bun run blank:lists <door>` writes lists through the door: its eight views, made from lists'
+    own files (no second copy). The first member approves (the app's rule, one trigger).
+  - Seen in a real browser (Playwright's Chromium): Root's page becomes lists as the agent writes;
+    Sam's stays blank but for the drafts; approved, Sam's page fills where it stands, with no
+    reload and no error; a look changed through the door is on Root's page alone.
+  - A fault the story test found: a view that is run was run empty when it reached a page by its
+    socket (a thing is in its document before it is told what it holds), and then loaded the page
+    again. It waits for its code now.
+  - Not built: todos 42 to 46. Not checked: Lighthouse on the blank page (lists' own: 100, 100,
+    100, 100, desktop and mobile).
+  - 91 tests, every line and function. `src/` is 1,968 lines (it was 1,691): 242 are the views,
+    33 the draft's row in `page.css`.
+
 - **Review 008 (Gemini's, `feedback/008-482ac2b.md`), done.** Its two real findings came from
   making the key optional the day before.
   - **A key is said once for a store** (finding 1). Told to the members and not to the join, or

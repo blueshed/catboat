@@ -158,6 +158,40 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
 On the page, a thing asks its document: `this.doc.keep(file)` answers the name to write, and
 `this.doc.href(name)` is where it's read from.
 
+## Views kept in the store
+
+What a page draws with can be kept where its things are, and written as they are: by a member, or by
+their agent at the door. An app says so (`lightsail/views`), and its page is then nothing but what
+has been written.
+
+```ts
+members(db, views(sql), { root }); // lightsail/views: around the app's SQL, as the members are
+```
+
+```sql
+create view document (who, doc, kind, id, body) as … union all select * from views;
+```
+
+- A view is named as a file would be, and its name says what it is: `page.html` is what the page is
+  made of, `lists.css` how it looks, `an-item.js` what is run (once, with `lightsail` in reach: all
+  of `lightsail/thing`).
+- **A view written is a draft**: on its writer's page alone, at once, in place of what is
+  everyone's. So whoever writes it sees it, with what is really kept, before anyone else has it. An
+  agent writes through the door (`add_thing` to `views`) and looks at its member's page.
+- **Approved, it is everyone's**: every open page has it at once. Approving is a person's, never an
+  agent's; which person is the app's to say, by a trigger of its own
+  (`before update of approved on view_code`). Anyone may try another's draft first, on their own page.
+- Each version is kept, with who wrote it, the agent it was written by, who approved it, and when
+  (`view_code`).
+- On the page, `<lightsail-doc doc="views">` holds them (`lightsail/a-view` draws each) and
+  `<lightsail-doc doc="drafts">` lists the drafts (`lightsail/a-draft`: Try, Approve, ×). How a page
+  looks, and what it is made of, change where they stand; what it runs changes by loading the page
+  again, which it does.
+
+Taking this is saying that what the store's rules let in is run in each member's page, as them. It is
+for people who trust each other, as the rest is. The shape beneath (the tables, the view, the
+triggers) is not written this way: that is still the app's SQL.
+
 ## The door
 
 `src/door.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
@@ -192,6 +226,11 @@ words about its documents: `door(s, words)`.
   its record. `has(db, table, column)` asks a store's shape.
 - `src/files.ts`: `files(s, store, { max })` is the `/file/:name` route, and `folder(path)` a store.
 - `src/a-link.ts`: `<a-link>`, the row a link made for an agent is drawn as.
+- `src/views.ts`: `views(sql)` puts views kept in the store around an app's SQL: `src/views.sql` (their
+  table, and the `views` and `drafts` documents) before, `src/views.rules.sql` (what a write to them
+  means) after. `views.words` is what an agent is told of them (`src/views.md`).
+- `src/a-view.ts`: `<a-view>`, a view drawn: put in the page, made its look, or run.
+  `src/a-draft.ts`: `<a-draft>`, a draft's row.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
   `src/lightsail.ts` and `src/lightsail-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
@@ -216,6 +255,9 @@ words about its documents: `door(s, words)`.
 | `lightsail/forward`  | `forward(db)`: a store brought forward, a step at a time                |
 | `lightsail/seal`     | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
 | `lightsail/a-link`   | `<a-link>`, the row a link made for an agent is drawn as                |
+| `lightsail/views`    | `views(sql)`: views kept in the store, around an app's SQL              |
+| `lightsail/a-view`   | `<a-view>`, a view kept in the store, drawn                             |
+| `lightsail/a-draft`  | `<a-draft>`, the row a draft of a view is drawn as                      |
 | `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |
 | `lightsail/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
 | `lightsail/page.css` | what every page shares; an app's stylesheet imports it                  |
@@ -245,6 +287,22 @@ bun run dev
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
 (`NODE_ENV=production` refuses to start without it), and say where files are kept (`FILES`, a
 folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed. `.env.example` says each setting: copy it to `.env`.
+
+## The blank page
+
+`examples/blank/`: lists' store and rules (`lists.sql`, as it is, and one line more), and a page with
+nothing on it. What the page is, is written into the store.
+
+```bash
+bun run blank                # says the first member's link, and the door of its agent's link
+bun run blank:lists <door>   # writes lists there, through that door, as an agent would
+```
+
+Open the first link and the page is blank. Run the second command, and the page is lists: its
+eight views (`page.html`, `lists.css`, an element each, `page.js`) made from lists' own files by
+`examples/blank/lists.ts`, each a draft, listed in a corner to be approved. Invite someone: their
+page is blank, but for the drafts, until the first member approves them. Then change one through
+the door, and see it on one page only.
 
 ## Spec
 

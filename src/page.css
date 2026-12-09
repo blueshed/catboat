@@ -391,6 +391,41 @@ a-link[ended]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
+/* a draft of a view: its name, whose, and what may be done with it; beneath, what it says, which opens its code */
+a-draft {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+a-draft::part(words) {
+  flex: 1 1 5rem;
+  font-weight: 600;
+}
+a-draft::part(try),
+a-draft::part(approve) {
+  inline-size: auto;
+  padding-inline: 0.35rem;
+  font-size: inherit;
+}
+a-draft[trying]::part(try) {
+  color: var(--blue);
+  opacity: 1;
+}
+a-draft:not([mine="1"])::part(drop) {
+  display: none;
+}
+a-draft::part(draft) {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  padding-block-end: 0.3rem;
+  opacity: 0.75;
+}
+a-draft::part(code) {
+  max-block-size: 14rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
 /* Touch screens: give every tappable control and row comfortable hit area (≥44px). */
 @media (pointer: coarse) {
   :root {
