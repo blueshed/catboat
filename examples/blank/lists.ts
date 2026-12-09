@@ -22,16 +22,21 @@ const js = async (path: string) => {
 export async function written() {
   const html = await from("index.html");
   const words = (await from("server.ts")).match(/export const words = `([^`]*)`/)![1]!;
-  const kinds = ["a-list", "the-list", "an-item", "a-share", "a-member"];
+  // who's in is the blank page's own (`lightsail/the-members`): lists is lists, and items
+  const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
     "lists.sql": listed(await from("lists.sql")),
     "lists.md": words,
     // the page's line of words is the blank page's own
-    "page.html": html.slice(html.indexOf("<nav>"), html.indexOf("<p id=")).trim(),
+    "page.html": html
+      .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
+      .replace(/\n\s*<lightsail-doc id="members"[^\n]*/, "")
+      .replace(/\n\s*<input id="new-(member|link)"[^\n]*/g, "")
+      .trim(),
     "lists.css": (await from("lists.css")).replace(/^@import.*$/m, "").trim(),
   };
   for (const kind of kinds) code[`${kind}.js`] = await js(`components/${kind}.ts`);
-  code["page.js"] = await js("page.ts");
+  code["page.js"] = (await js("page.ts")).replace(/^typed\("new-(member|link)".*\n?/gm, "").trim();
   return { says: "Lists, shared by their maker: what is kept, the page, how it looks, and what it runs.", code };
 }
 

@@ -10,7 +10,13 @@
   </head>
   <body>
     <lightsail-doc id="views" doc="views"></lightsail-doc>
-    <aside aria-label="Drafts">
+    <header class="shell">
+      <button id="drafts-btn" popovertarget="drafts-panel"></button>
+      <the-members id="shell-members" as="avatar"
+        ><lightsail-doc id="members" doc="members"></lightsail-doc
+      ></the-members>
+    </header>
+    <aside id="drafts-panel" popover="auto" aria-label="Drafts">
       <h2>Drafts</h2>
       <lightsail-doc id="drafts" doc="drafts"></lightsail-doc>
     </aside>

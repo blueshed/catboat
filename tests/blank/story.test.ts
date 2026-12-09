@@ -52,6 +52,11 @@ afterAll(async () => {
 test("the page is blank: nothing of lists is in it, and a refusal is said", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   expect([all("nav, main").length, all("a-view, a-draft").length]).toEqual([0, 0]);
+  // what it has of its own: who's in, as an avatar in the corner, and no draft waiting
+  const corner = $("#shell-members");
+  await until(() => part(corner, "avatar").outerHTML.includes("--hue"), "who's in, in their colour");
+  expect(part(corner, "avatar").outerHTML).toBe(`<span title="Root" part="avatar" style="--hue: var(--m1);">R</span>`);
+  expect($("#drafts-btn").hidden).toBe(true);
   expect(s.list(1)).toEqual(["members", "views"]);
   $<LightsailDoc>("#drafts").write("a-draft", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
@@ -71,11 +76,11 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "the-list.js",
     "an-item.js",
     "a-share.js",
-    "a-member.js",
     "page.js",
   ]);
   expect(JSON.parse(await write(door))).toMatchObject([{ kind: "a-draft", body: { says, by: "Root", via: "Writer" } }]);
   await until(() => all("a-draft").length === 1, "the change, shown");
+  expect([$("#drafts-btn").hidden, $("#drafts-btn").textContent]).toEqual([false, "1 draft"]);
   expect($("#new-list")).toBeNull();
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
@@ -94,8 +99,9 @@ test("lists is written through the door in one call, and is on nobody's page unt
 });
 
 test("nobody else has it, and nothing of it is kept, until the first member approves; then everyone has it", async () => {
-  // the page to invite from is lists': until then, the first member invites as an agent would
-  s.write(1, { doc: "members", kind: "a-member", body: { name: "Sam" } });
+  // invited from the corner, before the page has anything else
+  type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
+  await until(() => all("#members > a-member").length === 2, "Sam");
   const theirs = (me: number) => mine(me, "views").filter((v) => v.kind === "a-view");
   expect([theirs(2), mine(2, "drafts").length]).toEqual([[], 1]);
   // Sam may not approve it; nor may the agent that wrote it
@@ -109,7 +115,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#drafts > a-draft"), "approve").click();
   await until(() => !$("#drafts > a-draft") && $("#new-list"), "the change, approved, and drawn");
-  expect(theirs(2).length).toBe(10);
+  expect(theirs(2).length).toBe(9);
   expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
   type($<HTMLInputElement>("#new-list"), "Shopping");

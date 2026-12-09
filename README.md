@@ -114,7 +114,10 @@ own besides (the café's customers, by their order's) makes `link` anew:
 `select * from member_links union all …`. And an app that would rather not have a rule refuses it on
 the table (spec, where an agent is always a member, makes no link for one to act as somebody).
 
-`lightsail/a-link` is the row such a link is drawn as: an app's page imports it.
+`lightsail/a-link` is the row such a link is drawn as: an app's page imports it. `lightsail/a-member` is a
+member's row, for any app, and `lightsail/the-members` is who's in as one element a page places with no
+script: `<the-members as="avatar">` (the default), `as="strip"` or `as="list"`, with `no-agents` and
+`agent-invite`. It holds the members' document in its light DOM and adds where to invite.
 
 ## A store is brought forward
 
@@ -252,6 +255,8 @@ words about its documents: `door(s, words)`.
   its record. `has(db, table, column)` asks a store's shape.
 - `src/files.ts`: `files(s, store, { max })` is the `/file/:name` route, and `folder(path)` a store.
 - `src/a-link.ts`: `<a-link>`, the row a link made for an agent is drawn as.
+- `src/a-member.ts`: `<a-member>`, a member's row, for any app.
+- `src/the-members.ts`: `<the-members>`, who's in as an avatar, a strip or a list, with where to invite.
 - `src/views.ts`: `views(db, sql)` puts views kept in the store around an app's SQL: `src/views.sql` (their
   tables, and the `views` and `drafts` documents) before, what is everyone's of the changes' SQL after
   it, and `src/views.rules.sql` (what a write to them means) last; `serve(s, remake)` tries a change
@@ -273,21 +278,23 @@ words about its documents: `door(s, words)`.
 
 `package.json` says what `src/` gives, and an app imports by those names, wherever it is:
 
-| Import               | What it is                                                              |
-| -------------------- | ----------------------------------------------------------------------- |
-| `lightsail`          | `lightsail(db)`: the join (`src/lightsail.ts`)                          |
-| `lightsail/door`     | `door(s, words)`: the MCP route                                         |
-| `lightsail/members`  | `members(db, sql, { key, root })`: the trust network, around an app     |
-| `lightsail/files`    | `files(s, store)`: the files route; `folder(path)`, a store             |
-| `lightsail/forward`  | `forward(db)`: a store brought forward, a step at a time                |
-| `lightsail/seal`     | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
-| `lightsail/a-link`   | `<a-link>`, the row a link made for an agent is drawn as                |
-| `lightsail/views`    | `views(db, sql)`: views kept in the store, around an app's SQL          |
-| `lightsail/a-view`   | `<a-view>`, a view kept in the store, drawn                             |
-| `lightsail/a-draft`  | `<a-draft>`, the row a change is drawn as                               |
-| `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |
-| `lightsail/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
-| `lightsail/page.css` | what every page shares; an app's stylesheet imports it                  |
+| Import                  | What it is                                                              |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `lightsail`             | `lightsail(db)`: the join (`src/lightsail.ts`)                          |
+| `lightsail/door`        | `door(s, words)`: the MCP route                                         |
+| `lightsail/members`     | `members(db, sql, { key, root })`: the trust network, around an app     |
+| `lightsail/files`       | `files(s, store)`: the files route; `folder(path)`, a store             |
+| `lightsail/forward`     | `forward(db)`: a store brought forward, a step at a time                |
+| `lightsail/seal`        | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
+| `lightsail/a-link`      | `<a-link>`, the row a link made for an agent is drawn as                |
+| `lightsail/a-member`    | `<a-member>`, a member's row, for any app                               |
+| `lightsail/the-members` | `<the-members>`, who's in as an avatar, a strip or a list               |
+| `lightsail/views`       | `views(db, sql)`: views kept in the store, around an app's SQL          |
+| `lightsail/a-view`      | `<a-view>`, a view kept in the store, drawn                             |
+| `lightsail/a-draft`     | `<a-draft>`, the row a change is drawn as                               |
+| `lightsail/doc`         | `<lightsail-doc>`, the page's document element                          |
+| `lightsail/thing`       | `Thing`, what an app's own elements are made from; its dialog and icons |
+| `lightsail/page.css`    | what every page shares; an app's stylesheet imports it                  |
 
 ## The examples
 

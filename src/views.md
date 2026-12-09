@@ -24,6 +24,11 @@ A name says what a view is:
   when the change is approved, in the same transaction that makes the rest everyone's.
 - `lists.md`: what an agent is told of the app, after this.
 
+Who's in needs no view: the page has them as an avatar at the top right, with where to invite and make a link
+for an agent. To have them elsewhere, put `<the-members as="avatar">`, `<the-members as="strip">` or
+`<the-members as="list">` in `page.html`, with no script; `no-agents` leaves out the agent's link, and
+`agent-invite` lets an invite be an agent's. The corner's goes when a page places its own.
+
 Write a change: `add_thing {"doc": "drafts", "kind": "a-draft", "body": {"says": "Items stand by aisle.",
 "code": {"aisles.step.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on nobody's
 page: it is tried on a copy of the store, and `tried` says whether it runs there, and a start after it, and

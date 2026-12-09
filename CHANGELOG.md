@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **Who's in, as one element; blank's top bar** (`feedback/members-ui-spec.md`, Peter and Gemini; Peter:
+  "Yes, bring it"). `lightsail/the-members` places who's in with no script: an avatar (my initial in my
+  colour) that opens a panel, a strip of everyone's, mine first, or the panel itself as a list; the panel
+  holds the members' document in its light DOM, so page.css draws its rows, and has Invite and Link for an
+  agent (`no-agents`, `agent-invite`). `lightsail/a-member` is a member's row for any app. Blank's page is
+  now a strip at the top with the avatar, and "1 draft" beside it when one waits, opening the drafts as a
+  popover (todo 49); a view that places its own `<the-members>` takes the corner's place. Lists written
+  into blank leaves who's in to blank. Walked: invited from the corner on an empty page, tried a change
+  from the popover (Escape closes the frame, not the popover), approved; nothing covers a list's × at
+  desktop or 375 wide. Beside the spec: what it writes says `wrote`, not `write`, which a document around
+  it would take as a write of its own; the way in is `trigger` (`trigger strip`), and `avatar` is each
+  initial. 107 tests, every line and function.
+
 - **A spec, received: `<the-members>` and blank's top bar** (`feedback/members-ui-spec.md`; Peter and
   Gemini, 9 Dec 2026). One element for who's in, as an avatar, a strip or a list, with nothing to wire;
   blank's changes in a popover from a top bar. Brought with 1b (Peter: "Yes, bring it"): with a change

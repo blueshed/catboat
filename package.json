@@ -29,6 +29,8 @@
     "./doc": "./src/lightsail-doc.ts",
     "./thing": "./src/thing.ts",
     "./a-link": "./src/a-link.ts",
+    "./a-member": "./src/a-member.ts",
+    "./the-members": "./src/the-members.ts",
     "./views": "./src/views.ts",
     "./a-view": "./src/a-view.ts",
     "./a-draft": "./src/a-draft.ts",

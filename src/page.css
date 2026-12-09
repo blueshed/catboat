@@ -478,3 +478,144 @@ a-draft::part(code) {
     align-items: center;
   }
 }
+
+/* Who's in, as one element (`lightsail/the-members`): a way in (an avatar, or a strip of them) that opens a
+   panel over the page, or the panel itself where the page puts it (`as="list"`). Its rows are the members'
+   document's, drawn as anywhere; me first, the agents' links last. */
+the-members {
+  display: block;
+}
+the-members a-member[me="1"] {
+  order: -1;
+}
+/* as heavy as an id, so a page's spacing for its members' document (lists' `#members`) isn't brought in */
+the-members > lightsail-doc:is(#members, *) {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+the-members::part(trigger) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  anchor-name: --members;
+}
+the-members::part(trigger):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 1rem;
+}
+the-members::part(avatar) {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: Canvas;
+  background: var(--hue, color-mix(in srgb, CanvasText 45%, Canvas));
+}
+/* a strip: each after the first a little over the last, a ring of the page between */
+the-members::part(more) {
+  margin-inline-start: -0.35rem;
+  box-shadow: 0 0 0 2px Canvas;
+}
+the-members::part(icon) {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+}
+/* the panel: over the page, by its way in where the browser can say so, else at the top right */
+the-members::part(panel) {
+  box-sizing: border-box;
+  inline-size: min(20rem, calc(100vw - 2rem));
+  max-block-size: 75dvh;
+  overflow: auto;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 0.25rem 1.5rem color-mix(in srgb, CanvasText 18%, transparent);
+}
+the-members::part(panel):popover-open {
+  inset: 3.5rem 1rem auto auto;
+  margin: 0;
+}
+@supports (position-area: block-end) {
+  the-members::part(panel):popover-open {
+    inset: auto;
+    margin-block-start: 0.5rem;
+    position-anchor: --members;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-inline;
+  }
+}
+/* as a list it is part of the page, and looks it */
+the-members[as="list"]::part(panel) {
+  inline-size: auto;
+  max-block-size: none;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+@media (max-width: 42rem) {
+  the-members:not([as="list"])::part(panel) {
+    inline-size: calc(100vw - 2rem);
+  }
+}
+the-members::part(invite),
+the-members::part(agent-link) {
+  font: inherit;
+  inline-size: 100%;
+  box-sizing: border-box;
+  margin-block-start: 0.75rem;
+  padding: 0.45rem 0.65rem;
+  min-block-size: var(--target);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+}
+the-members::part(invite-row) {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+}
+the-members::part(agent-as) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-block-size: var(--target);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+the-members::part(invite):focus-visible,
+the-members::part(agent-link):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  the-members::part(avatar) {
+    inline-size: max(2rem, 44px);
+    block-size: max(2rem, 44px);
+  }
+  the-members::part(invite),
+  the-members::part(agent-link) {
+    min-block-size: 44px;
+  }
+}
+/* lost, nothing is written from it; not let in, there is nothing of it to use */
+the-members:has(lightsail-doc:state(lost))::part(invite),
+the-members:has(lightsail-doc:state(lost))::part(agent-link) {
+  visibility: hidden;
+}
+the-members:has(lightsail-doc:state(out)) {
+  display: none;
+}

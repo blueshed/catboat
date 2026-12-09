@@ -5,6 +5,6 @@
 import "./relay.ts";
 import "./lightsail-doc.ts";
 import "./a-view.ts";
-import "./a-link.ts";
+import "./the-members.ts";
 
 addEventListener("no", (e) => (document.getElementById("no")!.textContent = (e as CustomEvent).detail));

@@ -1,0 +1,138 @@
+// `lightsail/the-members` and `lightsail/a-member`, in happy-dom, with no server: who's in, as one element a
+// page places with no script, its three looks, where it invites; and a member's row.
+import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+
+import { enter, leave, part, type, until } from "../dom.ts";
+
+type Doc = HTMLElement & { write: (kind: string, id: null, body: object) => Promise<void> };
+const wrote: unknown[] = [];
+const asked: unknown[] = [];
+
+beforeAll(async () => {
+  enter("http://localhost/");
+  await import("lightsail/the-members");
+  addEventListener("wrote", () => wrote.push(1));
+  addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
+});
+afterAll(leave);
+
+/** A members' document filled as the server would: Sam (me), Root, and a link for an agent. */
+const fill = (doc: Element) => {
+  doc.innerHTML =
+    `<a-member key="1" name="Root" colour="1" by=""></a-member>` +
+    `<a-member key="2" name="sam" colour="2" me="1" path="/in/s"></a-member>` +
+    `<a-link key="3" name="claude" colour="2" path="/mcp/x"></a-link>`;
+};
+
+test("as an avatar: my initial in my colour, that opens the panel; it holds the page's document if it gave one", async () => {
+  document.body.innerHTML = `<the-members><lightsail-doc id="given" doc="members"></lightsail-doc></the-members>`;
+  const them = document.querySelector("the-members")!;
+  const doc = document.getElementById("given")!;
+  expect(them.querySelectorAll("lightsail-doc").length).toBe(1);
+  // before anyone is told, the person's icon
+  expect(part(them, "avatar").querySelector("svg")).not.toBeNull();
+  fill(doc);
+  await until(() => part(them, "avatar").textContent === "S", "my initial");
+  expect(part(them, "trigger").getAttribute("part")).toBe("trigger");
+  expect(part(them, "avatar").outerHTML).toContain("--hue: var(--m2)");
+  // renamed, it says so
+  doc.querySelector(`[me="1"]`)!.setAttribute("name", "Ann");
+  await until(() => part(them, "avatar").textContent === "A", "the new initial");
+
+  const panel = part(them, "panel");
+  expect(panel.getAttribute("popover")).toBe("auto");
+  // happy-dom has no popovers: the browser's own, said here
+  const toggle = mock(() => true);
+  panel.togglePopover = toggle;
+  part(them, "trigger").click();
+  expect(toggle).toHaveBeenCalledTimes(1);
+  // the agent's choice isn't offered, and a link for an agent is
+  expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([true, false]);
+});
+
+test("where it invites: Return writes who's named, into who's in, and says it wrote", () => {
+  const them = document.querySelector("the-members")!;
+  const doc = them.querySelector("lightsail-doc") as Doc;
+  const write = mock(async () => {});
+  doc.write = write;
+  const invite = part<HTMLInputElement>(them, "invite");
+  type(invite, "  ", "Enter");
+  type(invite, "Jo", "Enter", true);
+  type(invite, "Jo", "Tab");
+  expect(write).not.toHaveBeenCalled();
+  type(invite, " Jo ");
+  type(part<HTMLInputElement>(them, "agent-link"), "quill");
+  expect(write.mock.calls as unknown[]).toEqual([
+    ["a-member", null, { name: "Jo" }],
+    ["a-link", null, { name: "quill" }],
+  ]);
+  expect([invite.value, wrote.length]).toEqual(["", 2]);
+});
+
+test("as a strip: everyone's initial, mine first; an invite may be an agent's, and no agent's link is made here", async () => {
+  document.body.innerHTML = `<the-members as="strip" agent-invite no-agents></the-members>`;
+  const them = document.querySelector("the-members")!;
+  // it gave none: it makes its own
+  await until(() => them.querySelector(`lightsail-doc[doc="members"]`), "its own document");
+  const doc = them.querySelector(`lightsail-doc[doc="members"]`) as Doc;
+  fill(doc);
+  await until(() => part(them, "trigger").textContent === "SR", "everyone");
+  expect(part(them, "trigger").getAttribute("part")).toBe("trigger strip");
+  expect([...part(them, "trigger").children].map((c) => c.getAttribute("part"))).toEqual(["avatar", "avatar more"]);
+  expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([false, true]);
+
+  const write = mock(async () => {});
+  doc.write = write;
+  part<HTMLInputElement>(them, "agent").checked = true;
+  type(part<HTMLInputElement>(them, "invite"), "quill");
+  type(part<HTMLInputElement>(them, "invite"), "Jo");
+  expect(write.mock.calls as unknown[]).toEqual([
+    ["a-member", null, { name: "quill", agent: 1 }],
+    ["a-member", null, { name: "Jo" }],
+  ]);
+});
+
+test("as a list: the panel is in the page, with no way in; taken away, it watches no more", () => {
+  const them = document.querySelector("the-members")!;
+  them.setAttribute("as", "list");
+  expect([part(them, "trigger").hidden, part(them, "panel").hasAttribute("popover")]).toEqual([true, false]);
+  them.remove();
+  // nobody, nothing shown but the icon
+  document.body.innerHTML = `<the-members as="strip"></the-members>`;
+  expect(part(document.querySelector("the-members"), "trigger").querySelector("svg")).not.toBeNull();
+});
+
+test("a member's row: their name copies their link; ✎ renames me; ↻ replaces; × asks first", async () => {
+  document.body.innerHTML = `<the-members as="list"><lightsail-doc doc="members"></lightsail-doc></the-members>`;
+  fill(document.querySelector("lightsail-doc")!);
+  const [root, me] = [...document.querySelectorAll("a-member")];
+  expect([part<HTMLButtonElement>(root, "words").disabled, part<HTMLButtonElement>(me, "words").disabled]).toEqual([
+    true,
+    false,
+  ]);
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async () => {});
+  part(me, "words").click();
+  await until(() => clipboard.mock.calls.length, "copied");
+  clipboard.mockRestore();
+
+  const field = part<HTMLInputElement>(me, "name");
+  part(me, "rename").click();
+  expect([field.hidden, part(me, "words").hidden, field.value]).toEqual([false, true, "sam"]);
+  field.value = "Sam";
+  field.dispatchEvent(new Event("change"));
+  field.dispatchEvent(new Event("blur"));
+  expect(field.hidden).toBe(true);
+  part(me, "replace").click();
+  part(root, "drop").click();
+  expect(part(root, "asks").textContent).toBe(
+    "Remove Root? Their link will open nothing, and those they invited pass to whoever invited them.",
+  );
+  part(root, "sure").click();
+  expect(asked.splice(0)).toEqual([{ name: "Sam" }, { path: "" }, null]);
+
+  // my own link replaced by me: this browser goes in by the new one
+  const assign = spyOn(location, "assign").mockImplementation(() => {});
+  me!.setAttribute("path", "/in/new");
+  expect(assign.mock.calls).toEqual([["/in/new"]]);
+  assign.mockRestore();
+});
