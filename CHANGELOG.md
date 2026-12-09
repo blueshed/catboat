@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The blank page deploys from `live`, not from the work** (Peter, 9 Dec 2026: "that's seems a bit
+  arbitrary - can we not use a different mechanism for deployment?"). Railway's `blank` service
+  follows the branch `live`; work is pushed without deploying, and the live page moves only when
+  `live` is moved to a commit, on Peter's word. It was set where the page already stood (d925585).
+
 - **A change is SQL, look and components, approved as one** (mend 1a of review 009; Peter, 9 Dec 2026:
   "a change is css, sql and web components! Why restrict yourself to just one sql set - sql is a
   dynamic language", and "Yes, one call").
