@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- **The blank page is live, and lists was written into it while Peter watched** (Peter, 9 Dec 2026:
+  "yes deploy it to railway", then "it's blank - so give me the show").
+  - Railway project `simple`, a second service, `blank`, beside `lists`: from this branch at each
+    push, its own volume at `/data`, `blank-production.up.railway.app`. `lists` and its store are as
+    they were.
+  - **`WRITER_TOKEN`** says the link of the agent that writes the page, as `ROOT_TOKEN` says the
+    first member's (todo 45): a page with nothing on it had no way to tell it anywhere but on your
+    own machine.
+  - The show, on the live page: blank; eight views written through the door, and the page was
+    lists where it stood; Peter approved them. Then "now extend the lists with aisles?": two views
+    more, through the same door, and items stood by aisle; then a field in each row to say an
+    item's aisle. Each on his page alone until he approved it. "really good and in realtime!"
+  - What it showed that isn't right is todos 47 to 53: aisles are in that store alone; a draft that
+    fails leaves its writer's member with nothing drawn (caught on a local copy first); an aisle
+    had to be kept in an item's words, for want of a column (todo 42).
+  - 91 tests, every line and function.
+
 - **Views kept in the store, and lists written into a blank page** (Peter, 9 Dec 2026, of a page
   whose components are data: "Make changes local and approval moves it to everyone?", and then
   "yes build it - an the example to see would be build lists from a blank write page!").
