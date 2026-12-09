@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- **The key is for whoever wants one** (Peter, 9 Dec 2026: "we said initially that this was for
+  trust networks - can we no make this aweful key optional?"). `lightsail(db)` asks for nothing,
+  and a link is kept as it is, as it was before links were sealed. Say a key and they are sealed.
+  - Said for the first time, a key seals each link where it stands (a member's, an agent's, a
+    café customer's), and each opens what it did. From then on it is needed: a start without it
+    says the store's links are sealed, and stops. With another key it stops, as before.
+  - The examples read `LINK_KEY` and no longer make one up on your own machine (it was the word
+    `lightsail`, which is in the repo) or refuse to start in production without it.
+  - SQL's `seal` and `unseal` are there either way, and with no key say what they're given; so
+    the views and triggers are the same text. (A store still can't be read by `sqlite3` alone:
+    its views name those two.)
+  - Tried on copies of real stores with no key: nothing in them changes, and they open as they
+    did. 73 tests, every line and function.
+
 - **A store is brought forward a step at a time, and spec's and the café's are** (Peter,
   9 Dec 2026: "this seems very sad - you had discussed migrations but have not considered
   implementing and so now spec and cafe are cul-de-sacs". He was right: I had written steps

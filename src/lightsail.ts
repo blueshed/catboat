@@ -27,8 +27,9 @@ export const here = (req: Request) => {
   return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
 };
 
-/** `key` is what links are sealed with: long, unguessable, and kept where the store isn't. */
-export function lightsail(db: Database, key: string) {
+/** `key`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
+ * With none, a link is kept as it is. */
+export function lightsail(db: Database, key = "") {
   const { seal } = seals(db, key);
   // each document someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);

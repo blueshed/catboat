@@ -20,10 +20,10 @@ const words = `Lists, shared by their maker.
 - Tick it: \`edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}\`.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
- * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
+ * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY ?? "";
 /** Where files are kept: a bucket, where S3_BUCKET names one (Bun reads its S3_* settings), else a folder. */
 export const STORE: Store = process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? `${import.meta.dir}/files`);
 

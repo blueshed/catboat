@@ -1,6 +1,7 @@
-// A link is kept sealed. What's in the store is not what opens: a copy of the file, without the key, gives no
-// link. The same link is always sealed the same way, so one is found by its seal; and with the key a seal is
-// opened again, to say a link to whoever may be told it.
+// A link may be kept sealed: say a key, and what's in the store is not what opens. A copy of the file, without
+// the key, gives no link. The same link is always sealed the same way, so one is found by its seal; and with
+// the key a seal is opened again, to say a link to whoever may be told it. With no key said, a link is kept as
+// it is: among people who trust each other, that is enough.
 import type { Database } from "bun:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 
@@ -12,8 +13,14 @@ const halves = new Map<string, [Buffer, Buffer]>();
 
 /** `seal(link)` and `unseal(kept)`, for the page's side of the server and, by those names, in SQL: an app's
  * triggers seal the links they make, and its view unseals one for whoever it's said to. */
-export function seals(db: Database, key: string) {
-  if (!key) throw new Error("LINK_KEY isn't set: it is what links are sealed with");
+export function seals(db: Database, key = "") {
+  if (!key) {
+    // no key said: a link is kept as it is. The names are still SQL's, and say what they're given
+    const same = (link: string | null) => link ?? null;
+    db.function("seal", { deterministic: true }, same);
+    db.function("unseal", { deterministic: true }, same);
+    return { seal: same, unseal: same, sealed: false };
+  }
   if (!halves.has(key)) {
     const both = scryptSync(key, "lightsail", 64);
     halves.set(key, [both.subarray(0, 32), both.subarray(32)]);
@@ -42,5 +49,5 @@ export function seals(db: Database, key: string) {
 
   db.function("seal", { deterministic: true }, seal);
   db.function("unseal", { deterministic: true }, unseal);
-  return { seal, unseal };
+  return { seal, unseal, sealed: true };
 }

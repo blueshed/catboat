@@ -11,8 +11,8 @@ import tables from "./members.sql" with { type: "text" };
 import { seals } from "./seal.ts";
 
 type Options = {
-  /** What links are sealed with: as `lightsail(db, key)` is told. */
-  key: string;
+  /** What links are sealed with, if they are: as `lightsail(db, key)` is told. */
+  key?: string;
   /** The first member's link: it is said, not made. */
   root: string;
   /** What the first member's invitation would have said, where an app makes something of it. */
@@ -21,7 +21,7 @@ type Options = {
 
 export function members(db: Database, sql: string, { key, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
-  seals(db, key);
+  const { sealed } = seals(db, key);
   const step = forward(db);
   step("links are kept in member_link", () => {
     // a store from before agents had a who of their own kept them in a table called `link`
@@ -35,14 +35,21 @@ export function members(db: Database, sql: string, { key, root, said = {} }: Opt
   step("a link may have an end", () => {
     if (!has(db, "member_link", "until")) db.run(`alter table member_link add column until`);
   });
-  // each sealed where it stands, so it opens what it did
-  step("links are kept sealed", `update member_link set token = seal(token) where token not like 'sealed.%'`);
+  // With a key said, each link is sealed where it stands, so it opens what it did: at the first start, or
+  // whenever a key is first said. With none, links are kept as they are; but a store whose links were sealed
+  // opens nothing without its key, and says so
+  if (!sealed) {
+    if (db.query(`select 1 from member_link where token like 'sealed.%'`).get())
+      throw new Error("This store's links are sealed: say LINK_KEY, the key they were sealed with.");
+  } else db.run(`update member_link set token = seal(token) where token not like 'sealed.%'`);
   // (the first member's own is said anew at every start, whatever sealed the last)
-  const lost = db
-    .query<{ n: number }, []>(
-      `select count(*) n from member_link where unseal(token) is null and not (who = 1 and label is null)`,
-    )
-    .get()!.n;
+  const lost = !sealed
+    ? 0
+    : db
+        .query<{ n: number }, []>(
+          `select count(*) n from member_link where unseal(token) is null and not (who = 1 and label is null)`,
+        )
+        .get()!.n;
   if (lost)
     throw new Error(
       `LINK_KEY isn't the key ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,

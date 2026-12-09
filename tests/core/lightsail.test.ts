@@ -22,8 +22,8 @@ afterEach(() => {
 });
 
 /** The example on a store of its own: every test starts from nothing but the first member. */
-function start() {
-  const { db, server } = lists(":memory:", 0, "foo");
+function start(key = "") {
+  const { db, server } = lists(":memory:", 0, "foo", key);
   stops.push(() => server.stop(true));
   const at = `http://localhost:${server.port}`;
 
@@ -600,7 +600,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     `insert into link (token, who, label) values ('old-root', 1, null), ('sams', 2, null), ('agents', 2, 'claude')`,
   );
   old.close();
-  const { db, server } = lists(file, 0, "foo");
+  const { db, server } = lists(file, 0, "foo", "a key");
   stops.push(() => (server.stop(true), db.close(), require("node:fs").rmSync(file, { force: true })));
   // its links open what they did, and none is kept as it is
   expect(db.query(`select unseal(token) token, who, label from link order by 1`).all()).toEqual([
@@ -617,12 +617,11 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { step: "links are kept in member_link" },
     { step: "a member may be an agent, and keeps what their invitation said" },
     { step: "a link may have an end" },
-    { step: "links are kept sealed" },
   ]);
 });
 
-test("a link is kept sealed: the store holds none as it is, and without the key none is opened", async () => {
-  const { db, page } = start();
+test("with a key said, a link is kept sealed: the store holds none as it is, and without the key none is opened", async () => {
+  const { db, page } = start("a key");
   const root = await page("foo");
   await root.say({ open: "members" });
   const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
@@ -645,7 +644,6 @@ test("a link is kept sealed: the store holds none as it is, and without the key 
     null,
   ]);
   expect(other.seal(link)).not.toBe(kept);
-  expect(() => seals(db, "")).toThrow("LINK_KEY isn't set");
   // however a link is made, it isn't kept as it is
   expect(() => db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow("a link is kept sealed");
 });
@@ -776,9 +774,40 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   expect([runs, fresh.query(`select count(*) n from brought_forward`).get()]).toEqual([1, { n: 2 }]);
 });
 
-test("the example doesn't start without its first link, or the key its links are sealed with", () => {
+test("the example doesn't start without its first link", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
-  expect(() => lists(":memory:", 0, "foo", "")).toThrow("LINK_KEY isn't set");
+});
+
+test("with no key said a link is kept as it is; a key said later seals each where it stands; and then it is needed", async () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-nokey-${process.pid}.sqlite`;
+  const door = async (port: number, link: string) =>
+    (await fetch(`http://localhost:${port}/mcp/${link}`, { method: "POST", body: "{}" })).status;
+  // no key: among people who trust each other, a link is kept as it is, and SQL's `seal` says what it's given
+  const plain = lists(file, 0, "foo");
+  plain.db.run(`insert into document (who, doc, kind, body) values (1, 'members', 'a-link', '{"name":"claude"}')`);
+  const { token } = plain.db
+    .query<{ token: string }, []>(`select token from member_link where label = 'claude'`)
+    .get()!;
+  expect(token).toMatch(/^[0-9a-f]{32}$/);
+  expect(plain.db.query(`select seal('x') s, unseal('x') u, seal(null) n`).get()).toEqual({ s: "x", u: "x", n: null });
+  expect(plain.db.query(`select token from member_link where who = 1 and label is null`).get()).toEqual({
+    token: "foo",
+  });
+  expect(await door(plain.server.port!, token)).toBe(202);
+  plain.server.stop(true);
+  plain.db.close();
+  // a key said for the first time: each link is sealed where it stands, and opens what it did
+  const kept = lists(file, 0, "foo", "a key");
+  expect(kept.db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect(await door(kept.server.port!, token)).toBe(202);
+  expect(() => kept.db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow(
+    "a link is kept sealed",
+  );
+  kept.server.stop(true);
+  kept.db.close();
+  // and from then on it is needed: without it, nothing would open, so it doesn't start
+  expect(() => lists(file, 0, "foo")).toThrow("This store's links are sealed: say LINK_KEY");
+  require("node:fs").rmSync(file, { force: true });
 });
 
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
@@ -847,7 +876,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
 
   // in production (`fresh = false`) the shell is fetched once and kept
   let shells = 0;
-  const prod = lightsail(db, "lightsail");
+  const prod = lightsail(db);
   const srv = Bun.serve({
     port: 0,
     routes: {

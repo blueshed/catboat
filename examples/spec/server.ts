@@ -21,10 +21,10 @@ Of a point you write two fields: \`text\`, of your own points, and \`ticked\`, o
 - If you don't agree, leave it unticked and say why in a point of your own. Name what you answer in words, or by its id, which the page shows beside who said it.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
- * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
+ * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY ?? "";
 
 export function spec(
   file = process.env.SPEC ?? `${import.meta.dir}/spec.sqlite`,

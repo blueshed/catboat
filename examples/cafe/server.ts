@@ -28,10 +28,10 @@ Worked calls:
 An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, and doesn't make or change links.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
- * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
+ * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY ?? "";
 
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
@@ -67,6 +67,8 @@ export function cafe(
   });
   // the first member is front of house
   members(db, sql, { key, root, said: { front: 1 } });
+  // a key said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
+  if (key) db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
   const s = lightsail(db, key);
 
   const server = Bun.serve({

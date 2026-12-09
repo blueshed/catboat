@@ -642,7 +642,7 @@ test("a store from when the café's members were its own is brought forward: rol
   `);
   old.close();
   const starts = () => {
-    const { db, server } = cafe(file, 0, "foo");
+    const { db, server } = cafe(file, 0, "foo", "a key");
     stops.push(() => (server.stop(true), db.close()));
     return { db, at: `http://localhost:${server.port}` };
   };

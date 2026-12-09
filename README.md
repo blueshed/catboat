@@ -62,13 +62,16 @@ says so. One page is spared: the one whose own write replaced its own link. It s
 one and hears it, so it can send its browser there. (So a person has one link of their own. And
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
-**A link is kept sealed.** `lightsail(db, key)`: the key is what links are sealed with, and `token`
-is the link as it's kept, never as it opens. So a copy of the store's file, without the key, gives no
-link. The same link is always sealed the same way, so one is found by its seal; and with the key a
-seal is opened again, to say a link to whoever may be told it. Both are SQL's too: a trigger that
-makes a link keeps `seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`.
-The key is long, unguessable, and kept where the store isn't (the examples read `LINK_KEY`). It isn't
-changed: a store's links are opened only by the key that sealed them, and a start with another says so.
+**A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
+`lightsail(db)` asks for nothing. Say a key, `lightsail(db, key)`, and `token` is the link as it's
+kept, never as it opens: a copy of the store's file, without the key, gives no link. The same link
+is always sealed the same way, so one is found by its seal; and with the key a seal is opened again,
+to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
+`seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no key they say
+what they're given. A key is long, unguessable, and kept where the store isn't (the examples read
+`LINK_KEY`). Said for the first time, it seals each link where it stands. After that it is needed, and
+isn't changed: a store's links are opened only by the key that sealed them, and a start without it,
+or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
 closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
@@ -82,7 +85,7 @@ take (`lightsail/members`):
 
 ```ts
 members(db, sql, { key, root }); // around the app's own SQL: its tables and views before, its rules after
-const s = lightsail(db, key);
+const s = lightsail(db, key); // key: only if links are to be kept sealed
 ```
 
 The app's `document` says who's in with `union all select * from members`, and asks for whom a who
@@ -206,7 +209,7 @@ words about its documents: `door(s, words)`.
 
 | Import               | What it is                                                              |
 | -------------------- | ----------------------------------------------------------------------- |
-| `lightsail`          | `lightsail(db, key)`: the join (`src/lightsail.ts`)                     |
+| `lightsail`          | `lightsail(db)`: the join (`src/lightsail.ts`)                          |
 | `lightsail/door`     | `door(s, words)`: the MCP route                                         |
 | `lightsail/members`  | `members(db, sql, { key, root })`: the trust network, around an app     |
 | `lightsail/files`    | `files(s, store)`: the files route; `folder(path)`, a store             |
