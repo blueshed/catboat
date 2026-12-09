@@ -4,13 +4,13 @@ import { AGENT, asks, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
   `${icon(AGENT, "kind", "Agent")}<button part="words"></button>` +
-    `<input part="until" type="date" aria-label="The last day this link opens" title="The last day this link opens" />` +
     `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
+    `<label part="ends" title="The last day this link opens: none, and it doesn’t end">until <input part="until" type="date" /></label>` +
     asks("Delete the link “{name}”? An agent using it is shut out.", "Delete"),
 );
 
-/** A link I made for an agent, begun with a robot in my colour: its name copies it; its day is the last it
- * opens (none: it doesn't end); ↻ replaces it; × takes it away, asked first. */
+/** A link I made for an agent, begun with a robot in my colour: its name copies it; ↻ replaces it; × takes it
+ * away, asked first; and beneath, the last day it opens (none: it doesn't end). */
 export class ALink extends Thing {
   static observedAttributes = ["name", "until"];
 

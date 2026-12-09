@@ -191,21 +191,17 @@ test("a list is made, opened by its link, and worked", async () => {
     Object.defineProperty(pick, "files", { value: files, configurable: true });
     pick.dispatchEvent(new Event("change"));
   };
-  const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
   give(); // none chosen after all: nothing is asked
-  expect(file.hidden).toBe(true);
+  expect(part(milk, "file")).toBeNull();
   give(new File([new Uint8Array([137, 80, 78, 71])], "carton.png"));
   await until(() => milk.hasAttribute("file"), "the picture");
-  // a picture is shown small, and opens: read through the list, which holds it
+  // a picture is shown small, named by the item's words, and opens: read through the list, which holds it
+  const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
   const at = `/file/${milk.getAttribute("file")!.slice(5)}?doc=list%2F1`;
-  expect([
-    file.hidden,
-    file.getAttribute("href"),
-    picture.hidden,
-    picture.getAttribute("src"),
-    kind.textContent,
-  ]).toEqual([false, at, false, at, ""]);
-  expect(file.getAttribute("aria-label")).toBe("The file with “milk”");
+  expect([file.getAttribute("href"), picture.hidden, picture.getAttribute("src"), picture.getAttribute("alt")]).toEqual(
+    [at, false, at, "milk"],
+  );
+  expect([kind.textContent, part(milk, "attach").previousElementSibling]).toEqual(["", file]);
   // given another, that takes its place: what isn't a picture says what kind of thing it is
   give(new File(["oat, not soya"], "which.txt"));
   await until(() => milk.getAttribute("file")?.endsWith(".txt"), "the note");
@@ -220,7 +216,7 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
   list.write("an-item", milk.getAttribute("key"), { file: null });
   await until(() => !milk.hasAttribute("file"), "the file to go");
-  expect(file.hidden).toBe(true);
+  expect(part(milk, "file")).toBeNull();
 
   type($<HTMLInputElement>("#new-share"), "Sam");
   await until(() => $("#list > a-share"), "the share");

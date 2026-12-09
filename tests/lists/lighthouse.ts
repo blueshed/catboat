@@ -14,11 +14,15 @@ const out = join(tmpdir(), `lightsail-lighthouse-${process.pid}.json`);
 const { db, server } = lists(":memory:", 0, "foo");
 db.run(`update member set name = 'Peter' where id = 1`);
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
-db.run(`insert into member_link (who) values (2)`);
-db.run(`insert into member_link (who, label) values (1, 'claude')`);
+db.run(`insert into member_link (token, who) values (seal('sams'), 2)`);
+db.run(
+  `insert into member_link (token, who, label, until) values (seal('claudes'), 1, 'claude', '2999-01-01T00:00:00Z')`,
+);
 db.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
 db.run(`insert into share (list, member) values (1, 2)`);
-db.run(`insert into item (list, text, done) values (1, 'milk', 0), (1, 'bread', 1)`);
+db.run(
+  `insert into item (list, text, done, file) values (1, 'milk', 0, 'file:${"0".repeat(64)}.txt'), (1, 'bread', 1, null)`,
+);
 
 try {
   const args = [

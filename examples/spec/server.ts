@@ -23,7 +23,7 @@ Of a point you write two fields: \`text\`, of your own points, and \`ticked\`, o
  * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY ?? (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
 
 export function spec(
   file = process.env.SPEC ?? `${import.meta.dir}/spec.sqlite`,

@@ -22,6 +22,10 @@ A write names the document it goes through, and the kind of thing.
 Each answers what changed in that document, as `read_doc` shows a thing; a thing that has gone
 has `"body": null`. Every page open on it has the change at once.
 
+A field that says `file:…` names a file the app keeps (a picture, a document). A person gives a thing
+its file at their page; you can't send one. You may write a name you have read into another thing of
+the same document, or take it off by writing `null`.
+
 Some fields follow from others (a count, somebody's name beside their id). They are read, never
 written: a write of one changes nothing.
 

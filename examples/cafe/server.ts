@@ -29,7 +29,7 @@ An agent stands for the member who made its link: it sees and does what they may
  * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY ?? (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
 
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,

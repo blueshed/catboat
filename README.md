@@ -9,8 +9,8 @@
 SQL is the transaction. The document is the communication. lightsail is the join between them: a
 query that answers in JSON, and a change that goes back through it.
 
-Bun and its SQLite: nothing else to run it. To develop it: Bun's types, and happy-dom for the
-page's tests.
+Bun and its SQLite: nothing else to run it (files are kept in a folder, or in S3 by Bun's own
+client). To develop it: Bun's types, and happy-dom for the page's tests.
 
 ## A document is a view
 
@@ -62,13 +62,31 @@ says so. One page is spared: the one whose own write replaced its own link. It s
 one and hears it, so it can send its browser there. (So a person has one link of their own. And
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
+**A link is kept sealed.** `lightsail(db, key)`: the key is what links are sealed with, and `token`
+is the link as it's kept, never as it opens. So a copy of the store's file, without the key, gives no
+link. The same link is always sealed the same way, so one is found by its seal; and with the key a
+seal is opened again, to say a link to whoever may be told it. Both are SQL's too: a trigger that
+makes a link keeps `seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`.
+The key is long, unguessable, and kept where the store isn't (the examples read `LINK_KEY`). It isn't
+changed: a store's links are opened only by the key that sealed them, and a start with another says so.
+
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
 closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
 refused, so the page would only guess, and go on trying.
 
-So the trust network is a document like any other. In lists, `members` holds who's in and
-the links you may see; inviting is an add to it, removing is a delete, and the rules are its
-triggers:
+## The trust network
+
+It is a document like any other: `members` holds who's in and the links you may see; inviting is an
+add to it, removing is a delete, and the rules are its triggers. It is written once, for an app to
+take (`lightsail/members`):
+
+```ts
+members(db, sql, { key, root }); // around the app's own SQL: its tables and views before, its rules after
+const s = lightsail(db, key);
+```
+
+The app's `document` says who's in with `union all select * from members`, and asks for whom a who
+asks with `asks (who, member, agent)`. The rules:
 
 - you invite as yourself, and the invitation is a link, made in SQL;
 - you name only yourself;
@@ -78,9 +96,46 @@ triggers:
   change to it replaces it; replaced by its own member, their page goes in by the new one;
 - a member makes links of their own for agents (`a-link`). An agent has a who of its own, which
   stands for its member: it sees and does what they may, but for links. It is told none (not
-  its member's own, not one they gave, not another agent's) and deals in none.
+  its member's own, not one they gave, not another agent's) and deals in none;
+- such a link may have an end (`until`, a moment: `2027-01-31T00:00:00Z`). Past it, it opens
+  nothing and says so (`ended`); given a later end, or none, it opens again;
+- an invitation that says `agent` is an agent's: a member itself, who comes in by the door.
 
-The first member's link is `ROOT_TOKEN`.
+The first member's link is `ROOT_TOKEN`: said at each start, never made.
+
+What an app adds is on its own tables. What goes with a member who is removed is a trigger
+`before delete on member` (lists passes their lists up to whoever invited them). What an invitation
+said is kept as it was said (`member.said`), for the app to make something of: the café reads a
+member's roles from it, and refuses one without (`before insert on member`). An app with links of its
+own besides (the café's customers, by their order's) makes `link` anew:
+`select * from member_links union all …`. And an app that would rather not have a rule refuses it on
+the table (spec, where an agent is always a member, makes no link for one to act as somebody).
+
+`lightsail/a-link` is the row such a link is drawn as: an app's page imports it.
+
+## Files
+
+A thing holds a file by its name, `file:<sha256>.<ext>`: a field of its body like any other, so who
+may give a thing a file, or take it off, is the app's triggers' to say. And a file is let out through
+a document that holds it, to whoever that document is said to: who reads a file is the view's to
+say, as who reads anything is.
+
+```ts
+routes: { ...s.routes, ...files(s, store) } // lightsail/files
+```
+
+- `PUT /file/<its name>` keeps what's sent and answers `file:<sha256>.<ext>`: its name is what's in
+  it, so the same file is kept once. From this site's own pages alone, by a link, and only so big
+  (`{ max }`, 8 MiB unless said).
+- `GET /file/<sha256>.<ext>?doc=<a document>` gives it, if a thing in that document, as the asker
+  sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
+  page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
+  not shown.
+- `store` is anything that gives a file by its name: `folder(path)`, or S3 by Bun's own client
+  (`Bun.s3`, which reads `S3_BUCKET` and the rest, or an `S3Client` of your own).
+
+On the page, a thing asks its document: `this.doc.keep(file)` answers the name to write, and
+`this.doc.href(name)` is where it's read from.
 
 ## The door
 
@@ -97,13 +152,23 @@ words about its documents: `door(s, words)`.
 
 - `src/lightsail.ts`: `lightsail(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
   `Bun.serve`: its shell bundle, the filled page at `path`, and when `carried` a socket taking `?link=…`),
-  `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door.
+  `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door
+  (and `holds`, for files).
 - `src/lightsail-doc.ts`: `<lightsail-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
   document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
   dropped and it tries again, `:state(out)` when it isn't let in and tries no more. In either,
   nothing in a document can be used (it is `inert`) and a write isn't sent: it is refused, in words.
+  `doc.keep(file)` keeps a file and answers its name; `doc.href(name)` is where one is read from.
+- `src/seal.ts`: `seals(db, key)` gives `seal` and `unseal`, and names them in SQL. `lightsail(db, key)`
+  and `members` call it.
+- `src/members.ts`: `members(db, sql, { key, root, said })` puts the trust network around an app's SQL:
+  `src/members.sql` (its tables, `member_links`, `link`, `asks` and the `members` document) before,
+  `src/members.rules.sql` (what a write to `members` means) after. A store from before is brought
+  forward: its links sealed where they stand, so they open what they did.
+- `src/files.ts`: `files(s, store, { max })` is the `/file/:name` route, and `folder(path)` a store.
+- `src/a-link.ts`: `<a-link>`, the row a link made for an agent is drawn as.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
   `src/lightsail.ts` and `src/lightsail-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
@@ -121,8 +186,12 @@ words about its documents: `door(s, words)`.
 
 | Import               | What it is                                                              |
 | -------------------- | ----------------------------------------------------------------------- |
-| `lightsail`          | `lightsail(db)`: the join (`src/lightsail.ts`)                          |
+| `lightsail`          | `lightsail(db, key)`: the join (`src/lightsail.ts`)                     |
 | `lightsail/door`     | `door(s, words)`: the MCP route                                         |
+| `lightsail/members`  | `members(db, sql, { key, root })`: the trust network, around an app     |
+| `lightsail/files`    | `files(s, store)`: the files route; `folder(path)`, a store             |
+| `lightsail/seal`     | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
+| `lightsail/a-link`   | `<a-link>`, the row a link made for an agent is drawn as                |
 | `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |
 | `lightsail/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
 | `lightsail/page.css` | what every page shares; an app's stylesheet imports it                  |
@@ -130,7 +199,8 @@ words about its documents: `door(s, words)`.
 ## The examples
 
 `examples/lists/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
-the page: its view and triggers are made anew at each start.
+the page, but for who's in, which is lightsail's: its view and triggers are made anew at each start.
+An item may hold a file (the paperclip): a picture is shown small, and either opens.
 
 The page is `index.html`: it links `lists.css` (which imports `lightsail/page.css`) and one script,
 `page.ts`, which imports each web component, a file of its own in `components/`. A component's
@@ -148,9 +218,9 @@ bun run dev
 
 (`examples/lists/main.ts` starts it; `examples/lists/server.ts` is the app, which the tests start too.)
 
-Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
-(`NODE_ENV=production` refuses to start without it). `.env.example` says each setting: copy it to
-`.env`.
+Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN` and
+`LINK_KEY` (`NODE_ENV=production` refuses to start without them), and say where files are kept
+(`FILES`, a folder that lasts, or `S3_BUCKET`). `.env.example` says each setting: copy it to `.env`.
 
 ## Spec
 
@@ -159,8 +229,8 @@ agents at the door. Lists, but for whose a point is and whose a tick: an agent i
 itself; a point is its sayer's to change; a tick on it is somebody else's agreement, and a point
 everyone else has ticked is agreed. On the page a point is its words; beneath them who said it,
 in their colour, and its number; and a mark for each of the others, ticked or waited for.
-`spec.sql` is the whole of it beneath the page. It names nothing of lists: like lists, it imports
-only `lightsail/…`. Its story is `feedback/spec-story.md`.
+`spec.sql` is the whole of it beneath the page, but for who's in. It names nothing of lists: like
+lists, it imports only `lightsail/…`. Its story is `feedback/spec-story.md`.
 
 ```bash
 bun run spec
@@ -173,7 +243,8 @@ Port 3440, the same first link.
 `examples/cafe/`: front of house, kitchen, and each customer's own order. A role is the documents
 you're given (`menu`, `orders`, `order/<id>`, `kitchen`, `members`), and roles add; a customer is
 a bearer holding their order's own link (`/order?link=…`), seeing only `order` read-only without
-touching the browser's cookie. `cafe.sql` is the whole of it beneath the page. Its story and spec
+touching the browser's cookie. `cafe.sql` is the whole of it beneath the page, but for who's in: a
+member's roles are what their invitation said. Its story and spec
 are `feedback/cafe-spec.md`.
 
 ```bash

@@ -22,7 +22,7 @@ const words = `Lists, shared by their maker.
  * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY ?? (dev ? "lightsail" : "");
+export const KEY = process.env.LINK_KEY || (dev ? "lightsail" : "");
 /** Where files are kept: a bucket, where S3_BUCKET names one (Bun reads its S3_* settings), else a folder. */
 export const STORE: Store = process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? `${import.meta.dir}/files`);
 

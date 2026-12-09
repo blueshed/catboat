@@ -2,6 +2,57 @@
 
 ## [Unreleased]
 
+- **Links are kept sealed, the trust network is lightsail's, and a thing holds a file** (Peter,
+  9 Dec 2026, of what would make this more than PocketBase for him: "1,2 & 7 - as bun has
+  native s3 too"). Todos 5, 9 and 30.
+  - **A link is kept sealed** (`src/seal.ts`; todo 5). `lightsail(db, key)`: what's in the store
+    is `seal(link)`, never the link. A copy of the file, without the key, opens nothing (tested:
+    the store's bytes say no link). The same link is sealed the same way each time (AES-256-CTR
+    from a mark of the link, HMAC-SHA256, the key stretched by scrypt), so a link is found by
+    its seal, and `unseal` gives it back to say to whoever may be told. Both are SQL's too.
+    The examples read `LINK_KEY`: `lightsail` on your own machine, and with
+    `NODE_ENV=production` they don't start without it. A start with another key than a store's
+    links were sealed with says so, and stops (todo 36).
+    - A store from before is brought forward where it stands: each link sealed, so it opens
+      what it did. Nobody is sent a new one.
+    - However a link is made, it isn't kept as it is (`link_sealed`, a trigger).
+    - What it costs (`bun run bench members`, this machine, before and after): 100 people each
+      with a list and the members open, 27 ms a write and 39; 300, 234 and 204; much kept and
+      thirty at their pages, 77 and 84 of 100, 791 and 809 of 1000. Whoever sees many links has
+      each unsealed when their members are asked.
+  - **The trust network, once** (`lightsail/members`; todos 9 and 30). `members(db, sql,
+{ key, root })` goes around an app's own SQL: `member`, `member_link`, `member_links`,
+    `link`, `asks` and the `members` document before it, the rules after. Lists, spec and the
+    café take it, and each lost its own sixty lines. What an app adds is on its own tables: what
+    goes with a member removed (`before delete on member`), and what it makes of an invitation
+    (`member.said`: the café's roles). The café makes `link` anew for its customers' links.
+    - An invitation that says `agent` is an agent's: a member itself (as spec's always were).
+      **Spec's agents are now told no link**, their own included, as lists' and the café's
+      aren't; and in spec a link can now be replaced by whoever gave it (todo 23, through the
+      document).
+    - **A link made for an agent may have an end** (`until`). Past it, it opens nothing and
+      says `ended`. At the page it is a day beneath the link's name (`lightsail/a-link`, the
+      row, shared by lists and the café).
+    - A spec or café store from before isn't brought forward: it says so at the start
+      ("start it anew"). Neither was deployed. Lists' is.
+  - **Files** (`lightsail/files`). A thing holds a file by its name, `file:<sha256>.<ext>`,
+    and a file is let out through a document that holds it, to whoever that document is said
+    to. So the view says who reads a file, and the triggers who gives one. `PUT /file/<name>`
+    keeps it (its name is its content's; 8 MiB unless said); `GET /file/<name>?doc=…` gives
+    it. Kept in a folder (`folder(path)`) or in S3 by Bun's own client (`Bun.s3`): tested
+    against a pretend bucket, not a real one. What's given is never this site's own page: it
+    runs nothing (`content-security-policy: sandbox`), is what its name says (`nosniff`), and
+    what isn't a picture or a sound is taken down, not shown.
+    - Lists: an item may hold one. The paperclip gives it; a picture is shown small.
+      `FILES` says the folder, or `S3_BUCKET` the bucket.
+    - Not built: todos 33 (nothing sweeps, and anyone with a link may keep files), 34 (whole,
+      in memory, no ranges), 35 (an agent neither gives nor reads one), 38.
+  - **Before lists is deployed again**: set `LINK_KEY` on Railway (it won't start without it),
+    and `FILES=/data/files` (or a bucket), or its files go with each deploy. Not done: it is
+    Peter's to do.
+  - 70 tests, every line and function; Lighthouse 100, 100, 100, 100 (desktop and mobile, run
+    here with Playwright's Chromium by `CHROME_PATH`).
+
 - **The apps wear the logo** (Peter added `artwork/`, 8 Dec 2026; "Yes, add it"): the sail is
   the tab icon of lists, spec and the café's two pages, one file (`artwork/lightsail-icon.svg`)
   in place of four copies of a blue dot. Bun bundles it with each page; served in production

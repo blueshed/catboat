@@ -2,7 +2,7 @@ import { CLIP, define, drop, icon, template, Thing } from "lightsail/thing";
 
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>` +
-    `<a part="file" target="_blank" rel="noopener" hidden><img part="picture" alt="" hidden /><span part="type"></span></a>` +
+    `<a part="file" target="_blank" rel="noopener"><img part="picture" hidden /><span part="type"></span></a>` +
     `<button part="does attach" aria-label="Give it a file" title="Give it a file">${icon(CLIP, "clip")}</button>` +
     `<input part="pick" type="file" aria-label="A file for this item" hidden />${drop("Remove")}`,
 );
@@ -14,9 +14,12 @@ const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
  * it), a paperclip that gives it one in place of any it has, and × to take it away. */
 export class AnItem extends Thing {
   static observedAttributes = ["text", "done", "file"];
+  /** Where its file opens: in its row only while it holds one. */
+  readonly #file = this.$<HTMLAnchorElement>("file");
 
   constructor() {
     super(display);
+    this.#file.remove();
     this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
     const pick = this.$<HTMLInputElement>("pick");
     this.$("attach").addEventListener("click", () => pick.click());
@@ -36,16 +39,17 @@ export class AnItem extends Thing {
     this.$("words").textContent = text;
     this.$("toggle").ariaChecked = String(this.done);
     const file = this.getAttribute("file");
-    const [link, picture] = [this.$<HTMLAnchorElement>("file"), this.$<HTMLImageElement>("picture")];
-    link.hidden = !file;
-    if (!file) return;
+    if (!file) return void this.#file.remove();
+    const [picture, kind] = [this.#file.querySelector("img")!, this.#file.querySelector("span")!];
     const at = this.doc.href(file);
-    link.href = at;
-    link.setAttribute("aria-label", `The file with “${text}”`);
+    this.#file.href = at;
+    // a picture is named by the item's words; anything else by what kind of thing it says it is
     picture.hidden = !PICTURE.test(file);
+    picture.alt = text;
     if (picture.hidden) picture.removeAttribute("src");
     else picture.src = at;
-    this.$("type").textContent = picture.hidden ? file.slice(file.lastIndexOf(".") + 1) : "";
+    kind.textContent = picture.hidden ? file.slice(file.lastIndexOf(".") + 1) : "";
+    this.$("attach").before(this.#file);
   }
 }
 define("an-item", AnItem);

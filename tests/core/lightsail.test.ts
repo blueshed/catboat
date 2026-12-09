@@ -637,7 +637,7 @@ test("a link is kept sealed: the store holds none as it is, and without the key 
     null,
   ]);
   expect(other.seal(link)).not.toBe(kept);
-  expect(() => seals(db, "")).toThrow("links are sealed with a key");
+  expect(() => seals(db, "")).toThrow("LINK_KEY isn't set");
   // however a link is made, it isn't kept as it is
   expect(() => db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow("a link is kept sealed");
 });
@@ -728,8 +728,9 @@ test("a store whose members were an example's own, kept another way, isn't broug
   }
 });
 
-test("the example doesn't start without its first link", () => {
+test("the example doesn't start without its first link, or the key its links are sealed with", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
+  expect(() => lists(":memory:", 0, "foo", "")).toThrow("LINK_KEY isn't set");
 });
 
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {

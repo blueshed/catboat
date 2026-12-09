@@ -13,7 +13,7 @@ const halves = new Map<string, [Buffer, Buffer]>();
 /** `seal(link)` and `unseal(kept)`, for the page's side of the server and, by those names, in SQL: an app's
  * triggers seal the links they make, and its view unseals one for whoever it's said to. */
 export function seals(db: Database, key: string) {
-  if (!key) throw new Error("links are sealed with a key: there is none");
+  if (!key) throw new Error("LINK_KEY isn't set: it is what links are sealed with");
   if (!halves.has(key)) {
     const both = scryptSync(key, "lightsail", 64);
     halves.set(key, [both.subarray(0, 32), both.subarray(32)]);

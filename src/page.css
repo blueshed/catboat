@@ -346,17 +346,24 @@ a-member::part(name) {
   min-inline-size: 0;
   padding: 0.3rem 0.25rem 0.3rem 0.35rem;
 }
-/* a link made for an agent: the last day it opens is a field as plain as its name, and past it the link is
-   struck through */
-a-link::part(until) {
-  flex: none;
-  font: inherit;
+/* a link made for an agent: the last day it opens stands beneath its name, as plain as its name is; past it,
+   the link is struck through */
+a-link {
+  flex-wrap: wrap;
+}
+a-link::part(ends) {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding: 0 0 0.3rem 1.9rem;
   font-size: 0.9em;
+  opacity: 0.6;
+}
+a-link::part(until) {
+  font: inherit;
   color: inherit;
   background: none;
   border: 0;
   padding: 0;
-  opacity: 0.6;
 }
 a-link::part(until):focus-visible {
   outline: 2px solid var(--blue);
