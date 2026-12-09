@@ -688,3 +688,19 @@ test("a store from when the café's members were its own is brought forward: rol
   const again = starts();
   expect(again.db.query(`select count(*) n from member`).get()).toEqual({ n: 2 });
 });
+
+test("a café whose customers' links were sealed doesn't start with another key, though only the first member is in", () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-cafe-key-${process.pid}.sqlite`;
+  const first = cafe(file, 0, "foo", "one key");
+  first.db.run(`insert into document (who, doc, kind, body) values (1, 'orders', 'an-order', '{"label":"Table 4"}')`);
+  first.server.stop(true);
+  first.db.close();
+  expect(() => cafe(file, 0, "foo", "another key")).toThrow(
+    "LINK_KEY isn't the key 1 of this store's orders' links were sealed with",
+  );
+  const again = cafe(file, 0, "foo", "one key");
+  expect(again.db.query(`select count(*) n from orders`).get()).toEqual({ n: 1 });
+  again.server.stop(true);
+  again.db.close();
+  require("node:fs").rmSync(file, { force: true });
+});

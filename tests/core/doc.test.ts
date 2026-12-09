@@ -139,6 +139,13 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   expect(await list.keep(new File([], "nothing.png"))).toBeUndefined();
   expect(said()).toBe("there is nothing in that file");
   $("#no").textContent = "";
+  // not sent at all (no server to be had), it is said, and nothing is thrown
+  const real = globalThis.fetch;
+  globalThis.fetch = (() => Promise.reject(new Error("no server"))) as unknown as typeof fetch;
+  expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
+  globalThis.fetch = real;
+  expect(said()).toBe("That file wasn’t kept: try again in a moment.");
+  $("#no").textContent = "";
 });
 
 test("a socket lost is opened again, and every document with it", async () => {

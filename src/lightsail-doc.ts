@@ -138,9 +138,10 @@ export class LightsailDoc extends HTMLElement {
   /** Keep a file, and answer its name (`file:…`) for a thing's body to hold; or nothing, and say why. */
   async keep(file: Blob, name = (file as File).name || "file") {
     const to = new URL(`/file/${encodeURIComponent(name)}?${this.#link}`, location.origin);
-    const res = await fetch(to, { method: "PUT", body: file });
-    const words = await res.text();
-    if (res.ok) return words;
+    // not sent at all (no server to be had) is said as a refusal is: never thrown
+    const res = await fetch(to, { method: "PUT", body: file }).catch(() => null);
+    const words = res ? await res.text() : "That file wasn’t kept: try again in a moment.";
+    if (res?.ok) return words;
     this.hear({ no: words } as Said);
   }
   /** Where a file that a thing in this document holds is read from. */

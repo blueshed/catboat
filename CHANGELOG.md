@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- **Review 008 (Gemini's, `feedback/008-482ac2b.md`), done.** Its two real findings came from
+  making the key optional the day before.
+  - **A key is said once for a store** (finding 1). Told to the members and not to the join, or
+    the other way round, an app started, opened nothing, and said nothing. Now
+    `members(db, sql, { key })` says it and `lightsail(db)` has the same; said two ways, it
+    stops and says so.
+  - **The café checks its customers' links against the key** (2), as the members' are: a start
+    that would leave every order's link dead says how many, and stops.
+  - **With no key said a store is plain SQLite again** (3, and review 007's): the SQL is run as
+    it reads without `seal(…)` and `unseal(…)` (`plain`, in `lightsail/seal`), so `sqlite3`, or
+    anything else, reads it. Tested from a second connection that knows nothing of lightsail.
+    The sealing itself had its second reader: sound.
+  - **The file route** (5): a link in its address is taken only where an app says its pages
+    carry one (`files(s, store, { carried: true })`); a file is measured as it arrives, not
+    after it is all here; what's given says `referrer-policy: no-referrer`; and a file that
+    couldn't be sent at all is said at the page, not thrown.
+  - **Tidied** (6): `SEALED` is the module's own; the join's first lines no longer say links
+    are always sealed; an agent link's row is styled once, in `page.css`; the café doesn't
+    seal twice.
+  - Not done: 4, a file's name is a key to it for whoever once saw it (todo 41).
+  - 77 tests, every line and function; Lighthouse 100, 100, 100, 100. `src/` is 1,691 lines.
+
 - **An agent keeps a file, and reads one** (Peter, 9 Dec 2026, asked whether Claude could put
   pictures on his shopping by its link: "yes the mcp should give back a secure upload path?").
   It couldn't: an agent's link kept no file (todo 35). Now the door of an app that keeps files

@@ -4,7 +4,6 @@ import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
 import { forward, has } from "lightsail/forward";
 import { members } from "lightsail/members";
-import { seals } from "lightsail/seal";
 
 import sql from "./cafe.sql" with { type: "text" };
 import page from "./index.html";
@@ -43,7 +42,6 @@ export function cafe(
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
   // a store from when the café's members were its own: their roles in columns of their own, their links by
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
-  seals(db, key);
   forward(db)("members are lightsail's", () => {
     if (!has(db, "member", "front")) return;
     db.run(`
@@ -62,13 +60,19 @@ export function cafe(
       drop index if exists member_link_member;
       drop index if exists member_link_own;
       alter table member_link rename column member to who;
-      update orders set token = seal(token);
     `);
   });
   // the first member is front of house
   members(db, sql, { key, root, said: { front: 1 } });
   // a key said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
-  if (key) db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
+  if (key) {
+    db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
+    // and each must open with this key, as a member's must: a start that would leave customers out says so
+    const { lost } = db
+      .query<{ lost: number }, []>(`select count(*) lost from orders where unseal(token) is null`)
+      .get()!;
+    if (lost) throw new Error(`LINK_KEY isn't the key ${lost} of this store's orders' links were sealed with.`);
+  }
   const s = lightsail(db, key);
 
   const server = Bun.serve({

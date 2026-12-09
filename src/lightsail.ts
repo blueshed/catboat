@@ -1,6 +1,6 @@
 // lightsail: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
 // `link (token, who, label)`: a person's own (label null), or one made for an agent (its name). Its token is
-// the link as it's kept, sealed (`seal`, in SQL too): the store never holds what opens.
+// the link as it's kept: as it is, or sealed where a key is said (`seal`, in SQL too).
 // Read is select. Write is insert, update or delete on the view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
 
@@ -28,8 +28,9 @@ export const here = (req: Request) => {
 };
 
 /** `key`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
- * With none, a link is kept as it is. */
-export function lightsail(db: Database, key = "") {
+ * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { key })`,
+ * `lightsail(db)` has the same. */
+export function lightsail(db: Database, key?: string) {
   const { seal } = seals(db, key);
   // each document someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);

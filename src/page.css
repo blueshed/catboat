@@ -349,7 +349,25 @@ a-member::part(name) {
 /* a link made for an agent: the last day it opens stands beneath its name, as plain as its name is; past it,
    the link is struck through */
 a-link {
+  order: 1;
   flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+a-link::part(words) {
+  cursor: pointer;
+  padding: 0.3rem 0.25rem 0.3rem 0.35rem;
+}
+@media (hover: hover) {
+  a-link:hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+}
+@media (pointer: coarse) {
+  a-link::part(words) {
+    min-block-size: var(--target);
+  }
 }
 a-link::part(ends) {
   flex: 1 0 100%;

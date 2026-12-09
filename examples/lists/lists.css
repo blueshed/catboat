@@ -10,13 +10,9 @@ a-share {
 }
 @media (hover: hover) {
   a-list:hover,
-  an-item:hover,
-  a-link:hover {
+  an-item:hover {
     background: color-mix(in srgb, currentColor 7%, transparent);
   }
-}
-a-link::part(words) {
-  cursor: pointer;
 }
 a-list,
 the-list {
@@ -129,12 +125,6 @@ a-share {
 a-share:not([mine="1"]) {
   padding-inline-end: 0.6rem;
 }
-a-link {
-  order: 1;
-  font-size: 0.85rem;
-  gap: 0.25rem;
-  padding: 0 0.25rem 0 0;
-}
 the-list:not([mine="1"])::part(does),
 a-share:not([mine="1"])::part(does) {
   display: none;
@@ -145,15 +135,9 @@ an-item {
 an-item::part(toggle) {
   padding: 0.35rem 0.25rem 0.35rem 0.5rem;
 }
-a-link::part(words) {
-  padding: 0.3rem 0.25rem 0.3rem 0.35rem;
-}
 @media (pointer: coarse) {
   an-item::part(toggle) {
     padding-block: 0.55rem;
-  }
-  a-link::part(words) {
-    min-block-size: var(--target);
   }
   a-share {
     padding-block: 0.1rem;

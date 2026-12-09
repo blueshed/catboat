@@ -57,10 +57,19 @@ test("a file is kept by what's in it, and let out through a document that holds 
   expect((await get(name, "?doc=list/1", "lukes")).status).toBe(404);
   expect((await get(name, "?doc=lists")).status).toBe(404);
   expect((await get(name, "")).status).toBe(404);
-  // by a link carried in the address, as a page that carries its link asks
-  expect((await fetch(`${at}/file/${name}?doc=list/1&link=sams`)).status).toBe(200);
-  expect(await answer(fetch(`${at}/file/${name}?doc=list/1&link=nobodys`))).toEqual([401, "That link opens nothing."]);
+  // where it was asked from is nobody else's to learn
+  expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  // a link in the address is taken only where an app says its pages carry one: lists' don't
+  expect((await fetch(`${at}/file/${name}?doc=list/1&link=sams`)).status).toBe(401);
   expect((await fetch(`${at}/file/${name}?doc=list/1`)).status).toBe(401);
+  const carrying = Bun.serve({
+    port: 0,
+    routes: { ...files(lightsail(db), folder(dir), { carried: true }) },
+  });
+  stops.push(() => carrying.stop(true));
+  const by = (link: string) => fetch(`${carrying.url.origin}/file/${name}?doc=list/1&link=${link}`);
+  expect((await by("sams")).status).toBe(200);
+  expect(await answer(by("nobodys"))).toEqual([401, "That link opens nothing."]);
 
   // a name that is no file's, and a file its store has lost
   expect((await get("../lists.sqlite", "?doc=list/1")).status).toBe(404);

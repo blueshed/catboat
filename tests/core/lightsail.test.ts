@@ -775,6 +775,49 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   expect([runs, fresh.query(`select count(*) n from brought_forward`).get()]).toEqual([1, { n: 2 }]);
 });
 
+test("a key is said once for a store: asked again it is the same, and said two ways it stops", async () => {
+  const { members } = await import("lightsail/members");
+  const { plain } = await import("lightsail/seal");
+  const sql = `drop view if exists document; create view document (who, doc, kind, id, body) as select * from members;`;
+  // said to the members, the join has it without being told
+  const sealed = new Database(":memory:");
+  members(sealed, sql, { key: "a key", root: "foo" });
+  expect(lightsail(sealed).who("foo")).toBe(1);
+  expect(lightsail(sealed, "a key").who("foo")).toBe(1);
+  // half an app sealing and half not would open nothing and say nothing: it says so, either way round
+  expect(() => lightsail(sealed, "another")).toThrow("this one was told two things");
+  expect(() => lightsail(sealed, "")).toThrow("this one was told two things");
+  const open = new Database(":memory:");
+  members(open, sql, { root: "foo" });
+  expect(lightsail(open).who("foo")).toBe(1);
+  expect(() => lightsail(open, "a key")).toThrow("this one was told two things");
+  // SQL as it reads with no key: `seal` and `unseal` gone, whatever is inside them left
+  expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
+    "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
+  );
+});
+
+test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs lightsail", () => {
+  const dir = require("node:os").tmpdir();
+  const read = (key: string) => {
+    const file = `${dir}/lightsail-plain-${process.pid}-${key || "none"}.sqlite`;
+    const { db, server } = lists(file, 0, "foo", key);
+    db.run(`insert into document (who, doc, kind, body) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
+    server.stop(true);
+    db.close();
+    // another connection, as `sqlite3` or a backup tool would be: it knows nothing of lightsail
+    const other = new Database(file);
+    try {
+      return other.query(`select count(*) n from document where who = 1 and doc = 'members'`).get();
+    } finally {
+      other.close();
+      require("node:fs").rmSync(file, { force: true });
+    }
+  };
+  expect(read("")).toEqual({ n: 2 });
+  expect(() => read("a key")).toThrow("no such function: unseal");
+});
+
 test("the example doesn't start without its first link", () => {
   expect(() => lists(":memory:", 0, "")).toThrow("ROOT_TOKEN isn't set");
 });

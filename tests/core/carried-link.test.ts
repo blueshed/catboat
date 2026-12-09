@@ -32,7 +32,7 @@ const server = Bun.serve({
     ...s.page("/", shell, { fresh: true }),
     ...s.page("/carry", shell, { fresh: true, carried: true }),
     ...s.routes,
-    ...files(s, folder(dir)),
+    ...files(s, folder(dir), { carried: true }),
   },
   websocket: s.websocket,
 });

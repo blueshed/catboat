@@ -123,8 +123,7 @@ a-ticket::part(action) {
 /* Menu dishes */
 @media (hover: hover) {
   a-dish:hover,
-  an-order:hover,
-  a-link:hover {
+  an-order:hover {
     background: color-mix(in srgb, currentColor 7%, transparent);
   }
 }
@@ -314,16 +313,6 @@ a-member::part(role) {
   opacity: 0.7;
   white-space: nowrap;
 }
-a-link {
-  order: 1;
-  font-size: 0.85rem;
-  gap: 0.25rem;
-  padding: 0 0.25rem 0 0;
-}
-a-link::part(words) {
-  cursor: pointer;
-  padding: 0.3rem 0.25rem 0.3rem 0.35rem;
-}
 
 /* Narrow viewports: the café's wider sidebar stacks sooner than lists and spec. */
 @media (pointer: coarse) {
@@ -343,8 +332,7 @@ a-link::part(words) {
     font-size: 0.95rem;
     padding: 0.45rem 0.85rem;
   }
-  a-dish::part(words),
-  a-link::part(words) {
+  a-dish::part(words) {
     min-block-size: var(--target);
   }
   a-dish::part(count),

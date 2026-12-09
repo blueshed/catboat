@@ -8,7 +8,7 @@ import type { Database } from "bun:sqlite";
 import { forward, has } from "./forward.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import tables from "./members.sql" with { type: "text" };
-import { seals } from "./seal.ts";
+import { plain, seals } from "./seal.ts";
 
 type Options = {
   /** What links are sealed with, if they are: as `lightsail(db, key)` is told. */
@@ -21,13 +21,15 @@ type Options = {
 
 export function members(db: Database, sql: string, { key, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
-  const { sealed } = seals(db, key);
+  const { sealed } = seals(db, key ?? "");
+  // with no key said the SQL is as it reads without `seal` and `unseal`: plain SQLite
+  const said_ = (text: string) => (sealed ? text : plain(text));
   const step = forward(db);
   step("links are kept in member_link", () => {
     // a store from before agents had a who of their own kept them in a table called `link`
     if (has(db, "link", "id")) db.run(`alter table link rename to member_link`);
   });
-  db.run(tables);
+  db.run(said_(tables));
   step("a member may be an agent, and keeps what their invitation said", () => {
     if (!has(db, "member", "agent")) db.run(`alter table member add column agent integer default 0`);
     if (!has(db, "member", "said")) db.run(`alter table member add column said default '{}'`);
@@ -55,8 +57,8 @@ export function members(db: Database, sql: string, { key, root, said = {} }: Opt
       `LINK_KEY isn't the key ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,
     );
 
-  db.run(sql);
-  db.run(rules);
+  db.run(said_(sql));
+  db.run(said_(rules));
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);
   db.run(`delete from member_link where who = 1 and label is null`);

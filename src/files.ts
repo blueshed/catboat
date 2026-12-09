@@ -48,8 +48,9 @@ export const paths =
   };
 
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
- * may be. */
-export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024 } = {}) {
+ * may be. `carried`: an app with a page whose link is in its address (`s.page(…, { carried: true })`) says
+ * so, and only then is a link taken from this route's address too. */
+export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carried = false } = {}) {
   const no = (status: number, words: string) => new Response(words, { status });
 
   /** Keep what's sent, and answer its name: for the page to write into a thing. Its name is its content's, so
@@ -57,9 +58,15 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024 } = {}
   async function keep(req: BunRequest<"/file/:name">) {
     if (!here(req)) return no(403, "not from here");
     if (Number(req.headers.get("content-length")) > max) return no(413, "that file is too big");
-    const bytes = await req.bytes();
+    // read as it comes, and no further than it may be: what it says of its own length may be nothing
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of req.body ?? []) {
+      if ((size += part.length) > max) return no(413, "that file is too big");
+      parts.push(part);
+    }
+    const bytes = Buffer.concat(parts);
     if (!bytes.length) return no(400, "there is nothing in that file");
-    if (bytes.length > max) return no(413, "that file is too big");
     const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
     const name = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
     const kept = store.file(name);
@@ -82,6 +89,8 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024 } = {}
         // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
         "content-security-policy": "sandbox; default-src 'none'",
         "x-content-type-options": "nosniff",
+        // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
+        "referrer-policy": "no-referrer",
         "content-disposition": SHOWN.test(type) ? "inline" : "attachment",
       },
     });
@@ -97,7 +106,7 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024 } = {}
       const held = pass == null ? undefined : passes(s).get(pass);
       const me =
         pass == null
-          ? s.who(at.get("link") ?? req.cookies.get("link"))
+          ? s.who((carried ? at.get("link") : null) ?? req.cookies.get("link"))
           : held && held.until > Date.now()
             ? held.who
             : null;
