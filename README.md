@@ -242,9 +242,9 @@ bun run dev
 
 (`examples/lists/main.ts` starts it; `examples/lists/server.ts` is the app, which the tests start too.)
 
-Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN` and
-`LINK_KEY` (`NODE_ENV=production` refuses to start without them), and say where files are kept
-(`FILES`, a folder that lasts, or `S3_BUCKET`). `.env.example` says each setting: copy it to `.env`.
+Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
+(`NODE_ENV=production` refuses to start without it), and say where files are kept (`FILES`, a
+folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed. `.env.example` says each setting: copy it to `.env`.
 
 ## Spec
 
