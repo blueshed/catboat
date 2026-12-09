@@ -32,14 +32,17 @@ const FILE = tool(
 
 /** The app's own words for an agent go after the door's. An app that keeps files says where an agent may
  * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
-export function door(s: Lightsail, words = "", file?: (me: Who, at: string) => object) {
+export function door(s: Lightsail, said: string | (() => string) = "", file?: (me: Who, at: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
   function call(me: Who, name: string, a: Record<string, any>, at: string): unknown {
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its id is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_skill") return words ? `${skill}\n## This app\n\n${words}\n` : skill;
+    if (name === "read_skill") {
+      const words = typeof said === "string" ? said : said();
+      return words ? `${skill}\n## This app\n\n${words}\n` : skill;
+    }
     if (name === "list_docs") return s.list(me);
     if (name === "file_path") return file!(me, at);
     if (typeof a.doc !== "string") throw new Error("a document is named in words");

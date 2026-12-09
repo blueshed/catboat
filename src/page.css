@@ -391,7 +391,7 @@ a-link[ended]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
-/* a draft of a view: its name, whose, and what may be done with it; beneath, what it says, which opens its code */
+/* a change: what it says, whose, and what may be done with it; what it did on a copy; beneath, its views' names, which open their code */
 a-draft {
   flex-wrap: wrap;
   gap: 0.25rem;
@@ -413,6 +413,10 @@ a-draft[trying]::part(try) {
 }
 a-draft:not([mine="1"])::part(drop) {
   display: none;
+}
+a-draft::part(tried) {
+  flex: 1 0 100%;
+  opacity: 0.75;
 }
 a-draft::part(draft) {
   flex: 1 0 100%;

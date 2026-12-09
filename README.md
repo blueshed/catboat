@@ -160,12 +160,17 @@ On the page, a thing asks its document: `this.doc.keep(file)` answers the name t
 
 ## Views kept in the store
 
-What a page draws with can be kept where its things are, and written as they are: by a member, or by
-their agent at the door. An app says so (`lightsail/views`), and its page is then nothing but what
-has been written.
+What an app is made of can be kept where its things are, and written as they are: by a member, or by
+their agent at the door. Not only how its page looks and what it runs, but what is kept beneath it,
+what is said and what a write means. An app says so (`lightsail/views`), and starts with nothing but
+who's in; the rest is written, live, while it is used.
 
 ```ts
-members(db, views(sql), { root }); // lightsail/views: around the app's SQL, as the members are
+const v = views(db, sql); // around the app's own SQL, as the members are
+const remake = members(db, v.sql, { root });
+const s = lightsail(db);
+v.serve(s, remake); // a change written is tried; one approved is run
+// and the door tells an agent of them, and of what has been written: door(s, v.words)
 ```
 
 ```sql
@@ -174,23 +179,38 @@ create view document (who, doc, kind, id, body) as … union all select * from v
 
 - A view is named as a file would be, and its name says what it is: `page.html` is what the page is
   made of, `lists.css` how it looks, `an-item.js` what is run (once, with `lightsail` in reach: all
-  of `lightsail/thing`).
-- **A view written is a draft**: on its writer's page alone, at once, in place of what is
-  everyone's. So whoever writes it sees it, with what is really kept, before anyone else has it. An
-  agent writes through the door (`add_thing` to `views`) and looks at its member's page.
-- **Approved, it is everyone's**: every open page has it at once. Approving is a person's, never an
+  of `lightsail/thing`), `lists.sql` what is said and what a write means (made again at every start,
+  after the app's own SQL), `aisles.step.sql` a change to the tables (run once), and `lists.md` what
+  an agent is told.
+- **A change is views written together**, with one `says`, in one call: aisles is a column, what is
+  said of it and how an item shows it. It is written, tried, approved and taken back as one, never
+  half. Written again, it is the same change, a version on.
+- **A change written is tried on a copy of the store** (in memory, with no link that opens anything):
+  as approving it would, and a start after it. What it did is said beside it (`tried`): that it
+  runs, or how it fails; any rows lost; the tables it makes. One that fails isn't approved until it
+  is written again.
+- **It is its writer's at once**: on their page alone, in place of what is everyone's. So whoever
+  writes it sees it, with what is really kept, before anyone else has it. Anyone may try another's.
+- **Approved, it is everyone's**: in one transaction, its steps are run (each kept, as `forward`'s
+  are), what is said and what a write means are made again, and every open page has it. Approve
+  names the version it was shown: one written since is refused. Approving is a person's, never an
   agent's; which person is the app's to say, by a trigger of its own
-  (`before update of approved on view_code`). Anyone may try another's draft first, on their own page.
-- Each version is kept, with who wrote it, the agent it was written by, who approved it, and when
-  (`view_code`).
+  (`before update of approved on view_draft`).
+- **Taken back**: the last change approved, by a change that puts back what was everyone's before it,
+  approved as any is. What its steps made of the tables stays.
+- Every change is kept, with who wrote it, the agent it was written by, who approved it, and in what
+  turn (`view_draft`, `view_code`); what is everyone's is `view_live`.
 - On the page, `<lightsail-doc doc="views">` holds them (`lightsail/a-view` draws each) and
-  `<lightsail-doc doc="drafts">` lists the drafts (`lightsail/a-draft`: Try, Approve, ×). How a page
-  looks, and what it is made of, change where they stand; what it runs changes by loading the page
-  again, which it does.
+  `<lightsail-doc doc="drafts">` lists the changes (`lightsail/a-draft`: what it did on a copy, Try,
+  Approve, ×). How a page looks, and what it is made of, change where they stand; what it runs
+  changes by loading the page again, which it does. `views` also says the store's tables, as SQLite
+  keeps them, for whoever writes the next change.
 
-Taking this is saying that what the store's rules let in is run in each member's page, as them. It is
-for people who trust each other, as the rest is. The shape beneath (the tables, the view, the
-triggers) is not written this way: that is still the app's SQL.
+SQL can't change a store's shape from within a write, so lightsail lets a module act around one
+(`s.around`): the views run a change's steps there, and refuse in words (`No`).
+
+Taking this is saying that what the store's rules let in is run in each member's page, as them, and
+in the store, as the app. It is for people who trust each other, as the rest is.
 
 ## The door
 
@@ -208,7 +228,7 @@ words about its documents: `door(s, words)`.
 - `src/lightsail.ts`: `lightsail(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
   `Bun.serve`: its shell bundle, the filled page at `path`, and when `carried` a socket taking `?link=…`),
   `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door
-  (and `holds`, for files).
+  (and `holds`, for files), and `around(f)`: what a module does around each write that SQL can't.
 - `src/lightsail-doc.ts`: `<lightsail-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
@@ -220,17 +240,19 @@ words about its documents: `door(s, words)`.
   and `members` call it.
 - `src/members.ts`: `members(db, sql, { key, root, said })` puts the trust network around an app's SQL:
   `src/members.sql` (its tables, `member_links`, `link`, `asks` and the `members` document) before,
-  `src/members.rules.sql` (what a write to `members` means) after. A store from before is brought
-  forward: its links sealed where they stand, so they open what they did.
+  `src/members.rules.sql` (what a write to `members` means) after, and answers what makes them again,
+  on the store or a copy of it. The app's SQL may be asked of the store (`views`). A store from before is
+  brought forward: its links sealed where they stand, so they open what they did.
 - `src/forward.ts`: `forward(db)` gives `step(name, how)`: a change to the tables, run once and kept with
   its record. `has(db, table, column)` asks a store's shape.
 - `src/files.ts`: `files(s, store, { max })` is the `/file/:name` route, and `folder(path)` a store.
 - `src/a-link.ts`: `<a-link>`, the row a link made for an agent is drawn as.
-- `src/views.ts`: `views(sql)` puts views kept in the store around an app's SQL: `src/views.sql` (their
-  table, and the `views` and `drafts` documents) before, `src/views.rules.sql` (what a write to them
-  means) after. `views.words` is what an agent is told of them (`src/views.md`).
+- `src/views.ts`: `views(db, sql)` puts views kept in the store around an app's SQL: `src/views.sql` (their
+  tables, and the `views` and `drafts` documents) before, what is everyone's of the changes' SQL after
+  it, and `src/views.rules.sql` (what a write to them means) last; `serve(s, remake)` tries a change
+  written and runs one approved. `views.words` is what an agent is told of them (`src/views.md`).
 - `src/a-view.ts`: `<a-view>`, a view drawn: put in the page, made its look, or run.
-  `src/a-draft.ts`: `<a-draft>`, a draft's row.
+  `src/a-draft.ts`: `<a-draft>`, a change's row.
 - `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
   `src/lightsail.ts` and `src/lightsail-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
@@ -255,9 +277,9 @@ words about its documents: `door(s, words)`.
 | `lightsail/forward`  | `forward(db)`: a store brought forward, a step at a time                |
 | `lightsail/seal`     | `seals(db, key)`: `seal` and `unseal`, where an app wants them itself   |
 | `lightsail/a-link`   | `<a-link>`, the row a link made for an agent is drawn as                |
-| `lightsail/views`    | `views(sql)`: views kept in the store, around an app's SQL              |
+| `lightsail/views`    | `views(db, sql)`: views kept in the store, around an app's SQL          |
 | `lightsail/a-view`   | `<a-view>`, a view kept in the store, drawn                             |
-| `lightsail/a-draft`  | `<a-draft>`, the row a draft of a view is drawn as                      |
+| `lightsail/a-draft`  | `<a-draft>`, the row a change is drawn as                               |
 | `lightsail/doc`      | `<lightsail-doc>`, the page's document element                          |
 | `lightsail/thing`    | `Thing`, what an app's own elements are made from; its dialog and icons |
 | `lightsail/page.css` | what every page shares; an app's stylesheet imports it                  |
@@ -290,19 +312,20 @@ folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed.
 
 ## The blank page
 
-`examples/blank/`: lists' store and rules (`lists.sql`, as it is, and one line more), and a page with
-nothing on it. What the page is, is written into the store.
+`examples/blank/`: a store with who's in and nothing more, and a page with nothing on it. What the app
+is, its SQL included, is written into the store. (A store from before keeps lists' SQL as a change of
+its own.)
 
 ```bash
 bun run blank                # says the first member's link, and the door of its agent's link
 bun run blank:lists <door>   # writes lists there, through that door, as an agent would
 ```
 
-Open the first link and the page is blank. Run the second command, and the page is lists: its
-eight views (`page.html`, `lists.css`, an element each, `page.js`) made from lists' own files by
-`examples/blank/lists.ts`, each a draft, listed in a corner to be approved. Invite someone: their
-page is blank, but for the drafts, until the first member approves them. Then change one through
-the door, and see it on one page only.
+Open the first link and the page is blank, and the store holds who's in and nothing more. Run the
+second command, and the page is lists: one change, made from lists' own files by
+`examples/blank/lists.ts` (its SQL, words, page, look, elements and script), tried on a copy and
+listed in a corner to be approved. Invite someone: their page is blank, but for the change, until
+the first member approves it. Then write another through the door, and see it on one page only.
 
 ## Spec
 

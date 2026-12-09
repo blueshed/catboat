@@ -19,7 +19,12 @@ type Options = {
   said?: object;
 };
 
-export function members(db: Database, sql: string, { key, root, said = {} }: Options) {
+/** The app's SQL: as it is, or as a store says it (`lightsail/views`: what is everyone's of its changes). */
+type SQL = string | ((on: Database) => string);
+
+/** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
+ * again: on this store, or on a copy of it (`lightsail/views` tries a change so). */
+export function members(db: Database, sql: SQL, { key, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, key ?? "");
   // with no key said the SQL is as it reads without `seal` and `unseal`: plain SQLite
@@ -57,8 +62,13 @@ export function members(db: Database, sql: string, { key, root, said = {} }: Opt
       `LINK_KEY isn't the key ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,
     );
 
-  db.run(said_(sql));
-  db.run(said_(rules));
+  const app = typeof sql === "string" ? () => sql : sql;
+  const remake = (on: Database) => {
+    if (on !== db) seals(on, key ?? "");
+    on.run(said_(app(on)));
+    on.run(said_(rules));
+  };
+  remake(db);
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);
   db.run(`delete from member_link where who = 1 and label is null`);
@@ -68,4 +78,5 @@ export function members(db: Database, sql: string, { key, root, said = {} }: Opt
     `insert into member_link (token, who) select seal(lower(hex(randomblob(16)))), id from member m
      where not exists (select 1 from member_link where who = m.id and label is null)`,
   );
+  return remake;
 }

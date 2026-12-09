@@ -1,7 +1,8 @@
 // A view kept in the store, drawn: `<lightsail-doc doc="views">` holds them, and each is what its name says.
 // `page.html` is put in the page, before the document that holds it; `lists.css` is how the page looks;
-// `an-item.js` is run, once, with `lightsail` (all of `lightsail/thing`) in reach. The store's side is
-// `lightsail/views`. A page that takes this runs what its store's rules let in.
+// `an-item.js` is run, once, with `lightsail` (all of `lightsail/thing`) in reach. `lists.sql` and `lists.md`
+// are the store's and an agent's, and drawn as nothing. The store's side is `lightsail/views`. A page that
+// takes this runs what its store's rules let in.
 import * as lightsail from "./thing.ts";
 
 /** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
@@ -27,7 +28,7 @@ export class AView extends HTMLElement {
     const name = this.getAttribute("key") ?? "";
     const code = this.getAttribute("code");
     // a thing is put in its document before it is told what it holds: until then there is nothing to draw
-    if (code == null || code === this.#drawn) return;
+    if (code == null || code === this.#drawn || !/\.(html|css|js)$/.test(name)) return;
     this.#drawn = code;
     if (name.endsWith(".js")) return this.run(name, code);
     for (const node of this.#made.splice(0)) node.remove();

@@ -1,14 +1,18 @@
-// The blank page, in happy-dom, against the real server: lists is written into it through the door, as
-// views; its writer's member has them at once, and everyone once the first member approves.
+// The blank page, in happy-dom, against the real server: lists is written into it through the door, as one
+// change, its SQL and all; its writer's member has it at once, and everyone once the first member approves.
+// Then aisles: a column, its SQL and an item's row, in one change, approved as one.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
+import { members } from "lightsail/members";
 
 import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
+import lists from "../../examples/lists/lists.sql" with { type: "text" };
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/lightsail-blank-${process.pid}`;
@@ -48,46 +52,46 @@ afterAll(async () => {
 test("the page is blank: nothing of lists is in it, and a refusal is said", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   expect([all("nav, main").length, all("a-view, a-draft").length]).toEqual([0, 0]);
-  $<LightsailDoc>("#views").write("a-view", null, { name: "Lists", code: "" });
+  expect(s.list(1)).toEqual(["members", "views"]);
+  $<LightsailDoc>("#drafts").write("a-draft", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
-  expect($("#no").textContent).toBe("a view is named as page.html, lists.css or an-item.js");
+  expect($("#no").textContent).toBe(
+    "a view is named as page.html, lists.css, an-item.js, lists.sql, aisles.step.sql or lists.md",
+  );
 });
 
-test("lists is written through the door, and its writer's member has it at once", async () => {
-  expect(await write(door)).toEqual((await written()).map((v) => `${v.name}: written`));
-  await until(() => all("a-draft").length === 8 && $("#new-list"), "lists, drawn");
-  expect(all("a-draft").map((d) => `${d.getAttribute("name")} ${part(d, "whose").textContent}`)).toEqual([
-    "page.html Root, by Writer",
-    "lists.css Root, by Writer",
-    "a-list.js Root, by Writer",
-    "the-list.js Root, by Writer",
-    "an-item.js Root, by Writer",
-    "a-share.js Root, by Writer",
-    "a-member.js Root, by Writer",
-    "page.js Root, by Writer",
+test("lists is written through the door in one call, and its writer's member has it at once", async () => {
+  const { says, code } = await written();
+  expect(Object.keys(code)).toEqual([
+    "lists.sql",
+    "lists.md",
+    "page.html",
+    "lists.css",
+    "a-list.js",
+    "the-list.js",
+    "an-item.js",
+    "a-share.js",
+    "a-member.js",
+    "page.js",
   ]);
-  // it is lists: a list is made, opened, and an item ticked, by what was written
-  type($<HTMLInputElement>("#new-list"), "Shopping");
-  await until(() => $("#lists > a-list"), "the list");
-  expect(part($("#lists > a-list"), "words").textContent).toBe("Shopping");
-  location.hash = "#list/1";
-  await until(() => $("#list > the-list"), "the list, open");
-  type($<HTMLInputElement>("#new-item"), "bread");
-  await until(() => $("#list > an-item"), "the item");
-  part($("#list > an-item"), "toggle").click();
-  await until(() => $("#list > an-item").getAttribute("done") === "1", "the tick");
-  // written twice, the same drafts
-  expect((await write(door)).length).toBe(8);
-  expect(mine(1, "drafts").length).toBe(8);
+  expect(JSON.parse(await write(door))).toMatchObject([{ kind: "a-draft", body: { says, by: "Root", via: "Writer" } }]);
+  await until(() => all("a-draft").length === 1 && $("#new-list"), "lists, drawn");
+  expect(part($("a-draft"), "tried").textContent).toBe(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
+  );
+  // its SQL isn't everyone's yet: nothing of lists is kept, or said, until it is approved
+  expect(db.query(`select 1 from sqlite_master where name = 'list'`).get()).toBeNull();
+  expect(await agent("read_skill", {})).not.toContain("Lists, shared by their maker.");
 });
 
-test("nobody else has it until the first member approves; then everyone does", async () => {
+test("nobody else has it, and nothing of it is kept, until the first member approves; then everyone has it", async () => {
   type($<HTMLInputElement>("#new-member"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
-  expect([mine(2, "views"), mine(2, "drafts").length]).toEqual([[], 8]);
-  // Sam may try one, and may not approve it; nor may the agent that wrote it
+  const theirs = (me: number) => mine(me, "views").filter((v) => v.kind === "a-view");
+  expect([theirs(2), mine(2, "drafts").length]).toEqual([[], 1]);
+  // Sam may try it, and may not approve it; nor may the agent that wrote it
   s.write(2, { doc: "drafts", kind: "a-draft", id: 1, body: { trying: 1 } });
-  expect(mine(2, "views").map((v) => v.id)).toEqual(["page.html"]);
+  expect(theirs(2).length).toBe(10);
   expect(() => s.write(2, { doc: "drafts", kind: "a-draft", id: 1, body: { approved: 1 } })).toThrow(
     "the first member approves what is everyone's",
   );
@@ -96,48 +100,62 @@ test("nobody else has it until the first member approves; then everyone does", a
   );
 
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  for (let n = 8; n; n--) {
-    part($("#drafts > a-draft"), "approve").click();
-    await until(() => all("#drafts > a-draft").length === n - 1, "a draft approved");
-  }
-  expect(
-    mine(2, "views")
-      .map((v) => v.id)
-      .sort(),
-  ).toEqual((await written()).map((v) => v.name).sort());
-  // what Root had as drafts is what is everyone's: nothing on the page is drawn again
-  expect([reload.mock.calls.length, $("#lists > a-list").getAttribute("name")]).toEqual([0, "Shopping"]);
+  part($("#drafts > a-draft"), "approve").click();
+  await until(() => !$("#drafts > a-draft"), "the change, approved");
+  expect(theirs(2).length).toBe(10);
+  expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
+  // it is lists: a list is made, opened, and an item ticked, by what was written
+  type($<HTMLInputElement>("#new-list"), "Shopping");
+  await until(() => $("#lists > a-list"), "the list");
+  expect(part($("#lists > a-list"), "words").textContent).toBe("Shopping");
+  location.hash = "#list/1";
+  await until(() => $("#list > the-list"), "the list, open");
+  type($<HTMLInputElement>("#new-item"), "milk");
+  await until(() => $("#list > an-item"), "the item");
+  part($("#list > an-item"), "toggle").click();
+  await until(() => $("#list > an-item").getAttribute("done") === "1", "the tick");
+  // what Root had as a change is what is everyone's: nothing on the page was drawn again
+  expect(reload.mock.calls.length).toBe(0);
   reload.mockRestore();
 });
 
-test("a view changed is a draft again: how it looks at once, what it runs by loading the page again", async () => {
-  const looks = () => all("style").map((s) => s.textContent);
-  const was = looks();
-  expect(await agent("read_skill", {})).toContain("## The page itself");
-  await agent("edit_thing", {
-    doc: "views",
-    kind: "a-view",
-    id: "lists.css",
-    body: { code: "a-list { font-style: italic }", says: "Lists are named in italics." },
+test("aisles: a column, what is said of it, and how an item shows it, in one change", async () => {
+  const lists = (await written()).code["lists.sql"]!;
+  const told = await agent("add_thing", {
+    doc: "drafts",
+    kind: "a-draft",
+    body: {
+      says: "An item has an aisle, and says it.",
+      code: {
+        "aisles.step.sql": "alter table item add column aisle",
+        "lists.sql": lists
+          .replace("'file', i.file)", "'file', i.file, 'aisle', i.aisle)")
+          .replace("file = new.body ->> 'file'\n", "file = new.body ->> 'file', aisle = new.body ->> 'aisle'\n")
+          .replace(
+            "or file is not new.body ->> 'file');",
+            "or file is not new.body ->> 'file' or aisle is not new.body ->> 'aisle');",
+          ),
+        "aisles.css": "an-item[aisle]::after { content: attr(aisle) }",
+      },
+    },
   });
-  await until(() => looks()[0] === "a-list { font-style: italic }", "the look, changed");
-  expect(part($("#drafts > a-draft"), "says").textContent).toBe("Lists are named in italics.");
-  // not tried, the page has what is everyone's; and its writer takes the draft away
-  part($("#drafts > a-draft"), "try").click();
-  await until(() => looks()[0] === was[0], "the look, as it was");
-  part($("#drafts > a-draft"), "drop").click();
-  await until(() => !$("#drafts > a-draft"), "the draft, gone");
-
-  const reload = spyOn(location, "reload").mockImplementation(() => {});
-  await agent("edit_thing", { doc: "views", kind: "a-view", id: "a-list.js", body: { code: "// nothing" } });
-  await until(() => reload.mock.calls.length, "the page loaded again");
-  reload.mockRestore();
+  expect(JSON.parse(told)[0].body.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
+  await until(() => all("style").some((t) => t.textContent!.includes("attr(aisle)")), "the look, tried");
+  part($("#drafts > a-draft"), "approve").click();
+  await until(() => !$("#drafts > a-draft"), "aisles, approved");
+  s.write(1, { doc: "list/1", kind: "an-item", id: 1, body: { aisle: "dairy" } });
+  await until(() => $("#list > an-item").getAttribute("aisle") === "dairy", "the aisle");
+  expect(
+    mine(2, "views")
+      .filter((v) => v.kind === "a-view")
+      .map((v) => v.id),
+  ).toContain("aisles.css");
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
   const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
   expect(again.writer).toBe(writer);
-  expect(again.s.open(2, "views").length).toBe(8);
+  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-item")?.body).toMatchObject({ aisle: "dairy" });
   again.server.stop(true);
   again.db.close();
   // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link
@@ -150,4 +168,21 @@ test("started again, the store has what was written, and the writer's link is th
   });
   expect(whose[0]![1]).toStartWith("agent/");
   expect(whose).toEqual([whose[0]!, whose[0]!]);
+});
+
+test("a store from before blank borrowed nothing keeps lists, as a change of its own", () => {
+  const old = `${dir}-old.sqlite`;
+  const clear = () => ["", "-wal", "-shm"].forEach((end) => rmSync(`${old}${end}`, { force: true }));
+  clear();
+  const was = new Database(old);
+  // as blank's were: who's in, lists' tables, and views kept one at a time
+  members(was, lists, { root: "foo" });
+  was.run(`create table view_code (id integer primary key, name, code, says, by, via, at, approved, approver);
+    create table view_try (member, name, draft);`);
+  was.close();
+  const it = blank(old, 0, "foo", folder(dir));
+  expect(it.db.query(`select name from view_live`).all()).toEqual([{ name: "lists.sql" }]);
+  it.server.stop(true);
+  it.db.close();
+  clear();
 });

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+- **A change is SQL, look and components, approved as one** (mend 1a of review 009; Peter, 9 Dec 2026:
+  "a change is css, sql and web components! Why restrict yourself to just one sql set - sql is a
+  dynamic language", and "Yes, one call").
+  - A change holds any of `.html`, `.css`, `.js`, `.sql` (said at every start), `.step.sql` (run once)
+    and `.md` (an agent's words), with one `says`, written in one call to `drafts`. Written again it
+    is the same change, a version on. `views` is read, never written.
+  - Each change written is tried on a copy of the store in memory, with no link that opens anything,
+    as approving it would and a start after it (Fable: the header of a WAL store is set first, or it
+    won't open). Beside Approve it says that it runs, or how it fails, and any rows lost, tables made
+    and rows added. A script that doesn't read as one is caught there (half of todo 48). Peter:
+    "give them tools not to make mistakes".
+  - Approved: its steps run and the SQL is made again, in the one transaction that makes it everyone's,
+    or none of it. Approve names the version it was shown. What is everyone's is `view_live`, set at
+    approval, not `max(id)`.
+  - The last change approved is taken back by a change that puts back what was before.
+  - The join gains `s.around(f)` and `No`: what a module does around a write that SQL can't, refusing in
+    words. `members` answers `remake`, and takes the app's SQL as the store says it. The door's words
+    may be asked each time.
+  - The blank page starts with the members and the views alone. Lists, its SQL included, is written in
+    as one change; aisles, a column and all, as another. A store from before keeps lists' SQL as a
+    change of its own, and its views as a change each.
+  - Ends todo 42, the draft's edges, and half of todo 46. 96 tests, every line and function.
+
 - **Review 009, agreed by Claude, Gemini and Fable** (`feedback/009-d925585.md`): what the blank page
   makes possible (Peter: "it would give us the opportunity to do more than crud and in a live
   environment build strong commuications"), and the mends it needs. First, 1a: a change is SQL, look

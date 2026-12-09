@@ -1,9 +1,11 @@
-// `lightsail/views`: views kept in the store. Their rules, on a store with no server; and the page's two
-// elements (`a-view`, `a-draft`), in happy-dom with no document element behind them.
+// `lightsail/views`: views kept in the store, as changes. Their rules, on a store with no server: a change
+// written is its writer's and tried on a copy; approved, its steps run and its SQL is said; taken back by a
+// change. And the page's two elements (`a-view`, `a-draft`), in happy-dom with no document element behind them.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { lightsail, type Who } from "lightsail";
+import { door } from "lightsail/door";
 import { members } from "lightsail/members";
 import { views } from "lightsail/views";
 
@@ -13,19 +15,26 @@ const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
 const sql = `drop view if exists document;
   create view document (who, doc, kind, id, body) as select * from members union all select * from views;`;
-members(db, views(sql), { root: "foo" });
+const v = views(db, sql);
+const remake = members(db, v.sql, { root: "foo" });
 const s = lightsail(db);
+v.serve(s, remake);
 const read = (me: Who, doc: string) => {
   const things = s.open(me, doc);
   s.close(me, [doc]);
   return things.map((t) => ({ id: t.id, ...t.body }) as Record<string, any>);
 };
-const view = (name: string, code: string, says?: string) => ({
-  doc: "views",
-  kind: "a-view",
-  body: { name, code, says },
+const page = (me: Who) =>
+  read(me, "views")
+    .filter((t) => t.code != null)
+    .map((t) => t.id);
+const change = (code: Record<string, string>, says?: string) => ({
+  doc: "drafts",
+  kind: "a-draft",
+  body: { says, code },
 });
 const draft = (id: number, body: object | null) => ({ doc: "drafts", kind: "a-draft", id, body });
+const last = (me: Who = 1) => read(me, "drafts").at(-1)!;
 const no = (write: () => unknown) => {
   try {
     write();
@@ -34,94 +43,221 @@ const no = (write: () => unknown) => {
   }
 };
 const AGENT = "agent/2";
+const RUNS = "It runs on a copy of the store, and a start after it.";
 
-test("a view written is a draft: its writer's alone, and says which agent wrote it", () => {
+test("a change written is its writer's alone, says which agent wrote it, and is tried on a copy", () => {
   s.write(1, { doc: "members", kind: "a-link", body: { name: "claude" } });
   s.write(1, { doc: "members", kind: "a-member", body: { name: "Sam" } });
-  s.write(AGENT, view("page.html", "<p>hi</p>", "says hello"));
-  expect(read(1, "views")).toEqual([{ id: "page.html", code: "<p>hi</p>", draft: 1 }]);
+  s.write(AGENT, change({ "page.html": "<p>hi</p>", "hi.css": "p{}" }, "says hello"));
+  expect(read(1, "views").filter((t) => t.code)).toEqual([
+    { id: "page.html", code: "<p>hi</p>", draft: 1 },
+    { id: "hi.css", code: "p{}", draft: 1 },
+  ]);
   expect(read(AGENT, "views")).toEqual(read(1, "views"));
-  expect(read(2, "views")).toEqual([]);
+  expect(page(2)).toEqual([]);
   expect(read(2, "drafts")).toEqual([
     {
       id: 1,
-      name: "page.html",
+      says: "says hello",
       by: "Root",
       via: "claude",
-      says: "says hello",
-      code: "<p>hi</p>",
+      version: 1,
+      tried: `${RUNS} No row is lost.`,
       mine: 0,
       colour: 1,
       trying: null,
+      code: JSON.stringify({ "hi.css": "p{}", "page.html": "<p>hi</p>" }),
     },
   ]);
-  // written again, by the person now, it is the same draft
-  s.write(1, { doc: "views", kind: "a-view", id: "page.html", body: { code: "<p>hello</p>" } });
-  expect(read(2, "drafts")).toMatchObject([{ id: 1, via: null, code: "<p>hello</p>", says: null }]);
-  s.write(1, { doc: "views", kind: "a-view", id: "page.html", body: { says: "hello, said better" } });
-  expect(read(1, "drafts")).toMatchObject([{ id: 1, says: "hello, said better", mine: 1, trying: 1 }]);
+  // the store's tables are read beside it, as SQLite keeps them; lightsail's own bookkeeping isn't
+  expect(
+    read(1, "views")
+      .filter((t) => t.sql)
+      .map((t) => t.id),
+  ).toEqual(["member", "member_link"]);
+  // written again, by the person now, it is the same change, a version on: its views are what it says now
+  s.write(1, draft(1, { code: { "page.html": "<p>hello</p>" } }));
+  expect(last(2)).toMatchObject({ id: 1, via: null, version: 2, code: '{"page.html":"<p>hello</p>"}' });
+  s.write(1, draft(1, { says: "hello, said better" }));
+  expect(last()).toMatchObject({ says: "hello, said better", version: 3, mine: 1, trying: 1 });
+  expect(no(() => s.write(2, draft(1, { says: "mine now" })))).toBe("a change is written again by whoever wrote it");
 });
 
-test("a view is named for what it is", () => {
-  const named = "a view is named as page.html, lists.css or an-item.js";
-  for (const name of ["Page.html", "page", ".js", "a b.css", "x.json", null])
-    expect(no(() => s.write(1, view(name as string, "x")))).toBe(named);
+test("a change holds its views by name, each named for what it is", () => {
+  const held = 'a change holds its views by name: {"page.html": "…"}';
+  for (const body of [{}, { code: "x" }, { code: {} }])
+    expect(no(() => s.write(1, { doc: "drafts", kind: "a-draft", body }))).toBe(held);
+  expect(no(() => s.write(1, draft(1, { code: [1] })))).toBe(held);
+  const named = "a view is named as page.html, lists.css, an-item.js, lists.sql, aisles.step.sql or lists.md";
+  for (const name of ["Page.html", "page", ".js", "a b.css", "x.json"])
+    expect(no(() => s.write(1, change({ [name]: "x" })))).toBe(named);
 });
 
-test("another's draft is tried, and left; approving is a person's; what is everyone's, everyone has", () => {
+test("another's change is tried, and left; approving is a person's, of the version shown", () => {
   s.write(2, draft(1, { trying: 1 }));
-  expect(read(2, "views")).toEqual([{ id: "page.html", code: "<p>hello</p>", draft: 1 }]);
+  expect(page(2)).toEqual(["page.html"]);
   s.write(2, draft(1, { trying: null }));
-  expect(read(2, "views")).toEqual([]);
-  expect(no(() => s.write(AGENT, draft(1, { approved: 1 })))).toBe("approving is a person's");
-  expect(no(() => s.write(2, draft(1, null)))).toBe("a draft is taken away by whoever wrote it");
+  expect(page(2)).toEqual([]);
+  expect(no(() => s.write(AGENT, draft(1, { approved: 3 })))).toBe("approving is a person's");
+  expect(no(() => s.write(2, draft(1, { approved: 2 })))).toBe("it has been written again since: look at it again");
+  expect(no(() => s.write(2, draft(1, null)))).toBe("a change is taken away by whoever wrote it");
 
   s.write(2, draft(1, { trying: 1 }));
-  s.write(2, draft(1, { approved: 1 }));
-  expect(read(1, "views")).toEqual([{ id: "page.html", code: "<p>hello</p>", draft: null }]);
-  expect([read(2, "views"), read(1, "drafts")]).toEqual([read(1, "views"), []]);
-  expect(db.query(`select by, approver, approved is not null a from view_code`).all()).toEqual([
-    { by: 1, approver: 2, a: 1 },
+  s.write(2, draft(1, { approved: 3 }));
+  expect(read(1, "views").filter((t) => t.code)).toEqual([{ id: "page.html", code: "<p>hello</p>", draft: null }]);
+  expect([page(2), read(1, "drafts")]).toEqual([["page.html"], []]);
+  expect(db.query(`select by, approver, turn, approved is not null a from view_draft`).all()).toEqual([
+    { by: 1, approver: 2, turn: 1, a: 1 },
   ]);
 });
 
-test("what a page is made of comes first, and what is run last", () => {
-  for (const name of ["an-item.js", "lists.css", "a.js", "b.html"]) s.write(1, view(name, name));
-  expect(read(1, "views").map((v) => v.id)).toEqual(["b.html", "page.html", "lists.css", "a.js", "an-item.js"]);
+test("what a page is made of comes first, and what is run last; what isn't drawn, in between", () => {
+  s.write(1, change({ "an-item.js": "1", "lists.css": "a{}", "a.js": "2", "b.html": "<b>", "a.md": "m", "a.sql": "" }));
+  expect(page(1)).toEqual(["b.html", "page.html", "a.md", "lists.css", "a.js", "an-item.js"]);
+  expect(no(() => s.write(1, draft(last().id, { approved: 1 })))).toBeUndefined();
+  // a view of '' takes it away, when it is everyone's too
+  s.write(1, change({ "a.md": "", "b.html": "" }));
+  s.write(1, draft(last().id, { approved: 1 }));
+  expect(page(2)).toEqual(["page.html", "lists.css", "a.js", "an-item.js"]);
 });
 
-test("taken away: a draft of mine goes; one I tried is left; what is everyone's, by a draft that it goes", () => {
-  s.write(1, { doc: "views", kind: "a-view", id: "a.js", body: null });
-  expect(read(1, "drafts").map((d) => d.name)).toEqual(["an-item.js", "lists.css", "b.html"]);
-  s.write(2, draft(3, { trying: 1 }));
-  s.write(2, { doc: "views", kind: "a-view", id: "lists.css", body: null });
-  expect([read(2, "views").map((v) => v.id), read(1, "drafts").length]).toEqual([["page.html"], 3]);
-  // its writer takes a draft away, whoever is trying it
-  s.write(2, draft(3, { trying: 1 }));
-  s.write(1, draft(3, null));
-  expect(read(2, "views").map((v) => v.id)).toEqual(["page.html"]);
+test("a change's SQL: its steps run once when it is approved, and what is everyone's of it at every start", () => {
+  s.write(AGENT, change({ "notes.step.sql": "create table note (id integer primary key, text)" }, "notes"));
+  const notes = last();
+  expect(notes.tried).toBe(`${RUNS} No row is lost. New tables: note.`);
+  // tried, nothing was made in the store itself
+  expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
+  s.write(1, draft(notes.id, { approved: 1 }));
+  expect(db.query(`select step from brought_forward where step like 'change%'`).all()).toEqual([
+    { step: `change ${notes.id}: notes.step.sql` },
+  ]);
 
-  s.write(2, { doc: "views", kind: "a-view", id: "page.html", body: null });
-  expect(read(2, "views")).toEqual([]);
-  expect(read(1, "views").map((v) => v.id)).toEqual(["b.html", "page.html", "an-item.js"]);
-  const gone = read(1, "drafts").find((d) => d.name === "page.html")!;
-  expect(gone).toMatchObject({ by: "Sam", code: "" });
-  s.write(1, draft(gone.id, { approved: 1 }));
-  expect(read(1, "views").map((v) => v.id)).toEqual(["b.html", "an-item.js"]);
+  const said = `drop view if exists document;
+    create view document (who, doc, kind, id, body) as select * from members union all select * from views
+    union all select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
+    create trigger add_note instead of insert on document when new.doc = 'notes' begin
+      insert into note (text) values (new.body ->> 'text');
+    end;`;
+  s.write(AGENT, change({ "notes.sql": said, "fill.step.sql": "insert into note (text) values ('one'), ('two')" }));
+  expect(last().tried).toBe(`${RUNS} No row is lost. Rows added: note 0 → 2.`);
+  s.write(1, draft(last().id, { approved: 1 }));
+  s.write(2, { doc: "notes", kind: "a-note", body: { text: "three" } });
+  expect(read(2, "notes").map((n) => n.text)).toEqual(["one", "two", "three"]);
+  // started again, it is said again, after the app's own SQL
+  members(db, v.sql, { root: "foo" });
+  expect(read(1, "notes").length).toBe(3);
+
+  // one that loses rows says so, before anyone approves it
+  s.write(AGENT, change({ "trim.step.sql": "delete from note where id > 1" }));
+  expect(last().tried).toBe(`${RUNS} Rows are lost: note 3 → 1.`);
+  s.write(AGENT, draft(last().id, null));
 });
 
-test("a member removed: their drafts go, and what they wrote that is everyone's stays", () => {
-  s.write(2, view("sam.css", "p{}"));
-  s.write(1, draft(read(1, "drafts").at(-1)!.id, { trying: 1 }));
+test("one that fails on a copy says how, and isn't approved until it is written again", () => {
+  const fails = (code: Record<string, string>) => {
+    s.write(AGENT, change(code));
+    const { id, tried } = last();
+    s.write(AGENT, draft(id, null));
+    return tried;
+  };
+  expect(fails({ "x.js": "let (" })).toStartWith("It fails on a copy of the store: x.js doesn’t read as a script:");
+  expect(fails({ "x.step.sql": "alter table nope add column y" })).toBe(
+    "It fails on a copy of the store: x.step.sql: no such table: nope",
+  );
+  expect(fails({ "x.sql": "create table twice (x)" })).toBe(
+    "It fails on a copy of the store: its SQL: table twice already exists",
+  );
+  expect(
+    fails({ "x.step.sql": "create table orphan (m integer references member); insert into orphan values (99)" }),
+  ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
+  expect(fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: its SQL: no such table: note");
+  s.write(AGENT, change({ "x.js": "let (" }));
+  expect(no(() => s.write(1, draft(last().id, { approved: 1 })))).toBe(
+    "it failed on a copy of the store: it is written again first",
+  );
+  // written again, it is tried again
+  s.write(AGENT, draft(last().id, { code: { "x.js": "let y = 1" } }));
+  expect(last().tried).toStartWith(RUNS);
+  s.write(AGENT, draft(last().id, null));
+
+  // and should the store itself refuse what the copy let in, nothing of it is kept
+  db.run(`insert into view_draft (says, by, tried) values ('untried', 1, 'said so')`);
+  db.run(`insert into view_code values ((select max(id) from view_draft), 'y.step.sql', 'select * from nope')`);
+  const id = (db.query(`select max(id) id from view_draft`).get() as { id: number }).id;
+  expect(no(() => s.write(1, draft(id, { approved: 1 })))).toBe("y.step.sql: no such table: nope");
+  expect(db.query(`select approved from view_draft where id = ?`).get(id)).toEqual({ approved: null });
+  s.write(1, draft(id, null));
+});
+
+test("the last change approved is taken back by a change that puts back what was everyone's", () => {
+  const before = page(2);
+  s.write(1, change({ "page.html": "<p>new</p>", "new.css": "x{}" }, "a new page"));
+  s.write(1, draft(last().id, { approved: 1 }));
+  expect(read(2, "views").find((t) => t.id === "page.html")!.code).toBe("<p>new</p>");
+  s.write(AGENT, { doc: "drafts", kind: "a-draft", body: { undo: 1 } });
+  expect(last()).toMatchObject({ says: "Takes back: a new page", code: '{"new.css":"","page.html":"<p>hello</p>"}' });
+  s.write(1, draft(last().id, { approved: 1 }));
+  expect(page(2)).toEqual(before);
+  // one with steps: what they made of the tables stays
+  s.write(1, change({ "t.step.sql": "create table t (x)" }));
+  s.write(1, draft(last().id, { approved: 1 }));
+  s.write(1, { doc: "drafts", kind: "a-draft", body: { undo: 1 } });
+  expect(last().says).toBe("Takes back: a change (what its steps made of the tables stays)");
+  s.write(1, draft(last().id, null));
+});
+
+test("a member removed: their changes go, and what they wrote that is everyone's stays", () => {
+  s.write(2, change({ "sam.css": "p{}" }));
+  s.write(1, draft(last().id, { trying: 1 }));
   s.write(1, { doc: "members", kind: "a-member", id: 2, body: null });
-  expect(read(1, "drafts").map((d) => d.name)).toEqual(["an-item.js", "b.html"]);
-  expect(db.query(`select name, by, approver from view_code where approved is not null order by id`).all()).toEqual([
-    { name: "page.html", by: 1, approver: null },
-    { name: "page.html", by: null, approver: 1 },
-  ]);
-  // and a store is started again as it stands
-  members(db, views(sql), { root: "foo" });
+  expect(read(1, "drafts")).toEqual([]);
+  // Sam approved the first: it is everyone's still, approved by nobody
+  expect(db.query(`select id from view_draft where by is null or approver is null`).all()).toEqual([{ id: 1 }]);
+  // and the door tells an agent of them, with the changes' own words
+  const told = door(s, v.words);
   expect(views.words).toContain("add_thing");
+  expect(told).toBeFunction();
+});
+
+test("nothing approved, there is nothing to take back", () => {
+  const fresh = new Database(":memory:");
+  const w = views(fresh, sql);
+  const r = members(fresh, w.sql, { root: "foo" });
+  const t = lightsail(fresh);
+  w.serve(t, r);
+  expect(no(() => t.write(1, { doc: "drafts", kind: "a-draft", body: { undo: 1 } }))).toBe(
+    "nothing has been approved to take back",
+  );
+  expect(w.words()).toBe(views.words);
+  t.write(1, change({ "a.md": "Words of the app." }));
+  t.write(1, draft(1, { approved: 1 }));
+  expect(w.words()).toBe(`${views.words}\n\nWords of the app.`);
+});
+
+test("a store from before changes is brought forward: each view a change, what was everyone's still is", () => {
+  const old = new Database(":memory:");
+  members(old, sql.replace("union all select * from views", ""), { root: "foo" });
+  old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer
+    references member, via, at, approved, approver integer references member);
+    create unique index view_draft on view_code (name, by) where approved is null;
+    create index view_name on view_code (name);
+    create table view_try (member integer references member, name, draft integer references view_code,
+      primary key (member, name));
+    insert into view_code (name, code, by, approved, approver) values ('page.html', '<p>1</p>', 1, 'then', 1),
+      ('page.html', '<p>2</p>', 1, 'then', 1), ('a.css', 'x', 1, 'then', 1), ('a.css', '', 1, 'then', 1),
+      ('b.js', 'y', 1, null, null);
+    insert into view_try values (1, 'b.js', 5);`);
+  const w = views(old, sql);
+  members(old, w.sql, { root: "foo" });
+  expect(old.query(`select name, draft from view_live`).all()).toEqual([{ name: "page.html", draft: 2 }]);
+  expect(old.query(`select id, turn from view_draft`).all()).toEqual([
+    { id: 1, turn: 1 },
+    { id: 2, turn: 2 },
+    { id: 3, turn: 3 },
+    { id: 4, turn: 4 },
+    { id: 5, turn: null },
+  ]);
+  expect(old.query(`select * from view_try`).all()).toEqual([{ member: 1, draft: 5 }]);
 });
 
 // The page's side.
@@ -130,10 +266,10 @@ const said: string[] = [];
 const asked: unknown[] = [];
 const put = (name: string, code: string) => {
   // as a document does: a thing is in it before it is told what it holds
-  const v = doc.appendChild(document.createElement("a-view"));
-  v.setAttribute("key", name);
-  v.setAttribute("code", code);
-  return v;
+  const view = doc.appendChild(document.createElement("a-view"));
+  view.setAttribute("key", name);
+  view.setAttribute("code", code);
+  return view;
 };
 
 beforeAll(async () => {
@@ -147,7 +283,7 @@ beforeAll(async () => {
 });
 afterAll(leave);
 
-test("a view is drawn as its name says: into the page, as its look, or run", () => {
+test("a view is drawn as its name says: into the page, as its look, or run; SQL and words, not at all", () => {
   const html = put("page.html", `<nav>one</nav> <main>two</main>`);
   expect(document.body.innerHTML.startsWith("<nav>one</nav> <main>two</main><lightsail-doc>")).toBe(true);
   // changed, what it made is made again; told the same, it isn't
@@ -161,9 +297,11 @@ test("a view is drawn as its name says: into the page, as its look, or run", () 
   expect(document.querySelector("style")!.textContent).toBe("nav { color: red }");
   css.setAttribute("code", `nav { color: blue }`);
   expect([...document.querySelectorAll("style")].map((s) => s.textContent)).toEqual(["nav { color: blue }"]);
+  const sql = put("lists.sql", `<b>not drawn</b>`);
+  const md = put("lists.md", `<b>nor this</b>`);
+  expect(document.querySelector("b")).toBeNull();
   // gone, what it put in the page goes with it
-  css.remove();
-  html.remove();
+  for (const view of [css, html, sql, md]) view.remove();
   expect(document.body.innerHTML).toBe("<lightsail-doc></lightsail-doc><footer></footer>");
 });
 
@@ -192,17 +330,26 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   error.mockRestore();
 });
 
-test("a draft's row: whose it is, what it says, and what it asks", () => {
-  document.body.innerHTML = `<a-draft key="4" name="an-item.js" by="Peter" via="claude" says="Ticks are green."
-    code="1 + 1" mine="1"></a-draft><a-draft key="5" name="page.html" by="Sam" code="" trying="1"></a-draft>`;
+test("a change's row: what it says, whose it is, what it did on a copy, and what it asks", () => {
+  document.body.innerHTML = `<a-draft key="4" says="Ticks are green." by="Peter" via="claude" version="3"
+    tried="It runs." code='{"an-item.js":"1 + 1","old.css":""}' mine="1"></a-draft>
+    <a-draft key="5" by="Sam" code="not json" trying="1"></a-draft>`;
   const [mine, sams] = [...document.querySelectorAll("a-draft")];
   const shown = (d: Element | undefined) =>
-    ["words", "whose", "says", "code"].map((p) => part(d, p).textContent).concat(part(d, "try").ariaChecked!);
-  expect(shown(mine)).toEqual(["an-item.js", "Peter, by claude", "Ticks are green.", "1 + 1", "false"]);
-  expect(shown(sams)).toEqual(["page.html", "Sam", "What it is", "(it is taken away)", "true"]);
+    ["words", "whose", "tried", "names", "code"].map((p) => part(d, p).textContent).concat(part(d, "try").ariaChecked!);
+  expect(shown(mine)).toEqual([
+    "Ticks are green.",
+    "Peter, by claude",
+    "It runs.",
+    "an-item.js, old.css",
+    "── an-item.js\n1 + 1\n\n── old.css\n(it is taken away)",
+    "false",
+  ]);
+  expect(shown(sams)).toEqual(["", "Sam", "", "", "", "true"]);
   part(mine, "try").click();
   part(sams, "try").click();
+  part(mine, "approve").click();
   part(sams, "approve").click();
   part(mine, "drop").click();
-  expect(asked).toEqual([{ trying: 1 }, { trying: null }, { approved: 1 }, null]);
+  expect(asked).toEqual([{ trying: 1 }, { trying: null }, { approved: 3 }, { approved: 1 }, null]);
 });

@@ -17,6 +17,12 @@ type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Lightsail = ReturnType<typeof lightsail>;
 
+/** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
+export class No extends Error {}
+
+/** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
+export type Around = (me: Who, write: Write, run: () => void) => void;
+
 /** How many documents one page may have open: each is asked again after every write. */
 export const OPEN = 64;
 
@@ -51,6 +57,8 @@ export function lightsail(db: Database, key?: string) {
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();
   const SHUT = [4401, "That link opens nothing."] as const;
+  /** What is done around each write (`around`). */
+  const arounds: Around[] = [];
 
   /** Whose a link is, by how it's kept (sealed), or null. */
   const whose = (kept: string, agent = false) =>
@@ -138,6 +146,7 @@ export function lightsail(db: Database, key?: string) {
    * check), never the store's, which name its tables. */
   function refusal(e: unknown) {
     const { code, message } = e as { code?: string; message: string };
+    if (e instanceof No) return message;
     if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
     if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
     console.error("a write the app has no words for:", message);
@@ -156,10 +165,14 @@ export function lightsail(db: Database, key?: string) {
     const json = JSON.stringify(body ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
-    try {
+    const run = () => {
       if (id == null) db.run(`insert into document (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
       else if (body == null) db.run(`delete from document where ${at}`, [me, doc, kind, id]);
       else db.run(`update document set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
+    };
+    try {
+      // what is done around a write wraps it, the last said outermost
+      arounds.reduce<() => void>((inner, f) => () => f(me, { doc, kind, id, body }, inner), run)();
     } catch (e) {
       throw new Error(refusal(e));
     }
@@ -226,6 +239,8 @@ export function lightsail(db: Database, key?: string) {
   }
 
   return {
+    /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
+    around: (f: Around) => void arounds.push(f),
     who,
     list,
     holds,
