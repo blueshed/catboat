@@ -4,6 +4,7 @@
 import { attrs } from "./attrs.ts";
 
 type Said = {
+  try?: string | number;
   doc: string;
   kind: string;
   id: string | number;
@@ -47,6 +48,8 @@ function dial(ready: (ws: WebSocket) => void) {
   };
   ws.onmessage = (e) => {
     const said: Said = JSON.parse(e.data);
+    // what is said to a frame trying a change is its own, not this page's documents' (`lightsail/a-draft`)
+    if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
     for (const d of docs) if (d.doc === said.doc) d.hear(said);
   };
   ws.onclose = (e) => {
@@ -129,6 +132,11 @@ export class LightsailDoc extends HTMLElement {
     const doc = this.doc;
     if (state || !send(await connect(), { doc, kind, id, body }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
+  }
+  /** Say something on the page's socket beside its documents: a frame trying a change speaks so, by the page it
+   * is in (`lightsail/a-draft`). Answers whether it was said. */
+  async say(m: object) {
+    return send(await connect(), m);
   }
   /** Where this page's link goes in an address, when the page carries it there. */
   get #link() {

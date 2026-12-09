@@ -5,7 +5,7 @@
 -- shape of a store from within a write), and tried on a copy of the store each time it is written.
 
 -- A change written: what it says it does, and its views by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`).
--- It is its writer's member's, on their page alone, at once. `via` is the agent that wrote it, if one did.
+-- It is tried on a copy of the store at once, and in a frame by whoever asks. `via` is the agent that wrote it.
 create trigger write_change instead of insert on document
 when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is null begin
   select raise(abort, 'a change holds its views by name: {"page.html": "…"}')
@@ -15,7 +15,6 @@ when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is null
     from asks a where a.who = new.who;
   insert into view_code (draft, name, code)
     select (select max(id) from view_draft), key, coalesce(value, '') from json_each(new.body, '$.code');
-  insert or replace into view_try (member, draft) select member, (select max(id) from view_draft) from asks where who = new.who;
 end;
 
 -- Written again by whoever wrote it, it is the same change, a version on: its views are what it says now (one
@@ -34,14 +33,6 @@ when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is 
     via = (select label from member_links where who = old.who and label is not null),
     at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
     where id = old.id;
-  insert or replace into view_try (member, draft) select member, old.id from asks where who = old.who;
-end;
-
--- Another's change, tried: on my page in place of what is everyone's, until I say not.
-create trigger try_draft instead of update on document
-when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'trying' is not old.body ->> 'trying' begin
-  delete from view_try where member = (select member from asks where who = old.who);
-  insert into view_try (member, draft) select member, old.id from asks where who = old.who and new.body ->> 'trying';
 end;
 
 -- Approved, a change is everyone's: every page has it at once, and its steps are run (by `lightsail/views`, in
@@ -61,7 +52,6 @@ when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is 
   delete from view_live where name in (select name from view_code where draft = old.id and code = '');
   insert or replace into view_live (name, draft)
     select name, draft from view_code where draft = old.id and code <> '' and name not glob '*.step.sql';
-  delete from view_try where draft = old.id;
 end;
 
 -- Taken back: the last change approved, by a change that puts back what was everyone's before it. It is
@@ -84,21 +74,18 @@ when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is not 
         where p.name = c.name and d.turn < l.turn order by d.turn desc limit 1), '')
     from (select id, turn from view_draft where turn = (select max(turn) from view_draft)) l
     join view_code c on c.draft = l.id and c.name not glob '*.step.sql';
-  insert or replace into view_try (member, draft) select member, (select max(id) from view_draft) from asks where who = new.who;
 end;
 
 create trigger drop_draft instead of delete on document when old.doc = 'drafts' and old.kind = 'a-draft' begin
   select raise(abort, 'a change is taken away by whoever wrote it') where not old.body ->> 'mine';
-  delete from view_try where draft = old.id;
   delete from view_code where draft = old.id;
   delete from view_draft where id = old.id;
 end;
 
--- A member removed: their changes not yet approved go, and what they tried. What they wrote that is everyone's
+-- A member removed: their changes not yet approved go. What they wrote that is everyone's
 -- stays, by nobody.
 drop trigger if exists view_member_leaves;
 create trigger view_member_leaves before delete on member begin
-  delete from view_try where member = old.id or draft in (select id from view_draft where by = old.id and approved is null);
   delete from view_code where draft in (select id from view_draft where by = old.id and approved is null);
   delete from view_draft where by = old.id and approved is null;
   update view_draft set by = null where by = old.id;

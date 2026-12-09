@@ -32,41 +32,28 @@ create table if not exists view_code (
   code text not null default '',
   primary key (draft, name)
 );
--- The change someone has on their page in place of what is everyone's: their own, as they write it, or
--- another's, to see it before it is approved. One at a time.
-create table if not exists view_try (
-  member integer primary key references member,
-  draft integer not null references view_draft on delete cascade
-);
 -- What is everyone's: each view by its name, and the change it is from. A step isn't here: it was run.
 create table if not exists view_live (
   name primary key,
   draft integer not null references view_draft
 );
 create index if not exists view_draft_by on view_draft (by);
-create index if not exists view_try_draft on view_try (draft);
+-- a change was once tried on its trier's own page; now in a frame of its own (lightsail/a-draft)
+drop table if exists view_try;
 create index if not exists view_live_draft on view_live (draft);
 
 drop view if exists views;
 drop view if exists view_mine;
 
--- What each member's page is drawn with: what is everyone's, and in place of it what the change they try holds.
-create view view_mine (member, name, code, draft) as
-select m.id, l.name, c.code, null from member m join view_live l join view_code c on c.draft = l.draft and c.name = l.name
-  where not exists (select 1 from view_try t join view_code o on o.draft = t.draft where t.member = m.id and o.name = l.name)
-union all
-select t.member, c.name, c.code, t.draft from view_try t join view_code c on c.draft = t.draft
-  where c.name not glob '*.step.sql';
-
--- Two documents. `views`: what my page is drawn with, what a page is made of first and what is run last; and
--- beneath, the store's tables, as SQLite keeps them (a-table), so whoever writes a change knows what is there.
--- `drafts`: every change not yet everyone's, whoever's, to be read, tried and approved.
+-- Two documents. `views`: what every page is drawn with, what is everyone's, what a page is made of first and
+-- what is run last; and beneath, the store's tables, as SQLite keeps them (a-table), so whoever writes a change
+-- knows what is there. `drafts`: every change not yet everyone's, whoever's, to be read, tried and approved.
+-- A change is never drawn in anyone's page until it is approved: it is tried in a frame, on a copy of the store.
 create view views (who, doc, kind, id, body) as
 select * from (
-  select a.who, 'views', 'a-view', v.name, json_object('code', v.code, 'draft', v.draft)
-    from asks a join view_mine v on v.member = a.member
-    where v.code <> ''
-    order by v.name glob '*.js', v.name glob '*.css', v.name glob '*.sql', v.name glob '*.md', v.name)
+  select a.who, 'views', 'a-view', l.name, json_object('code', c.code)
+    from asks a, view_live l join view_code c on c.draft = l.draft and c.name = l.name
+    order by l.name glob '*.js', l.name glob '*.css', l.name glob '*.sql', l.name glob '*.md', l.name)
 union all
 select * from (
   select a.who, 'views', 'a-table', t.name, json_object('sql', t.sql)
@@ -77,7 +64,6 @@ union all
 select * from (
   select a.who, 'drafts', 'a-draft', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', (m.id - 1) % 6 + 1,
-      'trying', iif(exists (select 1 from view_try t where t.member = a.member and t.draft = d.id), 1, null),
       'code', (select json_group_object(name, code) from (select name, code from view_code where draft = d.id order by name)) ->> '$')
     from asks a join view_draft d on d.approved is null join member m on m.id = d.by
     order by d.id);

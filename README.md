@@ -169,7 +169,7 @@ who's in; the rest is written, live, while it is used.
 const v = views(db, sql); // around the app's own SQL, as the members are
 const remake = members(db, v.sql, { root });
 const s = lightsail(db);
-v.serve(s, remake); // a change written is tried; one approved is run
+const tries = v.serve(s, remake); // a change written is tried; one approved is run; Bun.serve's routes: ...tries
 // and the door tells an agent of them, and of what has been written: door(s, v.words)
 ```
 
@@ -189,8 +189,13 @@ create view document (who, doc, kind, id, body) as … union all select * from v
   as approving it would, and a start after it. What it did is said beside it (`tried`): that it
   runs, or how it fails; any rows lost; the tables it makes. One that fails isn't approved until it
   is written again.
-- **It is its writer's at once**: on their page alone, in place of what is everyone's. So whoever
-  writes it sees it, with what is really kept, before anyone else has it. Anyone may try another's.
+- **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a
+  frame of no origin of its own (`sandbox="allow-scripts"`), over the page: what the change runs there
+  can't reach the page, its link or its socket. The frame's socket is the page holding it
+  (`src/frame.ts`): what it says goes on the page's socket marked as the change's, and the server
+  answers from a copy of the store of that person's own, with the change made, made again when the
+  change is written again and let go when the page goes. What is written in the frame is kept only in
+  the copy; who's in and the changes are not in it. Anyone may try any change.
 - **Approved, it is everyone's**: in one transaction, its steps are run (each kept, as `forward`'s
   are), what is said and what a write means are made again, and every open page has it. Approve
   names the version it was shown: one written since is refused. Approving is a person's, never an
@@ -202,7 +207,7 @@ create view document (who, doc, kind, id, body) as … union all select * from v
   turn (`view_draft`, `view_code`); what is everyone's is `view_live`.
 - On the page, `<lightsail-doc doc="views">` holds them (`lightsail/a-view` draws each) and
   `<lightsail-doc doc="drafts">` lists the changes (`lightsail/a-draft`: what it did on a copy, Try,
-  Approve, ×). How a page looks, and what it is made of, change where they stand; what it runs
+  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). How a page looks, and what it is made of, change where they stand; what it runs
   changes by loading the page again, which it does. `views` also says the store's tables, as SQLite
   keeps them, for whoever writes the next change.
 

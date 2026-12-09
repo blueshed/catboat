@@ -2,14 +2,14 @@
 // written is its writer's and tried on a copy; approved, its steps run and its SQL is said; taken back by a
 // change. And the page's two elements (`a-view`, `a-draft`), in happy-dom with no document element behind them.
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 
 import { lightsail, type Who } from "lightsail";
 import { door } from "lightsail/door";
 import { members } from "lightsail/members";
 import { views } from "lightsail/views";
 
-import { enter, leave, part } from "../dom.ts";
+import { enter, leave, part, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
@@ -18,7 +18,7 @@ const sql = `drop view if exists document;
 const v = views(db, sql);
 const remake = members(db, v.sql, { root: "foo" });
 const s = lightsail(db);
-v.serve(s, remake);
+const routes = v.serve(s, remake);
 const read = (me: Who, doc: string) => {
   const things = s.open(me, doc);
   s.close(me, [doc]);
@@ -45,16 +45,11 @@ const no = (write: () => unknown) => {
 const AGENT = "agent/2";
 const RUNS = "It runs on a copy of the store, and a start after it.";
 
-test("a change written is its writer's alone, says which agent wrote it, and is tried on a copy", () => {
+test("a change written is on nobody's page, says which agent wrote it, and is tried on a copy", () => {
   s.write(1, { doc: "members", kind: "a-link", body: { name: "claude" } });
   s.write(1, { doc: "members", kind: "a-member", body: { name: "Sam" } });
   s.write(AGENT, change({ "page.html": "<p>hi</p>", "hi.css": "p{}" }, "says hello"));
-  expect(read(1, "views").filter((t) => t.code)).toEqual([
-    { id: "page.html", code: "<p>hi</p>", draft: 1 },
-    { id: "hi.css", code: "p{}", draft: 1 },
-  ]);
-  expect(read(AGENT, "views")).toEqual(read(1, "views"));
-  expect(page(2)).toEqual([]);
+  expect([page(1), page(AGENT), page(2)]).toEqual([[], [], []]);
   expect(read(2, "drafts")).toEqual([
     {
       id: 1,
@@ -65,7 +60,6 @@ test("a change written is its writer's alone, says which agent wrote it, and is 
       tried: `${RUNS} No row is lost.`,
       mine: 0,
       colour: 1,
-      trying: null,
       code: JSON.stringify({ "hi.css": "p{}", "page.html": "<p>hi</p>" }),
     },
   ]);
@@ -79,7 +73,7 @@ test("a change written is its writer's alone, says which agent wrote it, and is 
   s.write(1, draft(1, { code: { "page.html": "<p>hello</p>" } }));
   expect(last(2)).toMatchObject({ id: 1, via: null, version: 2, code: '{"page.html":"<p>hello</p>"}' });
   s.write(1, draft(1, { says: "hello, said better" }));
-  expect(last()).toMatchObject({ says: "hello, said better", version: 3, mine: 1, trying: 1 });
+  expect(last()).toMatchObject({ says: "hello, said better", version: 3, mine: 1 });
   expect(no(() => s.write(2, draft(1, { says: "mine now" })))).toBe("a change is written again by whoever wrote it");
 });
 
@@ -93,18 +87,13 @@ test("a change holds its views by name, each named for what it is", () => {
     expect(no(() => s.write(1, change({ [name]: "x" })))).toBe(named);
 });
 
-test("another's change is tried, and left; approving is a person's, of the version shown", () => {
-  s.write(2, draft(1, { trying: 1 }));
-  expect(page(2)).toEqual(["page.html"]);
-  s.write(2, draft(1, { trying: null }));
-  expect(page(2)).toEqual([]);
+test("approving is a person's, of the version shown; then every page has it", () => {
   expect(no(() => s.write(AGENT, draft(1, { approved: 3 })))).toBe("approving is a person's");
   expect(no(() => s.write(2, draft(1, { approved: 2 })))).toBe("it has been written again since: look at it again");
   expect(no(() => s.write(2, draft(1, null)))).toBe("a change is taken away by whoever wrote it");
 
-  s.write(2, draft(1, { trying: 1 }));
   s.write(2, draft(1, { approved: 3 }));
-  expect(read(1, "views").filter((t) => t.code)).toEqual([{ id: "page.html", code: "<p>hello</p>", draft: null }]);
+  expect(read(1, "views").filter((t) => t.code)).toEqual([{ id: "page.html", code: "<p>hello</p>" }]);
   expect([page(2), read(1, "drafts")]).toEqual([["page.html"], []]);
   expect(db.query(`select by, approver, turn, approved is not null a from view_draft`).all()).toEqual([
     { by: 1, approver: 2, turn: 1, a: 1 },
@@ -113,8 +102,8 @@ test("another's change is tried, and left; approving is a person's, of the versi
 
 test("what a page is made of comes first, and what is run last; what isn't drawn, in between", () => {
   s.write(1, change({ "an-item.js": "1", "lists.css": "a{}", "a.js": "2", "b.html": "<b>", "a.md": "m", "a.sql": "" }));
-  expect(page(1)).toEqual(["b.html", "page.html", "a.md", "lists.css", "a.js", "an-item.js"]);
   expect(no(() => s.write(1, draft(last().id, { approved: 1 })))).toBeUndefined();
+  expect(page(1)).toEqual(["b.html", "page.html", "a.md", "lists.css", "a.js", "an-item.js"]);
   // a view of '' takes it away, when it is everyone's too
   s.write(1, change({ "a.md": "", "b.html": "" }));
   s.write(1, draft(last().id, { approved: 1 }));
@@ -270,7 +259,6 @@ test("the last change approved is taken back by a change that puts back what was
 
 test("a member removed: their changes go, and what they wrote that is everyone's stays", () => {
   s.write(2, change({ "sam.css": "p{}" }));
-  s.write(1, draft(last().id, { trying: 1 }));
   s.write(1, { doc: "members", kind: "a-member", id: 2, body: null });
   expect(read(1, "drafts")).toEqual([]);
   // Sam approved the first: it is everyone's still, approved by nobody
@@ -306,6 +294,70 @@ test("review 010: on a store whose links are sealed, a change's steps read them 
   expect(t.open(1, "drafts")[0]!.body!.tried).toStartWith("It runs");
 });
 
+test("a frame trying a change is fed from a copy of the store of its trier's own", async () => {
+  const sent: Record<string, any>[] = [];
+  const socket = (link: string) =>
+    ({
+      data: { link, who: 1, docs: [] },
+      send: (text: string) => sent.push(JSON.parse(text)),
+      close: () => sent.push({ closed: link }),
+      subscribe() {},
+      unsubscribe() {},
+    }) as unknown as Parameters<typeof s.websocket.message>[0];
+  const ws = socket("foo");
+  const say = (m: object | string) => s.websocket.message(ws, typeof m === "string" ? m : JSON.stringify(m));
+  const heard = () => sent.splice(0);
+  // what isn't a frame's is the page's, as it was
+  say("not a message");
+  expect(heard()).toEqual([{ no: "that isn't a message" }]);
+  s.websocket.message(socket("nobody"), JSON.stringify({ try: 1, open: "notes" }));
+  expect(heard()).toEqual([{ closed: "nobody" }]);
+
+  s.write(1, change({ "jot.css": "x{}" }, "a look"));
+  const id = last().id;
+  const notes = () => db.query(`select count(*) n from note`).get();
+  const before = notes();
+  // who's in and the changes are nothing in a frame, and can't be written there
+  say({ try: id, open: "members" });
+  say({ try: id, close: "drafts" });
+  expect(heard()).toEqual([]);
+  say({ try: id, doc: "drafts", kind: "a-draft", id, body: { approved: 1 } });
+  expect(heard()).toEqual([{ try: id, doc: "drafts", no: "a change is tried without who's in, or the changes" }]);
+  say({ try: 999, open: "notes" });
+  expect(heard()).toEqual([
+    { try: 999, doc: "notes", no: "that change isn't there to try: it is approved, or taken away" },
+  ]);
+  // opened in the frame, a document is the copy's; written there, only the copy has it
+  say({ try: id, open: "notes" });
+  expect(heard().map((m) => [m.try, m.doc, m.kind])).toEqual([
+    [id, "notes", "a-note"],
+    [id, "notes", "a-note"],
+    [id, "notes", "a-note"],
+  ]);
+  say({ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } });
+  expect(heard()).toMatchObject([{ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } }]);
+  expect(notes()).toEqual(before);
+  // and refused there as anywhere
+  say({ try: id, doc: "notes", kind: "a-note", id: 1, body: { text: "changed" } });
+  expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed" }]);
+  say({ try: id, close: "notes" });
+  // written again, it is a new copy, with nothing of what was tried before
+  s.write(1, draft(id, { says: "a look, again" }));
+  say({ try: id, open: "notes" });
+  expect(heard().length).toBe(3);
+  // one that fails on a copy says so in the frame
+  s.write(1, change({ "bad.step.sql": "select * from nowhere" }));
+  say({ try: last().id, open: "notes" });
+  expect(heard()).toEqual([{ try: last().id, doc: "notes", no: "bad.step.sql: no such table: nowhere" }]);
+  s.write(1, draft(last().id, null));
+  s.write(1, draft(id, null));
+  // the page gone, its copy goes too
+  s.websocket.close(ws);
+  // and the frame's script is read from here, to be put in the frame
+  const script = await (await routes["/_try.js"]()).text();
+  expect(script).toContain("postMessage");
+});
+
 test("a store from before changes is brought forward: each view a change, what was everyone's still is", () => {
   const old = new Database(":memory:");
   members(old, sql.replace("union all select * from views", ""), { root: "foo" });
@@ -329,7 +381,8 @@ test("a store from before changes is brought forward: each view a change, what w
     { id: 4, turn: 4 },
     { id: 5, turn: null },
   ]);
-  expect(old.query(`select * from view_try`).all()).toEqual([{ member: 1, draft: 5 }]);
+  // what was tried on a page is tried in a frame now
+  expect(old.query(`select 1 from sqlite_master where name = 'view_try'`).get()).toBeNull();
 });
 
 // The page's side.
@@ -405,23 +458,79 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
 test("a change's row: what it says, whose it is, what it did on a copy, and what it asks", () => {
   document.body.innerHTML = `<a-draft key="4" says="Ticks are green." by="Peter" via="claude" version="3"
     tried="It runs." code='{"an-item.js":"1 + 1","old.css":""}' mine="1"></a-draft>
-    <a-draft key="5" by="Sam" code="not json" trying="1"></a-draft>`;
+    <a-draft key="5" by="Sam" code="not json"></a-draft>`;
   const [mine, sams] = [...document.querySelectorAll("a-draft")];
   const shown = (d: Element | undefined) =>
-    ["words", "whose", "tried", "names", "code"].map((p) => part(d, p).textContent).concat(part(d, "try").ariaChecked!);
+    ["words", "whose", "tried", "names", "code"].map((p) => part(d, p).textContent);
   expect(shown(mine)).toEqual([
     "Ticks are green.",
     "Peter, by claude",
     "It runs.",
     "an-item.js, old.css",
     "── an-item.js\n1 + 1\n\n── old.css\n(it is taken away)",
-    "false",
   ]);
-  expect(shown(sams)).toEqual(["", "Sam", "", "", "", "true"]);
-  part(mine, "try").click();
-  part(sams, "try").click();
+  expect(shown(sams)).toEqual(["", "Sam", "", "", ""]);
   part(mine, "approve").click();
   part(sams, "approve").click();
   part(mine, "drop").click();
-  expect(asked).toEqual([{ trying: 1 }, { trying: null }, { approved: 3 }, { approved: 1 }, null]);
+  expect(asked.splice(0)).toEqual([{ approved: 3 }, { approved: 1 }, null]);
+});
+
+test("Try opens the page with it in a frame: what the frame says goes on the page's socket as the change's", async () => {
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    (async () => new Response("frame(); // </script> in words")) as unknown as typeof fetch,
+  );
+  // the page's look is its stylesheets; what a view put in it is the frame's own to draw
+  const sheet = (nodeName: string, cssText: string) => ({ ownerNode: { nodeName }, cssRules: [{ cssText }] });
+  const styleSheets = [sheet("LINK", "body { margin: 0 }"), sheet("STYLE", "nav { color: red }")];
+  Object.defineProperty(document, "styleSheets", { value: styleSheets, configurable: true });
+  document.body.innerHTML = `<lightsail-doc><a-draft key="4" says="Ticks." version="1" code="{}"></a-draft>
+    <a-draft key="5" version="1" code="{}"></a-draft></lightsail-doc>`;
+  const doc = document.querySelector("lightsail-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
+  // the page's document says it on its socket: here, it is heard
+  const said = mock(async (_m: object) => true);
+  doc.say = said;
+  type Row = HTMLElement & { draw(): Promise<void> };
+  const [row, other] = [...document.querySelectorAll("a-draft")] as [Row, Row];
+  const frame = part<HTMLIFrameElement>(row, "page");
+  const dialog = part<HTMLDialogElement>(row, "trying");
+  part(row, "try").click();
+  await until(() => frame.getAttribute("srcdoc"), "the frame, drawn");
+  expect(dialog.open).toBe(true);
+  expect(part(row, "trying-words").textContent).toBe("Ticks.");
+  // the frame has the page's look, a document for the views, and its script, said so it ends where it does
+  expect(frame.srcdoc).toContain(`<lightsail-doc id="views" doc="views"></lightsail-doc>`);
+  expect(frame.srcdoc).toContain("frame(); // <\\/script> in words</script>");
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(frame.srcdoc).toContain("<style>body { margin: 0 }</style>");
+  expect(frame.srcdoc).not.toContain("nav { color: red }");
+  delete (document as { styleSheets?: unknown }).styleSheets;
+
+  // what the frame says is said as the change's; what anything else says isn't
+  const from = (source: unknown, data: unknown) =>
+    dispatchEvent(new MessageEvent("message", { source: source as Window, data }));
+  from(frame.contentWindow, { say: { open: "views" } });
+  from(frame.contentWindow, { other: 1 });
+  from(null, { say: { open: "members" } });
+  expect(said.mock.calls).toEqual([[{ open: "views", try: 4 }]]);
+  // what is said back to the change is passed to the frame; another's, or none, isn't
+  const posted = spyOn(frame.contentWindow as Window, "postMessage");
+  for (const id of [4, 5])
+    dispatchEvent(new CustomEvent("try", { detail: { try: id, doc: "views", kind: "a-view", id: "a.css" } }));
+  expect(posted.mock.calls as unknown[]).toEqual([[{ said: { doc: "views", kind: "a-view", id: "a.css" } }, "*"]]);
+
+  // written again while open, it is drawn again; closed, nothing more is passed either way
+  const drawn = spyOn(row, "draw");
+  row.setAttribute("version", "2");
+  row.setAttribute("version", "2");
+  expect(drawn).toHaveBeenCalledTimes(1);
+  (row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLElement).click();
+  expect(asked.splice(0)).toEqual([{ approved: 2 }]);
+  part(row, "close").click();
+  expect([dialog.open, frame.srcdoc]).toEqual([false, ""]);
+  other.setAttribute("version", "2");
+  from(frame.contentWindow, { say: { open: "again" } });
+  expect(said).toHaveBeenCalledTimes(1);
+  row.remove();
+  fetched.mockRestore();
 });

@@ -407,16 +407,49 @@ a-draft::part(approve) {
   padding-inline: 0.35rem;
   font-size: inherit;
 }
-a-draft[trying]::part(try) {
-  color: var(--blue);
-  opacity: 1;
-}
 a-draft:not([mine="1"])::part(drop) {
   display: none;
 }
 a-draft::part(tried) {
   flex: 1 0 100%;
   opacity: 0.75;
+}
+/* tried: the page with it, in a frame, over this one */
+a-draft::part(trying) {
+  box-sizing: border-box;
+  inline-size: min(64rem, 100vw - 2rem);
+  block-size: min(48rem, 100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: CanvasText;
+}
+a-draft::part(trying)::backdrop {
+  background: color-mix(in srgb, CanvasText 25%, transparent);
+}
+a-draft::part(bar) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  block-size: 2.75rem;
+  box-sizing: border-box;
+  padding: 0 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+a-draft::part(trying-words) {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a-draft::part(page) {
+  display: block;
+  inline-size: 100%;
+  block-size: calc(100% - 2.75rem);
+  border: 0;
 }
 a-draft::part(draft) {
   flex: 1 0 100%;

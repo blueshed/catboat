@@ -1,20 +1,21 @@
 // Views kept in the store, for an app to take. What a page is made of, how it looks, what it runs, and the SQL
 // beneath it, are written through the `drafts` document as anything is: by a member at their page, or their
-// agent at the door. A change is views written together: on its writer's page alone, at once, and tried on a
-// copy of the store; approved, by a person, it is everyone's, and its steps are run. The page's side is
-// `lightsail/a-view`.
+// agent at the door. A change is views written together, tried on a copy of the store when it is written. It is
+// drawn in nobody's page until a person approves it: whoever would see it first tries it in a frame
+// (`lightsail/a-draft`), fed from a copy of the store of their own, with it made. Approved, it is everyone's,
+// and its steps are run. The page's side is `lightsail/a-view`.
 //
 //   const v = views(db, sql); // the app's SQL, with the views' around it
 //   const remake = members(db, v.sql, { root });
 //   const s = lightsail(db);
-//   v.serve(s, remake); // a change written is tried; one approved is run
+//   const routes = v.serve(s, remake); // a change written is tried; one approved is run; a frame is fed
 //
 // Taking this is saying that what the store's rules let in is run in each member's page, as them, and in the
 // store, as the app.
 import { Database } from "bun:sqlite";
 
 import { forward, has } from "./forward.ts";
-import { type Lightsail, No, type Who, type Write } from "./lightsail.ts";
+import { type Lightsail, lightsail, No, type Who, type Write } from "./lightsail.ts";
 import words from "./views.md" with { type: "text" };
 import rules from "./views.rules.sql" with { type: "text" };
 import tables from "./views.sql" with { type: "text" };
@@ -59,7 +60,7 @@ export function views(db: Database, sql: string) {
       db.run(`drop trigger if exists ${t}`);
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
       drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
-      alter table view_code rename to view_was; alter table view_try rename to view_try_was`);
+      alter table view_code rename to view_was; drop table if exists view_try`);
     db.run(tables);
     // each view written was a change of its own; what is everyone's is the last of each name approved
     db.run(`insert into view_draft (id, says, by, via, at, approved, approver, turn)
@@ -72,8 +73,7 @@ export function views(db: Database, sql: string) {
     db.run(
       `delete from view_live where (select code from view_code c where c.draft = view_live.draft and c.name = view_live.name) = ''`,
     );
-    db.run(`insert into view_try (member, draft) select member, max(draft) from view_try_was group by member`);
-    db.run(`drop table view_try_was; drop table view_was`);
+    db.run(`drop table view_was`);
   });
 
   /** What is everyone's of the changes' SQL, run at every start. */
@@ -142,13 +142,7 @@ export function views(db: Database, sql: string) {
           return `It fails on a copy of the store: ${name} doesn’t read as a script: ${(e as Error).message}`;
         }
       const before = rows(on);
-      on.run(`delete from view_live where name in (select name from view_code where draft = ? and code = '')`, [draft]);
-      on.run(
-        `insert or replace into view_live (name, draft) select name, draft from view_code
-         where draft = ? and code <> '' and name not glob '*.step.sql'`,
-        [draft],
-      );
-      made(remake, on, draft);
+      apply(remake, on, draft);
       // and a start after it, which runs its SQL again
       again(remake, on);
       const after = rows(on);
@@ -172,6 +166,17 @@ export function views(db: Database, sql: string) {
     } finally {
       on.close();
     }
+  }
+
+  /** A change made everyone's on a copy of the store, as approving it would. */
+  function apply(remake: Remake, on: Database, draft: Who) {
+    on.run(`delete from view_live where name in (select name from view_code where draft = ? and code = '')`, [draft]);
+    on.run(
+      `insert or replace into view_live (name, draft) select name, draft from view_code
+       where draft = ? and code <> '' and name not glob '*.step.sql'`,
+      [draft],
+    );
+    made(remake, on, draft);
   }
 
   /** A change made everyone's, on the store or a copy of it: its steps run, and what is said and what a write
@@ -204,7 +209,8 @@ export function views(db: Database, sql: string) {
     sql: (on: Database) => `${tables}\n${sql}\n;\n${live(on)}\n;\n${rules}`,
     /** What an agent is told: of the views, and the changes' own words. */
     words: () => [words, told()].filter(Boolean).join("\n\n"),
-    /** A change written is tried on a copy of the store; one approved is run. */
+    /** A change written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by
+     * what is said on its page's socket marked `try` (its id). Answers the route the frame's script is read from. */
     serve(s: Lightsail, remake: Remake) {
       s.around((_me: Who, w: Write, run: () => void) => {
         if (w.doc !== "drafts" || w.kind !== "a-draft") return run();
@@ -224,6 +230,80 @@ export function views(db: Database, sql: string) {
           db.run(`update view_draft set tried = ? where id = ?`, [tried(remake, id), id]);
       };
       untried();
+
+      // Each person trying a change has a copy of the store of their own, with it made: one at a time, made
+      // again when the change is written again, and let go with their page. In it they do what their agent may
+      // (no link opens anything there), and never with who's in or the changes.
+      type Trying = { draft: Who; version: number; on: Database; t: Lightsail };
+      const trying = new Map<Who, Trying>();
+      const own = db.query<{ who: Who }, [string]>(`select who from link where token = ? and label is null`);
+      const version = db.query<{ version: number }, [Who]>(
+        `select version from view_draft where id = ? and approved is null`,
+      );
+      function copyFor(me: Who, draft: Who) {
+        const at = version.get(draft);
+        if (!at) throw new No("that change isn't there to try: it is approved, or taken away");
+        const had = trying.get(me);
+        if (had && had.draft === draft && had.version === at.version) return had.t;
+        had?.on.close();
+        trying.delete(me);
+        const on = copy(db, remake);
+        try {
+          apply(remake, on, draft);
+        } catch (e) {
+          on.close();
+          throw e;
+        }
+        const t = lightsail(on);
+        trying.set(me, { draft, version: at.version, on, t });
+        return t;
+      }
+      const { message, close } = s.websocket;
+      type Socket = Parameters<typeof message>[0];
+      s.websocket.message = (ws: Socket, text: string | Buffer) => {
+        let m: Record<string, any> | undefined;
+        try {
+          m = JSON.parse(String(text));
+        } catch {}
+        if (m?.try == null) return message(ws, text);
+        const me = own.get(ws.data.link)?.who;
+        if (me == null) return message(ws, text);
+        const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
+        const doc = m.open ?? m.close ?? m.doc;
+        // who's in and the changes are not in a frame: opened, there is nothing; written, it is refused
+        const kept = doc === "members" || doc === "drafts";
+        if (kept && (m.open != null || m.close != null)) return;
+        try {
+          if (kept) throw new No("a change is tried without who's in, or the changes");
+          const t = copyFor(me, m.try);
+          if (typeof m.close === "string") return t.close(me, [m.close]);
+          if (typeof m.open === "string") {
+            for (const thing of t.open(me, m.open)) tell({ doc: m.open, ...thing });
+            return;
+          }
+          for (const { who, ...thing } of t.write(me, m as Write)) if (who === me) tell(thing);
+        } catch (e) {
+          tell({ doc, no: (e as Error).message });
+        }
+      };
+      s.websocket.close = (ws: Socket) => {
+        const me = own.get(ws.data.link)?.who ?? ws.data.who;
+        trying.get(me)?.on.close();
+        trying.delete(me);
+        close(ws);
+      };
+
+      // the frame's script, read by its page and put in the frame itself: a frame of no origin can't fetch one
+      let script: Promise<string> | undefined;
+      return {
+        "/_try.js": async () =>
+          new Response(
+            await (script ??= Bun.build({ entrypoints: [`${import.meta.dir}/frame.ts`], target: "browser" }).then(
+              (built) => built.outputs[0]!.text(),
+            )),
+            { headers: { "content-type": "text/javascript; charset=utf-8" } },
+          ),
+      };
     },
   };
 }

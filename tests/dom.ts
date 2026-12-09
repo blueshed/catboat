@@ -26,7 +26,8 @@ export const browser = { link: "", down: false };
 
 export function enter(url: string) {
   const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
-  GlobalRegistrator.register({ url });
+  // a frame is a page of its own (a change is tried in one): loaded, as a browser would, from what it holds
+  GlobalRegistrator.register({ url, settings: { enableIframePageLoading: true } });
   for (const [name, was] of kept) Object.defineProperty(globalThis, name, was);
 
   // a browser sends its cookie with a socket; Bun's WebSocket is told to

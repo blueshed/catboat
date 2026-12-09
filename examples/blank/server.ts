@@ -51,7 +51,7 @@ export function blank(
   });
   const remake = members(db, v.sql, { root });
   const s = lightsail(db);
-  v.serve(s, remake);
+  const tries = v.serve(s, remake);
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,
   // made
@@ -68,6 +68,7 @@ export function blank(
       ...s.page("/", page, { fresh: dev }),
       ...s.routes,
       ...files(s, store),
+      ...tries,
       "/mcp/:link": door(s, v.words, paths(s)),
     },
     websocket: s.websocket,

@@ -60,7 +60,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   );
 });
 
-test("lists is written through the door in one call, and its writer's member has it at once", async () => {
+test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual([
     "lists.sql",
@@ -75,7 +75,16 @@ test("lists is written through the door in one call, and its writer's member has
     "page.js",
   ]);
   expect(JSON.parse(await write(door))).toMatchObject([{ kind: "a-draft", body: { says, by: "Root", via: "Writer" } }]);
-  await until(() => all("a-draft").length === 1 && $("#new-list"), "lists, drawn");
+  await until(() => all("a-draft").length === 1, "the change, shown");
+  expect($("#new-list")).toBeNull();
+  // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
+  const tried: Record<string, unknown>[] = [];
+  const hear = (e: Event) => tried.push((e as CustomEvent).detail);
+  addEventListener("try", hear);
+  expect(await $<LightsailDoc>("#drafts").say({ try: 1, open: "views" })).toBe(true);
+  await until(() => tried.length, "the copy's views");
+  expect(tried[0]).toMatchObject({ try: 1, doc: "views", kind: "a-view" });
+  removeEventListener("try", hear);
   expect(part($("a-draft"), "tried").textContent).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
   );
@@ -85,13 +94,11 @@ test("lists is written through the door in one call, and its writer's member has
 });
 
 test("nobody else has it, and nothing of it is kept, until the first member approves; then everyone has it", async () => {
-  type($<HTMLInputElement>("#new-member"), "Sam");
-  await until(() => all("#members > a-member").length === 2, "Sam");
+  // the page to invite from is lists': until then, the first member invites as an agent would
+  s.write(1, { doc: "members", kind: "a-member", body: { name: "Sam" } });
   const theirs = (me: number) => mine(me, "views").filter((v) => v.kind === "a-view");
   expect([theirs(2), mine(2, "drafts").length]).toEqual([[], 1]);
-  // Sam may try it, and may not approve it; nor may the agent that wrote it
-  s.write(2, { doc: "drafts", kind: "a-draft", id: 1, body: { trying: 1 } });
-  expect(theirs(2).length).toBe(10);
+  // Sam may not approve it; nor may the agent that wrote it
   expect(() => s.write(2, { doc: "drafts", kind: "a-draft", id: 1, body: { approved: 1 } })).toThrow(
     "the first member approves what is everyone's",
   );
@@ -101,7 +108,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#drafts > a-draft"), "approve").click();
-  await until(() => !$("#drafts > a-draft"), "the change, approved");
+  await until(() => !$("#drafts > a-draft") && $("#new-list"), "the change, approved, and drawn");
   expect(theirs(2).length).toBe(10);
   expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
@@ -114,7 +121,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => $("#list > an-item"), "the item");
   part($("#list > an-item"), "toggle").click();
   await until(() => $("#list > an-item").getAttribute("done") === "1", "the tick");
-  // what Root had as a change is what is everyone's: nothing on the page was drawn again
+  // approved, it is drawn where it is: the page isn't loaded again
   expect(reload.mock.calls.length).toBe(0);
   reload.mockRestore();
 });
@@ -140,9 +147,9 @@ test("aisles: a column, what is said of it, and how an item shows it, in one cha
     },
   });
   expect(JSON.parse(told)[0].body.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
-  await until(() => all("style").some((t) => t.textContent!.includes("attr(aisle)")), "the look, tried");
+  expect(all("style").some((t) => t.textContent!.includes("attr(aisle)"))).toBe(false);
   part($("#drafts > a-draft"), "approve").click();
-  await until(() => !$("#drafts > a-draft"), "aisles, approved");
+  await until(() => all("style").some((t) => t.textContent!.includes("attr(aisle)")), "aisles, approved");
   s.write(1, { doc: "list/1", kind: "an-item", id: 1, body: { aisle: "dairy" } });
   await until(() => $("#list > an-item").getAttribute("aisle") === "dairy", "the aisle");
   expect(

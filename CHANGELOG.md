@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **A spec, received: `<the-members>` and blank's top bar** (`feedback/members-ui-spec.md`; Peter and
+  Gemini, 9 Dec 2026). One element for who's in, as an avatar, a strip or a list, with nothing to wire;
+  blank's changes in a popover from a top bar. Brought with 1b (Peter: "Yes, bring it"): with a change
+  on nobody's page until approved, a blank page needs a way to invite from the start. To be built next.
+
+- **A change is tried in a frame** (mend 1b of review 009; Peter, 9 Dec 2026: "Yes, start 1b"). No
+  change is drawn in anyone's page until it is approved: what a change runs could approve itself, or
+  read the page's link. Try opens the page as it would be in a frame of no origin of its own
+  (`sandbox="allow-scripts"`), over the page, with Approve and Close. Its socket is the page holding
+  it: what it says goes on the page's socket marked as the change's (`{try: id, …}`), and the server
+  answers from a copy of the store of that person's own, with the change made; written in the frame,
+  only the copy has it. Who's in and the changes are not in a frame. Written again while open, the
+  frame is drawn again from a new copy. Walked: a change whose script tried to approve itself, make
+  itself a link, read the page and fetch `/live` did none of them. `view_try` and `trying` are gone:
+  a store that had them is brought forward. 102 tests, every line and function.
+
 - **Review 010 (Gemini, of mend 1a), mended** (`feedback/010-18120dc.md`): approving and writing a
   change again in one write is refused (it approved what was never tried); a change that takes the
   members or the views from `document` fails on the copy, so nothing can be lost past undoing; a
