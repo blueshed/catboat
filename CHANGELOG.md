@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Review 009, agreed by Claude, Gemini and Fable** (`feedback/009-d925585.md`): what the blank page
+  makes possible (Peter: "it would give us the opportunity to do more than crud and in a live
+  environment build strong commuications"), and the mends it needs. First, 1a: a change is SQL, look
+  and components, written in one call and approved as one (Peter: "a change is css, sql and web
+  components!"); then 1b, tried in a sandboxed frame. Todos 54 to 56, and a note on 37, from the CSS
+  review.
+
 - **The blank page is live, and lists was written into it while Peter watched** (Peter, 9 Dec 2026:
   "yes deploy it to railway", then "it's blank - so give me the show").
   - Railway project `simple`, a second service, `blank`, beside `lists`: from this branch at each
