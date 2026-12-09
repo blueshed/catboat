@@ -18,6 +18,13 @@
   itself a link, read the page and fetch `/live` did none of them. `view_try` and `trying` are gone:
   a store that had them is brought forward. 102 tests, every line and function.
 
+- **A proposal, written down: a thing in a thing** (`feedback/things-in-things.md`; Peter, 9 Dec 2026,
+  of web components: "I would like the dom to be as flexible as the data we wish to map", and of an
+  aisle inside an item, "It also becomes a target for update!"). A body's field that is a thing is a
+  child element, a list is children; nesting is what a key looks like on the page; a nested thing is
+  told once and written where it stands. Not built: it changes `src/lightsail-doc.ts`, as mend 1b
+  does, so it waits for 1b (Peter: "we don't want a conflict with work on 1b"). Todo 58.
+
 - **Review 010 (Gemini, of mend 1a), mended** (`feedback/010-18120dc.md`): approving and writing a
   change again in one write is refused (it approved what was never tried); a change that takes the
   members or the views from `document` fails on the copy, so nothing can be lost past undoing; a
