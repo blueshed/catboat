@@ -19,15 +19,17 @@ import words from "./views.md" with { type: "text" };
 import rules from "./views.rules.sql" with { type: "text" };
 import tables from "./views.sql" with { type: "text" };
 
-/** What makes a store's documents and rules again, on it or on a copy of it: `members` gives it. */
-export type Remake = (on: Database) => void;
+/** What makes a store's documents and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
+ * copy for its SQL first (its links sealed, and opened, as the store's are). */
+export type Remake = ((on: Database) => void) & { ready: (on: Database) => void };
 
 /** A copy of the store, in memory, to try a change on: it holds no link that opens anything. */
-function copy(db: Database) {
+function copy(db: Database, remake: Remake) {
   const bytes = db.serialize();
   // a store kept with a write-ahead log says so in its header, and isn't opened from memory until it says not
   bytes[18] = bytes[19] = 1;
   const it = Database.deserialize(bytes);
+  remake.ready(it);
   it.run(`pragma foreign_keys = on`);
   it.run(`update member_link set token = 'copy.' || lower(hex(randomblob(16)))`);
   return it;
@@ -84,7 +86,7 @@ export function views(db: Database, sql: string) {
           )
           .all()
           .map((c) => c.code)
-          .join(";\n")
+          .join("\n;\n")
       : "";
 
   /** What an agent is told of what is everyone's: the changes' own words (`lists.md`), in the order of their names. */
@@ -126,7 +128,7 @@ export function views(db: Database, sql: string) {
   /** Try a change on a copy of the store, as approving it would, and say what it did: whether it runs, and a
    * start after it; what each table holds before and after; and what of its scripts doesn't read as a script. */
   function tried(remake: Remake, draft: Who) {
-    const on = copy(db);
+    const on = copy(db, remake);
     try {
       const scripts = on
         .query<{ name: string; code: string }, [Who]>(
@@ -185,6 +187,12 @@ export function views(db: Database, sql: string) {
         again(remake, on);
         if (on.query(`pragma foreign_key_check`).get())
           throw new No("it leaves a row pointing at one that isn't there");
+        // the page holds who's in and the changes, or nothing could be approved, or taken back, again
+        for (const doc of ["members", "views"])
+          if (!on.query(`select 1 from document where who = 1 and doc = ?`).get(doc))
+            throw new No(
+              `it takes ${doc} from the page: its document ends with union all select * from members union all select * from views`,
+            );
       })();
     } finally {
       on.run(`pragma foreign_keys = ${foreign_keys}`);
@@ -193,7 +201,7 @@ export function views(db: Database, sql: string) {
 
   return {
     /** The app's SQL with the views' around it, as `members` is given it. */
-    sql: (on: Database) => `${tables}\n${sql}\n${live(on)};\n${rules}`,
+    sql: (on: Database) => `${tables}\n${sql}\n;\n${live(on)}\n;\n${rules}`,
     /** What an agent is told: of the views, and the changes' own words. */
     words: () => [words, told()].filter(Boolean).join("\n\n"),
     /** A change written is tried on a copy of the store; one approved is run. */
@@ -201,8 +209,11 @@ export function views(db: Database, sql: string) {
       s.around((_me: Who, w: Write, run: () => void) => {
         if (w.doc !== "drafts" || w.kind !== "a-draft") return run();
         const body = (w.body ?? {}) as Record<string, unknown>;
-        if (w.id != null && body.approved != null) return made(remake, db, w.id, run);
-        run();
+        if (w.id != null && body.approved != null) {
+          made(remake, db, w.id, run);
+          // what was tried before is tried again, on what is everyone's now
+          db.run(`update view_draft set tried = null where approved is null`);
+        } else run();
         untried();
       });
       // and what was written before this start, and not tried

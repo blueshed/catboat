@@ -63,11 +63,14 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
     );
 
   const app = typeof sql === "string" ? () => sql : sql;
-  const remake = (on: Database) => {
-    if (on !== db) seals(on, key ?? "");
-    on.run(said_(app(on)));
-    on.run(said_(rules));
-  };
+  const remake = Object.assign(
+    (on: Database) => {
+      on.run(said_(app(on)));
+      on.run(said_(rules));
+    },
+    // a copy of the store opens and seals links as the store does
+    { ready: (on: Database) => void seals(on, key ?? "") },
+  );
   remake(db);
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);

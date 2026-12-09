@@ -21,14 +21,15 @@ end;
 -- Written again by whoever wrote it, it is the same change, a version on: its views are what it says now (one
 -- left out is no longer in it; '' still takes one away), and it is tried again.
 create trigger change_draft instead of update on document
-when old.doc = 'drafts' and old.kind = 'a-draft'
+when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is null
   and (new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says') begin
   select raise(abort, 'a change is written again by whoever wrote it') where not old.body ->> 'mine';
   select raise(abort, 'a change holds its views by name: {"page.html": "…"}')
-    where json_type(new.body, '$.code') not in ('object', 'text');
-  delete from view_code where draft = old.id and json_type(new.body, '$.code') = 'object';
+    where new.body -> 'code' is not old.body -> 'code'
+      and (json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code')));
+  delete from view_code where draft = old.id and new.body -> 'code' is not old.body -> 'code';
   insert into view_code (draft, name, code)
-    select old.id, key, coalesce(value, '') from json_each(new.body, '$.code') where json_type(new.body, '$.code') = 'object';
+    select old.id, key, coalesce(value, '') from json_each(new.body, '$.code') where new.body -> 'code' is not old.body -> 'code';
   update view_draft set says = new.body ->> 'says', version = version + 1, tried = null,
     via = (select label from member_links where who = old.who and label is not null),
     at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -49,6 +50,8 @@ end;
 create trigger approve_draft instead of update on document
 when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
+  select raise(abort, 'a change is approved, or written again: not both at once')
+    where new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says';
   select raise(abort, 'it has been written again since: look at it again') where new.body ->> 'approved' is not old.body ->> 'version';
   select raise(abort, 'it failed on a copy of the store: it is written again first') where old.body ->> 'tried' glob 'It fails*';
   update view_draft set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
@@ -66,6 +69,9 @@ end;
 create trigger undo_change instead of insert on document
 when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is not null begin
   select raise(abort, 'nothing has been approved to take back') where not exists (select 1 from view_draft where turn is not null);
+  select raise(abort, 'the last change approved had only steps, and what they made of the tables stays')
+    where not exists (select 1 from view_code where name not glob '*.step.sql'
+      and draft = (select id from view_draft where turn = (select max(turn) from view_draft)));
   insert into view_draft (says, by, via)
     select 'Takes back: ' || coalesce(l.says, 'a change') ||
         iif(exists (select 1 from view_code where draft = l.id and name glob '*.step.sql'), ' (what its steps made of the tables stays)', ''),

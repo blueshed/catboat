@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **Review 010 (Gemini, of mend 1a), mended** (`feedback/010-18120dc.md`): approving and writing a
+  change again in one write is refused (it approved what was never tried); a change that takes the
+  members or the views from `document` fails on the copy, so nothing can be lost past undoing; a
+  sealed store's copy seals and opens links before a step runs; a change written again holds views
+  by name, at least one; approving one change tries the others again; a `.sql` ending in a comment
+  no longer swallows the next; undoing a change of steps alone is refused in words; blank on a store
+  with no views starts. 100 tests, every line and function.
+
 - **The blank page deploys from `live`, not from the work** (Peter, 9 Dec 2026: "that's seems a bit
   arbitrary - can we not use a different mechanism for deployment?"). Railway's `blank` service
   follows the branch `live`; work is pushed without deploying, and the live page moves only when

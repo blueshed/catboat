@@ -170,7 +170,7 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   expect(
     fails({ "x.step.sql": "create table orphan (m integer references member); insert into orphan values (99)" }),
   ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
-  expect(fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: its SQL: no such table: note");
+  expect(fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: no such table: main.note");
   s.write(AGENT, change({ "x.js": "let (" }));
   expect(no(() => s.write(1, draft(last().id, { approved: 1 })))).toBe(
     "it failed on a copy of the store: it is written again first",
@@ -189,6 +189,63 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   s.write(1, draft(id, null));
 });
 
+test("review 010: approve and write again aren't one write; a change written again still holds its views", () => {
+  s.write(1, change({ "safe.css": "a{}" }, "safe"));
+  const { id } = last();
+  // approving with a change in the same breath approves nothing, and changes nothing
+  expect(no(() => s.write(1, draft(id, { approved: 1, code: { "nuke.step.sql": "drop table member" } })))).toBe(
+    "a change is approved, or written again: not both at once",
+  );
+  expect(no(() => s.write(1, draft(id, { approved: 1, says: "other" })))).toBe(
+    "a change is approved, or written again: not both at once",
+  );
+  expect(last()).toMatchObject({ id, version: 1, code: '{"safe.css":"a{}"}' });
+  // written again, it holds views by name, at least one
+  const held = 'a change holds its views by name: {"page.html": "…"}';
+  expect(no(() => s.write(1, draft(id, { code: {} })))).toBe(held);
+  expect(no(() => s.write(1, draft(id, { code: "garbage" })))).toBe(held);
+  expect(last()).toMatchObject({ version: 1 });
+  s.write(1, draft(id, null));
+});
+
+test("review 010: a change that takes who's in, or the changes, from the page fails on the copy", () => {
+  s.write(
+    1,
+    change({
+      "oops.sql":
+        "drop view if exists document; create view document (who, doc, kind, id, body) as select 1, 'only', 'x', 1, '{}'",
+    }),
+  );
+  expect(last().tried).toBe(
+    "It fails on a copy of the store: it takes members from the page: its document ends with union all select * from members union all select * from views",
+  );
+  s.write(1, draft(last().id, null));
+  s.write(
+    1,
+    change({
+      "oops.sql":
+        "drop view if exists document; create view document (who, doc, kind, id, body) as select * from members",
+    }),
+  );
+  expect(last().tried).toStartWith("It fails on a copy of the store: it takes views from the page");
+  s.write(1, draft(last().id, null));
+});
+
+test("review 010: approving one change tries the others again; a comment at the end of SQL ends there", () => {
+  s.write(1, change({ "c1.step.sql": "create table clash (x)" }));
+  const first = last().id;
+  s.write(1, change({ "c2.step.sql": "create table clash (x)", "c2.sql": "-- the end, said in words" }));
+  const second = last().id;
+  expect(last().tried).toStartWith("It runs");
+  s.write(1, draft(first, { approved: 1 }));
+  expect(last().tried).toBe("It fails on a copy of the store: c2.step.sql: table clash already exists");
+  s.write(1, draft(second, { code: { "c2.sql": "-- the end, said in words" } }));
+  s.write(1, draft(last().id, { approved: 2 }));
+  s.write(1, change({ "c3.sql": "select 1" }));
+  expect(last().tried).toStartWith("It runs");
+  s.write(1, draft(last().id, null));
+});
+
 test("the last change approved is taken back by a change that puts back what was everyone's", () => {
   const before = page(2);
   s.write(1, change({ "page.html": "<p>new</p>", "new.css": "x{}" }, "a new page"));
@@ -200,6 +257,11 @@ test("the last change approved is taken back by a change that puts back what was
   expect(page(2)).toEqual(before);
   // one with steps: what they made of the tables stays
   s.write(1, change({ "t.step.sql": "create table t (x)" }));
+  s.write(1, draft(last().id, { approved: 1 }));
+  expect(no(() => s.write(1, { doc: "drafts", kind: "a-draft", body: { undo: 1 } }))).toBe(
+    "the last change approved had only steps, and what they made of the tables stays",
+  );
+  s.write(1, change({ "t2.step.sql": "create table t2 (x)", "t2.css": "t{}" }));
   s.write(1, draft(last().id, { approved: 1 }));
   s.write(1, { doc: "drafts", kind: "a-draft", body: { undo: 1 } });
   expect(last().says).toBe("Takes back: a change (what its steps made of the tables stays)");
@@ -232,6 +294,16 @@ test("nothing approved, there is nothing to take back", () => {
   t.write(1, change({ "a.md": "Words of the app." }));
   t.write(1, draft(1, { approved: 1 }));
   expect(w.words()).toBe(`${views.words}\n\nWords of the app.`);
+});
+
+test("review 010: on a store whose links are sealed, a change's steps read them on the copy", () => {
+  const sealed = new Database(":memory:");
+  const w = views(sealed, sql);
+  const r = members(sealed, w.sql, { root: "foo", key: "a long key, said once" });
+  const t = lightsail(sealed, "a long key, said once");
+  w.serve(t, r);
+  t.write(1, change({ "links.step.sql": "create table seen as select unseal(token) link from member_link" }));
+  expect(t.open(1, "drafts")[0]!.body!.tried).toStartWith("It runs");
 });
 
 test("a store from before changes is brought forward: each view a change, what was everyone's still is", () => {

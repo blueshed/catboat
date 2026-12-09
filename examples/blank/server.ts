@@ -40,7 +40,7 @@ export function blank(
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
   const v = views(db, sql);
   forward(db)("lists' SQL is a change of its own", () => {
-    if (!has(db, "list")) return;
+    if (!has(db, "list") || !has(db, "view_draft")) return;
     db.run(`insert into view_draft (says, by, approved, approver, turn)
       values ('Lists: what is kept, what is said, and what a write means.', 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1,
         (select coalesce(max(turn), 0) + 1 from view_draft))`);
