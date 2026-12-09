@@ -140,4 +140,14 @@ test("started again, the store has what was written, and the writer's link is th
   expect(again.s.open(2, "views").length).toBe(8);
   again.server.stop(true);
   again.db.close();
+  // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link
+  const whose = [1, 2].map(() => {
+    const told = blank(`${dir}.sqlite`, 0, "foo", folder(dir), "quill");
+    told.server.stop(true);
+    const who = [told.writer, told.s.who("quill", true)];
+    told.db.close();
+    return who;
+  });
+  expect(whose[0]![1]).toStartWith("agent/");
+  expect(whose).toEqual([whose[0]!, whose[0]!]);
 });
