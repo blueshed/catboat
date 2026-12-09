@@ -7,7 +7,7 @@ import "./components/an-order-line.ts";
 import "./components/a-ticket.ts";
 import "./components/a-ticket-line.ts";
 import "./components/a-member.ts";
-import "./components/a-link.ts";
+import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

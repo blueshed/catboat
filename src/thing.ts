@@ -2,6 +2,8 @@
 // never writes itself: it asks, by a `write` event the document it's in hears. How things look is page.css
 // beside this, and the app's own stylesheet, by their parts.
 
+import type { LightsailDoc } from "./lightsail-doc.ts";
+
 /** A kind's display, parsed once and copied into each of its elements. */
 export const template = (html: string) => Object.assign(document.createElement("template"), { innerHTML: html });
 
@@ -22,6 +24,8 @@ export const asks = (question: string, sure: string) =>
  * aloud (`role="img"`); one inside a button or labelled mark is hidden from speech (`aria-hidden`). */
 export const PERSON = `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`;
 export const AGENT = `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`;
+/** Lucide's `paperclip`: for a button that gives a thing a file. */
+export const CLIP = `<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>`;
 export const icon = (inside: string, part: string, label = "") =>
   `<svg part="${part}" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
 
@@ -48,6 +52,11 @@ export abstract class Thing extends HTMLElement {
   /** A part of its display, by name. */
   protected $<T extends HTMLElement = HTMLElement>(part: string) {
     return this.root.querySelector<T>(`[part~="${part}"]`)!;
+  }
+
+  /** The document it is in: what keeps a file for it (`keep`), and says where one it holds is read (`href`). */
+  protected get doc() {
+    return this.closest<LightsailDoc>("lightsail-doc")!;
   }
 
   /** Ask for some of its body to change, or (null) to be taken away. */

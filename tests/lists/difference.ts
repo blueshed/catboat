@@ -4,6 +4,7 @@
 import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
+import { members } from "lightsail/members";
 
 const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
 
@@ -25,10 +26,14 @@ type Case = {
 function run(c: Case) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
-  db.run(sql);
+  members(db, sql, { key: "bench", root: "foo" });
   db.transaction(() => {
-    const member = db.query(`insert into member (id, name, inviter) values (?, ?, ?)`);
-    const link = db.query(`insert into member_link (who) values (?)`);
+    const member = db.query(
+      `insert into member (id, name, inviter) values (?, ?, ?) on conflict do update set name = excluded.name`,
+    );
+    const link = db.query(
+      `insert into member_link (token, who) values (seal(lower(hex(randomblob(16)))), ?) on conflict do nothing`,
+    );
     const list = db.query(`insert into list (id, name, maker) values (?, ?, ?)`);
     const item = db.query(`insert into item (list, text) values (?, ?)`);
     const share = db.query(`insert into share (list, member) values (1, ?)`);
@@ -45,7 +50,7 @@ function run(c: Case) {
       } else share.run(p);
     }
   })();
-  const s = lightsail(db);
+  const s = lightsail(db, "bench");
   const docOf = (p: number) => `list/${c.shared ? 1 : p}`;
   const opened = performance.now();
   for (let p = 1; p <= (c.open === "all" ? c.people : c.open === "one" ? 1 : c.open); p++) {

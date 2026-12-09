@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
+import { members } from "lightsail/members";
 
 import page from "./index.html";
 import sql from "./spec.sql" with { type: "text" };
@@ -18,23 +19,22 @@ Of a point you write two fields: \`text\`, of your own points, and \`ticked\`, o
 - Agree with another's point: \`edit_thing {"doc": "spec/1", "kind": "a-point", "id": 3, "body": {"ticked": 1}}\`; \`0\` takes your tick back. You can't tick your own.
 - If you don't agree, leave it unticked and say why in a point of your own. Name what you answer in words, or by its id, which the page shows beside who said it.`;
 
-/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else. */
+/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
+ * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
+export const KEY = process.env.LINK_KEY ?? (dev ? "lightsail" : "");
 
 export function spec(
   file = process.env.SPEC ?? `${import.meta.dir}/spec.sqlite`,
   port = Number(process.env.PORT ?? 3440),
   root = ROOT,
+  key = KEY,
 ) {
-  if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
-  db.run(sql);
-  db.run(`insert into member (id, name) values (1, 'Root') on conflict do nothing`);
-  db.run(`delete from link where who = 1`);
-  db.run(`insert into link (token, who) values (?, 1)`, [root]);
-  const s = lightsail(db);
+  members(db, sql, { key, root });
+  const s = lightsail(db, key);
 
   const server = Bun.serve({
     port,

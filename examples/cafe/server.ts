@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
+import { members } from "lightsail/members";
 
 import sql from "./cafe.sql" with { type: "text" };
 import page from "./index.html";
@@ -24,23 +25,23 @@ Worked calls:
 
 An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, and doesn't make or change links.`;
 
-/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else. */
+/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
+ * LINK_KEY is what links are sealed with in the store: it too must be said anywhere else. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
+export const KEY = process.env.LINK_KEY ?? (dev ? "lightsail" : "");
 
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
   port = Number(process.env.PORT ?? 3450),
   root = ROOT,
+  key = KEY,
 ) {
-  if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
-  db.run(sql);
-  db.run(`insert into member (id, name, front, kitchen) values (1, 'Root', 1, 0) on conflict do nothing`);
-  db.run(`delete from member_link where member = 1 and label is null`);
-  db.run(`insert into member_link (token, member) values (?, 1)`, [root]);
-  const s = lightsail(db);
+  // the first member is front of house
+  members(db, sql, { key, root, said: { front: 1 } });
+  const s = lightsail(db, key);
 
   const server = Bun.serve({
     port,

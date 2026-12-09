@@ -1,6 +1,9 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { lightsail, OPEN } from "lightsail";
+import { members } from "lightsail/members";
+import { seals } from "lightsail/seal";
 
 import { lists } from "../../examples/lists/server.ts";
 
@@ -164,7 +167,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
     doc: "members",
     kind: "a-member",
     id,
-    body: body && { ...body, colour: ((id - 1) % 6) + 1 },
+    body: body && { ...body, agent: null, colour: ((id - 1) % 6) + 1 },
   });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
@@ -253,7 +256,7 @@ test("a write goes through the document, and those who can read it hear it", asy
   const { db, peter, sam, samId, made, doc, list, among, milk } = await shopping();
   // adding has no id; a list says whose it is
   expect(made).toEqual({ doc: "lists", kind: "a-list", id: expect.any(Number), body: his("Shopping") });
-  expect(milk).toEqual({ doc, kind: "an-item", id: expect.any(Number), body: { text: "milk", done: 0 } });
+  expect(milk).toEqual({ doc, kind: "an-item", id: expect.any(Number), body: { text: "milk", done: 0, file: null } });
   await sam.quiet(); // it isn't Sam's to see
 
   // Sam can't read it, so can't write it or add to it
@@ -279,7 +282,7 @@ test("a write goes through the document, and those who can read it hear it", asy
 
   // a change says only what changed, and both hear the whole of it
   // (its id as a page sends it, from an attribute)
-  const done = { ...milk, body: { text: "milk", done: 1 } };
+  const done = { ...milk, body: { text: "milk", done: 1, file: null } };
   expect(await sam.say({ doc, kind: "an-item", id: String(milk.id), body: { done: 1 } })).toEqual(done);
   expect(await peter.next()).toEqual([done]);
 
@@ -380,7 +383,13 @@ test("a document closed is told no more", async () => {
 test("an agent comes through the door by a link of its member's own", async () => {
   const { at, agent, visit, peter, doc, milk, made } = await shopping();
   const link = await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
-  expect(link.body).toEqual({ name: "claude", colour: 1, path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/) });
+  expect(link.body).toEqual({
+    name: "claude",
+    colour: 1,
+    path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/),
+    until: null,
+    ended: null,
+  });
   // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
   expect(
     (await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude code" } })).body,
@@ -388,6 +397,8 @@ test("an agent comes through the door by a link of its member's own", async () =
     name: "claude code",
     colour: 1,
     path: link.body!.path,
+    until: null,
+    ended: null,
   });
   await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
   for (const [name, words] of [
@@ -444,9 +455,9 @@ test("an agent comes through the door by a link of its member's own", async () =
 
   // its write is heard on a page, and answered with what changed
   const [bread] = await claude.call("add_thing", { doc, kind: "an-item", body: { text: "bread" } });
-  expect(bread).toEqual({ kind: "an-item", id: expect.any(Number), body: { text: "bread", done: 0 } });
+  expect(bread).toEqual({ kind: "an-item", id: expect.any(Number), body: { text: "bread", done: 0, file: null } });
   expect(await peter.next()).toEqual([{ doc, ...bread }]);
-  const ticked = { ...bread, body: { text: "bread", done: 1 } };
+  const ticked = { ...bread, body: { text: "bread", done: 1, file: null } };
   expect(await claude.call("edit_thing", { doc, kind: "an-item", id: bread.id, body: { done: 1 } })).toEqual([ticked]);
   expect(await claude.call("remove_thing", { doc, kind: "an-item", id: bread.id })).toEqual([{ ...bread, body: null }]);
   expect(await peter.next(2)).toEqual([
@@ -579,7 +590,7 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
   expect(res.headers.get("set-cookie")).toMatch(/; Secure/);
 });
 
-test("a store from before agents had a who of their own is brought forward, with its links", () => {
+test("a store from before agents had a who of their own, or links were sealed, is brought forward", async () => {
   const file = `${require("node:os").tmpdir()}/lightsail-old-${process.pid}.sqlite`;
   const old = new (require("bun:sqlite").Database)(file);
   old.run(`create table member (id integer primary key, name unique, inviter integer)`);
@@ -591,11 +602,130 @@ test("a store from before agents had a who of their own is brought forward, with
   old.close();
   const { db, server } = lists(file, 0, "foo");
   stops.push(() => (server.stop(true), db.close(), require("node:fs").rmSync(file, { force: true })));
-  expect(db.query(`select token, who, label from link order by token`).all()).toEqual([
+  // its links open what they did, and none is kept as it is
+  expect(db.query(`select unseal(token) token, who, label from link order by 1`).all()).toEqual([
     { token: "agents", who: "agent/3", label: "claude" },
     { token: "foo", who: 1, label: null },
     { token: "sams", who: 2, label: null },
   ]);
+  expect(db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect((await fetch(`${server.url}in/sams`, { redirect: "manual" })).status).toBe(302);
+  expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
+});
+
+test("a link is kept sealed: the store holds none as it is, and without the key none is opened", async () => {
+  const { db, page } = start();
+  const root = await page("foo");
+  await root.say({ open: "members" });
+  const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
+  const link = sams.body!.path.slice(4);
+  // all that's in the store, as a copy of its file would have it, says neither link
+  const copy = Buffer.from(db.serialize()).toString("latin1");
+  expect([copy.includes(link), copy.includes("foo"), copy.includes("sealed.")]).toEqual([false, false, true]);
+  const kept = db.query<{ token: string }, []>(`select token from member_link where who = 2`).get()!.token;
+  expect(db.query(`select unseal(?) link, seal(?) kept, seal(null) none`).get(kept, link)).toEqual({
+    link,
+    kept,
+    none: null,
+  });
+  // another key opens nothing, and nor is anything opened that was never sealed
+  const other = seals(new Database(":memory:"), "another key");
+  expect([other.unseal(kept), other.unseal("sealed.AAAA"), other.unseal(link), other.unseal(null)]).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  expect(other.seal(link)).not.toBe(kept);
+  expect(() => seals(db, "")).toThrow("links are sealed with a key");
+  // however a link is made, it isn't kept as it is
+  expect(() => db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow("a link is kept sealed");
+});
+
+test("a link made for an agent may have an end", async () => {
+  const { agent, peter } = await shopping();
+  const no = (words: string) => ({ doc: "members", no: words });
+  const greets = async (path: string) => (await agent(path).rpc("initialize")).result?.serverInfo.name ?? null;
+  // an end is a moment, said whole
+  expect(await peter.say({ doc: "members", kind: "a-link", body: { name: "claude", until: "tomorrow" } })).toEqual(
+    no("until is a moment, as 2027-01-31T00:00:00Z"),
+  );
+  // made with its end already past, it opens nothing, and says it has ended
+  const link = await peter.say({
+    doc: "members",
+    kind: "a-link",
+    body: { name: "claude", until: "2000-01-01T00:00:00Z" },
+  });
+  expect(link.body).toMatchObject({ until: "2000-01-01T00:00:00Z", ended: 1 });
+  expect(await greets(link.body!.path)).toBeNull();
+  // given a later end it opens again; an end that is no moment is refused
+  const edit = (body: object) => peter.say({ doc: "members", kind: "a-link", id: link.id, body });
+  expect((await edit({ until: "2999-01-01T00:00:00Z" })).body).toMatchObject({ ended: null });
+  expect(await greets(link.body!.path)).toBe("lightsail");
+  expect(await edit({ until: "2999-01-01" })).toEqual(no("until is a moment, as 2027-01-31T00:00:00Z"));
+  // replaced, it keeps its end; with none, it doesn't end
+  const [gone, anew] = await peter.says({ doc: "members", kind: "a-link", id: link.id, body: { path: "" } }, 2);
+  expect([gone!.body, anew!.body!.until]).toEqual([null, "2999-01-01T00:00:00Z"]);
+  expect((await peter.say({ doc: "members", kind: "a-link", id: anew!.id, body: { until: null } })).body).toMatchObject(
+    { until: null, ended: null },
+  );
+  expect(await greets(anew!.body!.path)).toBe("lightsail");
+});
+
+test("an invitation may be an agent's: a member itself, who comes in by the door and is told no link", async () => {
+  const { agent, visit, peter } = await shopping();
+  const bot = await peter.say({ doc: "members", kind: "a-member", body: { name: "Robin", agent: 1 } });
+  const path: string = bot.body!.path;
+  expect(bot.body).toMatchObject({ name: "Robin", agent: 1, by: "Peter" });
+  expect(path).toMatch(/^\/mcp\/[0-9a-f]{32}$/);
+  expect(await visit(path.replace("/mcp/", "/in/"))).toBe(401);
+  const robin = agent(path);
+  const seen = (await robin.call("read_doc", { doc: "members" })) as Said[];
+  expect(seen.map((m) => [m.body!.name, m.body!.me, m.body!.path])).toEqual([
+    ["Peter", 0, null],
+    ["Sam", 0, null],
+    ["Robin", 1, null],
+  ]);
+  // it is a member: what it makes is its own; and it invites nobody, and gives no link
+  const [made] = await robin.call("add_thing", { doc: "lists", kind: "a-list", body: { name: "Robin's" } });
+  expect(made.body).toMatchObject({ by: "Robin", mine: 1 });
+  const members = (kind: string) => robin.call("add_thing", { doc: "members", kind, body: { name: "another" } });
+  expect(await members("a-member")).toEqual({ no: "an agent doesn't invite" });
+  expect(await members("a-link")).toEqual({ no: "links are a person's to give" });
+});
+
+test("another key than a store's links were sealed with is said at the start; a member with no link is given one", () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-key-${process.pid}.sqlite`;
+  stops.push(() => require("node:fs").rmSync(file, { force: true }));
+  const first = lists(file, 0, "foo", "one key");
+  first.db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
+  first.db.run(`insert into member_link (token, who) values (seal('sams'), 2)`);
+  first.server.stop(true);
+  first.db.close();
+  expect(() => lists(file, 0, "foo", "another key")).toThrow(
+    "LINK_KEY isn't the key 1 of this store's links were sealed with",
+  );
+  // the key lost, the links it sealed are taken out, and each member has a new one
+  const store = new Database(file);
+  store.run(`delete from member_link`);
+  store.close();
+  const { db, server } = lists(file, 0, "foo", "another key");
+  stops.push(() => (server.stop(true), db.close()));
+  expect(db.query(`select who, unseal(token) link from member_link order by who`).all()).toEqual([
+    { who: 1, link: "foo" },
+    { who: 2, link: expect.stringMatching(/^[0-9a-f]{32}$/) },
+  ]);
+});
+
+test("a store whose members were an example's own, kept another way, isn't brought forward", () => {
+  for (const was of [
+    `create table link (token unique, who integer unique, label)`,
+    `create table member_link (id integer primary key, token unique, member integer, label)`,
+  ]) {
+    const old = new Database(":memory:");
+    old.run(was);
+    expect(() => members(old, "", { key: "a key", root: "foo" })).toThrow("start it anew");
+  }
 });
 
 test("the example doesn't start without its first link", () => {
@@ -605,7 +735,7 @@ test("the example doesn't start without its first link", () => {
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
   const { db, at, page, peter, made } = await shopping();
   const samToken = db
-    .query<{ token: string }, []>(`select token from member_link where who = 2 and label is null`)
+    .query<{ token: string }, []>(`select unseal(token) token from member_link where who = 2 and label is null`)
     .get()!.token;
   const tricky = `Say "hi" & <b>bold</b> &amp;`;
   const second = await peter.say({ doc: "lists", kind: "a-list", body: { name: tricky } });
@@ -668,7 +798,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
 
   // in production (`fresh = false`) the shell is fetched once and kept
   let shells = 0;
-  const prod = lightsail(db);
+  const prod = lightsail(db, "lightsail");
   const srv = Bun.serve({
     port: 0,
     routes: {

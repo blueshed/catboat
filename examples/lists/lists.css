@@ -85,6 +85,25 @@ an-item[done="1"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
+/* the file an item holds: a picture small, anything else by what kind it says it is */
+an-item::part(file) {
+  flex: none;
+  align-self: center;
+  font-size: 0.75rem;
+  color: inherit;
+}
+an-item::part(picture) {
+  inline-size: 2rem;
+  block-size: 2rem;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  vertical-align: middle;
+}
+an-item::part(clip) {
+  inline-size: 1em;
+  block-size: 1em;
+  vertical-align: -0.1em;
+}
 a-share {
   order: -1;
   align-self: start;

@@ -1,23 +1,51 @@
-import { define, drop, template, Thing } from "lightsail/thing";
+import { CLIP, define, drop, icon, template, Thing } from "lightsail/thing";
 
 const display = template(
-  `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>${drop("Remove")}`,
+  `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>` +
+    `<a part="file" target="_blank" rel="noopener" hidden><img part="picture" alt="" hidden /><span part="type"></span></a>` +
+    `<button part="does attach" aria-label="Give it a file" title="Give it a file">${icon(CLIP, "clip")}</button>` +
+    `<input part="pick" type="file" aria-label="A file for this item" hidden />${drop("Remove")}`,
 );
 
-/** An item: a checkbox that ticks it or unticks it, and × to take it away. */
+/** What a browser draws as a picture, by how a file's name ends. */
+const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
+
+/** An item: a checkbox that ticks it or unticks it, the file it holds (a picture is shown small; either opens
+ * it), a paperclip that gives it one in place of any it has, and × to take it away. */
 export class AnItem extends Thing {
-  static observedAttributes = ["text", "done"];
+  static observedAttributes = ["text", "done", "file"];
 
   constructor() {
     super(display);
     this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
+    const pick = this.$<HTMLInputElement>("pick");
+    this.$("attach").addEventListener("click", () => pick.click());
+    // the file is kept first, and then the item says it holds it: a refusal of either is the document's to say
+    pick.addEventListener("change", async () => {
+      const [file] = pick.files!;
+      pick.value = "";
+      const name = file && (await this.doc.keep(file));
+      if (name) this.write({ file: name });
+    });
   }
   get done() {
     return this.getAttribute("done") === "1";
   }
   attributeChangedCallback() {
-    this.$("words").textContent = this.getAttribute("text");
+    const text = this.getAttribute("text") ?? "";
+    this.$("words").textContent = text;
     this.$("toggle").ariaChecked = String(this.done);
+    const file = this.getAttribute("file");
+    const [link, picture] = [this.$<HTMLAnchorElement>("file"), this.$<HTMLImageElement>("picture")];
+    link.hidden = !file;
+    if (!file) return;
+    const at = this.doc.href(file);
+    link.href = at;
+    link.setAttribute("aria-label", `The file with “${text}”`);
+    picture.hidden = !PICTURE.test(file);
+    if (picture.hidden) picture.removeAttribute("src");
+    else picture.src = at;
+    this.$("type").textContent = picture.hidden ? file.slice(file.lastIndexOf(".") + 1) : "";
   }
 }
 define("an-item", AnItem);

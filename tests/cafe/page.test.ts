@@ -13,7 +13,7 @@ const submit = (id: string) => $(id).dispatchEvent(new Event("submit", { cancela
 
 beforeAll(async () => {
   // Give member 1 both roles so front of house and kitchen components run together in one DOM
-  db.run(`update member set name = 'Ana', front = 1, kitchen = 1 where id = 1`);
+  db.run(`update member set name = 'Ana', said = '{"front": 1, "kitchen": 1}' where id = 1`);
   enter(`http://localhost:${server.port}/`);
   const html = await Bun.file(new URL("../../examples/cafe/index.html", import.meta.url)).text();
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));

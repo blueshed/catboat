@@ -1,16 +1,6 @@
 -- Spec: something worked out by several, a point at a time. A point is its sayer's; a tick on it is
 -- somebody else's agreement. Lists, but for whose a point is, and whose a tick.
-create table if not exists member (
-  id integer primary key,
-  name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
-  inviter integer references member
-);
--- a member has one link: a person's own opens their page, an agent's (label) opens the door, as itself
-create table if not exists link (
-  token unique default (lower(hex(randomblob(16)))),
-  who integer unique references member,
-  label
-);
+-- Who's in, and their links, are lightsail's (`members`): here an agent is invited as a member itself.
 create table if not exists spec (
   id integer primary key,
   name constraint "a spec needs a name" check (name is not null and trim(name) <> ''),
@@ -31,6 +21,8 @@ create index if not exists point_spec on point (spec);
 
 drop view if exists document;
 drop view if exists a_point;
+drop trigger if exists member_leaves;
+drop trigger if exists no_link_for_an_agent;
 
 -- A point, as anyone sees it: who agrees (`ticks`), and who it still waits for (`waits`: everyone but its
 -- sayer who hasn't ticked it). Waiting for nobody, it is agreed.
@@ -54,41 +46,19 @@ select m.id, 'spec/' || p.spec, 'a-point', p.id, json_object('text', p.text, 'by
     'ticked', exists (select 1 from tick t where t.point = p.id and t.by = m.id), 'ticks', p.ticks, 'waits', p.waits)
   from member m join a_point p join member b on b.id = p.by
 union all
--- everyone sees who's in, each with a colour (one of six, by the order they joined); `yours` are those I may remove (those I invited; anyone, for the first member); a
--- link is seen by whose it is and by whoever invited them
-select me.id, 'members', 'a-member', m.id, json_object('name', m.name, 'me', m.id = me.id,
-    'agent', iif(l.label is null, null, 1), 'colour', (m.id - 1) % 6 + 1,
-    'yours', m.id <> me.id and m.inviter is not null and (m.inviter = me.id or me.inviter is null),
-    'path', iif(me.id in (m.id, m.inviter), iif(l.label is null, '/in/', '/mcp/') || l.token, null))
-  from member me join member m join link l on l.who = m.id;
+-- who's in: each with a colour, and `agent` for an agent
+select * from members;
 
--- Members. An invitation is a link: a person's, or (agent) an agent's, which is then a member itself. People
--- invite; an agent doesn't.
-create trigger invite instead of insert on document when new.doc = 'members' and new.kind = 'a-member' begin
-  select raise(abort, 'an agent doesn''t invite') where exists (select 1 from link where who = new.who and label is not null);
-  select raise(abort, 'somebody has that name') where exists (select 1 from member where name = trim(new.body ->> 'name'));
-  insert into member (name, inviter) values (trim(new.body ->> 'name'), new.who);
-  insert into link (who, label) values (last_insert_rowid(), iif(new.body ->> 'agent', 'agent', null));
-end;
-
-create trigger name_member instead of update on document
-when new.kind = 'a-member' and trim(new.body ->> 'name') is not old.body ->> 'name' begin
-  select raise(abort, 'you name only yourself') where old.id <> old.who;
-  select raise(abort, 'somebody has that name')
-    where exists (select 1 from member where name = trim(new.body ->> 'name') and id <> old.id);
-  update member set name = trim(new.body ->> 'name') where id = old.id;
-end;
-
--- Removed, their link opens nothing, and their points and ticks go with them. Those they invited, and the
--- specs they made, pass to whoever invited them.
-create trigger remove_member instead of delete on document when old.kind = 'a-member' begin
-  select raise(abort, 'you remove only those you invited') where not old.body ->> 'yours';
+-- Removed, a member's points and ticks go with them, and the specs they made pass to whoever invited them.
+create trigger member_leaves before delete on member begin
   delete from tick where by = old.id;
   delete from point where by = old.id;
-  update spec set maker = (select inviter from member where id = old.id) where maker = old.id;
-  update member set inviter = (select inviter from member where id = old.id) where inviter = old.id;
-  delete from link where who = old.id;
-  delete from member where id = old.id;
+  update spec set maker = old.inviter where maker = old.id;
+end;
+
+-- Here an agent is a member itself, invited as one: nobody makes a link for one to act as them.
+create trigger no_link_for_an_agent before insert on member_link when new.label is not null begin
+  select raise(abort, 'here an agent is invited, as a member itself');
 end;
 
 -- Specs: made by anyone, named and deleted by their maker. A spec deleted takes its points and their ticks.

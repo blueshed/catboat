@@ -1,13 +1,18 @@
+import { Database } from "bun:sqlite";
 // Lists' page, in happy-dom, against the real server: each component, and the page's own script. One page for
 // the file, walked in order as a person would. (The document element's own tests are tests/core/doc.test.ts.)
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import type { LightsailDoc } from "lightsail/doc";
+import { folder } from "lightsail/files";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part, sockets, states, type, until } from "../dom.ts";
 
-const { db, server } = lists(":memory:", 0, "foo");
+const dir = `${tmpdir()}/lightsail-lists-${process.pid}`;
+const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
@@ -33,6 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await leave();
   server.stop(true);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("it opens what the page names, and draws each thing", async () => {
@@ -176,6 +182,46 @@ test("a list is made, opened by its link, and worked", async () => {
   tick.click();
   await until(() => milk.getAttribute("done") === "0", "the tick taken off");
 
+  // a file for it: the paperclip asks the browser for one; it is kept, and then the item holds it
+  const pick = part<HTMLInputElement>(milk, "pick");
+  const picking = spyOn(pick, "click").mockImplementation(() => {});
+  part(milk, "attach").click();
+  expect(picking).toHaveBeenCalledTimes(1);
+  const give = (...files: File[]) => {
+    Object.defineProperty(pick, "files", { value: files, configurable: true });
+    pick.dispatchEvent(new Event("change"));
+  };
+  const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
+  give(); // none chosen after all: nothing is asked
+  expect(file.hidden).toBe(true);
+  give(new File([new Uint8Array([137, 80, 78, 71])], "carton.png"));
+  await until(() => milk.hasAttribute("file"), "the picture");
+  // a picture is shown small, and opens: read through the list, which holds it
+  const at = `/file/${milk.getAttribute("file")!.slice(5)}?doc=list%2F1`;
+  expect([
+    file.hidden,
+    file.getAttribute("href"),
+    picture.hidden,
+    picture.getAttribute("src"),
+    kind.textContent,
+  ]).toEqual([false, at, false, at, ""]);
+  expect(file.getAttribute("aria-label")).toBe("The file with “milk”");
+  // given another, that takes its place: what isn't a picture says what kind of thing it is
+  give(new File(["oat, not soya"], "which.txt"));
+  await until(() => milk.getAttribute("file")?.endsWith(".txt"), "the note");
+  expect([picture.hidden, picture.hasAttribute("src"), kind.textContent]).toEqual([true, false, "txt"]);
+  // a file that can't be kept is said, and the item holds what it did
+  give(new File([], "nothing.png"));
+  await until(() => said() === "there is nothing in that file", "the refusal");
+  expect(milk.getAttribute("file")).toEndWith(".txt");
+  // an item holds only a file that was kept here; and it is taken off as any field is
+  const list = $<LightsailDoc>("#list");
+  list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
+  await until(() => said() === "a file is one that was kept here", "the app's refusal");
+  list.write("an-item", milk.getAttribute("key"), { file: null });
+  await until(() => !milk.hasAttribute("file"), "the file to go");
+  expect(file.hidden).toBe(true);
+
   type($<HTMLInputElement>("#new-share"), "Sam");
   await until(() => $("#list > a-share"), "the share");
   expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
@@ -259,6 +305,19 @@ test("another's list says whose it is, and offers no name to change", async () =
   const other = document.createElement("a-member");
   other.setAttribute("name", "Luke");
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
+});
+
+test("a store from before an item could hold a file is brought forward", () => {
+  const file = `${tmpdir()}/lightsail-lists-old-${process.pid}.sqlite`;
+  const old = new Database(file);
+  old.run(`create table item (id integer primary key, list integer, text, done integer default 0)`);
+  old.run(`insert into item (list, text) values (1, 'milk')`);
+  old.close();
+  const again = lists(file, 0, "foo", "a key", folder(dir));
+  expect(again.db.query(`select text, file from item`).all()).toEqual([{ text: "milk", file: null }]);
+  again.server.stop(true);
+  again.db.close();
+  rmSync(file, { force: true });
 });
 
 test("my own link replaced by me, the browser goes in by the new one", () => {

@@ -130,6 +130,23 @@ export class LightsailDoc extends HTMLElement {
     if (state || !send(await connect(), { doc, kind, id, body }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
+  /** Where this page's link goes in an address, when the page carries it there. */
+  get #link() {
+    const link = this.hasAttribute("carried") && new URLSearchParams(location.search).get("link");
+    return link ? `link=${encodeURIComponent(link)}` : "";
+  }
+  /** Keep a file, and answer its name (`file:…`) for a thing's body to hold; or nothing, and say why. */
+  async keep(file: Blob, name = (file as File).name || "file") {
+    const to = new URL(`/file/${encodeURIComponent(name)}?${this.#link}`, location.origin);
+    const res = await fetch(to, { method: "PUT", body: file });
+    const words = await res.text();
+    if (res.ok) return words;
+    this.hear({ no: words } as Said);
+  }
+  /** Where a file that a thing in this document holds is read from. */
+  href(file: string) {
+    return `/file/${file.replace("file:", "")}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
+  }
   hear({ kind, id, body, clear, no }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     if (clear) return void this.replaceChildren();

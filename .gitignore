@@ -4,3 +4,4 @@ coverage
 skills
 *.sqlite*
 .DS_Store
+examples/*/files

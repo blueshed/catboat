@@ -1,13 +1,17 @@
 // The document element, in happy-dom, against a real server: a page of nothing but `<lightsail-doc>`s (the things
 // in them are plain elements), walked in order. Lost, back, what it's told and asks and leaves, lost again, out.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import type { LightsailDoc } from "lightsail/doc";
+import { folder } from "lightsail/files";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../dom.ts";
 
-const { db, server } = lists(":memory:", 0, "foo");
+const dir = `${tmpdir()}/lightsail-doc-${process.pid}`;
+const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
 db.run(`insert into item (list, text) values (1, 'milk')`);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -36,6 +40,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await leave();
   server.stop(true);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("with no server to be had, the page says it's lost, and tries again more slowly each time", async () => {
@@ -116,6 +121,26 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   sent.mockRestore();
 });
 
+test("a document keeps a file for a thing to hold, and says where it's read from", async () => {
+  const list = $<LightsailDoc>("#list");
+  const name = await list.keep(new File([new Uint8Array([137, 80, 78, 71])], "milk.png"));
+  // its name is what's in it
+  expect(name).toBe(
+    `file:${new Bun.CryptoHasher("sha256").update(new Uint8Array([137, 80, 78, 71])).digest("hex")}.png`,
+  );
+  expect(list.href(name!)).toBe(`/file/${name!.slice(5)}?doc=list%2F1`);
+  // held by a thing in it, it is read from there
+  db.run(`update item set file = ? where list = 1`, [name!]);
+  const read = await fetch(new URL(list.href(name!), location.origin));
+  expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/png"]);
+  // what has no name of its own (a picture pasted, as it might be) is a file all the same
+  expect(await list.keep(new Blob(["words"]))).toMatch(/^file:[0-9a-f]{64}\.bin$/);
+  // refused, nothing is answered, and the document says why
+  expect(await list.keep(new File([], "nothing.png"))).toBeUndefined();
+  expect(said()).toBe("there is nothing in that file");
+  $("#no").textContent = "";
+});
+
 test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
   // a write while it closes is not sent, and the page says so; what's open is opened again by the next
@@ -163,7 +188,7 @@ test("a socket lost is opened again, and every document with it", async () => {
 
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
-  db.run(`update member_link set token = 'bar' where token = 'foo'`);
+  db.run(`update member_link set token = seal('bar') where token = seal('foo')`);
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);

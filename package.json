@@ -20,8 +20,12 @@
   "exports": {
     ".": "./src/lightsail.ts",
     "./door": "./src/door.ts",
+    "./members": "./src/members.ts",
+    "./seal": "./src/seal.ts",
+    "./files": "./src/files.ts",
     "./doc": "./src/lightsail-doc.ts",
     "./thing": "./src/thing.ts",
+    "./a-link": "./src/a-link.ts",
     "./page.css": "./src/page.css"
   }
 }

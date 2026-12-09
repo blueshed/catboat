@@ -34,6 +34,10 @@ beforeAll(async () => {
     constructor() {
       super(template(drop("Remove")));
     }
+    /** The document it's in, by name: a thing asks it to keep a file, and where one is read. */
+    get within() {
+      return this.doc?.getAttribute("doc");
+    }
   }
   class Custom extends Thing {
     static observedAttributes = ["label"];
@@ -66,6 +70,14 @@ beforeAll(async () => {
   for (const event of ["said", "no"]) addEventListener(event, (e) => told.push([event, (e as CustomEvent).detail]));
 });
 afterAll(leave);
+
+test("a thing knows the document it is in", () => {
+  expect((plain as HTMLElement & { within?: string }).within).toBeUndefined();
+  const doc = document.createElement("lightsail-doc");
+  doc.setAttribute("doc", "list/1");
+  const inside = doc.appendChild(document.createElement("a-plain")) as HTMLElement & { within?: string };
+  expect(inside.within).toBe("list/1");
+});
 
 test("an icon says what it is, or is hidden from a reader", () => {
   expect([part(named, "kind").getAttribute("aria-label"), part(named, "quiet").getAttribute("aria-hidden")]).toEqual([

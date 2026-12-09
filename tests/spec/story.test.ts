@@ -88,6 +88,7 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
   // an agent's link opens the door, as itself, and no page
   expect(claudes).toEqual({
     name: "Claude",
+    by: "Peter",
     me: 0,
     agent: 1,
     colour: 2,
@@ -97,9 +98,10 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
   expect(await visit(claudes.path.replace("/mcp/", "/in/"))).toBe(401);
   expect(await claude("list_docs")).toEqual(expect.arrayContaining(["specs", "spec/1", "members"]));
   const who = (ms: Said[]) => ms.map((m) => [m.body!.name, m.body!.me, m.body!.path ?? null]);
+  // an agent is told no link, its own included: whoever invited it has that
   expect(who(await claude("read_doc", { doc: "members" }))).toEqual([
     ["Peter", 0, null],
-    ["Claude", 1, claudes.path],
+    ["Claude", 1, null],
     ["Gemini", 0, null],
   ]);
   expect(who(await gemini("read_doc", { doc: "members" }))[1]).toEqual(["Claude", 0, null]);
@@ -116,6 +118,7 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
   const sams = (await peter.say({ doc: "members", kind: "a-member", body: { name: "Sam" } })).body!;
   expect(sams).toEqual({
     name: "Sam",
+    by: "Peter",
     me: 0,
     agent: null,
     colour: 4,
@@ -233,7 +236,7 @@ test("whoever invited a member removes them: their link opens nothing, and their
   });
   // Dana, whom Peter invited, invited Sam
   db.run(`insert into member (id, name, inviter) values (4, 'Dana', 1), (5, 'Sam', 4)`);
-  db.run(`insert into link (who) values (4), (5)`);
+  db.run(`insert into member_link (token, who) values (seal('danas'), 4), (seal('sams'), 5)`);
   expect(await claude("remove_thing", member(3))).toEqual({ no: "you remove only those you invited" });
   expect(await claude("remove_thing", member(2))).toEqual({ no: "you remove only those you invited" });
   // Peter at another page, with only who's in open: the first member stays, and he hears Gemini go

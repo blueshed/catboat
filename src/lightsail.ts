@@ -1,11 +1,13 @@
 // lightsail: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
-// `link (token, who, label)`: a person's own (label null), or one made for an agent (its name).
+// `link (token, who, label)`: a person's own (label null), or one made for an agent (its name). Its token is
+// the link as it's kept, sealed (`seal`, in SQL too): the store never holds what opens.
 // Read is select. Write is insert, update or delete on the view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs } from "./attrs.ts";
+import { seals } from "./seal.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
@@ -18,7 +20,16 @@ export type Lightsail = ReturnType<typeof lightsail>;
 /** How many documents one page may have open: each is asked again after every write. */
 export const OPEN = 64;
 
-export function lightsail(db: Database) {
+/** Whether a request is from this site's own pages: it says no origin, or this one. An origin that is no
+ * address ("null": a sandboxed frame, a file) is not here either. */
+export const here = (req: Request) => {
+  const origin = req.headers.get("origin");
+  return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
+};
+
+/** `key` is what links are sealed with: long, unguessable, and kept where the store isn't. */
+export function lightsail(db: Database, key: string) {
+  const { seal } = seals(db, key);
   // each document someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
   // one person's one document, whole, as the view orders it: asked so, the view reads only what is theirs
@@ -28,7 +39,7 @@ export function lightsail(db: Database) {
   );
   // two names as one, whatever is in them
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
-  const key = (t: Thing) => pair(t.kind, t.id);
+  const name = (t: Thing) => pair(t.kind, t.id);
   const rev = (things: string) => Bun.hash(things).toString(36);
   const tag = ({ kind, id, body }: Thing) =>
     `<${kind}${attrs(id, body)
@@ -39,20 +50,16 @@ export function lightsail(db: Database) {
   const pages = new Set<Socket>();
   const SHUT = [4401, "That link opens nothing."] as const;
 
-  /** Whether a request is from this site's own pages: it says no origin, or this one. An origin that is no
-   * address ("null": a sandboxed frame, a file) is not here either. */
-  const here = (req: Request) => {
-    const origin = req.headers.get("origin");
-    return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
-  };
-
-  /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
-  const who = (link: string | null | undefined, agent = false) =>
+  /** Whose a link is, by how it's kept (sealed), or null. */
+  const whose = (kept: string, agent = false) =>
     db
       .query<{ who: Who }, [string, number]>(`select who from link where token = ? and (label is not null) = ?`)
-      .get(link ?? "", agent ? 1 : 0)?.who ?? null;
+      .get(kept, agent ? 1 : 0)?.who ?? null;
 
-  /** A person's own link, as it is now. */
+  /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
+  const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
+
+  /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
   /** What changed in what anyone has open: each open document is asked again, and only one that no longer
@@ -64,10 +71,10 @@ export function lightsail(db: Database) {
       .all()) {
       const now = ask.get(who, doc)!.things;
       if (now === things) continue;
-      const was = new Map((JSON.parse(things) as Thing[]).map((t) => [key(t), t]));
+      const was = new Map((JSON.parse(things) as Thing[]).map((t) => [name(t), t]));
       const put = (JSON.parse(now) as Thing[]).filter((t) => {
-        const before = was.get(key(t));
-        was.delete(key(t));
+        const before = was.get(name(t));
+        was.delete(name(t));
         return !before || JSON.stringify(before.body) !== JSON.stringify(t.body);
       });
       const gone = [...was.values()].map((t) => ({ ...t, body: null }));
@@ -83,7 +90,7 @@ export function lightsail(db: Database) {
    * write, stays in by the new one, and hears it. */
   function tell(by?: Socket) {
     for (const ws of pages) {
-      if (who(ws.data.link) != null) continue;
+      if (whose(ws.data.link) != null) continue;
       const mine = ws === by && own.get(ws.data.who);
       if (mine) ws.data.link = mine.token;
       else ws.close(...SHUT);
@@ -99,6 +106,13 @@ export function lightsail(db: Database) {
       .query<{ doc: string }, [Who]>(`select distinct doc from document where who = ?`)
       .all(me)
       .map((d) => d.doc);
+
+  /** Whether a document, as someone sees it, holds a thing one of whose fields is just this (a file's name,
+   * as it might be): so what's let out by a name is let out by the view. */
+  const holds = (me: Who, doc: string, value: string) =>
+    db
+      .query(`select 1 from document d, json_each(d.body) f where d.who = ? and d.doc = ? and f.value = ?`)
+      .get(me, doc, value) != null;
 
   function join(me: Who, doc: string) {
     const { things } = ask.get(me, doc)!;
@@ -160,9 +174,12 @@ export function lightsail(db: Database) {
     // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
     // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
     const link = carried ? (new URL(req.url).searchParams.get("link") ?? "") : (req.cookies.get("link") ?? "");
-    const me = who(link);
+    // a socket holds its link as the store does, sealed
+    const kept = seal(link)!;
+    const me = whose(kept);
     const no = me != null ? undefined : carried || link ? SHUT[1] : "You need your link to come in.";
-    if (!s.upgrade(req, { data: { link, who: me ?? "", docs: [], no } })) return new Response(null, { status: 400 });
+    if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no } }))
+      return new Response(null, { status: 400 });
   };
 
   /** Routes for one page to spread into `Bun.serve({ routes })`: its shell bundle, the filled page at `path`
@@ -209,6 +226,7 @@ export function lightsail(db: Database) {
   return {
     who,
     list,
+    holds,
     open,
     close,
     write,
@@ -253,7 +271,7 @@ export function lightsail(db: Database) {
         if (!m || typeof m !== "object" || Array.isArray(m))
           return void ws.send(JSON.stringify({ no: "that isn't a message" }));
         // a link is asked each time: one that went by no write of anyone's opens nothing from then on
-        const me = who(ws.data.link);
+        const me = whose(ws.data.link);
         if (me == null) return ws.close(...SHUT);
         if (typeof m.close === "string") {
           const i = ws.data.docs.indexOf(m.close);

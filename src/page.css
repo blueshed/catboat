@@ -346,6 +346,26 @@ a-member::part(name) {
   min-inline-size: 0;
   padding: 0.3rem 0.25rem 0.3rem 0.35rem;
 }
+/* a link made for an agent: the last day it opens is a field as plain as its name, and past it the link is
+   struck through */
+a-link::part(until) {
+  flex: none;
+  font: inherit;
+  font-size: 0.9em;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  opacity: 0.6;
+}
+a-link::part(until):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+a-link[ended]::part(words) {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
 /* Touch screens: give every tappable control and row comfortable hit area (≥44px). */
 @media (pointer: coarse) {
   :root {

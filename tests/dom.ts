@@ -2,7 +2,18 @@
 // so a page test speaks to the real server. `leave()` puts every global back, for the tests after.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-const NATIVE = ["fetch", "WebSocket", "Request", "Response", "Headers", "AbortController", "AbortSignal"] as const;
+const NATIVE = [
+  "fetch",
+  "WebSocket",
+  "Request",
+  "Response",
+  "Headers",
+  "AbortController",
+  "AbortSignal",
+  // what a page sends by fetch is Bun's own too
+  "Blob",
+  "File",
+] as const;
 const Native = globalThis.WebSocket;
 
 /** The states each element has set (`:state(here)`): happy-dom has no ElementInternals, so they're kept here. */
@@ -27,6 +38,14 @@ export function enter(url: string) {
       sockets.push(this);
     }
   } as typeof WebSocket;
+
+  // a browser sends its cookie, and where it's from, when a page asks its own site for something; Bun's
+  // fetch is told to. (A page asks by a whole address, a URL; a test, which says its own headers, by words.)
+  const ask = globalThis.fetch;
+  globalThis.fetch = ((to: string | URL | Request, init?: RequestInit) =>
+    to instanceof URL
+      ? ask(to, { ...init, headers: { cookie: `link=${browser.link}`, origin: new URL(url).origin } })
+      : ask(to, init)) as typeof fetch;
 
   Object.defineProperty(HTMLElement.prototype, "attachInternals", {
     configurable: true,
