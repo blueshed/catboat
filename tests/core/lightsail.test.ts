@@ -435,6 +435,7 @@ test("an agent comes through the door by a link of its member's own", async () =
     "add_thing",
     "edit_thing",
     "remove_thing",
+    "file_path", // lists keeps files, so its door says where
   ]);
   // the skill, and the app's own words after it
   const skill = await claude.call("read_skill");

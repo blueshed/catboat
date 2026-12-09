@@ -4,7 +4,7 @@
 // S3 (`Bun.s3`, or an `S3Client` of your own).
 import type { BunRequest } from "bun";
 
-import { here, type Lightsail } from "./lightsail.ts";
+import { here, type Lightsail, type Who } from "./lightsail.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
 type Kept = {
@@ -23,6 +23,29 @@ export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${pa
 const NAME = /^[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 /** What a browser may show where it stands: anything else is taken down to be opened. */
 const SHOWN = /^(image|audio|video)\//;
+
+/** The passes given, for each app: who each is for, and when it ends. Kept here and nowhere else: a start
+ * forgets them, and they are short. */
+const given = new WeakMap<Lightsail, Map<string, { who: Who; until: number }>>();
+const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!;
+
+/** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
+ * good for a while (ten minutes), that says who asks without saying their link: a link is never put in
+ * another address. In it `NAME` is the file's name and `DOC` the document that holds it. */
+export const paths =
+  (s: Lightsail, minutes = 10) =>
+  (me: Who, at: string) => {
+    const all = passes(s);
+    for (const [pass, { until }] of all) if (until < Date.now()) all.delete(pass);
+    const pass = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+    const until = Date.now() + minutes * 60_000;
+    all.set(pass, { who: me, until });
+    return {
+      keep: `${at}/file/NAME?pass=${pass}`,
+      read: `${at}/file/NAME?doc=DOC&pass=${pass}`,
+      until: new Date(until).toISOString(),
+    };
+  };
 
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
  * may be. */
@@ -66,10 +89,18 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024 } = {}
 
   return {
     /** `/file/:name`: PUT keeps a file and answers its name; GET, with `?doc=…`, gives one that document
-     * holds. Who asks is the browser's link, or the page's own carried one (`?link=…`). */
+     * holds. Who asks is the browser's link, the page's own carried one (`?link=…`), or a pass (`?pass=…`). */
     "/file/:name"(req: BunRequest<"/file/:name">) {
       const at = new URL(req.url).searchParams;
-      const me = s.who(at.get("link") ?? req.cookies.get("link"));
+      // who asks: a pass the door gave (an agent's, for a while), or the browser's link, or the page's own
+      const pass = at.get("pass");
+      const held = pass == null ? undefined : passes(s).get(pass);
+      const me =
+        pass == null
+          ? s.who(at.get("link") ?? req.cookies.get("link"))
+          : held && held.until > Date.now()
+            ? held.who
+            : null;
       if (me == null) return no(401, "That link opens nothing.");
       if (req.method === "PUT") return keep(req);
       if (req.method === "GET") return give(req, me, at.get("doc") ?? "");

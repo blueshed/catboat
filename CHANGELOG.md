@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **An agent keeps a file, and reads one** (Peter, 9 Dec 2026, asked whether Claude could put
+  pictures on his shopping by its link: "yes the mcp should give back a secure upload path?").
+  It couldn't: an agent's link kept no file (todo 35). Now the door of an app that keeps files
+  has one more tool, `file_path` (`door(s, words, paths(s))`, `paths` of `lightsail/files`). It
+  answers two paths good for ten minutes: `keep`, to PUT a file to, and `read`, to GET one a
+  document holds. Each carries a pass that says who asks, never their link: a link isn't put
+  in another address. A pass reaches what its agent's member may, through a document that
+  holds the file, as a page does. Kept in memory: a start forgets them.
+  - Lists' door has it; the skill says how. 74 tests, every line and function.
+
 - **Lists keeps its files in a Railway bucket** (Peter, 9 Dec 2026: "push and redeploy - with
   uploads to a railway bucket?"). Bucket `lists-files` (Amsterdam, where lists runs), said to
   the service by Bun's own five settings (`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`,

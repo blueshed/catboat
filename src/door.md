@@ -29,6 +29,15 @@ the same document, or take it off by writing `null`.
 Some fields follow from others (a count, somebody's name beside their id). They are read, never
 written: a write of one changes nothing.
 
+## Files
+
+Where the door offers `file_path`, a thing may hold a file: a field of its body that reads
+`file:<name>`. `file_path` answers two paths, good for a few minutes:
+
+- `keep`: PUT the file's bytes there, with `NAME` its name (`photo.jpg`). The answer is its name as
+  kept (`file:…`): write that into the thing's field with `add_thing` or `edit_thing`.
+- `read`: GET it, with `NAME` the name as kept (without `file:`) and `DOC` the document holding it.
+
 ## Refused
 
 A refusal changes nothing and says why. Never make the same write twice.

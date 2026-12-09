@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
-import { files, folder, type Store } from "lightsail/files";
+import { files, folder, paths, type Store } from "lightsail/files";
 import { forward, has } from "lightsail/forward";
 import { members } from "lightsail/members";
 
@@ -17,7 +17,9 @@ const words = `Lists, shared by their maker.
 - \`members\`: who's in (a-member: name; by: who invited them; me: 1 on your own row; yours: 1 if you may remove them; path: their link, where it is yours to see) and, for a person, the links they made for agents (a-link: name, path; until: the moment it ends, if it does). An agent stands for the member who made its link: it is told no link, doesn't invite, and doesn't make or change links.
 
 - Add an item: \`add_thing {"doc": "list/1", "kind": "an-item", "body": {"text": "bread"}}\`.
-- Tick it: \`edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}\`.`;
+- Tick it: \`edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}\`.
+
+An item may hold a file (\`file\`: a picture, say). To give it one, ask \`file_path\`, PUT the file to \`keep\`, and write the name it answers into the item's \`file\`.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
  * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
@@ -49,7 +51,7 @@ export function lists(
       ...s.page("/", page, { fresh: dev }),
       ...s.routes,
       ...files(s, store),
-      "/mcp/:link": door(s, words),
+      "/mcp/:link": door(s, words, paths(s)),
     },
     websocket: s.websocket,
   });

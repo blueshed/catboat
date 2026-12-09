@@ -24,15 +24,24 @@ const TOOLS = [
   tool("remove_thing", "Take a thing out of a document. Answers what changed there.", { doc, kind, id }),
 ];
 
-/** The app's own words for an agent go after the door's. */
-export function door(s: Lightsail, words = "") {
-  function call(me: Who, name: string, a: Record<string, any>): unknown {
-    const tool = TOOLS.find((t) => t.name === name);
+const FILE = tool(
+  "file_path",
+  "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept, to write into a thing's field. GET `read` (NAME as kept, without `file:`; DOC the document that holds it).",
+  {},
+);
+
+/** The app's own words for an agent go after the door's. An app that keeps files says where an agent may
+ * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
+export function door(s: Lightsail, words = "", file?: (me: Who, at: string) => object) {
+  const tools = file ? [...TOOLS, FILE] : TOOLS;
+  function call(me: Who, name: string, a: Record<string, any>, at: string): unknown {
+    const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its id is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
     if (name === "read_skill") return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     if (name === "list_docs") return s.list(me);
+    if (name === "file_path") return file!(me, at);
     if (typeof a.doc !== "string") throw new Error("a document is named in words");
     // the document is open for the length of the call, so a write answers what changed in it
     const things = s.open(me, a.doc);
@@ -86,10 +95,13 @@ export function door(s: Lightsail, words = "") {
       case "ping":
         return done({});
       case "tools/list":
-        return done({ tools: TOOLS });
+        return done({ tools });
       case "tools/call":
         try {
-          const answer = call(me, m.params?.name, m.params?.arguments ?? {});
+          // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
+          const here = new URL(req.url);
+          const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
+          const answer = call(me, m.params?.name, m.params?.arguments ?? {}, at);
           return done({
             content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }],
           });

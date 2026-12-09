@@ -6,7 +6,8 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { lightsail } from "lightsail";
-import { files, folder } from "lightsail/files";
+import { door } from "lightsail/door";
+import { files, folder, paths } from "lightsail/files";
 
 import { lists } from "../../examples/lists/server.ts";
 
@@ -148,4 +149,77 @@ test("a bucket keeps files as a folder does", async () => {
   db.run(`insert into item (list, text, file) values (1, 'a gif', ?)`, [`file:${name}`]);
   const res = await fetch(`${app.url.origin}/file/${name}?doc=list/1`, { headers: { cookie: "link=sams" } });
   expect([res.status, res.headers.get("content-type"), await res.bytes()]).toEqual([200, "image/gif", bytes]);
+});
+
+test("an agent keeps a file and reads one by a path the door gives: for a while, and without its link", async () => {
+  db.run(`insert into member_link (token, who, label) values (seal('sams-agent'), 2, 'claude')`);
+  const ask = async (name: string, args = {}) => {
+    const res = await fetch(`${at}/mcp/sams-agent`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const { result } = (await res.json()) as any;
+    return result.isError ? { no: result.content[0].text } : JSON.parse(result.content[0].text);
+  };
+  // its link keeps no file: a link isn't put in another address
+  expect((await fetch(`${at}/file/a.png?link=sams-agent`, { method: "PUT", body: picture })).status).toBe(401);
+  // the door says where, for ten minutes: a path that says who asks, and not their link
+  const path = await ask("file_path");
+  expect(path).toEqual({
+    keep: expect.stringMatching(new RegExp(`^${at}/file/NAME\\?pass=[0-9a-f]{32}$`)),
+    read: expect.stringMatching(new RegExp(`^${at}/file/NAME\\?doc=DOC&pass=[0-9a-f]{32}$`)),
+    until: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+  });
+  expect(JSON.stringify(path)).not.toContain("sams-agent");
+  expect(new Date(path.until).getTime() - Date.now()).toBeGreaterThan(9 * 60_000);
+  // kept by it: the answer is the file's name, for a thing to hold
+  const label = new Uint8Array([137, 80, 78, 71, 9, 9, 9]);
+  const kept = await fetch(path.keep.replace("NAME", "label.png"), { method: "PUT", body: label });
+  const name = `file:${sha(label)}.png`;
+  expect([kept.status, await kept.text()]).toEqual([201, name]);
+  // held by a thing, through the door as any field is; then read by the same path, through that document
+  const [item] = await ask("add_thing", { doc: "list/1", kind: "an-item", body: { text: "bread", file: name } });
+  expect(item.body.file).toBe(name);
+  const read = (doc: string) => fetch(path.read.replace("NAME", name.slice(5)).replace("DOC", doc));
+  expect([(await read("list/1")).status, await (await read("list/1")).bytes()]).toEqual([200, label]);
+  // it is the agent's member's reach, no more: not through a document they don't have
+  expect((await read("list/99")).status).toBe(404);
+  // a pass nobody was given, or one past its time, opens nothing
+  expect(
+    (await fetch(path.keep.replace(/pass=.*/, "pass=" + "0".repeat(32)), { method: "PUT", body: label })).status,
+  ).toBe(401);
+  const s = lightsail(db, "a key");
+  const late = Bun.serve({
+    port: 0,
+    routes: { ...files(s, folder(dir)), "/mcp/:link": door(s, "", paths(s, -1)) },
+  });
+  stops.push(() => late.stop(true));
+  const old = (await (
+    await fetch(`${late.url.origin}/mcp/sams-agent`, {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "file_path", arguments: {} },
+      }),
+    })
+  ).json()) as any;
+  const gone = JSON.parse(old.result.content[0].text);
+  expect((await fetch(gone.keep, { method: "PUT", body: label })).status).toBe(401);
+  // a door told of no files offers no such tool
+  const bare = Bun.serve({ port: 0, routes: { "/mcp/:link": door(s) } });
+  stops.push(() => bare.stop(true));
+  const none = (await (
+    await fetch(`${bare.url.origin}/mcp/sams-agent`, {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "file_path", arguments: {} },
+      }),
+    })
+  ).json()) as any;
+  expect(none.result.content[0].text).toBe("no tool called file_path");
 });
