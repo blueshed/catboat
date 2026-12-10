@@ -413,6 +413,19 @@ test("a store from before changes is brought forward: each view a change, what w
   expect(old.query(`select 1 from sqlite_master where name = 'view_try'`).get()).toBeNull();
 });
 
+test("a store from before changes, its document reading its views, is brought forward where SQLite checks a rename", () => {
+  const old = new Database(":memory:");
+  old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer,
+    via, at, approved, approver integer);
+    create table view_try (member integer, name, draft integer references view_code, primary key (member, name));
+    create view views (who, doc, kind, id, body) as select null, 'views', 'a-view', name, '{}' from view_code;
+    insert into view_code (name, code, by, approved, approver) values ('page.html', '<p>1</p>', 1, 'then', 1);`);
+  members(old, sql, { root: "foo" });
+  const w = views(old, sql);
+  members(old, w.sql, { root: "foo" });
+  expect(old.query(`select name, draft from view_live`).all()).toEqual([{ name: "page.html", draft: 1 }]);
+});
+
 // The page's side.
 let doc: HTMLElement;
 const said: string[] = [];

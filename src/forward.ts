@@ -33,6 +33,9 @@ export function forward(db: Database) {
     if (fresh) return void record.run(name);
     const { foreign_keys } = db.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
     db.run(`pragma foreign_keys = off`);
+    // a rename checks every view and trigger, as SQLite does by default; a Mac's own SQLite doesn't, and a
+    // step that runs there could fail where it is deployed
+    db.run(`pragma legacy_alter_table = off`);
     try {
       db.transaction(() => {
         if (typeof how === "string") db.run(how);

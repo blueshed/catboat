@@ -59,8 +59,9 @@ export function views(db: Database, sql: string) {
     // what was made of the old shape goes, to be made again of the new; what was written is kept
     for (const t of ["write_view", "change_view", "drop_view", "try_draft", "approve_draft", "drop_draft"])
       db.run(`drop trigger if exists ${t}`);
+    // the document reads the views, and is made again at every start: it goes first, or a rename beneath it fails
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
-      drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
+      drop view if exists document; drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
       alter table view_code rename to view_was; drop table if exists view_try`);
     db.run(tables);
     // each view written was a change of its own; what is everyone's is the last of each name approved

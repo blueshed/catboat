@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **A store from before changes is brought forward on Linux too** (live blank crashed at every start on
+  10 Dec: "error in view document: no such table: main.views"). Bringing the views forward dropped `views`,
+  then renamed a table beneath the document that reads it. SQLite checks every view at a rename; a Mac's own
+  SQLite, which Bun uses there, doesn't by default, so no test saw it. The step drops the document first (it
+  is made again at every start), and every step now runs with the rename checked, as Railway's does. A test
+  brings forward a store whose document reads its views; yesterday's live code's store starts, every row kept.
 - **Tasks, written into blank as one change: each a wall of steps** (Peter: "a shared micro project panel -
   think Sam asks for a cup of tea"; then "have a look through the old projects for the wall - with next and
   while"). `bun run blank:tasks <door>`. As Can You? and medwyn's thinking had it, one thing is kept of order:
