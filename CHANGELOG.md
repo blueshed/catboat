@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Review 011 of `636b435`, received** (`feedback/011-636b435.md`, Fable; Peter: "go ahead and write it
+  up"). Four findings on things in things, none mended yet: a document opened by socket draws a held thing
+  twice (high, before `live`), the door's words for a held thing that didn't change, a move into a holder
+  told as gone, and a kind or field name from a person's JSON reaching the HTML (latent). Todos 61–64.
 - **A thing in a thing** (`feedback/things-in-things.md`, Fable with Peter; Peter: "do thing in thing"). A
   body's field that is a thing (`kind`, `id`, `body`) is a child element, and a list of them is children,
   in order, drawn so in the filled page and on the page; any other object or list is an attribute of its
