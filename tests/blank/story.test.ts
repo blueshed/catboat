@@ -13,7 +13,7 @@ import { members } from "lightsail/members";
 import { write as aisles } from "../../examples/blank/aisles.ts";
 import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { write as tasks } from "../../examples/blank/tasks.ts";
+import { tasks as change, write as tasks } from "../../examples/blank/tasks.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
@@ -70,6 +70,8 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
   // aisles before lists has nothing to go in, and says so
   await expect(aisles(door)).rejects.toThrow("there are no lists to put aisles in");
+  // and tasks before lists have nothing to stand beside
+  await expect(tasks(door)).rejects.toThrow("there are no lists to put tasks beside");
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual([
     "lists.sql",
@@ -199,6 +201,10 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#drafts > a-draft"), "approve").click();
+  // written again, tasks find lists' SQL already says them, and leave it as it is
+  const views = JSON.parse(await agent("read_doc", { doc: "views" })) as { id: string; body: { code: string } }[];
+  const code = (id: string) => views.find((v) => v.id === id)!.body.code;
+  expect(change(code("lists.sql"), code("page.html"), code("tasks.sql")).code["lists.sql"]).toBe(code("lists.sql"));
   // the page's tasks run once approved: then the open task says nothing is open
   await until(() => !$("#drafts > a-draft") && $("#the-task")?.getAttribute("doc") === "", "tasks, approved, and run");
   // lists and tasks share the column; with nothing open, the wall stands beside it

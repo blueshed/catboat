@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Review 012 of `aa9c65d`, mended in part**: the gate passes again (todo 66): tasks written to a door with
+  no lists, and written again where lists' SQL says them already, are each a test, and `bun run verify` holds
+  at 100%. Its gate is `verify`, not `test --coverage`, which counts and doesn't hold. A word in `forward.ts`
+  that `legacy_alter_table` stays off. Still open: the gate run on Linux before `live` moves (todo 67).
 - **Review 012, mended** (feedback/012-20c0ab2.md, Gemini, three findings, each true and each a test now).
   A member who made a task or ticked a step can leave: their task is their inviter's, and a step they did
   stays done, by nobody now; the wall says only when. Running a task, how a step is done is said under its
