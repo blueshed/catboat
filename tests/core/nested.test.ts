@@ -39,6 +39,8 @@ members(db, sql, { root: "foo" });
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
   insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);
 const s = lightsail(db);
+// Bun's own socket, kept before the page's side puts happy-dom's in its place
+const Socket = WebSocket;
 const write = (kind: string, id: number, body: object) =>
   s.write(1, { doc: "shop", kind, id, body }).map(({ kind, id, body, held }) => ({ kind, id, body, held }));
 
@@ -69,9 +71,8 @@ test("a thing inside another is told by itself; what holds it, only when what it
   expect(write("an-aisle", 1, { name: "chilled" }).map((t) => [t.kind, t.id, t.held])).toEqual([
     ["an-aisle", 1, undefined],
   ]);
-  // bread put in the bakery: gone from the top, and the bakery told what it holds now
+  // bread put in the bakery: the bakery told what it holds now, and bread never told gone (it moved)
   expect(write("an-item", 3, { aisle: 2 })).toEqual([
-    { kind: "an-item", id: 3, body: null, held: undefined },
     {
       kind: "an-aisle",
       id: 2,
@@ -83,6 +84,12 @@ test("a thing inside another is told by itself; what holds it, only when what it
   expect(write("an-item", 2, { aisle: 2 }).map((t) => [t.kind, t.id, t.held])).toEqual([
     ["an-aisle", 1, undefined],
     ["an-aisle", 2, undefined],
+  ]);
+  // jam, new at the top, then put in the dairy and named again in one write: told once, in the dairy
+  db.run(`insert into item values (4, 'jam', null)`);
+  expect(write("an-item", 4, { text: "jam" }).map((t) => [t.kind, t.id])).toEqual([["an-item", 4]]);
+  expect(write("an-item", 4, { text: "plum jam", aisle: 1 }).map((t) => [t.kind, t.id, t.held])).toEqual([
+    ["an-aisle", 1, undefined],
   ]);
 });
 
@@ -120,7 +127,24 @@ test("the filled page draws what a thing holds inside it", async () => {
     websocket: s.websocket,
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
+  // opened by socket, a document is sent its top, as the filled page has it: a held thing only in its holder
+  const ws = new Socket(`ws://localhost:${server.port}/live`, {
+    // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
+    headers: { cookie: "link=foo" },
+  });
+  const heard: { kind?: string; id?: number }[] = [];
+  ws.onmessage = (e) => heard.push(JSON.parse(e.data));
+  await new Promise((open) => (ws.onopen = open));
+  ws.send(JSON.stringify({ open: "shop" }));
+  for (let n = 0; n < 100 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);
+  ws.close();
   server.stop(true);
+  expect(
+    heard
+      .filter((t) => t.kind)
+      .map((t) => `${t.kind}:${t.id}`)
+      .sort(),
+  ).toEqual(["a-shelf:1", "an-aisle:1"]);
   expect(html).toContain(
     `<a-shelf key="1"><an-aisle key="2" name="bread"><an-item key="2" text="cheese"></an-item>` +
       `<an-item key="3" text="rye"></an-item></an-aisle></a-shelf>`,
@@ -198,6 +222,53 @@ test("a held thing is told where it stands, every place, and never put at the to
   doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<lightsail-doc><an-item key="1"></an-item></lightsail-doc>`;
   doc.hear({ doc: "shop", kind: "an-item", id: 1, body: { text: "milk" }, held: 1 });
   expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("text")).toBe(false);
+});
+
+test("a thing at the top, now held, is moved into what holds it: the same element, never gone", () => {
+  doc.hear({ doc: "shop", kind: "an-item", id: 5, body: { text: "eggs" } });
+  const eggs = doc.querySelector(`:scope > an-item[key="5"]`)!;
+  const gone = mock();
+  doc.addEventListener("gone", gone);
+  doc.hear(aisle(4, "farm", [[5, "eggs"]]));
+  expect([doc.querySelector(`:scope > an-item[key="5"]`), doc.querySelector(`an-aisle[key="4"] > an-item`)]).toEqual([
+    null,
+    eggs,
+  ]);
+  expect(gone).not.toHaveBeenCalled();
+});
+
+test("a thing held is in the page when it is drawn, so it knows its document", () => {
+  const read: string[] = [];
+  customElements.define(
+    "a-pic",
+    class extends HTMLElement {
+      static observedAttributes = ["file"];
+      attributeChangedCallback() {
+        read.push(`${this.closest("lightsail-doc")!.getAttribute("doc")}/${this.getAttribute("file")}`);
+      }
+    },
+  );
+  doc.hear({
+    doc: "shop",
+    kind: "an-aisle",
+    id: 6,
+    body: { name: "photos", items: [{ kind: "a-pic", id: 1, body: { file: "file:cat.png" } }] },
+  });
+  expect(read).toEqual(["shop/file:cat.png"]);
+});
+
+test("a person's JSON, said through as JSON, makes no other element and no handler", async () => {
+  const { attrs, held } = await import("../../src/attrs.ts");
+  const body = {
+    pic: { kind: "img src=x onerror=alert(1)", id: 1, body: {} },
+    // a kind and an id, but no body: an object of its own, not a thing
+    tag: { kind: "foo-bar", id: 1 },
+    onclick: "alert(2)",
+    "a b": 1,
+    words: "fine",
+  };
+  expect(held(body)).toEqual([]);
+  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words"]);
 });
 
 test("a thing inside another asks where it stands, by its own kind and key", () => {

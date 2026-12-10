@@ -127,6 +127,7 @@ export function lightsail(db: Database, key?: string) {
       const top = new Map(before.map((t) => [name(t), t]));
       const inside: Thing[] = [];
       let put: Thing[];
+      let is: Map<string, string> | undefined;
       if (!before.nested && !after.nested) {
         // where nothing is held, before or now, a thing at the top is all there is: its body says it whole
         put = after.filter((t) => {
@@ -135,20 +136,25 @@ export function lightsail(db: Database, key?: string) {
           return !was || JSON.stringify(was.body) !== JSON.stringify(t.body);
         });
       } else {
-        const [was, is] = [flat(before), flat(after)];
-        put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is.get(name(t)));
+        const was = flat(before);
+        is = flat(after);
+        put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is!.get(name(t)));
+        // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
         const seen = new Set(after.map(name));
-        const within = (list: Thing[]) => {
+        const told = new Set(put.map(name));
+        const within = (list: Thing[], whole: boolean) => {
           for (const t of list) {
             const n = name(t);
-            if (!seen.has(n) && was.has(n) && was.get(n) !== is.get(n)) inside.push(t);
-            seen.add(n);
-            within(held(t.body));
+            if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
+            if (!whole) seen.add(n);
+            within(held(t.body), whole);
           }
         };
-        for (const t of after) within(held(t.body));
+        for (const t of after) within(held(t.body), told.has(name(t)));
       }
-      const gone = [...top.values()].map((t) => ({ ...t, body: null }));
+      // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder,
+      // and the page moves it there (`lightsail-doc`)
+      const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, body: null }));
       for (const t of [...gone, ...put]) said.push({ who, doc, ...t });
       for (const t of inside) said.push({ who, doc, ...t, held: 1 });
       db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
@@ -369,7 +375,8 @@ export function lightsail(db: Database, key?: string) {
             if (m.rev === rev(things)) return;
             ws.send(JSON.stringify({ doc: m.open, clear: true }));
           }
-          for (const t of JSON.parse(things) as Thing[]) ws.send(JSON.stringify({ doc: m.open, ...t }));
+          // its top, as the filled page has it: a thing held comes inside what holds it
+          for (const t of tops(things)) ws.send(JSON.stringify({ doc: m.open, ...t }));
           return;
         }
         try {

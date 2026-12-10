@@ -193,17 +193,18 @@ function draw(el: Element, id: string | number, body: Record<string, unknown>) {
   for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   const was = [...el.children].filter((c) => c.hasAttribute("key"));
-  const kids = held(body).map((t) => {
-    const kid = was.find(is(t.kind, t.id)) ?? made(t.kind, t.id);
-    draw(kid, t.id, t.body ?? {});
-    return kid;
-  });
+  // one it held already is kept; one at the document's top, now held here, is moved here, the same element
+  const top = [...(el.closest("lightsail-doc")?.children ?? [])];
+  const things = held(body);
+  const kids = things.map((t) => was.find(is(t.kind, t.id)) ?? top.find(is(t.kind, t.id)) ?? made(t.kind, t.id));
   for (const c of was) if (!kids.includes(c)) c.remove();
   kids.forEach(
     (kid, n) =>
       (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&
       (n ? kids[n - 1]!.after(kid) : el.prepend(kid)),
   );
+  // each drawn once it stands in the page, so it knows its document as it draws (its file's address)
+  things.forEach((t, n) => draw(kids[n]!, t.id, t.body ?? {}));
 }
 
 if (!customElements.get("lightsail-doc")) customElements.define("lightsail-doc", LightsailDoc);

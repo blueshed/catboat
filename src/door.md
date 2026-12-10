@@ -24,7 +24,8 @@ A write names the document it goes through, and the kind of thing.
 - `remove_thing`: its `id`.
 
 Each answers what changed in that document, as `read_doc` shows a thing; a thing that has gone
-has `"body": null`. Every page open on it has the change at once.
+has `"body": null`. A thing moved into another (an item put in an aisle) isn't gone: it is told
+inside what holds it now. Every page open on it has the change at once.
 
 A field that says `file:…` names a file the app keeps (a picture, a document). A person gives a thing
 its file at their page; you can't send one. You may write a name you have read into another thing of

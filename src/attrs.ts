@@ -4,13 +4,25 @@
 // - a field that is a thing (it says its `kind` and `id`) is a child element;
 // - a field that is a list of things is children, in the list's order;
 // - any other value (a bag of pairs, a list of words) is an attribute of its JSON text.
-// An empty list holds nothing, and is no attribute.
+// An empty list holds nothing, and is no attribute. A thing's kind must read as a custom element's name, and a
+// field's name as an attribute's, never a handler's (`on…`): what doesn't is JSON text, or is left out.
 
 /** A thing, as a document says one. */
 export type Held = { kind: string; id: string | number; body: Record<string, unknown> | null };
 
+/** A thing held: its kind reads as a custom element's name, so a field's value can make no other element (a
+ * person's JSON, said through a view as JSON, may say any `kind`); one that doesn't is JSON text, as any
+ * other object is. */
 const isThing = (v: unknown): v is Held =>
-  typeof v === "object" && v !== null && typeof (v as Held).kind === "string" && (v as Held).id != null;
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as Held).kind === "string" &&
+  /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test((v as Held).kind) &&
+  (v as Held).id != null &&
+  "body" in v;
+
+/** A field that can be an attribute: a plain name, and never a handler's (`on…`), whoever wrote it. */
+const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on/i.test(name);
 
 /** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
 const things = (v: unknown): Held[] | null =>
@@ -28,7 +40,7 @@ export const owns = (body: Record<string, unknown> | null) =>
 export function attrs(id: string | number, body: Record<string, unknown> | null): [string, string][] {
   const out: [string, string][] = [["key", String(id)]];
   for (const [name, value] of Object.entries(owns(body) ?? {}))
-    if (name !== "key" && value != null)
+    if (name !== "key" && value != null && named(name))
       out.push([name, typeof value === "object" ? JSON.stringify(value) : String(value)]);
   return out;
 }

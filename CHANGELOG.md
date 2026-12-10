@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- **Items with items, each with its aisle beside it** (Peter: "the live site had an editor for the aisle beside
+  the item - I wanted to see item with item"). Aisles now adds a field beside each item (lists' own item
+  element, read from the store and added to): a name puts the item in that aisle, under its heading, and an
+  empty field takes it out, back among the loose items above the aisles. An aisle is said only while it
+  holds something. Approving it reloads the page, as any change to an element that has run does.
+- **Review 011's addendum mended** (Gemini). A held thing is put in the page before it is drawn, so an item
+  with a file inside an aisle knows its document (todo 65). A thing moved into a holder and changed in one
+  write is told once, in its holder. A thing held must say its `body`. The `twice()` scan of every member's
+  documents, at a start and on each tried change, is noted on todo 1.
+- **`bun run blank:aisles <door>`** (Peter: "you sample does not have aisles"). Aisles is written into blank
+  as lists is, through an agent's door: lists' SQL is read from the store as it is now, and aisles proposed
+  beside it as one change. Before lists, it says there is nothing to put aisles in. The story writes it so.
+- **The avatar closes what it opened** (Peter: "Do you think clicking the avatar when the members is open
+  should close the members panel?"). `<the-members>`' trigger is its panel's own button
+  (`popoverTargetElement`): a second click closes it. Opened from script, the press closed it as a click
+  outside and the click opened it again.
+- **Review 011 mended** (`feedback/011-636b435.md`; Peter: "fable has some feedback for you"). A document
+  opened by socket is sent its top, so a held thing is drawn once after a reload or a re-open (todo 61). The
+  door says "nothing changed" of a held thing as of any (todo 62). A thing moved into a holder isn't told
+  gone: it is told in its holder, and the page moves the same element there, firing no `gone` (todo 63). A
+  held thing's kind must read as a custom element's name, and a field's name as an attribute's, never
+  `on…`; what doesn't is JSON text or left out (todo 64). 117 tests, every line and function.
 - **Review 011 of `636b435`, received** (`feedback/011-636b435.md`, Fable; Peter: "go ahead and write it
   up"). Four findings on things in things, none mended yet: a document opened by socket draws a held thing
   twice (high, before `live`), the door's words for a held thing that didn't change, a move into a holder

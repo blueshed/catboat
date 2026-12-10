@@ -10,7 +10,7 @@ import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
 import { members } from "lightsail/members";
 
-import { aisles } from "../../examples/blank/aisles.ts";
+import { write as aisles } from "../../examples/blank/aisles.ts";
 import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
@@ -67,6 +67,8 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
 });
 
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
+  // aisles before lists has nothing to go in, and says so
+  await expect(aisles(door)).rejects.toThrow("there are no lists to put aisles in");
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual([
     "lists.sql",
@@ -134,20 +136,25 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 });
 
 test("aisles: an aisle holds its items, in one change; an item is put in one, and told where it stands", async () => {
-  const change = aisles((await written()).code["lists.sql"]!);
-  const told = await agent("add_thing", { doc: "drafts", kind: "a-draft", body: change });
+  // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
+  const told = await aisles(door);
   expect(JSON.parse(told)[0].body.tried).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.",
   );
+  // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
+  // is loaded again to run it (a browser does; here, it is asked for)
+  const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#drafts > a-draft"), "approve").click();
   await until(() => !$("#drafts > a-draft") && customElements.get("an-aisle"), "aisles, approved");
-  // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it, the same element
+  expect(reload).toHaveBeenCalledTimes(1);
+  reload.mockRestore();
+  // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it
   const milk = $("#list > an-item");
   s.write(1, { doc: "list/1", kind: "an-item", id: 1, body: { aisle: "dairy" } });
   await until(() => $("#list > an-aisle > an-item"), "milk, in dairy");
-  // moved from the top into what holds it, it is drawn anew there
+  // moved from the top into what holds it, the same element, and never told gone
   expect($("#list > an-item")).toBeNull();
-  expect($("#list > an-aisle > an-item")).not.toBe(milk);
+  expect($("#list > an-aisle > an-item")).toBe(milk);
   expect([
     $("#list > an-aisle").getAttribute("name"),
     part<HTMLInputElement>($("#list > an-aisle"), "name").value,
@@ -167,6 +174,17 @@ test("aisles: an aisle holds its items, in one change; an item is put in one, an
   expect(read.find((t) => t.kind === "an-aisle")!.body.items.map((i: any) => i.body.text)).toEqual(["milk"]);
   await agent("edit_thing", { doc: "list/1", kind: "an-item", id: 1, body: { text: "oat milk" } });
   await until(() => $("#list > an-aisle > an-item").getAttribute("text") === "oat milk", "oat milk");
+  // the same again changes nothing, and the door says so of a held thing as of any: it is there
+  expect(await agent("edit_thing", { doc: "list/1", kind: "an-item", id: 1, body: { text: "oat milk" } })).toBe(
+    "nothing changed: it is already so, or those fields are read, not written",
+  );
+  // the list opened again: milk in its aisle, and not at the top too
+  const list = $("#list");
+  list.setAttribute("doc", "lists");
+  await until(() => $("#list > a-list"), "another document");
+  list.setAttribute("doc", "list/1");
+  await until(() => $("#list > an-aisle > an-item"), "the list, again");
+  expect([...list.querySelectorAll("an-item")].map((i) => i.parentElement!.localName)).toEqual(["an-aisle"]);
   expect(
     mine(2, "views")
       .filter((v) => v.kind === "a-view")

@@ -30,8 +30,9 @@ export class TheMembers extends HTMLElement {
       `<label part="invite-row"><input part="invite" placeholder="Invite" aria-label="Invite someone by name" />` +
       `<span part="agent-as"><input part="agent" type="checkbox" /> Agent</span></label>` +
       `<input part="agent-link" placeholder="Link for an agent" aria-label="Name a link for an agent" /></div>`;
-    const panel = this.#part("panel");
-    this.#part("trigger").addEventListener("click", () => panel.togglePopover());
+    // the panel's own button, as the browser knows one: a click opens it and a second closes it (from script,
+    // the press closes it as a click outside, and the click opens it again)
+    (this.#part("trigger") as HTMLButtonElement).popoverTargetElement = this.#part("panel");
     this.#typed("invite", "a-member", () => (this.#agent.checked ? { agent: 1 } : {}));
     this.#typed("agent-link", "a-link");
   }

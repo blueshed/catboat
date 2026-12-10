@@ -334,6 +334,7 @@ its own.)
 ```bash
 bun run blank                # says the first member's link, and the door of its agent's link
 bun run blank:lists <door>   # writes lists there, through that door, as an agent would
+bun run blank:aisles <door>  # then aisles: an aisle holds its items (a thing in a thing)
 ```
 
 Open the first link and the page is blank, and the store holds who's in and nothing more. Run the

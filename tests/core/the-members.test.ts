@@ -41,11 +41,8 @@ test("as an avatar: my initial in my colour, that opens the panel; it holds the 
 
   const panel = part(them, "panel");
   expect(panel.getAttribute("popover")).toBe("auto");
-  // happy-dom has no popovers: the browser's own, said here
-  const toggle = mock(() => true);
-  panel.togglePopover = toggle;
-  part(them, "trigger").click();
-  expect(toggle).toHaveBeenCalledTimes(1);
+  // the panel's own button, so the browser opens it, and closes it on a second click
+  expect(part<HTMLButtonElement>(them, "trigger").popoverTargetElement).toBe(panel);
   // the agent's choice isn't offered, and a link for an agent is
   expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([true, false]);
 });
