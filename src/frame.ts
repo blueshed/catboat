@@ -9,6 +9,16 @@ import "./the-members.ts";
 
 addEventListener("no", (e) => (document.getElementById("no")!.textContent = (e as CustomEvent).detail));
 
+// A link to a place in the page (`#list/1`) is read against the page that holds the frame, which has an
+// address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.
+addEventListener("click", (e) => {
+  const a = e.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
+  const href = a?.getAttribute("href");
+  if (!href?.startsWith("#") || e.defaultPrevented) return;
+  e.preventDefault();
+  location.hash = href;
+});
+
 // What fails as the page runs with the change: a script that throws, a promise refused, a view that won't run.
 // Once every document it opened is said whole, and then at the page's first idle, it is said to the draft: it
 // runs, or what failed. Nothing said means the page never got so far.

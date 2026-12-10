@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- **Tasks, written into blank as one change: each a wall of steps** (Peter: "a shared micro project panel -
+  think Sam asks for a cup of tea"; then "have a look through the old projects for the wall - with next and
+  while"). `bun run blank:tasks <door>`. As Can You? and medwyn's thinking had it, one thing is kept of order:
+  a step waits on another. Next and while are how a step is added from the one selected: next waits on it, a
+  course down; while waits on what it waits on, a lane beside it. A step can be made to wait on one more (a
+  join, never on itself) and let go of one; removed, what waited on it waits on what it waited on. Ready is
+  all it waits on done, done in any order; a step not ready says "not yet: it waits on what comes before it".
+  The wall: courses down, lanes beside, a run of next straight down its lane, lines from what a step waits on
+  to its head, where the arrowhead touches it. A task is run or edited (Peter: "can we not have an edit/run
+  mode"): run, a step tapped anywhere is ticked, and Start again is the reset; edit, a step is selected, added
+  to, opened, and the task renamed or deleted. Each device keeps the one it last had; a task with no steps
+  opens to be built. Lists and tasks share the column; with nothing open, the wall of
+  every task shows a mark for each step, who did the last and when, and what is ready now. Everyone in sees
+  every task. Its SQL is its own (`tasks.sql`); where tasks were kept before the wall, a step moves each onto
+  it (`wall.step.sql`), and the steps are kept as they were.
+- **A link to a place in the page stays in Try's frame.** `#list/1` was read against the holding page's address,
+  so following it left the frame for that page, and the frame went blank. It now sets the frame's own hash.
 - **Try says whether the page runs with the change** (Peter: "an error can be detected by not hearing from the
   page on first idle"). The frame gathers what fails as it runs the change (a script that throws, a promise
   refused, a view that won't run). Once every document it opened is said whole (the server now says

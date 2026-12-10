@@ -13,6 +13,7 @@ import { members } from "lightsail/members";
 import { write as aisles } from "../../examples/blank/aisles.ts";
 import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
+import { write as tasks } from "../../examples/blank/tasks.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
@@ -190,6 +191,155 @@ test("aisles: an aisle holds its items, in one change; an item is put in one, an
       .filter((v) => v.kind === "a-view")
       .map((v) => v.id),
   ).toContain("an-aisle.js");
+});
+
+test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
+  const told = await tasks(door);
+  expect(JSON.parse(told)[0].body.tried).toBe(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
+  );
+  part($("#drafts > a-draft"), "approve").click();
+  await until(() => !$("#drafts > a-draft") && $("#new-task"), "tasks, approved, and drawn");
+  // lists and tasks share the column; with nothing open, the wall stands beside it
+  expect([...$("nav").querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
+  location.hash = "";
+  await until(() => $<HTMLElement>("#list").parentElement!.hidden, "nothing open");
+  type($<HTMLInputElement>("#new-task"), "Cup of tea");
+  await until(() => $("#tasks > a-task") && $("#wall-tasks > a-task"), "the task, in the column and on the wall");
+  expect(part($("#wall-tasks > a-task"), "now").textContent).toBe("No steps yet");
+  location.hash = "#task/1";
+  await until(() => $("#the-task > the-task"), "the task, open");
+  const field = $<HTMLInputElement>("#new-step");
+  const brick = (name: string) => all("#the-task > a-step").find((s) => s.getAttribute("name") === name) as HTMLElement;
+  const added = async (name: string) => {
+    type(field, name);
+    await until(() => brick(name)?.hasAttribute("data-selected"), name);
+  };
+  const where = (name: string) => [brick(name).style.gridRow, brick(name).style.gridColumn];
+  const modes = (m: "run" | "edit") => part($("#the-task > the-task"), m).click();
+  const mode = () => $<HTMLElement>("#task").dataset.mode;
+  const ready = () =>
+    all("#the-task > a-step[ready='1']")
+      .map((s) => s.getAttribute("name"))
+      .sort();
+  // a task with no steps opens to be built
+  await until(() => mode(), "a mode");
+  expect(mode()).toBe("edit");
+  // as Can You? had it: the first step, then next of it; while it, a lane beside, from the start
+  expect(field.placeholder).toBe("First step");
+  await added("Fill kettle");
+  expect(field.placeholder).toBe("Next after “Fill kettle”");
+  await added("Boil kettle");
+  part(brick("Fill kettle"), "words").click();
+  part(brick("Fill kettle"), "add-while").click();
+  expect(field.placeholder).toBe("While “Fill kettle”");
+  await added("Get pot");
+  part(brick("Get pot"), "add-next").click();
+  await added("Tea in pot");
+  // next of the kettle, and the tea in the pot joined to it: the water waits on both
+  part(brick("Boil kettle"), "words").click();
+  expect(field.placeholder).toBe("Next after “Boil kettle”");
+  await added("Water in pot");
+  const water = brick("Water in pot");
+  const join = part<HTMLSelectElement>(water, "join");
+  expect([...join.options].map((o) => o.text)).toEqual(["Also waits on…", "Get pot", "Tea in pot"]);
+  join.value = String(brick("Tea in pot").getAttribute("key"));
+  join.dispatchEvent(new Event("change"));
+  await until(() => JSON.parse(water.getAttribute("waits")!).length === 2, "the join");
+  expect([...part(water, "needs").querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+    "Boil kettle ×",
+    "Tea in pot ×",
+  ]);
+  await added("Brew");
+  // the wall: courses down, lanes beside, a run of next straight down its lane
+  expect(["Fill kettle", "Get pot", "Boil kettle", "Tea in pot", "Water in pot", "Brew"].map(where)).toEqual([
+    ["2", "1"],
+    ["2", "2"],
+    ["3", "1"],
+    ["3", "2"],
+    ["4", "1"],
+    ["5", "1"],
+  ]);
+  // nothing waits on what waits on it
+  expect(() =>
+    s.write(1, {
+      doc: "task/1",
+      kind: "a-step",
+      id: Number(brick("Fill kettle").getAttribute("key")),
+      body: { join: Number(brick("Brew").getAttribute("key")) },
+    }),
+  ).toThrow("that would have it wait on itself");
+  // run: done as it is ready, in any order, a step tapped anywhere; nothing is selected, and none opens
+  modes("run");
+  expect(mode()).toBe("run");
+  expect(all("#the-task > a-step[data-selected]")).toEqual([]);
+  // the water waits on the kettle and the pot
+  expect(ready()).toEqual(["Fill kettle", "Get pot"]);
+  part(brick("Water in pot"), "toggle").click();
+  await until(() => $("#no").textContent, "the refusal");
+  expect($("#no").textContent).toBe("not yet: it waits on what comes before it");
+  part(brick("Get pot"), "words").click();
+  part(brick("Fill kettle"), "toggle").click();
+  await until(() => ready().length === 2 && ready()[0] === "Boil kettle", "the kettle and the tea");
+  expect(ready()).toEqual(["Boil kettle", "Tea in pot"]);
+  part(brick("Boil kettle"), "toggle").click();
+  await until(() => brick("Boil kettle").getAttribute("done") === "1", "boiled");
+  expect(ready()).toEqual(["Tea in pot"]);
+  // the wall of every task says who did the last, and what is ready now
+  const wall = $("#wall-tasks > a-task");
+  await until(() => part(wall, "now").textContent === "Now: Tea in pot", "the wall");
+  expect(wall.getAttribute("by")).toBe("Root");
+  // edit: let go of the tea, the water waits on the kettle alone, and is ready
+  modes("edit");
+  part(water, "unwait").parentElement!.querySelectorAll("button")[1]!.click();
+  await until(() => water.getAttribute("ready") === "1", "the water, ready");
+  // the tea in the pot taken away: nothing waited on it now; the pot's lane holds
+  part(brick("Tea in pot"), "drop").click();
+  await until(() => !brick("Tea in pot"), "the tea, taken away");
+  // run, started again: none of it done
+  modes("run");
+  part($("#the-task > the-task"), "again").click();
+  await until(() => ready().length === 2 && ready()[0] === "Fill kettle", "started again");
+  expect(ready()).toEqual(["Fill kettle", "Get pot"]);
+  // an agent adds one, while the pot, as the door says
+  const pot = Number(brick("Get pot").getAttribute("key"));
+  await agent("add_thing", { doc: "task/1", kind: "a-step", body: { name: "Get mugs", while: pot } });
+  await until(() => brick("Get mugs"), "the mugs");
+  expect(where("Get mugs")).toEqual(["2", "3"]);
+  // built in another order, the join made last: every step keeps its place, drawn again or not
+  location.hash = "";
+  type($<HTMLInputElement>("#new-task"), "Tea again");
+  await until(() => all("#tasks > a-task").length === 2, "a second task");
+  location.hash = "#task/2";
+  await until(
+    () => !brick("Fill kettle") && $("#the-task > the-task")?.getAttribute("name") === "Tea again",
+    "it, open",
+  );
+  expect(mode()).toBe("edit");
+  for (const n of ["Fill kettle", "Boil kettle", "Water in pot", "Brew"]) await added(n);
+  part(brick("Fill kettle"), "words").click();
+  part(brick("Fill kettle"), "add-while").click();
+  await added("Get pot");
+  part(brick("Get pot"), "add-next").click();
+  await added("Tea in pot");
+  const again = part<HTMLSelectElement>(brick("Water in pot"), "join");
+  again.value = String(brick("Tea in pot").getAttribute("key"));
+  again.dispatchEvent(new Event("change"));
+  await until(() => JSON.parse(brick("Water in pot").getAttribute("waits")!).length === 2, "the join, last");
+  await until(() => brick("Brew").style.gridRow === "5", "the wall, laid again");
+  expect(["Fill kettle", "Get pot", "Boil kettle", "Tea in pot", "Water in pot", "Brew"].map(where)).toEqual([
+    ["2", "1"],
+    ["2", "2"],
+    ["3", "1"],
+    ["3", "2"],
+    ["4", "1"],
+    ["5", "1"],
+  ]);
+  expect(brick("Tea in pot").hasAttribute("data-selected")).toBe(true);
+  // the first, opened again, is run: as this device last had it
+  location.hash = "#task/1";
+  await until(() => brick("Get mugs"), "the first, again");
+  expect(mode()).toBe("run");
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", () => {

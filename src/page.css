@@ -399,15 +399,32 @@ a-draft {
   gap: 0.25rem;
   font-size: 0.85rem;
 }
+/* what it says has a line of its own, however long; whose it is and what may be done stand beneath it */
+a-draft {
+  align-items: center;
+}
 a-draft::part(words) {
-  flex: 1 1 5rem;
+  flex: 1 0 100%;
   font-weight: 600;
 }
+a-draft::part(whose) {
+  margin-inline-end: auto;
+}
+/* Try and Approve look like the buttons they are, and Approve is the one that makes it everyone's */
 a-draft::part(try),
 a-draft::part(approve) {
   inline-size: auto;
-  padding-inline: 0.35rem;
+  min-block-size: var(--target);
+  padding: 0.15rem 0.8rem;
   font-size: inherit;
+  opacity: 1;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+a-draft::part(approve) {
+  color: Canvas;
+  background: var(--blue);
+  border-color: var(--blue);
 }
 a-draft:not([mine="1"])::part(drop) {
   display: none;
