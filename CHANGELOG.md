@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Review 012 of `aa9c65d`, received** (`feedback/012-aa9c65d.md`, Fable; Peter: "would you like to
+  feedback now?"). Review 011's mends hold in a browser and tasks do as their words say through the door.
+  Not mended: the gate fails on coverage (two lines of `examples/blank/tasks.ts`), and nothing runs the gate
+  on Linux before `live` moves. Three small notes. Todos 66–67.
 - **A store from before changes is brought forward on Linux too** (live blank crashed at every start on
   10 Dec: "error in view document: no such table: main.views"). Bringing the views forward dropped `views`,
   then renamed a table beneath the document that reads it. SQLite checks every view at a rename; a Mac's own
