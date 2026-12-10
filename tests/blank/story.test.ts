@@ -199,7 +199,8 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#drafts > a-draft"), "approve").click();
-  await until(() => !$("#drafts > a-draft") && $("#new-task"), "tasks, approved, and drawn");
+  // the page's tasks run once approved: then the open task says nothing is open
+  await until(() => !$("#drafts > a-draft") && $("#the-task")?.getAttribute("doc") === "", "tasks, approved, and run");
   // lists and tasks share the column; with nothing open, the wall stands beside it
   expect([...$("nav").querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
   location.hash = "";
@@ -340,6 +341,40 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   location.hash = "#task/1";
   await until(() => brick("Get mugs"), "the first, again");
   expect(mode()).toBe("run");
+  // review 012: how a step is done is read while running it
+  const kettle = Number(brick("Fill kettle").getAttribute("key"));
+  s.write(1, { doc: "task/1", kind: "a-step", id: kettle, body: { how: "Cold water, to the line" } });
+  await until(() => part(brick("Fill kettle"), "said-how").textContent, "how, said");
+  expect(part(brick("Fill kettle"), "said-how").textContent).toBe("Cold water, to the line");
+  expect(part(brick("Fill kettle"), "said-how").getAttribute("part")).toBe("said-how some");
+  // review 012: a step is next of, or while, one in this task, each
+  const other = s.open(1, "task/2").find((t) => t.kind === "a-step")!.id as number;
+  s.close(1, ["task/2"]);
+  expect(() =>
+    s.write(1, { doc: "task/1", kind: "a-step", body: { name: "Stray", next: kettle, while: other } }),
+  ).toThrow("that step isn't in this task");
+  // review 012: a refusal goes when a task or a step is written again
+  $("#no").textContent = "an earlier refusal";
+  type($<HTMLInputElement>("#new-task"), "Lawn");
+  expect($("#no").textContent).toBe("");
+  // review 012: a member who made a task, and ticked a step, can leave: their task is their inviter's, and
+  // what they ticked stays done
+  const luke = s
+    .write(1, { doc: "members", kind: "a-member", body: { name: "Luke" } })
+    .find((t) => t.kind === "a-member")!.id as number;
+  const mow = s.write(luke, { doc: "tasks", kind: "a-task", body: { name: "Mow" } }).find((t) => t.kind === "a-task")!
+    .id as number;
+  s.write(luke, { doc: "task/1", kind: "a-step", id: kettle, body: { done: 1 } });
+  s.close(luke, ["tasks", "task/1"]);
+  s.write(1, { doc: "members", kind: "a-member", id: luke, body: null });
+  expect(db.query("select maker from task where id = ?").get(mow)).toEqual({ maker: 1 });
+  expect(db.query("select done, done_by from brick where id = ?").get(kettle)).toEqual({ done: 1, done_by: null });
+  await until(
+    () => brick("Fill kettle").getAttribute("done") === "1" && !brick("Fill kettle").hasAttribute("by"),
+    "done, by nobody",
+  );
+  const row = all("#wall-tasks > a-task").find((t) => t.getAttribute("key") === "1")!;
+  expect(part(row, "when").textContent).not.toContain("null");
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", () => {

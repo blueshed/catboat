@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Review 012, mended** (feedback/012-20c0ab2.md, Gemini, three findings, each true and each a test now).
+  A member who made a task or ticked a step can leave: their task is their inviter's, and a step they did
+  stays done, by nobody now; the wall says only when. Running a task, how a step is done is said under its
+  name. A step written next of one and while another has both in its task. A refusal goes when a task or a
+  step is written again. And the story waits for the page's tasks to run once approved, before it types: it
+  failed one run in eight where it didn't.
 - **Review 012 of `aa9c65d`, received** (`feedback/012-aa9c65d.md`, Fable; Peter: "would you like to
   feedback now?"). Review 011's mends hold in a browser and tasks do as their words say through the door.
   Not mended: the gate fails on coverage (two lines of `examples/blank/tasks.ts`), and nothing runs the gate

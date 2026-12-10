@@ -115,15 +115,22 @@ create trigger drop_task instead of delete on document when old.kind = 'the-task
   delete from task where id = old.id;
 end;
 
+-- A member who leaves: a task they made is their inviter's, and a step they did stays done, by nobody now.
+drop trigger if exists task_member_leaves;
+create trigger task_member_leaves before delete on member begin
+  update task set maker = old.inviter where maker = old.id;
+  update brick set done_by = null where done_by = old.id;
+end;
+
 -- A step is added to the task whose document it is written in: next of a step waits on it; while a step
 -- waits on what that one waits on; neither, it waits on nothing.
 drop trigger if exists add_step;
 create trigger add_step instead of insert on document when new.kind = 'a-step' begin
   select raise(abort, 'that step isn''t in this task')
-    where coalesce(new.body ->> 'next', new.body ->> 'while') is not null and not exists (
+    from (select new.body ->> 'next' step union all select new.body ->> 'while') o
+    where o.step is not null and not exists (
       select 1 from brick b join document d on d.id = b.task
-      where b.id = coalesce(new.body ->> 'next', new.body ->> 'while')
-        and d.who = new.who and d.doc = new.doc and d.kind = 'the-task');
+      where b.id = o.step and d.who = new.who and d.doc = new.doc and d.kind = 'the-task');
   insert into brick (task, name, how)
     select d.id, trim(new.body ->> 'name'), nullif(trim(new.body ->> 'how'), '')
     from document d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
@@ -211,7 +218,8 @@ define("a-task", class extends Thing {
     const all = steps.length > 0 && steps.every((s) => s.done);
     this.$("open").href = \`#task/\${this.getAttribute("key")}\`;
     this.$("words").textContent = this.getAttribute("name");
-    this.$("when").textContent = at ? \`\${this.getAttribute("by")}, \${when(at)}\` : "";
+    const by = this.getAttribute("by");
+    this.$("when").textContent = at ? (by ? \`\${by}, \${when(at)}\` : when(at)) : "";
     this.$("pips").replaceChildren(...steps.map((s) => {
       const pip = document.createElement("i");
       pip.setAttribute("part", s.done ? "pip done" : s.ready ? "pip ready" : "pip");
@@ -459,12 +467,14 @@ task.addEventListener("gone", (e) => {
 });
 $("new-task").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.isComposing) return;
+  $("no").textContent = "";
   const name = e.target.value.trim();
   e.target.value = "";
   if (name) $("tasks").write("a-task", null, { name });
 });
 $("new-step").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.isComposing) return;
+  $("no").textContent = "";
   const name = e.target.value.trim();
   e.target.value = "";
   if (!name) return;
@@ -480,7 +490,7 @@ const display = template(\`<button part="toggle" role="checkbox"><i part="tick">
   \`<textarea part="how" rows="2" placeholder="How it's done" aria-label="How it's done"></textarea>\` +
   \`<p part="needs"><span part="needs-words">Waits on</span></p>\` +
   \`<select part="join" aria-label="Make it wait on one more"></select><p part="then"></p>\` +
-  \`<p part="foot">\${drop("Remove this step")}</p></div></details><small part="whose"></small>\` +
+  \`<p part="foot">\${drop("Remove this step")}</p></div></details><small part="said-how"></small><small part="whose"></small>\` +
   \`<button part="add add-next" title="A step that waits on this one">next</button>\` +
   \`<button part="add add-while" title="A step alongside this one: it waits on what this one waits on">while</button>\`);
 /** A step: a brick on its task's wall, done once it is ready. Opened by its name, what it waits on (each let go
@@ -520,6 +530,9 @@ define("a-step", class extends Thing {
     this.named(this.$("how"), true, "how");
     this.$("toggle").ariaChecked = String(done);
     this.$("toggle").ariaLabel = \`\${said("name")}: \${now}\`;
+    // how it's done, said under its name while it is run
+    this.$("said-how").textContent = said("how");
+    this.$("said-how").setAttribute("part", said("how") ? "said-how some" : "said-how");
     this.$("whose").textContent = done && said("by") ? \`\${said("by")}, \${when(said("at"))}\` : "";
     // what it waits on, each let go of by its ×
     const needs = this.$("needs");
@@ -697,6 +710,16 @@ the-task::part(on) {
 #task[data-mode="run"] a-step::part(add),
 #task[data-mode="run"] a-step::part(open) {
   display: none;
+}
+a-step::part(said-how) {
+  display: none;
+}
+#task[data-mode="run"] a-step::part(said-how some) {
+  display: block;
+  flex-basis: 100%;
+  padding-inline-start: 1.4rem;
+  font-size: 0.75rem;
+  opacity: 0.7;
 }
 #task[data-mode="run"] the-task::part(name),
 #task[data-mode="edit"] a-step::part(toggle) {
