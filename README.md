@@ -238,7 +238,9 @@ words about its documents: `door(s, words)`.
   `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door
   (and `holds`, for files), and `around(f)`: what a module does around each write that SQL can't.
 - `src/lightsail-doc.ts`: `<lightsail-doc doc="…">`. Each thing is a child element named by its kind, its
-  body as attributes. The page's own custom elements are the view; `doc.write(kind, id, body)`
+  body as attributes; a field that is a thing, or a list of them, is its children, in order
+  (`feedback/things-in-things.md`). The document's top is what no thing in it holds; a thing held is told
+  by its kind and id wherever it stands, and writes where it stands. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
   document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
   dropped and it tries again, `:state(out)` when it isn't let in and tries no more. In either,
@@ -263,7 +265,8 @@ words about its documents: `door(s, words)`.
   written and runs one approved. `views.words` is what an agent is told of them (`src/views.md`).
 - `src/a-view.ts`: `<a-view>`, a view drawn: put in the page, made its look, or run.
   `src/a-draft.ts`: `<a-draft>`, a change's row.
-- `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element's attributes, shared by
+- `src/attrs.ts`: one mapping from a thing's `id` and `body` to its element: its own fields its attributes
+  (an object or list that isn't things, as JSON text), and the things it holds its children; shared by
   `src/lightsail.ts` and `src/lightsail-doc.ts`.
 - `src/door.ts`: `door(s, words)` is the MCP route (with `src/door.md`, its skill).
 - `src/thing.ts`: `Thing`, what an app's own elements are made from: its display in a shadow DOM,

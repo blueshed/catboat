@@ -14,6 +14,7 @@
 // store, as the app.
 import { Database } from "bun:sqlite";
 
+import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
 import { type Lightsail, lightsail, No, type Who, type Write } from "./lightsail.ts";
 import words from "./views.md" with { type: "text" };
@@ -145,6 +146,8 @@ export function views(db: Database, sql: string) {
       apply(remake, on, draft);
       // and a start after it, which runs its SQL again
       again(remake, on);
+      const fault = twice(on);
+      if (fault) throw new Error(fault);
       const after = rows(on);
       const lost = [...before]
         .filter(([t, n]) => (after.get(t) ?? 0) < n)
@@ -165,6 +168,20 @@ export function views(db: Database, sql: string) {
       return `It fails on a copy of the store: ${(e as Error).message}`;
     } finally {
       on.close();
+    }
+  }
+
+  /** Words for a thing a document says twice, differently, as anyone sees it (`twice`); or nothing. */
+  function twice(on: Database) {
+    const docs = on
+      .query<{ doc: string; things: string }, []>(
+        `select doc, json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
+         from document group by who, doc`,
+      )
+      .all();
+    for (const { doc, things } of docs) {
+      const t = said(JSON.parse(things));
+      if (t) return `${t.kind} ${t.id} is said twice in ${doc}, differently`;
     }
   }
 
@@ -212,6 +229,9 @@ export function views(db: Database, sql: string) {
     /** A change written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by
      * what is said on its page's socket marked `try` (its id). Answers the route the frame's script is read from. */
     serve(s: Lightsail, remake: Remake) {
+      // a view that says a thing twice, differently, is said at the start, as a change that would is refused
+      const fault = twice(db);
+      if (fault) console.warn(`lightsail/views: ${fault}`);
       s.around((_me: Who, w: Write, run: () => void) => {
         if (w.doc !== "drafts" || w.kind !== "a-draft") return run();
         const body = (w.body ?? {}) as Record<string, unknown>;

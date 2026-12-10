@@ -1,7 +1,7 @@
 // <lightsail-doc doc="…">: the document on arrival. Each thing in it is an element named by its
 // kind, its body as attributes (and `key`, its id: a body has no field of that name). A page's
 // own custom elements are the view.
-import { attrs } from "./attrs.ts";
+import { attrs, held } from "./attrs.ts";
 
 type Said = {
   try?: string | number;
@@ -10,6 +10,8 @@ type Said = {
   id: string | number;
   body: Record<string, unknown> | null;
   clear?: boolean;
+  /** Held inside another: told where it stands, never put at the top (`lightsail`'s difference). */
+  held?: 1;
   no?: string;
 };
 
@@ -85,10 +87,11 @@ export class LightsailDoc extends HTMLElement {
   }
   constructor() {
     super();
-    // a thing in it asks to be changed (some of its body) or taken away (null), and never writes itself
+    // a thing in it asks to be changed (some of its body) or taken away (null), and never writes itself: one
+    // held inside another asks where it stands, by its own kind and key
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
-      if (thing.parentElement === this)
+      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("lightsail-doc") === this)
         this.write(thing.localName, thing.getAttribute("key"), (e as CustomEvent).detail);
     });
   }
@@ -156,23 +159,51 @@ export class LightsailDoc extends HTMLElement {
   href(file: string) {
     return `/file/${file.replace("file:", "")}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
   }
-  hear({ kind, id, body, clear, no }: Said) {
+  hear({ kind, id, body, clear, no, held: within }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     if (clear) return void this.replaceChildren();
-    let el = [...this.children].find((c) => c.localName === kind && c.getAttribute("key") === String(id));
-    // a thing the document says has gone is taken away, and the page is told: `gone`, its kind and id
+    const top = [...this.children].find(is(kind, id));
+    // a thing the document says has gone from its top is taken away, and the page is told: `gone`, its kind and
+    // id (one held inside another goes when what holds it is told it doesn't)
     if (!body) {
-      el?.remove();
+      top?.remove();
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, id } }));
     }
-    const next = new Map(attrs(id, body));
-    if (!el) {
-      el = document.createElement(kind);
-      el.setAttribute("key", String(id));
-      this.append(el);
-    }
-    for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
-    for (const [name, value] of next) el.setAttribute(name, value);
+    // it is told by who it is: wherever it stands in this document, it is that
+    const all = [...this.getElementsByTagName(kind)].filter(
+      (el) => is(kind, id)(el) && el.closest("lightsail-doc") === this,
+    );
+    if (!within && !top) all.push(this.appendChild(made(kind, id)));
+    for (const el of all) draw(el, id, body);
   }
 }
+/** Whether an element is this thing. */
+const is = (kind: string, id: string | number) => (el: Element) =>
+  el.localName === kind && el.getAttribute("key") === String(id);
+const made = (kind: string, id: string | number) => {
+  const el = document.createElement(kind);
+  el.setAttribute("key", String(id));
+  return el;
+};
+
+/** Draw a thing on its element: its own fields its attributes, and what it holds its children, as many and in
+ * the order it says, each drawn so in turn. What else is in it (no key: not a thing) is left as it is. */
+function draw(el: Element, id: string | number, body: Record<string, unknown>) {
+  const next = new Map(attrs(id, body));
+  for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
+  for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  const was = [...el.children].filter((c) => c.hasAttribute("key"));
+  const kids = held(body).map((t) => {
+    const kid = was.find(is(t.kind, t.id)) ?? made(t.kind, t.id);
+    draw(kid, t.id, t.body ?? {});
+    return kid;
+  });
+  for (const c of was) if (!kids.includes(c)) c.remove();
+  kids.forEach(
+    (kid, n) =>
+      (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&
+      (n ? kids[n - 1]!.after(kid) : el.prepend(kid)),
+  );
+}
+
 if (!customElements.get("lightsail-doc")) customElements.define("lightsail-doc", LightsailDoc);

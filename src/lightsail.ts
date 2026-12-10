@@ -6,13 +6,13 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
-import { attrs } from "./attrs.ts";
+import { attrs, held, owns } from "./attrs.ts";
 import { seals } from "./seal.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
-type Thing = { kind: string; id: Who; body: Record<string, unknown> | null };
+type Thing = { kind: string; id: Who | string; body: Record<string, unknown> | null };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Lightsail = ReturnType<typeof lightsail>;
@@ -49,10 +49,49 @@ export function lightsail(db: Database, key?: string) {
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
   const name = (t: Thing) => pair(t.kind, t.id);
   const rev = (things: string) => Bun.hash(things).toString(36);
-  const tag = ({ kind, id, body }: Thing) =>
+  // a thing, and what it holds inside it (`attrs`)
+  const tag = ({ kind, id, body }: Thing): string =>
     `<${kind}${attrs(id, body)
       .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
-      .join("")}></${kind}>`;
+      .join("")}>${held(body).map(tag).join("")}</${kind}>`;
+  /** What a document has at its top: each thing it says that no thing in it holds. A view says every thing as a
+   * row (so a write finds it), and a holder says again those it holds: nesting is how they are said. */
+  const tops = (things: string): Thing[] & { nested?: true } => {
+    const all = JSON.parse(things) as Thing[];
+    // a thing held says its kind as each row does: with no more of them than rows, nothing is held
+    if (!holding(things, all.length)) return all;
+    const inside = new Set<string>();
+    const mark = (list: Thing[]) => {
+      for (const t of list) {
+        const h = held(t.body);
+        for (const x of h) inside.add(name(x));
+        mark(h);
+      }
+    };
+    mark(all);
+    return Object.assign(
+      all.filter((t) => !inside.has(name(t))),
+      { nested: true as const },
+    );
+  };
+  /** Whether a document's text says more things than its rows: whether any thing in it holds another. A field's
+   * words can't say `"kind":` so, for their quotes are escaped. */
+  const holding = (things: string, rows: number) => {
+    let n = 0;
+    for (let at = things.indexOf('"kind":'); at !== -1; at = things.indexOf('"kind":', at + 7))
+      if (++n > rows) return true;
+    return false;
+  };
+  /** Every thing a document says, at any depth, once each: what is its own, and which it holds, as one text.
+   * Said twice, the first is it (a view's fault, which a change tried on a copy says: `lightsail/views`). */
+  const flat = (things: Thing[], into = new Map<string, string>()) => {
+    for (const t of things) {
+      const inside = held(t.body);
+      if (!into.has(name(t))) into.set(name(t), JSON.stringify([owns(t.body), inside.map(name)]));
+      flat(inside, into);
+    }
+    return into;
+  };
   let server: Server<Socket["data"]> | undefined;
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();
@@ -75,20 +114,43 @@ export function lightsail(db: Database, key?: string) {
   /** What changed in what anyone has open: each open document is asked again, and only one that no longer
    * reads as it did is looked into. */
   const changed = db.transaction(() => {
-    const said: (Thing & { who: Who; doc: string })[] = [];
+    const said: (Thing & { who: Who; doc: string; held?: 1 })[] = [];
     for (const { who, doc, things } of db
       .query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`)
       .all()) {
       const now = ask.get(who, doc)!.things;
       if (now === things) continue;
-      const was = new Map((JSON.parse(things) as Thing[]).map((t) => [name(t), t]));
-      const put = (JSON.parse(now) as Thing[]).filter((t) => {
-        const before = was.get(name(t));
-        was.delete(name(t));
-        return !before || JSON.stringify(before.body) !== JSON.stringify(t.body);
-      });
-      const gone = [...was.values()].map((t) => ({ ...t, body: null }));
+      // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One
+      // the document holds at its top is told whole, and new there is put there; one held inside another is
+      // told whole too, to every place it stands (`held`), and new, it comes with what holds it
+      const [before, after] = [tops(things), tops(now)];
+      const top = new Map(before.map((t) => [name(t), t]));
+      const inside: Thing[] = [];
+      let put: Thing[];
+      if (!before.nested && !after.nested) {
+        // where nothing is held, before or now, a thing at the top is all there is: its body says it whole
+        put = after.filter((t) => {
+          const was = top.get(name(t));
+          top.delete(name(t));
+          return !was || JSON.stringify(was.body) !== JSON.stringify(t.body);
+        });
+      } else {
+        const [was, is] = [flat(before), flat(after)];
+        put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is.get(name(t)));
+        const seen = new Set(after.map(name));
+        const within = (list: Thing[]) => {
+          for (const t of list) {
+            const n = name(t);
+            if (!seen.has(n) && was.has(n) && was.get(n) !== is.get(n)) inside.push(t);
+            seen.add(n);
+            within(held(t.body));
+          }
+        };
+        for (const t of after) within(held(t.body));
+      }
+      const gone = [...top.values()].map((t) => ({ ...t, body: null }));
       for (const t of [...gone, ...put]) said.push({ who, doc, ...t });
+      for (const t of inside) said.push({ who, doc, ...t, held: 1 });
       db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
     }
     return said;
@@ -121,7 +183,7 @@ export function lightsail(db: Database, key?: string) {
    * as it might be): so what's let out by a name is let out by the view. */
   const holds = (me: Who, doc: string, value: string) =>
     db
-      .query(`select 1 from document d, json_each(d.body) f where d.who = ? and d.doc = ? and f.value = ?`)
+      .query(`select 1 from document d, json_tree(d.body) f where d.who = ? and d.doc = ? and f.atom = ?`)
       .get(me, doc, value) != null;
 
   function join(me: Who, doc: string) {
@@ -135,7 +197,7 @@ export function lightsail(db: Database, key?: string) {
   }
 
   /** Open a document: what's in it now, and from here on its changes are told. */
-  const open = (me: Who, doc: string) => JSON.parse(join(me, doc)) as Thing[];
+  const open = (me: Who, doc: string) => tops(join(me, doc));
 
   function close(me: Who, docs: string[]) {
     for (const doc of docs) db.run(`update heard set n = n - 1 where who = ? and doc = ?`, [me, doc]);
@@ -219,7 +281,7 @@ export function lightsail(db: Database, key?: string) {
                   if (!doc) return;
                   const { things } = ask.get(me, doc)!;
                   el.setAttribute("rev", rev(things));
-                  el.setInnerContent((JSON.parse(things) as Thing[]).map(tag).join(""), { html: true });
+                  el.setInnerContent(tops(things).map(tag).join(""), { html: true });
                 },
               })
               .transform(raw);

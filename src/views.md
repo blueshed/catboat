@@ -24,6 +24,14 @@ A name says what a view is:
   when the change is approved, in the same transaction that makes the rest everyone's.
 - `lists.md`: what an agent is told of the app, after this.
 
+A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `id`, `body`) or a list
+of them is drawn as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
+holder says them with `json_object('kind', 'an-item', 'id', i.id, 'body', json_object(…))` inside
+`json_group_array`, wrapped in `json(…)` when it comes from a subquery. Every thing is still a row of the
+document of its own, so a write finds it; the page shows at its top only what nothing holds. A thing said
+twice must be said alike, or the change fails on the copy. Its element shows what it holds with a `<slot>` in
+its display, as `an-aisle`'s `<slot>` does; without one, they are there and not seen.
+
 Who's in needs no view: the page has them as an avatar at the top right, with where to invite and make a link
 for an agent. To have them elsewhere, put `<the-members as="avatar">`, `<the-members as="strip">` or
 `<the-members as="list">` in `page.html`, with no script; `no-agents` leaves out the agent's link, and

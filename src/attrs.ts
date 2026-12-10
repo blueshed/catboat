@@ -1,7 +1,51 @@
-// One mapping from a thing's id and body to its element's attributes, used on the server and in the page.
+// One mapping from a thing's id and body to its element, used on the server and in the page
+// (`feedback/things-in-things.md`):
+// - a field that is words or a number is an attribute;
+// - a field that is a thing (it says its `kind` and `id`) is a child element;
+// - a field that is a list of things is children, in the list's order;
+// - any other value (a bag of pairs, a list of words) is an attribute of its JSON text.
+// An empty list holds nothing, and is no attribute.
+
+/** A thing, as a document says one. */
+export type Held = { kind: string; id: string | number; body: Record<string, unknown> | null };
+
+const isThing = (v: unknown): v is Held =>
+  typeof v === "object" && v !== null && typeof (v as Held).kind === "string" && (v as Held).id != null;
+
+/** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
+const things = (v: unknown): Held[] | null =>
+  isThing(v) ? [v] : Array.isArray(v) && v.every(isThing) ? (v as Held[]) : null;
+
+/** The things a body holds, field by field, each list in its order: its element's children. */
+export const held = (body: Record<string, unknown> | null): Held[] =>
+  Object.values(body ?? {}).flatMap((v) => things(v) ?? []);
+
+/** A body without the things it holds: what is its own. */
+export const owns = (body: Record<string, unknown> | null) =>
+  body && Object.fromEntries(Object.entries(body).filter(([, v]) => !things(v)));
+
+/** Its element's attributes: its key, and each of its own fields that says something. */
 export function attrs(id: string | number, body: Record<string, unknown> | null): [string, string][] {
   const out: [string, string][] = [["key", String(id)]];
-  for (const [name, value] of Object.entries(body ?? {}))
-    if (name !== "key" && value != null) out.push([name, String(value)]);
+  for (const [name, value] of Object.entries(owns(body) ?? {}))
+    if (name !== "key" && value != null)
+      out.push([name, typeof value === "object" ? JSON.stringify(value) : String(value)]);
   return out;
+}
+
+/** A thing a document says twice, at any depth, with bodies that differ: which it is would be whichever came
+ * last, so it is a fault in the view (said where a change is tried: `lightsail/views`). */
+export function twice(things: Held[]): Held | undefined {
+  const said = new Map<string, string>();
+  const walk = (list: Held[]): Held | undefined => {
+    for (const t of list) {
+      const name = JSON.stringify([t.kind, t.id]);
+      const body = JSON.stringify(t.body);
+      if (said.has(name) && said.get(name) !== body) return t;
+      said.set(name, body);
+      const inside = walk(held(t.body));
+      if (inside) return inside;
+    }
+  };
+  return walk(things);
 }

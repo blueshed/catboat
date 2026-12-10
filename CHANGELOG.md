@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **A thing in a thing** (`feedback/things-in-things.md`, Fable with Peter; Peter: "do thing in thing"). A
+  body's field that is a thing (`kind`, `id`, `body`) is a child element, and a list of them is children,
+  in order, drawn so in the filled page and on the page; any other object or list is an attribute of its
+  JSON text. Every thing is still a row of its document, so it is written where it stands; a holder says
+  again what it holds, and the page's top is what nothing holds. A thing held is told by itself, to every
+  place it stands, and a holder only when what it holds changes. A thing said twice, differently, fails a
+  change on the copy and is said at a start. A thing's parts are styled at any depth in a document. Aisles
+  is the example: an aisle holds its items (`examples/blank/aisles.ts`). Bench: within a few percent where
+  nothing is held, the largest shared case 113 → 123 ms a write. Todo 58; todo 60 for a holder with no
+  slot. 115 tests, every line and function.
+
 - **Who's in, as one element; blank's top bar** (`feedback/members-ui-spec.md`, Peter and Gemini; Peter:
   "Yes, bring it"). `lightsail/the-members` places who's in with no script: an avatar (my initial in my
   colour) that opens a panel, a strip of everyone's, mine first, or the panel itself as a list; the panel

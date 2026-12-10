@@ -8,6 +8,10 @@ Your link is a member's: you see and may change what that member does, no more.
   `read_doc` of it answers `[]`, as an empty one does.
 - `read_doc` answers a document's things. Each is a `kind`, an `id` and a `body` of fields:
   `{"kind": "an-item", "id": 2, "body": {"text": "bread", "done": 0}}`.
+- A thing can hold others: a field that is a thing, or a list of them, as an aisle holds its items:
+  `{"kind": "an-aisle", "id": 3, "body": {"name": "dairy", "items": [{"kind": "an-item", "id": 7, …}]}}`.
+  A thing held is still a thing of its own: edit it by its own `kind` and `id`, through the document
+  you read it in, wherever it stands.
 - The same thing can be in two documents. Others change them while you work, on their pages:
   read again before a write if a while has passed.
 
@@ -26,8 +30,9 @@ A field that says `file:…` names a file the app keeps (a picture, a document).
 its file at their page; you can't send one. You may write a name you have read into another thing of
 the same document, or take it off by writing `null`.
 
-Some fields follow from others (a count, somebody's name beside their id). They are read, never
-written: a write of one changes nothing.
+Some fields follow from others (a count, somebody's name beside their id, the things a thing holds).
+They are read, never written: a write of one changes nothing. Change what a thing holds by writing
+the things held (an item's `aisle`), not the holder.
 
 ## Files
 

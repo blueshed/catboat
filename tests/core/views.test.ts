@@ -269,6 +269,28 @@ test("a member removed: their changes go, and what they wrote that is everyone's
   expect(told).toBeFunction();
 });
 
+test("a view that says a thing twice, differently, fails on the copy, and is said at a start", () => {
+  const twice = `drop view if exists twice;
+    create view twice (who, doc, kind, id, body) as
+      select 1, 'twice', 'a-shelf', 1, json_object('holds', json_array(json_object('kind', 'a-box', 'id', 1,
+        'body', json_object('n', 1))))
+      union all select 1, 'twice', 'a-box', 1, json_object('n', 2);
+    drop view if exists document;
+    create view document (who, doc, kind, id, body) as
+      select * from members union all select * from views union all select * from twice;`;
+  s.write(1, change({ "twice.sql": twice }));
+  expect(last().tried).toBe("It fails on a copy of the store: a-box 1 is said twice in twice, differently");
+  s.write(1, draft(last().id, null));
+  // a store whose view says so already: said as it starts
+  const fresh = new Database(":memory:");
+  const w = views(fresh, sql);
+  const r = members(fresh, (on) => `${w.sql(on)}\n;\n${twice}`, { root: "foo" });
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  w.serve(lightsail(fresh), r);
+  expect(warn.mock.calls).toEqual([["lightsail/views: a-box 1 is said twice in twice, differently"]]);
+  warn.mockRestore();
+});
+
 test("nothing approved, there is nothing to take back", () => {
   const fresh = new Database(":memory:");
   const w = views(fresh, sql);

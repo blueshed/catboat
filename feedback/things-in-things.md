@@ -123,6 +123,38 @@ item's words hold an `@`.
    no kind and no id. Proposed: not a thing, so not an element; written as JSON text in its attribute,
    as joined does for a bag of pairs. Only what says `kind` and `id` nests.
 
+## Built (10 Dec 2026, Peter: "do thing in thing")
+
+The rule is as above, with one thing found in the building: **every thing is still a row of the document
+of its own.** A write finds a thing by its row (`update document … where kind = ? and id = ?`); a thing said
+only inside another has none, so it can't be written. So a view says each thing as a row, and a holder says
+again the things it holds. The page's top is what no thing in the document holds. Nesting is how a view says
+things; what a thing is, and how it is written, stay as they were.
+
+The six questions, as built:
+
+1. **Said twice.** A thing said twice in a document, with bodies that differ, is a fault in the view: a
+   change that makes one fails on the copy ("an-aisle 3 is said twice in list/1, differently"), and a store
+   whose views say one already is said at the start (`console.warn`). Said alike, it is one thing.
+2. **Gone from a holder, or gone.** A holder is told whole when what it holds changes, and its element keeps
+   only those it says; a thing gone from the top is taken from the top alone. A thing moved from the top
+   into a holder is drawn anew there (a new element, not the old one moved).
+3. **A thing inside itself.** A document is JSON, which is finite, so no depth is needed: nothing is
+   followed that isn't written out.
+4. **The door** answers as the view says it, nested; `door.md` says a thing held is edited by its own kind
+   and id.
+5. **No slot.** Said in `views.md`, not checked where a change is tried: a script's element isn't run on
+   the copy. Todo 60.
+6. **A value that isn't a thing** (`{ "amount": 3 }`, a list of words) is an attribute of its JSON text; an
+   empty list holds nothing and is no attribute.
+
+Measured (`bun run bench`, before and after): where nothing is held, the difference takes the old path,
+after one more read of each document's text; the largest shared case went from 113 to 123 ms a write, the
+rest within a few percent. Where things are held, each is told by itself.
+
+Seen: aisles, as one change (`examples/blank/aisles.ts`), on blank with lists: an item put in an aisle by
+its name, ticked and renamed where it stands, read and edited by an agent.
+
 ## When
 
 After mend 1b. 1b's files are `src/a-view.ts`, `src/lightsail-doc.ts` and `src/page.css`; this needs

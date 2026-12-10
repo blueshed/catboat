@@ -187,17 +187,18 @@ body:has(lightsail-doc:state(out)) #no {
   --hue: var(--m6);
 }
 /* what someone is, at the head of their row, and a name that says whose: in their colour */
-lightsail-doc > ::part(kind) {
+lightsail-doc ::part(kind) {
   flex: none;
   inline-size: 1.1rem;
   block-size: 1.1rem;
   margin-inline-start: 0.45rem;
   color: var(--hue);
 }
-lightsail-doc > ::part(whose) {
+lightsail-doc ::part(whose) {
   color: var(--hue, inherit);
 }
-/* A document, and the things in it: each a row, its display reached by its parts. */
+/* A document, and the things in it: each a row, its display reached by its parts, and a thing held inside
+   another (`lightsail/doc`) as much as one at the top. */
 lightsail-doc {
   display: flex;
   flex-direction: column;
@@ -206,7 +207,8 @@ lightsail-doc {
 #members {
   margin-top: 2rem;
 }
-lightsail-doc > * {
+lightsail-doc > *,
+lightsail-doc [key] [key] {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -214,10 +216,10 @@ lightsail-doc > * {
   border-radius: 0.5rem;
 }
 /* every control in a thing starts plain: it looks like the words it is */
-lightsail-doc > ::part(words),
-lightsail-doc > ::part(toggle),
-lightsail-doc > ::part(name),
-lightsail-doc > ::part(does) {
+lightsail-doc ::part(words),
+lightsail-doc ::part(toggle),
+lightsail-doc ::part(name),
+lightsail-doc ::part(does) {
   font: inherit;
   color: inherit;
   background: none;
@@ -227,14 +229,14 @@ lightsail-doc > ::part(does) {
   text-align: start;
   border-radius: 0.25rem;
 }
-lightsail-doc > ::part(words),
-lightsail-doc > ::part(toggle) {
+lightsail-doc ::part(words),
+lightsail-doc ::part(toggle) {
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: break-word;
 }
 /* each as wide as the next, so down a document's rows they stand in columns */
-lightsail-doc > ::part(does) {
+lightsail-doc ::part(does) {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -245,7 +247,7 @@ lightsail-doc > ::part(does) {
   text-align: center;
 }
 /* a button that asks something of the server is in a form, which takes no room of its own */
-lightsail-doc > ::part(leave) {
+lightsail-doc ::part(leave) {
   display: contents;
 }
 /* what a tap does something with, and where the keyboard is */
@@ -255,37 +257,37 @@ lightsail-doc > ::part(leave) {
   }
 }
 a-member[path]::part(words),
-lightsail-doc > ::part(open),
-lightsail-doc > ::part(toggle),
-lightsail-doc > ::part(does) {
+lightsail-doc ::part(open),
+lightsail-doc ::part(toggle),
+lightsail-doc ::part(does) {
   cursor: pointer;
 }
-lightsail-doc > ::part(words):focus-visible,
-lightsail-doc > ::part(open):focus-visible,
-lightsail-doc > ::part(toggle):focus-visible,
-lightsail-doc > ::part(name):focus-visible,
-lightsail-doc > ::part(does):focus-visible,
-lightsail-doc > ::part(keep):focus-visible,
-lightsail-doc > ::part(sure):focus-visible {
+lightsail-doc ::part(words):focus-visible,
+lightsail-doc ::part(open):focus-visible,
+lightsail-doc ::part(toggle):focus-visible,
+lightsail-doc ::part(name):focus-visible,
+lightsail-doc ::part(does):focus-visible,
+lightsail-doc ::part(keep):focus-visible,
+lightsail-doc ::part(sure):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 /* a name written where it stands: a field as wide as its words, plain until it's mine to change */
-lightsail-doc > ::part(name) {
+lightsail-doc ::part(name) {
   field-sizing: content;
   min-inline-size: 2ch;
   max-inline-size: 100%;
 }
-lightsail-doc > ::part(name):read-only {
+lightsail-doc ::part(name):read-only {
   outline: none;
   cursor: default;
 }
-lightsail-doc > ::part(whose) {
+lightsail-doc ::part(whose) {
   font-weight: 400;
   font-size: smaller;
 }
 /* a question the page asks is a dialog of its own, never the browser's */
-lightsail-doc > ::part(ask) {
+lightsail-doc ::part(ask) {
   box-sizing: border-box;
   max-width: min(22rem, calc(100% - 2rem));
   padding: 1rem 1.25rem;
@@ -294,22 +296,22 @@ lightsail-doc > ::part(ask) {
   font-size: 1rem;
   font-weight: 400;
 }
-lightsail-doc > ::part(ask)::backdrop {
+lightsail-doc ::part(ask)::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
-lightsail-doc > ::part(asks) {
+lightsail-doc ::part(asks) {
   margin: 0 0 1rem;
   text-wrap: pretty;
 }
 /* its buttons keep to the right, what it does furthest right */
-lightsail-doc > ::part(answers) {
+lightsail-doc ::part(answers) {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
 }
-lightsail-doc > ::part(keep),
-lightsail-doc > ::part(sure) {
+lightsail-doc ::part(keep),
+lightsail-doc ::part(sure) {
   font: inherit;
   color: inherit;
   background: none;
@@ -320,7 +322,7 @@ lightsail-doc > ::part(sure) {
   cursor: pointer;
 }
 /* the default, where Return lands: filled, and red, for what it does can't be undone */
-lightsail-doc > ::part(sure) {
+lightsail-doc ::part(sure) {
   color: Canvas;
   background: light-dark(#b3261e, #ff8a80);
   border-color: transparent;
@@ -470,11 +472,11 @@ a-draft::part(code) {
   }
   a-member::part(words),
   a-member::part(name),
-  lightsail-doc > ::part(open),
-  lightsail-doc > ::part(toggle) {
+  lightsail-doc ::part(open),
+  lightsail-doc ::part(toggle) {
     min-block-size: var(--target);
   }
-  lightsail-doc > ::part(open) {
+  lightsail-doc ::part(open) {
     align-items: center;
   }
 }

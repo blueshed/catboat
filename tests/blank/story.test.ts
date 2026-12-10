@@ -10,6 +10,7 @@ import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
 import { members } from "lightsail/members";
 
+import { aisles } from "../../examples/blank/aisles.ts";
 import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
@@ -132,43 +133,54 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   reload.mockRestore();
 });
 
-test("aisles: a column, what is said of it, and how an item shows it, in one change", async () => {
-  const lists = (await written()).code["lists.sql"]!;
-  const told = await agent("add_thing", {
-    doc: "drafts",
-    kind: "a-draft",
-    body: {
-      says: "An item has an aisle, and says it.",
-      code: {
-        "aisles.step.sql": "alter table item add column aisle",
-        "lists.sql": lists
-          .replace("'file', i.file)", "'file', i.file, 'aisle', i.aisle)")
-          .replace("file = new.body ->> 'file'\n", "file = new.body ->> 'file', aisle = new.body ->> 'aisle'\n")
-          .replace(
-            "or file is not new.body ->> 'file');",
-            "or file is not new.body ->> 'file' or aisle is not new.body ->> 'aisle');",
-          ),
-        "aisles.css": "an-item[aisle]::after { content: attr(aisle) }",
-      },
-    },
-  });
-  expect(JSON.parse(told)[0].body.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
-  expect(all("style").some((t) => t.textContent!.includes("attr(aisle)"))).toBe(false);
+test("aisles: an aisle holds its items, in one change; an item is put in one, and told where it stands", async () => {
+  const change = aisles((await written()).code["lists.sql"]!);
+  const told = await agent("add_thing", { doc: "drafts", kind: "a-draft", body: change });
+  expect(JSON.parse(told)[0].body.tried).toBe(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.",
+  );
   part($("#drafts > a-draft"), "approve").click();
-  await until(() => all("style").some((t) => t.textContent!.includes("attr(aisle)")), "aisles, approved");
+  await until(() => !$("#drafts > a-draft") && customElements.get("an-aisle"), "aisles, approved");
+  // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it, the same element
+  const milk = $("#list > an-item");
   s.write(1, { doc: "list/1", kind: "an-item", id: 1, body: { aisle: "dairy" } });
-  await until(() => $("#list > an-item").getAttribute("aisle") === "dairy", "the aisle");
+  await until(() => $("#list > an-aisle > an-item"), "milk, in dairy");
+  // moved from the top into what holds it, it is drawn anew there
+  expect($("#list > an-item")).toBeNull();
+  expect($("#list > an-aisle > an-item")).not.toBe(milk);
+  expect([
+    $("#list > an-aisle").getAttribute("name"),
+    part<HTMLInputElement>($("#list > an-aisle"), "name").value,
+  ]).toEqual(["dairy", "dairy"]);
+  // ticked where it stands: milk alone is told, and the aisle stays as it is
+  const aisle = $("#list > an-aisle");
+  part($("#list > an-aisle > an-item"), "toggle").click();
+  await until(() => $("#list > an-aisle > an-item").getAttribute("done") === "0", "milk, unticked");
+  expect($("#list > an-aisle")).toBe(aisle);
+  // the aisle named where it stands
+  const name = part<HTMLInputElement>(aisle, "name");
+  name.value = "Chilled";
+  name.dispatchEvent(new Event("change"));
+  await until(() => aisle.getAttribute("name") === "Chilled", "the aisle, named");
+  // an agent reads it as the view says it, and edits milk by its own kind and id
+  const read = JSON.parse(await agent("read_doc", { doc: "list/1" })) as { kind: string; body: any }[];
+  expect(read.find((t) => t.kind === "an-aisle")!.body.items.map((i: any) => i.body.text)).toEqual(["milk"]);
+  await agent("edit_thing", { doc: "list/1", kind: "an-item", id: 1, body: { text: "oat milk" } });
+  await until(() => $("#list > an-aisle > an-item").getAttribute("text") === "oat milk", "oat milk");
   expect(
     mine(2, "views")
       .filter((v) => v.kind === "a-view")
       .map((v) => v.id),
-  ).toContain("aisles.css");
+  ).toContain("an-aisle.js");
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
   const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
   expect(again.writer).toBe(writer);
-  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-item")?.body).toMatchObject({ aisle: "dairy" });
+  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.body).toMatchObject({
+    name: "Chilled",
+    items: [{ kind: "an-item", id: 1, body: { text: "oat milk" } }],
+  });
   again.server.stop(true);
   again.db.close();
   // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link

@@ -1,0 +1,209 @@
+// A thing in a thing (`feedback/things-in-things.md`): a body's field that is a thing is a child element, and
+// a list of things is children. On the server, with a store of its own: drawn so in the filled page, and each
+// thing told by who it is wherever it stands. On the page, in happy-dom: drawn, told, and written from inside.
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+
+import { lightsail } from "lightsail";
+import type { LightsailDoc } from "lightsail/doc";
+import { members } from "lightsail/members";
+
+import { enter, leave } from "../dom.ts";
+
+// a shop: aisles, each holding its items. Every thing is a row of its own, so a write finds it; an aisle says
+// again the items it holds, so they stand inside it, and an item in no aisle stands at the top
+const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'id', i.id,
+  'body', json_object('text', i.text))) from (select * from item where ${where} order by id) i))`;
+const sql = `
+  create table if not exists aisle (id integer primary key, name);
+  create table if not exists item (id integer primary key, text, aisle integer references aisle);
+  drop view if exists shop;
+  create view shop (who, doc, kind, id, body) as
+    select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
+    from member m, aisle a
+    union all
+    select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i;
+  drop view if exists document;
+  create view document (who, doc, kind, id, body) as select * from members union all select * from shop;
+  create trigger if not exists shop_item instead of update on document when new.doc = 'shop' and new.kind = 'an-item'
+  begin
+    update item set text = coalesce(new.body ->> 'text', text), aisle = coalesce(new.body ->> 'aisle', aisle)
+    where id = new.id;
+  end;
+  create trigger if not exists shop_aisle instead of update on document when new.doc = 'shop' and new.kind = 'an-aisle'
+  begin
+    update aisle set name = new.body ->> 'name' where id = new.id;
+  end;`;
+const db = new Database(":memory:");
+members(db, sql, { root: "foo" });
+db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
+  insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);
+const s = lightsail(db);
+const write = (kind: string, id: number, body: object) =>
+  s.write(1, { doc: "shop", kind, id, body }).map(({ kind, id, body, held }) => ({ kind, id, body, held }));
+
+test("the view says things inside things, as a document does", () => {
+  expect(s.open(1, "shop")).toEqual([
+    {
+      kind: "an-aisle",
+      id: 1,
+      body: {
+        name: "dairy",
+        items: [
+          { kind: "an-item", id: 1, body: { text: "milk" } },
+          { kind: "an-item", id: 2, body: { text: "cheese" } },
+        ],
+      },
+    },
+    { kind: "an-aisle", id: 2, body: { name: "bakery", items: [] } },
+    { kind: "an-item", id: 3, body: { text: "bread" } },
+  ]);
+});
+
+test("a thing inside another is told by itself; what holds it, only when what it holds changes", () => {
+  // milk's words: milk alone, though the aisle holds it
+  expect(write("an-item", 1, { text: "oat milk" })).toEqual([
+    { kind: "an-item", id: 1, body: { text: "oat milk" }, held: 1 },
+  ]);
+  // the aisle renamed: the aisle, with what it holds, and none of it again
+  expect(write("an-aisle", 1, { name: "chilled" }).map((t) => [t.kind, t.id, t.held])).toEqual([
+    ["an-aisle", 1, undefined],
+  ]);
+  // bread put in the bakery: gone from the top, and the bakery told what it holds now
+  expect(write("an-item", 3, { aisle: 2 })).toEqual([
+    { kind: "an-item", id: 3, body: null, held: undefined },
+    {
+      kind: "an-aisle",
+      id: 2,
+      body: { name: "bakery", items: [{ kind: "an-item", id: 3, body: { text: "bread" } }] },
+      held: undefined,
+    },
+  ]);
+  // cheese moved to the bakery: both aisles; cheese is no news of its own
+  expect(write("an-item", 2, { aisle: 2 }).map((t) => [t.kind, t.id, t.held])).toEqual([
+    ["an-aisle", 1, undefined],
+    ["an-aisle", 2, undefined],
+  ]);
+});
+
+test("a thing deep inside, its holder inside another: told by itself, once", () => {
+  // the bakery inside a shelf: the aisles and items still rows of their own, and the shelf holds an aisle
+  db.run(`create table shelf (id integer primary key, aisle integer)`);
+  db.run(`insert into shelf values (1, 2)`);
+  db.run(`drop view shop`);
+  db.run(`create view shop (who, doc, kind, id, body) as
+    select m.id, 'shop', 'a-shelf', s.id, json_object('aisles', json((
+      select json_group_array(json_object('kind', 'an-aisle', 'id', a.id,
+        'body', json_object('name', a.name, 'items', ${items("aisle = a.id")})))
+      from aisle a where a.id = s.aisle)))
+    from member m, shelf s
+    union all
+    select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
+    from member m, aisle a
+    union all
+    select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i`);
+  // what was open is asked again, as a start would: the shelf is new at the top
+  s.close(1, ["shop"]);
+  s.open(1, "shop");
+  expect(write("an-item", 3, { text: "rye" })).toEqual([{ kind: "an-item", id: 3, body: { text: "rye" }, held: 1 }]);
+  // the bakery renamed: the bakery, held, and nothing above it
+  expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.id, t.held])).toEqual([["an-aisle", 2, 1]]);
+});
+
+test("the filled page draws what a thing holds inside it", async () => {
+  const server = Bun.serve({
+    port: 0,
+    routes: {
+      ...s.page("/", () => new Response(`<lightsail-doc doc="shop"></lightsail-doc>`)),
+      ...s.routes,
+    },
+    websocket: s.websocket,
+  });
+  const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
+  server.stop(true);
+  expect(html).toContain(
+    `<a-shelf key="1"><an-aisle key="2" name="bread"><an-item key="2" text="cheese"></an-item>` +
+      `<an-item key="3" text="rye"></an-item></an-aisle></a-shelf>`,
+  );
+});
+
+// The page's side.
+let doc: LightsailDoc;
+const asked: unknown[] = [];
+const keys = (el: Element) => [...el.children].map((c) => `${c.localName}:${c.getAttribute("key")}`);
+const aisle = (id: number, name: string, items: [number, string][]) => ({
+  doc: "shop",
+  kind: "an-aisle",
+  id,
+  body: { name, items: items.map(([id, text]) => ({ kind: "an-item", id, body: { text } })) },
+});
+
+beforeAll(async () => {
+  enter("http://localhost/");
+  await import("lightsail/doc");
+  document.body.innerHTML = `<lightsail-doc doc="shop"></lightsail-doc>`;
+  doc = document.querySelector("lightsail-doc")!;
+  doc.write = mock(async (...a: unknown[]) => void asked.push(a));
+});
+afterAll(leave);
+
+test("told, a thing is drawn with what it holds, in the order it says; its own fields, its attributes", () => {
+  doc.hear(
+    aisle(1, "dairy", [
+      [1, "milk"],
+      [2, "cheese"],
+    ]),
+  );
+  doc.hear({ doc: "shop", kind: "an-item", id: 3, body: { text: "bread", bag: { n: 1 }, none: [] } });
+  expect(doc.innerHTML).toBe(
+    `<an-aisle key="1" name="dairy"><an-item key="1" text="milk"></an-item><an-item key="2" text="cheese"></an-item>` +
+      `</an-aisle><an-item key="3" text="bread" bag="{&quot;n&quot;:1}"></an-item>`,
+  );
+  const milk = doc.querySelector(`an-item[key="1"]`);
+  // what is in it that isn't a thing is its own, and stays
+  doc.querySelector("an-aisle")!.append(document.createElement("hr"));
+  // told again, reordered, one gone and one come: the same elements, where it says
+  doc.hear(
+    aisle(1, "dairy", [
+      [4, "eggs"],
+      [1, "milk"],
+    ]),
+  );
+  expect(keys(doc.querySelector("an-aisle")!)).toEqual(["an-item:4", "an-item:1", "hr:null"]);
+  expect(doc.querySelector(`an-item[key="1"]`)).toBe(milk);
+  doc.hear(
+    aisle(1, "dairy", [
+      [1, "milk"],
+      [4, "eggs"],
+    ]),
+  );
+  expect(keys(doc.querySelector("an-aisle")!)).toEqual(["an-item:1", "an-item:4", "hr:null"]);
+});
+
+test("a held thing is told where it stands, every place, and never put at the top; gone, its holder says so", () => {
+  doc.hear(aisle(2, "fridge", [[1, "milk"]]));
+  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: { text: "oat milk" }, held: 1 });
+  expect([...doc.querySelectorAll(`an-item[key="1"]`)].map((e) => e.getAttribute("text"))).toEqual([
+    "oat milk",
+    "oat milk",
+  ]);
+  doc.hear({ doc: "shop", kind: "an-item", id: 9, body: { text: "nowhere" }, held: 1 });
+  expect(doc.querySelector(`[key="9"]`)).toBeNull();
+  // gone from the top: the top's goes, not one held
+  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: null });
+  expect(doc.querySelectorAll(`an-item[key="1"]`).length).toBe(2);
+  doc.hear(aisle(2, "fridge", []));
+  expect(keys(doc.querySelector(`an-aisle[key="2"]`)!)).toEqual([]);
+  // a document inside a thing keeps its own
+  doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<lightsail-doc><an-item key="1"></an-item></lightsail-doc>`;
+  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: { text: "milk" }, held: 1 });
+  expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("text")).toBe(false);
+});
+
+test("a thing inside another asks where it stands, by its own kind and key", () => {
+  const milk = doc.querySelector(`an-aisle[key="1"] > an-item[key="1"]`)!;
+  milk.dispatchEvent(new CustomEvent("write", { detail: { text: "skimmed" }, bubbles: true }));
+  // what isn't a thing (no key) asks nothing
+  doc.querySelector("hr")!.dispatchEvent(new CustomEvent("write", { detail: {}, bubbles: true }));
+  expect(asked).toEqual([["an-item", "1", { text: "skimmed" }]]);
+});
