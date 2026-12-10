@@ -377,6 +377,8 @@ function draw() {
         paths.push(\`<path d="M\${x1} \${y1} C\${x1} \${y1 + k}, \${x2} \${y2 - k}, \${x2} \${y2}"/>\`);
       });
     }
+    // what of the wall is in sight, for the head to be as wide as
+    $("bricks").style.setProperty("--seen", \`\${$("bricks").clientWidth - 8}px\`);
     svg.setAttribute("width", String($("bricks").scrollWidth));
     svg.setAttribute("height", String($("bricks").scrollHeight));
     svg.innerHTML = '<defs><marker id="head" viewBox="0 0 10 10" refX="0" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z"/></marker></defs>' + paths.join("");
@@ -675,8 +677,24 @@ a-task::part(now) {
   align-items: start;
   justify-content: start;
 }
+/* on a phone, two lanes in sight */
+@media (max-width: 42rem) {
+  #the-task {
+    grid-auto-columns: 9rem;
+    column-gap: 1rem;
+  }
+}
+/* the task's head stays in sight as the wall scrolls beside it, as wide as what is seen, its buttons under
+   its name where they don't fit beside it */
 the-task {
   grid-row: 1;
+  position: sticky;
+  inset-inline-start: 0;
+  justify-self: start;
+  inline-size: var(--seen, auto);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
   font-weight: 600;
   font-size: 1.1rem;
   margin-block-end: -1rem;

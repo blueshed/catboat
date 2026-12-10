@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Tasks on a phone** (Peter, on his phone: "the task does not work with mobile"). The task's head was as
+  wide as its wall, so Edit and the task's × were off the edge. Now the head stays in sight as the wall
+  scrolls beside it, as wide as what is seen, its buttons under its name where they don't fit; and on a
+  phone the lanes are narrower, two in sight. Walked at phone width in Try; written into live as draft 15.
 - **Review 012 of `aa9c65d`, mended in part**: the gate passes again (todo 66): tasks written to a door with
   no lists, and written again where lists' SQL says them already, are each a test, and `bun run verify` holds
   at 100%. Its gate is `verify`, not `test --coverage`, which counts and doesn't hold. A word in `forward.ts`
