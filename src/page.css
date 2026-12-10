@@ -447,6 +447,15 @@ a-draft::part(trying-words) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* what the page did with it, once settled: quiet while it runs, red if it fails */
+a-draft::part(ran) {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+a-draft::part(fails) {
+  color: light-dark(#b3261e, #ff8a80);
+  opacity: 1;
+}
 a-draft::part(page) {
   display: block;
   inline-size: 100%;
@@ -505,6 +514,25 @@ the-members::part(trigger) {
   color: inherit;
   cursor: pointer;
   anchor-name: --members;
+}
+/* how the page stands with the server, on the way in: green while connected, red while it's lost and tries
+   again; nothing before it first connects, or when it isn't let in */
+the-members::part(trigger) {
+  position: relative;
+}
+the-members:has(lightsail-doc:is(:state(in), :state(lost)))::part(trigger)::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  inline-size: 0.6rem;
+  block-size: 0.6rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px Canvas;
+  background: light-dark(#1e8e3e, #5bd17a);
+}
+the-members:has(lightsail-doc:state(lost))::part(trigger)::after {
+  background: light-dark(#b3261e, #ff8a80);
 }
 the-members::part(trigger):focus-visible {
   outline: 2px solid var(--blue);

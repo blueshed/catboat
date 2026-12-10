@@ -13,7 +13,8 @@ const display = template(
     `<small part="tried"></small>` +
     `<details part="draft"><summary part="names"></summary><pre part="code"></pre></details>` +
     `<dialog part="trying" aria-label="The page, with this change"><form method="dialog" part="bar">` +
-    `<span part="trying-words"></span><button part="does approve" type="button">Approve</button>` +
+    `<span part="trying-words"></span><small part="ran" role="status"></small>` +
+    `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button></form>` +
     `<iframe part="page" sandbox="allow-scripts" title="The page, with this change"></iframe></dialog>`,
 );
@@ -66,8 +67,14 @@ export class ADraft extends Thing {
 
   /** What the frame says, said on this page's socket as this change's; and what is said back, passed to it. */
   readonly #heard = (e: MessageEvent) => {
-    if (e.source === this.#frame.contentWindow && e.data?.say != null)
-      void this.doc.say({ ...e.data.say, try: Number(this.getAttribute("key")) });
+    if (e.source !== this.#frame.contentWindow) return;
+    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: Number(this.getAttribute("key")) });
+    // the page with it, settled: it runs, or what failed
+    if (Array.isArray(e.data?.ran)) {
+      const fails = e.data.ran.length > 0;
+      this.$("ran").textContent = fails ? `It fails: ${e.data.ran.join("; ")}` : "It runs on the page.";
+      this.$("ran").setAttribute("part", fails ? "ran fails" : "ran");
+    }
   };
   readonly #told = (e: Event) => {
     const { try: id, ...said } = (e as CustomEvent).detail;
@@ -83,6 +90,8 @@ export class ADraft extends Thing {
   }
   /** Draw the frame anew: a page of this one's look, its views as the copy says, and the frame's script. */
   async draw() {
+    this.$("ran").textContent = "Running it…";
+    this.$("ran").setAttribute("part", "ran");
     const js = (await framed()).replaceAll("</script", "<\\/script");
     this.#frame.srcdoc =
       `<!doctype html><html lang="en"><meta charset="utf-8"><style>${looks()}</style><body>` +

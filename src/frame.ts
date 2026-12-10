@@ -8,3 +8,31 @@ import "./a-view.ts";
 import "./the-members.ts";
 
 addEventListener("no", (e) => (document.getElementById("no")!.textContent = (e as CustomEvent).detail));
+
+// What fails as the page runs with the change: a script that throws, a promise refused, a view that won't run.
+// Once every document it opened is said whole, and then at the page's first idle, it is said to the draft: it
+// runs, or what failed. Nothing said means the page never got so far.
+const failed: string[] = [];
+addEventListener("error", (e) => {
+  const { message, filename } = e as ErrorEvent;
+  // named by the view it came from (each is run under its name), in the words a person reads
+  const from = filename?.slice(filename.lastIndexOf("/") + 1);
+  failed.push(`${from ? `${from}: ` : ""}${message.replace(/^Uncaught /, "")}`);
+});
+addEventListener("unhandledrejection", (e) => {
+  const why = (e as PromiseRejectionEvent).reason;
+  failed.push(String(why?.message ?? why));
+});
+addEventListener("no", (e) => (e.target as Element).localName === "a-view" && failed.push((e as CustomEvent).detail));
+let said = false;
+const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
+addEventListener("opened", () =>
+  idle(() => {
+    if (said) return;
+    said = true;
+    // each once, and how often, as one thing that fails for every row it draws is one fault
+    const times = new Map<string, number>();
+    for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
+    parent.postMessage({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)) }, "*");
+  }),
+);

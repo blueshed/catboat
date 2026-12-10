@@ -17,7 +17,7 @@ db.run(`insert into item (list, text) values (1, 'milk')`);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
-/** How a document says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
+/** How a document says the page stands: `in`, `lost` or `out` (`:state(…)`), or none yet; and, with
  * a `!`, that nothing in it can be used. */
 const stands = (doc: string | Element) => {
   const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
@@ -66,7 +66,7 @@ test("the server back, it opens what the page names, and draws each thing", asyn
   waiting!.mockRestore();
   await until(() => $("#members > a-member"), "the first member");
   expect(things("#members")).toEqual(["a-member:Root"]);
-  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["", "", ""]);
+  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
   // each thing is an element named by its kind, its body as attributes, its id as `key`
   await until(() => $("#list > an-item"), "the list's item");
   expect([things("#lists"), things("#list")]).toEqual([["a-list:Food"], ["the-list:Food", "an-item:milk"]]);
@@ -185,7 +185,7 @@ test("a socket lost is opened again, and every document with it", async () => {
   expect(things("#lists")).toEqual(["a-list:Food"]);
   // one socket came, and each document is open on it once
   expect(sockets.length).toBe(tries + 1);
-  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["", "", ""]);
+  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
   expect(db.query(`select doc, n from heard order by doc`).all()).toEqual([
     { doc: "list/1", n: 1 },
     { doc: "lists", n: 1 },

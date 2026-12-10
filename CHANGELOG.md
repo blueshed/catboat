@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Try says whether the page runs with the change** (Peter: "an error can be detected by not hearing from the
+  page on first idle"). The frame gathers what fails as it runs the change (a script that throws, a promise
+  refused, a view that won't run). Once every document it opened is said whole (the server now says
+  `opened` after each, in a frame), at its first idle it tells the draft: "It runs on the page.", or "It
+  fails: a-list.js: ReferenceError: nothing is not defined (4 times)", in red. Nothing said means the page
+  never got so far. No timer is set going on anyone. It knows only what the frame draws: an item's element
+  breaks unseen while no list is open there.
+- **A dot on the avatar says how the page stands** (Peter: "can we use a green dot on the avatar to indicate
+  connected?"). Green while the page's socket is open, red while it's lost and tries again; none before it
+  first connects, or when it isn't let in. A document now says `:state(in)` once connected, so connected
+  and not-yet are told apart.
 - **Items with items, each with its aisle beside it** (Peter: "the live site had an editor for the aisle beside
   the item - I wanted to see item with item"). Aisles now adds a field beside each item (lists' own item
   element, read from the store and added to): a name puts the item in that aisle, under its heading, and an

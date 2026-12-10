@@ -339,22 +339,25 @@ test("a frame trying a change is fed from a copy of the store of its trier's own
   const id = last().id;
   const notes = () => db.query(`select count(*) n from note`).get();
   const before = notes();
-  // who's in and the changes are nothing in a frame, and can't be written there
+  // who's in and the changes are nothing in a frame (opened, and empty), and can't be written there
   say({ try: id, open: "members" });
   say({ try: id, close: "drafts" });
-  expect(heard()).toEqual([]);
+  expect(heard()).toEqual([{ try: id, doc: "members", opened: 1 }]);
   say({ try: id, doc: "drafts", kind: "a-draft", id, body: { approved: 1 } });
   expect(heard()).toEqual([{ try: id, doc: "drafts", no: "a change is tried without who's in, or the changes" }]);
   say({ try: 999, open: "notes" });
   expect(heard()).toEqual([
     { try: 999, doc: "notes", no: "that change isn't there to try: it is approved, or taken away" },
+    { try: 999, doc: "notes", opened: 1 },
   ]);
-  // opened in the frame, a document is the copy's; written there, only the copy has it
+  // opened in the frame, a document is the copy's, and then said to be open (all of it said); written there,
+  // only the copy has it
   say({ try: id, open: "notes" });
-  expect(heard().map((m) => [m.try, m.doc, m.kind])).toEqual([
+  expect(heard().map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
     [id, "notes", "a-note"],
     [id, "notes", "a-note"],
     [id, "notes", "a-note"],
+    [id, "notes", 1],
   ]);
   say({ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } });
   expect(heard()).toMatchObject([{ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } }]);
@@ -366,11 +369,14 @@ test("a frame trying a change is fed from a copy of the store of its trier's own
   // written again, it is a new copy, with nothing of what was tried before
   s.write(1, draft(id, { says: "a look, again" }));
   say({ try: id, open: "notes" });
-  expect(heard().length).toBe(3);
+  expect(heard().length).toBe(4);
   // one that fails on a copy says so in the frame
   s.write(1, change({ "bad.step.sql": "select * from nowhere" }));
   say({ try: last().id, open: "notes" });
-  expect(heard()).toEqual([{ try: last().id, doc: "notes", no: "bad.step.sql: no such table: nowhere" }]);
+  expect(heard()).toEqual([
+    { try: last().id, doc: "notes", no: "bad.step.sql: no such table: nowhere" },
+    { try: last().id, doc: "notes", opened: 1 },
+  ]);
   s.write(1, draft(last().id, null));
   s.write(1, draft(id, null));
   // the page gone, its copy goes too
@@ -535,6 +541,18 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   from(frame.contentWindow, { other: 1 });
   from(null, { say: { open: "members" } });
   expect(said.mock.calls).toEqual([[{ open: "views", try: 4 }]]);
+  // the page with it, settled, says whether it runs: while it runs, it says so
+  expect(part(row, "ran").textContent).toBe("Running it…");
+  from(frame.contentWindow, { ran: ["an-item.js: x is not defined"] });
+  expect([part(row, "ran").textContent, part(row, "ran").getAttribute("part")]).toEqual([
+    "It fails: an-item.js: x is not defined",
+    "ran fails",
+  ]);
+  from(frame.contentWindow, { ran: [] });
+  expect([part(row, "ran").textContent, part(row, "ran").getAttribute("part")]).toEqual([
+    "It runs on the page.",
+    "ran",
+  ]);
   // what is said back to the change is passed to the frame; another's, or none, isn't
   const posted = spyOn(frame.contentWindow as Window, "postMessage");
   for (const id of [4, 5])

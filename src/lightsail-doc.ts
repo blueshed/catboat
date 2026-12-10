@@ -22,14 +22,15 @@ const LONGEST = 30000;
 const docs = new Set<LightsailDoc>();
 let socket: Promise<WebSocket> | undefined;
 let wait = WAIT;
-/** How the page stands with the server: in (""), `lost` (its socket dropped: it tries again), or `out` (not let
- * in, with no link or one that opens nothing: it tries no more, and `why` is the server's words for it). Every
- * document says which by a state, `:state(lost)` or `:state(out)`, and in either nothing in it can be used. */
-let state: "" | "lost" | "out" = "";
+/** How the page stands with the server: not yet (""), `in` (its socket is open), `lost` (its socket dropped: it
+ * tries again), or `out` (not let in, with no link or one that opens nothing: it tries no more, and `why` is the
+ * server's words for it). Every document says which by a state, `:state(in)`, `:state(lost)` or `:state(out)`;
+ * lost or out, nothing in it can be used. */
+let state: "" | "in" | "lost" | "out" = "";
 let why = "";
 const says = (d: LightsailDoc) => {
-  for (const s of ["lost", "out"]) d.states[s === state ? "add" : "delete"](s);
-  d.inert = state !== "";
+  for (const s of ["in", "lost", "out"]) d.states[s === state ? "add" : "delete"](s);
+  d.inert = state === "lost" || state === "out";
 };
 const stand = (now: typeof state) => ((state = now), docs.forEach(says));
 
@@ -44,7 +45,7 @@ function dial(ready: (ws: WebSocket) => void) {
   ws.onopen = () => {
     opened = true;
     wait = WAIT;
-    stand("");
+    stand("in");
     ready(ws);
     for (const d of docs) d.open();
   };
@@ -133,7 +134,7 @@ export class LightsailDoc extends HTMLElement {
   async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
     // the document it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
-    if (state || !send(await connect(), { doc, kind, id, body }))
+    if (state === "lost" || state === "out" || !send(await connect(), { doc, kind, id, body }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
   /** Say something on the page's socket beside its documents: a frame trying a change speaks so, by the page it

@@ -115,7 +115,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   await import("lightsail/doc");
   await until(() => document.querySelector("#lists > a-list"), "Sam's list via carried link");
   expect(document.querySelector("#lists > a-list")!.getAttribute("name")).toBe("Sam list");
-  expect([...states.get(document.querySelector("#lists")!)!]).toEqual([]);
+  expect([...states.get(document.querySelector("#lists")!)!]).toEqual(["in"]);
 
   // its files go by the link it carries too: kept as Sam, and read from an address that says so
   const lists = document.querySelector<LightsailDoc>("#lists")!;

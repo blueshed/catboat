@@ -292,18 +292,22 @@ export function views(db: Database, sql: string) {
         const doc = m.open ?? m.close ?? m.doc;
         // who's in and the changes are not in a frame: opened, there is nothing; written, it is refused
         const kept = doc === "members" || doc === "drafts";
-        if (kept && (m.open != null || m.close != null)) return;
+        // each document it opens is said to be open once all of it is said, so the frame knows when it has all
+        const opened = () => typeof m.open === "string" && tell({ doc: m.open, opened: 1 });
+        if (kept && m.close != null) return;
+        if (kept && m.open != null) return void opened();
         try {
           if (kept) throw new No("a change is tried without who's in, or the changes");
           const t = copyFor(me, m.try);
           if (typeof m.close === "string") return t.close(me, [m.close]);
           if (typeof m.open === "string") {
             for (const thing of t.open(me, m.open)) tell({ doc: m.open, ...thing });
-            return;
+            return void opened();
           }
           for (const { who, ...thing } of t.write(me, m as Write)) if (who === me) tell(thing);
         } catch (e) {
           tell({ doc, no: (e as Error).message });
+          opened();
         }
       };
       s.websocket.close = (ws: Socket) => {
