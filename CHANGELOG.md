@@ -6,7 +6,7 @@
   wide as its wall, so Edit and the task's × were off the edge. Now the head stays in sight as the wall
   scrolls beside it, as wide as what is seen, its buttons under its name where they don't fit; and on a
   phone the lanes are narrower, two in sight. Walked at phone width in Try; written into live as draft 15.
-- **Review 012 of `aa9c65d`, mended in part**: the gate passes again (todo 66): tasks written to a door with
+- **Review 013 of `aa9c65d`, mended in part**: the gate passes again (todo 66): tasks written to a door with
   no lists, and written again where lists' SQL says them already, are each a test, and `bun run verify` holds
   at 100%. Its gate is `verify`, not `test --coverage`, which counts and doesn't hold. A word in `forward.ts`
   that `legacy_alter_table` stays off. Still open: the gate run on Linux before `live` moves (todo 67).
@@ -16,7 +16,7 @@
   name. A step written next of one and while another has both in its task. A refusal goes when a task or a
   step is written again. And the story waits for the page's tasks to run once approved, before it types: it
   failed one run in eight where it didn't.
-- **Review 012 of `aa9c65d`, received** (`feedback/012-aa9c65d.md`, Fable; Peter: "would you like to
+- **Review 013 of `aa9c65d`, received** (`feedback/013-aa9c65d.md`, Fable; Peter: "would you like to
   feedback now?"). Review 011's mends hold in a browser and tasks do as their words say through the door.
   Not mended: the gate fails on coverage (two lines of `examples/blank/tasks.ts`), and nothing runs the gate
   on Linux before `live` moves. Three small notes. Todos 66–67.
