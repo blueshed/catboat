@@ -30,7 +30,7 @@ export class TheCustomer extends Fields {
     super(display);
     this.$("copy").addEventListener("click", () => this.copy());
   }
-  attributeChangedCallback() {
+  render() {
     this.$("title").textContent = this.getAttribute("name");
     this.$("code").textContent = this.getAttribute("key");
     // their link is ours alone to see (an agent is told none), and so is their name to change

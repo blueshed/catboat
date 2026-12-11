@@ -36,17 +36,41 @@ export const define = (name: string, kind: CustomElementConstructor) => {
 
 export abstract class Thing extends HTMLElement {
   protected readonly root = this.attachShadow({ mode: "open" });
+  #due = false;
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
     super();
     this.root.append(display.content.cloneNode(true));
+    // a field left shows what the document says, which may have changed while someone was in it (`fillIn`)
+    this.root.addEventListener("focusout", () => this.attributeChangedCallback());
     // × takes it away: at once, or asked first where its display has the question (`asks`)
     const drop = this.root.querySelector(`[part~="drop"]`);
     if (drop) {
       if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
       else drop.addEventListener("click", () => this.write(null));
     }
+  }
+
+  /** Its attributes changed: it is drawn once (`render`), after all that change together, not once for each. A
+   * thing told two fields, or made with eight, draws once. One that needs the change itself (which attribute, what
+   * it was) says so here, and calls this too. */
+  attributeChangedCallback(_name?: string, _was?: string | null, _now?: string | null) {
+    if (this.#due) return;
+    this.#due = true;
+    queueMicrotask(() => {
+      this.#due = false;
+      this.render();
+    });
+  }
+
+  /** Draw it from its attributes, as they are now. */
+  protected render() {}
+
+  /** Show a value in a field, unless someone is in it: what they are typing is theirs until they leave it, and
+   * then the field shows what the document says. */
+  protected fillIn(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
+    if (this.root.activeElement !== field) field.value = value;
   }
 
   /** A part of its display, by name. */
@@ -95,10 +119,20 @@ export abstract class Thing extends HTMLElement {
   /** A field its name (or `key`) is written in, where it stands: a change of it asks for one write. Until the
    * document says so, the field says what the document says. */
   protected names(field: HTMLInputElement, key = "name", blank = false) {
+    this.#edits(field, key, (words) => (blank || words ? words : undefined));
+  }
+
+  /** A field a whole number is written in, as `names` is for words: what isn't one writes nothing. */
+  protected counts(field: HTMLInputElement, key: string) {
+    this.#edits(field, key, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
+  }
+
+  /** A field `key` is written in, read by `read` (nothing: not written). */
+  #edits(field: HTMLInputElement, key: string, read: (words: string) => string | number | undefined) {
     field.addEventListener("change", () => {
-      const value = field.value.trim();
+      const value = read(field.value.trim());
       field.value = this.getAttribute(key) ?? "";
-      if ((blank || value) && value !== field.value) this.write({ [key]: value });
+      if (value !== undefined && String(value) !== field.value) this.write({ [key]: value });
     });
     // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {
@@ -110,7 +144,7 @@ export abstract class Thing extends HTMLElement {
 
   /** Show its name (or `key`) in that field, to be changed only by who may. */
   protected named(field: HTMLInputElement, mine: boolean, key = "name") {
-    field.value = this.getAttribute(key) ?? "";
+    this.fillIn(field, this.getAttribute(key) ?? "");
     field.size = Math.max(field.value.length, field.placeholder.length, 1);
     field.readOnly = !mine;
   }

@@ -14,7 +14,7 @@ export class TheSpec extends Thing {
     super(display);
     this.names(this.$("name"));
   }
-  attributeChangedCallback() {
+  render() {
     this.named(this.$("name"), this.getAttribute("mine") === "1");
   }
 }

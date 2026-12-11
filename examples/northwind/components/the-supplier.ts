@@ -28,7 +28,7 @@ export class TheSupplier extends Fields {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     this.$("title").textContent = this.getAttribute("name");
     this.fill(this.getAttribute("mine") === "1");
   }

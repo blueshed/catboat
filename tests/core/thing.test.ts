@@ -1,15 +1,17 @@
 // `lightsail/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
 // (default `name` and custom key/blank), link copying (default and custom label), and confirmation dialogs
-// (on × deletion and on a custom trigger/write).
+// (on × deletion and on a custom trigger/write); drawn once for all that changes together, a field someone is in
+// left as they have it, and a whole number written.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import { enter, leave, part, type, until } from "../dom.ts";
+import { drawn, enter, leave, part, type, until } from "../dom.ts";
 
 const asked: unknown[] = [];
 const told: [string, string][] = [];
 let named: HTMLElement;
 let plain: HTMLElement;
 let custom: HTMLElement;
+let counted: HTMLElement & { renders: number };
 
 beforeAll(async () => {
   enter("http://localhost/");
@@ -26,7 +28,7 @@ beforeAll(async () => {
       this.names(this.$("name"));
       this.$("words").addEventListener("click", () => this.copy());
     }
-    attributeChangedCallback() {
+    render() {
       this.named(this.$("name"), this.getAttribute("mine") === "1");
     }
   }
@@ -52,19 +54,33 @@ beforeAll(async () => {
       this.$("link").addEventListener("click", () => this.copy(this.getAttribute("label") || "Order #1"));
       this.ask(this.$("void"), { status: "void" }, () => this.getAttribute("label") || "order #1");
     }
-    attributeChangedCallback() {
+    render() {
       this.named(this.$("label"), true, "label");
     }
   }
+  class Counted extends Thing {
+    static observedAttributes = ["qty", "price"];
+    renders = 0;
+    constructor() {
+      super(template(`<input part="qty" />`));
+      this.counts(this.$("qty"), "qty");
+    }
+    render() {
+      this.renders++;
+      this.fillIn(this.$<HTMLInputElement>("qty"), this.getAttribute("qty") ?? "");
+    }
+  }
+  define("a-counted", Counted);
   define("a-named", Named);
   define("a-named", Plain); // named once: the second is left be
   define("a-plain", Plain);
   define("a-custom", Custom);
-  document.body.innerHTML = `<a-named name="$& Sam" mine="1" path="/in/abc"></a-named><a-plain></a-plain><a-custom label="Window" path="/order?link=1"></a-custom>`;
-  [named, plain, custom] = [
+  document.body.innerHTML = `<a-named name="$& Sam" mine="1" path="/in/abc"></a-named><a-plain></a-plain><a-custom label="Window" path="/order?link=1"></a-custom><a-counted qty="6" price="2325"></a-counted>`;
+  [named, plain, custom, counted] = [
     document.querySelector("a-named")!,
     document.querySelector("a-plain")!,
     document.querySelector("a-custom")!,
+    document.querySelector("a-counted")! as HTMLElement & { renders: number },
   ];
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
   for (const event of ["said", "no"]) addEventListener(event, (e) => told.push([event, (e as CustomEvent).detail]));
@@ -86,7 +102,7 @@ test("an icon says what it is, or is hidden from a reader", () => {
   ]);
 });
 
-test("a name is written where it stands: Return writes it, Escape leaves it, and only who may", () => {
+test("a name is written where it stands: Return writes it, Escape leaves it, and only who may", async () => {
   const field = part<HTMLInputElement>(named, "name");
   expect([field.value, field.readOnly, field.size]).toEqual(["$& Sam", false, 6]);
   // while a word is still being composed, Return is the word's
@@ -99,6 +115,7 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   // it says what the document says until the document says otherwise
   expect([field.value, asked.splice(0)]).toEqual(["$& Sam", [{ name: "Sam" }]]);
   named.setAttribute("mine", "0");
+  await drawn();
   expect(field.readOnly).toBe(true);
 
   // custom key with blank allowed: clearing writes `{ label: "" }`
@@ -154,4 +171,36 @@ test("× takes it away: at once, or asked first, or a custom trigger asks for it
   expect([askVoid.open, part(custom, "asks").textContent]).toEqual([true, "Void Window?"]);
   askVoid.close("sure");
   expect(asked.splice(0)).toEqual([{ status: "void" }]);
+});
+
+test("it is drawn once for all that changes together, and a field someone is in is theirs until they leave it", async () => {
+  await drawn();
+  const qty = part<HTMLInputElement>(counted, "qty");
+  // made with two attributes, drawn once; told two more, once more
+  expect([counted.renders, qty.value]).toEqual([1, "6"]);
+  counted.setAttribute("qty", "7");
+  counted.setAttribute("price", "2400");
+  await drawn();
+  expect([counted.renders, qty.value]).toEqual([2, "7"]);
+  // someone is typing in it when another's change comes: what they typed stays, and shows the document's once left
+  qty.focus();
+  qty.value = "1";
+  counted.setAttribute("qty", "8");
+  await drawn();
+  expect(qty.value).toBe("1");
+  qty.blur();
+  await drawn();
+  expect(qty.value).toBe("8");
+  // a thing that draws nothing is drawn as nothing when a part of it is left
+  part(plain, "drop").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await drawn();
+});
+
+test("a whole number is written; anything else, or the same, writes nothing", () => {
+  const qty = part<HTMLInputElement>(counted, "qty");
+  for (const words of ["9", " 9 ", "8", "nine", "", "9.5"]) {
+    qty.value = words;
+    qty.dispatchEvent(new Event("change"));
+  }
+  expect([asked.splice(0), qty.value]).toEqual([[{ qty: 9 }, { qty: 9 }], "8"]);
 });

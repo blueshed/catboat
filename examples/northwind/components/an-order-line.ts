@@ -16,17 +16,9 @@ export class AnOrderLine extends Thing {
 
   constructor() {
     super(display);
-    for (const key of ["qty", "discount"]) {
-      const input = this.$<HTMLInputElement>(key);
-      input.addEventListener("change", () => {
-        const n = Number(input.value.trim());
-        input.value = this.getAttribute(key) ?? "";
-        if (Number.isInteger(n) && String(n) !== input.value) this.write({ [key]: n });
-      });
-      input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
-    }
+    for (const key of ["qty", "discount"]) this.counts(this.$(key), key);
   }
-  attributeChangedCallback() {
+  render() {
     const open = this.getAttribute("open") === "1";
     const name = this.$<HTMLAnchorElement>("words");
     name.textContent = this.getAttribute("name");
@@ -35,7 +27,7 @@ export class AnOrderLine extends Thing {
     this.$("price").textContent = money(this.getAttribute("price"));
     for (const key of ["qty", "discount"]) {
       const input = this.$<HTMLInputElement>(key);
-      input.value = this.getAttribute(key) ?? "";
+      this.fillIn(input, this.getAttribute(key) ?? "");
       input.readOnly = !open;
     }
     this.$("figure").textContent = money(this.getAttribute("subtotal"));

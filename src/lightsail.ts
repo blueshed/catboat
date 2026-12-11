@@ -13,6 +13,8 @@ export type Who = string | number;
 export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 type Thing = { kind: string; id: Who | string; body: Record<string, unknown> | null };
+/** A thing told to whoever has its document open: held inside another, it is told where it stands. */
+type Told = Thing & { who: Who; doc: string; held?: 1 };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Lightsail = ReturnType<typeof lightsail>;
@@ -45,6 +47,16 @@ export function lightsail(db: Database, key?: string) {
     `select json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
      from document where who = ? and doc = ?`,
   );
+  // all one person's open documents, read in one asking: the view is worked out once for them all, where asked one
+  // at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so).
+  // A document with nothing in it has no row here
+  const askAll = db.query<{ doc: string; things: string }, [Who, Who]>(
+    `select doc, json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
+     from document where who = ? and doc in (select doc from heard where who = ?) group by doc`,
+  );
+  /** How many documents someone has open before they are asked together: asking one by one names each, which the
+   * view can search by, so a few are quicker so. */
+  const TOGETHER = 3;
   // two names as one, whatever is in them
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
   const name = (t: Thing) => pair(t.kind, t.id);
@@ -111,56 +123,68 @@ export function lightsail(db: Database, key?: string) {
   /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
-  /** What changed in what anyone has open: each open document is asked again, and only one that no longer
-   * reads as it did is looked into. */
+  /** What changed in what anyone has open: each person's open documents are asked again, and only one that no
+   * longer reads as it did is looked into. */
   const changed = db.transaction(() => {
-    const said: (Thing & { who: Who; doc: string; held?: 1 })[] = [];
-    for (const { who, doc, things } of db
-      .query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`)
-      .all()) {
-      const now = ask.get(who, doc)!.things;
-      if (now === things) continue;
-      // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One
-      // the document holds at its top is told whole, and new there is put there; one held inside another is
-      // told whole too, to every place it stands (`held`), and new, it comes with what holds it
-      const [before, after] = [tops(things), tops(now)];
-      const top = new Map(before.map((t) => [name(t), t]));
-      const inside: Thing[] = [];
-      let put: Thing[];
-      let is: Map<string, string> | undefined;
-      if (!before.nested && !after.nested) {
-        // where nothing is held, before or now, a thing at the top is all there is: its body says it whole
-        put = after.filter((t) => {
-          const was = top.get(name(t));
-          top.delete(name(t));
-          return !was || JSON.stringify(was.body) !== JSON.stringify(t.body);
-        });
-      } else {
-        const was = flat(before);
-        is = flat(after);
-        put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is!.get(name(t)));
-        // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
-        const seen = new Set(after.map(name));
-        const told = new Set(put.map(name));
-        const within = (list: Thing[], whole: boolean) => {
-          for (const t of list) {
-            const n = name(t);
-            if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
-            if (!whole) seen.add(n);
-            within(held(t.body), whole);
-          }
-        };
-        for (const t of after) within(held(t.body), told.has(name(t)));
-      }
-      // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder,
-      // and the page moves it there (`lightsail-doc`)
-      const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, body: null }));
-      for (const t of [...gone, ...put]) said.push({ who, doc, ...t });
-      for (const t of inside) said.push({ who, doc, ...t, held: 1 });
-      db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
+    const said: Told[] = [];
+    const open = Map.groupBy(
+      db.query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`).all(),
+      (h) => h.who,
+    );
+    for (const [who, docs] of open) {
+      const reads =
+        docs.length < TOGETHER
+          ? new Map(docs.map(({ doc }) => [doc, ask.get(who, doc)!.things]))
+          : new Map(askAll.all(who, who).map((d) => [d.doc, d.things]));
+      for (const { doc, things } of docs) said.push(...difference(who, doc, things, reads.get(doc) ?? "[]"));
     }
     return said;
   });
+
+  /** What is to be told of one person's one document, read before (`things`) and now. */
+  function difference(who: Who, doc: string, things: string, now: string): Told[] {
+    if (now === things) return [];
+    // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One
+    // the document holds at its top is told whole, and new there is put there; one held inside another is
+    // told whole too, to every place it stands (`held`), and new, it comes with what holds it
+    const [before, after] = [tops(things), tops(now)];
+    const top = new Map(before.map((t) => [name(t), t]));
+    const inside: Thing[] = [];
+    let put: Thing[];
+    let is: Map<string, string> | undefined;
+    if (!before.nested && !after.nested) {
+      // where nothing is held, before or now, a thing at the top is all there is: its body says it whole
+      put = after.filter((t) => {
+        const was = top.get(name(t));
+        top.delete(name(t));
+        return !was || JSON.stringify(was.body) !== JSON.stringify(t.body);
+      });
+    } else {
+      const was = flat(before);
+      is = flat(after);
+      put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is!.get(name(t)));
+      // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
+      const seen = new Set(after.map(name));
+      const told = new Set(put.map(name));
+      const within = (list: Thing[], whole: boolean) => {
+        for (const t of list) {
+          const n = name(t);
+          if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
+          if (!whole) seen.add(n);
+          within(held(t.body), whole);
+        }
+      };
+      for (const t of after) within(held(t.body), told.has(name(t)));
+    }
+    // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder,
+    // and the page moves it there (`lightsail-doc`)
+    const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, body: null }));
+    db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
+    return [
+      ...[...gone, ...put].map((t) => ({ who, doc, ...t })),
+      ...inside.map((t) => ({ who, doc, ...t, held: 1 as const })),
+    ];
+  }
 
   /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
    * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:

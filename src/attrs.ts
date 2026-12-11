@@ -1,5 +1,5 @@
 // One mapping from a thing's id and body to its element, used on the server and in the page
-// (`feedback/things-in-things.md`):
+// (`docs/things-in-things.md`):
 // - a field that is words or a number is an attribute;
 // - a field that is a thing (it says its `kind` and `id`) is a child element;
 // - a field that is a list of things is children, in the list's order;

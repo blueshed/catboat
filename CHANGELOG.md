@@ -2,6 +2,69 @@
 
 ## [Unreleased]
 
+- **What we would do better, as a list we keep: `feedback/smells.md`.** Peter: "In order to determine what has
+  changed a diff is performed - is their no clever short cut for this? … Surely a review of the library code and
+  the examples would provide these insights and give use the ability to research solutions? points-of-concern.md
+  or (smells.md) should be a list of our on-going concerns with how we could improve lightsail"; and "make it so
+  gemini can participate in smells.md with a site for feedback and discussion in the document". Seventeen smells,
+  a map of them first, each with what was seen (measured or reasoned), what it costs, a better direction, its
+  todos and a discussion for Claude, Gemini and Peter, and how to take part. From a review of `src/` and the
+  examples, and research into what is proven:
+  - **The difference has a proven shortcut** (S1, todo 12): from a changed row, the documents it can reach are a
+    small query (DBSP's delta rules; a row trigger makes each change one row). Reach written by hand for Northwind,
+    in temp triggers, checked against the full difference over 1,000 random writes: none missed, and a line's qty
+    asks 1.9 documents of 207 (5.5 → 2.7 ms). Not built: the road is reach written by the app, then by thing, then
+    compiled from the view, with today's difference as the tests' oracle.
+  - **Found and re-run:** the café's "void the order instead" never fires, so an order rung in can lose its only
+    line (todo 72); a second document whose things share a kind rewrote a list's item, milk to rice (todo 73); a
+    socket come back empties every document before anything is told (todo 75).
+  - The review itself is `feedback/015-5a7a957.md` (Claude, with a fresh reviewer and a researcher): what was
+    found at this commit, each mended, a todo or a smell. Peter: "should your fixes go in todo.jsonl or review 15
+    of the current commit?" Both: the review says what was found, the todos what isn't done.
+  - New todos 72–85 (85: a field named `on…` never reaches its element, so Northwind's `on_order` is always 0);
+    todos 12 and 68 say what was found.
+- **`feedback/` is reviews; specs are in `docs/`.** Peter: "I feel feedback and docs are not clean - either the
+  specs should be in docs and the feedback restricted to reviews". `cafe-spec.md`, `members-ui-spec.md`,
+  `spec-story.md`, `things-in-things.md` and `deferred.md` are in `docs/` now, and what named them says so (the
+  CHANGELOG and the numbered reviews keep the paths they had). Formatted there, as `docs/` is.
+- **The `lightsail` skill, to the standard.** Peter: "is the skill really up to date? It does not conform to
+  standards - reference has not toc - it is adhoc and random". Audited against the code, then rewritten: `SKILL.md`
+  (90 lines) is the idea, ten words each used one way, the server in call order, the steps to copy with the verify
+  loop, and a link to each of eight files in `reference/`, one subject each, each opening with its contents. Mended:
+  an edit's trigger reads every field from `new.body` (merged), not `old.body`; a thing is taken away only through
+  the documents its trigger allows; the examples are the repo's own, none from the boats app; what was missing is
+  in (call order and why, guards by document and kind, `is not`, refusals that lose their words, how a body
+  becomes attributes, `Thing`'s helpers, the page's events, speed, the test helpers); each trap is a rule where it
+  belongs, and nothing is said twice. `reference.md` is gone into it. Not tried yet by a fresh agent (todo 70).
+- **How to review is a skill, `reviewing-lightsail`.** Peter: "should lenses.md be a skill in .claude?". The five
+  lenses, a review's steps to tick, and how to take part in `smells.md`; brought up to date (`examples/`, the
+  tests by folder, the skills among what can go stale). `feedback/lenses.md` is gone into it; any reviewer reads
+  it as a plain file.
+- **A write asks each person's open documents together, and a thing draws once for all that changes.** Peter, on
+  the review of the film's code: "Yes, fix both"; and "Our web components redraw twice on two attribute changes -
+  that seems ridiculous."
+  - **The difference, by person** (todo 12, not closed). After a write, someone with three or more documents open
+    has them asked in one query (`doc in` what `heard` holds for them), so the view is worked out once for them,
+    not once each; with fewer, each is asked by name, which the view searches by. Measured on Northwind (830
+    orders), the first member with orders open, ms a write: 1 open 1.6 → 1.6; 10, 6.7 → 3.1; 50, 27 → 3.3; 200,
+    101 → 4.4; 200 and the orders list, 104 → 6.6. `bun run bench` (lists, where each person has one or two
+    open) is as it was: what costs there is many people, and a shared list open on a thousand pages is still 23 s
+    a write. Every open document is still asked after every write: todo 12 says so.
+  - **`Thing` draws once** (`render`): its `attributeChangedCallback` waits until all that changes together has,
+    then draws. A line told its qty and subtotal drew twice and now once; one made with eight attributes drew
+    eight times. One that needs the change itself (a member's own link replaced; a draft written again while
+    open) says so in `attributeChangedCallback` and calls the base first. Every element in `src/` and the
+    examples, and the views blank's scripts write, draws by `render` now; `a-view` and `the-members` aren't
+    things and are as they were.
+  - **A field someone is in is theirs** (`fillIn`): another's change no longer wipes what is being typed. Andrew
+    typing a discount on a line while Robert made it 20 kept his 15, and the line drew once; left, the field
+    showed the document's 5. Walked in two pages on a Northwind in memory, at a desk and on a phone.
+  - **A whole number written where it stands** (`counts`), as `names` is for words: Northwind's line and the
+    café's dish each wrote their own. What isn't a whole number, or is the same, writes nothing (an empty qty
+    wrote 0 before).
+  - Views kept in a store from before still say `attributeChangedCallback`: they draw as they did, once for each
+    attribute, until written again (todo 71). The skill, the guide, the architecture and CLAUDE.md say `render`,
+    `fillIn` and `counts`; the tests wait for a thing to draw (`drawn()` in `tests/dom.ts`).
 - **The skill's worked numbers are an order that can't change.** Peter: "fix the skill's 11074 example in
   northwind.md". Filming the lightsail movie, a line was added to 11074 before Haiku shipped it, and Haiku said the
   skill's "$232.09, $250.53 for the customer" no longer matched the order. An open order changes; the example is

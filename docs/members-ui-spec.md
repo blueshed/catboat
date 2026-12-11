@@ -49,7 +49,7 @@ Optional boolean attributes:
 1. **`avatar` (default):** one circular button (`part="trigger avatar"`) coloured in the signed-in member's
    `--hue` (`colour` from `a-member[me="1"]`) showing the uppercased first character of their trimmed `name`
    (falling back to the `PERSON` icon when empty/not yet loaded). Clicking toggles `<div part="panel"
-   popover="auto">`.
+popover="auto">`.
 2. **`strip`:** a compact horizontal row (`part="trigger strip"`) of circular initial chips (`part="avatar"`,
    each in its member's `--hue` with `title` = member's name, signed-in member first). Clicking opens the same
    `<div part="panel" popover="auto">`.
@@ -75,9 +75,9 @@ Optional boolean attributes:
 - Use native `popover="auto"` + `popovertarget` (or `togglePopover()`) for click-outside light-dismiss,
   `Escape`, focus restoration, and top-layer stacking.
 - Position the popover with CSS Anchor Positioning (`anchor-name`, `position-anchor`, `position-area:
-  block-end span-inline-start`) and a fixed top-right fallback (`inset: 3.5rem 1rem auto auto; margin: 0;`).
+block-end span-inline-start`) and a fixed top-right fallback (`inset: 3.5rem 1rem auto auto; margin: 0;`).
 - On narrow viewports (`@media (max-width: 42rem)`), size the popover to `inline-size: calc(100vw - 2rem);
-  max-block-size: 75dvh; overflow: auto;`.
+max-block-size: 75dvh; overflow: auto;`.
 - On coarse pointers (`@media (pointer: coarse)`), keep avatar triggers and panel inputs ≥ `var(--target)`
   (44 px).
 - When signed out (`lightsail-doc:state(out)`), hide trigger and inputs cleanly; when lost (`:state(lost)`),
@@ -95,7 +95,7 @@ Optional boolean attributes:
        opening `<aside id="drafts-panel" popover="auto">` around `<lightsail-doc id="drafts" doc="drafts">`.
        This replaces the fixed bottom-right `<aside>` and resolves **todo 49**.
     2. A fallback `<the-members id="shell-members" as="avatar"><lightsail-doc id="members"
-       doc="members"></lightsail-doc></the-members>` (nested `<lightsail-doc>` so `members` arrives
+doc="members"></lightsail-doc></the-members>` (nested `<lightsail-doc>` so `members` arrives
        SSR-filled).
   - Hide the fallback automatically whenever a stored view places its own `<the-members>`:
     ```css

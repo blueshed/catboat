@@ -23,7 +23,7 @@ export class AnOrder extends Thing {
   disconnectedCallback() {
     removeEventListener("hashchange", this.#here);
   }
-  attributeChangedCallback() {
+  render() {
     const key = this.getAttribute("key") ?? "";
     const label = this.getAttribute("label") ?? "";
     this.$<HTMLAnchorElement>("open").href = `#order/${key}`;

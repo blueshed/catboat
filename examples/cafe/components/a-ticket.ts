@@ -16,7 +16,7 @@ export class ATicket extends Thing {
       if (next) this.write({ status: next[1] });
     });
   }
-  attributeChangedCallback() {
+  render() {
     const key = this.getAttribute("key") ?? "0";
     const label = this.getAttribute("label") ?? "";
     const status = this.getAttribute("status") ?? "in";

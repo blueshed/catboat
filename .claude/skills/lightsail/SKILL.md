@@ -1,31 +1,90 @@
 ---
 name: lightsail
-description: Use before building or changing an app on lightsail (a single-page app of routes and documents over SQLite, with members, a door for agents, and views kept in the store): its map, its SQL and rules, who's in, its server, its page and routes, its elements, its look, its door's words, its tests, or writing it into the blank page at runtime. reference.md has a contents table; read only the section the task needs.
+description: Builds and changes apps on lightsail, a single-page app of routes and documents over one SQLite view, `document (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps written into the blank page at runtime. Covers the map, the view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing one into the blank page through its door.
 ---
 
 # Building an app on lightsail
 
-Find your task in the contents table at the top of [reference.md](reference.md), and read that section alone.
-Each section stands on its own, and names where it's shown working, mostly in Northwind (`examples/northwind/`),
-which uses nearly all of it.
-
 **An app is one SQL view, `document (who, doc, kind, id, body)`, and a page that opens documents by name.** What
-someone sees is the rows the view gives for their `who`; a write goes through the view, and a trigger says what
-it means, or refuses in the app's own words. A page, a customer's link and an agent at the door all go through the
+someone sees is the rows the view gives for their `who`. A write goes through the view, and a trigger says what it
+means, or refuses in the app's own words. A page, a customer's link and an agent at the door all go through the
 same view: write a rule once, in SQL, never again in the page.
 
-A new app goes in this order, each step looked at before the next:
+Northwind (`examples/northwind/`) uses nearly all of it. Lists (`examples/lists/`) is the smallest.
 
-1. **The map**, drawn and approved before anything is built (§1).
-2. **The SQL**: tables, who sees what, the `document` view a branch per document, and the triggers (§2, §3).
-3. **Who's in**: the members as your own people, and anyone else with a link of their own (§4).
-4. **The server** (§5), then **the page and its routes** (§6), **the elements** (§7), **the look** (§8).
-5. **The door's words** for an agent, written for whom it works for (§9).
-6. **Tests and the walk** (§10): the rules in SQL, the page in happy-dom, a desk and a phone, and a fresh agent
-   given only a link.
+## Words
 
-The same app can be written into the blank page instead, at runtime, as one change a person approves (§11):
-the steps are the same, but the server is blank's. Call its door's `read_skill` first: it says the rules a change
-is held to.
+| Word | Means |
+| --- | --- |
+| who | who asks: a member's id, `agent/<id>` for an agent's link, or the app's own (`customer/VINET`) |
+| document | what one who reads under one name (`orders`, `order/10248`); `doc` is only its column and attribute |
+| thing | one row of a document: a kind, an id and a body |
+| kind | what a thing is (`an-order`); its element has the same name |
+| element | a thing drawn on the page, made from `Thing` |
+| the view | the SQL view `document`; other SQL views are named (`sees`, `us`) |
+| link | what lets a who in (`/in/<link>`, `/mcp/<link>`, `?link=`); `token` is the column it is kept in; an `<a>` is never a link |
+| member | a person (or an agent) in `member`; the first member is `member.id = 1` |
+| refusal | a write refused, in the app's own words |
+| change | files written together into the blank page, tried, then approved by a person |
 
-The rules of working here, and the gate (`bun run verify`), are `CLAUDE.md`'s. Traps already met are §12.
+## The server, in call order
+
+```ts
+const db = new Database(file);
+db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+forward(db)("an item may hold a file", () => { /* a change to a table, once */ });
+members(db, sql, { key, root });                             // the app's SQL, inside who's in
+if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
+const s = lightsail(db, key);                                // asks `document`, so it must be made
+Bun.serve({
+  port,
+  routes: { ...s.page("/", page, { fresh: dev }), ...s.routes, "/mcp/:link": door(s, words) },
+  websocket: s.websocket,
+});
+```
+
+In the blank page, `views(db, sql)` comes first and `v.serve(s, remake)` comes before `Bun.serve`.
+
+## The steps
+
+Copy this, and tick each step as it passes:
+
+```
+- [ ] 1 The map: docs/<app>/map.ts draws map.svg; the person approves it before anything is built
+- [ ] 2 The view: tables with named checks; who sees what; a branch per document; who's in
+- [ ] 3 The triggers: guarded by doc and kind; an insert checks the writer; `is not` for each field
+- [ ] 4 The story test: every rule and refusal, written as each who
+- [ ] 5 Who's in: members as the app's people; other links; the door's words
+- [ ] 6 The server, in call order
+- [ ] 7 The page, its routes, its elements, its look
+- [ ] 8 The page test, in happy-dom
+- [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a link
+```
+
+**The verify loop.** Run `bun test tests/<app>` after each step. Run `bun run verify` before handing it over. Fix,
+and run again until it is clean. Only go on when it passes.
+
+**The map** (step 1) is one picture of the documents. Each is a box named as its route (`orders`, `order/<id>`),
+with its kinds, who reads it, who writes what, and the rules in a line each. Arrows show how one leads to another.
+The picture is the brief: what is built is what was drawn, and a change to the plan is a change to the picture
+first. Northwind's is `docs/northwind/map.ts` (`bun docs/northwind/map.ts` writes `docs/northwind/map.svg`). Its
+words are the rules' own: when a rule changes in the SQL, its line on the map changes too.
+
+## Reference
+
+Read the file for the task at hand. Each stands alone.
+
+- **[The view: documents in SQL](reference/sql-documents.md)**: an app's SQL file, who sees what, the
+  `document` view, a body, things inside things, speed.
+- **[Writes and refusals](reference/writes-and-rules.md)**: triggers, guards, `nothing changed`, refusals in words.
+- **[Who's in, links and the door](reference/members-and-links.md)**: members, the app's own people, other links,
+  sealed links, agents, the door's words.
+- **[The server](reference/server.md)**: call order, pages, the door and files, a store, steps.
+- **[The page, its routes and its look](reference/page-and-routes.md)**: places, routes, forms, the line of words,
+  the stylesheet.
+- **[Elements: a thing drawn](reference/elements.md)**: `Thing`, `render`, body to element, fields, asking first.
+- **[Tests and the walk](reference/tests-and-walk.md)**: the rules in SQL, the page in happy-dom, the gate, the walk,
+  an agent.
+- **[Written into the blank page](reference/blank.md)**: a change, its files, its scripts, trying and approving.
+
+The rules of working in this repo, and the gate, are `CLAUDE.md`'s.

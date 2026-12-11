@@ -19,7 +19,7 @@ export class AList extends Thing {
   disconnectedCallback() {
     removeEventListener("hashchange", this.#here);
   }
-  attributeChangedCallback() {
+  render() {
     this.$<HTMLAnchorElement>("open").href = `#list/${this.getAttribute("key")}`;
     this.$("words").textContent = this.getAttribute("name");
     this.$("whose").textContent = this.getAttribute("mine") === "1" ? "" : this.getAttribute("by");

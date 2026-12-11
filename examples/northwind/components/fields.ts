@@ -63,15 +63,20 @@ export abstract class Fields extends Thing {
     }
   }
 
-  #show(input: HTMLInputElement) {
+  /** What a field shows of what the document says. */
+  #says(input: HTMLInputElement) {
     const v = this.getAttribute(input.dataset.key!);
-    input.value = v == null ? "" : shown[input.dataset.as as As](v);
+    return v == null ? "" : shown[input.dataset.as as As](v);
+  }
+
+  #show(input: HTMLInputElement) {
+    input.value = this.#says(input);
   }
 
   /** Each field says what the document says, and is written only where it's mine to. */
   protected fill(mine: boolean) {
     for (const input of this.inputs) {
-      this.#show(input);
+      this.fillIn(input, this.#says(input));
       input.readOnly = !mine;
     }
   }

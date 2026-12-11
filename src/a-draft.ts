@@ -47,6 +47,11 @@ export class ADraft extends Thing {
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
   }
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
+    super.attributeChangedCallback();
+    // written again while it is open: the frame is drawn again, from a copy with what it is now
+    if (name === "version" && was != null && was !== now && this.#dialog.open) void this.draw();
+  }
+  render() {
     const [by, via] = [this.getAttribute("by") ?? "", this.getAttribute("via")];
     let code: Record<string, string> = {};
     try {
@@ -58,8 +63,6 @@ export class ADraft extends Thing {
     this.$("tried").textContent = this.getAttribute("tried") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("code").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
-    // written again while it is open: the frame is drawn again, from a copy with what it is now
-    if (name === "version" && was != null && was !== now && this.#dialog.open) void this.draw();
   }
   disconnectedCallback() {
     this.hide();

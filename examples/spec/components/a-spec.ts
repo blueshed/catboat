@@ -20,7 +20,7 @@ export class ASpec extends Thing {
   disconnectedCallback() {
     removeEventListener("hashchange", this.#here);
   }
-  attributeChangedCallback() {
+  render() {
     this.$<HTMLAnchorElement>("open").href = `#spec/${this.getAttribute("key")}`;
     this.$("words").textContent = this.getAttribute("name");
     const n = this.getAttribute("waiting");

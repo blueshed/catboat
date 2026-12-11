@@ -1,4 +1,4 @@
-// Aisles, as one change on a blank page that has lists (`feedback/things-in-things.md`): an aisle is a thing of
+// Aisles, as one change on a blank page that has lists (`docs/things-in-things.md`): an aisle is a thing of
 // a list's, and it holds its items. A step makes the table and an item's key to it; lists' SQL says each aisle
 // in a list's document, holding its items, and lets an item be put in an aisle by its name; an element draws an
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
@@ -80,10 +80,7 @@ alter table item add column aisle integer references aisle;`,
           'static observedAttributes = ["text", "done", "file", "aisle"];',
         ],
         ["super(display);", 'super(display);\n    this.names(this.$("aisle"), "aisle", true);'],
-        [
-          "attributeChangedCallback() {",
-          'attributeChangedCallback() {\n    this.named(this.$("aisle"), true, "aisle");',
-        ],
+        ["render() {", 'render() {\n    this.named(this.$("aisle"), true, "aisle");'],
       ].reduce((code, [where, put]) => at("lists' item")(code, where!, put!), item),
       "an-aisle.js": `const { Thing, define, template } = lightsail;
 const display = template(\`<input part="name" aria-label="Aisle" /><slot></slot>\`);
@@ -94,7 +91,7 @@ define("an-aisle", class extends Thing {
     super(display);
     this.names(this.$("name"));
   }
-  attributeChangedCallback() {
+  render() {
     this.named(this.$("name"), true);
   }
 });`,

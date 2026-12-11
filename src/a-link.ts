@@ -22,9 +22,9 @@ export class ALink extends Thing {
     const until = this.$<HTMLInputElement>("until");
     until.addEventListener("change", () => this.write({ until: until.value ? `${until.value}T23:59:59Z` : null }));
   }
-  attributeChangedCallback() {
+  render() {
     this.$("words").textContent = this.getAttribute("name");
-    this.$<HTMLInputElement>("until").value = (this.getAttribute("until") ?? "").slice(0, 10);
+    this.fillIn(this.$<HTMLInputElement>("until"), (this.getAttribute("until") ?? "").slice(0, 10));
   }
 }
 define("a-link", ALink);

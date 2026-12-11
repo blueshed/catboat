@@ -35,9 +35,17 @@ One more line in the mapping from a body to an element, followed all the way dow
 A view says it with what SQLite has (`json_object`, `json_group_array`):
 
 ```json
-{ "kind": "an-aisle", "id": 3, "body": { "name": "dairy", "items": [
-    { "kind": "an-item", "id": 7, "body": { "text": "milk", "done": 0 } },
-    { "kind": "a-note",  "id": 2, "body": { "text": "the blue one" } } ] } }
+{
+  "kind": "an-aisle",
+  "id": 3,
+  "body": {
+    "name": "dairy",
+    "items": [
+      { "kind": "an-item", "id": 7, "body": { "text": "milk", "done": 0 } },
+      { "kind": "a-note", "id": 2, "body": { "text": "the blue one" } }
+    ]
+  }
+}
 ```
 
 ```html
@@ -72,6 +80,7 @@ are.
 
   That is finer than today. A member's name copied into twenty rows is twenty bodies changed; said as
   a thing it is one.
+
 - **A stylesheet reaches it plainly.** `an-item > an-aisle` is CSS with no part to go through: some of
   the 1,140 lines that reach into shadow DOM by `::part()` are there for want of this.
 
@@ -90,12 +99,12 @@ item's words hold an `@`.
 
 ## What it would change, and what it costs
 
-| Where | What |
-| --- | --- |
-| `src/attrs.ts` | a body's fields that are things are left out of its attributes, and given as children |
-| `src/lightsail.ts` | the filled page (`tag`) draws children; the difference (`changed`) reads each thing a document says at any depth, tells a thing's own fields by its kind and id, and a holder's holdings apart |
+| Where                  | What                                                                                                                                                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/attrs.ts`         | a body's fields that are things are left out of its attributes, and given as children                                                                                                                                         |
+| `src/lightsail.ts`     | the filled page (`tag`) draws children; the difference (`changed`) reads each thing a document says at any depth, tells a thing's own fields by its kind and id, and a holder's holdings apart                                |
 | `src/lightsail-doc.ts` | `hear` puts a thing's fields on every element of its kind and key, and keeps a holder's children as they are told (by kind and key, in order); a `write` is heard from a thing at any depth, not only a child of the document |
-| `src/door.md` | a body may hold things; the "read, never written" warning narrows to what is still copied |
+| `src/door.md`          | a body may hold things; the "read, never written" warning narrows to what is still copied                                                                                                                                     |
 
 - **It is in the part every app takes.** Members, files, forward and views were all things an app may
   take. This is the join, the page's element and the one mapping between them: perhaps 40 lines, and

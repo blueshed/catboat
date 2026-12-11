@@ -13,7 +13,7 @@ export class ACustomer extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     this.$<HTMLAnchorElement>("open").href = to(`customer/${a("key")}`);
     this.$("words").textContent = a("name");

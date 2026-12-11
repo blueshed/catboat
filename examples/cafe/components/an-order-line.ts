@@ -25,7 +25,7 @@ export class AnOrderLine extends Thing {
       this.write({ qty: qty + 1 });
     });
   }
-  attributeChangedCallback() {
+  render() {
     this.$("words").textContent = this.getAttribute("name");
     this.$("qty").textContent = this.getAttribute("qty");
     this.$("subtotal").textContent = money(this.getAttribute("subtotal"));

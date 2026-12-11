@@ -11,7 +11,7 @@ export class AReport extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     this.$<HTMLAnchorElement>("open").href = to(`employee/${this.getAttribute("key")}`);
     this.$("words").textContent = this.getAttribute("name");
     this.$("whose").textContent = this.getAttribute("title");

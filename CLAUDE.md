@@ -15,9 +15,11 @@ it is a different reader, and the two aren't merged.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
   where it was his. What isn't done is a todo: a line in `todo.jsonl` with its number, and the
   CHANGELOG says the number. Nothing is "not yet" without one.
-- **A review is a file in `feedback/`**, `NNN-<commit>.md`, numbered in the order reviews are written,
-  naming who wrote it and the commit it reviewed. What it found is mended or made a todo, and the
-  CHANGELOG says which.
+- **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
+  reviews are written, naming who wrote it and the commit it reviewed. What it found is mended or made a todo,
+  and the CHANGELOG says which. How to review is the `reviewing-lightsail` skill
+  (`.claude/skills/reviewing-lightsail/SKILL.md`, a plain file any reviewer reads); `feedback/smells.md` is what
+  we would do better, discussed there by Claude, Gemini and Peter. Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **`live` is what Railway runs.** Both apps deploy from it (`blank` and `lists`, each with its own
   store on its own volume); a push to `live` moves both. It moves to `main` on Peter's word.
@@ -35,8 +37,8 @@ it is a different reader, and the two aren't merged.
 
 ## The tests and the stores
 
-The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/spec`, `tests/cafe` and
-`tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
+The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/spec`, `tests/cafe`,
+`tests/northwind` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
 example). The page's side runs in happy-dom.
 
 ```bash
@@ -47,8 +49,8 @@ bun run verify
 four is the bar).
 
 Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
-`examples/spec/spec.sqlite`, `examples/cafe/cafe.sqlite`, `examples/blank/blank.sqlite`), unless
-`LISTS`, `SPEC`, `CAFE` or `BLANK` says where. `.env.example` says each setting. A store, its link
+`examples/spec/spec.sqlite`, `examples/cafe/cafe.sqlite`, `examples/northwind/northwind.sqlite`,
+`examples/blank/blank.sqlite`), unless `LISTS`, `SPEC`, `CAFE`, `NORTHWIND` or `BLANK` says where. `.env.example` says each setting. A store, its link
 tokens and `ROOT_TOKEN` are never printed or committed.
 
 ## The files in `src/`
@@ -59,7 +61,7 @@ tokens and `ROOT_TOKEN` are never printed or committed.
   (and `holds`, for files), and `around(f)`: what a module does around each write that SQL can't.
 - `src/lightsail-doc.ts`: `<lightsail-doc doc="…">`. Each thing is a child element named by its kind, its
   body as attributes; a field that is a thing, or a list of them, is its children, in order
-  (`feedback/things-in-things.md`). The document's top is what no thing in it holds; a thing held is told
+  (`docs/things-in-things.md`). The document's top is what no thing in it holds; a thing held is told
   by its kind and id wherever it stands, and writes where it stands. The page's own custom elements are the view; `doc.write(kind, id, body)`
   is a write. A body has no field called `key`: that is the thing's id, on its element. Each
   document says how the page stands, for a stylesheet to draw: `:state(lost)` while its socket has
@@ -94,9 +96,10 @@ tokens and `ROOT_TOKEN` are never printed or committed.
   page's place, a thing's own beside its list. `src/script.ts`: a view's script read as a module, its imports and
   exports, for `a-view` to run and `views` to try.
 - `src/thing.ts`: `Thing`, what an app's own elements are made from: its display in a shadow DOM,
-  named by parts; `write` asked of its document; a question asked in a `<dialog>` before it is
-  taken away; a name written where it stands; a link copied; and the icons for a person and an
-  agent.
+  named by parts; drawn once (`render`) after its attributes change together; a field filled (`fillIn`)
+  unless someone is in it; `write` asked of its document; a question asked in a `<dialog>` before it is
+  taken away; a name (`names`) or a whole number (`counts`) written where it stands; a link copied;
+  and the icons for a person and an agent.
 - `src/page.css`: what every page shares: the page, its one line of words, a document and the
   things in it by their parts, the dialog, a member's row, and a colour for each member (a thing
   that says `colour` is drawn in whose it is).

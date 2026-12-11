@@ -44,7 +44,7 @@ export class TheOrder extends Thing {
       () => this.getAttribute("label") || `order #${this.getAttribute("key")}`,
     );
   }
-  attributeChangedCallback() {
+  render() {
     const staff = this.hasAttribute("path");
     const key = this.getAttribute("key") ?? "";
     const label = this.getAttribute("label") ?? "";

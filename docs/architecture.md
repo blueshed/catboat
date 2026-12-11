@@ -93,7 +93,7 @@ flowchart TB
   end
 
   subgraph UI["Shared Web Component Kit (1,212 lines)"]
-    U1["lightsail/thing (117)\nShadow DOM base, modal dialog, icons, inline edit"]
+    U1["lightsail/thing\nShadow DOM base, one render per change, fields kept while typed in, modal dialog, icons"]
     U2["lightsail/the-members + a-member + a-link (184)\nAvatar / strip / list flavours via native popover"]
     U3["lightsail/a-view + a-draft + frame + relay (243)\nLive view loader & sandboxed preview runtime"]
     U4["lightsail/page.css (668)\nResponsive layout, light/dark tokens, 6 member hues"]
@@ -140,7 +140,7 @@ sequenceDiagram
     L->>T: tell(writerSocket)
     T->>DB: Re-check every open socket's link
     Note over T,P: Revoked/removed links closed (4401) before broadcast; self-replaced link stays open on new token
-    T->>DB: For each (who, doc) in temp table heard: ask(who, doc)
+    T->>DB: For each person in temp table heard: their open docs asked (one by one under three, else in one query)
     T-->>T: Compare tops() & flat(); skip unchanged docs
     T->>P: publish(pair(who, doc), gone / put / held:1)
     P-->>P: LightsailDoc.hear() -> draw() DOM reconciliation
@@ -299,7 +299,7 @@ sequenceDiagram
 | -------------------- | -------------------------------------------------------------------------------------------------------- |
 | Timeline             | 8–10 Dec 2026 (3 days)                                                                                   |
 | Commits on `main`    | 53                                                                                                       |
-| Feedback & specs     | 13 peer reviews (`feedback/001`–`013`), plus 6 design specs/notes                                        |
+| Reviews and specs    | reviews in `feedback/` (numbered, and `smells.md`); specs and design notes in `docs/`                    |
 | Runtime dependencies | **0** (Bun + SQLite + browser platform APIs)                                                             |
 | Dev dependencies     | **2** (`@types/bun`, `@happy-dom/global-registrator`)                                                    |
 | `src/` total         | 3,109 lines across 26 files (`857` kernel + `1,040` modules + `1,212` UI kit; 15 `package.json` exports) |

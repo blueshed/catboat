@@ -9,7 +9,7 @@ import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
 
 import { lists } from "../../examples/lists/server.ts";
-import { browser, enter, leave, part, sockets, states, type, until } from "../dom.ts";
+import { browser, drawn, enter, leave, part, sockets, states, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/lightsail-lists-${process.pid}`;
 const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
@@ -286,9 +286,11 @@ test("another's list says whose it is, and offers no name to change", async () =
   // as the page would hear it, of a list made by someone else
   const lists = $<LightsailDoc>("#lists");
   lists.hear({ doc: "lists", kind: "a-list", id: 7, body: { name: "Walks", by: "Sam", mine: 0 } });
+  await drawn();
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
   const head = document.createElement("the-list");
   for (const [name, value] of Object.entries({ name: "Walks", by: "Sam", mine: "0" })) head.setAttribute(name, value);
+  await drawn();
   expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
   // a name is asked about as it's written, whatever is in it
   const odd = document.body.appendChild(document.createElement("the-list"));
@@ -300,6 +302,7 @@ test("another's list says whose it is, and offers no name to change", async () =
   // a member whose link isn't mine to see is only a name
   const other = document.createElement("a-member");
   other.setAttribute("name", "Luke");
+  await drawn();
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
 });
 

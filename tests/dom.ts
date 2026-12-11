@@ -87,6 +87,9 @@ export async function until(so: () => unknown, what = "it") {
   throw new Error(`never so: ${what}`);
 }
 
+/** A thing draws once its attributes have changed, all together, a moment after: wait for that moment. */
+export const drawn = () => new Promise<void>((done) => queueMicrotask(done));
+
 /** A part of a thing's display, by name. */
 export const part = <T extends HTMLElement = HTMLElement>(thing: Element | null | undefined, name: string) =>
   thing!.shadowRoot!.querySelector(`[part~="${name}"]`) as T;

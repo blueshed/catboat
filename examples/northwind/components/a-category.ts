@@ -18,7 +18,7 @@ export class ACategory extends Thing {
       add.value = "";
     });
   }
-  attributeChangedCallback() {
+  render() {
     this.$("title").textContent = this.getAttribute("name");
     this.$("whose").textContent = this.getAttribute("description");
     this.$("add").hidden = this.getAttribute("mine") !== "1";

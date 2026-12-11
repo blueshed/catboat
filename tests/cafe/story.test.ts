@@ -1,4 +1,4 @@
-// examples/cafe: the twelve-line story in feedback/cafe-spec.md, plus every rule, snapshot, and refusal.
+// examples/cafe: the twelve-line story in docs/cafe-spec.md, plus every rule, snapshot, and refusal.
 import { afterEach, expect, test } from "bun:test";
 
 import { cafe } from "../../examples/cafe/server.ts";

@@ -44,29 +44,16 @@ export class ADish extends Thing {
     });
     penceField.addEventListener("blur", () => pricing(false));
 
-    const number = (field: HTMLInputElement, key: "price" | "count") => {
-      field.addEventListener("change", () => {
-        const raw = field.value.trim();
-        const n = Number(raw);
-        const was = this.getAttribute(key) ?? "0";
-        field.value = was;
-        if (raw !== "" && Number.isInteger(n) && String(n) !== was) this.write({ [key]: n });
-      });
-      field.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") field.value = this.getAttribute(key) ?? "0";
-        if (e.key === "Enter" || e.key === "Escape") field.blur();
-      });
-    };
-    number(penceField, "price");
-    number(this.$("count"), "count");
+    this.counts(penceField, "price");
+    this.counts(this.$("count"), "count");
   }
-  attributeChangedCallback() {
+  render() {
     const name = this.getAttribute("name") ?? "";
     const count = this.getAttribute("count") ?? "0";
     this.$("words").textContent = name;
     this.$("price").textContent = money(this.getAttribute("price"));
     const field = this.$<HTMLInputElement>("count");
-    field.value = count;
+    this.fillIn(field, count);
     field.setAttribute("aria-label", `${name} count`);
     this.$("eighty-six").hidden = count !== "0";
   }

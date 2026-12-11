@@ -9,7 +9,7 @@ export class ATicketLine extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     this.style.order = String(Number(this.getAttribute("ticket") ?? 0) * 2 + 1);
     this.$("qty").textContent = `${this.getAttribute("qty") ?? 1}×`;
     this.$("words").textContent = this.getAttribute("name");

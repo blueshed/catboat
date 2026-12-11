@@ -35,21 +35,22 @@ export class AMember extends Thing {
     told();
   }
   attributeChangedCallback(name: string, was: string | null) {
+    super.attributeChangedCallback();
+    // the points are told who I am: by the name I have now, not one I had
+    if (name === "name" && was) members.delete(was);
+  }
+  render() {
     const words = this.$<HTMLButtonElement>("words");
     const agent = this.hasAttribute("agent");
     const colour = this.getAttribute("colour") ?? undefined;
-    if (name !== "path") {
-      // the points are told who I am: by the name I have now, not one I had
-      if (name === "name" && was) members.delete(was);
-      if (this.hasAttribute("name") && colour)
-        members.set(this.getAttribute("name")!, {
-          key: Number(this.getAttribute("key")),
-          colour,
-          agent,
-          me: this.getAttribute("me") === "1",
-        });
-      told();
-    }
+    if (this.hasAttribute("name") && colour)
+      members.set(this.getAttribute("name")!, {
+        key: Number(this.getAttribute("key")),
+        colour,
+        agent,
+        me: this.getAttribute("me") === "1",
+      });
+    told();
     this.$("kind").innerHTML = agent ? AGENT : PERSON;
     this.$("kind").setAttribute("aria-label", agent ? "Agent" : "Person");
     words.textContent = this.getAttribute("name");

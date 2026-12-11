@@ -30,7 +30,10 @@ export class AMember extends Thing {
     field.addEventListener("blur", () => naming(false));
   }
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
+    super.attributeChangedCallback();
     if (name === "path" && was && now && was !== now && this.getAttribute("me") === "1") location.assign(now);
+  }
+  render() {
     const words = this.$<HTMLButtonElement>("words");
     words.textContent = this.getAttribute("name");
     words.disabled = !this.hasAttribute("path");

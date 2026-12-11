@@ -2,7 +2,7 @@
 // page places with no script, its three looks, where it invites; and a member's row.
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 
-import { enter, leave, part, type, until } from "../dom.ts";
+import { drawn, enter, leave, part, type, until } from "../dom.ts";
 
 type Doc = HTMLElement & { write: (kind: string, id: null, body: object) => Promise<void> };
 const wrote: unknown[] = [];
@@ -126,6 +126,7 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
   document.body.innerHTML = `<the-members as="list"><lightsail-doc doc="members"></lightsail-doc></the-members>`;
   fill(document.querySelector("lightsail-doc")!);
   const [root, me] = [...document.querySelectorAll("a-member")];
+  await drawn();
   expect([part<HTMLButtonElement>(root, "words").disabled, part<HTMLButtonElement>(me, "words").disabled]).toEqual([
     true,
     false,

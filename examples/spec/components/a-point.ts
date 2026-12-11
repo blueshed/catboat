@@ -30,7 +30,7 @@ export class APoint extends Thing {
   disconnectedCallback() {
     removeEventListener("members", this.#draw);
   }
-  attributeChangedCallback() {
+  render() {
     this.#draw();
   }
   draw() {

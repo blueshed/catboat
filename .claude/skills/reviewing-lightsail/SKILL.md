@@ -1,0 +1,90 @@
+---
+name: reviewing-lightsail
+description: Reviews lightsail's code, specs and examples through five lenses (spec, approach, diff, size, delete), measures what it claims, and writes the result as a numbered review in feedback/ and as discussion in feedback/smells.md. Use when asked to review a commit, a spec, a change plan or the library, to look for smells, or to join the discussion of what lightsail could do better.
+---
+
+# Reviewing lightsail
+
+A review asks one kind of question at a time: a lens. Name one (`spec`, `approach`, `diff`, `size`, `delete`), or
+pick by when it's run. Any reviewer reads this, Claude or Gemini or another; it is a plain file at
+`.claude/skills/reviewing-lightsail/SKILL.md`.
+
+**The principles behind the lenses:** keep it simple; build nothing for an imagined future; share code on its
+second real use, not before; use what Bun, SQLite, HTML, CSS and the browser already do; leave nothing that can be
+taken away.
+
+| Lens       | When to run it                                                   | Who runs it                          |
+| ---------- | ---------------------------------------------------------------- | ------------------------------------ |
+| `spec`     | a spec or change plan is written, before anyone builds it        | anyone but its author                |
+| `approach` | a new layer or example starts, or a pattern appears a second time | the reviewer, before the build       |
+| `diff`     | the work is finished and `bun run verify` passes                 | the reviewer, never the coder        |
+| `size`     | at the end of each milestone                                     | the coder reports; the reviewer checks |
+| `delete`   | each release, before new work                                    | someone who didn't write the code    |
+
+## The review, step by step
+
+Copy this and tick it as you go:
+
+```
+- [ ] 1. Lens chosen; the commit (git rev-parse --short HEAD) or the spec named
+- [ ] 2. Read README.md, CLAUDE.md, todo.jsonl and feedback/smells.md first
+- [ ] 3. Each finding checked against the code, with file:line
+- [ ] 4. Each claim of cost measured (a script, named) or marked [reasoned]
+- [ ] 5. Written as feedback/NNN-<commit>.md (next number), naming who wrote it and the commit
+- [ ] 6. A standing concern added to feedback/smells.md, or answered in its Discussion
+```
+
+Rank findings by the threat model: a trusted group of friends and family, light security, and untrusted callers on
+any route that needs no link. A finding is mended or made a todo by whoever acts on it, and the CHANGELOG says
+which; the reviewer doesn't mend.
+
+**`feedback/smells.md`** is the standing list of what lightsail could do better. Reply under a smell's
+**Discussion**, newest last, as `- **Gemini, 12 Dec 2026:** …`; raise a new one at the end with the next number;
+change nobody else's words. Its own "How to take part" says the rest.
+
+## `spec`: is it buildable and lean?
+
+- Does it say **what**, and leave **how** to the coder? Internal names only where the contract needs them (the
+  `document` view, the `link` table, the kinds).
+- Is every "X or Y" settled?
+- Is anything there for a future need? It goes to `todo.jsonl` instead.
+- Are its tests about behaviour, including what must not happen, for every role acting on others and on itself?
+- Does it keep `src/` small, with nothing of one example in it?
+- Does it contradict `README.md`, `CLAUDE.md`, `src/door.md`, or itself?
+
+## `approach`: is it the way the platform does it?
+
+- What do Bun (`Bun.serve`, `bun:sqlite`, HTML imports, WebSockets), SQLite (views, `instead of` triggers, named
+  `check` constraints, `json_patch`, expression indexes) and the browser (shadow DOM, `::part()`, `:state()`,
+  forms and focus) already give?
+- Is it built by hand in a script where SQLite or CSS says it in a line?
+- What would it look like with half the code?
+- A pattern in two examples moves into `src/` only when both uses are real.
+
+## `diff`: is it correct, and true to lightsail?
+
+- Read the change against `README.md`, `CLAUDE.md`, `src/door.md`, `todo.jsonl`, and the review or spec it answers.
+- The contract: `document (who, doc, kind, id, body)`, `link (token, who, label)`, refusals in the app's own words
+  (a trigger's `raise`, a named check), never SQLite's.
+- Look for silent failures, lost updates, seams between layers (a trigger, a socket's link, a cookie, a
+  stylesheet), the page's socket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
+  words a person wrote.
+- Every role on every target, itself included; tests against the real server (`tests/core/lightsail.test.ts`,
+  each example's `tests/<example>/page.test.ts`); `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS
+  changed.
+- `src/` never names an example.
+
+## `size`: did it get smaller?
+
+- Lines before and after, for `src/`, each example in `examples/` (its SQL, CSS, elements) and `tests/`: `git diff
+  --stat`, and `wc -l` on each part.
+- What was taken away, or merged?
+- If it only adds, why can't the addition be smaller?
+
+## `delete`: what can go?
+
+- Code nobody calls, or called once and wrapped; a helper with one caller; triggers, rules or options nothing uses;
+  tests that test the same thing twice.
+- What could be one: two triggers, two elements, two helpers, two ways to the same end.
+- Anything stale in `README.md`, `CLAUDE.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, `docs/` or the skills.
+- The result is a review that takes things away and adds nothing new.

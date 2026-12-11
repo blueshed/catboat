@@ -9,7 +9,7 @@ import { door } from "lightsail/door";
 import { members } from "lightsail/members";
 import { views } from "lightsail/views";
 
-import { enter, leave, part, until } from "../dom.ts";
+import { drawn, enter, leave, part, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
@@ -601,11 +601,12 @@ export { money };`,
   for (const view of doc.querySelectorAll("a-view")) view.remove();
 });
 
-test("a change's row: what it says, whose it is, what it did on a copy, and what it asks", () => {
+test("a change's row: what it says, whose it is, what it did on a copy, and what it asks", async () => {
   document.body.innerHTML = `<a-draft key="4" says="Ticks are green." by="Peter" via="claude" version="3"
     tried="It runs." code='{"an-item.js":"1 + 1","old.css":""}' mine="1"></a-draft>
     <a-draft key="5" by="Sam" code="not json"></a-draft>`;
   const [mine, sams] = [...document.querySelectorAll("a-draft")];
+  await drawn();
   const shown = (d: Element | undefined) =>
     ["words", "whose", "tried", "names", "code"].map((p) => part(d, p).textContent);
   expect(shown(mine)).toEqual([

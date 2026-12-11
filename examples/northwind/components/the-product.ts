@@ -30,7 +30,7 @@ export class TheProduct extends Fields {
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
     gone.addEventListener("change", () => this.write({ discontinued: gone.checked ? 1 : 0 }));
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     const mine = a("mine") === "1";
     this.$("title").textContent = a("name");

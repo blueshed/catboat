@@ -9,7 +9,7 @@ export class AShare extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     this.$("words").textContent = this.getAttribute("name");
   }
 }

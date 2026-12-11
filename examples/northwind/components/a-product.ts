@@ -15,7 +15,7 @@ export class AProduct extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     this.$<HTMLAnchorElement>("open").href = to(`product/${a("key")}`);
     this.$("words").textContent = a("name");

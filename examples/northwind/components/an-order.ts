@@ -14,7 +14,7 @@ export class AnOrder extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     const shipped = this.getAttribute("shipped");
     this.$<HTMLAnchorElement>("open").href = to(`order/${this.getAttribute("key")}`);
     this.$("words").textContent = this.getAttribute("company");

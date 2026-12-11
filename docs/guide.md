@@ -21,7 +21,8 @@ Each row is a thing in a document, as one person sees it: `body` is its JSON. Th
 - **Who can** is `select who`.
 - **Who hears** is the view's difference across a write, for what each person has open.
 
-A document is asked for one person at a time (`where who = ? and doc = ?`), so write the view so
+A document is asked for one person at a time (`where who = ? and doc = ?`), and someone with three or more
+open is asked for them all at once, so the view is worked out once for them. Write the view so
 that `who` reaches the tables: type the columns that hold ids (`integer`), index what the view
 joins by, and make a part the view uses twice a view of its own, not a `with`. `bun run bench`
 shows what a write costs.
@@ -288,7 +289,7 @@ itself; a point is its sayer's to change; a tick on it is somebody else's agreem
 everyone else has ticked is agreed. On the page a point is its words; beneath them who said it,
 in their colour, and its number; and a mark for each of the others, ticked or waited for.
 `spec.sql` is the whole of it beneath the page, but for who's in. It names nothing of lists: like
-lists, it imports only `lightsail/…`. Its story is `feedback/spec-story.md`.
+lists, it imports only `lightsail/…`. Its story is `docs/spec-story.md`.
 
 ```bash
 bun run spec
@@ -303,7 +304,7 @@ you're given (`menu`, `orders`, `order/<id>`, `kitchen`, `members`), and roles a
 a bearer holding their order's own link (`/order?link=…`), seeing only `order` read-only without
 touching the browser's cookie. `cafe.sql` is the whole of it beneath the page, but for who's in: a
 member's roles are what their invitation said. Its story and spec
-are `feedback/cafe-spec.md`.
+are `docs/cafe-spec.md`.
 
 ```bash
 bun run cafe

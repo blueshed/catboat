@@ -60,20 +60,20 @@ Peter (8 Dec 2026): "surely there is a confirmed sociolect for working in a cafe
 term below was checked against a trade glossary or till maker's own documentation; the story and
 spec use these and no others.
 
-| Word | Means |
-| --- | --- |
-| **front of house** | those who deal with customers: take orders, bring food, take money |
-| **kitchen** | back of house: those who make it |
-| **ring in** | enter an order at the till, which sends it to the kitchen |
-| **ticket** | the order as the kitchen has it (also chit, dupe) |
-| **fire** | start making an order |
-| **bump** | the kitchen clears a finished ticket from its screen; the order is then ready |
-| **up**, on **the pass** | ready: the pass is where the kitchen puts finished food and front of house collects it |
-| **run** | take it from the pass to the customer |
-| **void** | take an order, or something on it, off before it is made |
-| **count** | how many of a dish there are; it goes down with each one rung in, and at none it can't be |
-| **86** | out of a dish; it stays 86'd until it is given a count again |
-| **Preparing**, **Ready** | what a customer's screen says of their order, first one and then the other |
+| Word                     | Means                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| **front of house**       | those who deal with customers: take orders, bring food, take money                        |
+| **kitchen**              | back of house: those who make it                                                          |
+| **ring in**              | enter an order at the till, which sends it to the kitchen                                 |
+| **ticket**               | the order as the kitchen has it (also chit, dupe)                                         |
+| **fire**                 | start making an order                                                                     |
+| **bump**                 | the kitchen clears a finished ticket from its screen; the order is then ready             |
+| **up**, on **the pass**  | ready: the pass is where the kitchen puts finished food and front of house collects it    |
+| **run**                  | take it from the pass to the customer                                                     |
+| **void**                 | take an order, or something on it, off before it is made                                  |
+| **count**                | how many of a dish there are; it goes down with each one rung in, and at none it can't be |
+| **86**                   | out of a dish; it stays 86'd until it is given a count again                              |
+| **Preparing**, **Ready** | what a customer's screen says of their order, first one and then the other                |
 
 Sources: Toast ([restaurant slang](https://pos.toasttab.com/blog/on-the-line/restaurant-slang),
 [restaurant terms](https://pos.toasttab.com/blog/on-the-line/restaurant-terms),
@@ -111,12 +111,12 @@ yours to read, or to read and write.**
 
 ## 3. Who
 
-| Who | Is | Comes in by | Story |
-| --- | --- | --- | --- |
-| **Front of house** | a member with that role (Ana, Cara) | their own link | 1 |
-| **Kitchen** | a member with that role (Ben) | their own link | 1 |
-| **Customer** | whoever holds one order's link; not a member | that order's link | 4, 5 |
-| **Agent** | a member's agent link; it is that member | the door | 12 |
+| Who                | Is                                           | Comes in by       | Story |
+| ------------------ | -------------------------------------------- | ----------------- | ----- |
+| **Front of house** | a member with that role (Ana, Cara)          | their own link    | 1     |
+| **Kitchen**        | a member with that role (Ben)                | their own link    | 1     |
+| **Customer**       | whoever holds one order's link; not a member | that order's link | 4, 5  |
+| **Agent**          | a member's agent link; it is that member     | the door          | 12    |
 
 - **Roles add.** A member is front of house, kitchen, or both, and has the documents of each.
 - **The first member is front of house.** Front of house invites, and says which role or roles.
@@ -128,14 +128,14 @@ yours to read, or to read and write.**
 
 ## 4. Documents
 
-| Document | Front of house | Kitchen | Customer | Holds |
-| --- | --- | --- | --- | --- |
-| `menu` | write | write | | `a-dish`: name, price, count |
-| `orders` | write | | | `an-order`: label, status, total, how many dishes, path (its link) |
-| `order/<id>` | write | | | `the-order`: label, status, total, path. `an-order-line`: dish, name, qty, price, subtotal |
-| `order` | | | read | the same `the-order` (without its path) and `an-order-line`s, of their one order |
-| `kitchen` | | write | | `a-ticket`: label, status. `a-ticket-line`: its ticket, name, qty |
-| `members` | as in lists | as in lists | | `a-member`: name, front, kitchen, by, me, yours, path. `a-link` (an agent's) |
+| Document     | Front of house | Kitchen     | Customer | Holds                                                                                      |
+| ------------ | -------------- | ----------- | -------- | ------------------------------------------------------------------------------------------ |
+| `menu`       | write          | write       |          | `a-dish`: name, price, count                                                               |
+| `orders`     | write          |             |          | `an-order`: label, status, total, how many dishes, path (its link)                         |
+| `order/<id>` | write          |             |          | `the-order`: label, status, total, path. `an-order-line`: dish, name, qty, price, subtotal |
+| `order`      |                |             | read     | the same `the-order` (without its path) and `an-order-line`s, of their one order           |
+| `kitchen`    |                | write       |          | `a-ticket`: label, status. `a-ticket-line`: its ticket, name, qty                          |
+| `members`    | as in lists    | as in lists |          | `a-member`: name, front, kitchen, by, me, yours, path. `a-link` (an agent's)               |
 
 - **To have a document of your role's is to write it.** `menu`, `orders`, `order/<id>`, and
   `kitchen` need no flag saying so.
@@ -162,22 +162,22 @@ open ─▶ in ─▶ fired ─▶ up ─▶ run ─▶ paid
 
 An order is `open` while it is being rung in, and `in` once it is: then it is a ticket.
 
-| What | Through | On | Write | Refused with |
-| --- | --- | --- | --- | --- |
-| Add, change a dish | `menu` | `a-dish` | add, edit `{ name, price, count }` | `a dish needs a name`, `a dish with that name is already on the menu`, `a price can't be negative`, `a count can't be negative` |
-| Take a dish off | `menu` | `a-dish` | delete | `that dish is on an order` |
-| Open an order | `orders` | `an-order` | add `{ label }` | |
-| Name it | `order/<id>` | `the-order` | edit `{ label }` | `that order is already fired`, `that order is void` |
-| Add a dish to it | `order/<id>` | `an-order-line` | add `{ dish, qty }` | as naming it, and `no such dish`, `quantity must be at least one`, `that's 86'd`, `not enough left` |
-| Change how many | `order/<id>` | `an-order-line` | edit `{ qty }` | as adding |
-| Void a line | `order/<id>` | `an-order-line` | delete | as naming it, and, if it is the last on an order that is in, `void the order instead` |
-| Ring it in | `order/<id>` | `the-order` | edit `{ status: "in" }` | `an order needs at least one dish` |
-| Fire it | `kitchen` | `a-ticket` | edit `{ status: "fired" }` | `that ticket isn't waiting` |
-| Bump it | `kitchen` | `a-ticket` | edit `{ status: "up" }` | `fire it first` |
-| Run it | `order/<id>` | `the-order` | edit `{ status: "run" }` | `it isn't up yet` |
-| Take the money | `order/<id>` | `the-order` | edit `{ status: "paid" }` | `run it first` |
-| Void it | `order/<id>` | `the-order` | edit `{ status: "void" }` | `that order is already fired` |
-| Invite | `members` | `a-member` | add `{ name, front, kitchen }` | `only front of house invites`, `a member needs a name`, `somebody has that name`, `a member has a role` |
+| What               | Through      | On              | Write                              | Refused with                                                                                                                    |
+| ------------------ | ------------ | --------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Add, change a dish | `menu`       | `a-dish`        | add, edit `{ name, price, count }` | `a dish needs a name`, `a dish with that name is already on the menu`, `a price can't be negative`, `a count can't be negative` |
+| Take a dish off    | `menu`       | `a-dish`        | delete                             | `that dish is on an order`                                                                                                      |
+| Open an order      | `orders`     | `an-order`      | add `{ label }`                    |                                                                                                                                 |
+| Name it            | `order/<id>` | `the-order`     | edit `{ label }`                   | `that order is already fired`, `that order is void`                                                                             |
+| Add a dish to it   | `order/<id>` | `an-order-line` | add `{ dish, qty }`                | as naming it, and `no such dish`, `quantity must be at least one`, `that's 86'd`, `not enough left`                             |
+| Change how many    | `order/<id>` | `an-order-line` | edit `{ qty }`                     | as adding                                                                                                                       |
+| Void a line        | `order/<id>` | `an-order-line` | delete                             | as naming it, and, if it is the last on an order that is in, `void the order instead`                                           |
+| Ring it in         | `order/<id>` | `the-order`     | edit `{ status: "in" }`            | `an order needs at least one dish`                                                                                              |
+| Fire it            | `kitchen`    | `a-ticket`      | edit `{ status: "fired" }`         | `that ticket isn't waiting`                                                                                                     |
+| Bump it            | `kitchen`    | `a-ticket`      | edit `{ status: "up" }`            | `fire it first`                                                                                                                 |
+| Run it             | `order/<id>` | `the-order`     | edit `{ status: "run" }`           | `it isn't up yet`                                                                                                               |
+| Take the money     | `order/<id>` | `the-order`     | edit `{ status: "paid" }`          | `run it first`                                                                                                                  |
+| Void it            | `order/<id>` | `the-order`     | edit `{ status: "void" }`          | `that order is already fired`                                                                                                   |
+| Invite             | `members`    | `a-member`      | add `{ name, front, kitchen }`     | `only front of house invites`, `a member needs a name`, `somebody has that name`, `a member has a role`                         |
 
 Who may make each write is §4's table. Only `members` checks who is writing (`only front of house
 invites`), because both roles hold it.
@@ -220,19 +220,19 @@ Nothing else is asked of `src/`.
 
 Each line of the story can be done, and seen, by the people in it:
 
-| Story | Shown by |
-| --- | --- |
-| 1 | Ana invites Cara as front of house and Ben as kitchen; each comes in by their link and has their documents |
-| 2 | Cara and Ben each add a dish and change a count; each sees the other's change as it's made |
-| 3 | Ana rings in two croissants and an espresso; the menu's count of croissants is two fewer |
-| 4, 5 | The order's link opens the customer's page: that order, Preparing, and no other document |
-| 6 | Ana opens it in her own browser and is still Ana on her own page |
-| 7 | Ben fires the ticket; Ana's page and Cara's each say so without being asked |
-| 8 | Ana's write to fire or bump it changes nothing; so does Ben's to ring in, run, or take the money |
-| 9 | Ben bumps it; the customer's page says Ready without being asked; Cara runs it and takes the money |
-| 10 | Whatever the customer's page sends, nothing is changed |
-| 11 | With the last croissant rung in, another is refused as 86'd; Ben gives croissants a count of six, and it is rung in |
-| 12 | Ana's agent rings in an order through the door, and its write to fire it changes nothing |
+| Story | Shown by                                                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------------------------- |
+| 1     | Ana invites Cara as front of house and Ben as kitchen; each comes in by their link and has their documents          |
+| 2     | Cara and Ben each add a dish and change a count; each sees the other's change as it's made                          |
+| 3     | Ana rings in two croissants and an espresso; the menu's count of croissants is two fewer                            |
+| 4, 5  | The order's link opens the customer's page: that order, Preparing, and no other document                            |
+| 6     | Ana opens it in her own browser and is still Ana on her own page                                                    |
+| 7     | Ben fires the ticket; Ana's page and Cara's each say so without being asked                                         |
+| 8     | Ana's write to fire or bump it changes nothing; so does Ben's to ring in, run, or take the money                    |
+| 9     | Ben bumps it; the customer's page says Ready without being asked; Cara runs it and takes the money                  |
+| 10    | Whatever the customer's page sends, nothing is changed                                                              |
+| 11    | With the last croissant rung in, another is refused as 86'd; Ben gives croissants a count of six, and it is rung in |
+| 12    | Ana's agent rings in an order through the door, and its write to fire it changes nothing                            |
 
 Plus what the story implies:
 

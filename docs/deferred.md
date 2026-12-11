@@ -11,7 +11,7 @@ filtered reads with no new concept:
 - **Named buckets:** `orders/open`, `orders/today`, `kitchen` — fixed `where` clauses inside the
   view.
 - **Resource-addressed documents:** `order/12`, `table/4`, `list/1`, `spec/1` — the `doc` string
-  *is* the parameter, because the view can enumerate every finite resource that exists.
+  _is_ the parameter, because the view can enumerate every finite resource that exists.
 
 Two existing todos sit right at this edge:
 
@@ -49,7 +49,7 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
 3. **Parameterized document queries.**
    Allow named parameterized queries alongside (or instead of) the single view, keyed by
    `(who, doc, params)` — e.g. `open(me, "orders", { status: "open", since })` or a `(kind, key,
-   params)` split.
+params)` split.
    - **Pro:** solves arbitrary parameters and todo 14 together, and pairs naturally with URL-path SSR
      (todo 26).
    - **Con:** breaks "one SQL view is the whole app"; requires parameter validation, canonical keying

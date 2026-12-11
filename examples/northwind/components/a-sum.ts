@@ -14,7 +14,7 @@ export class ASum extends Thing {
   constructor() {
     super(display);
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     this.$<HTMLAnchorElement>("open").href = to(`employee/${a("employee")}`);
     this.$("state").textContent = a("month");

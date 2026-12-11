@@ -41,7 +41,7 @@ export class TheEmployee extends Thing {
       this.dispatchEvent(new CustomEvent("invite", { detail: this.getAttribute("name"), bubbles: true })),
     );
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     this.$("title").textContent = a("name");
     this.$("role").textContent = a("title");
@@ -56,7 +56,7 @@ export class TheEmployee extends Thing {
         Object.assign(document.createElement("option"), { value: String(b.id), textContent: b.name }),
       ),
     );
-    select.value = a("reports_to") ?? "";
+    this.fillIn(select, a("reports_to") ?? "");
     // the VP reports to nobody, and that isn't a choice
     select.hidden = a("top") !== "1" || !a("reports_to");
     boss.hidden = !select.hidden;

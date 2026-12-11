@@ -44,7 +44,7 @@ export class TheOrder extends Fields {
     });
     this.ask(this.$("ship"), { shipped: 1 }, () => `order ${this.getAttribute("key")}`);
   }
-  attributeChangedCallback() {
+  render() {
     const a = (k: string) => this.getAttribute(k);
     const us = a("us") === "1";
     const open = a("open") === "1";
@@ -70,7 +70,7 @@ export class TheOrder extends Fields {
         Object.assign(document.createElement("option"), { value: String(s.id), textContent: s.name }),
       ),
     );
-    select.value = a("ship_via") ?? "";
+    this.fillIn(select, a("ship_via") ?? "");
     select.disabled = !open;
     this.fill(open);
   }

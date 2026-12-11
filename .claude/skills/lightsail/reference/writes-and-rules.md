@@ -1,0 +1,75 @@
+# Writes and refusals
+
+## Contents
+
+- [A write](#a-write)
+- [A trigger per document and kind](#a-trigger-per-document-and-kind)
+- [Nothing changed](#nothing-changed)
+- [Refusals in words](#refusals-in-words)
+
+Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `tests/northwind/story.test.ts`.
+
+## A write
+
+A write is an `insert` (add), `update` (edit) or `delete` (remove) on `document`, made by one who:
+
+- **Add**: no id. `new.body` is the fields given.
+- **Edit**: an id and some fields. `new.body` is the old body with those fields merged in (`json_patch`). Read
+  every field from `new.body`, and compare it with `old.body`. A field given as `null` is taken out, so
+  `new.body ->> 'note'` is null.
+- **Remove**: an id and no body.
+
+An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check
+the writer itself.
+
+Test each rule in SQL, through `s.write(who, { doc, kind, id, body })`, before there is a page.
+
+## A trigger per document and kind
+
+```sql
+create trigger add_line instead of insert on document
+when new.doc like 'order/%' and new.kind = 'an-order-line'
+  -- only for whoever may read the order: anyone else's write finds no trigger, and changes nothing
+  and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
+  select raise(abort, 'only we change an order') where not exists (select 1 from us where who = new.who);
+  select raise(abort, 'a shipped order is only read')
+    from orders where id = cast(substr(new.doc, 7) as integer) and shipped is not null;
+  select raise(abort, 'a discontinued product can''t be ordered')
+    from product where id = new.body ->> 'product' and discontinued;
+  insert into order_line (ord, product, price, qty) …;
+end;
+```
+
+- Guard every trigger's `when` by document and kind. Every trigger on `document` hears every write, lightsail's
+  own `members` triggers too. A trigger guarded by kind alone also fires for that kind in another document.
+- Split the edits of one kind by the field that changed:
+  `when … and new.body ->> 'reports_to' is not old.body ->> 'reports_to'` (Northwind's `change_employee`). When
+  two triggers' `when` both hold, both run.
+- A thing is removed only through the documents its delete trigger allows. Northwind's lines are removed only
+  through `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
+- In a subquery, name each column's table: `where l.ord = old.id`, never a bare `id`. SQLite reads a bare `id` as
+  the nearest table's. The café's "void the order instead" counts the wrong rows that way (not yet: todo 72).
+
+## Nothing changed
+
+A write that changes no row is refused as `nothing changed`, before anyone is asked. So an `update` in a trigger
+says `is not` for each field it sets:
+
+```sql
+update product set price = new.body ->> 'price', stock = new.body ->> 'stock'
+  where id = old.id and (price is not new.body ->> 'price' or stock is not new.body ->> 'stock');
+```
+
+At the door, an agent is told more exactly which nothing it was: no such document, no such thing, or "it is
+already so, or those fields are read, not written".
+
+## Refusals in words
+
+- Refuse with `select raise(abort, '…') where …`, in the words the business would say. The page and the agent are
+  told them as they are, so write them for both.
+- What a person may do is decided here, never in the page. The page hides what the body says can't be. A refusal
+  is for what slips past.
+- Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
+  can't call `date('now')`.
+- Where SQL can't do it alone (a change to the store's shape), `s.around((me, write, run) => …)` wraps each
+  write, and `throw new No("…")` refuses in words. `No` is from `lightsail`.

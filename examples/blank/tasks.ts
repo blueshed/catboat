@@ -212,7 +212,7 @@ define("a-task", class extends Thing {
   disconnectedCallback() {
     removeEventListener("hashchange", this.#here);
   }
-  attributeChangedCallback() {
+  render() {
     const steps = JSON.parse(this.getAttribute("steps") || "[]");
     const at = this.getAttribute("at");
     const all = steps.length > 0 && steps.every((s) => s.done);
@@ -255,7 +255,7 @@ define("the-task", class extends Thing {
       this.$(m).ariaPressed = String(m === mode);
     }
   }
-  attributeChangedCallback() {
+  render() {
     this.named(this.$("name"), true);
   }
 });`;
@@ -521,7 +521,7 @@ define("a-step", class extends Thing {
   tick() {
     this.$("toggle").click();
   }
-  attributeChangedCallback() {
+  render() {
     const said = (name) => this.getAttribute(name) ?? "";
     const list = (name) => JSON.parse(said(name) || "[]");
     const done = said("done") === "1";

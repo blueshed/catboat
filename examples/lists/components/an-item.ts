@@ -34,7 +34,7 @@ export class AnItem extends Thing {
   get done() {
     return this.getAttribute("done") === "1";
   }
-  attributeChangedCallback() {
+  render() {
     const text = this.getAttribute("text") ?? "";
     this.$("words").textContent = text;
     this.$("toggle").ariaChecked = String(this.done);

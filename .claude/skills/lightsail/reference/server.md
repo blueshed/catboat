@@ -1,0 +1,77 @@
+# The server
+
+## Contents
+
+- [The order](#the-order)
+- [Pages](#pages)
+- [The door and files](#the-door-and-files)
+- [A store](#a-store)
+- [Steps](#steps)
+
+Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.ts` with a key, files and a step.
+
+## The order
+
+```ts
+const db = new Database(file);
+db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+members(db, sql, { root });
+if (!db.query(`select 1 from employee`).get()) db.run(data);
+const s = lightsail(db);
+Bun.serve({
+  port,
+  routes: {
+    ...s.page("/", page, { fresh: dev }),
+    ...s.page("/customer", customerPage, { fresh: dev, carried: true }),
+    ...s.routes,
+    "/mcp/:link": door(s, words),
+  },
+  websocket: s.websocket,
+});
+```
+
+- Run steps (`forward`) before `members`, because they change the tables the SQL then reads.
+- Call `members` before `lightsail`. `lightsail(db)` asks `document` at once, and a key is given once for a store.
+- Put a new store's rows in after `members`, which made their tables.
+- Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
+
+## Pages
+
+- `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<lightsail-doc doc>` in it arrives
+  filled with that document's things, for whoever opens it.
+- `fresh: dev` reads the page again at each request. Without it, the page is read once.
+- `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link alone, and leaves
+  the browser's own link (its cookie) alone. It has its own socket and sends no referrer.
+- `s.routes` is `/in/:link` (signs a browser in by a person's link, then goes to `/`), `/out` (signs it out; POST,
+  from the page) and `/live` (the page's socket).
+
+## The door and files
+
+- `door(s, words)`: `words` is the app's `.md` as text, or a function that answers it.
+- To keep files, spread `...files(s, store)` (the `/file/:name` route) into the routes, with `folder(path)` or a
+  bucket as the store. Give the door `paths(s)` too, so an agent can keep one: `door(s, words, paths(s))`.
+- A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
+
+## A store
+
+- Each example keeps its store beside its code unless an environment variable says where (`NORTHWIND`, `LISTS`).
+  Each runs on a port of its own (Northwind 3460, lists 3430), unless `PORT` says otherwise.
+- `ROOT_TOKEN` is the first member's link. The examples use `foo` on your own machine. With
+  `NODE_ENV=production` it must be given, or the server stops.
+- Never print or commit a store, its links, or `ROOT_TOKEN`.
+
+## Steps
+
+The view and its triggers are made again at each start. The tables are not. A change to a table that holds rows
+is a step: named, run once, and recorded in `brought_forward`:
+
+```ts
+forward(db)("an item may hold a file", () => {
+  if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
+});
+```
+
+- The SQL's `create table` says the new shape too, so a new store is made as it is now. A new store counts every
+  step as run.
+- A step turns `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux.
+- Try a step on a copy of an old store before it goes live.

@@ -14,7 +14,7 @@ export class TheList extends Thing {
     super(display);
     this.names(this.$("name"));
   }
-  attributeChangedCallback() {
+  render() {
     this.named(this.$("name"), this.getAttribute("mine") === "1");
     this.$("whose").textContent = `${this.getAttribute("by")}’s`;
   }
