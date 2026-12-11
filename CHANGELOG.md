@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **The README is the second draft.** Peter: "We could rationalize the readme version - 2 was better than 1".
+  It says what lightsail is and how to start before how it works, with blank grown by an agent or by the
+  demo scripts. Brought up to date: Northwind in its examples, `blank:northwind`, and the skill in its documents;
+  `readme2.md` is gone into it.
 - **Blank takes a multi-route app: Northwind, written in as one change.** Peter: "I would like blank to take a
   multi-route app - and yes let's build the skill for building an spa". Four parts of the library, each his choice:
   - **The router is the library's**, `lightsail/route`: a route is `#/` and a document's name, opened in the

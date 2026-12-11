@@ -6,124 +6,21 @@
   </picture>
 </h1>
 
-**Share state for users and their agents!**
+**Realtime multiplayer apps on SQLite — built for small groups and their AI agents.**
 
-lightsail is for apps that a few people share: a family's shopping list, a café's orders, a plan worked
-out together. You write the app as SQL tables and a web page. lightsail keeps each person's page up to
-date as the data changes, and lets their AI agents read and write the same data, with the same
-permissions.
+Lightsail turns a single SQLite database into a live, multiplayer web app with invite-only auth, file
+uploads, and a built-in MCP server for AI agents. There is no build pipeline, no ORM, and zero runtime
+dependencies — just [Bun](https://bun.sh), SQLite, and standard Web Components.
 
-## How it works
+Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
+app while you use it. Every schema and UI change is tested on an in-memory copy of your database,
+previewed in a sandboxed iframe, and shipped live only when a human clicks **Approve**.
 
-Here is one list in the lists example, from the query to the page and back.
+---
 
-**The query.** The app's SQL has a view named `document`. For each person, it says what they may see,
-as JSON:
+## Quick Start
 
-```sql
-create view document (who, doc, kind, id, body) as
-select a.who, 'list/' || l.id, 'the-list', l.id, l.body from asks a join a_list l on l.who = a.member
-union all
-select a.who, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text, 'done', i.done, 'file', i.file)
-  from asks a join sees s on s.who = a.member join item i on i.list = s.list
-union all
--- … who the list is shared with, and who's in
-```
-
-**The DOM.** A page that opens `list/1` gets those rows as elements, the kind as the tag and the body
-as attributes:
-
-```html
-<lightsail-doc doc="list/1">
-  <the-list key="1" name="Saturday" by="Root" mine="1" colour="1"></the-list>
-  <an-item key="1" text="bread" done="0"></an-item>
-  <an-item key="2" text="milk" done="0"></an-item>
-  <a-share key="2" name="Sam" mine="1" colour="2"></a-share>
-</lightsail-doc>
-```
-
-**The component.** Each tag is a web component that draws itself from its attributes, and writes when
-it's used (`an-item`, without its file and its ×):
-
-```ts
-export class AnItem extends Thing {
-  static observedAttributes = ["text", "done", "file"];
-  constructor() {
-    super(display);
-    this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
-  }
-  get done() {
-    return this.getAttribute("done") === "1";
-  }
-  attributeChangedCallback() {
-    this.$("words").textContent = this.getAttribute("text") ?? "";
-    this.$("toggle").ariaChecked = String(this.done);
-  }
-}
-```
-
-**A write.** Ticking milk sends `{"doc":"list/1","kind":"an-item","id":"2","body":{"done":1}}` over the
-websocket. lightsail runs it as one SQL statement on the view, and the app's trigger says what it does
-to the tables, or refuses it:
-
-```sql
-create trigger change_item instead of update on document when new.kind = 'an-item' begin
-  update item set text = trim(new.body ->> 'text'), done = new.body ->> 'done', file = new.body ->> 'file'
-    where id = old.id and (text is not trim(new.body ->> 'text') or done is not new.body ->> 'done'
-      or file is not new.body ->> 'file');
-end;
-```
-
-Then lightsail asks the view again for each page that is open, and sends each page only what changed
-for it. Every page with `list/1` open gets
-`{"doc":"list/1","kind":"an-item","id":2,"body":{"text":"milk","done":1,"file":null}}`, one attribute
-changes, `<an-item key="2" text="milk" done="1">`, and the component redraws.
-
-The DOM is built from a SQL query and displayed by web components, while a websocket keeps the DOM up
-to date and each web component listens for and reflects those changes.
-
-**Any shape.** The body is JSON, so a document holds things of any kind, and a thing can hold others: a
-field that is a thing, or a list of them, becomes child elements. An aisle that holds its items:
-
-```sql
-json_object('name', a.name, 'items', json((
-  select json_group_array(json_object('kind', 'an-item', 'id', i.id, 'body', json_object('text', i.text)))
-  from item i where i.aisle = a.id)))
-```
-
-```html
-<an-aisle key="1" name="dairy">
-  <an-item key="1" text="milk"></an-item>
-  <an-item key="2" text="cheese"></an-item>
-</an-aisle>
-```
-
-**An agent.** An AI agent connects over MCP and makes the same write, as the person who gave it its
-link: `edit_thing {"doc": "list/1", "kind": "an-item", "id": 2, "body": {"done": 1}}`. The same trigger
-answers it, and the same pages change.
-
-SQL is the transaction. The document is the communication. lightsail is the join between them.
-
-The [guide](docs/guide.md) explains each part in detail.
-
-## What you get
-
-- **A live page.** Each person sees what is shared with them. A change shows on every open page as
-  soon as it is written.
-- **Invitation by link.** A person is let into an app by a link someone in it sends them. There are no
-  passwords and no sign-up.
-- **AI agents as users.** An agent connects over MCP with a link a person gives it, and reads and writes
-  as that person. It cannot see links, invite anyone, or approve a change.
-- **Files.** A file attached to an item is seen by whoever may see that item.
-- **An app that changes while it is used.** An app can keep its own CSS, HTML, JavaScript and SQL in
-  its database. An agent writes a change; a person tries it on a copy of the data and approves it; it
-  reaches every open page. There is no rebuild and no redeploy. The blank example below starts this way,
-  with nothing.
-
-## Try it
-
-You need [Bun](https://bun.sh). Bun's own SQLite keeps the data in one file, and files people attach
-are kept in a folder or a bucket.
+Requires [Bun](https://bun.sh) — nothing else to install or run.
 
 ```bash
 git clone https://github.com/blueshed/lightsail
@@ -132,55 +29,142 @@ bun install
 bun run dev
 ```
 
-Open <http://localhost:3430/in/foo>. You are the first person in a shared-lists app. Make a list,
-invite someone by name (tap their name to copy their link), and share the list with them. Open their
-link in another browser. Change the list in one, and it changes in the other.
+Open <http://localhost:3430/in/foo> to sign in as the first member of the shared-lists app. Create a
+list, invite someone by name, click their name to copy their login link, and open it in a second
+browser window — changes sync between both windows instantly.
 
-### Or have your agent build one
+### Watch an app build itself from a blank page
 
 ```bash
 bun run blank
 ```
 
-It prints two addresses: your link, and an MCP address for your agent. Your link opens a blank page.
-Add the MCP address to your agent (in Claude Code: `claude mcp add --transport http blank <mcp>`), and
-ask it for what you want. Each change it writes waits behind a button at the top of your page, to be tried and
-approved.
+This prints two URLs: your login link and an MCP endpoint (`<door>`) for an AI agent. Open your login
+link to see an empty canvas with your avatar menu in the top right.
 
-Three scripts write changes to the same MCP address, so you can try it without an agent. Approve each before running the next: aisles and
-tasks are built on lists.
+- **With an AI agent (e.g. Claude Code):**
 
-```bash
-bun run blank:lists <mcp>    # shared lists
-bun run blank:aisles <mcp>   # aisles: an aisle holds its items
-bun run blank:tasks <mcp>    # tasks: steps that wait on each other
+  ```bash
+  claude mcp add --transport http blank <door>
+  ```
+
+  Ask it to build whatever you want (_"a shared shopping list"_, _"a project board with steps that wait
+  on each other"_). Proposed changes appear in the **Drafts** menu at the top right — click **Try** to
+  preview against a copy of your data, then **Approve** to push it live to everyone.
+
+- **Without an MCP client (built-in demo scripts):**
+  Run these three scripts one by one (clicking **Approve** in the browser after each) to watch an empty
+  store grow into shared lists, grouped grocery aisles, and a multiplayer task-dependency board:
+  ```bash
+  bun run blank:lists <door>    # shared lists & items
+  bun run blank:aisles <door>   # group items into aisles
+  bun run blank:tasks <door>    # visual task-dependency wall (run & edit modes)
+  ```
+  Or, into a fresh blank page, a whole multi-route app in one change: Northwind's orders, customers,
+  products and suppliers, with its 830 orders and a page for each customer:
+  ```bash
+  bun run blank:northwind <door>
+  ```
+
+---
+
+## Why Lightsail?
+
+- **SQL is your entire backend.** Define one SQLite `document` view for who can see what, and
+  `INSTEAD OF` triggers for who can change what. Reads, writes, permissions, validation messages, and
+  realtime diffs all come from that single view.
+- **Realtime by default, no frontend framework.** Pages arrive server-side rendered and stay synced
+  over WebSockets via standard Web Components (`<lightsail-doc>`).
+- **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
+  sign-up forms. Optional at-rest link encryption via `LINK_KEY`.
+- **First-class AI agents (MCP).** Every app exposes a stateless MCP endpoint (`/mcp/<token>`). Agents
+  read and write through the exact same SQL rules as humans, but cannot see private links, invite
+  members, or approve changes.
+- **Live, sandbox-reviewed changes.** With `lightsail/views`, an agent can propose SQL migrations,
+  views, CSS, and Web Components as one atomic change. Lightsail verifies the SQL on an in-memory clone
+  of your store, runs the UI in an opaque-origin `<iframe>`, and applies it live in a single transaction
+  when approved — no rebuild or redeploy.
+- **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
+  bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
+- **Zero runtime dependencies.** One Bun process and one SQLite file you can back up with `cp`.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+  P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["Lightsail"]
+  A["AI Agent\n(MCP over HTTP)"] <-->|"Same messages"| J
+  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["SQLite document view\n(who, doc, kind, id, body)"]
+  D --> T["App Tables & Triggers"]
 ```
 
-## Four examples
+Every app defines one view describing what each user sees:
 
-| Example                         | Run                 | What it shows                                                                  |
-| ------------------------------- | ------------------- | ------------------------------------------------------------------------------ |
-| [lists](examples/lists)         | `bun run dev`       | Shared lists, members, files on an item                                        |
-| [blank](examples/blank)         | `bun run blank`     | An app that starts empty and is built by an agent, change by change            |
-| [spec](examples/spec)           | `bun run spec`      | People and agents agreeing a document, point by point                          |
-| [the café](examples/cafe)       | `bun run cafe`      | Roles (front of house, kitchen) and customers who follow their order           |
-| [Northwind](examples/northwind) | `bun run northwind` | A company's orders as one page of routes; who sees what by who reports to whom |
+```sql
+create view document (who, doc, kind, id, body) as
+select m.id, 'lists', 'a-list', l.id, json_object('name', l.name)
+from member m join list l on l.maker = m.id;
+```
 
-Each signs in at `/in/foo` on its own port (lists 3430, blank 3433, spec 3440, café 3450, Northwind 3460).
+1. **Read:** Lightsail queries `document` for the current user and renders the initial HTML on the
+   server.
+2. **Write:** A browser component or MCP agent sends `{ doc, kind, id, body }`. Lightsail runs an
+   `INSERT`, `UPDATE`, or `DELETE` against `document`; your `INSTEAD OF` triggers validate and commit.
+3. **Sync:** Lightsail diffs every open `(who, doc)` view and pushes only what changed over WebSockets.
 
-## Is it for you?
+See the [Developer Guide](docs/guide.md) for the full API and the [Architecture Overview](docs/architecture.md)
+for diagrams of the diff loop, nesting, security boundaries, and sandboxed preview frame.
 
-It is for small groups who trust each other: a family, a team, a club, a few people and their agents.
-It is not for a public site with thousands of strangers.
+---
 
-## Putting it online
+## Examples
 
-Set `ROOT_TOKEN` (the first person's link: long and unguessable), and say where files are kept
-(`FILES`, a folder that lasts, or `S3_BUCKET`). With `NODE_ENV=production` an app won't start without
-`ROOT_TOKEN`. Online, blank doesn't print its MCP address: set `WRITER_TOKEN`, and the address is
-`/mcp/<WRITER_TOKEN>`. [`.env.example`](.env.example) explains each setting.
+| Example                         | Command             | Port | What it demonstrates                                                                  |
+| ------------------------------- | ------------------- | ---: | ------------------------------------------------------------------------------------- |
+| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                              |
+| [blank](examples/blank)         | `bun run blank`     | 3433 | Empty app grown live via MCP into lists, aisles, and a DAG task wall                  |
+| [spec](examples/spec)           | `bun run spec`      | 3440 | Multi-party spec writing where humans and AI agents agree point-by-point              |
+| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen) + live order-tracking links for guests          |
+| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page |
 
-## Working on lightsail
+In local development, every example signs in as the first member at `/in/foo`.
 
-[CLAUDE.md](CLAUDE.md) is how work is done here: the files, the tests (`bun run verify`), and the rules.
-The [CHANGELOG](CHANGELOG.md) says what changed and why.
+---
+
+## Who Is It For?
+
+Lightsail is built for **small, trusted groups** — families, small teams, clubs, and their AI agents —
+who want fast, self-hosted, malleable software without managing cloud infrastructure or frontend build
+chains. It is not designed for public consumer sites with thousands of untrusted users.
+
+---
+
+## Deploying
+
+Set these environment variables in production (see [`.env.example`](.env.example) for all options):
+
+- `NODE_ENV=production` — disables default dev tokens and suppresses login URLs in logs.
+- `ROOT_TOKEN` — required in production; the first member's private login link (`/in/<ROOT_TOKEN>`).
+- `WRITER_TOKEN` — for `blank`; sets the agent MCP endpoint (`/mcp/<WRITER_TOKEN>`).
+- `FILES` or `S3_BUCKET` — persistent folder or S3 bucket for uploaded files.
+- `LINK_KEY` _(optional)_ — encrypts stored links at rest in SQLite.
+
+---
+
+## Documentation & Development
+
+- [docs/guide.md](docs/guide.md) — building apps with Lightsail (views, triggers, components, routes, files, MCP)
+- [docs/architecture.md](docs/architecture.md) — system architecture, diagrams, and security model
+- [.claude/skills/lightsail/](.claude/skills/lightsail/SKILL.md) — the skill an AI agent loads to build an app,
+  step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
+  and the same app written into a blank page
+- [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules
+- [CHANGELOG.md](CHANGELOG.md) — full history of changes and design decisions
+
+Run the full verification gate (formatting, typechecking, and tests at 100% line & function coverage):
+
+```bash
+bun run verify
+```
