@@ -18,8 +18,7 @@ it is a different reader, and the two aren't merged.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
   reviews are written, naming who wrote it and the commit it reviewed. What it found is mended or made a todo,
   and the CHANGELOG says which. How to review is the `reviewing-lightsail` skill
-  (`.claude/skills/reviewing-lightsail/SKILL.md`, a plain file any reviewer reads); `feedback/smells.md` is what
-  we would do better, discussed there by Claude, Gemini and Peter. Specs, stories and design notes are in `docs/`.
+  (`.claude/skills/reviewing-lightsail/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **`live` is what Railway runs.** Both apps deploy from it (`blank` and `lists`, each with its own
   store on its own volume); a push to `live` moves both. It moves to `main` on Peter's word.

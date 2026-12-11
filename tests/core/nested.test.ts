@@ -264,11 +264,13 @@ test("a person's JSON, said through as JSON, makes no other element and no handl
     // a kind and an id, but no body: an object of its own, not a thing
     tag: { kind: "foo-bar", id: 1 },
     onclick: "alert(2)",
+    ONLOAD: "alert(3)",
     "a b": 1,
     words: "fine",
+    on_order: 5,
   };
   expect(held(body)).toEqual([]);
-  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words"]);
+  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order"]);
 });
 
 test("a thing inside another asks where it stands, by its own kind and key", () => {

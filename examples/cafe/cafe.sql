@@ -259,7 +259,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' begin
     from orders where id = cast(substr(old.doc, 7) as integer) and status not in ('open', 'in');
   select raise(abort, 'void the order instead')
     from orders where id = cast(substr(old.doc, 7) as integer) and status = 'in'
-      and (select count(*) from order_line where ord = id) = 1;
+      and (select count(*) from order_line l where l.ord = orders.id) = 1;
   update dish set count = count + old.body ->> 'qty' where id = old.body ->> 'dish';
   delete from order_line where id = old.id;
 end;

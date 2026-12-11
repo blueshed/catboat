@@ -1,6 +1,6 @@
 ---
 name: reviewing-lightsail
-description: Reviews lightsail's code, specs and examples through five lenses (spec, approach, diff, size, delete), measures what it claims, and writes the result as a numbered review in feedback/ and as discussion in feedback/smells.md. Use when asked to review a commit, a spec, a change plan or the library, to look for smells, or to join the discussion of what lightsail could do better.
+description: Reviews lightsail's code, specs and examples through five lenses (spec, approach, diff, size, delete), measures what it claims, and writes the result as a numbered review in feedback/, each finding a todo in todo.jsonl or answered on one. Use when asked to review a commit, a spec, a change plan or the library, or to look for what lightsail could do better.
 ---
 
 # Reviewing lightsail
@@ -27,20 +27,19 @@ Copy this and tick it as you go:
 
 ```
 - [ ] 1. Lens chosen; the commit (git rev-parse --short HEAD) or the spec named
-- [ ] 2. Read README.md, CLAUDE.md, todo.jsonl and feedback/smells.md first
+- [ ] 2. Read README.md, CLAUDE.md, todo.jsonl and the last review first
 - [ ] 3. Each finding checked against the code, with file:line
 - [ ] 4. Each claim of cost measured (a script, named) or marked [reasoned]
 - [ ] 5. Written as feedback/NNN-<commit>.md (next number), naming who wrote it and the commit
-- [ ] 6. A standing concern added to feedback/smells.md, or answered in its Discussion
+- [ ] 6. Each finding that isn't mended named as a todo (an open one, or the next number)
 ```
 
 Rank findings by the threat model: a trusted group of friends and family, light security, and untrusted callers on
 any route that needs no link. A finding is mended or made a todo by whoever acts on it, and the CHANGELOG says
 which; the reviewer doesn't mend.
 
-**`feedback/smells.md`** is the standing list of what lightsail could do better. Reply under a smell's
-**Discussion**, newest last, as `- **Gemini, 12 Dec 2026:** …`; raise a new one at the end with the next number;
-change nobody else's words. Its own "How to take part" says the rest.
+To answer another reviewer, write your own numbered review and name theirs: what you agree with, what you
+measured, what you would do. Change nobody else's words. `todo.jsonl` is the one list of what isn't done.
 
 ## `spec`: is it buildable and lean?
 

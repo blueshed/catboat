@@ -21,8 +21,8 @@ const isThing = (v: unknown): v is Held =>
   (v as Held).id != null &&
   "body" in v;
 
-/** A field that can be an attribute: a plain name, and never a handler's (`on…`), whoever wrote it. */
-const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on/i.test(name);
+/** A field that can be an attribute: a plain name, and never a handler's (`on` and letters), whoever wrote it. */
+const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on[a-z]*$/i.test(name);
 
 /** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
 const things = (v: unknown): Held[] | null =>

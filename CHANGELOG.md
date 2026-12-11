@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- **Three bugs the review found, fixed.** Peter: "Yes, bugs first".
+  - **A change tried can't say a link** (todo 88, raised by Gemini). The copy a draft is tried on changed only
+    members' links; an app's own (Northwind's customers', the café's orders') were live in it, and a draft's SQL
+    could put one in the words it is answered with. Now every column named `token`, in any table, holds a link of
+    the copy's own. What is left of todo 88: a draft's SQL can still put another member's rows in those words.
+  - **The café's "void the order instead" fires** (todo 72). It counted the lines whose own id was the order's;
+    it counts the order's lines now, and its test has ids that differ, so it failed before.
+  - **Northwind says what is on order** (todo 85). A field beginning `on` was taken for a handler's name; only
+    `on` and letters is, so `on_order` reaches its element and `onclick` still doesn't.
+- **One list of what isn't done: `todo.jsonl`.** Peter: "Have we just grown our todo list and smell.md? We were
+  trying to keep lightsail and small as possible and kiss and dry?" and "fold smells into todos". Each smell's
+  better way is in its todo, `feedback/smells.md` is gone, and a reviewer answers another with a numbered review.
+  Two new: todo 87 (nesting found by reading the text) and todo 88, raised by Gemini: a draft tried can read the
+  store's links and private rows, as its tried words.
 - **What we would do better, as a list we keep: `feedback/smells.md`.** Peter: "In order to determine what has
   changed a diff is performed - is their no clever short cut for this? … Surely a review of the library code and
   the examples would provide these insights and give use the ability to research solutions? points-of-concern.md

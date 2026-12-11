@@ -407,7 +407,9 @@ test("12: Ana's agent rings in an order through the door, and its write to fire 
 });
 
 test("counts, voiding, dual roles, and every refusal in §5", async () => {
-  const { ana, ben, page } = await morning();
+  const { ana, ben, page, db } = await morning();
+  // an order long paid, so an order's id and its lines' ids differ
+  db.run(`insert into orders (label, status) values ('yesterday', 'paid')`);
   ana.send({ open: "menu" });
   ana.send({ open: "orders" });
   ben.send({ open: "kitchen" });

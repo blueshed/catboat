@@ -26,7 +26,8 @@ import tables from "./views.sql" with { type: "text" };
  * copy for its SQL first (its links sealed, and opened, as the store's are). */
 export type Remake = ((on: Database) => void) & { ready: (on: Database) => void };
 
-/** A copy of the store, in memory, to try a change on: it holds no link that opens anything. */
+/** A copy of the store, in memory, to try a change on: it holds no link that opens anything. A link is kept in a
+ * column named `token`, in any table, the members' or the app's own: each is made a link of the copy's. */
 function copy(db: Database, remake: Remake) {
   const bytes = db.serialize();
   // a store kept with a write-ahead log says so in its header, and isn't opened from memory until it says not
@@ -34,7 +35,11 @@ function copy(db: Database, remake: Remake) {
   const it = Database.deserialize(bytes);
   remake.ready(it);
   it.run(`pragma foreign_keys = on`);
-  it.run(`update member_link set token = 'copy.' || lower(hex(randomblob(16)))`);
+  const kept = it.query<{ name: string }, []>(
+    `select t.name from sqlite_master t join pragma_table_info(t.name) c on c.name = 'token' where t.type = 'table'`,
+  );
+  for (const { name } of kept.all())
+    it.run(`update "${name}" set token = 'copy.' || lower(hex(randomblob(16))) where token is not null`);
   return it;
 }
 

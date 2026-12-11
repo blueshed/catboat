@@ -299,7 +299,7 @@ sequenceDiagram
 | -------------------- | -------------------------------------------------------------------------------------------------------- |
 | Timeline             | 8–10 Dec 2026 (3 days)                                                                                   |
 | Commits on `main`    | 53                                                                                                       |
-| Reviews and specs    | reviews in `feedback/` (numbered, and `smells.md`); specs and design notes in `docs/`                    |
+| Reviews and specs    | reviews in `feedback/`, numbered; specs and design notes in `docs/`                                      |
 | Runtime dependencies | **0** (Bun + SQLite + browser platform APIs)                                                             |
 | Dev dependencies     | **2** (`@types/bun`, `@happy-dom/global-registrator`)                                                    |
 | `src/` total         | 3,109 lines across 26 files (`857` kernel + `1,040` modules + `1,212` UI kit; 15 `package.json` exports) |

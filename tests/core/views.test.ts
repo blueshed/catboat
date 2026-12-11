@@ -142,6 +142,21 @@ test("a change's SQL: its steps run once when it is approved, and what is everyo
   s.write(AGENT, draft(last().id, null));
 });
 
+test("a change tried can't say a link: every token in the copy is the copy's own", () => {
+  db.run(`create table guest (id integer primary key, token unique)`);
+  db.run(`insert into guest (token) values ('guest-link')`);
+  const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
+    select raise(abort, (select group_concat(token) from guest) || ' ' || (select group_concat(token) from member_link));
+    end; insert into ask values (1);`;
+  s.write(AGENT, change({ "tell.step.sql": tell }));
+  const { id, tried } = last();
+  s.write(AGENT, draft(id, null));
+  db.run(`drop table guest`);
+  expect(tried).toStartWith("It fails on a copy of the store: tell.step.sql: copy.");
+  expect(tried).not.toContain("guest-link");
+  expect(tried).not.toContain("foo");
+});
+
 test("one that fails on a copy says how, and isn't approved until it is written again", () => {
   const fails = (code: Record<string, string>) => {
     s.write(AGENT, change(code));
