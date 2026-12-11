@@ -1,8 +1,12 @@
 // Who's in, as one element a page places with no script of its own (`feedback/members-ui-spec.md`): as an
 // avatar (the default), a strip of them, or a list. The members' document stays in its light DOM, filled as any
 // document is, so page.css draws its rows as it does anywhere; the element adds a way in, and where to invite.
+// What the page puts in it as `slot="mine"` (its own links: my page, my settings) heads the panel, the page's
+// own still, for its stylesheet and script; a click on one closes the panel.
 //
-//   <the-members as="avatar|strip|list" no-agents agent-invite></the-members>
+//   <the-members as="avatar|strip|list" no-agents agent-invite>
+//     <a slot="mine" href="#/me">My page</a>
+//   </the-members>
 import "./lightsail-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
@@ -26,7 +30,7 @@ export class TheMembers extends HTMLElement {
       // what isn't offered here is gone, however the page lays the rest out
       `<style>[hidden] { display: none !important; }</style>` +
       `<button part="trigger" aria-label="Who’s in" aria-haspopup="true"></button>` +
-      `<div part="panel"><slot></slot>` +
+      `<div part="panel"><slot name="mine"></slot><slot></slot>` +
       `<label part="invite-row"><input part="invite" placeholder="Invite" aria-label="Invite someone by name" />` +
       `<span part="agent-as"><input part="agent" type="checkbox" /> Agent</span></label>` +
       `<input part="agent-link" placeholder="Link for an agent" aria-label="Name a link for an agent" /></div>`;
@@ -35,6 +39,11 @@ export class TheMembers extends HTMLElement {
     (this.#part("trigger") as HTMLButtonElement).popoverTargetElement = this.#part("panel");
     this.#typed("invite", "a-member", () => (this.#agent.checked ? { agent: 1 } : {}));
     this.#typed("agent-link", "a-link");
+    // the page's own link taken: where it goes is the page, and the panel is done with
+    this.addEventListener("click", (e) => {
+      const mine = (e.target as Element).closest(`[slot="mine"]`);
+      if (mine?.parentElement === this && this.#as !== "list") this.#part("panel").hidePopover();
+    });
   }
   connectedCallback() {
     // what it holds, and what is in that, as they come and change

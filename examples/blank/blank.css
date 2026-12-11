@@ -4,8 +4,11 @@
 #views {
   display: none;
 }
-/* the changes waiting, and who's in: small, at the top right, in a strip of their own above what the page is */
-body {
+/* the changes waiting, and who's in: small, at the top right, in a strip of their own above what the page is;
+   the strip only while the corner holds something: a change waiting, or a member a view doesn't place itself
+   (a customer, by their own link, is no member; Northwind places who's in, in its nav) */
+body:has(#drafts-btn:not([hidden])),
+body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   padding-block-start: calc(3.75rem + env(safe-area-inset-top, 0px));
 }
 /* the changes waiting, and who's in: small, at the top right, over that strip */

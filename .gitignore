@@ -1,7 +1,7 @@
 node_modules
 .env
 coverage
-skills
+/skills
 *.sqlite*
 .DS_Store
 examples/*/files

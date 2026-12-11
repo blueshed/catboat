@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Northwind: a trading company's orders, customers, products and suppliers, and who sees which. Built on lightsail."
+    />
+    <title>Northwind</title>
+    <link rel="icon" type="image/svg+xml" href="../../artwork/lightsail-icon.svg" />
+    <link rel="stylesheet" href="./northwind.css" />
+  </head>
+  <body data-route="orders">
+    <nav>
+      <p class="brand">Northwind</p>
+      <a href="#/orders" data-to="orders order">Orders</a>
+      <a href="#/customers" data-to="customers customer">Customers</a>
+      <a href="#/products" data-to="products product">Products</a>
+      <a href="#/suppliers" data-to="suppliers supplier">Suppliers</a>
+      <a href="#/sales" data-to="sales">Sales</a>
+      <the-members as="avatar">
+        <a slot="mine" id="me" href="#/employee/">My page</a>
+        <lightsail-doc doc="members"></lightsail-doc>
+      </the-members>
+    </nav>
+    <main>
+      <section id="lists">
+        <form id="take-order" data-for="orders">
+          <input name="customer" required placeholder="Customer code, as VINET" aria-label="Customer code" />
+          <button type="submit">Take an order</button>
+        </form>
+        <form id="add-customer" data-for="customers">
+          <input name="code" required maxlength="5" placeholder="Code" aria-label="Customer code, five letters" />
+          <input name="name" required placeholder="Company" aria-label="Company name" />
+          <input name="country" placeholder="Country" aria-label="Country" />
+          <button type="submit">Add</button>
+        </form>
+        <form id="add-supplier" data-for="suppliers" class="bosses">
+          <input name="name" required placeholder="Supplier" aria-label="Supplier name" />
+          <input name="country" placeholder="Country" aria-label="Country" />
+          <button type="submit">Add</button>
+        </form>
+        <lightsail-doc id="list" doc="orders"></lightsail-doc>
+      </section>
+      <section id="open">
+        <a class="back"></a>
+        <lightsail-doc id="here"></lightsail-doc>
+        <form id="add-line" data-for="order">
+          <input name="product" required list="choices" placeholder="Product" aria-label="Product to add" />
+          <input name="qty" inputmode="numeric" placeholder="Qty" aria-label="Quantity" />
+          <button type="submit">Add</button>
+        </form>
+        <datalist id="choices"></datalist>
+        <lightsail-doc id="catalogue" hidden></lightsail-doc>
+      </section>
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>

@@ -88,13 +88,14 @@ export class ADraft extends Thing {
     this.#dialog.showModal();
     await this.draw();
   }
-  /** Draw the frame anew: a page of this one's look, its views as the copy says, and the frame's script. */
+  /** Draw the frame anew: a page of this one's look, its views as the copy says, and the frame's script; the
+   * page it tries is the one it was opened on (`data-page`: a frame's own address is none). */
   async draw() {
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
     const js = (await framed()).replaceAll("</script", "<\\/script");
     this.#frame.srcdoc =
-      `<!doctype html><html lang="en"><meta charset="utf-8"><style>${looks()}</style><body>` +
+      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
       `<lightsail-doc id="views" doc="views"></lightsail-doc><p id="no" role="status"></p>` +
       `<script type="module">${js}</script></body></html>`;
   }

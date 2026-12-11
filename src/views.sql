@@ -55,6 +55,15 @@ select * from (
     from asks a, view_live l join view_code c on c.draft = l.draft and c.name = l.name
     order by l.name glob '*.js', l.name glob '*.css', l.name glob '*.sql', l.name glob '*.md', l.name)
 union all
+-- and to a bearer who isn't a member (a customer, by their own link): what the page is made of, how it looks and
+-- what it runs; not what is kept, nor an agent's words
+select * from (
+  select b.who, 'views', 'a-view', l.name, json_object('code', c.code)
+    from (select distinct who from link where who not in (select who from asks)) b,
+      view_live l join view_code c on c.draft = l.draft and c.name = l.name
+    where l.name glob '*.html' or l.name glob '*.css' or l.name glob '*.js'
+    order by l.name glob '*.js', l.name glob '*.css', l.name)
+union all
 select * from (
   select a.who, 'views', 'a-table', t.name, json_object('sql', t.sql)
     from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*' and t.name not glob 'view_*'

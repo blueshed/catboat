@@ -15,6 +15,7 @@ import { write, written } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { tasks as change, write as tasks } from "../../examples/blank/tasks.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
+import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/lightsail-blank-${process.pid}`;
@@ -84,6 +85,8 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "a-share.js",
     "page.js",
   ]);
+  // what an agent is told of lists is all of lists' own words, its quoted names and examples with it
+  expect(code["lists.md"]).toBe(words);
   expect(JSON.parse(await write(door))).toMatchObject([{ kind: "a-draft", body: { says, by: "Root", via: "Writer" } }]);
   await until(() => all("a-draft").length === 1, "the change, shown");
   expect([$("#drafts-btn").hidden, $("#drafts-btn").textContent]).toEqual([false, "1 draft"]);

@@ -28,7 +28,7 @@ Write findings in `feedback/` as a numbered review (`feedback/NNN-<short-hash>.m
 - Is anything there for a future need (YAGNI)? If so, move it to `todo.jsonl`.
 - Are the acceptance criteria about behaviour, including what must *not* happen (and every role acting on others and on itself)?
 - Does it keep `src/` small and free of example-specific logic?
-- Does it contradict `README.md`, `src/door.md`, or its own settled sections?
+- Does it contradict `README.md`, `CLAUDE.md`, `src/door.md`, or its own settled sections?
 
 ## `approach`: are we doing this the way the platform does?
 
@@ -39,7 +39,7 @@ Write findings in `feedback/` as a numbered review (`feedback/NNN-<short-hash>.m
 
 ## `diff`: is it correct and true to `simple`?
 
-- Read the change against `README.md`, `src/door.md`, `todo.jsonl`, and the review or spec it addresses.
+- Read the change against `README.md`, `CLAUDE.md`, `src/door.md`, `todo.jsonl`, and the review or spec it addresses.
 - Check the core contract: `document (who, doc, kind, id, body)`, `link (token, who, label)`, refusal words from triggers/checks (never raw SQLite schema errors), and no-op writes answering `"nothing changed"`.
 - Look for silent failures, lost updates, cross-layer seams (SQL triggers × WebSocket revocation × cookies × CSS), implicit client state machines (`connect` / backoff / `4401`), unsafe `!` assertions, and raw `innerHTML` with untrusted data.
 - Check actor × target coverage (including acting on yourself) and verify tests hit the real server (`tests/simple.test.ts`, `tests/page.test.ts`), hold 100% coverage (`bun run verify`), and pass `bun run lighthouse` when HTML/CSS changed.
@@ -55,5 +55,5 @@ Write findings in `feedback/` as a numbered review (`feedback/NNN-<short-hash>.m
 
 - Look for code that's unused, or used once and wrapped; helpers with one caller; triggers, CSS rules, or options that nobody exercises; duplicate tests.
 - Look for things that could merge: two triggers, two components, two helpers, or two paths doing the same job.
-- Is any part of `README.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, or a spec stale?
+- Is any part of `README.md`, `CLAUDE.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, or a spec stale?
 - The result is a numbered review that removes things and adds no features.

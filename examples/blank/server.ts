@@ -66,6 +66,8 @@ export function blank(
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
+      // a page of its own, by its path (`customer.html` at `/customer`): carried, its link in the address
+      ...s.page("/:page", page, { fresh: dev, carried: true }),
       ...s.routes,
       ...files(s, store),
       ...tries,

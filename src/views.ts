@@ -17,6 +17,7 @@ import { Database } from "bun:sqlite";
 import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
 import { type Lightsail, lightsail, No, type Who, type Write } from "./lightsail.ts";
+import { type Script, script } from "./script.ts";
 import words from "./views.md" with { type: "text" };
 import rules from "./views.rules.sql" with { type: "text" };
 import tables from "./views.sql" with { type: "text" };
@@ -128,7 +129,8 @@ export function views(db: Database, sql: string) {
   }
 
   /** Try a change on a copy of the store, as approving it would, and say what it did: whether it runs, and a
-   * start after it; what each table holds before and after; and what of its scripts doesn't read as a script. */
+   * start after it; what each table holds before and after; and what of its scripts doesn't read as a script, or
+   * imports from a view that isn't there. */
   function tried(remake: Remake, draft: Who) {
     const on = copy(db, remake);
     try {
@@ -137,12 +139,28 @@ export function views(db: Database, sql: string) {
           `select name, code from view_code where draft = ? and name glob '*.js' and code <> ''`,
         )
         .all(draft);
-      for (const { name, code } of scripts)
+      // the views there are once it is made: its own, and those it leaves as they were
+      const there = new Set(
+        on
+          .query<{ name: string }, [Who, Who]>(
+            `select name from view_code where draft = ? and code <> ''
+            union select name from view_live where name not in (select name from view_code where draft = ?)`,
+          )
+          .all(draft, draft)
+          .map((v) => v.name),
+      );
+      for (const { name, code } of scripts) {
+        let it: Script;
         try {
-          new Function("lightsail", code);
+          it = script(code);
+          new Function("lightsail", ...it.given.map((g) => g.as), it.body);
         } catch (e) {
           return `It fails on a copy of the store: ${name} doesn’t read as a script: ${(e as Error).message}`;
         }
+        const missing = it.from.find((view) => !there.has(view));
+        if (missing)
+          return `It fails on a copy of the store: ${name} imports from ${missing}, and there is no such view`;
+      }
       const before = rows(on);
       apply(remake, on, draft);
       // and a start after it, which runs its SQL again

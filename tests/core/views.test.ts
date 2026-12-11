@@ -150,6 +150,14 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     return tried;
   };
   expect(fails({ "x.js": "let (" })).toStartWith("It fails on a copy of the store: x.js doesn’t read as a script:");
+  expect(fails({ "x.js": `import { a } from "../a.js";` })).toStartWith(
+    "It fails on a copy of the store: x.js doesn’t read as a script: a view imports from lightsail/… or from a view",
+  );
+  // a script imports from a view the change makes, or one already there; not from one that isn't
+  expect(fails({ "x.js": `import { a } from "./nowhere.js";` })).toBe(
+    "It fails on a copy of the store: x.js imports from nowhere.js, and there is no such view",
+  );
+  expect(fails({ "x.js": `import { a } from "./y.js";`, "y.js": "export const a = 1;" })).not.toContain("fails");
   expect(fails({ "x.step.sql": "alter table nope add column y" })).toBe(
     "It fails on a copy of the store: x.step.sql: no such table: nope",
   );
@@ -426,6 +434,33 @@ test("a store from before changes, its document reading its views, is brought fo
   expect(old.query(`select name, draft from view_live`).all()).toEqual([{ name: "page.html", draft: 1 }]);
 });
 
+test("a bearer who isn't a member reads what the page is made of, its look and its scripts: not its SQL or words", () => {
+  const on = new Database(":memory:");
+  // an app with a link of its own besides its members': a guest's
+  const app = `drop view if exists document;
+    create view document (who, doc, kind, id, body) as select * from members union all select * from views;
+    drop view if exists link;
+    create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null;`;
+  const w = views(on, app);
+  members(on, w.sql, { root: "foo" });
+  const t = lightsail(on);
+  t.write(
+    1,
+    change({ "page.html": "<p>", "guest.html": "<p>", "a.css": "p{}", "a.js": "1", "a.sql": "", "a.md": "x" }),
+  );
+  const [d] = t.open(1, "drafts");
+  t.write(1, draft(d!.id as number, { approved: 1 }));
+  const names = (who: Who) =>
+    t
+      .open(who, "views")
+      .filter((v) => v.kind === "a-view")
+      .map((v) => v.id);
+  expect(names("guest/1")).toEqual(["guest.html", "page.html", "a.css", "a.js"]);
+  expect(names(1)).toEqual(["guest.html", "page.html", "a.md", "a.css", "a.js"]);
+  // and nothing of the tables, nor the drafts
+  expect([t.open("guest/1", "views").length, t.open("guest/1", "drafts").length]).toEqual([4, 0]);
+});
+
 // The page's side.
 let doc: HTMLElement;
 const said: string[] = [];
@@ -458,6 +493,31 @@ test("a view is drawn as its name says: into the page, as its look, or run; SQL 
   expect(document.querySelector("nav")).toBe(nav);
   html.setAttribute("code", `<nav>three</nav>`);
   expect([document.querySelector("nav")!.textContent, document.querySelector("main")]).toEqual(["three", null]);
+
+  // another page's own is drawn at its own path, not here: its html, and its look and script beside it
+  const other = put("customer.html", `<p>a customer's</p>`);
+  const look = put("customer.css", `p { color: red }`);
+  const runs = put("customer.js", `throw new Error("not here")`);
+  expect([document.querySelector("p"), document.querySelector("style"), said]).toEqual([null, null, []]);
+  for (const view of [other, look, runs]) view.remove();
+  // at /customer, the customer's page is drawn, and not the page at /
+  history.pushState({}, "", "/customer");
+  const theirs = put("customer.html", `<p>a customer's</p>`);
+  const ours = put("page.html", `<main>ours</main>`);
+  const their = put("customer.css", `p { color: red }`);
+  expect([
+    document.querySelector("p")?.textContent,
+    document.querySelector("main"),
+    document.querySelector("style")?.textContent,
+  ]).toEqual(["a customer's", null, "p { color: red }"]);
+  for (const view of [theirs, ours, their]) view.remove();
+  history.pushState({}, "", "/");
+  // a frame trying a change is told the page it tries, whatever its own address
+  document.documentElement.dataset.page = "/customer";
+  const tried = put("customer.html", `<p>tried</p>`);
+  expect(document.querySelector("p")?.textContent).toBe("tried");
+  tried.remove();
+  delete document.documentElement.dataset.page;
 
   const css = put("lists.css", `nav { color: red }`);
   expect(document.querySelector("style")!.textContent).toBe("nav { color: red }");
@@ -494,6 +554,51 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   expect(said).toEqual(["broken.js: nothing is not defined"]);
   expect(error.mock.calls[0]![0]).toBe("broken.js");
   error.mockRestore();
+});
+
+test("a script imports from lightsail and from the views beside it, by name, and runs once they have", () => {
+  said.length = 0;
+  // the router is in reach, as lightsail/thing is
+  put("routed.js", `import { route, mark } from "lightsail/route";\nexport const both = [typeof route, typeof mark];`);
+  // an element made from what another view exports: it is put first, and waits for what it imports from to run
+  put(
+    "an-entry.js",
+    `import { define, template } from "lightsail/thing";
+import { Fields, money as cash } from "./fields.js";
+import "./routed.js";
+define("an-entry", class extends Fields { constructor() { super(template("<b part='words'></b>")); this.$("words").textContent = cash(250); } });`,
+  );
+  expect(customElements.get("an-entry")).toBeUndefined();
+  put(
+    "fields.js",
+    `import { Thing as Base } from "lightsail/thing";
+export class Fields extends Base {}
+const money = (cents) => "$" + (cents / 100).toFixed(2);
+export { money };`,
+  );
+  const entry = doc.appendChild(document.createElement("an-entry"));
+  expect(part(entry, "words").textContent).toBe("$2.50");
+  // what it imports and isn't there, or isn't said as a view says it, is said under its name
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  put("asks.js", `import { nothing } from "./fields.js";`);
+  put("far.js", `import { x } from "../far.js";`);
+  put("whole.js", `import * as all from "./fields.js";`);
+  put("default.js", `export default 1;`);
+  put("odd.js", `import { a-b } from "./fields.js";`);
+  // one that fails gives nothing, and what imports from it is told so, not left waiting
+  put("fails.js", `export const it = nothing.here;`);
+  put("after.js", `import { it } from "./fails.js";`);
+  expect(said).toEqual([
+    "asks.js: fields.js exports no nothing",
+    "far.js: a view imports from lightsail/… or from a view, as ./fields.js: not ../far.js",
+    'whole.js: a view imports by name, as `import { … }`: not import * as all from "./fields.js";',
+    "default.js: a view exports by name, as `export { … }`: not export default 1;",
+    "odd.js: a name can't be a-b",
+    "fails.js: nothing is not defined",
+    "after.js: fails.js exports no it",
+  ]);
+  error.mockRestore();
+  for (const view of doc.querySelectorAll("a-view")) view.remove();
 });
 
 test("a change's row: what it says, whose it is, what it did on a copy, and what it asks", () => {
@@ -541,6 +646,8 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(part(row, "trying-words").textContent).toBe("Ticks.");
   // the frame has the page's look, a document for the views, and its script, said so it ends where it does
   expect(frame.srcdoc).toContain(`<lightsail-doc id="views" doc="views"></lightsail-doc>`);
+  // it tries the page it was opened on
+  expect(frame.srcdoc).toContain(`<html lang="en" data-page="/">`);
   expect(frame.srcdoc).toContain("frame(); // <\\/script> in words</script>");
   expect(fetched).toHaveBeenCalledTimes(1);
   expect(frame.srcdoc).toContain("<style>body { margin: 0 }</style>");

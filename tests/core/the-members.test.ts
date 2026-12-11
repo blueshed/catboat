@@ -89,10 +89,33 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   ]);
 });
 
+test("the page's own links head the panel, the page's still; one taken closes it", () => {
+  const them = document.querySelector("the-members")!;
+  const mine = Object.assign(document.createElement("a"), { slot: "mine", href: "#/me", textContent: "My page" });
+  them.append(mine);
+  const panel = part(them, "panel");
+  // where the page's own go: first in the panel, before who's in
+  expect(panel.firstElementChild!.getAttribute("name")).toBe("mine");
+  expect((panel.firstElementChild as HTMLSlotElement).assignedElements()).toEqual([mine]);
+  // happy-dom has no popover: the panel is closed as the browser would be asked to
+  const hide = mock(() => {});
+  panel.hidePopover = hide;
+  mine.click();
+  expect(hide).toHaveBeenCalledTimes(1);
+  // what isn't the page's own (who's in, where to invite) leaves it open
+  part(them, "invite").click();
+  expect(hide).toHaveBeenCalledTimes(1);
+});
+
 test("as a list: the panel is in the page, with no way in; taken away, it watches no more", () => {
   const them = document.querySelector("the-members")!;
   them.setAttribute("as", "list");
   expect([part(them, "trigger").hidden, part(them, "panel").hasAttribute("popover")]).toEqual([true, false]);
+  // in the page, there is no panel to close: a link of its own taken leaves it be
+  const hide = mock(() => {});
+  part(them, "panel").hidePopover = hide;
+  them.querySelector<HTMLAnchorElement>(`[slot="mine"]`)!.click();
+  expect(hide).not.toHaveBeenCalled();
   them.remove();
   // nobody, nothing shown but the icon
   document.body.innerHTML = `<the-members as="strip"></the-members>`;

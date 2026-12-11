@@ -797,6 +797,51 @@ test("a key is said once for a store: asked again it is the same, and said two w
   );
 });
 
+test("an app's words for its door are its `skill` document, as the asker reads it, then what is said to all", async () => {
+  const { members } = await import("lightsail/members");
+  const { door } = await import("lightsail/door");
+  // the skill is written for its reader: here, by their name; a member named Nobody is told nothing of their own
+  const sql = `drop view if exists document; create view document (who, doc, kind, id, body) as
+    select * from members union all
+    select a.who, 'skill', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
+    from asks a join member m on m.id = a.member where m.name <> 'Nobody' union all
+    select a.who, 'skill', 'a-word', 2, json_object('text', 'They may do anything.')
+    from asks a join member m on m.id = a.member where m.name <> 'Nobody';`;
+  const db = new Database(":memory:");
+  members(db, sql, { root: "foo" });
+  const s = lightsail(db);
+  // Root makes a link for an agent, as the members' panel does: the agent reads as Root
+  s.write(1, { doc: "members", kind: "a-link", body: { name: "claude" } });
+  const path = s.open(1, "members").find((t) => t.kind === "a-link")!.body!.path as string;
+  s.close(1, ["members"]);
+  const skill = async (said: string) => {
+    const server = Bun.serve({ port: 0, routes: { "/mcp/:link": door(s, said) } });
+    try {
+      const res = await fetch(`${server.url.origin}${path}`, {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "read_skill", arguments: {} },
+        }),
+      });
+      return ((await res.json()) as any).result.content[0].text as string;
+    } finally {
+      server.stop(true);
+    }
+  };
+  expect(await skill("Lists, shared.")).toEndWith(
+    "## This app\n\nYou work for Root.\n\nThey may do anything.\n\nLists, shared.\n",
+  );
+  // nothing written for them: what is said to all; and nothing at all, the door's own words alone
+  db.run(`update member set name = 'Nobody' where id = 1`);
+  expect(await skill("Lists, shared.")).toEndWith("## This app\n\nLists, shared.\n");
+  expect(await skill("")).not.toContain("## This app");
+  // read, it is closed again: nobody is left hearing it
+  expect(s.list(1)).toContain("members");
+});
+
 test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs lightsail", () => {
   const dir = require("node:os").tmpdir();
   const read = (key: string) => {

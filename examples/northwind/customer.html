@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Your company and your orders with Northwind. Built on lightsail." />
+    <title>Northwind</title>
+    <link rel="icon" type="image/svg+xml" href="../../artwork/lightsail-icon.svg" />
+    <link rel="stylesheet" href="./northwind.css" />
+  </head>
+  <body class="customer" data-route="customer">
+    <nav>
+      <p class="brand">Northwind</p>
+      <a href="#/customer" data-to="customer">Your orders</a>
+    </nav>
+    <main>
+      <lightsail-doc id="here" doc="customer" carried></lightsail-doc>
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./customer.ts"></script>
+  </body>
+</html>

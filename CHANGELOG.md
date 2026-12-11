@@ -2,11 +2,101 @@
 
 ## [Unreleased]
 
+- **Blank takes a multi-route app: Northwind, written in as one change.** Peter: "I would like blank to take a
+  multi-route app - and yes let's build the skill for building an spa". Four parts of the library, each his choice:
+  - **The router is the library's**, `lightsail/route`: a route is `#/` and a document's name, opened in the
+    page's place; a thing's own beside its list, its row marked (`--open-row`, now `page.css`'s), the way back
+    on a phone (`a.back`), the nav's link to where you are, and `body[data-doc]` and `[data-route]`. The nav's
+    link is marked at home now too, where the address names nothing. A view's script has it as `lightsail.route`.
+  - **A view's script is a module** (`src/script.ts`): it imports from lightsail (`import { Thing } from
+"lightsail/thing"`) and from the scripts beside it by name (`import { Fields } from "./fields.js"`), and
+    runs once those have; what it exports is theirs. A change whose script imports from a view that isn't
+    there fails on the copy, and says so.
+  - **Pages by their path**: `customer.html` is the page at `/customer`, opened by a link in its address
+    (carried), and `customer.css` and `customer.js` are that page's own. A bearer who isn't a member (a
+    customer) reads the page's html, looks and scripts, and none of its SQL or words. Try tells its frame
+    which page it tries.
+  - **Words as a document**: the door's `read_skill` gives the app's `skill` document first, as the member the
+    link stands for reads it (each thing's `text`), then its words for everyone. So words written for the
+    person are SQL, the same on a server of the app's own and in blank.
+    `bun run blank:northwind <door>` writes Northwind into the blank page from its own files
+    (`examples/blank/northwind.ts`): its tables and 830 orders as a step, its SQL, two pages, its look, and 17
+    scripts importing from each other. Tried on a copy, it runs; approved, the page is Northwind's, two documents
+    live (`tests/blank/northwind.test.ts`). Peter approved it, and it was walked at a desk and on a phone, the
+    staff's routes and a customer's page by their own link; the walk found three things, each mended. Blank's
+    strip at the top, kept for its corner, stood empty over a page that places who's in itself, and over a
+    customer's, who is no member: it is there now only while the corner holds something (a change waiting, or a
+    member no view places). A customer's page ran as wide as the staff's: a page's html is what its body holds, so
+    its body's class was lost, and it is kept to its width by its route (`body[data-route="customer"]`). And
+    Northwind written again, as a fix is, failed on the copy, its step putting its rows in twice: its rows are
+    `insert or ignore` now, so the step finds them there and leaves them (a test writes it twice). And the skill for building an app on lightsail,
+    `.claude/skills/lightsail/`: `SKILL.md` gives the order (the map, the SQL, who's in, the server, the page,
+    the elements, the look, the door's words, the tests and the walk), and `reference.md` a section for each,
+    naming where it's shown working, with the other ending: the same app written into blank. `.gitignore`'s `skills` meant the root's folder, and kept this one out too: it is `/skills` now.
+- **The door tells an agent whom it works for.** Peter: "we know who is asking from the link! So we should
+  be able to customize the skill to suit the user they are acting for!" Northwind's skill is now practical
+  help, its `skill` document written for that member, then `northwind.md`: who they are and who they report to, the people below them with each one's
+  orders, what they may do, then the documents in a table of what leads to what, the numbers (cents,
+  whole percents, and that an order's total is its lines, its freight on top), each task as a worked
+  call, and the refusals they'll meet. A task only a manager or the VP may do is told only to their
+  agents: a rep's agent is told a product change is for their manager. Haiku, given only a link and
+  "Ship order 11074", read the skill and shipped it in five calls; it took the freight to be in the
+  total, so the skill now says it isn't.
+- **Northwind: two documents on one page.** Peter: "I think this demonstrates that lightsail scales to multiple
+  documents and pages - so perhaps two documents on one page would be good to express that flexibility!" At a
+  desk, a thing's own document opens beside its list (an order beside the orders, a customer beside the
+  customers), each live: a line added to the order is heard in the order and in its row beside it (a test holds
+  it). The open thing's row is marked, and its list keeps its place while things are opened from it. Where two
+  don't fit, one at a time, with the way back to the list at its head; each column draws its rows by its own
+  width. The router names two documents now, and the library is unchanged. And a choice's chevron is drawn with
+  room after it: the browser's own touched the edge.
+- **Northwind: routes and documents, as one page.** Peter: "I would like to use northwind to explore routes
+  and documents - at present we coded a page - but I would like to see how we could expand the concept to an
+  SPA". `examples/northwind` (`bun run northwind`, port 3460) is Microsoft's sample company, its rows as
+  pthom/northwind_psql has them (money in cents), drawn first as a map (`docs/northwind/map.svg`) and built
+  from it. A route is `#/` and a document's name; the router only says which document is open, and the
+  document's kinds choose what draws it, so there is no table of routes. Who sees what is one rule: you see
+  the orders taken by you or by anyone below you, by the ReportsTo tree; a customer follows their own orders
+  by their link. An agent acts by the link a member makes for it, as that member may (Peter: "they are key to
+  user's being able to act!"). Walked as the VP, a manager, a rep and a customer, at a desk and on a phone.
+  Todo 68: a thing new at a document's top is drawn at its end, not where the view orders it (Northwind's
+  router puts a new order first meanwhile). Todo 69: a product added has no supplier, and nothing sets one.
+- **The page's own links in who's in.** Peter: "surely the me menu option could go in the member's popover
+  and we might need to extend the library code to make it easy to extend cleanly!?" What a page puts in
+  `<the-members>` as `slot="mine"` heads its panel, still the page's for its stylesheet and script; one
+  taken closes the panel. Northwind's "My page" is there, not in the menu.
 - **Back to the wall from a task, at any width.** Peter: "I cannot get back to the overview of running
   tasks!" `page.css` shows a place's way back only on a narrow page, where the column steps aside; on a
   wide one the column has each task but not the wall, so an open task led nowhere else. Tasks' look now
   shows the task's Back at any width (a test holds it). Walked at desk and phone width on a local copy;
   written into live as draft 17, differing from live in that rule alone, and approved by Peter.
+- **The README in plain description.** How it works comes first, in Peter's sentence: "The dom is build
+  from a sql query and displayed by a web component, while a websocket keeps the dom upto date and the
+  web component listens for and reflects those changes." The rest says what each part is and does, with
+  no comparisons and no selling: "No simile no cruft - just clear description". Its first line is
+  Peter's: "Share state for users and their agents!"
+- **Review 014, mended in part** (`feedback/014-579a560.md`, Gemini, of the uncommitted README). Taken: the
+  three scripts that write blank through its door, for someone with no agent to hand; the picture's
+  arrows both ways, as its words say; an agent sees no links; a change appears at the top right; online,
+  blank's door is `/mcp/<WRITER_TOKEN>` (started in production to see it answer). Not taken: a SQL view
+  that joins `member` directly (no app of lightsail's does; the guide shows the real one); a link to
+  `docs/architecture.md` (kept until Peter says); the upside of the scope (it said "one file" and forgot
+  the files). A screenshot of blank is Peter's to choose.
+- **Lists' words for an agent, whole.** `bun run blank:lists` took lists' words from `server.ts` only up to
+  the first backtick, and they quote every name in backticks: a blank store with lists told its agents
+  "Lists, shared by their maker." and nothing more. Now they're taken whole (a test holds them to lists'
+  own). Live blank had no `lists.md` at all; draft 16 gives it them, for Peter to approve. Found walking
+  the README's blank route on a fresh clone.
+- **A README for someone deciding to try it; a guide; `CLAUDE.md` for agents** (Peter: "in other apps we
+  would have a readme.md for humans and a claude.md for agents"; "this readme will be on github and people
+  will read it to know if they should download and give it a try"; "360 lines? Really?"). The README is
+  now about 100 lines: what it makes, what you get, how to try it (lists, or blank built by your agent),
+  the four examples, one picture of how it works, who it's for, and putting it online. How each part
+  works moved, as it was worded, to `docs/guide.md`. `CLAUDE.md` is for an agent working on the code:
+  how work is done here (the gate, the changelog and todos, reviews, `live`, steps on Linux's SQLite,
+  drafts a person approves, the dialog) and the files, imports, tests and stores, moved from the README.
+  `src/door.md` stays the skill of an agent at an app's door. The reviewers' lenses read `CLAUDE.md` too.
+  `docs/architecture.md` is kept, uncommitted, until Peter says.
 - **Tasks on a phone** (Peter, on his phone: "the task does not work with mobile"). The task's head was as
   wide as its wall, so Edit and the task's × were off the edge. Now the head stays in sight as the wall
   scrolls beside it, as wide as what is seen, its buttons under its name where they don't fit; and on a

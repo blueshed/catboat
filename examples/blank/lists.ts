@@ -21,7 +21,10 @@ const js = async (path: string) => {
 /** Lists: what is kept and what a write means first, what a page is made of, and what it runs last. */
 export async function written() {
   const html = await from("index.html");
-  const words = (await from("server.ts")).match(/export const words = `([^`]*)`/)![1]!;
+  // lists' words for an agent, whole: they quote names in backticks, each written `\``
+  const words = (await from("server.ts"))
+    .match(/export const words = `((?:\\.|[^`\\])*)`/)![1]!
+    .replace(/\\(.)/g, "$1");
   // who's in is the blank page's own (`lightsail/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {

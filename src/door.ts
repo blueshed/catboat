@@ -31,7 +31,9 @@ const FILE = tool(
   {},
 );
 
-/** The app's own words for an agent go after the door's. An app that keeps files says where an agent may
+/** The app's own words for an agent go after the door's: first its `skill` document, as the member the link
+ * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
+ * do, not what someone might; then what is `said` to everyone. An app that keeps files says where an agent may
  * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
 export function door(s: Lightsail, said: string | (() => string) = "", file?: (me: Who, at: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
@@ -41,7 +43,14 @@ export function door(s: Lightsail, said: string | (() => string) = "", file?: (m
     // a verb takes just what its schema says, so an edit without its id is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
     if (name === "read_skill") {
-      const words = typeof said === "string" ? said : said();
+      const mine = s.open(me, "skill");
+      s.close(me, ["skill"]);
+      const words = [
+        ...mine.map((t) => (t.body as { text?: string } | null)?.text),
+        typeof said === "string" ? said : said(),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     }
     if (name === "list_docs") return s.list(me);
