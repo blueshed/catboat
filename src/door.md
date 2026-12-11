@@ -28,7 +28,7 @@ has `"body": null`. A thing moved into another (an item put in an aisle) isn't g
 inside what holds it now. Every page open on it has the change at once.
 
 A field that says `file:…` names a file the app keeps (a picture, a document). A person gives a thing
-its file at their page; you can't send one. You may write a name you have read into another thing of
+its file at their page; where the door offers `file_path`, you may too (Files, below). You may write a name you have read into another thing of
 the same document, or take it off by writing `null`.
 
 Some fields follow from others (a count, somebody's name beside their id, the things a thing holds).

@@ -16,8 +16,9 @@ Shown working in `examples/northwind/northwind.sql`. The smallest is `examples/l
 `members()` runs it at every start, so everything in it must be able to run twice:
 
 - Tables and indexes are `create … if not exists`.
-- Views are dropped first: `drop view if exists doc_orders;`. Dropping a view drops its triggers too, so make
-  them again after it. A trigger on a table (Northwind's `member_employee`) is dropped by name.
+- Every `doc_` view is dropped by lightsail before this file runs, its triggers with it, so say each again here.
+  Any other view is dropped first (`drop view if exists sees;`), and its triggers made again after it. A trigger
+  on a table (Northwind's `member_employee`) is dropped by name.
 - A change to a table that already holds rows is a step, run once by the server, never this file.
 
 A rule a row must keep is a named check on its table. Its name is the refusal's words:
@@ -81,8 +82,8 @@ union all
 - A truth is `1` or `0`: `r.us and o.shipped is null`. Use `iif(x, 1, null)` to leave a field out instead.
 - A sum, a count, or a name beside a key is read, never written. Say it in the fields, and write what it comes
   from.
-- Name a field plainly (`ship_via`). The page drops any field whose name starts with `on`: Northwind's `on_order`
-  never reaches its element (not yet: todo 85). The page also drops a field called `key`, because `key` is the
+- Name a field plainly (`ship_via`). The page drops a field named as a handler, `on` and letters only (`onclick`):
+  Northwind's `on_order` reaches its element. The page also drops a field called `key`, because `key` is the
   thing's key.
 - Don't name a field after an HTML attribute (`title`, `hidden`, `style`, `slot`, `inert`). On the element it
   acts as that attribute: Northwind's `title` shows as a tooltip (not yet: todo 76).

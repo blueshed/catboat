@@ -28,6 +28,24 @@
   to the words (Peter: "Yes, hold them"): a doc, its what, a thing's key and fields, the delta, a step, code kept
   in the store. Holding them found two more clashes, now in todo 91: the secret that seals links is `key` in the
   code, and the view joining every doc's is named `document`.
+- **The todos held to the spec's words** (Peter: "Are our todo.jsonl now congruent?", then "Yes, mend them"):
+  16 open summaries and 11 directions say doc, what, key, fields, delta, secret and code kept in the store; each
+  note keeps what it said before. A todo's detail is its record, and stays as it was found.
+- **The open todos checked against the code** (Peter: "So do they still apply?", then "Yes, record it"): 55
+  still apply, todo 48 is fixed, and 6, 13, 44, 47, 57, 84 and 88 partly, each note saying which part; 53 and 71
+  need the live store or Railway to tell. Todo 41 is wider than it said: an ended link's file pass still reads files
+  until it runs out, and a deleted link's pass still keeps them. Todo 37 has grown to four copies.
+- **Review 017** (Gemini, `feedback/017-11dd1dc.md`, of the spec; Peter: "Yes, do that"). Finding 1, the DOM's rule not
+  kept for a thing at a doc's top, and a field called `on` dropped: todo 92. Finding 2: todos 2, 10, 28 and 50 asked
+  the app for more, against the rule, and are held to it ("may I" asked of the triggers, in a savepoint taken
+  back; a doc there is no query for is no doc); the spec's publish and DOM change say where todos 68 and 75 take
+  them. Finding 3: "the code" for lightsail's own TypeScript and SQL clashes with an app's code, and joins the
+  words still to be named (proposed: the library). Finding 4: the picture's title and key no longer turn black in
+  dark mode, and the boxes beside the loop sit four to a row, each as tall as its todos need. Finding 5: the door is
+  HTTP, not the websocket (2, 3, 8, 10), code kept in the store is tried over the websocket (1, 7), and the film's
+  path says it is kept outside the repo. Finding 6: the skill's lines on todos 72 and 85 and on dropping views, a
+  write on `document`, `src/door.md` on files, the architecture's figures (at `11dd1dc`, Northwind among the
+  apps), and todos 24, 66, 90 and 91's shapes, mended.
 - **Reach, built and undone (todo 12).** Each table said, by a view `reach_<table>`, which documents its rows are
   in, so a write asked only those: a thousand people each at their own list, 295 → 0.6 ms a write. Peter: "it is
   not a table it is a query that returns json". It asked the app to say again what its queries say, so it is

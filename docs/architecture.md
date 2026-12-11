@@ -4,7 +4,7 @@
 
 Between **8 and 10 December 2026** (53 commits, 13 peer reviews, by Claude, Fable and Gemini where they name their author, **zero runtime dependencies**), Lightsail grew from a **329-line** experiment (`961495a`) into a zero-build platform for multiplayer, human-and-agent, self-modifying applications on **Bun + SQLite + the browser**.
 
-At the fixes after review 016, the entire library is **3,507 lines across 28 files in `src/`**, backed by **163 tests (6,464 lines)** at **100% line and function coverage** and **100 / 100 / 100 / 100 Lighthouse** scores on `lists` (desktop and mobile; `blank`'s page not yet checked).
+At `11dd1dc`, the entire library is **3,507 lines across 28 files in `src/`**, backed by **165 tests (6,778 lines)** at **100% line and function coverage** and **100 / 100 / 100 / 100 Lighthouse** scores on `lists` (desktop and mobile; `blank`'s page not yet checked).
 
 ---
 
@@ -101,11 +101,12 @@ flowchart TB
     U4["lightsail/page.css (668)\nResponsive layout, light/dark tokens, 6 member hues"]
   end
 
-  subgraph Apps["Four Proof Applications (examples/)"]
+  subgraph Apps["Five Proof Applications (examples/)"]
     A1["lists (596)\nShared lists + file attachments"]
     A2["spec (597)\nMulti-party human + agent agreement"]
     A3["cafe (1,290)\nRoles (FOH/Kitchen) + carried customer links"]
     A4["blank (1,371)\nEmpty shell -> lists + aisles + DAG tasks wall"]
+    A5["northwind (5,108, most of it its data)\nEmployees down ReportsTo + one doc per order"]
   end
 
   Modules --> Kernel
@@ -297,16 +298,16 @@ sequenceDiagram
 
 ---
 
-## 9. By the Numbers (`579a560`)
+## 9. By the Numbers (`11dd1dc`)
 
-| Metric               | Value                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------- |
-| Timeline             | 8–10 Dec 2026 (3 days)                                                                                   |
-| Commits on `main`    | 53                                                                                                       |
-| Reviews and specs    | reviews in `feedback/`, numbered; specs and design notes in `docs/`                                      |
-| Runtime dependencies | **0** (Bun + SQLite + browser platform APIs)                                                             |
-| Dev dependencies     | **2** (`@types/bun`, `@happy-dom/global-registrator`)                                                    |
-| `src/` total         | 3,109 lines across 26 files (`857` kernel + `1,040` modules + `1,212` UI kit; 15 `package.json` exports) |
-| `tests/` total       | 120 tests across 5,455 lines (100% line & function coverage across all runtime files)                    |
-| Performance          | ~4 ms a write with 30 open blank pages and 80 versions of code kept (Gemini, review 009, at `d925585`)   |
-| Quality gates        | `bun fmt --check` · `bun check` · `bun test --isolate --coverage` · Lighthouse 100×4 (`lists`)           |
+| Metric               | Value                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| Timeline             | 8–11 Dec 2026 (4 days)                                                                                 |
+| Commits on `main`    | 63                                                                                                     |
+| Reviews and specs    | reviews in `feedback/`, numbered; specs and design notes in `docs/`                                    |
+| Runtime dependencies | **0** (Bun + SQLite + browser platform APIs)                                                           |
+| Dev dependencies     | **2** (`@types/bun`, `@happy-dom/global-registrator`)                                                  |
+| `src/` total         | 3,507 lines across 28 files (16 `package.json` exports)                                                |
+| `tests/` total       | 165 tests across 6,778 lines (100% line & function coverage across all runtime files)                  |
+| Performance          | ~4 ms a write with 30 open blank pages and 80 versions of code kept (Gemini, review 009, at `d925585`) |
+| Quality gates        | `bun fmt --check` · `bun check` · `bun test --isolate --coverage` · Lighthouse 100×4 (`lists`)         |

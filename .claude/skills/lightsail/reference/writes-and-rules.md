@@ -11,7 +11,7 @@ Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `
 
 ## A write
 
-A write is an `insert` (add), `update` (edit) or `delete` (remove) on `document`, made by one who:
+A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its what), made by one who:
 
 - **Add**: no key (`id` in the code, todo 91). `new.body` is the fields given (`body` in the code, todo 91).
 - **Edit**: a key and some fields. `new.body` is the thing's old fields with those merged in (`json_patch`). Read
@@ -49,7 +49,7 @@ end;
 - A thing is removed only through the docs its delete trigger allows. Northwind's lines are removed only through
   `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
 - In a subquery, name each column's table: `where l.ord = old.id`, never a bare `id`. SQLite reads a bare `id` as
-  the nearest table's. The café's "void the order instead" counts the wrong rows that way (not yet: todo 72).
+  the nearest table's. The café's "void the order instead" counted the wrong rows that way (todo 72, mended).
 
 ## Nothing changed
 

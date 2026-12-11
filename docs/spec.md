@@ -5,8 +5,8 @@
 >
 > — Peter, 10 December 2026
 
-lightsail is one loop of twelve phases. From the query on, they are named as the film names its chambers
-(`Workshop/docs/movie/lightsail-light-movie.html`), but for four: the film's "the change" is the write, its "the
+lightsail is one loop of twelve phases. From the query on, they are named as Peter's film names its chambers
+(`lightsail-light-movie.html`, kept with his films, not in this repo), but for four: the film's "the change" is the write, its "the
 view, again" is the query, again, its "the difference" is the delta, and its "the notification" is the publish.
 The loop starts at the subscribe, which the publish answers, and turns on the query. Each phase takes what the
 phase before it gives, and gives what the phase after it takes. This page says what each takes and gives, in the
@@ -57,20 +57,21 @@ theirs.
 
 **Still to be named** (Peter's to choose)
 
-| What it is                                                                                | Word now | Clashes with                | Proposed   |
-| ----------------------------------------------------------------------------------------- | -------- | --------------------------- | ---------- |
-| code written together as one: drafted, tried on a copy of the store, approved, taken back | a change | the browser's `change`      | a revision |
-| one named piece of it, `lists.css`                                                        | a view   | SQL's view; HTML `<source>` |            |
-| what lets someone in, and says who they are                                               | a link   | `<a>`, `<link>`             | a pass     |
+| What it is                                                                                | Word now | Clashes with                | Proposed    |
+| ----------------------------------------------------------------------------------------- | -------- | --------------------------- | ----------- |
+| code written together as one: drafted, tried on a copy of the store, approved, taken back | a change | the browser's `change`      | a revision  |
+| one named piece of it, `lists.css`                                                        | a view   | SQL's view; HTML `<source>` |             |
+| what lets someone in, and says who they are                                               | a link   | `<a>`, `<link>`             | a pass      |
+| lightsail's own TypeScript and SQL                                                        | the code | an app's code, above        | the library |
 
 **Borrowed, in their owner's sense**
 
 - SQL's: the query (the `select` a doc's `doc_` view holds), a view, a table, a trigger, a row.
-- The browser's: the page (in code, `document`), the DOM, an element, an attribute, a web component, a shadow
+- The browser's: the page (in JavaScript, `document`), the DOM, an element, an attribute, a web component, a shadow
   root, a part, a stylesheet, an input, an event.
 - Bun's: the websocket, a message, subscribe, publish, a topic.
 
-The code still says `id` and `body`, `key` for the secret, and `document` for the view joining every doc's (todo 91),
+lightsail itself still says `id` and `body`, `key` for the secret, and `document` for the view joining every doc's (todo 91),
 and `views` (todo 90).
 
 ## The loop
@@ -151,13 +152,17 @@ could have changed is known from the queries and their JSON alone.
 
 A doc's delta is published to the doc, the topic each page that subscribed to it (1) is on, and to no other: a
 thing whole, or gone. The topic is the doc, its who as well as its what, because the query answers each who as
-they may see it. A thing held inside another is published where it stands.
+they may see it. A thing held inside another is published where it stands. Where a new thing stands among the
+others, as its query orders them (2), and the doc's `rev` after the delta, are what the publish may give more of
+(todos 68 and 75): each is known from the query, and neither is asked of the app.
 
 ### 11. The DOM change
 
 A message changes the elements of its thing wherever they stand in the doc: a new thing is added, a changed one
 has its attributes and children set as the mapping (4) says, and one gone is removed. An attribute that says what
-it said is not touched.
+it said is not touched. A new thing at the doc's top is put at its end, until the publish says where it stands
+(todo 68); a page whose websocket comes back empties its doc and is sent it whole, until it is put right by key in
+place (todo 75).
 
 ### 12. The web component, again
 
@@ -170,10 +175,11 @@ These take part in the loop at the phases named, and give no phase anything it d
 
 - **Who and links** (`who`): a link says who someone is (1, 7); who may read is what the query answers (2), and
   who may write is what the triggers allow (8).
-- **The door** (`door`): an agent reads a doc's JSON (3), writes the same message (7), and is answered with what
-  was published (10).
+- **The door** (`door`): over HTTP, not the websocket, an agent reads a doc's JSON (2, 3), writes the same message
+  straight to the query, again (8), and is answered with what was published (10).
 - **Code kept in the store** (`code`): an app's code, changed while it runs: any of it written together, tried on
-  a copy of the store, approved by a person, and taken back as one (2, 5, 8, 12).
+  a copy of the store, approved by a person, and taken back as one (2, 5, 8, 12); it is tried in a frame over the
+  page's websocket (1, 7).
 - **Files** (`files`): a field holds a file's name; a file is let out to whoever's doc holds it (2).
 - **Routes** (`routes`): the page names the doc it opens (1).
 - **Apps and process** (`apps`, `process`): the examples, the tests, the gate and deploying.

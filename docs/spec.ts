@@ -64,11 +64,20 @@ export function draw(spec: string, todos: string) {
   out.push(
     `<text class="s" style="text-anchor:end" x="${X0 + wide}" y="${below + 24}">↻ the component the write began at: back to ${write} at the next write</text>`,
   );
+  // beside the loop, four to a row too, each row as tall as its most todos need
   const top = below + 70;
-  const bw = (wide - (beside.length - 1) * 12) / beside.length;
+  const bw = (wide - 3 * 12) / 4;
+  const tall = (b: Box) =>
+    Math.max(BH, 84 + 17 * (Math.ceil(b.slugs.flatMap((s) => open.get(s) ?? []).length / 7) - 1));
   out.push(`<text class="s l" x="${X0}" y="${top - 12}">Beside the loop</text>`);
-  beside.forEach((b, k) => box(X0 + k * (bw + 12), top, bw, BH + 18, "side", b, 4));
-  const H = top + BH + 18 + 56;
+  let y = top;
+  for (let r = 0; r < beside.length; r += 4) {
+    const row = beside.slice(r, r + 4);
+    const h = Math.max(...row.map(tall));
+    row.forEach((b, c) => box(X0 + c * (bw + 12), y, bw, h, "side", b, 7));
+    y += h + 16;
+  }
+  const H = y + 40;
   // the key: what each colour is
   const key = [
     ["app", "Green: the app writes it, once (its queries, their triggers, its web components)", 0],
@@ -78,7 +87,7 @@ export function draw(spec: string, todos: string) {
   for (const [kind, words, x] of key)
     out.push(
       `<g class="${kind}"><rect x="${X0 + x}" y="50" width="20" height="20" rx="4"/></g>`,
-      `<text class="n l" x="${X0 + x + 28}" y="60" style="fill:currentColor">${words}</text>`,
+      `<text class="n l t" x="${X0 + x + 28}" y="60">${words}</text>`,
     );
   out.push(`<text class="s l" x="${X0}" y="${H - 24}">The numbers on each are its open todos, from todo.jsonl.</text>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-labelledby="t d">
@@ -90,14 +99,14 @@ text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-
 rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:#888780}
 .app rect{fill:#E1F5EE;stroke:#0F6E56} .app text{fill:#085041}
 .ls rect{fill:#EEEDFE;stroke:#534AB7} .ls text{fill:#3C3489}
-.side rect{fill:#F1EFE8;stroke:#5F5E5A} .side text{fill:#444441} svg>text{fill:#5F5E5A}
+.side rect{fill:#F1EFE8;stroke:#5F5E5A} .side text{fill:#444441} svg>text{fill:#5F5E5A} svg>text.t{fill:#2C2C2A}
 @media (prefers-color-scheme:dark){svg{background:#1f1f1e}
 .app rect{fill:#085041;stroke:#5DCAA5} .app text{fill:#E1F5EE}
 .ls rect{fill:#3C3489;stroke:#AFA9EC} .ls text{fill:#EEEDFE}
-.side rect{fill:#444441;stroke:#B4B2A9} .side text{fill:#F1EFE8} svg>text{fill:#B4B2A9}}
+.side rect{fill:#444441;stroke:#B4B2A9} .side text{fill:#F1EFE8} svg>text{fill:#B4B2A9} svg>text.t{fill:#F1EFE8}}
 </style>
 <defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
-<text class="h l" x="${X0}" y="28" style="fill:currentColor">lightsail, phase by phase</text>
+<text class="h l t" x="${X0}" y="28">lightsail, phase by phase</text>
 ${out.join("\n")}
 </svg>
 `;
