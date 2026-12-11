@@ -60,6 +60,8 @@ union all
 union all select * from members;   -- who's in (lightsail's own); blank's apps add: union all select * from views
 ```
 
+- **It ends with who's in**: `union all select * from members` (lightsail's own, not added for you); in blank,
+  `… union all select * from views` after it.
 - A document's name is its route (`order/10248` is `#/order/10248`), and its first word chooses the elements.
 - A body says what the page needs to draw and what its triggers need to decide: Northwind's `open` and `us` say
   whether the order can be changed, and by whom, so the page greys what can't be.
@@ -93,7 +95,16 @@ end;
 - An edit is given only the fields that change; the trigger reads the rest from `old.body`.
 - A write nothing changes is refused as `nothing changed`, so a trigger's `update` says `where … is not …` for
   each field it sets.
-- What a person may do is decided here, never in the page: the page only greys what the body says can't be.
+- An edit's fields are merged into the body (`json_patch`): a field given as `null` is taken out, so
+  `new.body ->> 'note'` is null (a boat put back in service).
+- A thing is removed through any document that holds it.
+- Today is `date('now')`, in UTC, not the user's own day. A rule on today goes in a trigger: a check can't call
+  `date('now')`.
+- What a person may do is decided here, never in the page. **The page hides or greys what the body says can't
+  be**: say it in the body as a field (`mine`, `open`, `us`), and the element reads it:
+  `this.$("cancel").hidden = this.getAttribute("mine") !== "1"`. A boat's "back in service" is the secretary's,
+  so `the-boat`'s body says `mine` for them alone, and its button is there for them alone. A refusal is for what
+  slips past, never what the page offered.
 
 Test each rule in SQL, through `s.write(who, …)`, before there is a page (§10).
 
@@ -103,6 +114,12 @@ Test each rule in SQL, through `s.write(who, …)`, before there is a page (§10
 for each, and links for agents (`src/members.sql`). The first member's link is `ROOT_TOKEN` (`foo` on your own
 machine: `/in/foo`).
 
+- **An app whose people are its members** (a club, a family) needs nothing more here: `asks` and `member` are
+  its people, and the first member (`member.id = 1`) is whoever the app makes of them (a secretary).
+- **What only the first member does, on the page**: who's in is a document of `a-member` things, each with its
+  `key` (the member's id) and `me` ("1" for you), in the light DOM. A form for the first member alone:
+  `body:not(:has(a-member[me="1"][key="1"])) .secretary { display: none; }`. The trigger still refuses everyone
+  else.
 - **A member as one of your own people**: a view from member to person by name (Northwind's `staff`, a member
   being the employee of that name), and a trigger on `member` refusing a name that isn't one
   (`member_employee`). Who may invite whom is that trigger's too ("you invite only those below you").
@@ -164,6 +181,8 @@ route({ here: $("here"), list: $("list") }, "orders", beside, (doc) => { /* what
 - A list opens in `list`; a thing's own (`order/11074`) in `here`, with its list beside it in `list`, its row
   marked (`--open-row`, on its `open` part). Two documents, each live: a write in one is heard in the other.
 - A thing with no list (`employee/2`) has the place to itself. A page of one place gives `here` alone.
+- A document that isn't a thing's own (`bookings`, my own) opens in `list`, as any list does: name it in the nav,
+  and leave it out of `beside`.
 - `a.back` is the way back to the list on a phone, named as the nav names it. The nav's link to where you are is
   `aria-current`; `body[data-doc]` and `body[data-route]` say where the page is, for a stylesheet.
 - A form writes through its document: `list.write("an-order", null, { customer })`; a refusal comes back as the
@@ -249,6 +268,9 @@ link and one request, and read what it did (§10): where it misreads, the words 
   `until(() => …, "what")` waits for what the socket brings. Test what was asked in its words (a write in the
   order is heard in its row beside it).
 - **The gate**: `bun run verify`, the format, the types, and every line and function of what runs.
+- **Unlooked at, it doesn't work yet.** If you can't open a browser, say so when you hand it over: the person
+  tries it (blank's Try, then the page) and the look is theirs to judge. Then walk it as each person: a member
+  who isn't the first one sees no control the SQL would refuse them.
 - **The walk**: the app on its walk port, looked at at a desk and on a phone (the browser pane's `mobile`), every
   route; a change shown in a screenshot.
 - **An agent**: a fresh model given only a link and a request ("Ship order 11074"); what it did, and what it
@@ -258,12 +280,28 @@ link and one request, and read what it did (§10): where it misreads, the words 
 
 The blank page (`examples/blank/`) is a store with who's in and nothing more; an app is written into it through
 the door as one change (`add_thing` on `drafts`), tried on a copy, and made everyone's when a person approves
-it (an agent never does). Its files are views, named for what they are (`src/views.md`):
+it (an agent never does). **Call the door's `read_skill` first**: what it says of the app itself is
+`src/views.md`, the rules a change is held to, and it is the reference for this section.
+
+- **The names are the app's own**: `boats.sql`, `boats.step.sql`, `boats.css`, `a-boat.js`. A name's ending says
+  what it is; the table below is Northwind's, as an example.
+- **Written again**, a fix, it is `edit_thing` of the `a-draft` with all of its `code` (every view, as it is now):
+  the same change, a version on, tried again. Approved, a fix is a new change, the same files written again.
+- **The first member is "Root"** until renamed: by the person, or by the app's step (Northwind's names them the VP).
+  Who the first member is to the app (a secretary, the VP) is the first member, `member.id = 1`.
+- **A script has in reach** what it imports: `lightsail/thing` (`Thing`, `define`, `template`, `asks`, …) and
+  `lightsail/route`, and the views beside it (`./fields.js`). `<lightsail-doc>` and `<the-members>` are already on
+  the page. An older view's `const { Thing } = lightsail;` still runs; write imports.
+- **The blank page says a refusal itself**, in `#no`, and clears it when a write goes through; a view needs no
+  line of words of its own unless it says more (Northwind's says what each route is).
+- **Write the change with a small script** that reads the app's files and calls the door:
+  `examples/blank/lists.ts` (files as they are) or `examples/blank/northwind.ts` (TypeScript, transpiled), and
+  `examples/blank/write.ts` for the call.
 
 | View                 | What it is                                                                                     |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
-| `northwind.step.sql` | run on approval, before the SQL: the tables it fills (`create table if not exists`) and its rows (`insert or ignore`), so that written again, as a fix is, it finds them there |
-| `northwind.sql`      | the SQL, run at every start; its `document` ends `union all select * from views`              |
+| `northwind.step.sql` | run on approval, before the SQL: the tables it fills (`create table if not exists`) and its rows (`insert or ignore`), so that written again, as a fix is, it finds them there. Its tables, indexes too (`create unique index if not exists`), stay in the SQL as well |
+| `northwind.sql`      | the SQL, run at every start; its `document` ends `union all select * from members union all select * from views`, or the page loses who's in and itself |
 | `northwind.md`       | the door's words for everyone                                                                  |
 | `page.html`          | the page at `/`: what its body holds                                                          |
 | `customer.html`      | the page at `/customer`, opened by a link in its address; a bearer reads the page's html, css and js, never its SQL or words |

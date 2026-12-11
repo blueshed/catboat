@@ -25,6 +25,7 @@ A new app goes in this order, each step looked at before the next:
    given only a link.
 
 The same app can be written into the blank page instead, at runtime, as one change a person approves (§11):
-steps 1, 2, 3, 6, 7, 8 and 9 are the same; the server is blank's.
+the steps are the same, but the server is blank's. Call its door's `read_skill` first: it says the rules a change
+is held to.
 
 The rules of working here, and the gate (`bun run verify`), are `CLAUDE.md`'s. Traps already met are §12.

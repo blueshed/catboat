@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **The skill, tried by a fresh agent.** Peter: "Yes, test the skill". Sonnet, given only the skill, a story (a
+  sailing club's boats, booked for a day; the secretary keeps them) and a blank page's door, wrote the app in two
+  writes, both tried clean, and Peter approved it. Walked at a desk and on a phone, as the secretary and as a
+  member: every rule refused in the story's words, and the door told the secretary's agent their bookings. What
+  fell short was the page, which the agent never saw: it offered a member the secretary's "back in service" and the
+  cross on another's booking (the SQL refused both), and two rows were cramped. The skill is mended for each place
+  the agent said it guessed: call the door's `read_skill` first; a view's names are the app's own; a draft
+  written again; the step's tables, indexes too, kept in the SQL as well; `document` ends with who's in; what a
+  script has in reach, and what blank's page says itself; the first member is "Root" until renamed; an edit's
+  `null` takes a field out; today in SQL is UTC; a form for the first member alone; the page hides what the body
+  says can't be; a list that isn't beside a thing; and an app not looked at isn't done. Tried again, with another
+  story: todo 70. The boats app is the test's, kept outside the repository.
 - **The README is the second draft.** Peter: "We could rationalize the readme version - 2 was better than 1".
   It says what lightsail is and how to start before how it works, with blank grown by an agent or by the
   demo scripts. Brought up to date: Northwind in its examples, `blank:northwind`, and the skill in its documents;
