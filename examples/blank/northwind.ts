@@ -29,11 +29,7 @@ export async function written() {
       `update member set name = (select first || ' ' || last from employee where reports_to is null)
         where id = 1 and name = 'Root';`,
     ].join("\n"),
-    // its document ends with the views, or they go from the page
-    "northwind.sql": sql.replace(
-      "from members m left join staff s on s.member = m.id and m.kind = 'a-member';",
-      "from members m left join staff s on s.member = m.id and m.kind = 'a-member'\nunion all select * from views;",
-    ),
+    "northwind.sql": sql,
     "northwind.md": await from("northwind.md"),
     "page.html": body(await from("index.html")),
     "customer.html": body(await from("customer.html")),

@@ -70,9 +70,9 @@ link to see an empty canvas with your avatar menu in the top right.
 
 ## Why Lightsail?
 
-- **SQL is your entire backend.** Define one SQLite `document` view for who can see what, and
-  `INSTEAD OF` triggers for who can change what. Reads, writes, permissions, validation messages, and
-  realtime diffs all come from that single view.
+- **SQL is your entire backend.** Define a SQLite view for each document, saying who can see what, and
+  `INSTEAD OF` triggers on it for who can change what. Reads, writes, permissions, validation messages, and
+  realtime diffs all come from those views.
 - **Realtime by default, no frontend framework.** Pages arrive server-side rendered and stay synced
   over WebSockets via standard Web Components (`<lightsail-doc>`).
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
@@ -100,18 +100,19 @@ flowchart LR
   D --> T["App Tables & Triggers"]
 ```
 
-Every app defines one view describing what each user sees:
+Every document is a view, named `doc_` and the document's first word, describing what each user sees:
 
 ```sql
-create view document (who, doc, kind, id, body) as
+create view doc_lists (who, doc, kind, id, body) as
 select m.id, 'lists', 'a-list', l.id, json_object('name', l.name)
 from member m join list l on l.maker = m.id;
 ```
 
-1. **Read:** Lightsail queries `document` for the current user and renders the initial HTML on the
-   server.
+1. **Read:** Lightsail joins every `doc_` view into one, `document`, queries it for the current user, and
+   renders the initial HTML on the server.
 2. **Write:** A browser component or MCP agent sends `{ doc, kind, id, body }`. Lightsail runs an
-   `INSERT`, `UPDATE`, or `DELETE` against `document`; your `INSTEAD OF` triggers validate and commit.
+   `INSERT`, `UPDATE`, or `DELETE` against that document's own view (`list/1` → `doc_list`); its
+   `INSTEAD OF` triggers validate and commit, and no other document's hear it.
 3. **Sync:** Lightsail diffs every open `(who, doc)` view and pushes only what changed over WebSockets.
 
 See the [Developer Guide](docs/guide.md) for the full API and the [Architecture Overview](docs/architecture.md)

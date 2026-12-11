@@ -5,18 +5,20 @@ the [README](../README.md); working on lightsail's own code is [CLAUDE.md](../CL
 
 ## A document is a view
 
-An app says what is said, and to whom, as one view:
+An app says what is said, and to whom, as a view for each document, named `doc_` and the document's first word
+(`lists` is `doc_lists`; `list/1`, `list/2`… are `doc_list`):
 
 ```sql
-create view document (who, doc, kind, id, body) as …
+create view doc_lists (who, doc, kind, id, body) as …
 ```
 
-Each row is a thing in a document, as one person sees it: `body` is its JSON. Then:
+Each row is a thing in a document, as one person sees it: `body` is its JSON. lightsail joins them all into one
+view, `document`, made again at every start. Then:
 
 - **Read** is `select` where `who` is me.
-- **Write, add, delete** are `update`, `insert`, `delete` on the view. The app's `instead of`
-  triggers say what each means beneath, and refuse in words (`raise(abort, '…')`). A rule a row
-  must keep is on its table, once, named in the words its refusal says:
+- **Write, add, delete** are `update`, `insert`, `delete` on the document's own view. Its `instead of`
+  triggers say what each means beneath, hear no other document's writes, and refuse in words
+  (`raise(abort, '…')`). A rule a row must keep is on its table, once, named in the words its refusal says:
   `constraint "a list needs a name" check (…).`
 - **Who can** is `select who`.
 - **Who hears** is the view's difference across a write, for what each person has open.
@@ -80,8 +82,9 @@ members(db, sql, { key, root }); // around the app's own SQL: its tables and vie
 const s = lightsail(db, key); // key: only if links are to be kept sealed
 ```
 
-The app's `document` says who's in with `union all select * from members`, and asks for whom a who
-asks with `asks (who, member, agent)`. The rules:
+Who's in is the document `members` (`doc_members`, made by lightsail from the view `members`; an app may say
+its own `doc_members` reading `members` to say more, as the café's roles), and the app asks for whom a who asks
+with `asks (who, member, agent)`. The rules:
 
 - you invite as yourself, and the invitation is a link, made in SQL;
 - you name only yourself;
@@ -170,9 +173,7 @@ const tries = v.serve(s, remake); // a change written is tried; one approved is 
 // and the door tells an agent of them, and of what has been written: door(s, v.words)
 ```
 
-```sql
-create view document (who, doc, kind, id, body) as … union all select * from views;
-```
+The views are the documents `views` and `drafts` (`doc_views`, `doc_drafts`).
 
 - A view is named as a file would be, and its name says what it is: `page.html` is what the page is
   made of, `lists.css` how it looks, `an-item.js` what is run (once, with `lightsail` in reach: all

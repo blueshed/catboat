@@ -1,6 +1,7 @@
 -- The trust network, for an app to take: who's in, who invited them, and their links. `members(db, sql)` runs
 -- this before the app's own SQL, and members.rules.sql after it.
--- An app's `document` says who's in by `union all select * from members`, and `asks` says for whom a who asks.
+-- `asks` says for whom a who asks, and `members` who's in: the document `members` is said by it, or by an app's
+-- `doc_members` that reads it and says more (members.rules.sql).
 create table if not exists member (
   id integer primary key,
   name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
@@ -73,3 +74,4 @@ select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/
     'colour', (l.who - 1) % 6 + 1, 'until', l.until,
     'ended', iif(l.until <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1, null))
   from member_link l where l.label is not null;
+

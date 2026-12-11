@@ -35,7 +35,10 @@ create index if not exists order_line_ord on order_line (ord);
 create index if not exists order_line_dish on order_line (dish);
 
 -- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists document;
+drop view if exists doc_menu;
+drop view if exists doc_orders;
+drop view if exists doc_order;
+drop view if exists doc_kitchen;
 drop view if exists an_order;
 drop view if exists staff;
 drop view if exists link;
@@ -71,17 +74,20 @@ select o.id, o.label, o.status,
   '/order?link=' || unseal(o.token)
 from orders o;
 
-create view document (who, doc, kind, id, body) as
+-- Each document is a view of its own.
 -- menu: front of house and kitchen both read and write it
+create view doc_menu (who, doc, kind, id, body) as
 select a.who, 'menu', 'a-dish', d.id, json_object('name', d.name, 'price', d.price, 'count', d.count)
-  from asks a join staff m on m.id = a.member join dish d where m.front or m.kitchen
-union all
+  from asks a join staff m on m.id = a.member join dish d where m.front or m.kitchen;
+
 -- orders: front of house sees orders not yet paid or void
+create view doc_orders (who, doc, kind, id, body) as
 select a.who, 'orders', 'an-order', o.id,
   json_object('label', o.label, 'status', o.status, 'total', o.total, 'dishes', o.dishes, 'path', o.path)
-  from asks a join staff m on m.id = a.member join an_order o where m.front and o.status not in ('paid', 'void')
-union all
+  from asks a join staff m on m.id = a.member join an_order o where m.front and o.status not in ('paid', 'void');
+
 -- order/<id>: front of house works one order
+create view doc_order (who, doc, kind, id, body) as
 select a.who, 'order/' || o.id, 'the-order', o.id,
   json_object('label', o.label, 'status', o.status, 'total', o.total, 'path', o.path)
   from asks a join staff m on m.id = a.member join an_order o where m.front
@@ -97,23 +103,25 @@ select 'order/' || o.id, 'order', 'the-order', o.id,
 union all
 select 'order/' || l.ord, 'order', 'an-order-line', l.id,
   json_object('dish', l.dish, 'name', l.name, 'qty', l.qty, 'price', l.price, 'subtotal', l.qty * l.price)
-  from order_line l
-union all
+  from order_line l;
+
 -- kitchen: tickets rung in, fired, or up; lines flat and grouped by their ticket
+create view doc_kitchen (who, doc, kind, id, body) as
 select a.who, 'kitchen', 'a-ticket', o.id, json_object('label', o.label, 'status', o.status)
   from asks a join staff m on m.id = a.member join orders o where m.kitchen and o.status in ('in', 'fired', 'up')
 union all
 select a.who, 'kitchen', 'a-ticket-line', l.id, json_object('ticket', l.ord, 'name', l.name, 'qty', l.qty)
   from asks a join staff m on m.id = a.member join orders o on o.status in ('in', 'fired', 'up')
-  join order_line l on l.ord = o.id where m.kitchen
-union all
+  join order_line l on l.ord = o.id where m.kitchen;
+
 -- members: who's in, each with their roles, and the links I made for agents
+create view doc_members (who, doc, kind, id, body) as
 select m.who, m.doc, m.kind, m.id,
   iif(m.kind = 'a-member', json_patch(m.body, json_object('front', s.front, 'kitchen', s.kitchen)), m.body)
   from members m left join staff s on s.id = m.id and m.kind = 'a-member';
 
 -- Menu: shared by front of house and kitchen.
-create trigger add_dish instead of insert on document
+create trigger add_dish instead of insert on doc_menu
 when new.doc = 'menu' and new.kind = 'a-dish' and exists (select 1 from asks a join staff m on m.id = a.member where a.who = new.who and (m.front or m.kitchen)) begin
   select raise(abort, 'a dish with that name is already on the menu')
     where exists (select 1 from dish where name = trim(new.body ->> 'name'));
@@ -124,7 +132,7 @@ when new.doc = 'menu' and new.kind = 'a-dish' and exists (select 1 from asks a j
   );
 end;
 
-create trigger change_dish instead of update on document
+create trigger change_dish instead of update on doc_menu
 when old.doc = 'menu' and old.kind = 'a-dish' begin
   select raise(abort, 'a dish with that name is already on the menu')
     where exists (select 1 from dish where name = trim(new.body ->> 'name') and id <> old.id);
@@ -134,7 +142,7 @@ when old.doc = 'menu' and old.kind = 'a-dish' begin
     );
 end;
 
-create trigger drop_dish instead of delete on document
+create trigger drop_dish instead of delete on doc_menu
 when old.doc = 'menu' and old.kind = 'a-dish' begin
   select raise(abort, 'that dish is on an order')
     where exists (
@@ -145,14 +153,14 @@ when old.doc = 'menu' and old.kind = 'a-dish' begin
 end;
 
 -- Orders: front of house alone.
-create trigger open_order instead of insert on document
+create trigger open_order instead of insert on doc_orders
 when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from asks a join staff m on m.id = a.member where a.who = new.who and m.front) begin
   -- its link is said here, not left to the table: a store from before sealed nothing by itself
   insert into orders (label, token) values (coalesce(trim(new.body ->> 'label'), ''), seal(lower(hex(randomblob(16)))));
 end;
 
 -- A write changes one thing: label or status, never both. Front of house rings in, runs, takes money, or voids.
-create trigger change_order instead of update on document
+create trigger change_order instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'the-order' begin
   select raise(abort, 'change the label or the status, not both')
     where coalesce(trim(new.body ->> 'label'), '') is not old.body ->> 'label'
@@ -202,7 +210,7 @@ when old.doc like 'order/%' and old.kind = 'the-order' begin
 end;
 
 -- Order lines: putting a dish on an order takes from its count at once, and keeps its name and price as ordered.
-create trigger add_order_line instead of insert on document
+create trigger add_order_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
   and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'that order is void')
@@ -230,7 +238,7 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
 end;
 
 -- Reducing a dish is never refused, 86'd or not; increasing checks what's left.
-create trigger change_order_line instead of update on document
+create trigger change_order_line instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' and new.body ->> 'qty' is not old.body ->> 'qty' begin
   select raise(abort, 'that order is void')
     from orders where id = cast(substr(old.doc, 7) as integer) and status = 'void';
@@ -249,7 +257,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' and new.body ->> 'qty
   update order_line set qty = new.body ->> 'qty' where id = old.id;
 end;
 
-create trigger drop_order_line instead of delete on document
+create trigger drop_order_line instead of delete on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'that order is void')
     from orders where id = cast(substr(old.doc, 7) as integer) and status = 'void';
@@ -265,7 +273,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' begin
 end;
 
 -- Kitchen: fire a waiting ticket, or bump a fired one.
-create trigger change_ticket instead of update on document
+create trigger change_ticket instead of update on doc_kitchen
 when old.doc = 'kitchen' and old.kind = 'a-ticket' and new.body ->> 'status' is not old.body ->> 'status' begin
   select raise(abort, 'that ticket isn''t waiting')
     where new.body ->> 'status' = 'fired' and old.body ->> 'status' <> 'in';

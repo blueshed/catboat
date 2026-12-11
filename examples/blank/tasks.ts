@@ -5,8 +5,8 @@
 // wait on one more (a join). A step is ready once what it waits on is done, and is done in any order.
 //
 // Lists and tasks share the column; the open list or task stands beside it, or, with nothing open, the wall
-// of every task and how far it has got. Its SQL is its own (`tasks.sql`); lists' document says it, by a line
-// put in beside who's in; and lists' page is given its column and places.
+// of every task and how far it has got. Its SQL is its own (`tasks.sql`), its documents views of their own; and
+// lists' page is given its column and places.
 
 /** Put in, beside what is there: and what isn't there, said. */
 const at = (what: string) => (text: string, where: string, put: string) => {
@@ -48,6 +48,10 @@ create index if not exists brick_task on brick (task);
 create index if not exists waits_on on waits (on_brick);
 
 drop view if exists tasks_said;
+drop view if exists a_task;
+drop view if exists doc_tasks;
+drop view if exists doc_wall;
+drop view if exists doc_task;
 drop view if exists a_brick;
 drop view if exists before_brick;
 -- what tasks said before the wall
@@ -70,16 +74,19 @@ select b.*, b.done = 0 and not exists (
 
 -- What is said of tasks. Everyone in sees every task: in the column and on the wall (a-task, with its steps
 -- as they stand), and in its own document the task itself and its steps: what each waits on, what waits on
--- it, and what it could be made to wait on. Lists' document says this (union all select * from tasks_said).
-create view tasks_said (who, doc, kind, id, body) as
-select a.who, w.doc, 'a-task', t.id, json_object('name', t.name,
+-- it, and what it could be made to wait on. Each is a document of its own: tasks, wall and each task/<id>.
+create view a_task (who, id, body) as
+select a.who, t.id, json_object('name', t.name,
     'steps', json((select json_group_array(json_object('name', name, 'done', done, 'ready', ready))
       from (select * from a_brick where task = t.id order by id))),
     'by', (select m.name from brick b join member m on m.id = b.done_by where b.task = t.id and b.done
       order by b.done_at desc, b.id desc limit 1),
     'at', (select max(done_at) from brick where task = t.id and done))
-  from asks a join task t join (select 'tasks' doc union all select 'wall') w
-union all
+  from asks a join task t;
+create view doc_tasks (who, doc, kind, id, body) as select who, 'tasks', 'a-task', id, body from a_task;
+create view doc_wall (who, doc, kind, id, body) as select who, 'wall', 'a-task', id, body from a_task;
+
+create view doc_task (who, doc, kind, id, body) as
 select a.who, 'task/' || t.id, 'the-task', t.id, json_object('name', t.name,
     'started', exists (select 1 from brick where task = t.id and done))
   from asks a join task t
@@ -99,17 +106,17 @@ select a.who, 'task/' || s.task, 'a-step', s.id, json_object('name', s.name, 'ho
 
 -- A task is made by its name, and named by anyone in. Started again, none of its steps is done.
 drop trigger if exists make_task;
-create trigger make_task instead of insert on document when new.doc = 'tasks' and new.kind = 'a-task' begin
+create trigger make_task instead of insert on doc_tasks when new.kind = 'a-task' begin
   insert into task (name, maker) select trim(new.body ->> 'name'), member from asks where who = new.who;
 end;
 drop trigger if exists change_task;
-create trigger change_task instead of update on document when new.kind = 'the-task' begin
+create trigger change_task instead of update on doc_task when new.kind = 'the-task' begin
   update task set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
   update brick set done = 0, done_by = null, done_at = null where task = old.id and new.body ->> 'again' and done;
 end;
 -- A task deleted takes its steps with it.
 drop trigger if exists drop_task;
-create trigger drop_task instead of delete on document when old.kind = 'the-task' begin
+create trigger drop_task instead of delete on doc_task when old.kind = 'the-task' begin
   delete from waits where brick in (select id from brick where task = old.id);
   delete from brick where task = old.id;
   delete from task where id = old.id;
@@ -125,7 +132,7 @@ end;
 -- A step is added to the task whose document it is written in: next of a step waits on it; while a step
 -- waits on what that one waits on; neither, it waits on nothing.
 drop trigger if exists add_step;
-create trigger add_step instead of insert on document when new.kind = 'a-step' begin
+create trigger add_step instead of insert on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'that step isn''t in this task')
     from (select new.body ->> 'next' step union all select new.body ->> 'while') o
     where o.step is not null and not exists (
@@ -143,7 +150,7 @@ end;
 -- A step is done once it is ready, and says by whom and when; undone, it says neither. Joined to another, it
 -- waits on that one too, unless that one waits on it; and it is let go of one it waits on.
 drop trigger if exists change_step;
-create trigger change_step instead of update on document when new.kind = 'a-step' begin
+create trigger change_step instead of update on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'not yet: it waits on what comes before it')
     where new.body ->> 'done' and not old.body ->> 'done' and not old.body ->> 'ready';
   select raise(abort, 'that step isn''t in this task') where new.body ->> 'join' is not null and not exists (
@@ -162,7 +169,7 @@ end;
 
 -- A step taken away: what waited on it waits on what it waited on, so the wall holds.
 drop trigger if exists drop_step;
-create trigger drop_step instead of delete on document when old.kind = 'a-step' begin
+create trigger drop_step instead of delete on doc_task when old.kind = 'a-step' begin
   insert or ignore into waits (brick, on_brick)
     select w.brick, x.on_brick from waits w join waits x on x.brick = old.id where w.on_brick = old.id;
   delete from waits where brick = old.id or on_brick = old.id;
@@ -906,20 +913,12 @@ const MD = `Tasks, kept to be done again, shared by whoever is in: each a wall o
 - One thing is kept of order: a step waits on another. A step is added next of one (it waits on that one), while one (it waits on what that one waits on), or on its own (it waits on nothing): \`add_thing {"doc": "task/1", "kind": "a-step", "body": {"name": "Boil kettle", "next": 1}}\`, or \`"while": 2\`.
 - \`edit_thing\` of a step: \`{"join": 3}\`, it waits on that one too (refused if that would have it wait on itself); \`{"unwait": 3}\`, it doesn't; \`{"done": 1}\`, only once all it waits on is done. Removed, what waited on it waits on what it waited on.`;
 
-/** The change, from lists' SQL and page as they are everyone's now; and, where tasks were kept before the
- * wall (tasks.sql), each step moved onto it. */
-export function tasks(lists: string, html: string, before?: string) {
-  const said = "select * from tasks_said\nunion all\n";
+/** The change, from lists' page as it is everyone's now; and, where tasks were kept before the wall (tasks.sql),
+ * each step moved onto it. */
+export function tasks(html: string, before?: string) {
   return {
     says: "Tasks beside lists, each a wall of steps: select a step and add next of it, or while it; a step can wait on one more. What is ready is done in any order, and a wall shows how far each task has got.",
     code: {
-      "lists.sql": lists.includes(said)
-        ? lists
-        : at("lists' SQL")(
-            lists,
-            "-- who's in, and the links I made for agents\n",
-            `-- tasks, which say themselves (tasks.sql)\n${said}-- who's in, and the links I made for agents\n`,
-          ),
       ...(before?.includes("create table if not exists step (") ? { "wall.step.sql": MOVED } : {}),
       "tasks.sql": SQL,
       "tasks.md": MD,
@@ -948,5 +947,5 @@ export async function write(door: string) {
   );
   if (!lists || !html)
     throw new Error("there are no lists to put tasks beside: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "drafts", kind: "a-draft", body: tasks(lists, html, before) });
+  return call("add_thing", { doc: "drafts", kind: "a-draft", body: tasks(html, before) });
 }

@@ -37,7 +37,7 @@ what a file is. Northwind's:
 | File | What it is |
 | --- | --- |
 | `northwind.step.sql` | run once, when approved, before the SQL: its tables (`create table if not exists`) and its rows (`insert or ignore`), so a fix written again finds them there. Its tables and indexes stay in the SQL too |
-| `northwind.sql` | the SQL, run at every start. Its `document` ends `union all select * from members union all select * from views`, or the page loses who's in and the changes |
+| `northwind.sql` | the SQL, run at every start: its tables, a view for each of its documents, and their triggers |
 | `northwind.md` | the door's words for everyone |
 | `page.html` | the page at `/`: what its body holds, without `#no` or a script |
 | `customer.html` | the page at `/customer`, opened by a link in its address. Its bearer reads its html, css and js, never its SQL or words |

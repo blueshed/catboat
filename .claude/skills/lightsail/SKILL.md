@@ -1,14 +1,14 @@
 ---
 name: lightsail
-description: Builds and changes apps on lightsail, a single-page app of routes and documents over one SQLite view, `document (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps written into the blank page at runtime. Covers the map, the view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing one into the blank page through its door.
+description: Builds and changes apps on lightsail, a single-page app of routes and documents over SQLite views, one for each document, `doc_<name> (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps written into the blank page at runtime. Covers the map, the view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing one into the blank page through its door.
 ---
 
 # Building an app on lightsail
 
-**An app is one SQL view, `document (who, doc, kind, id, body)`, and a page that opens documents by name.** What
-someone sees is the rows the view gives for their `who`. A write goes through the view, and a trigger says what it
-means, or refuses in the app's own words. A page, a customer's link and an agent at the door all go through the
-same view: write a rule once, in SQL, never again in the page.
+**An app is a SQL view for each document, `doc_<name> (who, doc, kind, id, body)`, and a page that opens documents
+by name.** What someone sees is the rows the view gives for their `who`. A write goes through its document's view,
+and a trigger on it says what it means, or refuses in the app's own words. A page, a customer's link and an agent at
+the door all go through the same views: write a rule once, in SQL, never again in the page.
 
 Northwind (`examples/northwind/`) uses nearly all of it. Lists (`examples/lists/`) is the smallest.
 
@@ -21,7 +21,7 @@ Northwind (`examples/northwind/`) uses nearly all of it. Lists (`examples/lists/
 | thing | one row of a document: a kind, an id and a body |
 | kind | what a thing is (`an-order`); its element has the same name |
 | element | a thing drawn on the page, made from `Thing` |
-| the view | the SQL view `document`; other SQL views are named (`sees`, `us`) |
+| a document's view | the SQL view `doc_` and its first word (`doc_orders`, `doc_order`); lightsail joins them all as `document`; other SQL views are named (`sees`, `us`) |
 | link | what lets a who in (`/in/<link>`, `/mcp/<link>`, `?link=`); `token` is the column it is kept in; an `<a>` is never a link |
 | member | a person (or an agent) in `member`; the first member is `member.id = 1` |
 | refusal | a write refused, in the app's own words |
@@ -52,7 +52,7 @@ Copy this, and tick each step as it passes:
 ```
 - [ ] 1 The map: docs/<app>/map.ts draws map.svg; the person approves it before anything is built
 - [ ] 2 The view: tables with named checks; who sees what; a branch per document; who's in
-- [ ] 3 The triggers: guarded by doc and kind; an insert checks the writer; `is not` for each field
+- [ ] 3 The triggers: on their document's view, guarded by kind; an insert checks the writer; `is not` for each field
 - [ ] 4 The story test: every rule and refusal, written as each who
 - [ ] 5 Who's in: members as the app's people; other links; the door's words
 - [ ] 6 The server, in call order

@@ -13,16 +13,10 @@ import page from "./index.html";
 
 // The blank page's own SQL: who's in, and the views, and nothing more. What else is said, and what a write
 // means, is written into it. And this app's rule for the views: the first member approves.
-const sql = `drop view if exists document;
-  create view document (who, doc, kind, id, body) as select * from members union all select * from views;
-  drop trigger if exists first_member_approves;
+const sql = `drop trigger if exists first_member_approves;
   create trigger first_member_approves before update of approved on view_draft when new.approver is not 1 begin
     select raise(abort, 'the first member approves what is everyone''s');
   end;`;
-
-/** Lists' SQL, as a change holds it: its document says the members, and the views. */
-export const listed = (text: string) =>
-  text.replace("select * from members;", "select * from members union all select * from views;");
 
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
@@ -45,7 +39,7 @@ export function blank(
       values ('Lists: what is kept, what is said, and what a write means.', 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1,
         (select coalesce(max(turn), 0) + 1 from view_draft))`);
     db.run(`insert into view_code (draft, name, code) values ((select max(id) from view_draft), 'lists.sql', ?)`, [
-      listed(lists),
+      lists,
     ]);
     db.run(`insert or replace into view_live (name, draft) values ('lists.sql', (select max(id) from view_draft))`);
   });

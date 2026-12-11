@@ -101,7 +101,18 @@ create index if not exists product_supplier on product (supplier);
 create index if not exists product_category on product (category);
 
 -- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists document;
+drop view if exists doc_orders;
+drop view if exists doc_order;
+drop view if exists doc_customers;
+drop view if exists doc_customer;
+drop view if exists doc_products;
+drop view if exists doc_product;
+drop view if exists doc_suppliers;
+drop view if exists doc_supplier;
+drop view if exists doc_employee;
+drop view if exists doc_sales;
+drop view if exists doc_skill;
+drop view if exists doc_members;
 drop view if exists link;
 drop view if exists staff;
 drop view if exists below;
@@ -182,15 +193,17 @@ select id, category, supplier,
   json_object('name', name, 'per_unit', per_unit, 'price', price, 'stock', stock, 'discontinued', discontinued)
 from product;
 
-create view document (who, doc, kind, id, body) as
+-- Each document is a view of its own, named by its first word: `orders`, each `order/<id>`, ….
+create view doc_orders (who, doc, kind, id, body) as
 -- orders: those I may see, newest first
 select * from (
   select s.who, 'orders', 'an-order', o.id,
     json_object('customer', o.customer, 'company', o.company, 'by', o.taken_by, 'ordered', o.ordered,
       'shipped', o.shipped, 'total', o.total)
   from sees s join an_order o on o.employee = s.employee order by o.id desc
-)
-union all
+);
+
+create view doc_order (who, doc, kind, id, body) as
 -- order/<id>: its head, edited by us until it ships
 select r.who, 'order/' || o.id, 'the-order', o.id,
   json_object('customer', o.customer, 'company', c.name, 'employee', o.employee, 'by', e.first || ' ' || e.last,
@@ -206,13 +219,15 @@ union all
 select r.who, 'order/' || l.ord, 'an-order-line', l.product,
   json_object('name', l.name, 'price', l.price, 'qty', l.qty, 'discount', l.discount, 'subtotal', l.subtotal,
     'us', r.us, 'open', r.us and o.shipped is null)
-from order_reader r join a_line l on l.ord = r.ord join orders o on o.id = l.ord
-union all
+from order_reader r join a_line l on l.ord = r.ord join orders o on o.id = l.ord;
+
+create view doc_customers (who, doc, kind, id, body) as
 -- customers: every one of us reads them all
 select u.who, 'customers', 'a-customer', c.id,
   json_object('name', c.name, 'contact', c.contact, 'city', c.city, 'country', c.country)
-from us u join customer c
-union all
+from us u join customer c;
+
+create view doc_customer (who, doc, kind, id, body) as
 -- customer/<id>: the customer, kept by us; their own link is ours to give
 select u.who, 'customer/' || c.id, 'the-customer', c.id,
   json_object('name', c.name, 'contact', c.contact, 'title', c.title, 'address', c.address, 'city', c.city,
@@ -239,8 +254,9 @@ select * from (
     json_object('customer', o.customer, 'company', o.company, 'by', o.taken_by, 'ordered', o.ordered,
       'shipped', o.shipped, 'total', o.total)
   from an_order o order by o.id desc
-)
-union all
+);
+
+create view doc_products (who, doc, kind, id, body) as
 -- products: each category holding its products, and each product as a row of its own, so a write finds it
 select u.who, 'products', 'a-category', c.id,
   json_object('name', c.name, 'description', c.description, 'mine', u.boss,
@@ -248,21 +264,24 @@ select u.who, 'products', 'a-category', c.id,
       from a_product p where p.category = c.id))
 from us u join category c
 union all
-select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p
-union all
+select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p;
+
+create view doc_product (who, doc, kind, id, body) as
 -- product/<id>: its price and stock, set by the VP and a manager
 select u.who, 'product/' || p.id, 'the-product', p.id,
   json_object('name', p.name, 'category', k.name, 'supplier', p.supplier, 'company', s.name,
     'per_unit', p.per_unit, 'price', p.price, 'stock', p.stock, 'on_order', p.on_order, 'reorder', p.reorder,
     'discontinued', p.discontinued, 'mine', u.boss)
-from us u join product p left join category k on k.id = p.category left join supplier s on s.id = p.supplier
-union all
+from us u join product p left join category k on k.id = p.category left join supplier s on s.id = p.supplier;
+
+create view doc_suppliers (who, doc, kind, id, body) as
 -- suppliers
 select u.who, 'suppliers', 'a-supplier', s.id,
   json_object('name', s.name, 'city', s.city, 'country', s.country,
     'products', (select count(*) from product where supplier = s.id))
-from us u join supplier s
-union all
+from us u join supplier s;
+
+create view doc_supplier (who, doc, kind, id, body) as
 -- supplier/<id>: kept by the VP and a manager, and what they supply
 select u.who, 'supplier/' || s.id, 'the-supplier', s.id,
   json_object('name', s.name, 'contact', s.contact, 'title', s.title, 'address', s.address, 'city', s.city,
@@ -270,8 +289,9 @@ select u.who, 'supplier/' || s.id, 'the-supplier', s.id,
 from us u join supplier s
 union all
 select u.who, 'supplier/' || p.supplier, 'a-product', p.id, p.body from us u join a_product p
-where p.supplier is not null
-union all
+where p.supplier is not null;
+
+create view doc_employee (who, doc, kind, id, body) as
 -- employee/<id>: read by them and those above them; who reports to whom is the VP's
 select s.who, 'employee/' || e.id, 'the-employee', e.id,
   json_object('name', e.first || ' ' || e.last, 'title', e.title, 'hired', e.hired, 'city', e.city,
@@ -286,8 +306,9 @@ select s.who, 'employee/' || e.id, 'the-employee', e.id,
 from sees s join us u on u.who = s.who join employee e on e.id = s.employee
 union all
 select s.who, 'employee/' || e.reports_to, 'a-report', e.id, json_object('name', e.first || ' ' || e.last, 'title', e.title)
-from sees s join employee e on e.reports_to = s.employee
-union all
+from sees s join employee e on e.reports_to = s.employee;
+
+create view doc_sales (who, doc, kind, id, body) as
 -- sales: what each of those I see sold, by month; a sum is read and heard, never written
 select * from (
   select s.who, 'sales', 'a-sum', o.employee || '/' || substr(o.ordered, 1, 7),
@@ -296,8 +317,9 @@ select * from (
   from sees s join an_order o on o.employee = s.employee
   group by s.who, o.employee, substr(o.ordered, 1, 7)
   order by substr(o.ordered, 1, 7) desc, min(o.taken_by)
-)
-union all
+);
+
+create view doc_skill (who, doc, kind, id, body) as
 -- skill: what an agent at the door is told of whom it works for, and what only they may do (before Northwind's
 -- words for everyone, northwind.md)
 select u.who, 'skill', 'a-word', 1, json_object('text',
@@ -335,8 +357,9 @@ union all
 select u.who, 'skill', 'a-word', 3, json_object('text',
   '**Say who reports to whom.** `edit_thing` a `the-employee` on `employee/<id>` with `reports_to`, the id of ' ||
   'their new boss. Everyone but the VP reports to someone.')
-from us u where u.top
-union all
+from us u where u.top;
+
+create view doc_members (who, doc, kind, id, body) as
 -- members: who's in, each as the employee they are, and the links I made for agents
 select m.who, m.doc, m.kind, m.id,
   iif(m.kind = 'a-member', json_patch(m.body, json_object('employee', s.employee,
@@ -345,7 +368,7 @@ from members m left join staff s on s.member = m.id and m.kind = 'a-member';
 
 
 -- Orders: one of us takes one for a customer, and it is theirs; it ships to the customer's address.
-create trigger add_order instead of insert on document
+create trigger add_order instead of insert on doc_orders
 when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from us where who = new.who) begin
   select raise(abort, 'no such customer')
     where not exists (select 1 from customer where id = upper(trim(new.body ->> 'customer')));
@@ -357,7 +380,7 @@ when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from us w
 end;
 
 -- The order: how it ships, and when it's wanted; shipped, it is only read.
-create trigger change_order instead of update on document
+create trigger change_order instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'the-order' begin
   select raise(abort, 'only we change an order') where not old.body ->> 'us';
   select raise(abort, 'a shipped order is only read') where old.body ->> 'shipped' is not null;
@@ -375,7 +398,7 @@ when old.doc like 'order/%' and old.kind = 'the-order' begin
 end;
 
 -- Its lines: a product at its price now, until the order ships; a discontinued product isn't sold.
-create trigger add_line instead of insert on document
+create trigger add_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
   and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'only we change an order')
@@ -392,7 +415,7 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
   on conflict (ord, product) do update set qty = qty + excluded.qty;
 end;
 
-create trigger change_line instead of update on document
+create trigger change_line instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.body ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.body ->> 'open';
@@ -401,7 +424,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' begin
       and (qty is not new.body ->> 'qty' or discount is not new.body ->> 'discount');
 end;
 
-create trigger drop_line instead of delete on document
+create trigger drop_line instead of delete on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.body ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.body ->> 'open';
@@ -409,7 +432,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' begin
 end;
 
 -- Customers: any of us adds one, by a code of five letters and a name.
-create trigger add_customer instead of insert on document
+create trigger add_customer instead of insert on doc_customers
 when new.doc = 'customers' and new.kind = 'a-customer' and exists (select 1 from us where who = new.who) begin
   select raise(abort, 'a customer with that code is already here')
     where exists (select 1 from customer where id = upper(trim(new.body ->> 'code')));
@@ -418,7 +441,7 @@ when new.doc = 'customers' and new.kind = 'a-customer' and exists (select 1 from
 end;
 
 -- A customer's name is ours to say; where they are and who to ask for, theirs and ours.
-create trigger change_customer instead of update on document
+create trigger change_customer instead of update on doc_customer
 when old.doc like 'customer%' and old.kind = 'the-customer' begin
   select raise(abort, 'only we rename a customer')
     where old.doc = 'customer' and new.body ->> 'name' is not old.body ->> 'name';
@@ -432,7 +455,7 @@ when old.doc like 'customer%' and old.kind = 'the-customer' begin
 end;
 
 -- Products and suppliers: kept by the VP and a manager.
-create trigger add_product instead of insert on document
+create trigger add_product instead of insert on doc_products
 when new.doc = 'products' and new.kind = 'a-product' begin
   select raise(abort, 'only the VP and a manager add a product')
     where not exists (select 1 from us where who = new.who and boss);
@@ -443,7 +466,7 @@ when new.doc = 'products' and new.kind = 'a-product' begin
   insert into product (name, category) values (trim(new.body ->> 'name'), new.body ->> 'category');
 end;
 
-create trigger change_product instead of update on document
+create trigger change_product instead of update on doc_product
 when old.doc like 'product/%' and old.kind = 'the-product' begin
   select raise(abort, 'only the VP and a manager change a product') where not old.body ->> 'mine';
   update product set price = new.body ->> 'price', stock = new.body ->> 'stock',
@@ -452,14 +475,14 @@ when old.doc like 'product/%' and old.kind = 'the-product' begin
       or discontinued is not new.body ->> 'discontinued');
 end;
 
-create trigger add_supplier instead of insert on document
+create trigger add_supplier instead of insert on doc_suppliers
 when new.doc = 'suppliers' and new.kind = 'a-supplier' begin
   select raise(abort, 'only the VP and a manager add a supplier')
     where not exists (select 1 from us where who = new.who and boss);
   insert into supplier (name, country) values (trim(new.body ->> 'name'), new.body ->> 'country');
 end;
 
-create trigger change_supplier instead of update on document
+create trigger change_supplier instead of update on doc_supplier
 when old.doc like 'supplier/%' and old.kind = 'the-supplier' begin
   select raise(abort, 'only the VP and a manager change a supplier') where not old.body ->> 'mine';
   update supplier set name = trim(new.body ->> 'name'), contact = new.body ->> 'contact',
@@ -474,7 +497,7 @@ when old.doc like 'supplier/%' and old.kind = 'the-supplier' begin
 end;
 
 -- Who reports to whom: the VP's to say, and never to someone below them.
-create trigger change_employee instead of update on document
+create trigger change_employee instead of update on doc_employee
 when old.doc like 'employee/%' and old.kind = 'the-employee'
   and new.body ->> 'reports_to' is not old.body ->> 'reports_to' begin
   select raise(abort, 'only the VP says who reports to whom') where not old.body ->> 'top';

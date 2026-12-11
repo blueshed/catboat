@@ -12,14 +12,16 @@ At `579a560`, the entire library is **3,109 lines across 26 files in `src/`** (w
 
 Most web stacks split truth across four or five layers: a database schema, an ORM/API authorization layer, a realtime pub/sub layer, a frontend state manager, and a separate tool layer for AI agents.
 
-Lightsail collapses all of them into **one SQLite view**:
+Lightsail says each **document as a SQLite view of its own**, named `doc_` and its first word, and joins them
+into one, `document`, for what is read across documents:
 
 ```sql
-create view document (who, doc, kind, id, body) as …
+create view doc_lists (who, doc, kind, id, body) as …
+create view doc_list (who, doc, kind, id, body) as …   -- list/1, list/2, …
 ```
 
 - **Read** is `SELECT` filtered by `who` and `doc`.
-- **Write (add, edit, remove)** is `INSERT`, `UPDATE`, or `DELETE` directly on `document`, interpreted by `INSTEAD OF` triggers and guarded by named table `CHECK` constraints (`constraint "a list needs a name" check (…)`). A refusal is spoken in the app's own words, by the named check or trigger that refused it.
+- **Write (add, edit, remove)** is `INSERT`, `UPDATE`, or `DELETE` on the document's own view, interpreted by its `INSTEAD OF` triggers (no other document's hear it) and guarded by named table `CHECK` constraints (`constraint "a list needs a name" check (…)`). A refusal is spoken in the app's own words, by the named check or trigger that refused it.
 - **Authorization ("who can")** is simply which rows `document` yields for `who` and what its triggers permit.
 - **Reactivity ("who hears")** is the exact diff of `document` across a write, computed per open `(who, doc)` pair.
 - **AI collaboration ("the door")** exposes the exact same message model over stateless MCP (`POST /mcp/:link`), so people at a browser page and agents at the door sit at the same table under the exact same SQL rules.
@@ -132,7 +134,7 @@ sequenceDiagram
 
   C->>L: { doc, kind, id?, body? }
   L->>A: Wrap write (e.g. views.serve)
-  A->>DB: INSERT / UPDATE (json_patch) / DELETE on document
+  A->>DB: INSERT / UPDATE (json_patch) / DELETE on doc_<first word>
   DB-->>DB: INSTEAD OF trigger + table CHECK constraints
   alt Refused or total_changes() == 0
     DB-->>C: { doc, no: "app's own refusal words" }

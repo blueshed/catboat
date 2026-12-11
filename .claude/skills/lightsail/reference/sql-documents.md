@@ -16,7 +16,7 @@ Shown working in `examples/northwind/northwind.sql`. The smallest is `examples/l
 `members()` runs it at every start, so everything in it must be able to run twice:
 
 - Tables and indexes are `create … if not exists`.
-- Views are dropped first: `drop view if exists document;`. Dropping `document` drops its triggers too, so make
+- Views are dropped first: `drop view if exists doc_orders;`. Dropping a view drops its triggers too, so make
   them again after it. A trigger on a table (Northwind's `member_employee`) is dropped by name.
 - A change to a table that already holds rows is a step, run once by the server, never this file.
 
@@ -46,30 +46,32 @@ Join `asks`, never `member`, so an agent sees what its member sees.
 
 ## The document view
 
-`document` is one branch per document, `union all`: a who, the document's name, the kind, the id, and the body
-as JSON.
+Each document is a view of its own, named `doc_` and the first word of its name: `orders` is `doc_orders`, and
+`order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the document's name, the kind, the id,
+and the body as JSON; several kinds are branches, `union all`. lightsail joins every `doc_` view into one,
+`document`, at each start: never make `document` yourself.
 
 ```sql
-create view document (who, doc, kind, id, body) as
+create view doc_orders (who, doc, kind, id, body) as
 select * from (
   select s.who, 'orders', 'an-order', o.id, json_object('company', o.company, 'total', o.total)
   from sees s join an_order o on o.employee = s.employee order by o.id desc
-)
-union all
+);
+
+create view doc_order (who, doc, kind, id, body) as
 select r.who, 'order/' || o.id, 'the-order', o.id, json_object(…, 'us', r.us, 'open', r.us and o.shipped is null)
   from order_reader r join orders o on o.id = r.ord
 union all
-…
-union all
-select * from members;
+…;
 ```
 
 - A document's name is its route: `order/10248` opens at `#/order/10248`.
 - A list and a thing's own are two documents, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
 - A list in order is a subquery with its own `order by`, as `orders` is above.
-- The view must include who's in: `union all select * from members`. lightsail doesn't add it for you. A branch
-  over `members` may add fields: Northwind's adds each member's `employee` and `boss` with `json_patch`.
+- Who's in is the document `members`: lightsail says it as `doc_members`, from the view `members`. To say more of
+  each member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss`
+  with `json_patch`.
 
 ## A body
 

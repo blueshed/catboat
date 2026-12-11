@@ -236,9 +236,7 @@ export function views(db: Database, sql: string) {
         // the page holds who's in and the changes, or nothing could be approved, or taken back, again
         for (const doc of ["members", "views"])
           if (!on.query(`select 1 from document where who = 1 and doc = ?`).get(doc))
-            throw new No(
-              `it takes ${doc} from the page: its document ends with union all select * from members union all select * from views`,
-            );
+            throw new No(`it takes ${doc} from the page`);
       })();
     } finally {
       on.run(`pragma foreign_keys = ${foreign_keys}`);

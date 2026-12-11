@@ -44,12 +44,14 @@ create index if not exists view_live_draft on view_live (draft);
 
 drop view if exists views;
 drop view if exists view_mine;
+drop view if exists doc_views;
+drop view if exists doc_drafts;
 
 -- Two documents. `views`: what every page is drawn with, what is everyone's, what a page is made of first and
 -- what is run last; and beneath, the store's tables, as SQLite keeps them (a-table), so whoever writes a change
 -- knows what is there. `drafts`: every change not yet everyone's, whoever's, to be read, tried and approved.
 -- A change is never drawn in anyone's page until it is approved: it is tried in a frame, on a copy of the store.
-create view views (who, doc, kind, id, body) as
+create view doc_views (who, doc, kind, id, body) as
 select * from (
   select a.who, 'views', 'a-view', l.name, json_object('code', c.code)
     from asks a, view_live l join view_code c on c.draft = l.draft and c.name = l.name
@@ -68,8 +70,9 @@ select * from (
   select a.who, 'views', 'a-table', t.name, json_object('sql', t.sql)
     from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*' and t.name not glob 'view_*'
       and t.name <> 'brought_forward'
-    order by t.name)
-union all
+    order by t.name);
+
+create view doc_drafts (who, doc, kind, id, body) as
 select * from (
   select a.who, 'drafts', 'a-draft', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', (m.id - 1) % 6 + 1,

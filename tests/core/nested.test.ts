@@ -14,26 +14,27 @@ import { enter, leave } from "../dom.ts";
 // again the items it holds, so they stand inside it, and an item in no aisle stands at the top
 const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'id', i.id,
   'body', json_object('text', i.text))) from (select * from item where ${where} order by id) i))`;
-const sql = `
-  create table if not exists aisle (id integer primary key, name);
-  create table if not exists item (id integer primary key, text, aisle integer references aisle);
-  drop view if exists shop;
-  create view shop (who, doc, kind, id, body) as
-    select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
-    from member m, aisle a
-    union all
-    select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i;
-  drop view if exists document;
-  create view document (who, doc, kind, id, body) as select * from members union all select * from shop;
-  create trigger if not exists shop_item instead of update on document when new.doc = 'shop' and new.kind = 'an-item'
+// what a write to the shop means: on its view, so made again with it
+const rules = `
+  create trigger if not exists shop_item instead of update on doc_shop when new.kind = 'an-item'
   begin
     update item set text = coalesce(new.body ->> 'text', text), aisle = coalesce(new.body ->> 'aisle', aisle)
     where id = new.id;
   end;
-  create trigger if not exists shop_aisle instead of update on document when new.doc = 'shop' and new.kind = 'an-aisle'
+  create trigger if not exists shop_aisle instead of update on doc_shop when new.kind = 'an-aisle'
   begin
     update aisle set name = new.body ->> 'name' where id = new.id;
   end;`;
+const sql = `
+  create table if not exists aisle (id integer primary key, name);
+  create table if not exists item (id integer primary key, text, aisle integer references aisle);
+  drop view if exists doc_shop;
+  create view doc_shop (who, doc, kind, id, body) as
+    select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
+    from member m, aisle a
+    union all
+    select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i;
+  ${rules}`;
 const db = new Database(":memory:");
 members(db, sql, { root: "foo" });
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
@@ -97,8 +98,8 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   // the bakery inside a shelf: the aisles and items still rows of their own, and the shelf holds an aisle
   db.run(`create table shelf (id integer primary key, aisle integer)`);
   db.run(`insert into shelf values (1, 2)`);
-  db.run(`drop view shop`);
-  db.run(`create view shop (who, doc, kind, id, body) as
+  db.run(`drop view doc_shop`);
+  db.run(`create view doc_shop (who, doc, kind, id, body) as
     select m.id, 'shop', 'a-shelf', s.id, json_object('aisles', json((
       select json_group_array(json_object('kind', 'an-aisle', 'id', a.id,
         'body', json_object('name', a.name, 'items', ${items("aisle = a.id")})))
@@ -109,6 +110,7 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
     from member m, aisle a
     union all
     select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i`);
+  db.run(rules);
   // what was open is asked again, as a start would: the shelf is new at the top
   s.close(1, ["shop"]);
   s.open(1, "shop");

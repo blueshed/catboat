@@ -204,15 +204,13 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#drafts > a-draft"), "approve").click();
-  // written again, tasks find lists' SQL already says them, and leave it as it is
+  // tasks say their own documents: lists' SQL is not touched
   const views = JSON.parse(await agent("read_doc", { doc: "views" })) as { id: string; body: { code: string } }[];
   const code = (id: string) => views.find((v) => v.id === id)!.body.code;
-  expect(change(code("lists.sql"), code("page.html"), code("tasks.sql")).code["lists.sql"]).toBe(code("lists.sql"));
+  expect(change(code("page.html"), code("tasks.sql")).code).not.toHaveProperty("lists.sql");
   // an open task leads back to the wall at any width: the column has each task, but not the wall, and
   // page.css shows a place's way back only on a narrow page
-  expect(change(code("lists.sql"), code("page.html")).code["tasks.css"]).toContain(
-    "#task > .back {\n  display: flex;\n}",
-  );
+  expect(change(code("page.html")).code["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
   // the page's tasks run once approved: then the open task says nothing is open
   await until(() => !$("#drafts > a-draft") && $("#the-task")?.getAttribute("doc") === "", "tasks, approved, and run");
   // lists and tasks share the column; with nothing open, the wall stands beside it

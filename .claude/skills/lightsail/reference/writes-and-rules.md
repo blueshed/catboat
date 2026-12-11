@@ -3,7 +3,7 @@
 ## Contents
 
 - [A write](#a-write)
-- [A trigger per document and kind](#a-trigger-per-document-and-kind)
+- [A trigger on its document's view, per kind](#a-trigger-on-its-documents-view-per-kind)
 - [Nothing changed](#nothing-changed)
 - [Refusals in words](#refusals-in-words)
 
@@ -24,10 +24,10 @@ the writer itself.
 
 Test each rule in SQL, through `s.write(who, { doc, kind, id, body })`, before there is a page.
 
-## A trigger per document and kind
+## A trigger on its document's view, per kind
 
 ```sql
-create trigger add_line instead of insert on document
+create trigger add_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
   -- only for whoever may read the order: anyone else's write finds no trigger, and changes nothing
   and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
@@ -40,8 +40,9 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
 end;
 ```
 
-- Guard every trigger's `when` by document and kind. Every trigger on `document` hears every write, lightsail's
-  own `members` triggers too. A trigger guarded by kind alone also fires for that kind in another document.
+- Put a trigger on its document's own view (`doc_order`), and guard its `when` by kind. A write goes to its
+  document's view alone, so no other document's triggers hear it. Where one view says several documents
+  (`order/<id>` and a customer's `order`), guard by `new.doc` too.
 - Split the edits of one kind by the field that changed:
   `when … and new.body ->> 'reports_to' is not old.body ->> 'reports_to'` (Northwind's `change_employee`). When
   two triggers' `when` both hold, both run.

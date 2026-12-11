@@ -22,10 +22,12 @@ A name says what a view is:
   (`import { Fields } from "./fields.js"`), and runs once those have; what it exports is theirs. A kind of thing
   is drawn by the element of its name: `define("an-item", …)`. `route` opens the document a route names
   (`#/order/11074`) in the page's place for it, and a thing's own beside its list.
-- `lists.sql`: what is said and what a write means: views, `document`, triggers. Run at every start, after the
-  app's own SQL and in the order of their names, so write it to be run again: `drop view if exists`,
-  `create table if not exists`. Its `document` ends with the members and the views,
-  `union all select * from members union all select * from views`, or they go from the page.
+- `lists.sql`: what is said and what a write means: tables, a view for each document, and its triggers. Run at
+  every start, after the app's own SQL and in the order of their names, so write it to be run again: `drop view
+if exists`, `create table if not exists`. A document is a view named `doc_` and its name's first word, with the
+  columns `(who, doc, kind, id, body)`: `doc_lists` says `lists`, `doc_list` says `list/1`, `list/2`…. Its
+  triggers are `instead of` on it, so each hears its own document's writes alone. Dropping the view drops its
+  triggers, so make them again after it.
 - `aisles.step.sql`: a change to the tables that can't be run twice (`alter table … add column`). Run once,
   when the change is approved, in the same transaction that makes the rest everyone's.
 - `lists.md`: what an agent is told of the app, after this. What it is told of whom it works for is a document

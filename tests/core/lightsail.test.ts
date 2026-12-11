@@ -532,7 +532,7 @@ test("a socket is held to what a page may send", async () => {
 
   // a refusal the app has no words for is never said in the store's
   db.run(
-    `create trigger boom instead of insert on document when new.kind = 'a-boom' begin insert into nowhere values (1); end`,
+    `create trigger boom instead of insert on doc_list when new.kind = 'a-boom' begin insert into nowhere values (1); end`,
   );
   const logged = spyOn(console, "error").mockImplementation(() => {});
   expect(await peter.say({ doc, kind: "a-boom", body: {} })).toEqual({ doc, no: "that couldn't be written" });
@@ -778,7 +778,7 @@ test("a store is brought forward a step at a time: each run once, kept with its 
 test("a key is said once for a store: asked again it is the same, and said two ways it stops", async () => {
   const { members } = await import("lightsail/members");
   const { plain } = await import("lightsail/seal");
-  const sql = `drop view if exists document; create view document (who, doc, kind, id, body) as select * from members;`;
+  const sql = "";
   // said to the members, the join has it without being told
   const sealed = new Database(":memory:");
   members(sealed, sql, { key: "a key", root: "foo" });
@@ -801,8 +801,7 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   const { members } = await import("lightsail/members");
   const { door } = await import("lightsail/door");
   // the skill is written for its reader: here, by their name; a member named Nobody is told nothing of their own
-  const sql = `drop view if exists document; create view document (who, doc, kind, id, body) as
-    select * from members union all
+  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, id, body) as
     select a.who, 'skill', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
     from asks a join member m on m.id = a.member where m.name <> 'Nobody' union all
     select a.who, 'skill', 'a-word', 2, json_object('text', 'They may do anything.')
@@ -847,7 +846,7 @@ test("with no key said a store is plain SQLite: read by anything that reads SQLi
   const read = (key: string) => {
     const file = `${dir}/lightsail-plain-${process.pid}-${key || "none"}.sqlite`;
     const { db, server } = lists(file, 0, "foo", key);
-    db.run(`insert into document (who, doc, kind, body) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
+    db.run(`insert into doc_members (who, doc, kind, body) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
     server.stop(true);
     db.close();
     // another connection, as `sqlite3` or a backup tool would be: it knows nothing of lightsail
@@ -873,7 +872,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
     (await fetch(`http://localhost:${port}/mcp/${link}`, { method: "POST", body: "{}" })).status;
   // no key: among people who trust each other, a link is kept as it is, and SQL's `seal` says what it's given
   const plain = lists(file, 0, "foo");
-  plain.db.run(`insert into document (who, doc, kind, body) values (1, 'members', 'a-link', '{"name":"claude"}')`);
+  plain.db.run(`insert into doc_members (who, doc, kind, body) values (1, 'members', 'a-link', '{"name":"claude"}')`);
   const { token } = plain.db
     .query<{ token: string }, []>(`select token from member_link where label = 'claude'`)
     .get()!;
@@ -993,4 +992,26 @@ test("a page asks in a dialog of its own, never the browser's", async () => {
       const text = await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text();
       expect([file, text.match(/\b(confirm|alert|prompt)\(/)?.[0]]).toEqual([file, undefined]);
     }
+});
+
+test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {
+  const db = new Database(":memory:");
+  const { members } = require("lightsail/members");
+  const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
+  // a second document whose things are of the same kind as a list's, with a rule of its own
+  const pantry = `create table if not exists jar (id integer primary key, text, done default 0);
+    drop view if exists doc_pantry;
+    create view doc_pantry (who, doc, kind, id, body) as
+      select a.who, 'pantry', 'an-item', j.id, json_object('text', j.text, 'done', j.done) from asks a, jar j;
+    create trigger tick_jar instead of update on doc_pantry when new.kind = 'an-item' begin
+      update jar set done = new.body ->> 'done' where id = old.id;
+    end;`;
+  members(db, `${sql}\n${pantry}`, { root: "foo" });
+  const s = lightsail(db);
+  s.write(1, { doc: "lists", kind: "a-list", body: { name: "Shop" } });
+  s.write(1, { doc: "list/1", kind: "an-item", body: { text: "milk" } });
+  db.run(`insert into jar (text) values ('rice')`);
+  s.write(1, { doc: "pantry", kind: "an-item", id: 1, body: { done: 1 } });
+  expect(db.query(`select text, done from item`).all()).toEqual([{ text: "milk", done: 0 }]);
+  expect(db.query(`select text, done from jar`).all()).toEqual([{ text: "rice", done: 1 }]);
 });

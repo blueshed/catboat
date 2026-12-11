@@ -25,6 +25,10 @@ export class No extends Error {}
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
 
+/** The view a document is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
+ * `doc_order`). Each has its own triggers, so a write is heard by its own document's alone. */
+export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
+
 /** How many documents one page may have open: each is asked again after every write. */
 export const OPEN = 64;
 
@@ -241,6 +245,8 @@ export function lightsail(db: Database, key?: string) {
     if (e instanceof No) return message;
     if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
     if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
+    // a document whose view has no trigger for such a write takes none: nothing is written
+    if (/^cannot modify doc_\w+ because it is a view$/.test(message)) return "nothing changed";
     console.error("a write the app has no words for:", message);
     return "that couldn't be written";
   }
@@ -257,10 +263,16 @@ export function lightsail(db: Database, key?: string) {
     const json = JSON.stringify(body ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
+    // a document no view says takes no write: nothing is written, as nothing is
+    const view = viewOf(doc);
+    const there =
+      /^doc_[a-z][a-z0-9_]*$/.test(view) &&
+      db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
     const run = () => {
-      if (id == null) db.run(`insert into document (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
-      else if (body == null) db.run(`delete from document where ${at}`, [me, doc, kind, id]);
-      else db.run(`update document set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
+      if (!there) return;
+      if (id == null) db.run(`insert into ${view} (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
+      else if (body == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, id]);
+      else db.run(`update ${view} set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
     };
     try {
       // what is done around a write wraps it, the last said outermost

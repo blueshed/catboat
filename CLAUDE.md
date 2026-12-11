@@ -54,6 +54,8 @@ tokens and `ROOT_TOKEN` are never printed or committed.
 
 ## The files in `src/`
 
+- A document is a view of its own, `doc_` and the first word of its name (`doc_order` for `order/10248`), with its
+  triggers; a write goes to it alone. `members()` joins them all as `document` at each start.
 - `src/lightsail.ts`: `lightsail(db)` gives `page(path, html, { fresh, carried })` (routes to spread into
   `Bun.serve`: its shell bundle, the filled page at `path`, and when `carried` a socket taking `?link=…`),
   `routes` (`/in/:link`, `/out`, `/live`), `websocket`, and `who`, `list`, `open`, `close`, `write` for the door

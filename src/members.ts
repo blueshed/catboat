@@ -1,7 +1,7 @@
 // The trust network, for an app to take: `members(db, sql, { key, root })` puts it around the app's own SQL.
-// Its tables and views are made first (members.sql), so the app's `document` can say who's in
-// (`union all select * from members`) and ask for whom a who asks (`asks`); its rules are made after
-// (members.rules.sql), on the `document` the app has made. A store from before is brought forward
+// Its tables and views are made first (members.sql): who's in is the document `members` (`doc_members`), and
+// `asks` says for whom a who asks; its rules are made after (members.rules.sql). Then `document` is made of every
+// document's own view, `doc_…`, the app's and these. A store from before is brought forward
 // (`forward`): an app whose members were once its own, kept another way, has a step of its own before this.
 import type { Database } from "bun:sqlite";
 
@@ -18,6 +18,20 @@ type Options = {
   /** What the first member's invitation would have said, where an app makes something of it. */
   said?: object;
 };
+
+/** `document`: every document's own view (`doc_…`), one after another, made again after the SQL that makes them.
+ * What is read across documents (who's told what changed) is read through it; a write goes to the document's own. */
+function documents(on: Database) {
+  const views = on
+    .query<{ name: string }, []>(
+      `select name from sqlite_master where type = 'view' and name glob 'doc_*' order by name`,
+    )
+    .all();
+  on.run(`drop view if exists document`);
+  on.run(
+    `create view document (who, doc, kind, id, body) as ${views.map((v) => `select who, doc, kind, id, body from "${v.name}"`).join(" union all ")}`,
+  );
+}
 
 /** The app's SQL: as it is, or as a store says it (`lightsail/views`: what is everyone's of its changes). */
 type SQL = string | ((on: Database) => string);
@@ -65,8 +79,14 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
     (on: Database) => {
-      on.run(said_(app(on)));
+      // `document` and the members' are made again, after the app's SQL: `document` of every document's own view,
+      // the members' as the app says it or as it is (members.rules.sql). Dropped, they take their triggers with them
+      on.run(`drop view if exists document; drop view if exists doc_members`);
+      const own = app(on);
+      // an app may have no document of its own: who's in, and what else is said around it, are enough
+      if (own.trim()) on.run(said_(own));
       on.run(said_(rules));
+      documents(on);
     },
     // a copy of the store opens and seals links as the store does
     { ready: (on: Database) => void seals(on, key ?? "") },

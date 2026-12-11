@@ -13,8 +13,7 @@ import { drawn, enter, leave, part, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
-const sql = `drop view if exists document;
-  create view document (who, doc, kind, id, body) as select * from members union all select * from views;`;
+const sql = "";
 const v = views(db, sql);
 const remake = members(db, v.sql, { root: "foo" });
 const s = lightsail(db);
@@ -121,10 +120,10 @@ test("a change's SQL: its steps run once when it is approved, and what is everyo
     { step: `change ${notes.id}: notes.step.sql` },
   ]);
 
-  const said = `drop view if exists document;
-    create view document (who, doc, kind, id, body) as select * from members union all select * from views
-    union all select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
-    create trigger add_note instead of insert on document when new.doc = 'notes' begin
+  const said = `drop view if exists doc_notes;
+    create view doc_notes (who, doc, kind, id, body) as
+      select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
+    create trigger add_note instead of insert on doc_notes begin
       insert into note (text) values (new.body ->> 'text');
     end;`;
   s.write(AGENT, change({ "notes.sql": said, "fill.step.sql": "insert into note (text) values ('one'), ('two')" }));
@@ -220,23 +219,12 @@ test("review 010: approve and write again aren't one write; a change written aga
   s.write(1, draft(id, null));
 });
 
-test("review 010: a change that takes who's in, or the changes, from the page fails on the copy", () => {
+test("review 010: a change that takes the changes from the page fails on the copy", () => {
+  // who's in can't be taken: its view is made again after any change's SQL, with its rules
   s.write(
     1,
     change({
-      "oops.sql":
-        "drop view if exists document; create view document (who, doc, kind, id, body) as select 1, 'only', 'x', 1, '{}'",
-    }),
-  );
-  expect(last().tried).toBe(
-    "It fails on a copy of the store: it takes members from the page: its document ends with union all select * from members union all select * from views",
-  );
-  s.write(1, draft(last().id, null));
-  s.write(
-    1,
-    change({
-      "oops.sql":
-        "drop view if exists document; create view document (who, doc, kind, id, body) as select * from members",
+      "oops.sql": "drop view if exists doc_views",
     }),
   );
   expect(last().tried).toStartWith("It fails on a copy of the store: it takes views from the page");
@@ -293,14 +281,11 @@ test("a member removed: their changes go, and what they wrote that is everyone's
 });
 
 test("a view that says a thing twice, differently, fails on the copy, and is said at a start", () => {
-  const twice = `drop view if exists twice;
-    create view twice (who, doc, kind, id, body) as
+  const twice = `drop view if exists doc_twice;
+    create view doc_twice (who, doc, kind, id, body) as
       select 1, 'twice', 'a-shelf', 1, json_object('holds', json_array(json_object('kind', 'a-box', 'id', 1,
         'body', json_object('n', 1))))
-      union all select 1, 'twice', 'a-box', 1, json_object('n', 2);
-    drop view if exists document;
-    create view document (who, doc, kind, id, body) as
-      select * from members union all select * from views union all select * from twice;`;
+      union all select 1, 'twice', 'a-box', 1, json_object('n', 2);`;
   s.write(1, change({ "twice.sql": twice }));
   expect(last().tried).toBe("It fails on a copy of the store: a-box 1 is said twice in twice, differently");
   s.write(1, draft(last().id, null));
@@ -411,7 +396,7 @@ test("a frame trying a change is fed from a copy of the store of its trier's own
 
 test("a store from before changes is brought forward: each view a change, what was everyone's still is", () => {
   const old = new Database(":memory:");
-  members(old, sql.replace("union all select * from views", ""), { root: "foo" });
+  members(old, sql, { root: "foo" });
   old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer
     references member, via, at, approved, approver integer references member);
     create unique index view_draft on view_code (name, by) where approved is null;
@@ -452,9 +437,7 @@ test("a store from before changes, its document reading its views, is brought fo
 test("a bearer who isn't a member reads what the page is made of, its look and its scripts: not its SQL or words", () => {
   const on = new Database(":memory:");
   // an app with a link of its own besides its members': a guest's
-  const app = `drop view if exists document;
-    create view document (who, doc, kind, id, body) as select * from members union all select * from views;
-    drop view if exists link;
+  const app = `drop view if exists link;
     create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null;`;
   const w = views(on, app);
   members(on, w.sql, { root: "foo" });

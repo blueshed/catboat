@@ -2,7 +2,6 @@
 // lists' own files, made what a store keeps (a `.js` view is run with `lightsail` in reach, and imports
 // nothing). `write(door)` writes it through an agent's link, as an agent would: a change, its writer's
 // member's alone until approved.
-import { listed } from "./server.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 const js = async (path: string) => {
@@ -28,7 +27,7 @@ export async function written() {
   // who's in is the blank page's own (`lightsail/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
-    "lists.sql": listed(await from("lists.sql")),
+    "lists.sql": await from("lists.sql"),
     "lists.md": words,
     // the page's line of words is the blank page's own
     "page.html": html

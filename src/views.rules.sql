@@ -6,8 +6,8 @@
 
 -- A change written: what it says it does, and its views by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`).
 -- It is tried on a copy of the store at once, and in a frame by whoever asks. `via` is the agent that wrote it.
-create trigger write_change instead of insert on document
-when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is null begin
+create trigger write_change instead of insert on doc_drafts
+when new.kind = 'a-draft' and new.body ->> 'undo' is null begin
   select raise(abort, 'a change holds its views by name: {"page.html": "…"}')
     where json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code'));
   insert into view_draft (says, by, via)
@@ -19,8 +19,8 @@ end;
 
 -- Written again by whoever wrote it, it is the same change, a version on: its views are what it says now (one
 -- left out is no longer in it; '' still takes one away), and it is tried again.
-create trigger change_draft instead of update on document
-when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is null
+create trigger change_draft instead of update on doc_drafts
+when old.kind = 'a-draft' and new.body ->> 'approved' is null
   and (new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says') begin
   select raise(abort, 'a change is written again by whoever wrote it') where not old.body ->> 'mine';
   select raise(abort, 'a change holds its views by name: {"page.html": "…"}')
@@ -38,8 +38,8 @@ end;
 -- Approved, a change is everyone's: every page has it at once, and its steps are run (by `lightsail/views`, in
 -- the same transaction). Approve says the version it was shown: one written again since is refused. It is a
 -- person's to say, never an agent's.
-create trigger approve_draft instead of update on document
-when old.doc = 'drafts' and old.kind = 'a-draft' and new.body ->> 'approved' is not null begin
+create trigger approve_draft instead of update on doc_drafts
+when old.kind = 'a-draft' and new.body ->> 'approved' is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
   select raise(abort, 'a change is approved, or written again: not both at once')
     where new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says';
@@ -56,8 +56,8 @@ end;
 
 -- Taken back: the last change approved, by a change that puts back what was everyone's before it. It is
 -- approved as any change is. Its steps aren't taken back: what they made of the tables stays.
-create trigger undo_change instead of insert on document
-when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is not null begin
+create trigger undo_change instead of insert on doc_drafts
+when new.kind = 'a-draft' and new.body ->> 'undo' is not null begin
   select raise(abort, 'nothing has been approved to take back') where not exists (select 1 from view_draft where turn is not null);
   select raise(abort, 'the last change approved had only steps, and what they made of the tables stays')
     where not exists (select 1 from view_code where name not glob '*.step.sql'
@@ -76,7 +76,8 @@ when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is not 
     join view_code c on c.draft = l.id and c.name not glob '*.step.sql';
 end;
 
-create trigger drop_draft instead of delete on document when old.doc = 'drafts' and old.kind = 'a-draft' begin
+create trigger drop_draft instead of delete on doc_drafts
+when old.kind = 'a-draft' begin
   select raise(abort, 'a change is taken away by whoever wrote it') where not old.body ->> 'mine';
   delete from view_code where draft = old.id;
   delete from view_draft where id = old.id;

@@ -19,7 +19,8 @@ create table if not exists tick (
 );
 create index if not exists point_spec on point (spec);
 
-drop view if exists document;
+drop view if exists doc_specs;
+drop view if exists doc_spec;
 drop view if exists a_point;
 drop trigger if exists member_leaves;
 drop trigger if exists no_link_for_an_agent;
@@ -33,21 +34,20 @@ select p.id, p.spec, p.by, p.text,
     where o.id <> p.by and not exists (select 1 from tick t where t.point = p.id and t.by = o.id) order by o.id))
 from point p;
 
-create view document (who, doc, kind, id, body) as
+-- Each document is a view of its own: `specs`, and each `spec/<id>`.
 -- a spec among the specs says how many of its points wait for me
+create view doc_specs (who, doc, kind, id, body) as
 select m.id, 'specs', 'a-spec', s.id, json_object('name', s.name, 'waiting', nullif((select count(*) from point p
     where p.spec = s.id and p.by <> m.id and not exists (select 1 from tick t where t.point = p.id and t.by = m.id)), 0))
-  from member m join spec s
-union all
+  from member m join spec s;
+
+create view doc_spec (who, doc, kind, id, body) as
 select m.id, 'spec/' || s.id, 'the-spec', s.id, json_object('name', s.name, 'mine', s.maker = m.id)
   from member m join spec s
 union all
 select m.id, 'spec/' || p.spec, 'a-point', p.id, json_object('text', p.text, 'by', b.name, 'mine', p.by = m.id,
     'ticked', exists (select 1 from tick t where t.point = p.id and t.by = m.id), 'ticks', p.ticks, 'waits', p.waits)
-  from member m join a_point p join member b on b.id = p.by
-union all
--- who's in: each with a colour, and `agent` for an agent
-select * from members;
+  from member m join a_point p join member b on b.id = p.by;
 
 -- Removed, a member's points and ticks go with them, and the specs they made pass to whoever invited them.
 create trigger member_leaves before delete on member begin
@@ -62,22 +62,22 @@ create trigger no_link_for_an_agent before insert on member_link when new.label 
 end;
 
 -- Specs: made by anyone, named and deleted by their maker. A spec deleted takes its points and their ticks.
-create trigger make_spec instead of insert on document when new.doc = 'specs' and new.kind = 'a-spec' begin
+create trigger make_spec instead of insert on doc_specs when new.kind = 'a-spec' begin
   insert into spec (name, maker) values (trim(new.body ->> 'name'), new.who);
 end;
 
-create trigger name_spec instead of update on document when new.kind = 'the-spec' begin
+create trigger name_spec instead of update on doc_spec when new.kind = 'the-spec' begin
   select raise(abort, 'only its maker names a spec') where not old.body ->> 'mine';
   update spec set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
 end;
 
-create trigger drop_spec instead of delete on document when old.kind = 'the-spec' begin
+create trigger drop_spec instead of delete on doc_spec when old.kind = 'the-spec' begin
   select raise(abort, 'only its maker deletes a spec') where not old.body ->> 'mine';
   delete from spec where id = old.id;
 end;
 
 -- Points. Said by anyone, and then theirs: the spec comes from what the sayer sees in the document.
-create trigger say_point instead of insert on document when new.kind = 'a-point' begin
+create trigger say_point instead of insert on doc_spec when new.kind = 'a-point' begin
   insert into point (spec, by, text)
     select id, new.who, trim(new.body ->> 'text') from document
     where who = new.who and doc = new.doc and kind = 'the-spec';
@@ -85,7 +85,7 @@ end;
 
 -- Its words are its sayer's to change, and changed it loses its ticks: what was agreed was what it said
 -- before. Its tick (`ticked`: mine) is anyone's but its sayer's.
-create trigger change_point instead of update on document when new.kind = 'a-point' begin
+create trigger change_point instead of update on doc_spec when new.kind = 'a-point' begin
   select raise(abort, 'ticked is 0 or 1')
     where typeof(new.body ->> 'ticked') <> 'integer' or new.body ->> 'ticked' not in (0, 1);
   select raise(abort, 'only who said a point changes it')
@@ -98,7 +98,7 @@ create trigger change_point instead of update on document when new.kind = 'a-poi
   delete from tick where point = old.id and by = old.who and not new.body ->> 'ticked';
 end;
 
-create trigger drop_point instead of delete on document when old.kind = 'a-point' begin
+create trigger drop_point instead of delete on doc_spec when old.kind = 'a-point' begin
   select raise(abort, 'only who said a point takes it away') where not old.body ->> 'mine';
   delete from point where id = old.id;
 end;

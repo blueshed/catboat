@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Each document is a view of its own (todo 73).** Peter: "ok, fold smells into todos and fix S2", and "We have
+  nothing built now that is not a test - so if we need to break anything now is the time". A document is a view
+  named `doc_` and its first word (`orders` is `doc_orders`; `order/10248` is `doc_order`), with its triggers on
+  it. lightsail sends a write to that view alone, so no other document's triggers hear it (a pantry's item, ticked,
+  no longer rewrites a list's), and joins every `doc_` view as `document` at each start, for what is read across
+  documents. An app no longer makes `document`, nor says `union all select * from members` or `… views`: who's in
+  is `doc_members` (an app may say its own, reading `members`, as the café's roles and Northwind's employees do),
+  and the views are `doc_views` and `doc_drafts`. A write a document's view has no trigger for changes nothing, as
+  before. Every example is split so; blank's tasks are documents of their own and no longer edit lists' SQL. It
+  breaks what a change kept in a store said before (its `document`): nothing built is kept yet, so no step brings
+  one forward. Each example's own store starts on a copy.
 - **Three bugs the review found, fixed.** Peter: "Yes, bugs first".
   - **A change tried can't say a link** (todo 88, raised by Gemini). The copy a draft is tried on changed only
     members' links; an app's own (Northwind's customers', the café's orders') were live in it, and a draft's SQL
