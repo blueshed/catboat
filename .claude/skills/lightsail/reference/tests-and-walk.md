@@ -30,8 +30,9 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 
 1. `enter(url)`, from `tests/dom.ts`.
 2. Put the page's body html into `document.body`, set `browser.link = "foo"`, then import the page's script.
-3. `await until(() => …, "what")` waits for what the socket brings. `await drawn()` waits for an element to draw.
-4. `part(thing, "name")` is a part of a thing's display. `type(field, words, "Enter")` types and presses a key.
+3. `await until(() => …, "what")` waits for what the websocket brings. `await drawn()` waits for an element to draw.
+4. `part(thing, "name")` is a part of a thing's display. `type(field, words, "Enter")` types into an input
+   and presses a keyboard key.
 5. `leave()` in `afterAll`.
 
 - Test what was asked, in its words: a write in the order is heard in its row beside it.

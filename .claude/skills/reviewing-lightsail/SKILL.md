@@ -27,11 +27,11 @@ Copy this and tick it as you go:
 
 ```
 - [ ] 1. Lens chosen; the commit (git rev-parse --short HEAD) or the spec named
-- [ ] 2. Read README.md, CLAUDE.md, todo.jsonl and the last review first
+- [ ] 2. Read README.md, docs/spec.md, CLAUDE.md, todo.jsonl and the last review first
 - [ ] 3. Each finding checked against the code, with file:line
 - [ ] 4. Each claim of cost measured (a script, named) or marked [reasoned]
 - [ ] 5. Written as feedback/NNN-<commit>.md (next number), naming who wrote it and the commit
-- [ ] 6. Each finding that isn't mended named as a todo (an open one, or the next number)
+- [ ] 6. Each finding that isn't mended named as a todo (an open one, or the next number), with its `phase`
 ```
 
 Rank findings by the threat model: a trusted group of friends and family, light security, and untrusted callers on
@@ -50,6 +50,8 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 - Are its tests about behaviour, including what must not happen, for every role acting on others and on itself?
 - Does it keep `src/` small, with nothing of one example in it?
 - Does it contradict `README.md`, `CLAUDE.md`, `src/door.md`, or itself?
+- Which phase of `docs/spec.md` does it change? Does that phase still give what it gave, and does it ask nothing
+  new of an earlier phase or of the app?
 
 ## `approach`: is it the way the platform does it?
 
@@ -62,11 +64,12 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 
 ## `diff`: is it correct, and true to lightsail?
 
-- Read the change against `README.md`, `CLAUDE.md`, `src/door.md`, `todo.jsonl`, and the review or spec it answers.
+- Read the change against `docs/spec.md` first (its phase, and the rule), then `README.md`, `CLAUDE.md`,
+  `src/door.md`, `todo.jsonl`, and the review or spec it answers.
 - The contract: `document (who, doc, kind, id, body)`, `link (token, who, label)`, refusals in the app's own words
   (a trigger's `raise`, a named check), never SQLite's.
-- Look for silent failures, lost updates, seams between layers (a trigger, a socket's link, a cookie, a
-  stylesheet), the page's socket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
+- Look for silent failures, lost updates, seams between layers (a trigger, a websocket's link, a cookie, a
+  stylesheet), the page's websocket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
   words a person wrote.
 - Every role on every target, itself included; tests against the real server (`tests/core/lightsail.test.ts`,
   each example's `tests/<example>/page.test.ts`); `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS

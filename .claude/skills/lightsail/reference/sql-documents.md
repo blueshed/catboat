@@ -1,11 +1,11 @@
-# The view: documents in SQL
+# The view: docs in SQL
 
 ## Contents
 
 - [An app's SQL file](#an-apps-sql-file)
 - [Who sees what](#who-sees-what)
-- [The document view](#the-document-view)
-- [A body](#a-body)
+- [A doc's view](#a-docs-view)
+- [A thing's fields](#a-things-fields)
 - [Things inside things](#things-inside-things)
 - [Speed](#speed)
 
@@ -34,7 +34,7 @@ Keep money as whole cents and a discount as a whole percent. The page turns them
 
 ## Who sees what
 
-Who sees what is a view of its own, said in one sentence. Every document's branch joins it:
+Who sees what is a view of its own, said in one sentence. Every doc's branch joins it:
 
 ```sql
 -- you see the orders taken by you or by anyone below you
@@ -44,12 +44,13 @@ select a.who, b.employee from asks a join staff s on s.member = a.member join be
 
 Join `asks`, never `member`, so an agent sees what its member sees.
 
-## The document view
+## A doc's view
 
-Each document is a view of its own, named `doc_` and the first word of its name: `orders` is `doc_orders`, and
-`order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the document's name, the kind, the id,
-and the body as JSON; several kinds are branches, `union all`. lightsail joins every `doc_` view into one,
-`document`, at each start: never make `document` yourself.
+Each doc's query is a view of its own, named `doc_` and the first word of its name (its what): `orders` is
+`doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's what, the
+kind, the key (`id` in the code, todo 91), and the fields as JSON (`body` in the code, todo 91); several kinds are
+branches, `union all`. lightsail joins every `doc_` view into one, `document`, at each start: never make
+`document` yourself.
 
 ```sql
 create view doc_orders (who, doc, kind, id, body) as
@@ -65,28 +66,30 @@ union all
 …;
 ```
 
-- A document's name is its route: `order/10248` opens at `#/order/10248`.
-- A list and a thing's own are two documents, and a thing can be in both: an order is in `orders` and in
+- A doc's what is its route: `order/10248` opens at `#/order/10248`.
+- A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
 - A list in order is a subquery with its own `order by`, as `orders` is above.
-- Who's in is the document `members`: lightsail says it as `doc_members`, from the view `members`. To say more of
-  each member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss`
-  with `json_patch`.
+- Who's in is the doc `members`: lightsail says it as `doc_members`, from the view `members`. To say more of each
+  member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
+  `json_patch`.
 
-## A body
+## A thing's fields
 
-- A body says what the page needs to draw and what a trigger needs to decide. Northwind's `us` (one of our staff)
-  and `open` (ours, and not shipped) say whether an order can be changed, and by whom.
+- A thing's fields say what the page needs to draw and what a trigger needs to decide. Northwind's `us` (one of
+  our staff) and `open` (ours, and not shipped) say whether an order can be changed, and by whom.
 - A truth is `1` or `0`: `r.us and o.shipped is null`. Use `iif(x, 1, null)` to leave a field out instead.
-- A sum, a count, or a name beside an id is read, never written. Say it in the body, and write what it comes from.
+- A sum, a count, or a name beside a key is read, never written. Say it in the fields, and write what it comes
+  from.
 - Name a field plainly (`ship_via`). The page drops any field whose name starts with `on`: Northwind's `on_order`
-  never reaches its element (not yet: todo 85). The page also drops a field called `key`, because `key` is the id.
+  never reaches its element (not yet: todo 85). The page also drops a field called `key`, because `key` is the
+  thing's key.
 - Don't name a field after an HTML attribute (`title`, `hidden`, `style`, `slot`, `inert`). On the element it
   acts as that attribute: Northwind's `title` shows as a tooltip (not yet: todo 76).
 
 ## Things inside things
 
-A thing that holds others says them in its body, as a list of things:
+A thing that holds others says them in its fields, as a list of things:
 
 ```sql
 select u.who, 'products', 'a-category', c.id,
@@ -97,18 +100,18 @@ union all
 select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p
 ```
 
-- Each thing held is a row of the document too, so a write finds it.
+- Each thing held is a row of the doc too, so a write finds it.
 - Say it exactly as its own row does. Northwind uses one view, `a_product`, for both. If they differ, the page
   shows whichever came first, and the blank page refuses the change.
-- Wrap a body that comes from a subquery in `json(…)`, or it arrives as text.
+- Wrap fields that come from a subquery in `json(…)`, or they arrive as text.
 
 ## Speed
 
-A document is asked for one who at a time. Someone with three or more documents open is asked for all of them
-at once. So each branch must be quick for one `who` alone:
+A doc is asked for one who at a time. Someone with three or more docs open is asked for all of them at once. So
+each branch must be quick for one `who` alone:
 
 - Let `who` reach the tables by joins, so each branch reads only that person's rows.
-- Type the columns that hold ids `integer`, and index what the view joins by (Northwind's `orders_employee`).
+- Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
 - Make a part the view uses twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
 - `bun run bench` shows what a write costs.

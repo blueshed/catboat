@@ -15,13 +15,13 @@ Shown working in `examples/northwind/northwind.sql` (`staff`, `us`, `link`, `ski
 ## The members
 
 `members(db, sql, { key, root, said })` puts lightsail's trust network around the app's SQL. `src/members.sql`
-runs before it (the tables, `link`, `asks` and the `members` document). `src/members.rules.sql` runs after it
+runs before it (the tables, `link`, `asks` and the `members` doc). `src/members.rules.sql` runs after it
 (invite, rename, replace a link, remove).
 
 - The first member is `member.id = 1`, named `Root` until renamed. Their link is `root`. It must not be empty.
 - `asks (who, member, agent)` says who asks for which member: a member for themself, an agent for the member whose
   link it has.
-- The `members` document holds an `a-member` for each member: `name`, `by` (who invited them), `me` (1 on your own
+- The `members` doc holds an `a-member` for each member: `name`, `by` (who invited them), `me` (1 on your own
   row), `yours` (1 if you may remove them), `colour`, `agent`, and `path` (their link, said to them and to whoever
   invited them).
 - An app whose people are its members (lists) needs nothing more.
@@ -52,7 +52,7 @@ union all
 select token, 'customer/' || id, null from customer;
 ```
 
-- Its who is `customer/VINET`. Give it documents of its own (Northwind's `customer`), and a page that carries its
+- Its who is `customer/VINET`. Give it docs of its own (Northwind's `customer`), and a page that carries its
   link (`carried: true`).
 - Say a link with `unseal(token)`: `'/customer?link=' || unseal(c.token)`.
 - Tell an agent no link: `'path', iif(u.who glob 'agent/*', null, …)`.
@@ -61,11 +61,12 @@ select token, 'customer/' || id, null from customer;
 
 ## Sealed links
 
-Give a key (lists reads `LINK_KEY`) to keep links sealed: `members(db, sql, { key, root })` and
-`lightsail(db, key)`, with the same key. Then a copy of the store, without the key, opens nothing.
+Give a secret (lists reads `LINK_KEY`) to keep links sealed: `members(db, sql, { key, root })` and
+`lightsail(db, key)`, with the same secret (`key` in the code, todo 91). Then a copy of the store, without the
+secret, opens nothing.
 
-- `seal()` and `unseal()` are SQL functions with or without a key. With no key, they give back what they are given.
-- Once a store is sealed, every start needs that key.
+- `seal()` and `unseal()` are SQL functions with or without a secret. With no secret, they give back what they are given.
+- Once a store is sealed, every start needs that secret.
 
 ## Agents
 
@@ -79,7 +80,7 @@ Give a key (lists reads `LINK_KEY`) to keep links sealed: `members(db, sql, { ke
 An agent comes in at `/mcp/<link>`. It reads `read_skill` first: the door's own words (`src/door.md`), then the
 app's, in two parts.
 
-1. **For whom it works**: the app's `skill` document, each thing's `text` in the view's order. It is read as the
+1. **For whom it works**: the app's `skill` doc, each thing's `text` in the view's order. It is read as the
    agent's who (`agent/<id>`), so join `us` or `asks`, as every branch does. Northwind's says whom you work for, who
    they report to, who is below them with their orders, and the tasks only they may do, as worked calls:
 
@@ -89,7 +90,7 @@ app's, in two parts.
    ```
 
 2. **For everyone**: the `words` in `door(s, words)`, the app's `.md` (`examples/northwind/northwind.md`): a table
-   of its documents and what leads to what, its numbers (cents, whole percents, what a total is), each task as a
+   of its docs and what leads to what, its numbers (cents, whole percents, what a total is), each task as a
    worked call, and each refusal with what to do about it.
 
 Write practical help: what to call, with what, and what it answers. The door's verbs are `list_docs`, `read_doc`,

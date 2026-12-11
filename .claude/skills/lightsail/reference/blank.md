@@ -27,17 +27,17 @@ const tries = v.serve(s, remake);
 Bun.serve({ routes: { …, ...tries, "/mcp/:link": door(s, v.words, paths(s)) }, websocket: s.websocket });
 ```
 
-Call `v.serve` before `Bun.serve`, because it adds to the socket's handlers, and Bun takes them at the start.
+Call `v.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
 ## A change's files
 
-A change is files by name. The blank page keeps each as an `a-view` in its `views` document. A name's ending says
-what a file is. Northwind's:
+A change is files by name, code kept in the store (`lightsail/views` in the code, todo 90). The blank page keeps
+each by its name, as an `a-view` in its `views` doc. A name's ending says what a file is. Northwind's:
 
 | File | What it is |
 | --- | --- |
 | `northwind.step.sql` | run once, when approved, before the SQL: its tables (`create table if not exists`) and its rows (`insert or ignore`), so a fix written again finds them there. Its tables and indexes stay in the SQL too |
-| `northwind.sql` | the SQL, run at every start: its tables, a view for each of its documents, and their triggers |
+| `northwind.sql` | the SQL, run at every start: its tables, a view for each of its docs, and their triggers |
 | `northwind.md` | the door's words for everyone |
 | `page.html` | the page at `/`: what its body holds, without `#no` or a script |
 | `customer.html` | the page at `/customer`, opened by a link in its address. Its bearer reads its html, css and js, never its SQL or words |

@@ -1,6 +1,6 @@
 # Lightsail — Architecture & Achievement
 
-> **SQL is the transaction. The document is the communication. Lightsail is the join between them.**
+> **SQL is the transaction. The doc is the communication. Lightsail is the join between them.**
 
 Between **8 and 10 December 2026** (53 commits, 13 peer reviews, by Claude, Fable and Gemini where they name their author, **zero runtime dependencies**), Lightsail grew from a **329-line** experiment (`961495a`) into a zero-build platform for multiplayer, human-and-agent, self-modifying applications on **Bun + SQLite + the browser**.
 
@@ -12,8 +12,8 @@ At the fixes after review 016, the entire library is **3,507 lines across 28 fil
 
 Most web stacks split truth across four or five layers: a database schema, an ORM/API authorization layer, a realtime pub/sub layer, a frontend state manager, and a separate tool layer for AI agents.
 
-Lightsail says each **document as a SQLite view of its own**, named `doc_` and its first word, and joins them
-into one, `document`, for what is read across documents:
+Lightsail says each **doc as a SQLite view of its own**, named `doc_` and the first word of its what, and joins them
+into one, `document`, for what is read across docs:
 
 ```sql
 create view doc_lists (who, doc, kind, id, body) as …
@@ -21,11 +21,11 @@ create view doc_list (who, doc, kind, id, body) as …   -- list/1, list/2, …
 ```
 
 - **Read** is `SELECT` filtered by `who` and `doc`.
-- **Write (add, edit, remove)** is `INSERT`, `UPDATE`, or `DELETE` on the document's own view, interpreted by its `INSTEAD OF` triggers (no other document's hear it) and guarded by named table `CHECK` constraints (`constraint "a list needs a name" check (…)`). A refusal is spoken in the app's own words, by the named check or trigger that refused it.
+- **Write (add, edit, remove)** is `INSERT`, `UPDATE`, or `DELETE` on the doc's own view, interpreted by its `INSTEAD OF` triggers (no other doc's hear it) and guarded by named table `CHECK` constraints (`constraint "a list needs a name" check (…)`). A refusal is spoken in the app's own words, by the named check or trigger that refused it.
 - **Authorization ("who can")** is simply which rows `document` yields for `who` and what its triggers permit.
-- **Reactivity ("who hears")** is the exact diff of `document` across a write, computed per open `(who, doc)` pair.
+- **Reactivity ("who hears")** is the exact delta of `document` across a write, computed per open `(who, doc)` pair.
 - **AI collaboration ("the door")** exposes the exact same message model over stateless MCP (`POST /mcp/:link`), so people at a browser page and agents at the door sit at the same table under the exact same SQL rules.
-- **Living software ("views in the store")** turns the application itself — its SQL tables/views/triggers, HTML structure, CSS, web components, and agent instructions — into a `drafts` / `views` document that agents propose, humans test in a sandboxed preview against a real in-memory copy of the database, and approve atomically into production without a build or redeploy.
+- **Living software ("code kept in the store", `lightsail/views` in the code, todo 90)** turns the application itself — its SQL tables/views/triggers, HTML structure, CSS, web components, and agent instructions — into a `drafts` / `views` doc that agents propose, humans test in a sandboxed preview against a real in-memory copy of the store, and approve atomically into production without a build or redeploy.
 
 ---
 
@@ -45,7 +45,7 @@ flowchart TB
     Files["Files (src/files.ts)\nContent-addressed PUT/GET /file/:name\nSigned 10-min agent passes"]
     Views["Views Engine (src/views.ts)\nIn-memory WAL copy · tried() report\nAtomic step.sql + remake()"]
     Members["Trust Network (src/members.ts)\nmembers.sql + members.rules.sql\nOptional SIV sealing (src/seal.ts)"]
-    Forward["Migrations (src/forward.ts)\nNamed transactional steps\nbrought_forward + FK & rename checks"]
+    Forward["Steps (src/forward.ts)\nNamed transactional steps\nbrought_forward + FK & rename checks"]
   end
 
   subgraph Storage["State & Blobs"]
@@ -116,9 +116,11 @@ flowchart TB
 
 ---
 
-## 4. The Reactive Read / Write / Diff Loop
+## 4. The Reactive Read / Write / Delta Loop
 
-Every page loads **server-side filled** via `Bun`'s `HTMLRewriter` with a `rev` hash (`Bun.hash`) on each `<lightsail-doc>`. When the WebSocket connects and sends `{ open, rev }`, an unchanged `rev` skips resending the document; a stale `rev` sends `{ clear: true }` followed by current top-level things (`tops()`).
+What each phase of this loop takes and gives is the [specification](spec.md); this section is how it is built.
+
+Every page loads **server-side filled** via `Bun`'s `HTMLRewriter` with a `rev` hash (`Bun.hash`) on each doc's element (`<lightsail-doc>`). When the websocket connects and sends `{ open, rev }`, an unchanged `rev` skips resending the doc; a stale `rev` sends `{ clear: true }` followed by the doc's top as it stands (`tops()`).
 
 On every write — whether from a browser event, a custom element, or an MCP tool call — Lightsail runs one synchronous write and pushes only what actually changed:
 
@@ -173,7 +175,7 @@ Nested rendering (`636b435` + `58e3281`) solved hierarchical UIs (such as **item
 
 ```mermaid
 flowchart LR
-  subgraph SQL["SQL document View (Flat Rows + Nested JSON)"]
+  subgraph SQL["A doc's SQL view (Flat Rows + Nested JSON)"]
     R1["Row: an-item 1 (milk)"]
     R2["Row: an-item 2 (matches)"]
     R3["Row: an-aisle 1 (dairy)\nbody.items = [ {kind:'an-item', id:1, body:...} ]"]
@@ -200,7 +202,7 @@ flowchart LR
 
 - **Writes stay flat:** `edit_thing` or a click on a held `<an-item>` still targets `(doc: "list/1", kind: "an-item", id: 1)`.
 - **Minimal wire updates:** Editing held `milk` emits `{ kind: "an-item", id: 1, body: …, held: 1 }` without re-sending the entire `an-aisle`.
-- **DOM identity preserved:** Moving `matches` from the top level into `dairy` moves the exact existing DOM element into `<an-aisle>` without emitting `body: null` or firing a spurious `gone` event, and newly created children are attached to the DOM _before_ their attributes are set so components reading `this.doc` (like file attachments) always resolve cleanly.
+- **DOM identity preserved:** Moving `matches` from the doc's top into `dairy` moves the exact existing DOM element into `<an-aisle>` without emitting `body: null` or firing a spurious `gone` event, and newly created children are attached to the DOM _before_ their attributes are set so components reading `this.doc` (like file attachments) always resolve cleanly.
 
 ---
 
@@ -220,7 +222,7 @@ flowchart LR
   subgraph Principals["Resolved Principals (asks view)"]
     Human["Human Member\nwho = member.id · agent = 0\nSees own & invited links\nMay approve changes"]
     AgentP["Agent (Delegated or Member)\nwho = 'agent/' || id or agent = 1\nSees NO links · cannot invite\nCannot approve changes"]
-    Guest["Carried-Link Bearer\ne.g. who = 'order/1'\nReads only own document\nNever touches browser cookie"]
+    Guest["Carried-Link Bearer\ne.g. who = 'order/1'\nReads only own doc\nNever touches browser cookie"]
     Sandbox["Sandboxed Try Frame\nOpaque origin (null)\nNo cookie · no /live\nBlocks members & drafts"]
   end
 
@@ -233,7 +235,7 @@ flowchart LR
 ```
 
 - **Optional sealing at rest (`src/seal.ts`):** When `LINK_KEY` is omitted, stores remain 100% plain SQLite (views don't wrap tokens in custom functions, so `sqlite3` reads them directly). When `LINK_KEY` is provided once for a store, links are sealed deterministically via synthetic-IV AEAD (`HMAC-SHA256-128` + `AES-256-CTR`, keys derived via `scryptSync`), enforced by a `link_sealed` trigger and verified on every startup.
-- **Instant revocation:** Every WebSocket message and every write re-checks open sockets against `link`. A removed member or rotated link closes affected pages with `4401` _before_ any diff is broadcast (sparing only a page that rotated its own link so it can navigate to the new one).
+- **Instant revocation:** Every websocket message and every write re-checks open sockets against `link`. A removed member or rotated link closes affected pages with `4401` _before_ any delta is published (sparing only a page that rotated its own link so it can navigate to the new one).
 - **Composable Members UI (`<the-members>`):** One custom element renders the trust network in three flavours (`as="avatar"`, `as="strip"`, `as="list"`) placed by a page with no script of its own, using the native HTML Popover API (`popover="auto"` + `popoverTargetElement`), projecting light-DOM `<lightsail-doc doc="members">` through a `<slot>` so all `page.css` rules apply untouched. On `blank`, a fallback top-right avatar hides automatically whenever an app places its own `<the-members>`.
 
 ---
@@ -263,7 +265,7 @@ sequenceDiagram
   Hu->>Fr: Click "Try" on a-draft (opens modal dialog + opaque srcdoc iframe)
   Fr->>V: Relay postMessage -> WS { open, try: draftId }
   V->>Mem: Serve personal copyFor(me, draftId) (blocks members & drafts)
-  V-->>Fr: Stream documents + { opened: 1 }
+  V-->>Fr: Stream docs + { opened: 1 }
   Fr->>Hu: First idle -> "It runs on the page." (or deduplicated runtime errors)
 
   Hu->>V: Click "Approve" -> { approved: version }
@@ -276,22 +278,22 @@ sequenceDiagram
 ### Why this holds together
 
 1. **Unapproved code never executes in the human's origin:** Drafts are **never** rendered in the live page (`view_try` was removed). Clicking **Try** opens a modal `<iframe sandbox="allow-scripts">` with an opaque origin (`null`), no cookies, no `/live` access, and a `Relay` WebSocket shim over `postMessage`.
-2. **Real data, on a copy:** The preview runs against a per-user in-memory clone of the live WAL database (`db.serialize()` → `bytes[18]=bytes[19]=1` → `Database.deserialize()`) with all links scrubbed to `copy.*`, and the server blocks `members` and `drafts` inside the preview channel.
+2. **Real data, on a copy:** The preview runs against a per-user in-memory clone of the live store, in WAL (`db.serialize()` → `bytes[18]=bytes[19]=1` → `Database.deserialize()`) with all links scrubbed to `copy.*`, and the server blocks `members` and `drafts` inside the preview channel.
 3. **End-to-end verification before approval:**
-   - **Server-side (`tried()`):** syntax-checks every `.js` view, runs `*.step.sql` + `remake()` + a second restart `remake()`, verifies `pragma foreign_key_check`, checks `twice()`, checks that `document` still exposes `members` and `views`, and reports exact table/row deltas (`No row is lost. New tables: task, brick, waits.`).
-   - **Browser-side (`ran`):** the frame waits until every opened document emits `opened: 1` and reports at first idle whether the rendered page ran cleanly or threw runtime errors/rejections.
-4. **Atomic promotion, live migrations, and rollback:** Approving names the exact `version` inspected (preventing TOCTOU approval of newer edits), advances a monotonic `turn`, updates `view_live` (never `max(id)`), runs `*.step.sql` once, rebuilds views/triggers in one transaction, and re-runs `tried()` on remaining pending drafts. `{ undo: 1 }` drafts a clean rollback change for the last approved `turn`. In `src/forward.ts`, `pragma legacy_alter_table = off` ensures macOS SQLite validates dependent views during table renames identically to Linux/Railway.
+   - **Server-side (`tried()`):** syntax-checks every `.js` web component, runs `*.step.sql` + `remake()` + a second restart `remake()`, verifies `pragma foreign_key_check`, checks `twice()`, checks that `document` still exposes `members` and `views`, and reports exactly what changes in tables and rows (`No row is lost. New tables: task, brick, waits.`).
+   - **Browser-side (`ran`):** the frame waits until every opened doc emits `opened: 1` and reports at first idle whether the rendered page ran cleanly or threw runtime errors/rejections.
+4. **Atomic promotion, live steps, and taking back:** Approving names the exact `version` inspected (preventing TOCTOU approval of newer edits), advances a monotonic `turn`, updates `view_live` (never `max(id)`), runs `*.step.sql` once, rebuilds views/triggers in one transaction, and re-runs `tried()` on remaining pending drafts. `{ undo: 1 }` drafts a clean change that takes back the last approved `turn`. In `src/forward.ts`, `pragma legacy_alter_table = off` ensures macOS SQLite validates dependent views during table renames identically to Linux/Railway.
 
 ---
 
 ## 8. What Was Proved: Four Applications on One Kernel
 
-| App                  | Lines | What it proved about Lightsail                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------- | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **`examples/lists`** |   596 | Reactive shared documents, `INSTEAD OF` triggers, SSR + `rev`, mobile layout, content-addressed files (local folder & Railway S3 bucket), agent file passes; deployed live on Railway from `origin/live`, as `blank` is.                                                                                                                                                                                                             |
-| **`examples/spec`**  |   597 | Multi-party human + AI collaboration where agents are first-class members (`agent = 1`), per-viewer `waiting` counts, in-place focus-preserving ticks, zero changes to core.                                                                                                                                                                                                                                                         |
-| **`examples/cafe`**  | 1,290 | Multi-role access (`front`, `kitchen`) expressed purely by which documents a role sees, cross-role inventory counts (`86'd`), historical order snapshots, and anonymous customers via `{ carried: true }` bearer links (`/order?link=…`).                                                                                                                                                                                            |
-| **`examples/blank`** | 1,371 | Starts with **zero domain tables or UI** — only `members` and `views`. Proved three progressive live changes written through `/mcp`: **Lists** (full SQL + UI + skill in one call), **Aisles** (things-in-things nesting + schema migration), and **Tasks** (a multiplayer DAG workflow wall with recursive SQL cycle checks, course/lane layout, curved SVG arrows, and Run/Edit modes) — deployed live on Railway (`origin/live`). |
+| App                  | Lines | What it proved about Lightsail                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`examples/lists`** |   596 | Reactive shared docs, `INSTEAD OF` triggers, SSR + `rev`, mobile layout, content-addressed files (local folder & Railway S3 bucket), agent file passes; deployed live on Railway from `origin/live`, as `blank` is.                                                                                                                                                                                                        |
+| **`examples/spec`**  |   597 | Multi-party human + AI collaboration where agents are first-class members (`agent = 1`), per-viewer `waiting` counts, in-place focus-preserving ticks, zero changes to core.                                                                                                                                                                                                                                               |
+| **`examples/cafe`**  | 1,290 | Multi-role access (`front`, `kitchen`) expressed purely by which docs a role sees, cross-role inventory counts (`86'd`), historical order snapshots, and anonymous customers via `{ carried: true }` bearer links (`/order?link=…`).                                                                                                                                                                                       |
+| **`examples/blank`** | 1,371 | Starts with **zero domain tables or UI** — only `members` and `views`. Proved three progressive live changes written through `/mcp`: **Lists** (full SQL + UI + skill in one call), **Aisles** (things-in-things nesting + a step), and **Tasks** (a multiplayer DAG workflow wall with recursive SQL cycle checks, course/lane layout, curved SVG arrows, and Run/Edit modes) — deployed live on Railway (`origin/live`). |
 
 ---
 
@@ -306,5 +308,5 @@ sequenceDiagram
 | Dev dependencies     | **2** (`@types/bun`, `@happy-dom/global-registrator`)                                                    |
 | `src/` total         | 3,109 lines across 26 files (`857` kernel + `1,040` modules + `1,212` UI kit; 15 `package.json` exports) |
 | `tests/` total       | 120 tests across 5,455 lines (100% line & function coverage across all runtime files)                    |
-| Performance          | ~4 ms a write with 30 open blank pages and 80 view versions kept (Gemini, review 009, at `d925585`)      |
+| Performance          | ~4 ms a write with 30 open blank pages and 80 versions of code kept (Gemini, review 009, at `d925585`)   |
 | Quality gates        | `bun fmt --check` · `bun check` · `bun test --isolate --coverage` · Lighthouse 100×4 (`lists`)           |

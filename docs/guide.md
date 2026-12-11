@@ -1,31 +1,32 @@
 # The lightsail guide
 
 How each part of lightsail works, for someone building an app with it. What it is, and how to try it, is
-the [README](../README.md); working on lightsail's own code is [CLAUDE.md](../CLAUDE.md).
+the [README](../README.md); what each phase of it takes and gives is the [specification](spec.md); working on
+lightsail's own code is [CLAUDE.md](../CLAUDE.md).
 
-## A document is a view
+## A doc's query is a view
 
-An app says what is said, and to whom, as a view for each document, named `doc_` and the document's first word
+An app says what is said, and to whom, as a view for each doc, named `doc_` and the first word of the doc's what
 (`lists` is `doc_lists`; `list/1`, `list/2`… are `doc_list`):
 
 ```sql
 create view doc_lists (who, doc, kind, id, body) as …
 ```
 
-Each row is a thing in a document, as one person sees it: `body` is its JSON. lightsail joins them all into one
-view, `document`, made again at every start. Then:
+Each row is a thing in a doc, as one person sees it: its key (`id` in the code, todo 91), and its fields as JSON
+(`body` in the code, todo 91). lightsail joins them all into one view, `document`, made again at every start. Then:
 
 - **Read** is `select` where `who` is me.
-- **Write, add, delete** are `update`, `insert`, `delete` on the document's own view. Its `instead of`
-  triggers say what each means beneath, hear no other document's writes, and refuse in words
+- **Write, add, delete** are `update`, `insert`, `delete` on the doc's own view. Its `instead of`
+  triggers say what each means beneath, hear no other doc's writes, and refuse in words
   (`raise(abort, '…')`). A rule a row must keep is on its table, once, named in the words its refusal says:
   `constraint "a list needs a name" check (…).`
 - **Who can** is `select who`.
-- **Who hears** is the view's difference across a write, for what each person has open.
+- **Who hears** is the view's delta across a write, for what each person has open.
 
-A document is asked for one person at a time (`where who = ? and doc = ?`), and someone with three or more
+A doc is asked for one person at a time (`where who = ? and doc = ?`), and someone with three or more
 open is asked for them all at once, so the view is worked out once for them. Write the view so
-that `who` reaches the tables: type the columns that hold ids (`integer`), index what the view
+that `who` reaches the tables: type the columns that hold keys (`integer`), index what the view
 joins by, and make a part the view uses twice a view of its own, not a `with`. `bun run bench`
 shows what a write costs.
 
@@ -35,10 +36,10 @@ shows what a write costs.
 { "doc": "list/1", "kind": "an-item", "id": 2, "body": { "text": "bread", "done": 1 } }
 ```
 
-From a page: no `id` adds, no `body` deletes, some of a body changes it. To a page: the whole
-body, or `"body": null` when it has gone. A write that is refused, or changes nothing, is
+From a page: no `id` adds, no `body` deletes, some of its fields change it. To a page: all its
+fields, or `"body": null` when it has gone. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`.
-A page opens a document with `{ "open": "list/1" }` (with `rev`, when the page arrived already
+A page opens a doc with `{ "open": "list/1" }` (with `rev`, when the page arrived already
 filled) and is told what is there in the same words — or nothing, if its `rev` still holds.
 
 ## A link is who you are
@@ -57,14 +58,14 @@ one and hears it, so it can send its browser there. (So a person has one link of
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
 **A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
-`lightsail(db)` asks for nothing. Say a key, `lightsail(db, key)`, and `token` is the link as it's
-kept, never as it opens: a copy of the store's file, without the key, gives no link. The same link
-is always sealed the same way, so one is found by its seal; and with the key a seal is opened again,
+`lightsail(db)` asks for nothing. Say a secret, `lightsail(db, key)` (`key` in the code, todo 91), and `token` is the link as it's
+kept, never as it opens: a copy of the store's file, without the secret, gives no link. The same link
+is always sealed the same way, so one is found by its seal; and with the secret a seal is opened again,
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
-`seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no key they say
-what they're given. A key is long, unguessable, and kept where the store isn't (the examples read
+`seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no secret they say
+what they're given. A secret is long, unguessable, and kept where the store isn't (the examples read
 `LINK_KEY`). Said for the first time, it seals each link where it stands. After that it is needed, and
-isn't changed: a store's links are opened only by the key that sealed them, and a start without it,
+isn't changed: a store's links are opened only by the secret that sealed them, and a start without it,
 or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
@@ -73,7 +74,7 @@ refused, so the page would only guess, and go on trying.
 
 ## The trust network
 
-It is a document like any other: `members` holds who's in and the links you may see; inviting is an
+It is a doc like any other: `members` holds who's in and the links you may see; inviting is an
 add to it, removing is a delete, and the rules are its triggers. It is written once, for an app to
 take (`lightsail/members`):
 
@@ -82,7 +83,7 @@ members(db, sql, { key, root }); // around the app's own SQL: its tables and vie
 const s = lightsail(db, key); // key: only if links are to be kept sealed
 ```
 
-Who's in is the document `members` (`doc_members`, made by lightsail from the view `members`; an app may say
+Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles), and the app asks for whom a who asks
 with `asks (who, member, agent)`. The rules:
 
@@ -112,7 +113,7 @@ the table (spec, where an agent is always a member, makes no link for one to act
 `lightsail/a-link` is the row such a link is drawn as: an app's page imports it. `lightsail/a-member` is a
 member's row, for any app, and `lightsail/the-members` is who's in as one element a page places with no
 script: `<the-members as="avatar">` (the default), `as="strip"` or `as="list"`, with `no-agents` and
-`agent-invite`. It holds the members' document in its light DOM and adds where to invite.
+`agent-invite`. It holds the members' doc in its light DOM and adds where to invite.
 What the page puts in it as `slot="mine"` heads its panel: the page's own links (Northwind's "My page"),
 still the page's for its stylesheet and script, and one taken closes the panel.
 
@@ -136,9 +137,9 @@ they held.
 
 ## Files
 
-A thing holds a file by its name, `file:<sha256>.<ext>`: a field of its body like any other, so who
+A thing holds a file by its name, `file:<sha256>.<ext>`: one of its fields like any other, so who
 may give a thing a file, or take it off, is the app's triggers' to say. And a file is let out through
-a document that holds it, to whoever that document is said to: who reads a file is the view's to
+a doc that holds it, to whoever that doc is said to: who reads a file is the view's to
 say, as who reads anything is.
 
 ```ts
@@ -148,22 +149,22 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
 - `PUT /file/<its name>` keeps what's sent and answers `file:<sha256>.<ext>`: its name is what's in
   it, so the same file is kept once. From this site's own pages alone, by a link, and only so big
   (`{ max }`, 8 MiB unless said).
-- `GET /file/<sha256>.<ext>?doc=<a document>` gives it, if a thing in that document, as the asker
+- `GET /file/<sha256>.<ext>?doc=<a doc's what>` gives it, if a thing in that doc, as the asker
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
   not shown.
 - `store` is anything that gives a file by its name: `folder(path)`, or S3 by Bun's own client
   (`Bun.s3`, which reads `S3_BUCKET` and the rest, or an `S3Client` of your own).
 
-On the page, a thing asks its document: `this.doc.keep(file)` answers the name to write, and
+On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to write, and
 `this.doc.href(name)` is where it's read from.
 
-## Views kept in the store
+## Code kept in the store
 
 What an app is made of can be kept where its things are, and written as they are: by a member, or by
 their agent at the door. Not only how its page looks and what it runs, but what is kept beneath it,
-what is said and what a write means. An app says so (`lightsail/views`), and starts with nothing but
-who's in; the rest is written, live, while it is used.
+what is said and what a write means. An app says so (`lightsail/views` in the code, todo 90), and starts
+with nothing but who's in; the rest is written, live, while it is used.
 
 ```ts
 const v = views(db, sql); // around the app's own SQL, as the members are
@@ -173,14 +174,14 @@ const tries = v.serve(s, remake); // a change written is tried; one approved is 
 // and the door tells an agent of them, and of what has been written: door(s, v.words)
 ```
 
-The views are the documents `views` and `drafts` (`doc_views`, `doc_drafts`).
+The code is the docs `views` and `drafts` (`doc_views`, `doc_drafts`).
 
-- A view is named as a file would be, and its name says what it is: `page.html` is what the page is
+- Each piece of it is named as a file would be, and its name says what it is: `page.html` is what the page is
   made of, `lists.css` how it looks, `an-item.js` what is run (once, with `lightsail` in reach: all
   of `lightsail/thing`), `lists.sql` what is said and what a write means (made again at every start,
   after the app's own SQL), `aisles.step.sql` a change to the tables (run once), and `lists.md` what
   an agent is told.
-- **A change is views written together**, with one `says`, in one call: aisles is a column, what is
+- **A change is code written together**, with one `says`, in one call: aisles is a column, what is
   said of it and how an item shows it. It is written, tried, approved and taken back as one, never
   half. Written again, it is the same change, a version on.
 - **A change written is tried on a copy of the store** (in memory, with no link that opens anything):
@@ -203,14 +204,14 @@ The views are the documents `views` and `drafts` (`doc_views`, `doc_drafts`).
   approved as any is. What its steps made of the tables stays.
 - Every change is kept, with who wrote it, the agent it was written by, who approved it, and in what
   turn (`view_draft`, `view_code`); what is everyone's is `view_live`.
-- On the page, `<lightsail-doc doc="views">` holds them (`lightsail/a-view` draws each) and
+- On the page, `<lightsail-doc doc="views">` holds the code (`lightsail/a-view` draws each piece) and
   `<lightsail-doc doc="drafts">` lists the changes (`lightsail/a-draft`: what it did on a copy, Try,
-  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). How a page looks, and what it is made of, change where they stand; what it runs
-  changes by loading the page again, which it does. `views` also says the store's tables, as SQLite
-  keeps them, for whoever writes the next change.
+  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). How a page looks, and
+  what it is made of, change where they stand; what it runs changes by loading the page again, which it does.
+  `views` also says the store's tables, as SQLite keeps them, for whoever writes the next change.
 
 SQL can't change a store's shape from within a write, so lightsail lets a module act around one
-(`s.around`): the views run a change's steps there, and refuse in words (`No`).
+(`s.around`): `views` runs a change's steps there, and refuses in words (`No`).
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.
@@ -220,19 +221,19 @@ in the store, as the app. It is for people who trust each other, as the rest is.
 `src/door.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
 requests. Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
-`remove_thing`, and `read_skill`. A write answers what changed in that document, and every open
+`remove_thing`, and `read_skill`. A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.
 
 The skill an agent reads is `src/door.md`, served by the door's `read_skill`. An app adds its own
-words about its documents: `door(s, words)`. What is written for the member the link stands for is a
-document of its SQL, `skill`, read as that member reads it (each thing's `text`) and given first: the agent is
+words about its docs: `door(s, words)`. What is written for the member the link stands for is a
+doc of its SQL, `skill`, read as that member reads it (each thing's `text`) and given first: the agent is
 told whom it works for and what they may do, not what someone might.
 
 ## Routes
 
-A route is `#/` and a document's name, and `route(places, home, beside)` (`lightsail/route`) opens it in the
+A route is `#/` and a doc's what, and `route(places, home, beside)` (`lightsail/route`) opens it in the
 page's place for it: a list in `list`, a thing's own in `here` with its list beside it in `list`, its row
-marked. There is no table of routes: the document's kinds choose the elements that draw it. A view's script
+marked. There is no table of routes: the doc's kinds choose the elements that draw it. A script kept in the store
 has it as `lightsail.route`. Northwind's page is the one to read.
 
 ## The examples
@@ -244,8 +245,8 @@ An item may hold a file (the paperclip): a picture is shown small, and either op
 The page is `index.html`: it links `lists.css` (which imports `lightsail/page.css`) and one script,
 `page.ts`, which imports each web component, a file of its own in `components/`. A component's
 display is its shadow DOM; it names its parts and the stylesheet reaches them with `::part()`. A
-component never writes: it dispatches `write` (some of its body, or null to be taken away) and
-the `<lightsail-doc>` it is in hears it.
+component never writes: it dispatches `write` (some of its fields, or null to be taken away) and
+the doc's element (`<lightsail-doc>`) it is in hears it.
 
 ```bash
 bun run dev
@@ -255,7 +256,8 @@ bun run dev
 
 Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
 (`NODE_ENV=production` refuses to start without it), and say where files are kept (`FILES`, a
-folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed. `.env.example` says each setting: copy it to `.env`.
+folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed. `.env.example` says each
+setting: copy it to `.env`.
 
 ## The blank page
 
@@ -300,7 +302,7 @@ Port 3440, the same first link.
 
 ## The café
 
-`examples/cafe/`: front of house, kitchen, and each customer's own order. A role is the documents
+`examples/cafe/`: front of house, kitchen, and each customer's own order. A role is the docs
 you're given (`menu`, `orders`, `order/<id>`, `kitchen`, `members`), and roles add; a customer is
 a bearer holding their order's own link (`/order?link=…`), seeing only `order` read-only without
 touching the browser's cookie. `cafe.sql` is the whole of it beneath the page, but for who's in: a
@@ -316,13 +318,13 @@ Port 3450, the same first link.
 ## Northwind
 
 `examples/northwind/`: Microsoft's sample company (its rows in `data.sql`, money in cents), as one page of
-routes. A route is `#/` and a document's name (`#/orders`, `#/order/10248`, `#/customer/VINET`), and
-`route.ts` only names documents: a list in `#list`, and a thing's own beside it in `#here` (an order beside
-the orders), each live, so a write in one is heard in the other. The documents' kinds choose the elements
-that draw them, so there is no table of routes. A member is one of the employees, by their name, and who sees what is one view,
-`sees (who, employee)`, down the ReportsTo tree: you see the orders taken by you or by anyone below you.
-A customer follows their own orders by their link (`/customer?link=…`). An agent at its door is told
-whom it works for, the people below them and what they may do (its `skill` document, then `northwind.md`): a rep's
+routes. A route is `#/` and a doc's what (`#/orders`, `#/order/10248`, `#/customer/VINET`), and
+`route.ts` only names docs: a list in `#list`, and a thing's own beside it in `#here` (an order beside
+the orders), each live, so a write in one is heard in the other. The docs' kinds choose the elements
+that draw them, so there is no table of routes. A member is one of the employees, by their name, and who sees
+what is one view, `sees (who, employee)`, down the ReportsTo tree: you see the orders taken by you or by anyone
+below you. A customer follows their own orders by their link (`/customer?link=…`). An agent at its door is told
+whom it works for, the people below them and what they may do (its `skill` doc, then `northwind.md`): a rep's
 agent is never told how to keep products. Its map is
 `docs/northwind/map.svg`.
 

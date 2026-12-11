@@ -8,12 +8,12 @@
 
 **Realtime multiplayer apps on SQLite — built for small groups and their AI agents.**
 
-Lightsail turns a single SQLite database into a live, multiplayer web app with invite-only auth, file
+Lightsail turns a single SQLite file, its store, into a live, multiplayer web app with invite-only auth, file
 uploads, and a built-in MCP server for AI agents. There is no build pipeline, no ORM, and zero runtime
 dependencies — just [Bun](https://bun.sh), SQLite, and standard Web Components.
 
 Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
-app while you use it. Every schema and UI change is tested on an in-memory copy of your database,
+app while you use it. Every schema and UI change is tested on an in-memory copy of your store,
 previewed in a sandboxed iframe, and shipped live only when a human clicks **Approve**.
 
 ---
@@ -70,9 +70,9 @@ link to see an empty canvas with your avatar menu in the top right.
 
 ## Why Lightsail?
 
-- **SQL is your entire backend.** Define a SQLite view for each document, saying who can see what, and
+- **SQL is your entire backend.** Define a SQLite view for each doc, saying who can see what, and
   `INSTEAD OF` triggers on it for who can change what. Reads, writes, permissions, validation messages, and
-  realtime diffs all come from those views.
+  realtime deltas all come from those views.
 - **Realtime by default, no frontend framework.** Pages arrive server-side rendered and stay synced
   over WebSockets via standard Web Components (`<lightsail-doc>`).
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
@@ -80,10 +80,10 @@ link to see an empty canvas with your avatar menu in the top right.
 - **First-class AI agents (MCP).** Every app exposes a stateless MCP endpoint (`/mcp/<token>`). Agents
   read and write through the exact same SQL rules as humans, but cannot see private links, invite
   members, or approve changes.
-- **Live, sandbox-reviewed changes.** With `lightsail/views`, an agent can propose SQL migrations,
-  views, CSS, and Web Components as one atomic change. Lightsail verifies the SQL on an in-memory clone
-  of your store, runs the UI in an opaque-origin `<iframe>`, and applies it live in a single transaction
-  when approved — no rebuild or redeploy.
+- **Live, sandbox-reviewed changes.** With code kept in the store (`lightsail/views` in the code, todo 90), an agent
+  can propose steps, SQL views, CSS, and Web Components as one atomic change. Lightsail verifies the SQL on an
+  in-memory clone of your store, runs the UI in an opaque-origin `<iframe>`, and applies it live in a single
+  transaction when approved — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
 - **Zero runtime dependencies.** One Bun process and one SQLite file you can back up with `cp`.
@@ -96,11 +96,11 @@ link to see an empty canvas with your avatar menu in the top right.
 flowchart LR
   P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["Lightsail"]
   A["AI Agent\n(MCP over HTTP)"] <-->|"Same messages"| J
-  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["SQLite document view\n(who, doc, kind, id, body)"]
+  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["A doc's SQLite view\n(who, doc, kind, id, body)"]
   D --> T["App Tables & Triggers"]
 ```
 
-Every document is a view, named `doc_` and the document's first word, describing what each user sees:
+Every doc's query is a view, named `doc_` and the first word of the doc's what, describing what each user sees:
 
 ```sql
 create view doc_lists (who, doc, kind, id, body) as
@@ -111,12 +111,14 @@ from member m join list l on l.maker = m.id;
 1. **Read:** Lightsail joins every `doc_` view into one, `document`, queries it for the current user, and
    renders the initial HTML on the server.
 2. **Write:** A browser component or MCP agent sends `{ doc, kind, id, body }`. Lightsail runs an
-   `INSERT`, `UPDATE`, or `DELETE` against that document's own view (`list/1` → `doc_list`); its
-   `INSTEAD OF` triggers validate and commit, and no other document's hear it.
-3. **Sync:** Lightsail diffs every open `(who, doc)` view and pushes only what changed over WebSockets.
+   `INSERT`, `UPDATE`, or `DELETE` against that doc's own view (`list/1` → `doc_list`); its
+   `INSTEAD OF` triggers validate and commit, and no other doc's hear it.
+3. **Sync:** Lightsail compares every open doc, each `(who, doc)`, with what it last sent, and pushes only the
+   delta over WebSockets.
 
+The loop, phase by phase, and what each phase takes and gives, is the [specification](docs/spec.md).
 See the [Developer Guide](docs/guide.md) for the full API and the [Architecture Overview](docs/architecture.md)
-for diagrams of the diff loop, nesting, security boundaries, and sandboxed preview frame.
+for diagrams of the loop and its delta, nesting, security boundaries, and sandboxed preview frame.
 
 ---
 

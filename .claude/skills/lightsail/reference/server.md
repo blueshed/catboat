@@ -8,7 +8,7 @@
 - [A store](#a-store)
 - [Steps](#steps)
 
-Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.ts` with a key, files and a step.
+Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.ts` with a secret, files and a step.
 
 ## The order
 
@@ -31,19 +31,19 @@ Bun.serve({
 ```
 
 - Run steps (`forward`) before `members`, because they change the tables the SQL then reads.
-- Call `members` before `lightsail`. `lightsail(db)` asks `document` at once, and a key is given once for a store.
+- Call `members` before `lightsail`. `lightsail(db)` asks `document` at once, and a secret is given once for a store.
 - Put a new store's rows in after `members`, which made their tables.
 - Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
 
 ## Pages
 
 - `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<lightsail-doc doc>` in it arrives
-  filled with that document's things, for whoever opens it.
+  filled with that doc's things, for whoever opens it.
 - `fresh: dev` reads the page again at each request. Without it, the page is read once.
 - `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link alone, and leaves
-  the browser's own link (its cookie) alone. It has its own socket and sends no referrer.
+  the browser's own link (its cookie) alone. It has its own websocket and sends no referrer.
 - `s.routes` is `/in/:link` (signs a browser in by a person's link, then goes to `/`), `/out` (signs it out; POST,
-  from the page) and `/live` (the page's socket).
+  from the page) and `/live` (the page's websocket).
 
 ## The door and files
 

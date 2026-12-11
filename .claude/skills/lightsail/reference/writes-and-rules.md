@@ -3,7 +3,7 @@
 ## Contents
 
 - [A write](#a-write)
-- [A trigger on its document's view, per kind](#a-trigger-on-its-documents-view-per-kind)
+- [A trigger on its doc's view, per kind](#a-trigger-on-its-docs-view-per-kind)
 - [Nothing changed](#nothing-changed)
 - [Refusals in words](#refusals-in-words)
 
@@ -13,18 +13,18 @@ Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `
 
 A write is an `insert` (add), `update` (edit) or `delete` (remove) on `document`, made by one who:
 
-- **Add**: no id. `new.body` is the fields given.
-- **Edit**: an id and some fields. `new.body` is the old body with those fields merged in (`json_patch`). Read
+- **Add**: no key (`id` in the code, todo 91). `new.body` is the fields given (`body` in the code, todo 91).
+- **Edit**: a key and some fields. `new.body` is the thing's old fields with those merged in (`json_patch`). Read
   every field from `new.body`, and compare it with `old.body`. A field given as `null` is taken out, so
   `new.body ->> 'note'` is null.
-- **Remove**: an id and no body.
+- **Remove**: a key and no fields.
 
 An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check
 the writer itself.
 
 Test each rule in SQL, through `s.write(who, { doc, kind, id, body })`, before there is a page.
 
-## A trigger on its document's view, per kind
+## A trigger on its doc's view, per kind
 
 ```sql
 create trigger add_line instead of insert on doc_order
@@ -40,14 +40,14 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
 end;
 ```
 
-- Put a trigger on its document's own view (`doc_order`), and guard its `when` by kind. A write goes to its
-  document's view alone, so no other document's triggers hear it. Where one view says several documents
-  (`order/<id>` and a customer's `order`), guard by `new.doc` too.
+- Put a trigger on its doc's own view (`doc_order`), and guard its `when` by kind. A write goes to its doc's view
+  alone, so no other doc's triggers hear it. Where one view says several docs (`order/<id>` and a customer's
+  `order`), guard by `new.doc` too.
 - Split the edits of one kind by the field that changed:
   `when … and new.body ->> 'reports_to' is not old.body ->> 'reports_to'` (Northwind's `change_employee`). When
   two triggers' `when` both hold, both run.
-- A thing is removed only through the documents its delete trigger allows. Northwind's lines are removed only
-  through `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
+- A thing is removed only through the docs its delete trigger allows. Northwind's lines are removed only through
+  `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
 - In a subquery, name each column's table: `where l.ord = old.id`, never a bare `id`. SQLite reads a bare `id` as
   the nearest table's. The café's "void the order instead" counts the wrong rows that way (not yet: todo 72).
 
@@ -61,14 +61,14 @@ update product set price = new.body ->> 'price', stock = new.body ->> 'stock'
   where id = old.id and (price is not new.body ->> 'price' or stock is not new.body ->> 'stock');
 ```
 
-At the door, an agent is told more exactly which nothing it was: no such document, no such thing, or "it is
-already so, or those fields are read, not written".
+At the door, an agent is told more exactly which nothing it was: no such doc, no such thing, or "it is already
+so, or those fields are read, not written".
 
 ## Refusals in words
 
 - Refuse with `select raise(abort, '…') where …`, in the words the business would say. The page and the agent are
   told them as they are, so write them for both.
-- What a person may do is decided here, never in the page. The page hides what the body says can't be. A refusal
+- What a person may do is decided here, never in the page. The page hides what the fields say can't be. A refusal
   is for what slips past.
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
   can't call `date('now')`.

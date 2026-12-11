@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+- **lightsail's specification: `docs/spec.md`.** Peter: "how do we factorise the library in such a way that we know
+  the phase like the movies", then "surely we have a specification of lightsail that describes this!!!!": we had
+  none. It opens with his sentence, then the loop as twelve phases, from the open (Peter: "perhaps the first step is open/subscribe?"), the
+  rest named as the film names them (the query, its JSON, the DOM, the web component, the change, the websocket, the query again, the difference, the
+  publish, the DOM change, the web component again), each with what it takes and what it gives, and the
+  rule: a change keeps what its phase gives, and asks nothing new of an earlier phase or of the app, which says
+  each thing once. The seventh is "the query, again", not the film's "the view, again" (Peter: "the view again is
+  actually the query again?"), and the ninth is the publish (Peter: "it is not notification it is publish!"): Bun's own publish to the subscribers of a topic for each person's
+  document. Every todo names its `phase`; nine whose direction asked the app or an earlier phase for something new
+  (12, 14, 74, 76, 78, 79, 80, 86, 87) are held to the spec, what they said kept in their notes. The README, the
+  guide, the architecture, CLAUDE.md and the review skill point to it. Its picture, `docs/spec.svg`, is the loop
+  with the open todos on each phase, drawn from the spec's own table and `todo.jsonl` by `bun run phases`
+  (`docs/spec.ts`); a test fails while the picture is behind either (Peter: "show me the diagram in preview",
+  then "Yes, move it"). What an app keeps in the store is called its code, not views (Peter: "Views kept in the
+  store again with views?"); the library's own names are todo 90. The sixth phase is the write, not the
+  change (Peter: "Yes, rename it"): a change is what an app's code gets, any of its page, SQL, steps, web
+  components, stylesheets and skill written together, tried, approved and taken back as one. The ninth is the
+  delta, not the difference (Peter: "the change necessary to put the state of the doc back in sync"). The spec
+  has its words (Peter: "First law of language - distinct!", then "so let's adopt your changes"): a word of SQL's,
+  the browser's or Bun's means only what it means there, and lightsail's own are none of theirs. A doc (not the
+  browser's `document`, which is the page), a thing's key (not HTML's `id`) and its fields (not `<body>`); the
+  first phase is the subscribe. Three are still to be named: code written together, one piece of it, and a link.
+  The code's `id` and `body` are todo 91. The README, the guide, the architecture, CLAUDE.md and both skills are held
+  to the words (Peter: "Yes, hold them"): a doc, its what, a thing's key and fields, the delta, a step, code kept
+  in the store. Holding them found two more clashes, now in todo 91: the secret that seals links is `key` in the
+  code, and the view joining every doc's is named `document`.
+- **Reach, built and undone (todo 12).** Each table said, by a view `reach_<table>`, which documents its rows are
+  in, so a write asked only those: a thousand people each at their own list, 295 → 0.6 ms a write. Peter: "it is
+  not a table it is a query that returns json". It asked the app to say again what its queries say, so it is
+  undone, and what it found is in todo 12.
+
 - **Review 016 (Gemini) mended, all seven findings.** Peter: "review is in".
   - A change taken back takes its documents with it: every `doc_` view is dropped before the SQL runs and made
     again by what says it, so one no longer said is gone, its triggers too (todo 57 is narrowed to its other

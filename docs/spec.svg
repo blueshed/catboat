@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 724" width="100%" role="img" aria-labelledby="t d">
+<title id="t">lightsail's 12 phases (docs/spec.md), with the open todos on each</title>
+<desc id="d">From The subscribe to The web component, again, four to a row; then what sits beside the loop.</desc>
+<style>
+text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
+.l{text-anchor:start} .h{font-size:15px;font-weight:600} .s{font-size:12px} .n{font-size:13px}
+rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:#888780}
+.app rect{fill:#E1F5EE;stroke:#0F6E56} .app text{fill:#085041}
+.ls rect{fill:#EEEDFE;stroke:#534AB7} .ls text{fill:#3C3489}
+.side rect{fill:#F1EFE8;stroke:#5F5E5A} .side text{fill:#444441} svg>text{fill:#5F5E5A}
+@media (prefers-color-scheme:dark){svg{background:#1f1f1e}
+.app rect{fill:#085041;stroke:#5DCAA5} .app text{fill:#E1F5EE}
+.ls rect{fill:#3C3489;stroke:#AFA9EC} .ls text{fill:#EEEDFE}
+.side rect{fill:#444441;stroke:#B4B2A9} .side text{fill:#F1EFE8} svg>text{fill:#B4B2A9}}
+</style>
+<defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
+<text class="h l" x="30" y="28" style="fill:currentColor">lightsail, phase by phase</text>
+<g class="ls"><rect x="30" y="96" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="118">The subscribe</text>
+<text class="s" x="137.5" y="138">1 · subscribe</text>
+<text class="n" x="137.5" y="160">3 26 75</text>
+</g>
+<path class="a" d="M245 144 H255" marker-end="url(#h)"/>
+<g class="app"><rect x="263" y="96" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="118">The query</text>
+<text class="s" x="370.5" y="138">2 · query</text>
+<text class="n" x="370.5" y="160">2 14 28 39 57 74 83</text>
+</g>
+<path class="a" d="M478 144 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="96" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="118">Its JSON</text>
+<text class="s" x="603.5" y="138">3 · json</text>
+<text class="n" x="603.5" y="160">10 50 87 91</text>
+</g>
+<path class="a" d="M711 144 H721" marker-end="url(#h)"/>
+<g class="ls"><rect x="729" y="96" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="118">The DOM</text>
+<text class="s" x="836.5" y="138">4 · dom</text>
+<text class="n" x="836.5" y="160">76</text>
+</g>
+<path class="a" d="M836.5 192 V217 H137.5 V234" marker-end="url(#h)"/>
+<g class="app"><rect x="30" y="242" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="264">The web component</text>
+<text class="s" x="137.5" y="284">5 · component</text>
+<text class="n" x="137.5" y="306">37 54 55 56 60 79</text>
+</g>
+<path class="a" d="M245 290 H255" marker-end="url(#h)"/>
+<g class="ls"><rect x="263" y="242" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="264">The write</text>
+<text class="s" x="370.5" y="284">6 · write</text>
+<text class="n" x="370.5" y="306">15 24</text>
+</g>
+<path class="a" d="M478 290 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="242" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="264">The websocket</text>
+<text class="s" x="603.5" y="284">7 · socket</text>
+<text class="n" x="603.5" y="306">17 19 20 86</text>
+</g>
+<path class="a" d="M711 290 H721" marker-end="url(#h)"/>
+<g class="app"><rect x="729" y="242" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="264">The query, again</text>
+<text class="s" x="836.5" y="284">8 · query-again</text>
+<text class="n" x="836.5" y="306">6 13 81</text>
+</g>
+<path class="a" d="M836.5 338 V363 H137.5 V380" marker-end="url(#h)"/>
+<g class="ls"><rect x="30" y="388" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="410">The delta</text>
+<text class="s" x="137.5" y="430">9 · delta</text>
+<text class="n" x="137.5" y="452">12 43 78</text>
+</g>
+<path class="a" d="M245 436 H255" marker-end="url(#h)"/>
+<g class="ls"><rect x="263" y="388" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="410">The publish</text>
+<text class="s" x="370.5" y="430">10 · publish</text>
+<text class="n" x="370.5" y="452">25</text>
+</g>
+<path class="a" d="M478 436 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="388" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="410">The DOM change</text>
+<text class="s" x="603.5" y="430">11 · dom-change</text>
+<text class="n" x="603.5" y="452">11 68</text>
+</g>
+<path class="a" d="M711 436 H721" marker-end="url(#h)"/>
+<g class="app"><rect x="729" y="388" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="410">The web component, again</text>
+<text class="s" x="836.5" y="430">12 · component-again</text>
+<text class="n" x="836.5" y="452">71 89</text>
+</g>
+<text class="s" style="text-anchor:end" x="944" y="508">↻ the component the write began at: back to 6 at the next write</text>
+<text class="s l" x="30" y="542">Beside the loop</text>
+<g class="side"><rect x="30" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="101.16666666666667" y="576">Who and links</text>
+<text class="s" x="101.16666666666667" y="596">who</text>
+<text class="n" x="101.16666666666667" y="618">21 36 41</text>
+</g>
+<g class="side"><rect x="184.33333333333334" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="255.5" y="576">The door</text>
+<text class="s" x="255.5" y="596">door</text>
+<text class="n" x="255.5" y="618">none open</text>
+</g>
+<g class="side"><rect x="338.6666666666667" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="409.83333333333337" y="576">Code kept in the store</text>
+<text class="s" x="409.83333333333337" y="596">code</text>
+<text class="n" x="409.83333333333337" y="618">44 46 47 48</text>
+<text class="n" x="409.83333333333337" y="635">51 52 59 77</text>
+<text class="n" x="409.83333333333337" y="652">82 88 90</text>
+</g>
+<g class="side"><rect x="493" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="564.1666666666666" y="576">Files</text>
+<text class="s" x="564.1666666666666" y="596">files</text>
+<text class="n" x="564.1666666666666" y="618">33 34 40</text>
+</g>
+<g class="side"><rect x="647.3333333333334" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="718.5" y="576">Routes</text>
+<text class="s" x="718.5" y="596">routes</text>
+<text class="n" x="718.5" y="618">none open</text>
+</g>
+<g class="side"><rect x="801.6666666666667" y="554" width="142.33333333333334" height="114" rx="8"/>
+<text class="h" x="872.8333333333334" y="576">Apps and process</text>
+<text class="s" x="872.8333333333334" y="596">apps, process</text>
+<text class="n" x="872.8333333333334" y="618">23 29 31 38</text>
+<text class="n" x="872.8333333333334" y="635">69 70 80 53</text>
+<text class="n" x="872.8333333333334" y="652">67 84</text>
+</g>
+<g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
+<text class="n l" x="58" y="60" style="fill:currentColor">Green: the app writes it, once (its queries, their triggers, its web components)</text>
+<g class="ls"><rect x="590" y="50" width="20" height="20" rx="4"/></g>
+<text class="n l" x="618" y="60" style="fill:currentColor">Purple: lightsail does it</text>
+<g class="side"><rect x="790" y="50" width="20" height="20" rx="4"/></g>
+<text class="n l" x="818" y="60" style="fill:currentColor">Grey: beside the loop</text>
+<text class="s l" x="30" y="700">The numbers on each are its open todos, from todo.jsonl.</text>
+</svg>
