@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Back to the wall from a task, at any width.** Peter: "I cannot get back to the overview of running
+  tasks!" `page.css` shows a place's way back only on a narrow page, where the column steps aside; on a
+  wide one the column has each task but not the wall, so an open task led nowhere else. Tasks' look now
+  shows the task's Back at any width (a test holds it). Walked at desk and phone width on a local copy;
+  written into live as draft 17, differing from live in that rule alone, and approved by Peter.
 - **Tasks on a phone** (Peter, on his phone: "the task does not work with mobile"). The task's head was as
   wide as its wall, so Edit and the task's × were off the edge. Now the head stays in sight as the wall
   scrolls beside it, as wide as what is seen, its buttons under its name where they don't fit; and on a

@@ -594,9 +594,13 @@ nav h2:not(:first-child) {
   }
 }
 
-/* The wall of every task: where nothing is open, how far each has got. */
+/* The wall of every task: where nothing is open, how far each has got. An open task leads back to it at
+   any width: the column has each task, but not the wall. */
 body:has(> main:not([hidden])) > #wall {
   display: none;
+}
+#task > .back {
+  display: flex;
 }
 #wall-tasks {
   gap: 0.75rem;
