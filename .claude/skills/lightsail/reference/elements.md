@@ -39,6 +39,8 @@ define("a-sum", ASum);
 - An element that needs the change itself (which attribute, what it was) overrides
   `attributeChangedCallback(name, was, now)` and calls `super.attributeChangedCallback()` first
   (`src/a-member.ts`).
+- Off the page, it doesn't draw: it is in no document. It draws when it is put on the page. An element with its
+  own `connectedCallback` calls `super.connectedCallback()` first (lists' `a-list`).
 - `this.$("words")` is a part of its display, by name.
 - A row in a list is an `<a part="open">` to its own document (`#/order/11074`). The router marks the open one.
 - Draw an `<a>` to another document only where the reader may go. Northwind's `link(a, doc)` (`fields.ts`) leaves

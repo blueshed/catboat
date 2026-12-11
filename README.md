@@ -1,8 +1,8 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="artwork/lightsail-logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="artwork/lightsail-logo-light.svg" />
-    <img alt="lightsail" src="artwork/lightsail-logo-light.svg" width="256" height="72" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/artwork/lightsail-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/artwork/lightsail-logo-light.svg" />
+    <img alt="lightsail" src="docs/artwork/lightsail-logo-light.svg" width="256" height="72" />
   </picture>
 </h1>
 

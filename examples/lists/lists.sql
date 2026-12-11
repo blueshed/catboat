@@ -28,8 +28,6 @@ create index if not exists item_list on item (list);
 
 -- What is said, and to whom. The view and its triggers hold nothing, so they are made anew at
 -- each start: what they say is always what this file says.
-drop view if exists doc_lists;
-drop view if exists doc_list;
 drop view if exists a_list;
 drop view if exists sees;
 drop trigger if exists member_leaves;
@@ -68,7 +66,7 @@ create trigger member_leaves before delete on member begin
 end;
 
 -- Lists.
-create trigger make_list instead of insert on doc_lists when new.kind = 'a-list' begin
+create trigger make_list instead of insert on doc_lists when new.doc = 'lists' and new.kind = 'a-list' begin
   insert into list (name, maker) select trim(new.body ->> 'name'), member from asks where who = new.who;
 end;
 

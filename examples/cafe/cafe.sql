@@ -35,10 +35,6 @@ create index if not exists order_line_ord on order_line (ord);
 create index if not exists order_line_dish on order_line (dish);
 
 -- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists doc_menu;
-drop view if exists doc_orders;
-drop view if exists doc_order;
-drop view if exists doc_kitchen;
 drop view if exists an_order;
 drop view if exists staff;
 drop view if exists link;
@@ -212,7 +208,7 @@ end;
 -- Order lines: putting a dish on an order takes from its count at once, and keeps its name and price as ordered.
 create trigger add_order_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
-  and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
+  and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'that order is void')
     from orders where id = cast(substr(new.doc, 7) as integer) and status = 'void';
   select raise(abort, 'that order is already paid')

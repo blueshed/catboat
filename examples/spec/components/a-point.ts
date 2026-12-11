@@ -24,7 +24,8 @@ export class APoint extends Thing {
   constructor() {
     super(display);
   }
-  connectedCallback() {
+  override connectedCallback() {
+    super.connectedCallback();
     addEventListener("members", this.#draw);
   }
   disconnectedCallback() {

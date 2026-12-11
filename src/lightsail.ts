@@ -1,7 +1,7 @@
-// lightsail: a document is a view, `document (who, doc, kind, id, body)`, and a link is a row of
-// `link (token, who, label)`: a person's own (label null), or one made for an agent (its name). Its token is
-// the link as it's kept: as it is, or sealed where a key is said (`seal`, in SQL too).
-// Read is select. Write is insert, update or delete on the view. Who hears is its difference.
+// lightsail: a document is a view of its own, `doc_<first word> (who, doc, kind, id, body)`, all joined as
+// `document`; and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an
+// agent (its name). Its token is the link as it's kept: as it is, or sealed where a key is said (`seal`, in SQL too).
+// Read is select. Write is insert, update or delete on the document's view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
@@ -46,20 +46,36 @@ export function lightsail(db: Database, key?: string) {
   const { seal } = seals(db, key);
   // each document someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
-  // one person's one document, whole, as the view orders it: asked so, the view reads only what is theirs
-  const ask = db.query<{ things: string }, [Who, string]>(
-    `select json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
-     from document where who = ? and doc = ?`,
-  );
-  // all one person's open documents, read in one asking: the view is worked out once for them all, where asked one
-  // at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so).
-  // A document with nothing in it has no row here
-  const askAll = db.query<{ doc: string; things: string }, [Who, Who]>(
-    `select doc, json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
-     from document where who = ? and doc in (select doc from heard where who = ?) group by doc`,
-  );
-  /** How many documents someone has open before they are asked together: asking one by one names each, which the
-   * view can search by, so a few are quicker so. */
+  // the view a document is said by, if it is one: its name is checked before it is put in SQL, and no other
+  // document's view is worked out to read it (`document` would work out every one: Northwind's members, 12 times
+  // slower so; review 016)
+  const viewFor = (doc: string) => {
+    const view = viewOf(doc);
+    const there =
+      /^doc_[a-z][a-z0-9_]*$/.test(view) &&
+      db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+    return there ? view : null;
+  };
+  const things = `json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things`;
+  // one person's one document, whole, as its view orders it: asked so, the view reads only what is theirs
+  const ask = (who: Who, doc: string) => {
+    const view = viewFor(doc);
+    if (!view) return "[]";
+    return db
+      .query<{ things: string }, [Who, string]>(`select ${things} from ${view} where who = ? and doc = ?`)
+      .get(who, doc)!.things;
+  };
+  // all one person's open documents of one view, read in one asking: the view is worked out once for them all, where
+  // asked one at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms
+  // so). A document with nothing in it has no row here
+  const askAll = (who: Who, view: string) =>
+    db
+      .query<{ doc: string; things: string }, [Who, Who]>(
+        `select doc, ${things} from ${view} where who = ? and doc in (select doc from heard where who = ?) group by doc`,
+      )
+      .all(who, who);
+  /** How many documents of one view someone has open before they are asked together: asking one by one names each,
+   * which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
   // two names as one, whatever is in them
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
@@ -136,10 +152,11 @@ export function lightsail(db: Database, key?: string) {
       (h) => h.who,
     );
     for (const [who, docs] of open) {
-      const reads =
-        docs.length < TOGETHER
-          ? new Map(docs.map(({ doc }) => [doc, ask.get(who, doc)!.things]))
-          : new Map(askAll.all(who, who).map((d) => [d.doc, d.things]));
+      const reads = new Map<string, string>();
+      for (const [view, of] of Map.groupBy(docs, (d) => viewOf(d.doc))) {
+        if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
+        else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
+      }
       for (const { doc, things } of docs) said.push(...difference(who, doc, things, reads.get(doc) ?? "[]"));
     }
     return said;
@@ -215,13 +232,18 @@ export function lightsail(db: Database, key?: string) {
 
   /** Whether a document, as someone sees it, holds a thing one of whose fields is just this (a file's name,
    * as it might be): so what's let out by a name is let out by the view. */
-  const holds = (me: Who, doc: string, value: string) =>
-    db
-      .query(`select 1 from document d, json_tree(d.body) f where d.who = ? and d.doc = ? and f.atom = ?`)
-      .get(me, doc, value) != null;
+  const holds = (me: Who, doc: string, value: string) => {
+    const view = viewFor(doc);
+    return (
+      view != null &&
+      db
+        .query(`select 1 from ${view} d, json_tree(d.body) f where d.who = ? and d.doc = ? and f.atom = ?`)
+        .get(me, doc, value) != null
+    );
+  };
 
   function join(me: Who, doc: string) {
-    const { things } = ask.get(me, doc)!;
+    const things = ask(me, doc);
     db.run(`insert into heard values (?, ?, 1, ?) on conflict do update set n = n + 1, things = excluded.things`, [
       me,
       doc,
@@ -264,12 +286,9 @@ export function lightsail(db: Database, key?: string) {
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
     // a document no view says takes no write: nothing is written, as nothing is
-    const view = viewOf(doc);
-    const there =
-      /^doc_[a-z][a-z0-9_]*$/.test(view) &&
-      db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+    const view = viewFor(doc);
     const run = () => {
-      if (!there) return;
+      if (!view) return;
       if (id == null) db.run(`insert into ${view} (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
       else if (body == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, id]);
       else db.run(`update ${view} set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
@@ -321,7 +340,7 @@ export function lightsail(db: Database, key?: string) {
                   if (me == null) return;
                   const doc = el.getAttribute("doc");
                   if (!doc) return;
-                  const { things } = ask.get(me, doc)!;
+                  const things = ask(me, doc);
                   el.setAttribute("rev", rev(things));
                   el.setInnerContent(tops(things).map(tag).join(""), { html: true });
                 },

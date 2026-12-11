@@ -30,7 +30,7 @@ Test each rule in SQL, through `s.write(who, { doc, kind, id, body })`, before t
 create trigger add_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
   -- only for whoever may read the order: anyone else's write finds no trigger, and changes nothing
-  and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
+  and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'only we change an order') where not exists (select 1 from us where who = new.who);
   select raise(abort, 'a shipped order is only read')
     from orders where id = cast(substr(new.doc, 7) as integer) and shipped is not null;

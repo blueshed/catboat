@@ -101,18 +101,6 @@ create index if not exists product_supplier on product (supplier);
 create index if not exists product_category on product (category);
 
 -- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists doc_orders;
-drop view if exists doc_order;
-drop view if exists doc_customers;
-drop view if exists doc_customer;
-drop view if exists doc_products;
-drop view if exists doc_product;
-drop view if exists doc_suppliers;
-drop view if exists doc_supplier;
-drop view if exists doc_employee;
-drop view if exists doc_sales;
-drop view if exists doc_skill;
-drop view if exists doc_members;
 drop view if exists link;
 drop view if exists staff;
 drop view if exists below;
@@ -400,7 +388,7 @@ end;
 -- Its lines: a product at its price now, until the order ships; a discontinued product isn't sold.
 create trigger add_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
-  and exists (select 1 from document where who = new.who and doc = new.doc and kind = 'the-order') begin
+  and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'only we change an order')
     where not exists (select 1 from us where who = new.who);
   select raise(abort, 'a shipped order is only read')

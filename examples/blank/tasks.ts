@@ -49,9 +49,6 @@ create index if not exists waits_on on waits (on_brick);
 
 drop view if exists tasks_said;
 drop view if exists a_task;
-drop view if exists doc_tasks;
-drop view if exists doc_wall;
-drop view if exists doc_task;
 drop view if exists a_brick;
 drop view if exists before_brick;
 -- what tasks said before the wall
@@ -106,7 +103,7 @@ select a.who, 'task/' || s.task, 'a-step', s.id, json_object('name', s.name, 'ho
 
 -- A task is made by its name, and named by anyone in. Started again, none of its steps is done.
 drop trigger if exists make_task;
-create trigger make_task instead of insert on doc_tasks when new.kind = 'a-task' begin
+create trigger make_task instead of insert on doc_tasks when new.doc = 'tasks' and new.kind = 'a-task' begin
   insert into task (name, maker) select trim(new.body ->> 'name'), member from asks where who = new.who;
 end;
 drop trigger if exists change_task;
@@ -136,11 +133,11 @@ create trigger add_step instead of insert on doc_task when new.kind = 'a-step' b
   select raise(abort, 'that step isn''t in this task')
     from (select new.body ->> 'next' step union all select new.body ->> 'while') o
     where o.step is not null and not exists (
-      select 1 from brick b join document d on d.id = b.task
+      select 1 from brick b join doc_task d on d.id = b.task
       where b.id = o.step and d.who = new.who and d.doc = new.doc and d.kind = 'the-task');
   insert into brick (task, name, how)
     select d.id, trim(new.body ->> 'name'), nullif(trim(new.body ->> 'how'), '')
-    from document d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
+    from doc_task d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
   insert into waits (brick, on_brick)
     select (select max(id) from brick), new.body ->> 'next' where new.body ->> 'next' is not null;
   insert into waits (brick, on_brick)

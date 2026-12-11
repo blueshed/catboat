@@ -4,7 +4,7 @@
 
 Between **8 and 10 December 2026** (53 commits, 13 peer reviews, by Claude, Fable and Gemini where they name their author, **zero runtime dependencies**), Lightsail grew from a **329-line** experiment (`961495a`) into a zero-build platform for multiplayer, human-and-agent, self-modifying applications on **Bun + SQLite + the browser**.
 
-At `579a560`, the entire library is **3,109 lines across 26 files in `src/`** (with the core reactive join, document element, attribute/nesting mapper, and MCP door holding at **857 lines**), backed by **120 tests (5,455 lines)** at **100% line and function coverage** and **100 / 100 / 100 / 100 Lighthouse** scores on `lists` (desktop and mobile; `blank`'s page not yet checked).
+At the fixes after review 016, the entire library is **3,507 lines across 28 files in `src/`**, backed by **163 tests (6,464 lines)** at **100% line and function coverage** and **100 / 100 / 100 / 100 Lighthouse** scores on `lists` (desktop and mobile; `blank`'s page not yet checked).
 
 ---
 

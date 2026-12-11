@@ -13,7 +13,8 @@ export class ASpec extends Thing {
   constructor() {
     super(display);
   }
-  connectedCallback() {
+  override connectedCallback() {
+    super.connectedCallback();
     addEventListener("hashchange", this.#here);
     this.#here();
   }

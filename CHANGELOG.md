@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- **Review 016 (Gemini) mended, all seven findings.** Peter: "review is in".
+  - A change taken back takes its documents with it: every `doc_` view is dropped before the SQL runs and made
+    again by what says it, so one no longer said is gone, its triggers too (todo 57 is narrowed to its other
+    views and tables). Apps no longer drop their own document views.
+  - A document said alone (`members`, `drafts`, `lists`, `specs`, `tasks`) takes an add only under its own name:
+    `drafts/anything` no longer slips a change past being tried. And a change never tried isn't approved.
+  - Each document is read from its own view, not the join of them all: Northwind's members 12× quicker to read, a
+    product 14× (todo 12 noted). The triggers that asked the join ask their own view.
+  - A thing taken off the page before it draws draws nothing, and draws when it is put back: an element with its
+    own `connectedCallback` calls `super.connectedCallback()` first.
+  - On a sealed store, a tried copy's links are sealed too, and open to the copy's own (todo 88 noted).
+  - A change that hides the changes waiting is refused: "it takes drafts from the page".
+  - Stale comments and figures mended; the tests end without a page's watchers erring after it has gone.
+- **The artwork is in `docs/artwork/`.** Peter: "can we move artwork folder to docs? and update any references?"
+  The README's logo and every example page's icon say where it is now.
 - **Each document is a view of its own (todo 73).** Peter: "ok, fold smells into todos and fix S2", and "We have
   nothing built now that is not a test - so if we need to break anything now is the time". A document is a view
   named `doc_` and its first word (`orders` is `doc_orders`; `order/10248` is `doc_order`), with its triggers on

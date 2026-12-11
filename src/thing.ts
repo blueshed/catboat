@@ -37,6 +37,8 @@ export const define = (name: string, kind: CustomElementConstructor) => {
 export abstract class Thing extends HTMLElement {
   protected readonly root = this.attachShadow({ mode: "open" });
   #due = false;
+  // told something while off the page: drawn when it is put on one
+  #owed = false;
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
@@ -60,8 +62,18 @@ export abstract class Thing extends HTMLElement {
     this.#due = true;
     queueMicrotask(() => {
       this.#due = false;
-      this.render();
+      // off the page, it is in no document, and draws when it is put in one (review 016)
+      if (this.isConnected) this.render();
+      else this.#owed = true;
     });
+  }
+
+  /** Put on the page: drawn, if it was told something while off it. An element with its own `connectedCallback`
+   * calls this first (`super.connectedCallback()`). */
+  connectedCallback() {
+    if (!this.#owed) return;
+    this.#owed = false;
+    this.render();
   }
 
   /** Draw it from its attributes, as they are now. */

@@ -44,8 +44,6 @@ create index if not exists view_live_draft on view_live (draft);
 
 drop view if exists views;
 drop view if exists view_mine;
-drop view if exists doc_views;
-drop view if exists doc_drafts;
 
 -- Two documents. `views`: what every page is drawn with, what is everyone's, what a page is made of first and
 -- what is run last; and beneath, the store's tables, as SQLite keeps them (a-table), so whoever writes a change

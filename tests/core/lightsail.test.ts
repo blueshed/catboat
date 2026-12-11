@@ -1015,3 +1015,15 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
   expect(db.query(`select text, done from item`).all()).toEqual([{ text: "milk", done: 0 }]);
   expect(db.query(`select text, done from jar`).all()).toEqual([{ text: "rice", done: 1 }]);
 });
+
+test("three lists open are asked of their own view together, and a name no view says is asked of none", async () => {
+  const { peter, doc, milk } = await shopping();
+  for (const name of ["Garden", "Cellar"]) {
+    const { id } = await peter.say({ doc: "lists", kind: "a-list", body: { name } });
+    await peter.say({ open: `list/${id}` });
+  }
+  for (const nowhere of ["nowhere/1", "nowhere/2", "nowhere/3"]) peter.send({ open: nowhere });
+  const done = { ...milk, body: { text: "milk", done: 1, file: null } };
+  expect(await peter.say({ doc, kind: "an-item", id: milk.id, body: { done: 1 } })).toEqual(done);
+  await peter.quiet();
+});

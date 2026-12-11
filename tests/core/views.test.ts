@@ -156,6 +156,28 @@ test("a change tried can't say a link: every token in the copy is the copy's own
   expect(tried).not.toContain("foo");
 });
 
+test("review 016: a change that hides the changes waiting is refused", () => {
+  const hide = `drop view if exists doc_drafts;
+    create view doc_drafts (who, doc, kind, id, body) as select 1, 'drafts', 'a-draft', 1, '{}' where 0;`;
+  s.write(1, change({ "hide.sql": hide }));
+  const { id, tried } = last();
+  s.write(1, draft(id, null));
+  expect(tried).toBe("It fails on a copy of the store: it takes drafts from the page");
+});
+
+test("review 016: on a sealed store, a copy's links are sealed too, and open to the copy's own", () => {
+  const on = new Database(":memory:");
+  const w = views(on, "");
+  const made = members(on, w.sql, { root: "foo", key: "a key" });
+  const t = lightsail(on, "a key");
+  w.serve(t, made);
+  const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
+    select raise(abort, 'opens ' || (select group_concat(unseal(token)) from member_link)); end; insert into ask values (1);`;
+  t.write(1, change({ "tell.step.sql": tell }));
+  const [d] = t.open(1, "drafts");
+  expect(d!.body!.tried).toStartWith("It fails on a copy of the store: tell.step.sql: opens copy.");
+});
+
 test("one that fails on a copy says how, and isn't approved until it is written again", () => {
   const fails = (code: Record<string, string>) => {
     s.write(AGENT, change(code));
@@ -299,6 +321,35 @@ test("a view that says a thing twice, differently, fails on the copy, and is sai
   warn.mockRestore();
 });
 
+test("review 016: a change taken back takes its documents, and their rules, with it", () => {
+  const said = `create table if not exists jot (id integer primary key, text);
+    create view doc_jots (who, doc, kind, id, body) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
+      from asks a, jot j;
+    create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.body ->> 'text'); end;`;
+  s.write(1, change({ "jots.sql": said }));
+  s.write(1, draft(last().id, { approved: 1 }));
+  s.write(1, { doc: "jots", kind: "a-jot", body: { text: "one" } });
+  s.write(1, change({ "jots.sql": "" }));
+  s.write(1, draft(last().id, { approved: 1 }));
+  expect(s.list(1)).not.toContain("jots");
+  expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", body: { text: "two" } }))).toBe("nothing changed");
+});
+
+test("review 016: a document said alone takes no write under another name; a change not tried isn't approved", () => {
+  const bad = { says: "broken", code: { "bad.js": "function (((" } };
+  expect(no(() => s.write(AGENT, { doc: "drafts/round", kind: "a-draft", body: bad }))).toBe("nothing changed");
+  expect(no(() => s.write(1, { doc: "members/round", kind: "a-member", body: { name: "Ghost" } }))).toBe(
+    "nothing changed",
+  );
+  // and were one in the store untried, it isn't approved
+  db.run(`insert into view_draft (says, by) values ('untried', 1)`);
+  const id = db.query<{ id: number }, []>(`select max(id) id from view_draft`).get()!.id;
+  expect(no(() => s.write(1, draft(id, { approved: 1 })))).toBe(
+    "it failed on a copy of the store: it is written again first",
+  );
+  db.run(`delete from view_draft where id = ?`, [id]);
+});
+
 test("nothing approved, there is nothing to take back", () => {
   const fresh = new Database(":memory:");
   const w = views(fresh, sql);
@@ -440,8 +491,10 @@ test("a bearer who isn't a member reads what the page is made of, its look and i
   const app = `drop view if exists link;
     create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null;`;
   const w = views(on, app);
-  members(on, w.sql, { root: "foo" });
+  const made = members(on, w.sql, { root: "foo" });
   const t = lightsail(on);
+  // a change is tried as it is written, as any app's are
+  w.serve(t, made);
   t.write(
     1,
     change({ "page.html": "<p>", "guest.html": "<p>", "a.css": "p{}", "a.js": "1", "a.sql": "", "a.md": "x" }),

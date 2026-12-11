@@ -19,8 +19,6 @@ create table if not exists tick (
 );
 create index if not exists point_spec on point (spec);
 
-drop view if exists doc_specs;
-drop view if exists doc_spec;
 drop view if exists a_point;
 drop trigger if exists member_leaves;
 drop trigger if exists no_link_for_an_agent;
@@ -62,7 +60,7 @@ create trigger no_link_for_an_agent before insert on member_link when new.label 
 end;
 
 -- Specs: made by anyone, named and deleted by their maker. A spec deleted takes its points and their ticks.
-create trigger make_spec instead of insert on doc_specs when new.kind = 'a-spec' begin
+create trigger make_spec instead of insert on doc_specs when new.doc = 'specs' and new.kind = 'a-spec' begin
   insert into spec (name, maker) values (trim(new.body ->> 'name'), new.who);
 end;
 
@@ -79,7 +77,7 @@ end;
 -- Points. Said by anyone, and then theirs: the spec comes from what the sayer sees in the document.
 create trigger say_point instead of insert on doc_spec when new.kind = 'a-point' begin
   insert into point (spec, by, text)
-    select id, new.who, trim(new.body ->> 'text') from document
+    select id, new.who, trim(new.body ->> 'text') from doc_spec
     where who = new.who and doc = new.doc and kind = 'the-spec';
 end;
 

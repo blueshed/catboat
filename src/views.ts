@@ -27,7 +27,8 @@ import tables from "./views.sql" with { type: "text" };
 export type Remake = ((on: Database) => void) & { ready: (on: Database) => void };
 
 /** A copy of the store, in memory, to try a change on: it holds no link that opens anything. A link is kept in a
- * column named `token`, in any table, the members' or the app's own: each is made a link of the copy's. */
+ * column named `token`, in any table, the members' or the app's own: each is made a link of the copy's, sealed as
+ * the store's are, so it opens to the copy's own and a rule that a link is sealed still holds. */
 function copy(db: Database, remake: Remake) {
   const bytes = db.serialize();
   // a store kept with a write-ahead log says so in its header, and isn't opened from memory until it says not
@@ -39,7 +40,7 @@ function copy(db: Database, remake: Remake) {
     `select t.name from sqlite_master t join pragma_table_info(t.name) c on c.name = 'token' where t.type = 'table'`,
   );
   for (const { name } of kept.all())
-    it.run(`update "${name}" set token = 'copy.' || lower(hex(randomblob(16))) where token is not null`);
+    it.run(`update "${name}" set token = seal('copy.' || lower(hex(randomblob(16)))) where token is not null`);
   return it;
 }
 
@@ -237,6 +238,10 @@ export function views(db: Database, sql: string) {
         for (const doc of ["members", "views"])
           if (!on.query(`select 1 from document where who = 1 and doc = ?`).get(doc))
             throw new No(`it takes ${doc} from the page`);
+        // and every change waiting, or one hidden could never be approved or taken back (review 016)
+        const shown = on.query<{ n: number }, []>(`select count(*) n from document where who = 1 and doc = 'drafts'`);
+        const waiting = on.query<{ n: number }, []>(`select count(*) n from view_draft where approved is null`);
+        if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes drafts from the page");
       })();
     } finally {
       on.run(`pragma foreign_keys = ${foreign_keys}`);

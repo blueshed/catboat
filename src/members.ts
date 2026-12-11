@@ -79,9 +79,14 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
     (on: Database) => {
-      // `document` and the members' are made again, after the app's SQL: `document` of every document's own view,
-      // the members' as the app says it or as it is (members.rules.sql). Dropped, they take their triggers with them
-      on.run(`drop view if exists document; drop view if exists doc_members`);
+      // every document's view is made again by the SQL that says it, so one no longer said (a change taken back)
+      // is gone; then `document` of them all, and the members' as the app says it or as it is (members.rules.sql).
+      // Dropped, each takes its triggers with it
+      const said = on.query<{ name: string }, []>(
+        `select name from sqlite_master where type = 'view' and name glob 'doc_*'`,
+      );
+      for (const { name } of said.all()) on.run(`drop view "${name}"`);
+      on.run(`drop view if exists document`);
       const own = app(on);
       // an app may have no document of its own: who's in, and what else is said around it, are enough
       if (own.trim()) on.run(said_(own));

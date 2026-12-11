@@ -1,4 +1,4 @@
--- What a write to `drafts` means beneath it: run after the app's SQL, which makes `document`. `views` is read,
+-- What a write to `drafts` means beneath it, on `doc_drafts`: run after the app's SQL. `views` is read,
 -- never written: a change is written as a whole, in `drafts`. Who may approve is the app's to say, by a trigger
 -- of its own `before update of approved on view_draft` (`new.approver` is who would): with none, any person may.
 -- What a change's SQL does to the tables is run by `lightsail/views` when it is approved (SQL can't change the
@@ -7,7 +7,7 @@
 -- A change written: what it says it does, and its views by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`).
 -- It is tried on a copy of the store at once, and in a frame by whoever asks. `via` is the agent that wrote it.
 create trigger write_change instead of insert on doc_drafts
-when new.kind = 'a-draft' and new.body ->> 'undo' is null begin
+when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is null begin
   select raise(abort, 'a change holds its views by name: {"page.html": "…"}')
     where json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code'));
   insert into view_draft (says, by, via)
@@ -44,7 +44,7 @@ when old.kind = 'a-draft' and new.body ->> 'approved' is not null begin
   select raise(abort, 'a change is approved, or written again: not both at once')
     where new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says';
   select raise(abort, 'it has been written again since: look at it again') where new.body ->> 'approved' is not old.body ->> 'version';
-  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.body ->> 'tried' glob 'It fails*';
+  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.body ->> 'tried' is null or old.body ->> 'tried' glob 'It fails*';
   update view_draft set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
     approver = (select member from asks where who = old.who),
     turn = (select coalesce(max(turn), 0) + 1 from view_draft)
@@ -57,7 +57,7 @@ end;
 -- Taken back: the last change approved, by a change that puts back what was everyone's before it. It is
 -- approved as any change is. Its steps aren't taken back: what they made of the tables stays.
 create trigger undo_change instead of insert on doc_drafts
-when new.kind = 'a-draft' and new.body ->> 'undo' is not null begin
+when new.doc = 'drafts' and new.kind = 'a-draft' and new.body ->> 'undo' is not null begin
   select raise(abort, 'nothing has been approved to take back') where not exists (select 1 from view_draft where turn is not null);
   select raise(abort, 'the last change approved had only steps, and what they made of the tables stays')
     where not exists (select 1 from view_code where name not glob '*.step.sql'

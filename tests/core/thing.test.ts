@@ -191,6 +191,17 @@ test("it is drawn once for all that changes together, and a field someone is in 
   qty.blur();
   await drawn();
   expect(qty.value).toBe("8");
+  // told something and taken off the page in the same moment, it draws nothing: it is in no document now (review 016)
+  const was = counted.renders;
+  counted.setAttribute("qty", "9");
+  counted.remove();
+  await drawn();
+  expect(counted.renders).toBe(was);
+  // put back, it draws what it was told while off the page
+  counted.setAttribute("qty", "8");
+  document.body.append(counted);
+  expect([counted.renders, part<HTMLInputElement>(counted, "qty").value]).toEqual([was + 1, "8"]);
+  await drawn();
   // a thing that draws nothing is drawn as nothing when a part of it is left
   part(plain, "drop").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   await drawn();

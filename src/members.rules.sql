@@ -9,7 +9,7 @@ create view if not exists doc_members (who, doc, kind, id, body) as select * fro
 -- You invite as yourself, and the invitation is a link. An invitation that says `agent` is an agent's: a
 -- member itself, who comes in by the door.
 create trigger invite instead of insert on doc_members
-when new.kind = 'a-member' and exists (select 1 from asks where who = new.who) begin
+when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'an agent doesn''t invite') where exists (select 1 from asks where who = new.who and agent);
   select raise(abort, 'somebody has that name') where exists (select 1 from member where name = trim(new.body ->> 'name'));
   insert into member (name, inviter, agent, said)
@@ -46,7 +46,7 @@ end;
 
 -- A link of your own for an agent: it acts as you. It may have an end (`until`).
 create trigger agent_link instead of insert on doc_members
-when new.kind = 'a-link' and exists (select 1 from asks where who = new.who) begin
+when new.doc = 'members' and new.kind = 'a-link' and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'links are a person''s to give') where exists (select 1 from asks where who = new.who and agent);
   select raise(abort, 'until is a moment, as 2027-01-31T00:00:00Z')
     where new.body ->> 'until' is not strftime('%Y-%m-%dT%H:%M:%SZ', new.body ->> 'until');

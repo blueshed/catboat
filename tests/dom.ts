@@ -74,6 +74,8 @@ export function enter(url: string) {
 
 export async function leave() {
   for (const ws of sockets.splice(0)) ws.close();
+  // what the sockets closing sets going on the page ends while there is still a page (review 016)
+  await Bun.sleep(10);
   globalThis.WebSocket = Native;
   await GlobalRegistrator.unregister();
 }

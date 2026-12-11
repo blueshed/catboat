@@ -288,7 +288,7 @@ test("another's list says whose it is, and offers no name to change", async () =
   lists.hear({ doc: "lists", kind: "a-list", id: 7, body: { name: "Walks", by: "Sam", mine: 0 } });
   await drawn();
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
-  const head = document.createElement("the-list");
+  const head = document.body.appendChild(document.createElement("the-list"));
   for (const [name, value] of Object.entries({ name: "Walks", by: "Sam", mine: "0" })) head.setAttribute(name, value);
   await drawn();
   expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
@@ -300,10 +300,12 @@ test("another's list says whose it is, and offers no name to change", async () =
   part(odd, "keep").click();
   odd.remove();
   // a member whose link isn't mine to see is only a name
-  const other = document.createElement("a-member");
+  const other = document.body.appendChild(document.createElement("a-member"));
   other.setAttribute("name", "Luke");
   await drawn();
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
+  other.remove();
+  head.remove();
 });
 
 test("a store from before an item could hold a file is brought forward", () => {
