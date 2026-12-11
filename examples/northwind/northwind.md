@@ -19,11 +19,11 @@ address when you want them to look at something.
 ## Numbers
 
 - Money is whole cents: $21.00 is `2100`. Say it to your user in dollars.
-- An order's `total` is its lines' subtotals, and no more: its `freight` is charged on top. Order 11074's
-  total of $232.09 and its freight of $18.44 come to $250.53 for the customer.
+- An order's `total` is its lines' subtotals, and no more: its `freight` is charged on top. Order 10248's
+  total of $440.00 and its freight of $32.38 come to $472.38 for the customer. (It shipped in 1996, so it stays so.)
 - A discount is a whole percent: `5` is 5% off.
 - Dates are `YYYY-MM-DD`.
-- An order line's id is its product's id: Pavlova (product 16) on order 11074 is line `16` there.
+- An order line's id is its product's id: Queso Cabrales (product 11) on order 10248 is line `11` there.
 
 ## Doing things for your user
 

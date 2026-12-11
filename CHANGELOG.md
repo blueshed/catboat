@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The skill's worked numbers are an order that can't change.** Peter: "fix the skill's 11074 example in
+  northwind.md". Filming the lightsail movie, a line was added to 11074 before Haiku shipped it, and Haiku said the
+  skill's "$232.09, $250.53 for the customer" no longer matched the order. An open order changes; the example is
+  order 10248 now, shipped in 1996 and only read: $440.00 of lines, $32.38 freight, $472.38. Its line example
+  is Queso Cabrales, line `11` there.
 - **The skill, tried by a fresh agent.** Peter: "Yes, test the skill". Sonnet, given only the skill, a story (a
   sailing club's boats, booked for a day; the secretary keeps them) and a blank page's door, wrote the app in two
   writes, both tried clean, and Peter approved it. Walked at a desk and on a phone, as the secretary and as a
