@@ -4,10 +4,9 @@
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
 // look. An item in no aisle stands in the list as it did.
 
-/** Aisles' own code, each in its file (`assemblies/aisles/`): the step that makes the table, the triggers put at
+/** Aisles' own code, each in its file (`aisles/`): the step that makes the table, the triggers put at
  * lists' SQL's end, an aisle's web component, and its look. What it changes of lists' own is changed here. */
-const own = async (name: string) =>
-  (await Bun.file(new URL(`assemblies/aisles/${name}`, import.meta.url)).text()).trimEnd();
+const own = async (name: string) => (await Bun.file(new URL(`aisles/${name}`, import.meta.url)).text()).trimEnd();
 const [STEP, END, AISLE, CSS] = await Promise.all(
   ["aisles.step.sql", "lists-end.sql", "an-aisle.js", "aisles.css"].map(own),
 );

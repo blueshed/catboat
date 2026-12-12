@@ -9,13 +9,14 @@
 
 What an assembly is, is `docs/spec.md`'s (the building loop); how it is kept, tried and approved, `docs/guide.md`'s;
 and what it may hold, by name, and how it is written, `src/assemblies.md`'s, which the door serves in `read_skill`:
-call that first. Shown working in `examples/blank/northwind.ts` and `tests/blank/northwind.test.ts`.
+call that first. Shown working in `examples/assemblies/northwind.ts` and `tests/blank/northwind.test.ts`.
 
 ## What blank is
 
-Blank (`examples/blank/`) is a store with who's in and nothing more, and a page with nothing on it. An app grows
-from it by assemblies, written through the door (`add_thing` on `assemblies`), and made everyone's when a person
-approves one. An agent never approves, and never clicks Approve. Its server:
+Blank (`examples/blank/`) is a store with who's in and nothing more, and a page with nothing on it: that folder
+is all a new blank needs. An app grows from it by assemblies, written through the door (`add_thing` on
+`assemblies`), and made everyone's when a person approves one; ours, and the scripts that write them, are
+`examples/assemblies/`. An agent never approves, and never clicks Approve. Its server:
 
 ```ts
 const a = assemblies(db, sql);
@@ -43,16 +44,17 @@ Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, 
 
 Write an assembly with a small script that reads the app's files and calls the door:
 
-- `examples/blank/northwind.ts`: `written()` makes Northwind's code from its own files (TypeScript transpiled,
+- `examples/assemblies/northwind.ts`: `written()` makes Northwind's code from its own files (TypeScript transpiled,
   `./components/x.ts` named `./x.js`), and `write(door)` calls `add_thing`. `bun run blank:northwind <door>`.
-- `examples/blank/as-code.ts`: `page(tag, html, script)` makes a page's web component, and
+- `examples/assemblies/as-code.ts`: `page(tag, html, script)` makes a page's web component, and
   `skill([[name, words], …])` the `skill` doc, which another assembly reads back (`words`) and puts its own beside,
   as tasks does beside lists.
 - `bun run blank:forward <door>` writes the assembly that brings a store from before forward.
-- Tasks and aisles are kept as the files an assembly holds (`examples/blank/assemblies/`), read as they are.
+- Tasks and aisles are kept as the files an assembly holds (`examples/assemblies/aisles/`, `examples/assemblies/tasks/`),
+  read as they are.
   `bun run blank:out <store> <folder>` takes what is everyone's in a store out to a folder, a file for each name;
   `bun run blank:in <door> <folder> [says]` writes a folder's `.sql`, `.js` and `.css` in through a door, as one
-  assembly (`examples/blank/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.
+  assembly (`examples/assemblies/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.
   A store whose code was made with steps (aisles, tasks) is refused: each ran once, on the tables as they stood.
 - Blank says a refusal itself, in `#no`, and for a day the last assembly approved, as a notice (`a-change` in
   `code`); it clears either when a write goes through; `<lightsail-doc>` and

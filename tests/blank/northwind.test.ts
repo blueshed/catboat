@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
 
-import { write, written } from "../../examples/blank/northwind.ts";
+import { write, written } from "../../examples/assemblies/northwind.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, sockets, until } from "../dom.ts";
 

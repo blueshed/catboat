@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { folder } from "lightsail/files";
 import { members } from "lightsail/members";
 
-import { words } from "../../examples/blank/as-code.ts";
-import { forward, write } from "../../examples/blank/forward.ts";
+import { words } from "../../examples/assemblies/as-code.ts";
+import { forward, write } from "../../examples/assemblies/forward.ts";
 import { blank } from "../../examples/blank/server.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
 

@@ -5,11 +5,9 @@ import { lightsail } from "lightsail";
 import { assemblies } from "lightsail/assemblies";
 import { door } from "lightsail/door";
 import { files, folder, paths, type Store } from "lightsail/files";
-import { forward, has } from "lightsail/forward";
+import { forward } from "lightsail/forward";
 import { members } from "lightsail/members";
 
-// a store from before blank borrowed nothing had lists' SQL beneath it: brought forward, it is an assembly of its own
-import lists from "../lists/lists.sql" with { type: "text" };
 import page from "./index.html";
 
 // The blank page's own SQL: who's in, and the assemblies, and nothing more. What else is said, and what a write
@@ -34,19 +32,10 @@ export function blank(
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
   const a = assemblies(db, sql);
-  // a step's name is kept in every store that ran it, so it stays as it was said
-  forward(db)("lists' SQL is a change of its own", () => {
-    if (!has(db, "list") || !has(db, "assembly")) return;
-    db.run(`insert into assembly (says, by, approved, approver, turn)
-      values ('Lists: what is kept, what is said, and what a write means.', 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1,
-        (select coalesce(max(turn), 0) + 1 from assembly))`);
-    db.run(`insert into assembly_code (assembly, name, code) values ((select max(id) from assembly), 'lists.sql', ?)`, [
-      lists,
-    ]);
-    db.run(
-      `insert or replace into assembly_live (name, assembly) values ('lists.sql', (select max(id) from assembly))`,
-    );
-  });
+  // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
+  // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
+  // isn't run again
+  forward(db)("lists' SQL is a change of its own", () => {});
   const remake = members(db, a.sql, { root });
   const s = lightsail(db);
   const tries = a.serve(s, remake);

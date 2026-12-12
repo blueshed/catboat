@@ -10,10 +10,9 @@
 // told of lists (`skill.sql`) is given its words.
 import { skill, words } from "./as-code.ts";
 
-/** Tasks' own code, as the store keeps it, each in its file (`assemblies/tasks/`): its migration (and, for a store
+/** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its migration (and, for a store
  * from before the wall, a step), its look, its page's script, its web components, and its words for an agent. */
-const own = async (name: string) =>
-  (await Bun.file(new URL(`assemblies/tasks/${name}`, import.meta.url)).text()).trimEnd();
+const own = async (name: string) => (await Bun.file(new URL(`tasks/${name}`, import.meta.url)).text()).trimEnd();
 const [SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = await Promise.all(
   [
     "tasks.sql",

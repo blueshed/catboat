@@ -8,9 +8,9 @@ import { join } from "node:path";
 
 import { folder } from "lightsail/files";
 
-import { write as aisles } from "../../examples/blank/aisles.ts";
-import { everyones, out, read, stepped, write as carried } from "../../examples/blank/carry.ts";
-import { write } from "../../examples/blank/lists.ts";
+import { write as aisles } from "../../examples/assemblies/aisles.ts";
+import { everyones, out, read, stepped, write as carried } from "../../examples/assemblies/carry.ts";
+import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 
 const dir = `${tmpdir()}/lightsail-blank-carry-${process.pid}`;

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Blank's folder is blank** (Peter: "why is the blank folder not what you need to run a new blank?").
+  `examples/blank/` is its server, page and look, and nothing else: the assemblies written into it, and the scripts
+  that write them (`blank:lists`, `blank:aisles`, `blank:tasks`, `blank:northwind`, `blank:forward`, `blank:out`,
+  `blank:in`), are `examples/assemblies/`, aisles' and tasks' files each in a folder of their own. Blank's server
+  no longer borrows lists' SQL: the step that brought a store from before forward with it has run on every store
+  there was, live's since 9 Dec, so its code is gone and its name kept, and its test with it.
+
 - **The keyboard goes as the eye does in a list** (todo 11, Peter: "fix 11"). Lists' doc says the list, then who
   it's shared with, then its items, the order they are drawn, and its stylesheet moves none of them: a share added
   after the items stood above them but was reached by Tab after them. Aisles go in after the loose items, as they

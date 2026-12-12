@@ -1,21 +1,18 @@
 // The blank page, in happy-dom, against the real server: lists is written into it through the door, as one
 // assembly, its migration and all; it is on nobody's page until the first member approves it, and then everyone's.
 // Then aisles: a column, its migration and an item's row, in one assembly, approved as one.
-import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
-import { members } from "lightsail/members";
 
-import { write as aisles } from "../../examples/blank/aisles.ts";
-import { words as said } from "../../examples/blank/as-code.ts";
-import { write, written } from "../../examples/blank/lists.ts";
+import { write as aisles } from "../../examples/assemblies/aisles.ts";
+import { words as said } from "../../examples/assemblies/as-code.ts";
+import { write, written } from "../../examples/assemblies/lists.ts";
+import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { tasks as assembly, write as tasks } from "../../examples/blank/tasks.ts";
-import lists from "../../examples/lists/lists.sql" with { type: "text" };
 import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
@@ -429,21 +426,4 @@ test("started again, the store has what was written, and the writer's link is th
   });
   expect(whose[0]![1]).toStartWith("agent/");
   expect(whose).toEqual([whose[0]!, whose[0]!]);
-});
-
-test("a store from before blank borrowed nothing keeps lists, as an assembly of its own", () => {
-  const old = `${dir}-old.sqlite`;
-  const clear = () => ["", "-wal", "-shm"].forEach((end) => rmSync(`${old}${end}`, { force: true }));
-  clear();
-  const was = new Database(old);
-  // as blank's were: who's in, lists' tables, and parts kept one at a time
-  members(was, lists, { root: "foo" });
-  was.run(`create table view_code (id integer primary key, name, code, says, by, via, at, approved, approver);
-    create table view_try (member, name, draft);`);
-  was.close();
-  const it = blank(old, 0, "foo", folder(dir));
-  expect(it.db.query(`select name from assembly_live`).all()).toEqual([{ name: "lists.sql" }]);
-  it.server.stop(true);
-  it.db.close();
-  clear();
 });

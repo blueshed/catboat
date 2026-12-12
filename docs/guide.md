@@ -354,8 +354,8 @@ Every example in `examples/` (`lists`, `blank`, `spec`, `cafe`, `northwind` — 
   names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,
   or `null` to delete) to the enclosing `<lightsail-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
-  assemblies written through the door (including apps of two pages, each a web component, and ES-module components importing
-  each other by name, as `examples/blank/northwind.ts` does).
+  assemblies written through the door, ours in `examples/assemblies/` (including apps of two pages, each a web component, and ES-module components importing
+  each other by name, as `examples/assemblies/northwind.ts` does).
 - **Environment:** locally `/in/foo` signs in as the first member. In production (`NODE_ENV=production`),
   set `ROOT_TOKEN` (required), `WRITER_TOKEN` (for `blank`'s agent door), `FILES` or `S3_BUCKET` for
   file storage, and optionally `LINK_KEY` to seal links at rest. `.env.example` lists every setting.
