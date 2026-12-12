@@ -1,9 +1,9 @@
 ---
-name: lightsail
-description: Builds and changes apps on lightsail, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
+name: catboat
+description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
 ---
 
-# Building an app on lightsail
+# Building an app on catboat
 
 **An app is a SQL view for each doc, `doc_<name> (who, doc, kind, key, fields)`, and a page that opens docs by their
 what.** What someone sees is the rows the view gives for their `who`. A write goes through its doc's view, and a
@@ -33,7 +33,7 @@ Copy this, and tick each step as it passes:
 An assembly grown from blank takes them as [Grown from blank](reference/blank.md) says.
 
 Run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
-passes. Handed over, it is reviewed (`reviewing-lightsail`, its `diff` lens).
+passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).
 
 **The map** (step 1) is one picture of the docs. Each is a box named as its route (`orders`, `order/<id>`), with
 its kinds, who reads it, who writes what, and the rules in a line each. Arrows show how one leads to another. The

@@ -1,4 +1,4 @@
-import { define, template, Thing } from "lightsail/thing";
+import { define, template, Thing } from "catboat/thing";
 
 import { money } from "./money.ts";
 

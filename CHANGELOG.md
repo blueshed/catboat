@@ -5,6 +5,17 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+- lightsail is catboat (Peter: "If I were to rename lightsail to CatBoat - since AWS use lightsail - could we rename
+  everyting?", "let's still use railway and bun create - and change blueshed/lightsail to blueshed/catboat - the
+  artwork is in the folder", "and remove the lightsail artwork - leaving it in git history."): the repo is
+  `blueshed/catboat`, the package `catboat` (`catboat/thing`, `catboat/said`…), the element `<catboat-doc>`, the
+  door says `catboat`, and the skills are `catboat` and `reviewing-catboat`. The logo and icon are catboat's, and
+  lightsail's are taken out. What a store kept from before, written as lightsail (`lightsail/thing`, `lightsail`,
+  `<lightsail-doc>`), runs as it was approved, and links sealed before open as they did. The history, the reviews
+  and the todos say lightsail, as they were written.
+
 ## [0.1.1] - 2026-12-12
 
 Review 024 mended, and blank moved onto it (Peter: "as part of our release we need to update blank too").

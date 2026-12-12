@@ -1,5 +1,5 @@
 // The café, started: `bun run cafe`. On your own machine it says the first member's link.
-import { dev, ROOT } from "lightsail/app";
+import { dev, ROOT } from "catboat/app";
 
 import { cafe } from "./server.ts";
 

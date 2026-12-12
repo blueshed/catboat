@@ -9,15 +9,15 @@ import { afterAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { folder } from "lightsail/files";
-import { members } from "lightsail/members";
+import { folder } from "catboat/files";
+import { members } from "catboat/members";
 
 import { words } from "../../examples/assemblies/as-code.ts";
 import { forward, write } from "../../examples/assemblies/forward.ts";
 import { blank } from "../../examples/blank/server.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
 
-const dir = `${tmpdir()}/lightsail-blank-forward-${process.pid}`;
+const dir = `${tmpdir()}/catboat-blank-forward-${process.pid}`;
 const before = (name: string) => Bun.file(new URL(`before/${name}`, import.meta.url)).text();
 const was = (name: string) => Bun.file(new URL(`../core/before/${name}`, import.meta.url)).text();
 
@@ -105,7 +105,7 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
   expect(["page.html", "page.js", "lists.md", "tasks.md"].map(held)).toEqual(["", "", "", ""]);
   // lists' page holds what it held but tasks' places, which tasks' own script puts beside it now
   expect(held("home-page.js")).not.toContain("Tasks");
-  expect(held("home-page.js")).toContain(`<lightsail-doc id="lists" doc="lists">`);
+  expect(held("home-page.js")).toContain(`<catboat-doc id="lists" doc="lists">`);
   expect(words(held("skill.sql"))).toEqual([
     ["lists", "Lists, shared by their maker."],
     ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
@@ -123,7 +123,7 @@ test("there is nothing to bring forward where it is as the library has it now", 
   expect(() => forward({ "lists.sql": lists, "home-page.js": "1" })).toThrow("there is nothing to bring forward");
   // a page of its own is its web component, and its own look said under it
   expect(forward({ "customer.html": "<p>", "customer.css": "p {}" }).code).toEqual({
-    "customer-page.js": expect.stringContaining(`lightsail.define("customer-page"`),
+    "customer-page.js": expect.stringContaining(`catboat.define("customer-page"`),
     "customer.html": "",
     "customer.css": ":root:has(customer-page) {\np {}\n}",
   });

@@ -32,7 +32,7 @@ const [SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = await Promis
  * script puts them in now. */
 const LISTS = `<h2>Lists</h2>`;
 const TASKS = `<h2>Tasks</h2>
-      <lightsail-doc id="tasks" doc="tasks"></lightsail-doc>
+      <catboat-doc id="tasks" doc="tasks"></catboat-doc>
       <input id="new-task" placeholder="New task" aria-label="New task" />`;
 export const apart = (html: string) => {
   const at = html.indexOf(`\n    <main id="task" hidden>`);

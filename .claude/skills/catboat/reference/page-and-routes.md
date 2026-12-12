@@ -12,16 +12,16 @@ Shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`, 
 
 ## The page
 
-The page is places for docs, each a `<lightsail-doc>`, and `<a>`s to routes:
+The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
 
 ```html
 <nav>
   <a href="#/orders" data-to="orders order">Orders</a>
-  <the-members as="avatar"><a slot="mine" id="me" href="#/employee/">My page</a><lightsail-doc doc="members"></lightsail-doc></the-members>
+  <the-members as="avatar"><a slot="mine" id="me" href="#/employee/">My page</a><catboat-doc doc="members"></catboat-doc></the-members>
 </nav>
 <main>
-  <section id="lists"><form id="take-order">…</form><lightsail-doc id="list" doc="orders"></lightsail-doc></section>
-  <section id="open"><a class="back"></a><lightsail-doc id="here"></lightsail-doc></section>
+  <section id="lists"><form id="take-order">…</form><catboat-doc id="list" doc="orders"></catboat-doc></section>
+  <section id="open"><a class="back"></a><catboat-doc id="here"></catboat-doc></section>
 </main>
 <p id="no" role="status"></p>
 ```
@@ -29,8 +29,8 @@ The page is places for docs, each a `<lightsail-doc>`, and `<a>`s to routes:
 Its script imports what the page draws:
 
 ```ts
-import "lightsail/doc";
-import "lightsail/the-members";
+import "catboat/doc";
+import "catboat/the-members";
 import "./components/an-order.ts";
 ```
 
@@ -42,7 +42,7 @@ A route is `#/` and a doc's name. `route` opens it in the page's place for it, s
 routes:
 
 ```ts
-import { route } from "lightsail/route";
+import { route } from "catboat/route";
 const beside = { order: { list: "orders", row: "an-order" }, customer: { list: "customers", row: "a-customer" } };
 route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 ```
@@ -67,24 +67,24 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 - `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
   refusal's words.
 - A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
-  `lightsail/said` says a refusal in `#no`, and clears it once something is written, and a notice at the page's top
+  `catboat/said` says a refusal in `#no`, and clears it once something is written, and a notice at the page's top
   (`#said`), gone a few seconds after; `say(words)` and `notice(words)` say something there itself (Northwind
   clears `#no` on a new route, in `route.ts`).
 - A thing taken away sends `gone` (its kind and key) from its doc.
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
 - While the websocket is lost, every doc's element is `:state(lost)`. When it isn't let in, every doc's element
   is `:state(out)`. In both it is `inert`, and a write is refused in words. Grey the forms too:
-  `body:has(lightsail-doc:state(lost)) main form`.
+  `body:has(catboat-doc:state(lost)) main form`.
 
 ## The look
 
-The app's stylesheet imports `lightsail/page.css` (the page, its line of words, a doc's things by their
+The app's stylesheet imports `catboat/page.css` (the page, its line of words, a doc's things by their
 parts, a thing's main action, the dialog, a member's row, each member's colour), and draws its own parts with
 `::part()`:
 
 ```css
-@import "lightsail/page.css";
-lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
+@import "catboat/page.css";
+catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
 ```
 
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
@@ -99,7 +99,7 @@ lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure s
   the rest. A page grown from blank does the same: who's in is in its light DOM, and in Try too. A control on a
   thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
 - A field in the page (`body > * > input`) has page.css's look; one in a thing's display starts plain, as the words
-  it is, and is the app's to draw by its part (Northwind's `lightsail-doc ::part(input)`, `::part(add)`).
+  it is, and is the app's to draw by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
   page's own look is said as [Grown from blank](blank.md) says.
 - Mark a thing with an attribute of the page's own (`aria-current`), or a style rule where it may not be drawn

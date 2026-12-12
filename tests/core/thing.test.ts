@@ -1,4 +1,4 @@
-// `lightsail/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
+// `catboat/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
 // (default `name` and custom key/blank), link copying (default and custom label), and confirmation dialogs
 // (on × deletion and on a custom trigger/write), and asking by a second tap; drawn once for all that changes together, a field someone is in
 // left as they have it, and a whole number written.
@@ -16,7 +16,7 @@ let twice: HTMLElement;
 
 beforeAll(async () => {
   enter("http://localhost/");
-  const { AGENT, asks, define, drop, icon, template, Thing } = await import("lightsail/thing");
+  const { AGENT, asks, define, drop, icon, template, Thing } = await import("catboat/thing");
   const display = template(
     `${icon(AGENT, "kind", "Agent")}${icon(AGENT, "quiet")}<button part="words"></button><input part="name" />` +
       drop("Remove") +
@@ -103,7 +103,7 @@ afterAll(leave);
 
 test("a thing knows the document it is in", () => {
   expect((plain as HTMLElement & { within?: string }).within).toBeUndefined();
-  const doc = document.createElement("lightsail-doc");
+  const doc = document.createElement("catboat-doc");
   doc.setAttribute("doc", "list/1");
   const inside = doc.appendChild(document.createElement("a-plain")) as HTMLElement & { within?: string };
   expect(inside.within).toBe("list/1");

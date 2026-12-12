@@ -1,4 +1,4 @@
-# A lightsail doc, through its door
+# A catboat doc, through its door
 
 Your link is a member's: you see and may change what that member does, no more.
 

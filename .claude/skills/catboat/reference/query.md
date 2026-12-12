@@ -16,7 +16,7 @@ Shown working in `examples/northwind/northwind.sql`. The smallest is `examples/l
 `members()` runs it at every start, so everything in it must be able to run twice:
 
 - Tables and indexes are `create … if not exists`.
-- Every view and every trigger is dropped by lightsail before this file runs, so say each again here: what an
+- Every view and every trigger is dropped by catboat before this file runs, so say each again here: what an
   assembly taken back made goes with it. Tables are never dropped, and what they hold stays.
 - A change to a table that already holds rows is a step, run once by the server, never this file.
 
@@ -48,7 +48,7 @@ Join `asks`, never `member`, so an agent sees what its member sees.
 
 Each doc's query is a view of its own, named `doc_` and the first word of its name: `orders` is
 `doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's name, the
-kind, the `key`, and the `fields` as JSON; several kinds are branches, `union all`. lightsail joins every `doc_`
+kind, the `key`, and the `fields` as JSON; several kinds are branches, `union all`. catboat joins every `doc_`
 view into one, `docs`, at each start: never make `docs` yourself.
 
 ```sql
@@ -69,7 +69,7 @@ union all
 - A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
 - A list in order is a subquery with its own `order by`, as `orders` is above.
-- Who's in is the doc `members`: lightsail says it as `doc_members`, from the view `members`. To say more of each
+- Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.
 

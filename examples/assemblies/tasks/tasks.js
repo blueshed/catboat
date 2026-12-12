@@ -1,5 +1,5 @@
 import "./home-page.js";
-import { typed } from "lightsail/thing";
+import { typed } from "catboat/thing";
 const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
 // list is, or the wall. Where there is no lists' page, there is no wall.
@@ -9,11 +9,11 @@ if (!nav) throw new Error("there is no lists' page to put tasks beside");
 nav.insertAdjacentHTML("afterbegin", "<h2>Lists</h2>");
 nav.insertAdjacentHTML(
   "beforeend",
-  '<h2>Tasks</h2>\n      <lightsail-doc id="tasks" doc="tasks"></lightsail-doc>\n      <input id="new-task" placeholder="New task" aria-label="New task" />',
+  '<h2>Tasks</h2>\n      <catboat-doc id="tasks" doc="tasks"></catboat-doc>\n      <input id="new-task" placeholder="New task" aria-label="New task" />',
 );
 home.insertAdjacentHTML(
   "beforebegin",
-  '\n    <main id="task" hidden>\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <lightsail-doc id="the-task"></lightsail-doc>\n      </div>\n      <input id="new-step" placeholder="First step" aria-label="Add a step" />\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <lightsail-doc id="wall-tasks" doc="wall"></lightsail-doc>\n    </section>',
+  '\n    <main id="task" hidden>\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <catboat-doc id="the-task"></catboat-doc>\n      </div>\n      <input id="new-step" placeholder="First step" aria-label="Add a step" />\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <catboat-doc id="wall-tasks" doc="wall"></catboat-doc>\n    </section>',
 );
 const task = $("the-task");
 const main = $("task");

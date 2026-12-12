@@ -1,7 +1,7 @@
 -- What a write to `drafts` means beneath it, on `doc_drafts`: run after the app's SQL. `views` is read,
 -- never written: a change is written as a whole, in `drafts`. Who may approve is the app's to say, by a trigger
 -- of its own `before update of approved on view_draft` (`new.approver` is who would): with none, any person may.
--- What a change's SQL does to the tables is run by `lightsail/views` when it is approved (SQL can't change the
+-- What a change's SQL does to the tables is run by `catboat/views` when it is approved (SQL can't change the
 -- shape of a store from within a write), and tried on a copy of the store each time it is written.
 
 -- A change written: what it says it does, and its views by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`).
@@ -35,7 +35,7 @@ when old.kind = 'a-draft' and new.body ->> 'approved' is null
     where id = old.id;
 end;
 
--- Approved, a change is everyone's: every page has it at once, and its steps are run (by `lightsail/views`, in
+-- Approved, a change is everyone's: every page has it at once, and its steps are run (by `catboat/views`, in
 -- the same transaction). Approve says the version it was shown: one written again since is refused. It is a
 -- person's to say, never an agent's.
 create trigger approve_draft instead of update on doc_drafts

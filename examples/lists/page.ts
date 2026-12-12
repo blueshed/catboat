@@ -1,19 +1,19 @@
 // The page: its doc element and each kind of thing it draws, which list is open, its one line of words,
 // and where to type. index.html names this file alone: Bun bundles what it imports.
-import "lightsail/doc";
-import "lightsail/said";
+import "catboat/doc";
+import "catboat/said";
 import "./components/a-list.ts";
 import "./components/the-list.ts";
 import "./components/an-item.ts";
 import "./components/a-share.ts";
-import "lightsail/a-member";
-import "lightsail/a-link";
-import type { LightsailDoc } from "lightsail/doc";
-import { route } from "lightsail/route";
-import { typed } from "lightsail/thing";
+import "catboat/a-member";
+import "catboat/a-link";
+import type { CatboatDoc } from "catboat/doc";
+import { route } from "catboat/route";
+import { typed } from "catboat/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const list = $<LightsailDoc>("list");
+const list = $<CatboatDoc>("list");
 
 // a list opens beside the lists, its row marked there
 route({ here: list, list: $("lists") }, "lists", { list: { list: "lists", row: "a-list" } }, () => {
@@ -25,7 +25,7 @@ list.addEventListener("gone", (e) => {
 });
 
 /** A field whose words, on Return, are a thing of that kind in that doc. */
-const adds = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
+const adds = (id: string, doc: CatboatDoc, kind: string, field = "name") =>
   typed($<HTMLInputElement>(id), (words) => doc.write(kind, null, { [field]: words }));
 adds("new-list", $("lists"), "a-list");
 adds("new-item", list, "an-item", "text");

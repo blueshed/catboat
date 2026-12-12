@@ -1,4 +1,4 @@
-import { define, drop, template, Thing } from "lightsail/thing";
+import { define, drop, template, Thing } from "catboat/thing";
 
 const display = template(`<span part="words"></span>${drop("Stop sharing")}`);
 

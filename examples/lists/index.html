@@ -3,26 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Shared lists, built on lightsail." />
+    <meta name="description" content="Shared lists, built on catboat." />
     <title>Lists</title>
-    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/lightsail-icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/catboat-icon.svg" />
     <link rel="stylesheet" href="./lists.css" />
   </head>
   <body>
     <nav>
-      <lightsail-doc id="lists" doc="lists"></lightsail-doc>
+      <catboat-doc id="lists" doc="lists"></catboat-doc>
       <input id="new-list" placeholder="New list" aria-label="New list" />
-      <lightsail-doc
+      <catboat-doc
         id="members"
         doc="members"
         data-asks="Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them."
-      ></lightsail-doc>
+      ></catboat-doc>
       <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
       <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
     </nav>
     <main hidden>
       <a class="back" href="#">Lists</a>
-      <lightsail-doc id="list"></lightsail-doc>
+      <catboat-doc id="list"></catboat-doc>
       <input id="new-item" placeholder="Add" aria-label="Add an item" />
       <input id="new-share" placeholder="Share with" aria-label="Share with" />
     </main>

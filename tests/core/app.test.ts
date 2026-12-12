@@ -1,12 +1,12 @@
-// `lightsail/app`'s store, held by one server at a time: started twice on one store, the second is refused in
+// `catboat/app`'s store, held by one server at a time: started twice on one store, the second is refused in
 // words; one left by a process that has gone, or by another machine, is taken over.
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 
-import { database } from "lightsail/app";
+import { database } from "catboat/app";
 
-const dir = mkdtempSync(`${tmpdir()}/lightsail-app-`);
+const dir = mkdtempSync(`${tmpdir()}/catboat-app-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const said = (file: string) => readFileSync(`${file}.pid`, "utf8");
 
@@ -65,7 +65,7 @@ test("a store's process gone, or another machine's, or said in no words, is take
 
 test("a store's process that ends takes its own away, and leaves one another has (review 024)", async () => {
   const end = async (file: string, then = "") => {
-    const run = `const { database } = await import("lightsail/app"); database(${JSON.stringify(file)}); ${then}`;
+    const run = `const { database } = await import("catboat/app"); database(${JSON.stringify(file)}); ${then}`;
     expect(await Bun.spawn(["bun", "-e", run]).exited).toBe(0);
     return existsSync(`${file}.pid`);
   };

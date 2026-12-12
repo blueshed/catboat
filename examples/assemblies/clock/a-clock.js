@@ -1,4 +1,4 @@
-const { Thing, define, template } = lightsail;
+const { Thing, define, template } = catboat;
 const display = template(`<svg part="face" viewBox="0 0 400 400" role="img"></svg>`);
 
 /** The time where a zone says (the browser's own, where none is said): its hours, minutes and seconds. */

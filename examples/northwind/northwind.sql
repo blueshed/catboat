@@ -1,7 +1,7 @@
--- Northwind on lightsail: a trading company's orders, customers, products and suppliers, and who of its
+-- Northwind on catboat: a trading company's orders, customers, products and suppliers, and who of its
 -- staff sees which. Its map is docs/northwind/map.svg: a route is #/ and a doc's name.
 -- A rule a row must keep is on its table, named in the words a refusal says.
--- Who's in, and their links, are lightsail's (`members`). A member is one of the employees, by their name;
+-- Who's in, and their links, are catboat's (`members`). A member is one of the employees, by their name;
 -- a customer comes in by their own link, to their own company.
 -- Money is whole cents; a discount a whole percent.
 create table if not exists employee (

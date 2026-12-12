@@ -14,12 +14,12 @@ Shown working in `examples/northwind/northwind.sql` (`staff`, `us`, `link`, `ski
 
 ## The members
 
-`members(db, sql, { secret, root, said })` puts lightsail's trust network around the app's SQL: how it works, its
+`members(db, sql, { secret, root, said })` puts catboat's trust network around the app's SQL: how it works, its
 rules and its doc's fields, are `docs/guide.md`'s (The trust network). `root`, the first member's link, must not be
 empty. An app whose people are its members (lists) needs nothing more; what an app adds is here.
 - What goes with a member who is removed is a trigger `before delete on member`. In lists, their lists move up to
   whoever invited them.
-- A member's row is `lightsail/a-member`, in `<the-members>` or in the page's own `<lightsail-doc doc="members">`.
+- A member's row is `catboat/a-member`, in `<the-members>` or in the page's own `<catboat-doc doc="members">`.
   What the app's rows say of their own is said on that doc: `data-asks`, the question before one is removed
   (`{name}` is theirs; lists' says where their lists go), and `data-roles`, the fields shown by name beside theirs
   where they say 1 (the café's `front kitchen`).
@@ -57,7 +57,7 @@ select token, 'customer/' || id, null from customer;
 
 ## Sealed links
 
-Say a secret (`LINK_KEY`, which `app` reads) to keep links sealed: `app(db, sql)` gives the members and lightsail
+Say a secret (`LINK_KEY`, which `app` reads) to keep links sealed: `app(db, sql)` gives the members and catboat
 the same one. Then a copy of the store, without the secret, opens nothing.
 
 - `seal()` and `unseal()` are SQL functions with or without a secret. With no secret, they give back what they are given.

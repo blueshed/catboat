@@ -1,6 +1,6 @@
 // A blank page written before is brought forward by one assembly, from the code that is everyone's now, as an agent
 // reads it. Written before each doc's query was a view of its own (`doc_…`), its lists' and tasks' SQL made
-// `document` themselves, which lightsail now makes of every `doc_` view: lists' SQL is lists' as it is now. Written
+// `document` themselves, which catboat now makes of every `doc_` view: lists' SQL is lists' as it is now. Written
 // while the library took a page's html (`page.html`) and an agent's words (`lists.md`) as code, it holds them still
 // (`a-leftover`): a page's html and its script are made its web component (`home-page.js` at `/`,
 // `customer-page.js` at `/customer`), its own look said under it, and the words the `skill` doc; and what they

@@ -69,7 +69,7 @@ export function attrs(key: string | number, own: Fields): [string, string][] {
 }
 
 /** A thing a doc says twice, at any depth, with fields that differ: which it is would be whichever came last, so
- * it is a fault in the doc's query (said where an assembly is tried: `lightsail/assemblies`). */
+ * it is a fault in the doc's query (said where an assembly is tried: `catboat/assemblies`). */
 export function twice(things: Held[]): Held | undefined {
   const said = new Map<string, string>();
   for (const [t] of every(things)) {

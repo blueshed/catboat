@@ -1,6 +1,6 @@
 // What Northwind's things share: money said in dollars, a link to another doc by its route, and the
 // fields of a thing written where they stand, each a change of one of its fields.
-import { Thing } from "lightsail/thing";
+import { Thing } from "catboat/thing";
 
 /** Whole cents, said in dollars. */
 export const money = (cents: string | null) =>

@@ -2,7 +2,7 @@
 // never writes itself: it asks, by a `write` event the doc it's in hears. How things look is page.css
 // beside this, and the app's own stylesheet, by their parts.
 
-import type { Asked, LightsailDoc } from "./lightsail-doc.ts";
+import type { Asked, CatboatDoc } from "./catboat-doc.ts";
 
 /** A kind's display, parsed once and copied into each of its elements. */
 export const template = (html: string) => Object.assign(document.createElement("template"), { innerHTML: html });
@@ -126,7 +126,7 @@ export abstract class Thing extends HTMLElement {
 
   /** The doc it is in: what keeps a file for it (`keep`), and says where one it holds is read (`href`). */
   protected get doc() {
-    return this.closest<LightsailDoc>("lightsail-doc")!;
+    return this.closest<CatboatDoc>("catboat-doc")!;
   }
 
   /** Ask for some of its fields to change, or (null) to be taken away. Answers "" when it is done, or why it

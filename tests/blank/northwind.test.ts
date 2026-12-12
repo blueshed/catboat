@@ -7,14 +7,14 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import type { LightsailDoc } from "lightsail/doc";
-import { folder } from "lightsail/files";
+import type { CatboatDoc } from "catboat/doc";
+import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/northwind.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, sockets, until } from "../dom.ts";
 
-const dir = `${tmpdir()}/lightsail-blank-northwind-${process.pid}`;
+const dir = `${tmpdir()}/catboat-blank-northwind-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -59,7 +59,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(code["an-order.js"]).toContain(`import { money, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
   expect(code["home-page.js"]).toStartWith(
-    `import"lightsail/the-members";\nimport { mark } from "lightsail/route";\nimport { say } from "lightsail/said";\nimport { $, route } from "./route.js";\n`,
+    `import"catboat/the-members";\nimport { mark } from "catboat/route";\nimport { say } from "catboat/said";\nimport { $, route } from "./route.js";\n`,
   );
   expect(await tried(await write(door))).toMatchObject({
     says,
@@ -82,7 +82,7 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
   location.hash = "#/order/11074";
   await until(() => $(`#here > the-order[key="11074"]`), "the order");
   expect($("#list").getAttribute("doc")).toBe("orders");
-  void $<LightsailDoc>("#here").write("an-order-line", 16, { qty: 40 });
+  void $<CatboatDoc>("#here").write("an-order-line", 16, { qty: 40 });
   await until(() => part($(`#list > an-order[key="11074"]`), "figure").textContent === "$663.10", "heard beside");
   expect(part($("#here > the-order"), "figure").textContent).toBe("$663.10");
   expect(reload).not.toHaveBeenCalled();

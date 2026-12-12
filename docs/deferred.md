@@ -4,7 +4,7 @@ Written down while `src/` is small, and not built until a real app hits it.
 
 ## 1. What `doc_` views already cover
 
-`lightsail` asks one thing of an app: a SQLite view `doc_<name> (who, doc, kind, key, fields)` for
+`catboat` asks one thing of an app: a SQLite view `doc_<name> (who, doc, kind, key, fields)` for
 each kind of doc, queried one person and one doc at a time (`where who = ? and doc = ?`). That
 already covers two kinds of filtered reads with no new concept:
 
@@ -18,7 +18,7 @@ Two deferred todos sit right at this edge: 14, revisited as §A says, and 26, as
 - **Todo 14 (`examples/lists/lists.sql`):** `doc = 'list/' || id` can't always be pushed into an
   index on `id` (expression indexes help for child tables; keeping it inside the SQL view matches
   `docs/spec.md`'s rule).
-- **Todo 26 (`src/lightsail.ts`):** the open list or spec is named after `#`, which the server
+- **Todo 26 (`src/catboat.ts`):** the open list or spec is named after `#`, which the server
   never sees. Moving it into the URL path (`/list/1`, `/order/12`) lets `s.page()` fill it on the
   server too.
 
@@ -32,7 +32,7 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
 
 ## 3. Three shapes, when an app actually needs it
 
-1. **Keep `lightsail` for named live docs; serve ad-hoc reads beside it.**
+1. **Keep `catboat` for named live docs; serve ad-hoc reads beside it.**
    A plain `Bun.serve` route (`GET /search?q=…`, gated by `s.who(req.cookies.get("link"))`) runs a
    parameterized SQLite query and returns JSON or HTML.
    - **Pro:** zero growth in `src/`; one-off searches and reports don't add live diff cost to
@@ -42,7 +42,7 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
 2. **Keep the viewer's filter in SQL.**
    A `filter` row per `who` (e.g. `q = 'oat'`), written like any other thing; a `search` doc joins
    against `who`'s filter row (`where name like '%' || f.q || '%'`).
-   - **Pro:** pure `lightsail`, zero changes to `src/`, live updates and SSR included.
+   - **Pro:** pure `catboat`, zero changes to `src/`, live updates and SSR included.
    - **Con:** shared across a viewer's open tabs unless scoped per tab, and every write re-evaluates
      the search while it's open.
 
@@ -66,9 +66,9 @@ arbitrary date-range filtering, or paginated history.
 # Addendum (9 Dec 2026): what else was weighed against PocketBase
 
 Peter asked what would change the answer to "how is this not PocketBase?". Eight things were named.
-Four are built: the trust network as something an app takes (`lightsail/members`), links sealed at
-rest with an end (`lightsail/seal`), files (`lightsail/files`), and migrations
-(`lightsail/forward`). These are the remaining four, written down and not built. Where a todo
+Four are built: the trust network as something an app takes (`catboat/members`), links sealed at
+rest with an end (`catboat/seal`), files (`catboat/files`), and migrations
+(`catboat/forward`). These are the remaining four, written down and not built. Where a todo
 already says it, the todo is named.
 
 ## A. A write's cost that doesn't grow with what's open (todos 14, 122)
@@ -107,7 +107,7 @@ A write keeps no trace. An agent has a `who` of its own (`agent/<id>`), so the S
 hand, and nothing writes it down. PocketBase doesn't have this either, so it would be a lead, not a
 catching up.
 
-1. **`lightsail` keeps a log.** One row a write: when, who, the doc, the kind, the id, and what was
+1. **`catboat` keeps a log.** One row a write: when, who, the doc, the kind, the id, and what was
    told. Kept after the write, in the same transaction.
    - **Pro:** every app has it, and nothing can write around it.
    - **Con:** it grows for ever unless something trims it; and a body may hold what shouldn't be
@@ -123,10 +123,10 @@ A log is also a doc: who may read it is the SQL view's to say, as with anything.
 ## D. Something to start from
 
 A new app starts on blank, outside this repo, with `bun create blueshed/blank` or Railway's template
-(`docs/create.md`), and takes lightsail from GitHub by its tag. It isn't on npm: `package.json` says `private`.
+(`docs/create.md`), and takes catboat from GitHub by its tag. It isn't on npm: `package.json` says `private`.
 Whoever chooses between this and PocketBase weighs that against a single binary and a dashboard.
 
-1. **Publish it** (`bun add lightsail`): the exports are already said in `package.json`.
+1. **Publish it** (`bun add catboat`): the exports are already said in `package.json`.
 
 Not weighed: an admin screen, or a REST API for each table. Those would make it a smaller
 PocketBase. The store is one file, and SQLite's own tools read it (its links apart, when sealed).
@@ -137,7 +137,7 @@ PocketBase. The store is one file, and SQLite's own tools read it (its links apa
 
 # Addendum (12 Dec 2026): external side effects and background work (todo 25)
 
-A write in lightsail is local and synchronous: SQLite triggers never call out over the network, and
+A write in catboat is local and synchronous: SQLite triggers never call out over the network, and
 an assembly in `blank` intentionally carries no server-side scripts, secrets, or outbound HTTP.
 
 When an app needs external side effects — payments, email, webhooks, retries on transient `503`s,
@@ -150,7 +150,7 @@ or waking an agent when it is its turn (todo 25) — the boundary is an **outbox
    SQLite, and writes the outcome back into the store (`status = 'done'` or `'failed'`) as an
    ordinary write.
 
-What is deferred is a built-in notification or webhook hook so lightsail itself can wake a worker
+What is deferred is a built-in notification or webhook hook so catboat itself can wake a worker
 or an agent when a doc changes, instead of polling or waiting for a person to say go.
 
 **When:** a real app needs unattended retries, scheduled work, or agents woken automatically on a
@@ -200,7 +200,7 @@ shared machine (20).
   door gives now ends with its agent's link.)
 - **Each agent's link has a limit of its own (135, from 115).** What a keeper has kept that no doc holds is counted
   by who kept it, and an agent's who is its link's (`agent/<id>`), so a member with three agents may keep four
-  times as much. Counted by member instead, lightsail would read members' `asks`, which it doesn't ask of an app
+  times as much. Counted by member instead, catboat would read members' `asks`, which it doesn't ask of an app
   (it asks for `link (token, who, label)` alone), and it would fence agents where nothing has gone wrong.
 
 **When:** films or files bigger than `max` (34), a key that has got out (36), a page where an end must show at
@@ -254,7 +254,7 @@ What the examples could do better, and none of it the library's:
 
 What a doc works out is its query's: a total or a count is SQL in its view, and after every write each open doc is
 asked again (runtime 9), so it stays right with nothing more. limakilo built `src/through.ts` to find which records a
-change reaches; lightsail gets that from the delta. Two ways past plain SQL were weighed (12 Dec 2026):
+change reaches; catboat gets that from the delta. Two ways past plain SQL were weighed (12 Dec 2026):
 
 - **A function in TypeScript, called from SQL (130).** Bun's `db.function()` gives SQL a function of the server's;
   the library has two already, `seal` and `unseal` (`src/seal.ts`). An app's own would be code on the server, which
@@ -272,7 +272,7 @@ change reaches; lightsail gets that from the delta. Two ways past plain SQL were
 pips (blueshed/pips) is where the idea began: a node's code, run where it says (`@browser`), a generator yielding a
 value and when to yield again (`yield { value, delay }`); its Swiss clock is one, in `pears.db` at `/swiss_clock`.
 blueshed/apples_pears `pears.md` says it as a rule: "A value only ever changes by a yield", and a node that yields
-unprompted is a source. In lightsail such a generator is a web component's own, in an assembly: what it draws is the
+unprompted is a source. In catboat such a generator is a web component's own, in an assembly: what it draws is the
 page's, and nothing of it crosses the socket.
 
 **When:** a computed field SQL can't say readably (130, 131), or people who aren't developers want to write one

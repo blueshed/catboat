@@ -1,4 +1,4 @@
-const { asks, define, drop, template, Thing } = lightsail;
+const { asks, define, drop, template, Thing } = catboat;
 const display = template(
   `<input part="name" aria-label="This task's name" /><button part="does again">Start again</button>` +
     `<span part="modes" role="group" aria-label="Run it or edit it"><button part="does run">Run</button><button part="does edit">Edit</button></span>` +

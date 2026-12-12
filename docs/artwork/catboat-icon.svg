@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" role="img" aria-label="catboat">
+  <title>catboat</title>
+  <style>
+    .ring  { fill: none; stroke: #a3b2c7; stroke-width: 18.3; }
+    .sail  { fill: #a3b2c7; }
+    .ink   { fill: #666666; }
+    .line  { fill: none; stroke: #666666; stroke-linecap: round; }
+    .hull  { fill: #3e5b84; }
+    .sheer { fill: none; stroke: #a3b2c7; stroke-width: 11; stroke-linecap: round; opacity: 0.65; }
+    .eye   { fill: #ffffff; }
+    .pupil { fill: #2b4366; }
+    .glint { fill: #ffffff; }
+    .nose  { fill: #ffffff; }
+
+    @media (prefers-color-scheme: dark) {
+      .ink   { fill: #bfc5cd; }
+      .line  { stroke: #bfc5cd; }
+      .hull  { fill: #94add1; }
+      .eye   { fill: #eef2f7; }
+      .nose  { fill: #333942; }
+    }
+  </style>
+
+  <circle class="ring" cx="319.5" cy="319" r="274.4" />
+
+  <path class="sail" d="M416 175 L228 136 C176 218 164 312 174 404 H416 Z" />
+  <line class="line" x1="426" y1="126" x2="426" y2="430" stroke-width="20" />
+  <path class="line" d="M168 418 C118 394 118 340 150 322" stroke-width="24" />
+  <path class="ink" d="M178 430 C176 376 178 346 186 326 L192 262 C193 252 204 249 212 256 L242 290 C258 284 276 284 292 290 L322 256 C330 249 341 252 342 262 L348 326 C356 346 358 376 356 430 Z" />
+  <circle class="eye" cx="234" cy="352" r="25" />
+  <circle class="eye" cx="304" cy="352" r="25" />
+  <circle class="pupil" cx="242" cy="352" r="14" />
+  <circle class="pupil" cx="312" cy="352" r="14" />
+  <circle class="glint" cx="247" cy="346" r="5" />
+  <circle class="glint" cx="317" cy="346" r="5" />
+  <path class="nose" d="M259 384 H281 L270 397 Z" />
+  <path class="hull" d="M128 430 H512 C486 496 418 526 320 526 C222 526 154 496 128 430 Z" />
+  <line class="sheer" x1="158" y1="454" x2="482" y2="454" />
+</svg>

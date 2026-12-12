@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1144" width="100%" role="img" aria-labelledby="t d">
-<title id="t">lightsail's two loops (docs/spec.md), 12 phases and 6 phases, with the open todos on each</title>
+<title id="t">catboat's two loops (docs/spec.md), 12 phases and 6 phases, with the open todos on each</title>
 <desc id="d">The runtime loop: from The subscribe to The web component, again; The building loop: from The app as it stands to The app, again, four to a row; then what sits beside the loops.</desc>
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
@@ -15,7 +15,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 </style>
 <rect id="bg" width="100%" height="100%"/>
 <defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
-<text class="h l t" x="30" y="28">lightsail, phase by phase</text>
+<text class="h l t" x="30" y="28">catboat, phase by phase</text>
 <text class="s l" x="30" y="96">The runtime loop</text>
 <g class="ls"><rect x="30" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="130">The subscribe</text>
@@ -155,7 +155,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>
 <g class="ls"><rect x="590" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="618" y="60">Purple: lightsail does it</text>
+<text class="n l t" x="618" y="60">Purple: catboat does it</text>
 <g class="side"><rect x="790" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="818" y="60">Grey: beside the loops</text>
 <text class="s l" x="30" y="1120">The numbers on each are its open todos, from todo.jsonl.</text>

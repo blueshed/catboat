@@ -6,8 +6,8 @@ import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { lightsail } from "lightsail";
-import { members } from "lightsail/members";
+import { catboat } from "catboat";
+import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import { rev } from "../../src/delta.ts";
@@ -19,7 +19,7 @@ function start() {
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
   db.run(`insert into share (list, member) values (1, 2)`);
   db.run(`insert into item (list, text) values (1, 'milk'), (2, 'saw')`);
-  const s = lightsail(db);
+  const s = catboat(db);
   for (const [who, doc] of [
     [1, "lists"],
     [1, "list/1"],
@@ -133,13 +133,13 @@ test("after many writes, of every kind and by every hand, no doc anyone has open
 });
 
 test("a write by another connection to the store asks every open doc again, as no trigger here notes it", () => {
-  const file = `${tmpdir()}/lightsail-touched-${process.pid}.sqlite`;
+  const file = `${tmpdir()}/catboat-touched-${process.pid}.sqlite`;
   try {
     const db = new Database(file);
     db.run(`pragma journal_mode = wal`);
     members(db, sql, { root: "foo" });
     db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
-    const s = lightsail(db);
+    const s = catboat(db);
     s.open(1, "lists");
     s.open(1, "members");
     // another hand on the same file: a script beside the server, or sqlite3 on the volume

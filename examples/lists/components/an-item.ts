@@ -1,4 +1,4 @@
-import { CLIP, define, drop, icon, template, Thing } from "lightsail/thing";
+import { CLIP, define, drop, icon, template, Thing } from "catboat/thing";
 
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>` +

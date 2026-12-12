@@ -3,8 +3,8 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
+import { type Catboat, Unchanged, viewOf, type Who } from "./catboat.ts";
 import skill from "./door.md" with { type: "text" };
-import { type Lightsail, Unchanged, viewOf, type Who } from "./lightsail.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -35,8 +35,8 @@ const FILE = tool(
 /** The app's own words for an agent go after the door's: first its `skill` doc, as the member the link
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
  * do, not what someone might; then what is `said` to everyone. An app that keeps files says where an agent may
- * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
-export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link: string) => object) {
+ * (`file`: `paths(s)`, of `catboat/files`), and the door has one more tool. */
+export function door(s: Catboat, said = "", file?: (me: Who, at: string, link: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
   function call(me: Who, name: string, a: Record<string, any>, at: string, link: string): unknown {
     const tool = tools.find((t) => t.name === name);
@@ -102,7 +102,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
         return done({
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: "lightsail", version },
+          serverInfo: { name: "catboat", version },
           instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
         });
       case "ping":

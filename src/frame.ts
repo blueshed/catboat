@@ -1,9 +1,9 @@
-// The page inside a frame trying an assembly (`lightsail/an-assembly`): a frame of no origin of its own, with
+// The page inside a frame trying an assembly (`catboat/an-assembly`): a frame of no origin of its own, with
 // nothing of the page that holds it but what it is told. Its socket is that page: what it says is passed on,
 // marked as the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the
-// assembly made, and its docs and their elements are lightsail's as anywhere.
+// assembly made, and its docs and their elements are catboat's as anywhere.
 import "./relay.ts";
-import "./lightsail-doc.ts";
+import "./catboat-doc.ts";
 import "./said.ts";
 import { Part } from "./code.ts";
 import "./the-members.ts";

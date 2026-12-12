@@ -1,6 +1,6 @@
 -- Lists: what is committed. A rule a row must keep is on its table, named in the words a refusal says.
 -- A column that holds an id says so (integer): joined to an id, only then can its index be used.
--- Who's in, and their links, are lightsail's (`members`): its tables are made before this is run, and
+-- Who's in, and their links, are catboat's (`members`): its tables are made before this is run, and
 -- `member`, `asks` and `members` are its.
 create table if not exists list (
   id integer primary key,
@@ -17,7 +17,7 @@ create table if not exists item (
   list integer references list,
   text constraint "an item needs words" check (text is not null and trim(text) <> ''),
   done integer default 0 constraint "an item is done or it isn't" check (done is not null and done in (0, 1)),
-  -- a file it holds, by its name: kept by lightsail's `files`, and let out through the list
+  -- a file it holds, by its name: kept by catboat's `files`, and let out through the list
   file constraint "a file is one that was kept here" check (file is null or file glob 'file:*.*' and file not glob '*[^0-9a-z:.]*')
 );
 

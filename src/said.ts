@@ -21,7 +21,7 @@ function notices() {
 notices();
 
 /** Say a notice: there while its animation runs, and gone when it ends; a new one takes its place. "" says
- * nothing. A page with no animation for it (no `lightsail/page.css`) has it there as long, and then gone. */
+ * nothing. A page with no animation for it (no `catboat/page.css`) has it there as long, and then gone. */
 export function notice(words: string) {
   if (!words) return;
   const p = document.createElement("p");

@@ -11,7 +11,7 @@ import tables from "./members.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
 
 export type Options = {
-  /** What links are sealed with, if they are (`LINK_KEY`): as `lightsail(db, secret)` is told. */
+  /** What links are sealed with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
   secret?: string;
   /** The first member's link: it is said, not made. */
   root: string;
@@ -36,11 +36,11 @@ function docs(on: Database) {
 /** What a copy of a store seals with, where the store is sealed: one for every copy, made new at each start. */
 const COPY = crypto.randomUUID();
 
-/** The app's SQL: as it is, or as a store says it (`lightsail/assemblies`: what is everyone's of its migrations). */
+/** The app's SQL: as it is, or as a store says it (`catboat/assemblies`: what is everyone's of its migrations). */
 export type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
- * again: on this store, or on a copy of it (`lightsail/assemblies` tries an assembly so). */
+ * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */
 export function members(db: Database, sql: SQL, { secret, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, secret ?? "");

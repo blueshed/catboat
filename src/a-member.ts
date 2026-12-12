@@ -1,4 +1,4 @@
-// A member, drawn: one row, for any app whose members are lightsail's (`lightsail/members`), in `lightsail/the-members`
+// A member, drawn: one row, for any app whose members are catboat's (`catboat/members`), in `catboat/the-members`
 // or in the app's own place for its members' doc. What an app's rows say of their own, it says on that doc, as the page's
 // attributes: `data-asks`, the question before one is removed (`{name}` is theirs), and `data-roles`, the fields shown by
 // name beside theirs where they say 1 (the café's `front kitchen`).

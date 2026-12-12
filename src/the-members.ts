@@ -7,10 +7,10 @@
 //   <the-members as="avatar|strip|list" no-agents agent-invite>
 //     <a slot="mine" href="#/me">My page</a>
 //   </the-members>
-import "./lightsail-doc.ts";
+import "./catboat-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
-import type { LightsailDoc } from "./lightsail-doc.ts";
+import type { CatboatDoc } from "./catboat-doc.ts";
 import { define, icon, PERSON, typed } from "./thing.ts";
 
 /** The first letter of a name, to stand for its member; none, the person icon. */
@@ -21,7 +21,7 @@ export class TheMembers extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
   readonly #watch = new MutationObserver(() => this.#draw());
   get #members() {
-    return this.querySelector<LightsailDoc>(`:scope > lightsail-doc`);
+    return this.querySelector<CatboatDoc>(`:scope > catboat-doc`);
   }
 
   constructor() {
@@ -49,7 +49,7 @@ export class TheMembers extends HTMLElement {
     // the doc it holds is the page's, if it gave one (so it is filled on first paint); else its own. A
     // browser may say the element is in the page before what is in it is, so it looks once that is said
     queueMicrotask(() => {
-      if (!this.#members) this.append(document.createElement("lightsail-doc"));
+      if (!this.#members) this.append(document.createElement("catboat-doc"));
       if (this.#members!.getAttribute("doc") !== "members") this.#members!.setAttribute("doc", "members");
     });
     this.attributeChangedCallback();

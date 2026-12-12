@@ -1,4 +1,4 @@
-import { asks, define, template } from "lightsail/thing";
+import { asks, define, template } from "catboat/thing";
 
 import { field, Fields, link, money } from "./fields.ts";
 

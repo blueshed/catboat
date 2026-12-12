@@ -1,15 +1,15 @@
-// `lightsail/route`, in happy-dom, with no server: a route names docs, and the page's places are told them.
+// `catboat/route`, in happy-dom, with no server: a route names docs, and the page's places are told them.
 // A list, and a thing's own doc beside it, its row marked and the way back to it named; a page of one
 // place; and the nav's link to where the page is, marked.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { enter, leave } from "../dom.ts";
 
-let route: typeof import("lightsail/route").route;
+let route: typeof import("catboat/route").route;
 
 beforeAll(async () => {
   enter("http://localhost/");
-  ({ route } = await import("lightsail/route"));
+  ({ route } = await import("catboat/route"));
 });
 afterAll(leave);
 

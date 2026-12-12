@@ -1,7 +1,7 @@
-import { app, database, dev } from "lightsail/app";
-import { door } from "lightsail/door";
-import { files, folder, paths, type Store } from "lightsail/files";
-import { forward, has } from "lightsail/forward";
+import { app, database, dev } from "catboat/app";
+import { door } from "catboat/door";
+import { files, folder, paths, type Store } from "catboat/files";
+import { forward, has } from "catboat/forward";
 
 import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does

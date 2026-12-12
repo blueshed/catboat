@@ -1,9 +1,9 @@
-// An assembly waiting, drawn: one row, for the page of an app grown from blank (`lightsail/assemblies`). Try opens
+// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Try opens
 // the page as it would be with the assembly, in a frame: a frame of no origin of its own (`sandbox`), so what the
 // assembly runs there can't reach this page, its link, or its socket. The frame's socket is this page's
 // (`src/frame.ts`): what it says goes on this page's socket marked as the assembly's, and the server answers
 // from a copy of the store of this person's own, with the assembly made. Nothing in this page runs it.
-import type { LightsailDoc } from "./lightsail-doc.ts";
+import type { CatboatDoc } from "./catboat-doc.ts";
 import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
@@ -46,7 +46,7 @@ export class AnAssembly extends Thing {
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
-  #from: LightsailDoc | null = null;
+  #from: CatboatDoc | null = null;
 
   constructor() {
     super(display);
@@ -96,7 +96,7 @@ export class AnAssembly extends Thing {
 
   /** Open the page with this assembly, in its frame. */
   async show() {
-    this.#from = this.closest<LightsailDoc>("lightsail-doc");
+    this.#from = this.closest<CatboatDoc>("catboat-doc");
     addEventListener("message", this.#heard);
     addEventListener("try", this.#told);
     this.#dialog.showModal();
@@ -111,8 +111,8 @@ export class AnAssembly extends Thing {
     const js = (await framed()).replaceAll("</script", "<\\/script");
     this.#frame.srcdoc =
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
-      `<lightsail-doc id="code" doc="code"></lightsail-doc>` +
-      `<header class="shell"><the-members id="shell-members" as="avatar"><lightsail-doc id="members" doc="members"></lightsail-doc></the-members></header>` +
+      `<catboat-doc id="code" doc="code"></catboat-doc>` +
+      `<header class="shell"><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
       `<p id="no" role="status"></p>` +
       `<script type="module">${js}</script></body></html>`;
   }

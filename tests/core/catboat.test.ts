@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { lightsail, OPEN } from "lightsail";
-import { forward, has } from "lightsail/forward";
-import { seals } from "lightsail/seal";
+import { catboat, OPEN } from "catboat";
+import { forward, has } from "catboat/forward";
+import { seals } from "catboat/seal";
 
 import { lists } from "../../examples/lists/server.ts";
 import { enter, leave } from "../dom.ts";
@@ -487,7 +487,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   ]);
   // the skill, and the app's own words after it
   const skill = await claude.call("read_skill");
-  expect(skill).toContain("# A lightsail doc, through its door");
+  expect(skill).toContain("# A catboat doc, through its door");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
   const post = (body: string) => fetch(at + link.fields!.path, { method: "POST", body });
@@ -678,7 +678,7 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
 });
 
 test("a store from before agents had a who of their own, or links were sealed, is brought forward", async () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-old-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-old-${process.pid}.sqlite`;
   const old = new (require("bun:sqlite").Database)(file);
   old.run(`create table member (id integer primary key, name unique, inviter integer)`);
   old.run(`create table link (id integer primary key, token unique, who integer, label)`);
@@ -732,6 +732,10 @@ test("with a key said, a link is kept sealed: the store holds none as it is, and
     null,
   ]);
   expect(other.seal(link)).not.toBe(kept);
+  // sealed as it was when catboat was named lightsail: a store sealed then opens its links (0.2.0)
+  const then = "sealed.bUrY2pbLk5qbhpU1stPWiZ7OXAU9wAGgSk6F2w";
+  const fixed = seals(new Database(":memory:"), "a fixed key");
+  expect([fixed.seal("a fixed link"), fixed.unseal(then)]).toEqual([then, "a fixed link"]);
   // however a link is made, it isn't kept as it is
   expect(() => db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow("a link is kept sealed");
 });
@@ -755,7 +759,7 @@ test("a link made for an agent may have an end", async () => {
   // given a later end it opens again; an end that is no moment is refused
   const edit = (body: object) => peter.say({ doc: "members", kind: "a-link", key: link.key, fields: body });
   expect((await edit({ until: "2999-01-01T00:00:00Z" })).fields).toMatchObject({ ended: null });
-  expect(await greets(link.fields!.path)).toBe("lightsail");
+  expect(await greets(link.fields!.path)).toBe("catboat");
   expect(await edit({ until: "2999-01-01" })).toEqual(no("until is a moment, as 2027-01-31T00:00:00Z"));
   // replaced, it keeps its end; with none, it doesn't end
   const [gone, anew] = await peter.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
@@ -763,10 +767,10 @@ test("a link made for an agent may have an end", async () => {
   expect(
     (await peter.say({ doc: "members", kind: "a-link", key: anew!.key, fields: { until: null } })).fields,
   ).toMatchObject({ until: null, ended: null });
-  expect(await greets(anew!.fields!.path)).toBe("lightsail");
+  expect(await greets(anew!.fields!.path)).toBe("catboat");
   // and says which version it is, as package.json does (review 024)
   expect((await agent(anew!.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
-    name: "lightsail",
+    name: "catboat",
     version: (await import("../../package.json")).version,
   });
 });
@@ -794,7 +798,7 @@ test("an invitation may be an agent's: a member itself, who comes in by the door
 });
 
 test("another key than a store's links were sealed with is said at the start; a member with no link is given one", () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-key-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-key-${process.pid}.sqlite`;
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const first = lists(file, 0, "foo", "one key");
   first.db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
@@ -817,7 +821,7 @@ test("another key than a store's links were sealed with is said at the start; a 
 });
 
 test("a key said once a store has links seals them all, one past its end too, which opens given its days again", () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-ended-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-ended-${process.pid}.sqlite`;
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const plain = lists(file, 0, "foo");
   plain.db.run(
@@ -887,21 +891,21 @@ test("a store is brought forward a step at a time: each run once, kept with its 
 });
 
 test("a secret is said once for a store: asked again it is the same, and said two ways it stops", async () => {
-  const { members } = await import("lightsail/members");
-  const { plain } = await import("lightsail/seal");
+  const { members } = await import("catboat/members");
+  const { plain } = await import("catboat/seal");
   const sql = "";
   // said to the members, the join has it without being told
   const sealed = new Database(":memory:");
   members(sealed, sql, { secret: "a key", root: "foo" });
-  expect(lightsail(sealed).who("foo")).toBe(1);
-  expect(lightsail(sealed, "a key").who("foo")).toBe(1);
+  expect(catboat(sealed).who("foo")).toBe(1);
+  expect(catboat(sealed, "a key").who("foo")).toBe(1);
   // half an app sealing and half not would open nothing and say nothing: it says so, either way round
-  expect(() => lightsail(sealed, "another")).toThrow("this one was told two things");
-  expect(() => lightsail(sealed, "")).toThrow("this one was told two things");
+  expect(() => catboat(sealed, "another")).toThrow("this one was told two things");
+  expect(() => catboat(sealed, "")).toThrow("this one was told two things");
   const open = new Database(":memory:");
   members(open, sql, { root: "foo" });
-  expect(lightsail(open).who("foo")).toBe(1);
-  expect(() => lightsail(open, "a key")).toThrow("this one was told two things");
+  expect(catboat(open).who("foo")).toBe(1);
+  expect(() => catboat(open, "a key")).toThrow("this one was told two things");
   // SQL as it reads with no key: `seal` and `unseal` gone, whatever is inside them left
   expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
@@ -914,8 +918,8 @@ test("a secret is said once for a store: asked again it is the same, and said tw
 });
 
 test("an app's words for its door are its `skill` document, as the asker reads it, then what is said to all", async () => {
-  const { members } = await import("lightsail/members");
-  const { door } = await import("lightsail/door");
+  const { members } = await import("catboat/members");
+  const { door } = await import("catboat/door");
   // the skill is written for its reader: here, by their name; a member named Nobody is told nothing of their own
   const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, key, fields) as
     select a.who, 'skill', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
@@ -924,7 +928,7 @@ test("an app's words for its door are its `skill` document, as the asker reads i
     from asks a join member m on m.id = a.member where m.name <> 'Nobody';`;
   const db = new Database(":memory:");
   members(db, sql, { root: "foo" });
-  const s = lightsail(db);
+  const s = catboat(db);
   // Root makes a link for an agent, as the members' panel does: the agent reads as Root
   s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   const path = s.open(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
@@ -957,15 +961,15 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   expect(s.list(1)).toContain("members");
 });
 
-test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs lightsail", () => {
+test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs catboat", () => {
   const dir = require("node:os").tmpdir();
   const read = (key: string) => {
-    const file = `${dir}/lightsail-plain-${process.pid}-${key || "none"}.sqlite`;
+    const file = `${dir}/catboat-plain-${process.pid}-${key || "none"}.sqlite`;
     const { db, server } = lists(file, 0, "foo", key);
     db.run(`insert into doc_members (who, doc, kind, fields) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
     server.stop(true);
     db.close();
-    // another connection, as `sqlite3` or a backup tool would be: it knows nothing of lightsail
+    // another connection, as `sqlite3` or a backup tool would be: it knows nothing of catboat
     const other = new Database(file);
     try {
       return other.query(`select count(*) n from docs where who = 1 and doc = 'members'`).get();
@@ -983,7 +987,7 @@ test("the example doesn't start without its first link", () => {
 });
 
 test("with no key said a link is kept as it is; a key said later seals each where it stands; and then it is needed", async () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-nokey-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-nokey-${process.pid}.sqlite`;
   const door = async (port: number, link: string) =>
     (await fetch(`http://localhost:${port}/mcp/${link}`, { method: "POST", body: "{}" })).status;
   // no key: among people who trust each other, a link is kept as it is, and SQL's `seal` says what it's given
@@ -1030,7 +1034,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   const revs = (html: string) => {
     const out: Record<string, string | null> = {};
     new HTMLRewriter()
-      .on("lightsail-doc", {
+      .on("catboat-doc", {
         element(el) {
           out[el.getAttribute("id")!] = el.getAttribute("rev");
         },
@@ -1090,13 +1094,13 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
 
   // in production (`fresh = false`) the shell is fetched once and kept
   let shells = 0;
-  const prod = lightsail(db);
+  const prod = catboat(db);
   const srv = Bun.serve({
     port: 0,
     routes: {
       ...prod.page("/", () => {
         shells++;
-        return new Response(`<lightsail-doc doc="lists"></lightsail-doc>`, {
+        return new Response(`<catboat-doc doc="lists"></catboat-doc>`, {
           headers: { "content-type": "text/html" },
         });
       }),
@@ -1119,7 +1123,7 @@ test("a page asks in a dialog of its own, never the browser's", async () => {
   await leave();
 });
 
-test("lightsail runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
+test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
   const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
   expect(pkg.dependencies).toBeUndefined();
   expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
@@ -1135,7 +1139,7 @@ test("every `bun run` the README tells a visitor to try is a script", async () =
 
 test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {
   const db = new Database(":memory:");
-  const { members } = require("lightsail/members");
+  const { members } = require("catboat/members");
   const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
   // a second doc whose things are of the same kind as a list's, with a rule of its own
   const pantry = `create table if not exists jar (id integer primary key, text, done default 0);
@@ -1146,7 +1150,7 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
       update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
   members(db, `${sql}\n${pantry}`, { root: "foo" });
-  const s = lightsail(db);
+  const s = catboat(db);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk" } });
   db.run(`insert into jar (text) values ('rice')`);

@@ -1,4 +1,4 @@
-import { define, template, Thing } from "lightsail/thing";
+import { define, template, Thing } from "catboat/thing";
 
 const LABELS: Record<string, string> = { in: "Waiting", fired: "Fired", up: "Up" };
 const NEXT: Record<string, [string, string]> = { in: ["Fire", "fired"], fired: ["Bump", "up"] };

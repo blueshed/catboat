@@ -13,9 +13,9 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 ## The order
 
 ```ts
-const db = database(file);                                    // lightsail/app: the store, one server's alone
+const db = database(file);                                    // catboat/app: the store, one server's alone
 forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
-const { s } = app(db, sql);                                  // the app's SQL inside who's in, then lightsail
+const { s } = app(db, sql);                                  // the app's SQL inside who's in, then catboat
 if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
 Bun.serve({
   port,
@@ -29,7 +29,7 @@ Bun.serve({
 });
 ```
 
-- `database`, `app` and `dev` are `lightsail/app`'s. `app` calls `members` and then `lightsail`, both with the same
+- `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members` and then `catboat`, both with the same
   secret, and reads `ROOT_TOKEN` and `LINK_KEY` unless it is told them: `app(db, sql, { root, secret, said })`.
 - Run steps (`forward`) between `database` and `app`, because they change the tables the SQL then reads.
 - Put a new store's rows in after `app`, which made their tables.
@@ -37,7 +37,7 @@ Bun.serve({
 
 ## Pages
 
-- `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<lightsail-doc doc>` in it arrives
+- `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<catboat-doc doc>` in it arrives
   filled with that doc's things, for whoever opens it.
 - `fresh: dev` reads the page again at each request. Without it, the page is read once.
 - `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link first, by the

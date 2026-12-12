@@ -1,4 +1,4 @@
-// The page's words (`lightsail/said`): a refusal on its one line until something is written; a notice at its top,
+// The page's words (`catboat/said`): a refusal on its one line until something is written; a notice at its top,
 // heard as it is said, and gone once its animation ends.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -11,7 +11,7 @@ beforeAll(() => {
 afterAll(leave);
 
 test("a refusal stays on the line until a write; a notice is said at the top, one at a time, until it has been seen", async () => {
-  const { notice, say } = await import("lightsail/said");
+  const { notice, say } = await import("catboat/said");
   // where a notice is said is there before anything is, so what it says is heard
   const at = document.getElementById("said")!;
   expect([at.getAttribute("role"), at.textContent]).toEqual(["status", ""]);
@@ -38,12 +38,12 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
 });
 
 test("an empty notice says nothing; one with no animation to end is gone as long after (review 024)", async () => {
-  const { notice } = await import("lightsail/said");
+  const { notice } = await import("catboat/said");
   const at = document.getElementById("said")!;
   notice("Items go in aisles");
   notice("");
   expect(at.innerHTML).toBe("<p>Items go in aisles</p>");
-  // this page has no lightsail/page.css, so no animation: it is taken away after the animation's six seconds
+  // this page has no catboat/page.css, so no animation: it is taken away after the animation's six seconds
   const later = spyOn(globalThis, "setTimeout");
   notice("Orders ring in");
   const [[gone, after]] = later.mock.calls as unknown as [[() => void, number]];

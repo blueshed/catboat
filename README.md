@@ -1,16 +1,18 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/artwork/lightsail-logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/artwork/lightsail-logo-light.svg" />
-    <img alt="lightsail" src="docs/artwork/lightsail-logo-light.svg" width="256" height="72" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/artwork/catboat-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/artwork/catboat-logo-light.svg" />
+    <img alt="catboat" src="docs/artwork/catboat-logo-light.svg" width="256" height="72" />
   </picture>
 </h1>
 
 **Realtime multiplayer apps on SQLite — built for small groups and their AI agents.**
 
-Lightsail turns a single SQLite file, its store, into a live, multiplayer web app with invite-only auth, file
+CatBoat turns a single SQLite file, its store, into a live, multiplayer web app with invite-only auth, file
 uploads, and a built-in MCP server for AI agents. There is no build pipeline, no ORM, and zero runtime
 dependencies — just [Bun](https://bun.sh), SQLite, and standard Web Components.
+
+It was named lightsail until 0.2.0; what a store kept under that name still runs.
 
 Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
 app while you use it. Every schema and UI change is tested on an in-memory copy of your store,
@@ -23,8 +25,8 @@ previewed in a sandboxed iframe, and shipped live only when a human clicks **App
 Requires [Bun](https://bun.sh) — nothing else to install or run.
 
 ```bash
-git clone https://github.com/blueshed/lightsail
-cd lightsail
+git clone https://github.com/blueshed/catboat
+cd catboat
 bun install
 bun run dev
 ```
@@ -80,21 +82,21 @@ assemblies, each a migration, web components and a description of the change for
 
 ---
 
-## Why Lightsail?
+## Why CatBoat?
 
 - **SQL is your entire backend.** Define a SQLite view for each doc, saying who can see what, and
   `INSTEAD OF` triggers on it for who can change what. Reads, writes, permissions, validation messages, and
   realtime deltas all come from those views.
 - **Realtime by default, no frontend framework.** Pages arrive server-side rendered and stay synced
-  over WebSockets via standard Web Components (`<lightsail-doc>`).
+  over WebSockets via standard Web Components (`<catboat-doc>`).
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
   sign-up forms. Optional at-rest link encryption via `LINK_KEY`.
 - **First-class AI agents (MCP).** Every app exposes a stateless MCP endpoint (`/mcp/<token>`). Agents
   read and write through the exact same SQL rules as humans, but cannot see private links, invite
   members, or approve assemblies.
-- **Apps grown live, an assembly at a time.** With assemblies kept in the store (`lightsail/assemblies`), an agent
+- **Apps grown live, an assembly at a time.** With assemblies kept in the store (`catboat/assemblies`), an agent
   writes a migration (its steps, its SQL views and triggers, and a description of the change for agents), Web
-  Components and their styles as one atomic assembly. Lightsail tries it on an in-memory copy of your store, runs the page in an opaque-origin `<iframe>`, and
+  Components and their styles as one atomic assembly. CatBoat tries it on an in-memory copy of your store, runs the page in an opaque-origin `<iframe>`, and
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
@@ -106,7 +108,7 @@ assemblies, each a migration, web components and a description of the change for
 
 ```mermaid
 flowchart LR
-  P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["Lightsail"]
+  P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["CatBoat"]
   A["AI Agent\n(MCP over HTTP)"] <-->|"Same messages"| J
   J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["A doc's SQLite view\n(who, doc, kind, key, fields)"]
   D --> T["App Tables & Triggers"]
@@ -120,12 +122,12 @@ select m.id, 'lists', 'a-list', l.id, json_object('name', l.name)
 from member m join list l on l.maker = m.id;
 ```
 
-1. **Read:** Lightsail asks a doc's own view for the current user, and renders the initial HTML on the
+1. **Read:** CatBoat asks a doc's own view for the current user, and renders the initial HTML on the
    server.
-2. **Write:** A browser component or MCP agent sends `{ doc, kind, key, fields }`. Lightsail runs an
+2. **Write:** A browser component or MCP agent sends `{ doc, kind, key, fields }`. CatBoat runs an
    `INSERT`, `UPDATE`, or `DELETE` against that doc's own view (`list/1` → `doc_list`); its
    `INSTEAD OF` triggers validate and commit, and no other doc's hear it.
-3. **Sync:** Lightsail asks again each open doc, each `(who, doc)`, whose view reads a table the write
+3. **Sync:** CatBoat asks again each open doc, each `(who, doc)`, whose view reads a table the write
    changed, compares it with what it last sent, and pushes only the delta over WebSockets.
 
 Its two loops, runtime and building, phase by phase, and what each phase takes and gives, are the
@@ -150,7 +152,7 @@ In local development, every example signs in as the first member at `/in/foo`.
 
 ## Who Is It For?
 
-Lightsail is built for **small, trusted groups** — families, small teams, clubs, and their AI agents —
+CatBoat is built for **small, trusted groups** — families, small teams, clubs, and their AI agents —
 who want fast, self-hosted, malleable software without managing cloud infrastructure or frontend build
 chains. It is not designed for public consumer sites with thousands of untrusted users.
 
@@ -171,10 +173,10 @@ Set these environment variables in production (see [`.env.example`](.env.example
 ## Documentation & Development
 
 - [docs/spec.md](docs/spec.md) — specification of the runtime and building loops, and the words used across the library
-- [docs/guide.md](docs/guide.md) — building apps with Lightsail (views, triggers, components, assemblies, routes, files, MCP)
+- [docs/guide.md](docs/guide.md) — building apps with CatBoat (views, triggers, components, assemblies, routes, files, MCP)
 - [docs/deferred.md](docs/deferred.md) — what is deliberately not built yet
 - [docs/create.md](docs/create.md) — starting an app with `bun create blueshed/blank`, and trying it on Railway
-- [.claude/skills/lightsail/](.claude/skills/lightsail/SKILL.md) — the skill an AI agent loads to build an app,
+- [.claude/skills/catboat/](.claude/skills/catboat/SKILL.md) — the skill an AI agent loads to build an app,
   step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
   and the same app written into a blank page
 - [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules

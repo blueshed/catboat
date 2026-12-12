@@ -6,14 +6,14 @@ import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { folder } from "lightsail/files";
+import { folder } from "catboat/files";
 
 import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { everyones, out, read, stepped, write as carried } from "../../examples/assemblies/carry.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 
-const dir = `${tmpdir()}/lightsail-blank-carry-${process.pid}`;
+const dir = `${tmpdir()}/catboat-blank-carry-${process.pid}`;
 const page = (name: string) => {
   const p = blank(`${dir}-${name}.sqlite`, 0, "foo", folder(`${dir}-${name}`));
   return { ...p, door: `http://localhost:${p.server.port}${p.writer}` };

@@ -1,4 +1,4 @@
-import { asks, define, drop, template, Thing } from "lightsail/thing";
+import { asks, define, drop, template, Thing } from "catboat/thing";
 
 const display = template(
   `<input part="name" aria-label="This list's name" /><small part="whose"></small>` +

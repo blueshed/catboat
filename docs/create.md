@@ -4,13 +4,13 @@ How someone starts a [blank](../examples/blank/) app with one command, without c
 publishing to npm. What blank and its assemblies are is in the [specification](spec.md); how each part works is
 the [guide](guide.md).
 
-## Why not `bun create blueshed/lightsail`
+## Why not `bun create blueshed/catboat`
 
 Running `bun create` directly against this repo breaks in two ways:
 
 1. **Package self-references break.** `bun create` rewrites `"name"` in [package.json](../package.json) from
-   `"lightsail"` to the target folder's name. Every example imports the library through `"exports"` under the
-   name `"lightsail"` (`lightsail/app`, `lightsail/doc`, `lightsail/page.css`…); renaming `"name"` breaks those
+   `"catboat"` to the target folder's name. Every example imports the library through `"exports"` under the
+   name `"catboat"` (`catboat/app`, `catboat/doc`, `catboat/page.css`…); renaming `"name"` breaks those
    imports.
 2. **The library's repo lands in the app.** `bun create` downloads the whole default branch: `src/`, `tests/`,
    `docs/`, `feedback/`, `CHANGELOG.md`, `todo.jsonl`, all five examples, and [bunfig.toml](../bunfig.toml) with
@@ -18,7 +18,7 @@ Running `bun create` directly against this repo breaks in two ways:
 
 ## A companion template repo
 
-Blank's own code stays here, and the library gives it as `lightsail/blank` (`examples/blank/server.ts`, with its
+Blank's own code stays here, and the library gives it as `catboat/blank` (`examples/blank/server.ts`, with its
 page, look and favicon beside it). The template, `blueshed/blank`, is a small repo of its own that depends on
 this one through GitHub and starts blank where it is:
 
@@ -29,7 +29,7 @@ bun run dev
 ```
 
 `bun create` downloads the template, sets `"name"` in its `package.json` to `my-app`, runs `bun install`, and
-starts git. No npm publish is needed: Bun installs `"lightsail": "github:blueshed/lightsail#v0.1.1"`, and an
+starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/catboat#v0.2.0"`, and an
 import resolves through [package.json](../package.json)'s `"exports"` as TypeScript and CSS, with no build step.
 A fix to blank's page reaches an app when its tag is moved on; nothing of blank is copied into it.
 
@@ -37,10 +37,10 @@ A fix to blank's page reaches an app when its tag is moved on; nothing of blank 
 
 - `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), and on
   your own machine says the first member's link and the agent's door, as `examples/blank/main.ts` does.
-- `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), lightsail at
+- `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), catboat at
   its tag, and `@types/bun`.
-- `tsconfig.json`: this repo's, and lightsail's declarations of `.sql` and `.md` imports
-  (`node_modules/lightsail/src/*.d.ts`), which a type check of the app doesn't otherwise see.
+- `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
+  (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `PORT`, `BLANK`, `FILES`,
   `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
@@ -120,10 +120,10 @@ From Railway's pricing pages (December 2026):
 
 ## Checklist before sharing
 
-Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.1.1`) is pushed:
+Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.2.0`) is pushed:
 
 1. Run `bun create blueshed/blank try-blank && cd try-blank`.
-2. Confirm `bun install` fetches `github:blueshed/lightsail#v0.1.1`, and not lightsail's `devDependencies`
+2. Confirm `bun install` fetches `github:blueshed/catboat#v0.2.0`, and not catboat's `devDependencies`
    (`@happy-dom/global-registrator`), which a folder install (`file:`) does bring.
 3. Run `bun run dev` and open the printed link; `bun check` finds no type errors.
 4. Give an MCP client the printed door (`claude mcp add --transport http blank <door>`), ask it to write an
@@ -135,7 +135,7 @@ Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`
 
 Walked from a folder install of this repo (12 Dec 2026): steps 3 to 5 hold, but for **Approve**, which is a
 person's; the favicon is bundled from inside `node_modules`. Walked from GitHub once `v0.1.0` was public (12 Dec
-2026): steps 1 to 3 hold, and the install brings lightsail, `@types/bun` and its types only. Step 6 from the
+2026): steps 1 to 3 hold, and the install brings catboat, `@types/bun` and its types only. Step 6 from the
 template's Deploy button: it builds and starts, refuses `/in/foo`, signs in with its own `ROOT_TOKEN`, shows the
-command for Claude, and its door answers as lightsail; an assembly written through its door is still waiting after
+command for Claude, and its door answers as catboat; an assembly written through its door is still waiting after
 a redeploy.

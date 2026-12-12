@@ -1,5 +1,5 @@
 /* The blank page's own: a way in at the top right, over whatever is written here, and nothing else. */
-@import "lightsail/page.css";
+@import "catboat/page.css";
 /* the code itself is not seen: what it puts in the page is */
 #code {
   display: none;

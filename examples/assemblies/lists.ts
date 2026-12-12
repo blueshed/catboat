@@ -5,7 +5,7 @@
 import { module, page, skill } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
-/** A script of lists', as an assembly holds it: its imports kept, from lightsail and from each other. */
+/** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
 const js = async (path: string) => module(await from(path));
 
 /** Lists: what is kept, what is said and what a write means; what an agent is told; its look; and what it runs, its
@@ -16,7 +16,7 @@ export async function written() {
   const words = (await from("server.ts"))
     .match(/export const words = `((?:\\.|[^`\\])*)`/)![1]!
     .replace(/\\(.)/g, "$1");
-  // who's in is the blank page's own (`lightsail/the-members`): lists is lists, and items
+  // who's in is the blank page's own (`catboat/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
     "lists.sql": await from("lists.sql"),
@@ -30,7 +30,7 @@ export async function written() {
     "home-page",
     html
       .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
-      .replace(/\n\s*<lightsail-doc\s+id="members"[^>]*><\/lightsail-doc>/, "")
+      .replace(/\n\s*<catboat-doc\s+id="members"[^>]*><\/catboat-doc>/, "")
       .replace(/\n\s*<input id="new-(member|link)"[^\n]*/g, "")
       .trim(),
     (await js("page.ts")).replace(/^adds\("new-(member|link)".*\n?/gm, "").trim(),

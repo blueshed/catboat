@@ -46,6 +46,7 @@ function make(db: Database, secret: string) {
     return { secret, seal: same, unseal: same, sealed: false };
   }
   if (!halves.has(secret)) {
+    // the word it was first named by: another seals differently, and no store sealed before would open its links
     const both = scryptSync(secret, "lightsail", 64);
     halves.set(secret, [both.subarray(0, 32), both.subarray(32)]);
   }

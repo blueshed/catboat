@@ -5,13 +5,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { folder } from "lightsail/files";
+import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/carry.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../dom.ts";
 
-const dir = `${tmpdir()}/lightsail-blank-clock-${process.pid}`;
+const dir = `${tmpdir()}/catboat-blank-clock-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
 const at = `http://localhost:${server.port}`;
 const clock = () => document.querySelector("a-clock")!;
@@ -35,7 +35,7 @@ beforeAll(async () => {
   await import("../../examples/blank/page.ts");
   await until(() => clock()?.shadowRoot?.querySelector("svg title"), "the clock");
   // and the page's docs are in: what it sends as it opens them is sent
-  await until(() => [...document.querySelectorAll("lightsail-doc")].every((d) => states.get(d)?.has("in")), "its docs");
+  await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
 });
 afterAll(async () => {
   await leave();

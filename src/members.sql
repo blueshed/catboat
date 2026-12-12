@@ -47,7 +47,7 @@ select l.token, iif(l.label is null, l.who, 'agent/' || l.id), iif(l.label is nu
   from member_link l join member m on m.id = l.who
   where l.until is null or l.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now');
 
--- What lightsail asks. An app with links of its own besides (an order's, a guest's) makes this view anew:
+-- What catboat asks. An app with links of its own besides (an order's, a guest's) makes this view anew:
 -- `select * from member_links union all …`.
 create view link (token, who, label) as select token, who, label from member_links;
 

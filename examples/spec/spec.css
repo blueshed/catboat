@@ -1,5 +1,5 @@
-/* Spec's own things, over lightsail/page.css. */
-@import "lightsail/page.css";
+/* Spec's own things, over catboat/page.css. */
+@import "catboat/page.css";
 main:not(:has(the-spec)) #new-point {
   display: none;
 }
@@ -25,7 +25,7 @@ the-spec::part(name) {
   min-inline-size: 0;
 }
 /* deleting it keeps to the row's end, away from its name */
-lightsail-doc > the-spec::part(drop) {
+catboat-doc > the-spec::part(drop) {
   margin-inline-start: auto;
 }
 the-spec:not([mine="1"])::part(does),

@@ -1,4 +1,4 @@
-// <lightsail-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
+// <catboat-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
 // attributes (and `key`, its key: no field is named so). A page's own custom elements are the view.
 import { attrs, element, type Fields, type Held, split } from "./attrs.ts";
 
@@ -12,7 +12,7 @@ type Said = {
   things?: Held[];
   /** What the doc is now, said with the last of a change: kept, and asked with when its socket comes back. */
   rev?: string;
-  /** Held inside another: told where it stands, never put at the top (`lightsail`'s delta). */
+  /** Held inside another: told where it stands, never put at the top (`catboat`'s delta). */
   held?: 1;
   /** New at the doc's top: the thing it goes after there, or null, first (none said: last). */
   after?: [string, string | number] | null;
@@ -26,7 +26,7 @@ type Said = {
 const WAIT = 1000;
 const LONGEST = 30000;
 
-const docs = new Set<LightsailDoc>();
+const docs = new Set<CatboatDoc>();
 let socket: Promise<WebSocket> | undefined;
 let wait = WAIT;
 /** How the page stands with the server: not yet (""), `in` (its socket is open), `lost` (its socket dropped: it
@@ -43,7 +43,7 @@ const unanswered = (no: string) => {
   for (const answer of asked.values()) answer(no);
   asked.clear();
 };
-const says = (d: LightsailDoc) => {
+const says = (d: CatboatDoc) => {
   for (const s of ["in", "lost", "out"]) d.states[s === state ? "add" : "delete"](s);
   d.inert = state === "lost" || state === "out";
 };
@@ -66,7 +66,7 @@ function dial(ready: (ws: WebSocket) => void) {
   };
   ws.onmessage = (e) => {
     const said: Said = JSON.parse(e.data);
-    // what is said to a frame trying an assembly is its own, not this page's docs' (`lightsail/an-assembly`)
+    // what is said to a frame trying an assembly is its own, not this page's docs' (`catboat/an-assembly`)
     if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
     // a write of this page's, answered: done, or refused
     const mark = said.done ?? said.mark;
@@ -98,7 +98,7 @@ function dial(ready: (ws: WebSocket) => void) {
  * next socket opens; a write is never kept to be sent late, so its doc says it wasn't sent. */
 const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (ws.send(JSON.stringify(m)), true);
 
-export class LightsailDoc extends HTMLElement {
+export class CatboatDoc extends HTMLElement {
   static observedAttributes = ["doc"];
   readonly states = this.attachInternals().states;
   #open = "";
@@ -113,7 +113,7 @@ export class LightsailDoc extends HTMLElement {
     // held inside another asks where it stands, by its own kind and key
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
-      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("lightsail-doc") === this)
+      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("catboat-doc") === this)
         (e as Asked).answered = this.write(thing.localName, thing.getAttribute("key"), (e as Asked).detail, thing);
     });
   }
@@ -160,7 +160,7 @@ export class LightsailDoc extends HTMLElement {
   async write(kind: string, key?: string | number | null, fields?: Fields | null, by: Element = this) {
     // the doc it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
-    // said, for whatever is done with once something is written (`lightsail/said`): a thing's write, or the page's
+    // said, for whatever is done with once something is written (`catboat/said`): a thing's write, or the page's
     by.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));
     const mark = ++marks;
     const answered = new Promise<string>((answer) => asked.set(mark, answer));
@@ -175,7 +175,7 @@ export class LightsailDoc extends HTMLElement {
     return no;
   }
   /** Say something on the page's socket beside its docs: a frame trying an assembly speaks so, by the page
-   * it is in (`lightsail/an-assembly`). Answers whether it was said. */
+   * it is in (`catboat/an-assembly`). Answers whether it was said. */
   async say(m: object) {
     return send(await connect(), m);
   }
@@ -219,7 +219,7 @@ export class LightsailDoc extends HTMLElement {
     }
     // it is told by its kind and key: wherever it stands in this doc, it is that
     const all = [...this.getElementsByTagName(kind)].filter(
-      (el) => is(kind, key)(el) && el.closest("lightsail-doc") === this,
+      (el) => is(kind, key)(el) && el.closest("catboat-doc") === this,
     );
     if (!within && !top) all.push(this.#put(made(kind, key), after));
     for (const el of all) draw(el, key, fields);
@@ -297,7 +297,7 @@ function hold(el: Element, things: Held[]) {
   const find = ({ kind, key }: Held) => {
     if (!at.has(id(kind, key)) && !top) {
       top = true;
-      index(keyed(el.closest("lightsail-doc")));
+      index(keyed(el.closest("catboat-doc")));
     }
     return at.get(id(kind, key)) ?? made(kind, key);
   };
@@ -313,4 +313,4 @@ function hold(el: Element, things: Held[]) {
   things.forEach((t, n) => draw(kids[n]!, t.key, t.fields ?? {}));
 }
 
-if (!customElements.get("lightsail-doc")) customElements.define("lightsail-doc", LightsailDoc);
+if (!customElements.get("catboat-doc")) customElements.define("catboat-doc", CatboatDoc);

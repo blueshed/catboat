@@ -38,7 +38,7 @@ create table if not exists view_live (
   draft integer not null references view_draft
 );
 create index if not exists view_draft_by on view_draft (by);
--- a change was once tried on its trier's own page; now in a frame of its own (lightsail/a-draft)
+-- a change was once tried on its trier's own page; now in a frame of its own (catboat/a-draft)
 drop table if exists view_try;
 create index if not exists view_live_draft on view_live (draft);
 

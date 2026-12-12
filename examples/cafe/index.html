@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="The café: front of house, kitchen, and each customer's own order. Built on lightsail."
+      content="The café: front of house, kitchen, and each customer's own order. Built on catboat."
     />
     <title>The café</title>
-    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/lightsail-icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/catboat-icon.svg" />
     <link rel="stylesheet" href="./cafe.css" />
   </head>
   <body>
     <nav>
       <section id="orders-pane">
         <h2>Orders</h2>
-        <lightsail-doc id="orders" doc="orders"></lightsail-doc>
+        <catboat-doc id="orders" doc="orders"></catboat-doc>
         <form id="open-order">
           <input id="new-order" placeholder="Table or name" aria-label="New order label" />
           <button type="submit">Open</button>
@@ -23,7 +23,7 @@
       </section>
       <section id="menu-pane">
         <h2>Menu</h2>
-        <lightsail-doc id="menu" doc="menu"></lightsail-doc>
+        <catboat-doc id="menu" doc="menu"></catboat-doc>
         <form id="add-dish">
           <input id="dish-name" placeholder="Dish" aria-label="Dish name" />
           <input id="dish-price" type="number" min="0" placeholder="p" aria-label="Price in pence" />
@@ -33,7 +33,7 @@
       </section>
       <section id="members-pane">
         <h2>Staff</h2>
-        <lightsail-doc id="members" doc="members" data-roles="front kitchen"></lightsail-doc>
+        <catboat-doc id="members" doc="members" data-roles="front kitchen"></catboat-doc>
         <form id="invite">
           <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
           <label><input id="role-front" type="checkbox" checked /> Front</label>
@@ -45,11 +45,11 @@
     </nav>
     <main id="order-pane" hidden>
       <a class="back" href="#">Orders</a>
-      <lightsail-doc id="order"></lightsail-doc>
+      <catboat-doc id="order"></catboat-doc>
     </main>
     <section id="kitchen-pane">
       <h2>Kitchen</h2>
-      <lightsail-doc id="kitchen" doc="kitchen"></lightsail-doc>
+      <catboat-doc id="kitchen" doc="kitchen"></catboat-doc>
     </section>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

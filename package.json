@@ -1,6 +1,6 @@
 {
-  "name": "lightsail",
-  "version": "0.1.1",
+  "name": "catboat",
+  "version": "0.2.0",
   "license": "MIT",
   "author": "blueshed.co.uk Ltd",
   "type": "module",
@@ -30,14 +30,14 @@
     "@types/bun": "^1.4.5"
   },
   "exports": {
-    ".": "./src/lightsail.ts",
+    ".": "./src/catboat.ts",
     "./app": "./src/app.ts",
     "./door": "./src/door.ts",
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
-    "./doc": "./src/lightsail-doc.ts",
+    "./doc": "./src/catboat-doc.ts",
     "./route": "./src/route.ts",
     "./thing": "./src/thing.ts",
     "./said": "./src/said.ts",

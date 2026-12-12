@@ -6,10 +6,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { lightsail } from "lightsail";
-import type { LightsailDoc } from "lightsail/doc";
-import { files, folder } from "lightsail/files";
-import { members } from "lightsail/members";
+import { catboat } from "catboat";
+import type { CatboatDoc } from "catboat/doc";
+import { files, folder } from "catboat/files";
+import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import { browser, enter, leave, states, until } from "../dom.ts";
@@ -20,10 +20,10 @@ members(db, sql, { secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into member_link (token, who) values (seal('sam-token'), 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
-const s = lightsail(db, "a key");
-const dir = `${tmpdir()}/lightsail-carried-${process.pid}`;
+const s = catboat(db, "a key");
+const dir = `${tmpdir()}/catboat-carried-${process.pid}`;
 const shell = () =>
-  new Response(`<lightsail-doc id="lists" doc="lists"></lightsail-doc>`, {
+  new Response(`<catboat-doc id="lists" doc="lists"></catboat-doc>`, {
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 const server = Bun.serve({
@@ -141,23 +141,23 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   });
   expect(await rootRes.text()).toContain(`name="Sam list"`);
 
-  // Through <lightsail-doc carried> in happy-dom: dials `/_live/carry?link=sam-token` even when browser cookie is `foo`
+  // Through <catboat-doc carried> in happy-dom: dials `/_live/carry?link=sam-token` even when browser cookie is `foo`
   browser.link = "foo";
   enter(`${at}/carry?link=sam-token`);
-  document.body.innerHTML = `<lightsail-doc id="lists" doc="lists" carried></lightsail-doc>`;
-  await import("lightsail/doc");
+  document.body.innerHTML = `<catboat-doc id="lists" doc="lists" carried></catboat-doc>`;
+  await import("catboat/doc");
   await until(() => document.querySelector("#lists > a-list"), "Sam's list via carried link");
   expect(document.querySelector("#lists > a-list")!.getAttribute("name")).toBe("Sam list");
   expect([...states.get(document.querySelector("#lists")!)!]).toEqual(["in"]);
 
   // its files go by the link it carries too: kept as Sam, and read from an address that says so
-  const lists = document.querySelector<LightsailDoc>("#lists")!;
+  const lists = document.querySelector<CatboatDoc>("#lists")!;
   browser.link = "";
   const name = await lists.keep(new File(["a note"], "note.txt"));
   expect(name).toMatch(/^file:[0-9a-f]{64}\.txt$/);
   expect(lists.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);
   // and a doc a web component puts in the page later, without saying so itself, carries it as the page does
-  const later = document.createElement("lightsail-doc") as LightsailDoc;
+  const later = document.createElement("catboat-doc") as CatboatDoc;
   later.setAttribute("doc", "lists");
   document.body.append(later);
   expect(later.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);

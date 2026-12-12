@@ -1,6 +1,6 @@
-# The lightsail guide
+# The catboat guide
 
-How lightsail works, for someone building an app with it. What it is, and how to try it, is
+How catboat works, for someone building an app with it. What it is, and how to try it, is
 the [README](../README.md); what each phase of its two loops, runtime and building, takes and gives is the
 [specification](spec.md); working on the library is [CLAUDE.md](../CLAUDE.md).
 
@@ -13,7 +13,7 @@ An app says what is said, and to whom, as a view for each doc, named `doc_` and 
 create view doc_lists (who, doc, kind, key, fields) as …
 ```
 
-Each row is a thing in a doc, as one person sees it: its `key`, and its `fields` as JSON. lightsail joins them all
+Each row is a thing in a doc, as one person sees it: its `key`, and its `fields` as JSON. catboat joins them all
 into one view, `docs`, made again at every start. Then:
 
 - **Read** is `select` where `who` is me.
@@ -26,7 +26,7 @@ into one view, `docs`, made again at every start. Then:
 
 A doc is asked for one person at a time (`where who = ? and doc = ?`), and someone with three or more
 open is asked for them all at once, so the view is worked out once for them. How to write a view that stays
-quick is the `lightsail` skill's (`reference/query.md`, Speed).
+quick is the `catboat` skill's (`reference/query.md`, Speed).
 
 ## One message, both ways
 
@@ -41,7 +41,7 @@ be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
 published, or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
-done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `lightsail/said` says it
+done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
 in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
 in `#said`, for a few seconds, and then it fades and goes.
 A page opens a doc with `{ "open": "list/1" }` and is told what is there in the same words, the last of them
@@ -77,7 +77,7 @@ flowchart LR
   end
 
   subgraph DOM["Browser DOM"]
-    TopDOM["lightsail-doc"]
+    TopDOM["catboat-doc"]
     Aisle["an-aisle key=1 (slot)"]
     Milk["an-item key=1 (child)"]
     Matches["an-item key=2 (top)"]
@@ -92,7 +92,7 @@ flowchart LR
 ## A link is who you are
 
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
-for a person's own link, a name for one made for an agent. lightsail asks it and nothing else:
+for a person's own link, a name for one made for an agent. catboat asks it and nothing else:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
 and a page opened with `?link=<token>` in its address comes in by that link, and by the browser's
 cookie when its address has none (with `referrer-policy: no-referrer`, never setting the cookie).
@@ -105,7 +105,7 @@ one and hears it, so it can send its browser there. (So a person has one link of
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
 **A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
-`lightsail(db)` asks for nothing. Say a secret, `lightsail(db, secret)`, and `token` is the link as it's
+`catboat(db)` asks for nothing. Say a secret, `catboat(db, secret)`, and `token` is the link as it's
 kept, never as it opens: a copy of the store's file, without the secret, gives no link. The same link
 is always sealed the same way, so one is found by its seal; and with the secret a seal is opened again,
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
@@ -118,7 +118,7 @@ or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
 closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
-refused, so the page would only guess, and go on trying. Every `<lightsail-doc>` exposes CSS Custom
+refused, so the page would only guess, and go on trying. Every `<catboat-doc>` exposes CSS Custom
 States (`:state(in)`, `:state(lost)`, `:state(out)`) so stylesheets drive connection feedback with
 no extra script:
 
@@ -138,12 +138,12 @@ stateDiagram-v2
 
 It is a doc like any other: `members` holds who's in and the links you may see; inviting is an
 add to it, removing is a delete, and the rules are its triggers. It is written once, for an app to
-take (`lightsail/members`). An app starts in one order, which `lightsail/app` keeps:
+take (`catboat/members`). An app starts in one order, which `catboat/app` keeps:
 
 ```ts
-const db = database(file); // the store, opened as lightsail keeps one
-// the app's own steps, if a store from before is brought forward (`lightsail/forward`)
-const { s } = app(db, sql); // the members around the app's SQL, then lightsail, both sealing with LINK_KEY
+const db = database(file); // the store, opened as catboat keeps one
+// the app's own steps, if a store from before is brought forward (`catboat/forward`)
+const { s } = app(db, sql); // the members around the app's SQL, then catboat, both sealing with LINK_KEY
 ```
 
 `app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
@@ -153,7 +153,7 @@ beside it, and refuses a second while that process lives. A process that ends ta
 process that has gone (stopped by a signal), or by another machine (a container before this one), is taken over; a
 store in memory has none. In a store it opens, a rename checks every view, on a Mac as on Linux.
 
-Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say
+Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
 `by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, and `path`
 (their link, said to them and to whoever invited them). The app asks for whom a who asks with
@@ -177,11 +177,11 @@ The first member (`member.id = 1`, `Root` until renamed) comes in by `ROOT_TOKEN
 made.
 
 What an app adds to it, on its own tables (what goes with a member removed, what an invitation said, links of its
-own, a rule it would rather not have), is the `lightsail` skill's (`reference/members-and-links.md`).
+own, a rule it would rather not have), is the `catboat` skill's (`reference/members-and-links.md`).
 
-`lightsail/a-link` is the row such a link is drawn as: an app's page imports it. `lightsail/a-member` is a
+`catboat/a-link` is the row such a link is drawn as: an app's page imports it. `catboat/a-member` is a
 member's row, for any app (what an app's rows say of their own, it says on its members' doc: the
-`lightsail` skill's `reference/members-and-links.md`), and `lightsail/the-members` is who's in as one
+`catboat` skill's `reference/members-and-links.md`), and `catboat/the-members` is who's in as one
 element a page places with no script: `<the-members as="avatar">` (the default), `as="strip"` or
 `as="list"`, with `no-agents` and `agent-invite`. It holds the members' doc in its light DOM and adds
 where to invite.
@@ -191,7 +191,7 @@ still the page's for its stylesheet and script, and one taken closes the panel.
 ## A store is brought forward
 
 The view and its triggers are made anew at each start; the tables beneath them are not, and hold
-what was written when they were another shape. A change to them is a step (`lightsail/forward`):
+what was written when they were another shape. A change to them is a step (`catboat/forward`):
 
 ```ts
 const step = forward(db); // asked before anything is made
@@ -214,7 +214,7 @@ a doc that holds it, to whoever that doc is said to: who reads a file is the vie
 say, as who reads anything is.
 
 ```ts
-routes: { ...s.routes, ...files(s, store) } // lightsail/files
+routes: { ...s.routes, ...files(s, store) } // catboat/files
 ```
 
 - `PUT /file/<its name>` keeps what's sent and answers `file:<sha256>.<ext>`: its name is what's in
@@ -242,7 +242,7 @@ On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to wri
 An app can be grown from blank while it runs, an assembly at a time, written as its things are: by a member, or by
 their agent at the door. What an assembly is, and each phase of this loop, is the [specification](spec.md)'s (the
 building loop); what it may hold, by name, is what an agent is told (`src/assemblies.md`). An app says so
-(`lightsail/assemblies`), and starts with nothing but who's in; the rest is written, live, while it is used.
+(`catboat/assemblies`), and starts with nothing but who's in; the rest is written, live, while it is used.
 
 ```ts
 const a = assemblies(db, sql); // around the app's own SQL, as the members are
@@ -256,7 +256,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 
 - Each is held by its name, which says what it is (`src/assemblies.md`). In `code`, each is a thing of its kind:
   `a-migration` (made again at every start, after the app's own SQL; a step run once, when approved),
-  `a-component` (run once, with `lightsail` in reach: all of `lightsail/thing`), `a-style`; and the store's tables,
+  `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the store's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
   approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which keeps what it was told in its storage).
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
@@ -295,9 +295,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   approved as any is. What its steps made of the tables stays.
 - Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
   (`assembly`, `assembly_code`); what is everyone's is `assembly_live`.
-- On the page, `<lightsail-doc doc="code">` holds the code that is everyone's (`lightsail/code` places the page's
-  element, draws an `a-style` as its look, and runs an `a-component`), and `<lightsail-doc doc="assemblies">`
-  lists the assemblies waiting (`lightsail/an-assembly`: what it did on a copy, Try, Approve, ×). `serve` answers
+- On the page, `<catboat-doc doc="code">` holds the code that is everyone's (`catboat/code` places the page's
+  element, draws an `a-style` as its look, and runs an `a-component`), and `<catboat-doc doc="assemblies">`
+  lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Try, Approve, ×). `serve` answers
   the routes the frame needs (`/_try.js`, its script). Styles change where they stand; what a web
   component runs changes by loading the page again, which it does.
 
@@ -330,11 +330,11 @@ sequenceDiagram
   S-->>Hu: Live pages update; door skill updates
 ```
 
-SQL can't change a store's shape from within a write, so lightsail lets a module act around one
+SQL can't change a store's shape from within a write, so catboat lets a module act around one
 (`s.around`): `assemblies` runs an assembly's steps there, and refuses in words (`No`).
-A page trying an assembly speaks on the page's own socket: lightsail lets a module hear each
+A page trying an assembly speaks on the page's own socket: catboat lets a module hear each
 message first, read and known whose it is (`s.hear`), and `assemblies` takes those of a trial for
-its copy of the store, leaving the rest to lightsail.
+its copy of the store, leaving the rest to catboat.
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.
@@ -354,10 +354,10 @@ told whom it works for and what they may do, not what someone might.
 
 ## Routes
 
-A route is `#/` and a doc's name, and `route(places, home, beside)` (`lightsail/route`) opens it in the
+A route is `#/` and a doc's name, and `route(places, home, beside)` (`catboat/route`) opens it in the
 page's place for it: a list in `list`, a thing's own in `here` with its list beside it in `list`, its row
 marked. There is no table of routes: the doc's kinds choose the elements that draw it. A script kept in the store
-has it as `lightsail.route`. Northwind's page is the one to read.
+has it as `catboat.route`. Northwind's page is the one to read.
 
 ## App layout & examples
 
@@ -365,11 +365,11 @@ Every example in `examples/` (`lists`, `blank`, `spec`, `cafe`, `northwind` — 
 [README](../README.md#examples) for commands and ports) follows the same layout:
 
 - **Static app (`lists`, `spec`, `cafe`, `northwind`):** a SQL file for tables, `doc_` views, and
-  triggers; `server.ts` wiring `members`, `lightsail`, and `door` (plus `files` where used) and
-  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `lightsail/page.css`)
+  triggers; `server.ts` wiring `members`, `catboat`, and `door` (plus `files` where used) and
+  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `catboat/page.css`)
   and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,
   names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,
-  or `null` to delete) to the enclosing `<lightsail-doc>`.
+  or `null` to delete) to the enclosing `<catboat-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
   assemblies written through the door, ours in `examples/assemblies/` (including apps of two pages, each a web component, and ES-module components importing
   each other by name, as `examples/assemblies/northwind.ts` does).
@@ -378,4 +378,4 @@ Every example in `examples/` (`lists`, `blank`, `spec`, `cafe`, `northwind` — 
   file storage, and optionally `LINK_KEY` to seal links at rest. `.env.example` lists every setting.
 
 For a step-by-step workflow to design and build a new app (starting from a map like
-`docs/northwind/map.svg`), see `.claude/skills/lightsail/`.
+`docs/northwind/map.svg`), see `.claude/skills/catboat/`.

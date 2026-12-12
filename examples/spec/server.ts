@@ -1,6 +1,6 @@
-import { app, database, dev } from "lightsail/app";
-import { door } from "lightsail/door";
-import { forward, has } from "lightsail/forward";
+import { app, database, dev } from "catboat/app";
+import { door } from "catboat/door";
+import { forward, has } from "catboat/forward";
 
 import page from "./index.html";
 import sql from "./spec.sql" with { type: "text" };
@@ -26,7 +26,7 @@ export function spec(
   const db = database(file);
   // a store from when spec's members were its own: one link each, in a table called `link`, an agent's
   // labelled. Each keeps their link, and an agent is a member that says so
-  forward(db)("members are lightsail's", () => {
+  forward(db)("members are catboat's", () => {
     if (!has(db, "link", "token") || has(db, "link", "id")) return;
     db.run(`
       drop view if exists docs;

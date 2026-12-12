@@ -1,19 +1,19 @@
-// The code that is everyone's, drawn: `<lightsail-doc doc="code">` holds it, each a thing of its kind, and each is
+// The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-component` (`an-item.js`) is run,
-// once, with `lightsail` (all of `lightsail/thing`, `lightsail/route` and `lightsail/said`) in reach, and once the web components it
-// imports from have run, with what they export (`lightsail/script`). What the page holds is a web component's: the
+// once, with `catboat` (all of `catboat/thing`, `catboat/route` and `catboat/said`) in reach, and once the web components it
+// imports from have run, with what they export (`catboat/script`). What the page holds is a web component's: the
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
 // (`lists.sql`) is the store's, and drawn as nothing. The last assembly approved, for a day after (`a-change`), is
-// said: what it says it does, as a notice (`said`), once in a browser. The store's side is `lightsail/assemblies`. A page that takes
+// said: what it says it does, as a notice (`said`), once in a browser. The store's side is `catboat/assemblies`. A page that takes
 // this runs what its store's rules let in.
 import * as route from "./route.ts";
 import * as said from "./said.ts";
-import { type Script, script } from "./script.ts";
+import { renamed, type Script, script } from "./script.ts";
 import * as thing from "./thing.ts";
 
-/** What a web component's script has in reach, as `lightsail`. */
-const lightsail = { ...thing, ...route, ...said };
+/** What a web component's script has in reach, as `catboat`. */
+const catboat = { ...thing, ...route, ...said };
 
 /** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
 const ran = new Map<string, string>();
@@ -42,7 +42,7 @@ export class Part extends HTMLElement {
     if (tag && !document.querySelector(tag)) {
       const placed = document.createElement(tag);
       placed.setAttribute("style", "display: contents");
-      this.closest("lightsail-doc")?.before(placed);
+      this.closest("catboat-doc")?.before(placed);
     }
     this.draw();
   }
@@ -61,10 +61,10 @@ export class Part extends HTMLElement {
     this.#drawn = code;
     if (name.endsWith(".js")) return this.run(name, code);
     // a style changed where it stands, so it comes where it did among the others (review 019)
-    if (this.#made[0]) return void (this.#made[0].textContent = code);
-    const made = Object.assign(document.createElement("style"), { textContent: code });
+    if (this.#made[0]) return void (this.#made[0].textContent = renamed(code));
+    const made = Object.assign(document.createElement("style"), { textContent: renamed(code) });
     this.#made = [made];
-    this.closest("lightsail-doc")!.before(made);
+    this.closest("catboat-doc")!.before(made);
   }
   /** Run it. What ran before under its name can't be taken back: the page is loaded again, and runs this. */
   run(name: string, code: string) {
@@ -90,7 +90,7 @@ export class Part extends HTMLElement {
           return theirs[there];
         });
         const names = it.given.map((g) => g.as);
-        made.set(name, new Function("lightsail", ...names, `${it.body}\n//# sourceURL=${name}`)(lightsail, ...given));
+        made.set(name, new Function("catboat", ...names, `${it.body}\n//# sourceURL=${name}`)(catboat, ...given));
       } catch (e) {
         // what imports from it is told so, not left waiting
         made.set(name, {});
@@ -107,7 +107,7 @@ export class Part extends HTMLElement {
     this.dispatchEvent(new CustomEvent("no", { detail: `${name}: ${(e as Error).message}`, bubbles: true }));
   }
 }
-for (const kind of ["a-style", "a-component"]) lightsail.define(kind, class extends Part {});
+for (const kind of ["a-style", "a-component"]) catboat.define(kind, class extends Part {});
 
 /** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
 let reloading = false;
@@ -115,8 +115,8 @@ let reloading = false;
 /** Whether this browser was told it already; if not, it is now. */
 function told(notice: string) {
   try {
-    if (localStorage.getItem("lightsail-said") === notice) return true;
-    localStorage.setItem("lightsail-said", notice);
+    if (localStorage.getItem("catboat-said") === notice) return true;
+    localStorage.setItem("catboat-said", notice);
   } catch {
     // a frame of no origin of its own keeps nothing
   }
@@ -125,7 +125,7 @@ function told(notice: string) {
 
 /** The last assembly approved: what it says it does, said as a notice (todo 51), once in a browser: what it said last
  * is kept in the browser's storage. A frame of no origin of its own has none, and says it once it is on the page. */
-lightsail.define(
+catboat.define(
   "a-change",
   class extends HTMLElement {
     static observedAttributes = ["says"];

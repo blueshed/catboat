@@ -36,8 +36,8 @@ A name says what it is:
   and made again by what says it: one taken back leaves none behind. Tables are never dropped.
 - `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
 column`). Run once, when the assembly is approved, in the same transaction that makes the rest everyone's.
-- `an-item.js`: a web component: a module, run once. It imports from lightsail
-  (`import { Thing, define, template } from "lightsail/thing"`, `import { route } from "lightsail/route"`, `import { say, notice } from "lightsail/said"`: `say` puts
+- `an-item.js`: a web component: a module, run once. It imports from catboat
+  (`import { Thing, define, template } from "catboat/thing"`, `import { route } from "catboat/route"`, `import { say, notice } from "catboat/said"`: `say` puts
   words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds) and
   from the scripts beside it, by name (`import { Fields } from "./fields.js"`), and runs once those have; what it
   exports is theirs. An assembly that leaves one importing from a script that isn't there, or a name it doesn't
@@ -45,8 +45,8 @@ column`). Run once, when the assembly is approved, in the same transaction that 
   the doc a route names (`#/order/11074`) in the page's place for it, and a thing's own beside its list.
 - `home-page.js`: the web component the page at `/` is: the page places `<home-page>`, and the web component that
   defines it draws what the page holds just before itself, as the body's own (no shadow root: the page's
-  stylesheet lays out the body's children, as any lightsail page's does), where a doc is
-  `<lightsail-doc doc="…">` and a thing in it is drawn by the element of its kind. Another page is named by its
+  stylesheet lays out the body's children, as any catboat page's does), where a doc is
+  `<catboat-doc doc="…">` and a thing in it is drawn by the element of its kind. Another page is named by its
   path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a link in its
   address (`/customer?link=…`) and leaving the browser's own alone, so one of the app's own links (a customer's, a
   guest's) opens it; such a bearer reads the web components and styles, and none of the migrations.

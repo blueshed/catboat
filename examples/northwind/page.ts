@@ -1,17 +1,17 @@
 // Northwind's page for its staff: a list, and the thing opened from it beside it, each a doc of its own and
 // each live, opened by the route. Beside them, the way to each list, and who's in. What a route needs besides its
 // docs is opened with them: an order's lines are chosen from the products.
-import "lightsail/the-members";
-import type { LightsailDoc } from "lightsail/doc";
-import { mark } from "lightsail/route";
-import { say } from "lightsail/said";
+import "catboat/the-members";
+import type { CatboatDoc } from "catboat/doc";
+import { mark } from "catboat/route";
+import { say } from "catboat/said";
 
 import { $, route } from "./route.ts";
 
-const here = $<LightsailDoc>("here");
-const list = $<LightsailDoc>("list");
-const catalogue = $<LightsailDoc>("catalogue");
-const members = document.querySelector<LightsailDoc>("the-members > lightsail-doc")!;
+const here = $<CatboatDoc>("here");
+const list = $<CatboatDoc>("list");
+const catalogue = $<CatboatDoc>("catalogue");
+const members = document.querySelector<CatboatDoc>("the-members > catboat-doc")!;
 
 // the products are open while an order is: its lines are chosen from them, by name
 const beside = {

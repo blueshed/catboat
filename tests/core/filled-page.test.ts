@@ -74,7 +74,7 @@ test("matching rev keeps SSR children, stale rev puts them right in place, and q
 
   // a stale rev on a doc that is now empty still empties its stale SSR children
   db.run(`delete from list`);
-  const staleEmpty = document.createElement("lightsail-doc");
+  const staleEmpty = document.createElement("catboat-doc");
   staleEmpty.setAttribute("doc", "lists");
   staleEmpty.setAttribute("rev", "old");
   const ghost = document.createElement("a-list");

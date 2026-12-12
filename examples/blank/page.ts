@@ -1,14 +1,14 @@
 // The page: nothing of its own but a way in. Its web components and styles are the code that is everyone's, kept
-// in the store and drawn as they are told (`lightsail/code`); the assemblies waiting wait behind a button at the
+// in the store and drawn as they are told (`catboat/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
 // places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
 // and until anything is approved, the way in for an agent.
-import "lightsail/doc";
-import { notice, say } from "lightsail/said";
-import "lightsail/code";
-import "lightsail/an-assembly";
+import "catboat/doc";
+import { notice, say } from "catboat/said";
+import "catboat/code";
+import "catboat/an-assembly";
 // who's in, and the rows an app's page has of them, as lists' are
-import "lightsail/the-members";
+import "catboat/the-members";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -23,7 +23,7 @@ new MutationObserver(count).observe($("assemblies"), { childList: true });
 count();
 
 // with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
-// be made here (`lightsail/assemblies`' words)
+// be made here (`catboat/assemblies`' words)
 const start = () => {
   const path = document.querySelector("#members > a-link:not([ended])")?.getAttribute("path");
   const made = document.querySelector("#code > :is(a-migration, a-component, a-style)");

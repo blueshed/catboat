@@ -17,7 +17,7 @@ export const rev = (things: string) => Bun.hash(things).toString(36);
 /** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by its kind
  * and key, with what is its own and which it holds hashed; and, where it holds any, which are at its top (where it holds none,
  * every thing is). A thing that changes is known by its hash as by its text; nothing more is kept of it, however
- * much it says (an assembly's code, todo 78). Its rev is kept beside it (`lightsail`'s `heard`). */
+ * much it says (an assembly's code, todo 78). Its rev is kept beside it (`catboat`'s `heard`). */
 export type Kept = { top?: string[]; is: Record<string, string> };
 
 /** What is kept of a doc whose top is this (`tops`). */
@@ -57,7 +57,7 @@ const own = (t: Thing, { own, inside }: Split) =>
   rev(JSON.stringify(inside.length ? [own, inside.map(name)] : t.fields));
 
 /** Every thing a doc says, at any depth, once each, hashed (`own`). Said twice, the first is it (the query's
- * fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
+ * fault, which an assembly tried on a copy says: `catboat/assemblies`). */
 function flat(things: Thing[]) {
   const into: Record<string, string> = {};
   for (const [t, s] of every(things)) into[name(t)] ??= own(t, s);
@@ -95,7 +95,7 @@ export function delta(before: Kept, now: string, next = rev(now)): [Said[], Kept
     for (const t of after) within(split(t.fields).inside, told.has(name(t)));
   }
   // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder, and
-  // the page moves it there (`lightsail-doc`)
+  // the page moves it there (`catboat-doc`)
   const gone = [...top]
     .filter((n) => !Object.hasOwn(is, n))
     .map((n) => {

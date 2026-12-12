@@ -5,9 +5,9 @@
 // (todo 84).
 import { Database } from "bun:sqlite";
 
-import { lightsail } from "lightsail";
-import { folder } from "lightsail/files";
-import { members } from "lightsail/members";
+import { catboat } from "catboat";
+import { folder } from "catboat/files";
+import { members } from "catboat/members";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part } from "../dom.ts";
@@ -56,7 +56,7 @@ function run(c: Case) {
       } else share.run(p);
     }
   })();
-  const s = lightsail(db, "bench");
+  const s = catboat(db, "bench");
   const docOf = (p: number) => `list/${c.shared ? 1 : p}`;
   const opened = performance.now();
   for (let p = 1; p <= (c.open === "all" ? c.people : c.open === "one" ? 1 : c.open); p++) {
@@ -130,7 +130,7 @@ for (const c of cases) {
 
 /** A tick on a list of so many items, from the click until the page draws it, on the page and its server. */
 async function drawn(sizes: number[]) {
-  const dir = `${process.env.TMPDIR ?? "/tmp"}/lightsail-bench-${process.pid}`;
+  const dir = `${process.env.TMPDIR ?? "/tmp"}/catboat-bench-${process.pid}`;
   const { db, server } = lists(":memory:", 0, "foo", "bench", folder(dir));
   db.transaction(() => {
     sizes.forEach((items, l) => {

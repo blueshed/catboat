@@ -4,9 +4,9 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
-import { lightsail } from "lightsail";
-import type { LightsailDoc } from "lightsail/doc";
-import { members } from "lightsail/members";
+import { catboat } from "catboat";
+import type { CatboatDoc } from "catboat/doc";
+import { members } from "catboat/members";
 
 import { enter, leave } from "../dom.ts";
 
@@ -39,7 +39,7 @@ const db = new Database(":memory:");
 members(db, sql, { root: "foo" });
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
   insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);
-const s = lightsail(db);
+const s = catboat(db);
 // Bun's own socket, kept before the page's side puts happy-dom's in its place
 const Socket = WebSocket;
 const write = (kind: string, id: number, body: object) =>
@@ -133,7 +133,7 @@ test("the filled page draws what a thing holds inside it", async () => {
   const server = Bun.serve({
     port: 0,
     routes: {
-      ...s.page("/", () => new Response(`<lightsail-doc doc="shop"></lightsail-doc>`)),
+      ...s.page("/", () => new Response(`<catboat-doc doc="shop"></catboat-doc>`)),
       ...s.routes,
     },
     websocket: s.websocket,
@@ -173,20 +173,20 @@ test("the filled page makes no element for a thing at the top whose kind isn't a
       from member m, (select 'script' kind union all select 'img' union all select 'a-good') k`,
     { root: "foo" },
   );
-  const b = lightsail(bad);
+  const b = catboat(bad);
   const server = Bun.serve({
     port: 0,
-    routes: { ...b.page("/", () => new Response(`<lightsail-doc doc="bad"></lightsail-doc>`)), ...b.routes },
+    routes: { ...b.page("/", () => new Response(`<catboat-doc doc="bad"></catboat-doc>`)), ...b.routes },
     websocket: b.websocket,
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
   server.stop(true);
-  expect(html).toContain(`><a-good key="1" text="x"><an-item key="2"></an-item></a-good></lightsail-doc>`);
+  expect(html).toContain(`><a-good key="1" text="x"><an-item key="2"></an-item></a-good></catboat-doc>`);
   expect(html).not.toMatch(/<script key|<img/);
 });
 
 // The page's side.
-let doc: LightsailDoc;
+let doc: CatboatDoc;
 const asked: unknown[] = [];
 const keys = (el: Element) => [...el.children].map((c) => `${c.localName}:${c.getAttribute("key")}`);
 const aisle = (id: number, name: string, items: [number, string][]) => ({
@@ -198,9 +198,9 @@ const aisle = (id: number, name: string, items: [number, string][]) => ({
 
 beforeAll(async () => {
   enter("http://localhost/");
-  await import("lightsail/doc");
-  document.body.innerHTML = `<lightsail-doc doc="shop"></lightsail-doc>`;
-  doc = document.querySelector("lightsail-doc")!;
+  await import("catboat/doc");
+  document.body.innerHTML = `<catboat-doc doc="shop"></catboat-doc>`;
+  doc = document.querySelector("catboat-doc")!;
   doc.write = mock(async (...a: unknown[]) => (asked.push(a), ""));
 });
 afterAll(leave);
@@ -255,7 +255,7 @@ test("a thing new at the top goes where the doc says: first, after the one it na
   expect(top()).toEqual(["10", "11", ...was, "12", "13"]);
   for (const key of [10, 11, 12, 13]) doc.hear({ doc: "shop", kind: "an-item", key, fields: null });
   // in a doc with no thing in it yet, first is last
-  const empty = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
+  const empty = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   empty.append(document.createElement("hr"));
   empty.hear({ doc: "", kind: "an-item", key: 1, fields: { text: "one" }, after: null });
   expect(empty.innerHTML).toBe(`<hr><an-item key="1" text="one"></an-item>`);
@@ -277,7 +277,7 @@ test("a held thing is told where it stands, every place, and never put at the to
   doc.hear(aisle(2, "fridge", []));
   expect(keys(doc.querySelector(`an-aisle[key="2"]`)!)).toEqual([]);
   // a doc inside a thing keeps its own
-  doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<lightsail-doc><an-item key="1"></an-item></lightsail-doc>`;
+  doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<catboat-doc><an-item key="1"></an-item></catboat-doc>`;
   doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: { text: "milk" }, held: 1 });
   expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("text")).toBe(false);
 });
@@ -296,7 +296,7 @@ test("a thing at the top, now held, is moved into what holds it: the same elemen
 });
 
 test("an element at the top with no key is no thing: never moved for one whose key is null (todo 128)", () => {
-  const other = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
+  const other = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   other.innerHTML = `<an-item>a heading</an-item>`;
   other.hear({ doc: "", kind: "an-aisle", key: 1, fields: { items: [{ kind: "an-item", key: "null", fields: {} }] } });
   expect(other.innerHTML).toBe(
@@ -312,7 +312,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
     class extends HTMLElement {
       static observedAttributes = ["file"];
       attributeChangedCallback() {
-        read.push(`${this.closest("lightsail-doc")!.getAttribute("doc")}/${this.getAttribute("file")}`);
+        read.push(`${this.closest("catboat-doc")!.getAttribute("doc")}/${this.getAttribute("file")}`);
       }
     },
   );

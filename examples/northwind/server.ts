@@ -1,5 +1,5 @@
-import { app, database, dev } from "lightsail/app";
-import { door } from "lightsail/door";
+import { app, database, dev } from "catboat/app";
+import { door } from "catboat/door";
 
 import customerPage from "./customer.html";
 import data from "./data.sql" with { type: "text" };

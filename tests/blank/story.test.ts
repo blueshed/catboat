@@ -5,8 +5,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import type { LightsailDoc } from "lightsail/doc";
-import { folder } from "lightsail/files";
+import type { CatboatDoc } from "catboat/doc";
+import { folder } from "catboat/files";
 
 import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { words as said } from "../../examples/assemblies/as-code.ts";
@@ -16,7 +16,7 @@ import { blank } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
 
-const dir = `${tmpdir()}/lightsail-blank-${process.pid}`;
+const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -72,7 +72,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   expect(part(corner, "avatar").outerHTML).toBe(`<span title="Root" part="avatar" style="--hue: var(--m1);">R</span>`);
   expect($("#assemblies-btn").hidden).toBe(true);
   expect(s.list(1)).toEqual(["code", "members"]);
-  $<LightsailDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
+  $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
   expect($("#no").textContent).toBe("code is named as lists.sql, aisles.step.sql, an-item.js or lists.css");
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
@@ -130,7 +130,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
-  expect(await $<LightsailDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
+  expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
   await until(() => tried.length > 1, "the copy's code");
   // first the pass its frame reads a file by, then the copy's code
   expect(tried.slice(0, 2)).toMatchObject([

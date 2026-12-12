@@ -2,10 +2,10 @@
 // `customer-page.js` the page at `/customer`), drawing its html and running its script once it has; and what
 // an agent is told of the app is the migration's `skill` doc, each assembly's words a thing of it, written so that
 // another assembly can read it back and put its own beside it, as tasks does beside lists.
-import { IMPORT } from "lightsail/script";
+import { IMPORT } from "catboat/script";
 
 /** A script as an assembly keeps it: its types gone, and what it imports of its own (`./components/a-list.ts`)
- * named as it is kept (`./a-list.js`). What it imports is read as the page reads it (`lightsail/script`). */
+ * named as it is kept (`./a-list.js`). What it imports is read as the page reads it (`catboat/script`). */
 export const module = (ts: string) =>
   new Bun.Transpiler({ loader: "ts" })
     .transformSync(ts)
@@ -13,7 +13,7 @@ export const module = (ts: string) =>
     .trim();
 
 /** A page's web component: the html it holds, drawn before it as the body's own (where the page's stylesheet lays it
- * out, as it does any lightsail page's), and then its script, run once it is drawn. What the script imports stays at
+ * out, as it does any catboat page's), and then its script, run once it is drawn. What the script imports stays at
  * the top, as a web component's imports are. */
 export function page(tag: string, html: string, js = "") {
   // an import is hoisted whole, though it is said over many lines (a word after it, as `// needed`, is left out)
@@ -26,7 +26,7 @@ export function page(tag: string, html: string, js = "") {
   return [
     ...imports,
     `const HTML = \`${text}\`;`,
-    `lightsail.define("${tag}", class extends HTMLElement {`,
+    `catboat.define("${tag}", class extends HTMLElement {`,
     `  connectedCallback() {`,
     `    if (this.drawn) return;`,
     `    this.drawn = true;`,

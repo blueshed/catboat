@@ -1,5 +1,5 @@
 import { when } from "./when.js";
-const { define, template, Thing } = lightsail;
+const { define, template, Thing } = catboat;
 const display = template(
   `<a part="open"><span part="words"></span><small part="when"></small><span part="pips"></span><small part="now"></small></a>`,
 );

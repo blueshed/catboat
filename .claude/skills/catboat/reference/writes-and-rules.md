@@ -77,4 +77,4 @@ so, or those fields are read, not written".
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
   can't call `date('now')`.
 - Where SQL can't do it alone (a change to the store's shape), `s.around((me, write, run) => …)` wraps each
-  write, and `throw new No("…")` refuses in words. `No` is from `lightsail`.
+  write, and `throw new No("…")` refuses in words. `No` is from `catboat`.

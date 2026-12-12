@@ -1,5 +1,5 @@
-// A link a member made for an agent, drawn: one row, as a member's is. An app whose members are lightsail's
-// (`lightsail/members`) takes it by importing it.
+// A link a member made for an agent, drawn: one row, as a member's is. An app whose members are catboat's
+// (`catboat/members`) takes it by importing it.
 import { AGENT, asks, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(

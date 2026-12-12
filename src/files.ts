@@ -5,8 +5,8 @@
 // counts against its keeper, so far and no further, and a day after it was last held (or kept) it is swept away.
 import type { BunRequest } from "bun";
 
+import { type Catboat, here, linkOf, type Who } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
-import { here, type Lightsail, linkOf, type Who } from "./lightsail.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
 type Kept = {
@@ -32,15 +32,15 @@ const DAY = 24 * HOUR;
 
 /** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, and the copy of the store
  * it is for, if it is a copy's (`copy`). */
-type Given = { who: Who; holds: () => boolean; until: number; copy?: Lightsail };
+type Given = { who: Who; holds: () => boolean; until: number; copy?: Catboat };
 /** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
-const given = new WeakMap<Lightsail, Map<string, Given>>();
-const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!;
+const given = new WeakMap<Catboat, Map<string, Given>>();
+const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
 /** A pass: words that say who asks for a file, put in an address in place of a link (a link is never put in
  * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. A copy's
  * (a frame trying an assembly) reads a file through the copy's docs, and keeps none (review 023). */
-export function pass(s: Lightsail, me: Who, holds: () => boolean, minutes = 10, copy?: Lightsail) {
+export function pass(s: Catboat, me: Who, holds: () => boolean, minutes = 10, copy?: Catboat) {
   const all = passes(s);
   for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
   const p = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
@@ -53,7 +53,7 @@ export function pass(s: Lightsail, me: Who, holds: () => boolean, minutes = 10, 
  * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
  * link: a link is never put in another address. In it `NAME` is the file's name and `DOC` the doc that holds it. */
 export const paths =
-  (s: Lightsail, minutes = 10) =>
+  (s: Catboat, minutes = 10) =>
   (me: Who, at: string, link: string) => {
     // an agent's: good while its link opens the door
     const { pass: p, until } = pass(s, me, () => s.who(link, true) === me, minutes);
@@ -70,7 +70,7 @@ export const paths =
  * have kept that no doc holds yet, and `after` how long a file no doc holds is kept before it is swept: at a start,
  * and every hour after. */
 export function files(
-  s: Lightsail,
+  s: Catboat,
   store: Store,
   { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = DAY } = {},
 ) {

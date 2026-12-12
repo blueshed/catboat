@@ -1,5 +1,5 @@
 // The example, started: `bun run dev`. On your own machine it says the first member's link.
-import { dev, ROOT } from "lightsail/app";
+import { dev, ROOT } from "catboat/app";
 
 import { lists } from "./server.ts";
 

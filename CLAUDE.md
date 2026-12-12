@@ -1,16 +1,16 @@
-# Working on lightsail
+# Working on catboat
 
 For an agent working on the library. What it is is the README, what each phase of its two loops (runtime and
 building) takes and gives is `docs/spec.md`, and how each part works is `docs/guide.md`: read them first. A change holds to the spec's rule:
 it keeps what its phase gives, and asks nothing new of an earlier phase or of the app.
-To build an app on lightsail, in order, load the `lightsail` skill (`.claude/skills/lightsail/`). An agent
+To build an app on catboat, in order, load the `catboat` skill (`.claude/skills/catboat/`). An agent
 using a running app through its door reads `src/door.md` instead (the door serves it as `read_skill`);
 it is a different reader, and the two aren't merged.
 
 ## How work is done here
 
 - **Each fact is said in one place**, and everything else links to it: the words and the phases are
-  `docs/spec.md`'s, how each part works `docs/guide.md`'s, how an app is built the `lightsail` skill's references.
+  `docs/spec.md`'s, how each part works `docs/guide.md`'s, how an app is built the `catboat` skill's references.
   A copy is how they drift.
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
@@ -26,8 +26,8 @@ it is a different reader, and the two aren't merged.
   `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
   reviews are written, naming who wrote it and the commit it reviewed. What it found is mended or made a todo,
-  and the CHANGELOG says which. How to review is the `reviewing-lightsail` skill
-  (`.claude/skills/reviewing-lightsail/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
+  and the CHANGELOG says which. How to review is the `reviewing-catboat` skill
+  (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **`live` is what Railway runs.** Both apps deploy from it (`blank` and `lists`, each with its own
   store on its own volume); a push to `live` moves both. It moves to `main` on Peter's word.
@@ -46,7 +46,7 @@ it is a different reader, and the two aren't merged.
   press. A script's `click()` proves the handler, not the page.
 - **Peter's own lists are in `examples/lists/lists.sqlite`.** A walk runs on a store of its own
   (`:memory:`, or a copy), never on his.
-- **Every sentence about lightsail is checked against the code** before anyone reads it, and a "try it" is
+- **Every sentence about catboat is checked against the code** before anyone reads it, and a "try it" is
   walked on a fresh clone, as a visitor, before a push is asked for. A test holds the README's `bun run`
   commands to the scripts.
 - **Docs describe Peter's idea, not only today's code.** His sentences are quoted as he wrote them, with
@@ -80,5 +80,5 @@ tokens and `ROOT_TOKEN` are never printed or committed.
 ## The files in `src/`
 
 Each file's opening lines say what it is, and `docs/guide.md` how they work together. `package.json`'s `exports` say
-what `src/` gives (`lightsail`, `lightsail/door`, `lightsail/thing`, `lightsail/page.css`…), and an app imports by
+what `src/` gives (`catboat`, `catboat/door`, `catboat/thing`, `catboat/page.css`…), and an app imports by
 those names, wherever it is.

@@ -622,7 +622,7 @@ test("counts, voiding, dual roles, and every refusal in §5", async () => {
 });
 
 test("a store from when the café's members were its own is brought forward: roles, links and orders as they were", async () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-cafe-old-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-cafe-old-${process.pid}.sqlite`;
   const old = new (require("bun:sqlite").Database)(file);
   old.run(`
     create table member (
@@ -714,7 +714,7 @@ test("a store from when the café's members were its own is brought forward: rol
 });
 
 test("a café whose customers' links were sealed doesn't start with another key, though only the first member is in", () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-cafe-key-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-cafe-key-${process.pid}.sqlite`;
   const first = cafe(file, 0, "foo", "one key");
   first.db.run(
     `insert into doc_orders (who, doc, kind, fields) values (1, 'orders', 'an-order', '{"label":"Table 4"}')`,
@@ -732,7 +732,7 @@ test("a café whose customers' links were sealed doesn't start with another key,
 });
 
 test("a key said for the first time seals a customer's link where it stands, and it opens their order still", () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-cafe-first-key-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-cafe-first-key-${process.pid}.sqlite`;
   const first = cafe(file, 0, "foo");
   first.db.run(
     `insert into doc_orders (who, doc, kind, fields) values (1, 'orders', 'an-order', '{"label":"Table 4"}')`,

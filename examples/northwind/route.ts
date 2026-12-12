@@ -1,7 +1,7 @@
 // What Northwind's pages share: every element of Northwind's, the line of words, and its route: the library's
-// (`lightsail/route`).
-import "lightsail/doc";
-import { say } from "lightsail/said";
+// (`catboat/route`).
+import "catboat/doc";
+import { say } from "catboat/said";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
 import "./components/an-order-line.ts";
@@ -15,7 +15,7 @@ import "./components/the-supplier.ts";
 import "./components/the-employee.ts";
 import "./components/a-report.ts";
 import "./components/a-sum.ts";
-import { route } from "lightsail/route";
+import { route } from "catboat/route";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 

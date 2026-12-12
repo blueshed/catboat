@@ -11,7 +11,7 @@ const { server } = cafe(":memory:", 0, "foo");
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/order?link=abc`);
-  await import("lightsail/doc");
+  await import("catboat/doc");
 });
 afterAll(async () => {
   await leave();
@@ -19,7 +19,7 @@ afterAll(async () => {
 });
 
 test("a carried page's first socket goes by its own address, whichever the browser tells it first", async () => {
-  const doc = document.createElement("lightsail-doc");
+  const doc = document.createElement("catboat-doc");
   doc.setAttribute("carried", "");
   // in the page, and not yet told so
   Object.defineProperty(doc, "isConnected", { value: true, configurable: true });

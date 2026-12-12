@@ -29,7 +29,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .linklabel { font-size: 11px; fill: #3d424a; font-style: italic; }
 </style>
 <rect width="1700" height="1010" fill="#fcfbf9"/>
-<text x="30" y="42" class="title" text-anchor="start">Northwind on lightsail: the documents and their routes</text>
+<text x="30" y="42" class="title" text-anchor="start">Northwind on catboat: the documents and their routes</text>
 <text x="30" y="66" class="sub" text-anchor="start">A route is #/ and a document's name. A box is a document; an arrow is a link a visitor follows; a chip is who reads it (ring) or writes it (filled).</text>
 <text x="30" y="86" class="sub2" text-anchor="start">A drawing for approval, 11 Dec 2026. Nothing here is built but what says exists.</text>
 <rect x="30" y="120" width="360" height="720" rx="10" class="panel"/>
@@ -139,14 +139,14 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="1177.2" y="217" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
 <rect x="1213.6" y="204" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="1231.1999999999998" y="217" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
-<text x="1112" y="246" class="rule" text-anchor="start">lightsail/members, as it is</text>
+<text x="1112" y="246" class="rule" text-anchor="start">catboat/members, as it is</text>
 <text x="1112" y="262" class="rule" text-anchor="start">a member is an employee,</text>
 <text x="1112" y="278" class="rule" text-anchor="start">by their name</text>
 <rect x="1430" y="120" width="240" height="190" rx="8" class="routerbox"/>
 <text x="1442" y="142" class="h3" text-anchor="start">The router</text>
 <text x="1660" y="141" class="tag" text-anchor="end">new</text>
 <text x="1442" y="166" class="kinds" text-anchor="start">doc = location.hash.slice(2)</text>
-<text x="1442" y="190" class="rule" text-anchor="start">exists: &lt;lightsail-doc doc&gt; closes</text>
+<text x="1442" y="190" class="rule" text-anchor="start">exists: &lt;catboat-doc doc&gt; closes</text>
 <text x="1442" y="204" class="rule" text-anchor="start">the old and opens the new, on the</text>
 <text x="1442" y="218" class="rule" text-anchor="start">same socket</text>
 <text x="1442" y="242" class="rule" text-anchor="start">exists: each thing is an element</text>
@@ -311,7 +311,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="164.79999999999998" y="925" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
 <text x="190.39999999999998" y="925" class="rule" text-anchor="start">reads only</text>
 <rect x="48" y="946" width="22" height="13" rx="3" fill="#8a8f98"/>
-<text x="78" y="956" class="rule" text-anchor="start">exists: in lightsail today</text>
+<text x="78" y="956" class="rule" text-anchor="start">exists: in catboat today</text>
 <rect x="48" y="963" width="22" height="13" rx="3" fill="#1b1e23"/>
 <text x="78" y="973" class="rule" text-anchor="start">new: to build for Northwind</text>
 <text x="420" y="898" class="h3" text-anchor="start">To measure</text>

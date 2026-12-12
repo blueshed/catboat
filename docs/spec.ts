@@ -5,7 +5,7 @@
 type Todo = { n: number; status: string; phase: string };
 type Box = { title: string; slugs: string[]; n?: number };
 
-/** The phases an app writes: its queries, its web components, and its assemblies. Every other is lightsail's. */
+/** The phases an app writes: its queries, its web components, and its assemblies. Every other is catboat's. */
 const APP = new Set(["query", "query-again", "component", "component-again", "assembly"]);
 
 /** Each loop's phases from its own section's table, and what sits beside them from its list. */
@@ -93,7 +93,7 @@ export function draw(spec: string, todos: string) {
   // the key: what each colour is
   const key = [
     ["app", "Green: the app writes it once (queries, triggers, components, assemblies)", 0],
-    ["ls", "Purple: lightsail does it", 560],
+    ["ls", "Purple: catboat does it", 560],
     ["side", "Grey: beside the loops", 760],
   ] as const;
   for (const [kind, words, x] of key)
@@ -103,7 +103,7 @@ export function draw(spec: string, todos: string) {
     );
   out.push(`<text class="s l" x="${X0}" y="${H - 24}">The numbers on each are its open todos, from todo.jsonl.</text>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-labelledby="t d">
-<title id="t">lightsail's two loops (docs/spec.md), ${loops.map((l) => l.boxes.length).join(" phases and ")} phases, with the open todos on each</title>
+<title id="t">catboat's two loops (docs/spec.md), ${loops.map((l) => l.boxes.length).join(" phases and ")} phases, with the open todos on each</title>
 <desc id="d">${loops.map((l) => `${esc(l.title)}: from ${esc(l.boxes[0]?.title ?? "")} to ${esc(l.boxes.at(-1)?.title ?? "")}`).join("; ")}, four to a row; then what sits beside the loops.</desc>
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
@@ -119,7 +119,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 </style>
 <rect id="bg" width="100%" height="100%"/>
 <defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
-<text class="h l t" x="${X0}" y="28">lightsail, phase by phase</text>
+<text class="h l t" x="${X0}" y="28">catboat, phase by phase</text>
 ${out.join("\n")}
 </svg>
 `;

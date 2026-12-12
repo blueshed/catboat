@@ -89,7 +89,7 @@ Write an assembly with a small script that reads the app's files and calls the d
   assembly (`examples/assemblies/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.
   A store whose code was made with steps (aisles, tasks) is refused: each ran once, on the tables as they stood.
 - Blank says a refusal itself, in `#no`, until a write goes through; and for a day the last assembly approved,
-  as a notice at the page's top (`a-change` in `code`), once in a browser, gone a few seconds after; `<lightsail-doc>` and
+  as a notice at the page's top (`a-change` in `code`), once in a browser, gone a few seconds after; `<catboat-doc>` and
   `<the-members>` are on its page already. Until anything is approved, it shows whoever made a link for an agent
   the command that gives Claude its door (`#start`); the door's words (`src/assemblies.md`) have the agent say
   what can be made, and ask, before it writes.

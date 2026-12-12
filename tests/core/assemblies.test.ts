@@ -1,14 +1,14 @@
-// `lightsail/assemblies`: assemblies kept in the store. Their rules, on a store with no server: an assembly
+// `catboat/assemblies`: assemblies kept in the store. Their rules, on a store with no server: an assembly
 // written is its writer's and tried on a copy; approved, its steps run and its migration is said; taken back by an
-// assembly. And the page's elements (`lightsail/code`, `an-assembly`), in happy-dom with no doc element behind them.
+// assembly. And the page's elements (`catboat/code`, `an-assembly`), in happy-dom with no doc element behind them.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 
-import { lightsail, type Who } from "lightsail";
-import { assemblies } from "lightsail/assemblies";
-import { door } from "lightsail/door";
-import { files, folder } from "lightsail/files";
-import { members } from "lightsail/members";
+import { catboat, type Who } from "catboat";
+import { assemblies } from "catboat/assemblies";
+import { door } from "catboat/door";
+import { files, folder } from "catboat/files";
+import { members } from "catboat/members";
 
 import { drawn, enter, leave, part, until } from "../dom.ts";
 
@@ -17,7 +17,7 @@ db.run(`pragma foreign_keys = on`);
 const sql = "";
 const a = assemblies(db, sql);
 const remake = members(db, a.sql, { root: "foo" });
-const s = lightsail(db);
+const s = catboat(db);
 const routes = a.serve(s, remake);
 const read = (me: Who, doc: string) => {
   const things = s.open(me, doc);
@@ -69,7 +69,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       code: JSON.stringify({ "hi.css": "p{}", "page.css": "<p>hi</p>" }),
     },
   ]);
-  // the store's tables are read beside it, as SQLite keeps them; lightsail's own bookkeeping isn't
+  // the store's tables are read beside it, as SQLite keeps them; catboat's own bookkeeping isn't
   expect(
     read(1, "code")
       .filter((t) => t.sql)
@@ -226,7 +226,7 @@ test("review 016: on a sealed store, a copy's links are sealed too, and open to 
   const on = new Database(":memory:");
   const w = assemblies(on, "");
   const made = members(on, w.sql, { root: "foo", secret: "a key" });
-  const t = lightsail(on, "a key");
+  const t = catboat(on, "a key");
   w.serve(t, made);
   // something sealed by the store's secret, kept where no link is
   on.run(`create table kept (sealed); insert into kept values (seal('a secret thing'))`);
@@ -292,7 +292,7 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     "It fails on a copy of the store: x.js doesn’t read as a script:",
   );
   expect(await fails({ "x.js": `import { a } from "../a.js";` })).toStartWith(
-    "It fails on a copy of the store: x.js doesn’t read as a script: a web component imports from lightsail/… or from a script beside it",
+    "It fails on a copy of the store: x.js doesn’t read as a script: a web component imports from catboat/… or from a script beside it",
   );
   // a script imports from a script the assembly makes, or one already there; not from one that isn't
   expect(await fails({ "x.js": `import { a } from "./nowhere.js";` })).toBe(
@@ -357,7 +357,7 @@ test("review 023: where the app's approvers are nobody yet, approving says so; a
   const none = new Database(":memory:");
   const w = assemblies(none, "create view approvers (member) as select null where 0;");
   const r = members(none, w.sql, { root: "foo" });
-  const t = lightsail(none);
+  const t = catboat(none);
   w.serve(t, r);
   t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   t.write(1, assembly({ "a.css": "a{}" }));
@@ -491,8 +491,8 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
   const w = assemblies(fresh, sql);
   const r = members(fresh, (on) => `${w.sql(on)}\n;\n${twice}`, { root: "foo" });
   const warn = spyOn(console, "warn").mockImplementation(() => {});
-  w.serve(lightsail(fresh), r);
-  expect(warn.mock.calls).toEqual([["lightsail/assemblies: a-box 1 is said twice in twice, differently"]]);
+  w.serve(catboat(fresh), r);
+  expect(warn.mock.calls).toEqual([["catboat/assemblies: a-box 1 is said twice in twice, differently"]]);
   warn.mockRestore();
 });
 
@@ -565,7 +565,7 @@ test("nothing approved, there is nothing to take back", async () => {
   const fresh = new Database(":memory:");
   const w = assemblies(fresh, sql);
   const r = members(fresh, w.sql, { root: "foo" });
-  const t = lightsail(fresh);
+  const t = catboat(fresh);
   w.serve(t, r);
   expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
     "nothing has been approved to take back",
@@ -589,7 +589,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   const on = new Database(":memory:");
   const w = assemblies(on, sql);
   const r = members(on, w.sql, { root: "foo" });
-  const t = lightsail(on);
+  const t = catboat(on);
   w.serve(t, r);
   const tried = () => t.open(1, "assemblies").at(-1)!.fields!.tried as string;
   t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
@@ -630,7 +630,7 @@ test("review 010: on a store whose links are sealed, an assembly's steps read th
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);
   const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
-  const t = lightsail(sealed, "a long key, said once");
+  const t = catboat(sealed, "a long key, said once");
   w.serve(t, r);
   t.write(1, assembly({ "links.step.sql": "create table seen as select unseal(token) link from member_link" }));
   await settled();
@@ -701,7 +701,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const pass = String(given?.pass);
   expect(pass).toMatch(/^[0-9a-f]{32}$/);
   // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
-  const kept = `${require("node:os").tmpdir()}/lightsail-try-${process.pid}`;
+  const kept = `${require("node:os").tmpdir()}/catboat-try-${process.pid}`;
   const file = files(s, folder(kept))["/file/:name"];
   const read = async (p: string, name = `${"0".repeat(64)}.png`) => {
     const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), { params: { name } });
@@ -823,7 +823,7 @@ test("a store from before assemblies, its document reading its code, is brought 
   expect(old.query(`select name, assembly from assembly_live`).all()).toEqual([{ name: "page.html", assembly: 1 }]);
   // a page's html the library took then, and takes no more, is left over, to be written as a web component and
   // taken away
-  const t = lightsail(old);
+  const t = catboat(old);
   w.serve(t, made);
   const left = () =>
     t
@@ -860,7 +860,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     insert into view_live values ('a.css', 1);`);
   const w = assemblies(old, "");
   const made = members(old, w.sql, { root: "foo" });
-  const t = lightsail(old);
+  const t = catboat(old);
   w.serve(t, made);
   const code = () =>
     t
@@ -909,7 +909,7 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
   const start = () => {
     const w = assemblies(on, "");
     const made = members(on, w.sql, { root: "foo" });
-    const t = lightsail(on);
+    const t = catboat(on);
     w.serve(t, made);
     return t;
   };
@@ -954,7 +954,7 @@ test("a bearer who isn't a member reads the web components and styles, which dra
     create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null;`;
   const w = assemblies(on, app);
   const made = members(on, w.sql, { root: "foo" });
-  const t = lightsail(on);
+  const t = catboat(on);
   // an assembly is tried as it is written, as any app's are
   w.serve(t, made);
   t.write(1, assembly({ "guest-page.js": "1", "a.css": "p{}", "a.js": "1", "a.sql": "select 1", "b.sql": "" }));
@@ -990,10 +990,10 @@ const put = (name: string, code: string) => {
 
 beforeAll(async () => {
   enter("http://localhost/");
-  await import("lightsail/code");
-  await import("lightsail/an-assembly");
-  document.body.innerHTML = `<lightsail-doc></lightsail-doc><footer></footer>`;
-  doc = document.querySelector("lightsail-doc")!;
+  await import("catboat/code");
+  await import("catboat/an-assembly");
+  document.body.innerHTML = `<catboat-doc></catboat-doc><footer></footer>`;
+  doc = document.querySelector("catboat-doc")!;
   addEventListener("no", (e) => said.push((e as CustomEvent).detail));
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
 });
@@ -1003,8 +1003,8 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   const css = put("lists.css", `nav { color: red }`);
   // the page's own element is placed before the doc, for a web component to draw, taking no place of its own
   expect(document.body.innerHTML).toBe(
-    `<home-page style="display: contents"></home-page><style>nav { color: red }</style><lightsail-doc>` +
-      `<a-style key="lists.css" code="nav { color: red }"></a-style></lightsail-doc><footer></footer>`,
+    `<home-page style="display: contents"></home-page><style>nav { color: red }</style><catboat-doc>` +
+      `<a-style key="lists.css" code="nav { color: red }"></a-style></catboat-doc><footer></footer>`,
   );
   // changed, what it made is made again; told the same, it isn't
   const style = document.querySelector("style");
@@ -1024,7 +1024,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   // the web component that defines it draws what the page holds
   const home = put(
     "home-page.js",
-    `lightsail.define("home-page", class extends HTMLElement { connectedCallback() { this.insertAdjacentHTML("beforebegin", "<main>home</main>"); } });`,
+    `catboat.define("home-page", class extends HTMLElement { connectedCallback() { this.insertAdjacentHTML("beforebegin", "<main>home</main>"); } });`,
   );
   expect(document.querySelector("body > main + home-page")).not.toBeNull();
   document.querySelector("main")!.remove();
@@ -1061,10 +1061,10 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   document.querySelector("my-orders-page")!.remove();
   document.documentElement.dataset.page = "/a/b";
   doc.append(look);
-  expect(document.body.innerHTML).toStartWith("<style>p { color: red }</style><lightsail-doc>");
+  expect(document.body.innerHTML).toStartWith("<style>p { color: red }</style><catboat-doc>");
   look.remove();
   delete document.documentElement.dataset.page;
-  expect(document.body.innerHTML).toBe("<lightsail-doc></lightsail-doc><footer></footer>");
+  expect(document.body.innerHTML).toBe("<catboat-doc></catboat-doc><footer></footer>");
 });
 
 test("the last assembly approved says what it does as a notice, once in a browser, for the page to show (todo 51)", () => {
@@ -1103,11 +1103,11 @@ test("the last assembly approved says what it does as a notice, once in a browse
   expect(notices).toEqual(["Items go in aisles", "Steps wait on steps", "Orders ring in", "Orders ring in"]);
 });
 
-test("what is run is run once, with lightsail in reach; changed, the page is loaded again", async () => {
+test("what is run is run once, with catboat in reach; changed, the page is loaded again", async () => {
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   const js = put(
     "a-thing.js",
-    `const { Thing, define, template } = lightsail;
+    `const { Thing, define, template } = catboat;
      define("a-thing", class extends Thing { constructor() { super(template("<b part='words'>drawn</b>")); } });`,
   );
   const thing = doc.appendChild(document.createElement("a-thing"));
@@ -1126,7 +1126,7 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   addEventListener("said", hear);
   doc.insertAdjacentHTML("beforeend", `<a-change key="7" says="A thing, drawn again"></a-change>`);
   removeEventListener("said", hear);
-  expect([notices, localStorage.getItem("lightsail-said")]).toEqual([[], null]);
+  expect([notices, localStorage.getItem("catboat-said")]).toEqual([[], null]);
   doc.querySelector("a-change")!.remove();
 
   // one that fails says so, under its name
@@ -1137,14 +1137,33 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   error.mockRestore();
 });
 
-test("a web component imports from lightsail and from the scripts beside it, by name, and runs once they have", async () => {
+test("what a store kept from before 0.2.0, written as lightsail, runs and is drawn as it was approved", () => {
   said.length = 0;
-  // the router is in reach, as lightsail/thing is
-  put("routed.js", `import { route, mark } from "lightsail/route";\nexport const both = [typeof route, typeof mark];`);
+  put(
+    "an-old.js",
+    `import { define, template } from "lightsail/thing";
+const { Thing } = lightsail;
+define("an-old", class extends Thing { constructor() { super(template("<lightsail-doc part='list'></lightsail-doc>")); } });`,
+  );
+  const old = doc.appendChild(document.createElement("an-old"));
+  expect([said, part(old, "list").localName]).toEqual([[], "catboat-doc"]);
+  old.remove();
+  // a style for the old element is one for the new
+  put("old.css", "lightsail-doc { outline: 1px solid teal }");
+  const style = [...document.querySelectorAll("style")].find((s) => s.textContent!.includes("teal"))!;
+  expect(style.textContent).toBe("catboat-doc { outline: 1px solid teal }");
+  doc.querySelector("a-style[key='old.css']")!.setAttribute("code", "lightsail-doc { outline: 2px solid teal }");
+  expect(style.textContent).toBe("catboat-doc { outline: 2px solid teal }");
+});
+
+test("a web component imports from catboat and from the scripts beside it, by name, and runs once they have", async () => {
+  said.length = 0;
+  // the router is in reach, as catboat/thing is
+  put("routed.js", `import { route, mark } from "catboat/route";\nexport const both = [typeof route, typeof mark];`);
   // an element made from what another script exports: it is put first, and waits for what it imports from to run
   put(
     "an-entry.js",
-    `import { define, template } from "lightsail/thing";
+    `import { define, template } from "catboat/thing";
 import { Fields, money as cash } from "./fields.js";
 import "./routed.js";
 define("an-entry", class extends Fields { constructor() { super(template("<b part='words'></b>")); this.$("words").textContent = cash(250); } });`,
@@ -1152,7 +1171,7 @@ define("an-entry", class extends Fields { constructor() { super(template("<b par
   expect(customElements.get("an-entry")).toBeUndefined();
   put(
     "fields.js",
-    `import { Thing as Base } from "lightsail/thing";
+    `import { Thing as Base } from "catboat/thing";
 export class Fields extends Base {}
 const money = (cents) => "$" + (cents / 100).toFixed(2);
 export { money };`,
@@ -1171,7 +1190,7 @@ export { money };`,
   put("after.js", `import { it } from "./fails.js";`);
   expect(said).toEqual([
     "asks.js: fields.js exports no nothing",
-    "far.js: a web component imports from lightsail/… or from a script beside it, as ./fields.js: not ../far.js",
+    "far.js: a web component imports from catboat/… or from a script beside it, as ./fields.js: not ../far.js",
     'whole.js: a web component imports by name, as `import { … }`: not import * as all from "./fields.js";',
     "default.js: a web component exports by name, as `export { … }`: not export default 1;",
     "odd.js: a name can't be a-b",
@@ -1219,9 +1238,9 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   const sheet = (nodeName: string, cssText: string) => ({ ownerNode: { nodeName }, cssRules: [{ cssText }] });
   const styleSheets = [sheet("LINK", "body { margin: 0 }"), sheet("STYLE", "nav { color: red }")];
   Object.defineProperty(document, "styleSheets", { value: styleSheets, configurable: true });
-  document.body.innerHTML = `<lightsail-doc><an-assembly key="4" says="Ticks." version="1" code="{}"></an-assembly>
-    <an-assembly key="5" version="1" code="{}"></an-assembly></lightsail-doc>`;
-  const doc = document.querySelector("lightsail-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
+  document.body.innerHTML = `<catboat-doc><an-assembly key="4" says="Ticks." version="1" code="{}"></an-assembly>
+    <an-assembly key="5" version="1" code="{}"></an-assembly></catboat-doc>`;
+  const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
   // the page's doc says it on its socket: here, it is heard
   const said = mock(async (_m: object) => true);
   doc.say = said;
@@ -1237,11 +1256,11 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(dialog.open).toBe(true);
   expect(part(row, "trying-words").textContent).toBe("Ticks.");
   // the frame has the page's look, a doc for the code, and its script, said so it ends where it does
-  expect(frame.srcdoc).toContain(`<lightsail-doc id="code" doc="code"></lightsail-doc>`);
+  expect(frame.srcdoc).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
   // and who's in, in the corner, as blank's page has them, so a page that offers a control by who's in shows it
   // there as it will (review 023)
   expect(frame.srcdoc).toContain(
-    `<the-members id="shell-members" as="avatar"><lightsail-doc id="members" doc="members"></lightsail-doc></the-members>`,
+    `<the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members>`,
   );
   // it tries the page it was opened on
   expect(frame.srcdoc).toContain(`<html lang="en" data-page="/">`);

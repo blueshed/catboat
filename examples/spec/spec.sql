@@ -1,6 +1,6 @@
 -- Spec: something worked out by several, a point at a time. A point is its sayer's; a tick on it is
 -- somebody else's agreement. Lists, but for whose a point is, and whose a tick.
--- Who's in, and their links, are lightsail's (`members`): here an agent is invited as a member itself.
+-- Who's in, and their links, are catboat's (`members`): here an agent is invited as a member itself.
 create table if not exists spec (
   id integer primary key,
   name constraint "a spec needs a name" check (name is not null and trim(name) <> ''),

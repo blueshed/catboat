@@ -20,7 +20,7 @@ export const members = {
 export const told = () => dispatchEvent(new Event("members"));
 
 // Lucide's `check` (ISC licence), beside the shared `user` and `bot`
-export { AGENT, icon, PERSON } from "lightsail/thing";
+export { AGENT, icon, PERSON } from "catboat/thing";
 export const TICK = `<path d="M20 6 9 17l-5-5"/>`;
 /** A part of a point takes a member's colour, one of the stylesheet's six (a row says its own by `colour`;
  * a part is inside a display, where the stylesheet's attribute rules don't reach). */

@@ -17,7 +17,7 @@ export class Relay {
       // a doc said whole is the relay's to count, not the doc's to hear: when none is still being
       // said, the frame is told (`opened`)
       if (e.data.said.opened) return void (--this.#opening || dispatchEvent(new Event("opened")));
-      // the pass this frame reads a file by: it has no cookie (`lightsail-doc` puts it in a file's address)
+      // the pass this frame reads a file by: it has no cookie (`catboat-doc` puts it in a file's address)
       if (e.data.said.pass) return void (document.documentElement.dataset.pass = e.data.said.pass);
       this.onmessage?.({ data: JSON.stringify(e.data.said) });
     });

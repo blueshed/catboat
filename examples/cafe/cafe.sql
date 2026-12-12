@@ -1,6 +1,6 @@
 -- The café: front of house, kitchen, and each customer's own order.
 -- A rule a row must keep is on its table, named in the words a refusal says.
--- Who's in, and their links, are lightsail's (`members`). A member's role is what their invitation said
+-- Who's in, and their links, are catboat's (`members`). A member's role is what their invitation said
 -- (`said`: front, kitchen), read as `staff`.
 create table if not exists dish (
   id integer primary key,

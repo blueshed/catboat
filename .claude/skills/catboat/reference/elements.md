@@ -16,7 +16,7 @@ Each kind is an element of its name, made from `Thing`. Its display is a shadow 
 fields are its attributes:
 
 ```ts
-import { define, template, Thing } from "lightsail/thing";
+import { define, template, Thing } from "catboat/thing";
 import { money, to } from "./fields.ts";
 
 const display = template(`<a part="open"><span part="words"></span><span part="figure"></span></a>`);
@@ -70,7 +70,7 @@ define("a-sum", ASum);
 - `this.named(input, mine, name)` shows a name, read-only unless `mine`.
 - Northwind's `Fields` (`fields.ts`) does this for a form of inputs: `field(key, label, as)` in the display, and
   `this.fill(mine)` in `render`, each input by `this.edits`. Money is typed in dollars and written in cents.
-- `typed(input, write)` (`lightsail/thing`) adds what's typed, on Return: `write` is given the words and answers the
+- `typed(input, write)` (`catboat/thing`) adds what's typed, on Return: `write` is given the words and answers the
   write, and the input is emptied once it is done (`sent`). `typed($("new-list"), (name) => lists.write("a-list", null,
   { name }))`.
 
@@ -79,9 +79,9 @@ define("a-sum", ASum);
 - An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields, and
   `this.write(null)` asks it to take it away. A thing held writes where it stands, by its own kind and key. It
   answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
-  back what it showed. A field whose words are written is emptied by `sent(write, field)` (`lightsail/thing`), once
+  back what it showed. A field whose words are written is emptied by `sent(write, field)` (`catboat/thing`), once
   done; refused, it keeps them, to be put right.
-- `drop(label, sure)` and `asks(question, sure)` (`lightsail/thing`) are HTML, put in the display's template.
+- `drop(label, sure)` and `asks(question, sure)` (`catboat/thing`) are HTML, put in the display's template.
   `drop(label)` is a × (`part="does drop"`) that `Thing` wires itself: it writes `null` at once; with `asks(…)` in
   the display too, it asks first, in that `<dialog>`; with `sure` and no dialog, it is tapped twice.
 - `this.ask(button, write, label)` asks before any write, in the display's `asks(…)` dialog: the question is

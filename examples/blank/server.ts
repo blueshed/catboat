@@ -1,9 +1,9 @@
 import type { BunRequest, Server } from "bun";
-import { app, database, dev } from "lightsail/app";
-import { assemblies } from "lightsail/assemblies";
-import { door } from "lightsail/door";
-import { files, folder, paths, type Store } from "lightsail/files";
-import { forward } from "lightsail/forward";
+import { app, database, dev } from "catboat/app";
+import { assemblies } from "catboat/assemblies";
+import { door } from "catboat/door";
+import { files, folder, paths, type Store } from "catboat/files";
+import { forward } from "catboat/forward";
 
 import page from "./index.html";
 

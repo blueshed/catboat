@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Northwind: a trading company's orders, customers, products and suppliers, and who sees which. Built on lightsail."
+      content="Northwind: a trading company's orders, customers, products and suppliers, and who sees which. Built on catboat."
     />
     <title>Northwind</title>
-    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/lightsail-icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/catboat-icon.svg" />
     <link rel="stylesheet" href="./northwind.css" />
   </head>
   <body data-route="orders">
@@ -21,7 +21,7 @@
       <a href="#/sales" data-to="sales">Sales</a>
       <the-members as="avatar">
         <a slot="mine" id="me" href="#/employee/">My page</a>
-        <lightsail-doc doc="members"></lightsail-doc>
+        <catboat-doc doc="members"></catboat-doc>
       </the-members>
     </nav>
     <main>
@@ -41,18 +41,18 @@
           <input name="country" placeholder="Country" aria-label="Country" />
           <button type="submit">Add</button>
         </form>
-        <lightsail-doc id="list" doc="orders"></lightsail-doc>
+        <catboat-doc id="list" doc="orders"></catboat-doc>
       </section>
       <section id="open">
         <a class="back"></a>
-        <lightsail-doc id="here"></lightsail-doc>
+        <catboat-doc id="here"></catboat-doc>
         <form id="add-line" data-for="order">
           <input name="product" required list="choices" placeholder="Product" aria-label="Product to add" />
           <input name="qty" inputmode="numeric" placeholder="Qty" aria-label="Quantity" />
           <button type="submit">Add</button>
         </form>
         <datalist id="choices"></datalist>
-        <lightsail-doc id="catalogue" hidden></lightsail-doc>
+        <catboat-doc id="catalogue" hidden></catboat-doc>
       </section>
     </main>
     <p id="no" role="status"></p>

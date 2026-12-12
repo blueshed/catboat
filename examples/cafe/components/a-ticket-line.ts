@@ -1,4 +1,4 @@
-import { define, template, Thing } from "lightsail/thing";
+import { define, template, Thing } from "catboat/thing";
 
 const display = template(`<span part="qty"></span><span part="words"></span>`);
 

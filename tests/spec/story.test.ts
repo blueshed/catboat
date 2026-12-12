@@ -295,7 +295,7 @@ test("the door says what this app is, the page arrives filled, and the app doesn
 });
 
 test("a store from when spec's members were its own is brought forward: everyone keeps their link and what they said", async () => {
-  const file = `${require("node:os").tmpdir()}/lightsail-spec-old-${process.pid}.sqlite`;
+  const file = `${require("node:os").tmpdir()}/catboat-spec-old-${process.pid}.sqlite`;
   const old = new (require("bun:sqlite").Database)(file);
   old.run(`
     create table member (id integer primary key, name unique, inviter integer references member);
@@ -349,6 +349,6 @@ test("a store from when spec's members were its own is brought forward: everyone
   const again = starts();
   expect(again.db.query(`select count(*) n from member_link`).get()).toEqual({ n: 3 });
   expect(again.db.query(`select step from brought_forward order by rowid limit 1`).get()).toEqual({
-    step: "members are lightsail's",
+    step: "members are catboat's",
   });
 });

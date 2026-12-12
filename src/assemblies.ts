@@ -2,12 +2,12 @@
 // its migration, web components and styles, is written through the `assemblies` doc as anything is: by a member
 // at their page, or their agent at the door, and tried on a copy of the store when it is written. It is drawn in
 // nobody's page until a person approves it: whoever would see it first tries it in a frame
-// (`lightsail/an-assembly`), fed from a copy of the store of their own, with it made. Approved, it is everyone's,
-// and its steps are run. The page's side is `lightsail/code`.
+// (`catboat/an-assembly`), fed from a copy of the store of their own, with it made. Approved, it is everyone's,
+// and its steps are run. The page's side is `catboat/code`.
 //
 //   const a = assemblies(db, sql); // the app's SQL, with the assemblies' around it
 //   const remake = members(db, a.sql, { root });
-//   const s = lightsail(db);
+//   const s = catboat(db);
 //   const routes = a.serve(s, remake); // an assembly written is tried; one approved is run; a frame is fed
 //
 // Taking this is saying that what the store's rules let in is run in each member's page, as them, and in the
@@ -18,9 +18,9 @@ import words from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
+import { type Catboat, catboat, No, type Socket, viewOf, type Who, type Write } from "./catboat.ts";
 import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
-import { type Lightsail, lightsail, No, type Socket, viewOf, type Who, type Write } from "./lightsail.ts";
 import { type Script, script } from "./script.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -88,7 +88,7 @@ function faults(code: Map<string, string>) {
     if (!name.endsWith(".js")) continue;
     try {
       const it = script(text);
-      new Function("lightsail", ...it.given.map((g) => g.as), it.body);
+      new Function("catboat", ...it.given.map((g) => g.as), it.body);
       read.set(name, it);
     } catch (e) {
       said.push(`${name} doesn’t read as a script: ${(e as Error).message}`);
@@ -363,10 +363,10 @@ export function assemblies(db: Database, sql: string) {
     words,
     /** An assembly written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by
      * what is said on its page's socket marked `try` (its key). Answers the route the frame's script is read from. */
-    serve(s: Lightsail, remake: Remake) {
+    serve(s: Catboat, remake: Remake) {
       // a doc that says a thing twice, differently, is said at the start, as an assembly that would is refused
       const fault = twice(db);
-      if (fault) console.warn(`lightsail/assemblies: ${fault}`);
+      if (fault) console.warn(`catboat/assemblies: ${fault}`);
       s.around((_me: Who, w: Write, run: () => void) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
         const fields = (w.fields ?? {}) as Record<string, unknown>;
@@ -407,7 +407,7 @@ export function assemblies(db: Database, sql: string) {
       // does what their agent may (no link opens anything there): who's in is read, as the page will have it, and
       // never written; the assemblies are neither. Its frame, of no origin, sends no cookie: it reads a file by a
       // pass of its own, through the copy's docs, good while the copy is its, and keeps none.
-      type Trying = { assembly: Who; version: number; on: Database; t: Lightsail; pass: string };
+      type Trying = { assembly: Who; version: number; on: Database; t: Catboat; pass: string };
       const trying = new Map<Socket, Trying>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
@@ -431,7 +431,7 @@ export function assemblies(db: Database, sql: string) {
           on.close();
           throw e;
         }
-        const t = lightsail(on);
+        const t = catboat(on);
         // a page whose link opens nothing now is shut, and its copy let go with it
         const holds = () => trying.get(ws)?.on === on;
         const tried = { assembly, version: at.version, on, t, pass: pass(s, me, holds, 24 * 60, t).pass };
@@ -474,7 +474,7 @@ export function assemblies(db: Database, sql: string) {
           opened();
         }
       }
-      // what a page says of a trial is the trial's, and tried only by a member: the rest is lightsail's
+      // what a page says of a trial is the trial's, and tried only by a member: the rest is catboat's
       s.hear({
         message(ws, m, me) {
           if (m.try == null) return false;

@@ -5,8 +5,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import type { LightsailDoc } from "lightsail/doc";
-import { folder } from "lightsail/files";
+import type { CatboatDoc } from "catboat/doc";
+import { folder } from "catboat/files";
 
 import { lists } from "../../examples/lists/server.ts";
 import { browser, drawn, enter, leave, part, sockets, states, type, until } from "../dom.ts";
@@ -17,7 +17,7 @@ const marked = (row: Element) =>
     s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
   );
 
-const dir = `${tmpdir()}/lightsail-lists-${process.pid}`;
+const dir = `${tmpdir()}/catboat-lists-${process.pid}`;
 const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
@@ -222,7 +222,7 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => said() === "there is nothing in that file", "the refusal");
   expect(milk.getAttribute("file")).toEndWith(".txt");
   // an item holds only a file that was kept here
-  const list = $<LightsailDoc>("#list");
+  const list = $<CatboatDoc>("#list");
   list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
   // × beside the file takes it off, tapped twice (todo 38): once, it asks
@@ -318,7 +318,7 @@ test("a member is removed by whoever may", async () => {
 
 test("another's list says whose it is, and offers no name to change", async () => {
   // as the page would hear it, of a list made by someone else
-  const lists = $<LightsailDoc>("#lists");
+  const lists = $<CatboatDoc>("#lists");
   lists.hear({ doc: "lists", kind: "a-list", key: 7, fields: { name: "Walks", by: "Sam", mine: 0 } });
   await drawn();
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
@@ -343,7 +343,7 @@ test("another's list says whose it is, and offers no name to change", async () =
 });
 
 test("a store from before an item could hold a file is brought forward", () => {
-  const file = `${tmpdir()}/lightsail-lists-old-${process.pid}.sqlite`;
+  const file = `${tmpdir()}/catboat-lists-old-${process.pid}.sqlite`;
   const old = new Database(file);
   old.run(`create table item (id integer primary key, list integer, text, done integer default 0)`);
   old.run(`insert into item (list, text) values (1, 'milk')`);
@@ -357,7 +357,7 @@ test("a store from before an item could hold a file is brought forward", () => {
 
 test("my own link replaced by me, the browser goes in by the new one", () => {
   const go = spyOn(location, "assign").mockImplementation(() => {});
-  const members = $<LightsailDoc>("#members");
+  const members = $<CatboatDoc>("#members");
   const hear = (id: number, me: number, path: string | null) =>
     members.hear({
       doc: "members",

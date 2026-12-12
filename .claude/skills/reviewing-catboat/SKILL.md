@@ -1,13 +1,13 @@
 ---
-name: reviewing-lightsail
-description: Reviews lightsail's code, specs and examples through five lenses (spec, approach, diff, size, delete), measures what it claims, and writes the result as a numbered review in feedback/, each finding a todo in todo.jsonl or answered on one. Use when asked to review a commit, a spec, a change plan or the library, or to look for what lightsail could do better.
+name: reviewing-catboat
+description: Reviews catboat's code, specs and examples through five lenses (spec, approach, diff, size, delete), measures what it claims, and writes the result as a numbered review in feedback/, each finding a todo in todo.jsonl or answered on one. Use when asked to review a commit, a spec, a change plan or the library, or to look for what catboat could do better.
 ---
 
-# Reviewing lightsail
+# Reviewing catboat
 
 A review asks one kind of question at a time: a lens. Name one (`spec`, `approach`, `diff`, `size`, `delete`), or
 pick by when it's run. Any reviewer reads this, Claude or Gemini or another; it is a plain file at
-`.claude/skills/reviewing-lightsail/SKILL.md`.
+`.claude/skills/reviewing-catboat/SKILL.md`.
 
 **The principles behind the lenses:** keep it simple; build nothing for an imagined future; share code on its
 second real use, not before; use what Bun, SQLite, HTML, CSS and the browser already do; leave nothing that can be
@@ -67,16 +67,16 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 - What would it look like with half the code?
 - A pattern in two examples moves into `src/` only when both uses are real.
 
-## `diff`: is it correct, and true to lightsail?
+## `diff`: is it correct, and true to catboat?
 
 - Read the change against `docs/spec.md` first (its phase, and the rule), then `README.md`, `CLAUDE.md`,
   `src/door.md`, `todo.jsonl`, and the review or spec it answers.
-- The contract, as the `lightsail` skill's references say it: each doc's view, `link`, refusals in the app's own
+- The contract, as the `catboat` skill's references say it: each doc's view, `link`, refusals in the app's own
   words, never SQLite's.
 - Look for silent failures, lost updates, seams between layers (a trigger, a websocket's link, a cookie, a
   stylesheet), the page's websocket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
   words a person wrote.
-- Every role on every target, itself included, tested as the `lightsail` skill's `reference/tests-and-walk.md`
+- Every role on every target, itself included, tested as the `catboat` skill's `reference/tests-and-walk.md`
   says; `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS changed.
 - `src/` never names an example.
 

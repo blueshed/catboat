@@ -1,4 +1,4 @@
-// lightsail: a doc is a view of its own, `doc_<first word> (who, doc, kind, key, fields)`, all joined as `docs`;
+// catboat: a doc is a view of its own, `doc_<first word> (who, doc, kind, key, fields)`, all joined as `docs`;
 // and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an agent (its
 // name). Its token is the link as it's kept: as it is, or sealed where a secret is said (`seal`, in SQL too).
 // Read is select. Write is insert, update or delete on the doc's view. Who hears is told its delta.
@@ -18,7 +18,7 @@ export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; n
 type Told = Said & { who: Who; doc: string };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
-export type Lightsail = ReturnType<typeof lightsail>;
+export type Catboat = ReturnType<typeof catboat>;
 
 /** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
 export class No extends Error {}
@@ -34,8 +34,8 @@ export class Unchanged extends Error {
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
 
-/** A part that hears a page's messages (`hear`): each, read, and whose page it is, before lightsail does anything
- * with it; answering true, it was the part's own, and lightsail does no more. It hears a page go too. */
+/** A part that hears a page's messages (`hear`): each, read, and whose page it is, before catboat does anything
+ * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
 export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
 
 /** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
@@ -59,8 +59,8 @@ export const linkOf = (req: BunRequest, carried: boolean) =>
 
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
- * `lightsail(db)` has the same. */
-export function lightsail(db: Database, secret?: string) {
+ * `catboat(db)` has the same. */
+export function catboat(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
   // each doc someone has open (by how many pages), and what is kept of what they have been told is in it (`Kept`),
   // its rev apart so a doc that reads the same is known so without the rest
@@ -109,7 +109,7 @@ export function lightsail(db: Database, secret?: string) {
   const SHUT = [4401, "That link opens nothing."] as const;
   /** What is done around each write (`around`). */
   const arounds: Around[] = [];
-  /** What hears a page's messages before lightsail does (`hear`). */
+  /** What hears a page's messages before catboat does (`hear`). */
   const hearers: Hearer[] = [];
 
   /** Whose a link is, by how it's kept (sealed), or null. */
@@ -306,7 +306,7 @@ export function lightsail(db: Database, secret?: string) {
         me == null && !carried
           ? raw
           : new HTMLRewriter()
-              .on("lightsail-doc[doc]", {
+              .on("catboat-doc[doc]", {
                 element(el) {
                   if (carried) el.setAttribute("carried", "");
                   if (me == null) return;
@@ -336,11 +336,11 @@ export function lightsail(db: Database, secret?: string) {
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
     around: (f: Around) => void arounds.push(f),
-    /** Hear each page's messages before lightsail does, and each page go: an assembly tried is so. */
+    /** Hear each page's messages before catboat does, and each page go: an assembly tried is so. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
     changed: () => void tell(),
-    /** The store, for what keeps its own record in it beside the app's (`lightsail/files`). */
+    /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
     db,
     who,
     list,

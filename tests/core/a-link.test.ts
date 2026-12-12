@@ -1,4 +1,4 @@
-// `lightsail/a-link`, in happy-dom, with no server: the row a link made for an agent is drawn as, and what it
+// `catboat/a-link`, in happy-dom, with no server: the row a link made for an agent is drawn as, and what it
 // asks of its doc.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -10,7 +10,7 @@ let link: HTMLElement;
 
 beforeAll(async () => {
   enter("http://localhost/");
-  await import("lightsail/a-link");
+  await import("catboat/a-link");
   document.body.innerHTML = `<a-link key="3" name="claude" path="/mcp/abc" colour="1"></a-link>`;
   link = document.querySelector("a-link")!;
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));

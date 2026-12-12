@@ -19,7 +19,7 @@ const submit = (id: string, fields: Record<string, string>) => {
 async function go(route: string, first: string) {
   location.hash = route;
   const key = route.split("/")[2];
-  await until(() => $(`main lightsail-doc > ${first}${key ? `[key="${key}"]` : ""}`), route);
+  await until(() => $(`main catboat-doc > ${first}${key ? `[key="${key}"]` : ""}`), route);
 }
 /** Write in a field as someone does: its words, then it is changed. */
 const change = (field: HTMLInputElement | HTMLSelectElement, value: string) => {
@@ -321,7 +321,7 @@ test("sales: what each sold by month, read", async () => {
 });
 
 test("who's in is the avatar's; the page's own place is where the address names none", async () => {
-  expect($("the-members > lightsail-doc").querySelectorAll("a-member").length).toBe(2);
+  expect($("the-members > catboat-doc").querySelectorAll("a-member").length).toBe(2);
   expect($(`nav a[href="#/members"]`)).toBeNull();
   location.hash = "#/";
   await until(() => list().getAttribute("doc") === "orders" && !here().hasAttribute("doc"), "home");

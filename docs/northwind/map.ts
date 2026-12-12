@@ -1,4 +1,4 @@
-// The map of Northwind on lightsail: its documents, their routes, who reads and writes each.
+// The map of Northwind on catboat: its documents, their routes, who reads and writes each.
 // A drawing for approval, placed by hand. `bun docs/northwind/map.ts` writes map.svg beside it.
 
 const W = 1700;
@@ -84,7 +84,7 @@ function arrow(
 }
 
 // ---- title
-text(30, 42, "Northwind on lightsail: the documents and their routes", "title");
+text(30, 42, "Northwind on catboat: the documents and their routes", "title");
 text(
   30,
   66,
@@ -209,7 +209,7 @@ doc(cx[2]!, cy[0]!, {
     ["mgr", "w"],
     ["rep", "w"],
   ],
-  rules: ["lightsail/members, as it is", "a member is an employee,", "by their name"],
+  rules: ["catboat/members, as it is", "a member is an employee,", "by their name"],
   exists: true,
 });
 
@@ -221,7 +221,7 @@ doc(cx[2]!, cy[0]!, {
   text(x + 12, y + 22, "The router", "h3");
   text(x + BW - 10, y + 21, "new", "tag", "end");
   text(x + 12, y + 46, "doc = location.hash.slice(2)", "kinds");
-  text(x + 12, y + 70, "exists: <lightsail-doc doc> closes", "rule");
+  text(x + 12, y + 70, "exists: <catboat-doc doc> closes", "rule");
   text(x + 12, y + 84, "the old and opens the new, on the", "rule");
   text(x + 12, y + 98, "same socket", "rule");
   text(x + 12, y + 122, "exists: each thing is an element", "rule");
@@ -352,7 +352,7 @@ arrow(cx[3]! + 120, cy[2]!, cx[3]! + 120, bot(1), ["opens"], "right");
   x += chip(x, y + 42, ["rep", "r"]) + 8;
   text(x, y + 55, "reads only", "rule");
   out.push(`<rect x="48" y="${y + 76}" width="22" height="13" rx="3" fill="#8a8f98"/>`);
-  text(78, y + 86, "exists: in lightsail today", "rule");
+  text(78, y + 86, "exists: in catboat today", "rule");
   out.push(`<rect x="48" y="${y + 93}" width="22" height="13" rx="3" fill="#1b1e23"/>`);
   text(78, y + 103, "new: to build for Northwind", "rule");
 

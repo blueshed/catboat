@@ -1,6 +1,6 @@
 // Northwind, as one assembly: from Northwind's own files, its migration (what is kept and what a write means, its
 // rows as a step, and what an agent is told, its `skill` doc), its web components (a page of routes, `home-page.js`,
-// and a customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from lightsail,
+// and a customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat,
 // and from each other, as `./fields.js`): a web component's script is a module, run once what it imports from has
 // run. `write(door)` writes it through an agent's link, as an agent would.
 import { module, page } from "./as-code.ts";

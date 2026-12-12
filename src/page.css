@@ -10,7 +10,7 @@
   --line: color-mix(in srgb, currentColor 15%, transparent);
   --blue: light-dark(#1d5fd1, #7fb0ff);
   --target: 1.6rem;
-  /* the row of the thing open beside its list (lightsail/route) */
+  /* the row of the thing open beside its list (catboat/route) */
   --open-row: color-mix(in srgb, var(--blue) 11%, transparent);
 }
 html {
@@ -126,7 +126,7 @@ body > * > input {
   display: none;
 }
 /* a notice, at the page's top wherever it is scrolled: there a few seconds, then it fades and is gone
-   (`lightsail/said` takes it away as its animation ends); held while the pointer is on it, where a pointer
+   (`catboat/said` takes it away as its animation ends); held while the pointer is on it, where a pointer
    hovers: a tap on a phone would leave it held */
 #said {
   position: fixed;
@@ -162,30 +162,30 @@ body > * > input {
 }
 /* the socket is lost (a document says so): the line says that before whatever else it says, for as long as
    it's so; and what's on the page, which may be old, dims */
-body:has(lightsail-doc:state(lost)) #no {
+body:has(catboat-doc:state(lost)) #no {
   display: block;
   color: light-dark(#b3261e, #ff8a80);
   border-color: currentColor;
 }
-body:has(lightsail-doc:state(lost)) #no::before {
+body:has(catboat-doc:state(lost)) #no::before {
   content: "Not connected";
 }
-body:has(lightsail-doc:state(lost)) #no:not(:empty)::before {
+body:has(catboat-doc:state(lost)) #no:not(:empty)::before {
   content: "Not connected · ";
 }
-lightsail-doc:state(lost) {
+catboat-doc:state(lost) {
   opacity: 0.5;
 }
 /* and nothing can be written until it's back: a document's things can't be used (it sees to that), nor can
    the page's fields, which keep their places */
-body:has(lightsail-doc:state(lost)) input {
+body:has(catboat-doc:state(lost)) input {
   visibility: hidden;
 }
 /* not let in (no link, or one that opens nothing): nothing is here to use, and the line says why, mid-page */
-body:has(lightsail-doc:state(out)) input {
+body:has(catboat-doc:state(out)) input {
   display: none;
 }
-body:has(lightsail-doc:state(out)) #no {
+body:has(catboat-doc:state(out)) #no {
   top: 40%;
   bottom: auto;
 }
@@ -217,25 +217,25 @@ body:has(lightsail-doc:state(out)) #no {
   --hue: var(--m6);
 }
 /* what someone is, at the head of their row, and a name that says whose: in their colour */
-lightsail-doc ::part(kind) {
+catboat-doc ::part(kind) {
   flex: none;
   inline-size: 1.1rem;
   block-size: 1.1rem;
   margin-inline-start: 0.45rem;
   color: var(--hue);
 }
-lightsail-doc ::part(whose) {
+catboat-doc ::part(whose) {
   color: var(--hue, inherit);
 }
 /* A document, and the things in it: each a row, its display reached by its parts, and a thing held inside
-   another (`lightsail/doc`) as much as one at the top. */
-lightsail-doc {
+   another (`catboat/doc`) as much as one at the top. */
+catboat-doc {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
 }
-lightsail-doc > *,
-lightsail-doc [key] [key] {
+catboat-doc > *,
+catboat-doc [key] [key] {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -243,10 +243,10 @@ lightsail-doc [key] [key] {
   border-radius: 0.5rem;
 }
 /* every control in a thing starts plain: it looks like the words it is */
-lightsail-doc ::part(words),
-lightsail-doc ::part(toggle),
-lightsail-doc ::part(name),
-lightsail-doc ::part(does) {
+catboat-doc ::part(words),
+catboat-doc ::part(toggle),
+catboat-doc ::part(name),
+catboat-doc ::part(does) {
   font: inherit;
   color: inherit;
   background: none;
@@ -256,14 +256,14 @@ lightsail-doc ::part(does) {
   text-align: start;
   border-radius: 0.25rem;
 }
-lightsail-doc ::part(words),
-lightsail-doc ::part(toggle) {
+catboat-doc ::part(words),
+catboat-doc ::part(toggle) {
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: break-word;
 }
 /* each as wide as the next, so down a document's rows they stand in columns */
-lightsail-doc ::part(does) {
+catboat-doc ::part(does) {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -274,7 +274,7 @@ lightsail-doc ::part(does) {
   text-align: center;
 }
 /* a button that asks something of the server is in a form, which takes no room of its own */
-lightsail-doc ::part(leave) {
+catboat-doc ::part(leave) {
   display: contents;
 }
 /* what a tap does something with, and where the keyboard is */
@@ -284,7 +284,7 @@ lightsail-doc ::part(leave) {
   }
 }
 /* a row that is a link, the whole of it (`part="open row"`): where the row lights, a tap opens it */
-lightsail-doc ::part(row) {
+catboat-doc ::part(row) {
   flex: 1;
   min-inline-size: 0;
   display: flex;
@@ -299,42 +299,42 @@ lightsail-doc ::part(row) {
   border-radius: 0.5rem;
 }
 @media (hover: hover) {
-  lightsail-doc ::part(row):hover {
+  catboat-doc ::part(row):hover {
     background: color-mix(in srgb, currentColor 7%, transparent);
   }
 }
 a-member[path]::part(words),
-lightsail-doc ::part(open),
-lightsail-doc ::part(toggle),
-lightsail-doc ::part(does) {
+catboat-doc ::part(open),
+catboat-doc ::part(toggle),
+catboat-doc ::part(does) {
   cursor: pointer;
 }
-lightsail-doc ::part(words):focus-visible,
-lightsail-doc ::part(open):focus-visible,
-lightsail-doc ::part(toggle):focus-visible,
-lightsail-doc ::part(name):focus-visible,
-lightsail-doc ::part(does):focus-visible,
-lightsail-doc ::part(keep):focus-visible,
-lightsail-doc ::part(sure):focus-visible {
+catboat-doc ::part(words):focus-visible,
+catboat-doc ::part(open):focus-visible,
+catboat-doc ::part(toggle):focus-visible,
+catboat-doc ::part(name):focus-visible,
+catboat-doc ::part(does):focus-visible,
+catboat-doc ::part(keep):focus-visible,
+catboat-doc ::part(sure):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 /* a name written where it stands: a field as wide as its words, plain until it's mine to change */
-lightsail-doc ::part(name) {
+catboat-doc ::part(name) {
   field-sizing: content;
   min-inline-size: 2ch;
   max-inline-size: 100%;
 }
-lightsail-doc ::part(name):read-only {
+catboat-doc ::part(name):read-only {
   outline: none;
   cursor: default;
 }
-lightsail-doc ::part(whose) {
+catboat-doc ::part(whose) {
   font-weight: 400;
   font-size: smaller;
 }
 /* a question the page asks is a dialog of its own, never the browser's */
-lightsail-doc ::part(ask) {
+catboat-doc ::part(ask) {
   box-sizing: border-box;
   max-width: min(22rem, calc(100% - 2rem));
   padding: 1rem 1.25rem;
@@ -343,22 +343,22 @@ lightsail-doc ::part(ask) {
   font-size: 1rem;
   font-weight: 400;
 }
-lightsail-doc ::part(ask)::backdrop {
+catboat-doc ::part(ask)::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
-lightsail-doc ::part(asks) {
+catboat-doc ::part(asks) {
   margin: 0 0 1rem;
   text-wrap: pretty;
 }
 /* its buttons keep to the right, what it does furthest right */
-lightsail-doc ::part(answers) {
+catboat-doc ::part(answers) {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
 }
-lightsail-doc ::part(keep),
-lightsail-doc ::part(sure) {
+catboat-doc ::part(keep),
+catboat-doc ::part(sure) {
   font: inherit;
   color: inherit;
   background: none;
@@ -369,13 +369,13 @@ lightsail-doc ::part(sure) {
   cursor: pointer;
 }
 /* the default, where Return lands: filled, and red, for what it does can't be undone */
-lightsail-doc ::part(sure) {
+catboat-doc ::part(sure) {
   color: Canvas;
   background: light-dark(#b3261e, #ff8a80);
   border-color: transparent;
 }
 /* a button tapped once, asking to be tapped again (`twice`): what it would do, said as the dialog's default is */
-lightsail-doc ::part(armed) {
+catboat-doc ::part(armed) {
   color: Canvas;
   background: light-dark(#b3261e, #ff8a80);
   opacity: 1;
@@ -485,7 +485,7 @@ an-assembly::part(approve) {
 }
 /* what a thing is chiefly for, where it has one (an `action` part; an assembly's Approve): filled, in the blue */
 an-assembly::part(approve),
-lightsail-doc ::part(action) {
+catboat-doc ::part(action) {
   color: Canvas;
   background: var(--blue);
   border-color: transparent;
@@ -564,16 +564,16 @@ an-assembly::part(lines) {
   }
   a-member::part(words),
   a-member::part(name),
-  lightsail-doc ::part(open),
-  lightsail-doc ::part(toggle) {
+  catboat-doc ::part(open),
+  catboat-doc ::part(toggle) {
     min-block-size: var(--target);
   }
-  lightsail-doc ::part(open) {
+  catboat-doc ::part(open) {
     align-items: center;
   }
 }
 
-/* Who's in, as one element (`lightsail/the-members`): a way in (an avatar, or a strip of them) that opens a
+/* Who's in, as one element (`catboat/the-members`): a way in (an avatar, or a strip of them) that opens a
    panel over the page, or the panel itself where the page puts it (`as="list"`). Its rows are the members'
    document's, drawn as anywhere; me first, the agents' links last. */
 the-members {
@@ -590,7 +590,7 @@ the-members a-member[me="1"] {
   order: -1;
 }
 /* as heavy as an id, so a page's spacing for its members' document (lists' `#members`) isn't brought in */
-the-members > lightsail-doc:is(#members, *) {
+the-members > catboat-doc:is(#members, *) {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -610,7 +610,7 @@ the-members::part(trigger) {
 the-members::part(trigger) {
   position: relative;
 }
-the-members:has(lightsail-doc:is(:state(in), :state(lost)))::part(trigger)::after {
+the-members:has(catboat-doc:is(:state(in), :state(lost)))::part(trigger)::after {
   content: "";
   position: absolute;
   inset-block-end: 0;
@@ -621,7 +621,7 @@ the-members:has(lightsail-doc:is(:state(in), :state(lost)))::part(trigger)::afte
   box-shadow: 0 0 0 2px Canvas;
   background: light-dark(#1e8e3e, #5bd17a);
 }
-the-members:has(lightsail-doc:state(lost))::part(trigger)::after {
+the-members:has(catboat-doc:state(lost))::part(trigger)::after {
   background: light-dark(#b3261e, #ff8a80);
 }
 the-members::part(trigger):focus-visible {
@@ -758,10 +758,10 @@ the-members::part(agent-link):focus-visible {
   }
 }
 /* lost, nothing is written from it; not let in, there is nothing of it to use */
-the-members:has(lightsail-doc:state(lost))::part(invite),
-the-members:has(lightsail-doc:state(lost))::part(agent-link) {
+the-members:has(catboat-doc:state(lost))::part(invite),
+the-members:has(catboat-doc:state(lost))::part(agent-link) {
   visibility: hidden;
 }
-the-members:has(lightsail-doc:state(out)) {
+the-members:has(catboat-doc:state(out)) {
   display: none;
 }

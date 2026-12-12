@@ -1,23 +1,23 @@
 // The café's staff page: front of house, kitchen, or both — each role's docs appear as given.
-import "lightsail/doc";
-import "lightsail/said";
+import "catboat/doc";
+import "catboat/said";
 import "./components/a-dish.ts";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
 import "./components/an-order-line.ts";
 import "./components/a-ticket.ts";
 import "./components/a-ticket-line.ts";
-import "lightsail/a-member";
-import "lightsail/a-link";
-import type { LightsailDoc } from "lightsail/doc";
-import { route } from "lightsail/route";
-import { sent, typed } from "lightsail/thing";
+import "catboat/a-member";
+import "catboat/a-link";
+import type { CatboatDoc } from "catboat/doc";
+import { route } from "catboat/route";
+import { sent, typed } from "catboat/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const orders = $<LightsailDoc>("orders");
-const menu = $<LightsailDoc>("menu");
-const members = $<LightsailDoc>("members");
-const order = $<LightsailDoc>("order");
+const orders = $<CatboatDoc>("orders");
+const menu = $<CatboatDoc>("menu");
+const members = $<CatboatDoc>("members");
+const order = $<CatboatDoc>("order");
 
 // an order opens beside the orders, its row marked there
 route({ here: order, list: orders }, "orders", { order: { list: "orders", row: "an-order" } }, () => {

@@ -1,16 +1,16 @@
-# The lightsail specification
+# The catboat specification
 
 > The dom is build from a sql query and displayed by a web component, while a websocket keeps the dom upto date
 > and the web component listens for and reflects those changes.
 >
 > — Peter, 10 December 2026
 
-lightsail is two loops. The runtime loop, twelve phases, is how a write reaches every page that has its doc open.
+catboat is two loops. The runtime loop, twelve phases, is how a write reaches every page that has its doc open.
 The building loop, six, is how an app is grown from blank, an assembly at a time, while it runs. The runtime loop
 starts at the subscribe, which the publish answers, and turns on the query; the building loop
 starts at blank, and turns on the approval. In each, a phase takes what the phase before it gives, and gives what
 the phase after it takes. This page says what each takes and gives, in the words below. How each is built is
-[the guide](guide.md); what an app writes is [the skill](../.claude/skills/lightsail/SKILL.md).
+[the guide](guide.md); what an app writes is [the skill](../.claude/skills/catboat/SKILL.md).
 
 ## The rule
 
@@ -30,10 +30,10 @@ Each todo in `todo.jsonl` names its phase (`phase`). A todo's direction is held 
 >
 > — Peter, 11 December 2026
 
-A word of SQL's, the browser's or Bun's means here only what it means there. lightsail's own words are none of
+A word of SQL's, the browser's or Bun's means here only what it means there. catboat's own words are none of
 theirs, but for one: a link, which is never `<a>` or `<link>`.
 
-**lightsail's own**
+**catboat's own**
 
 | Word        | Is                                                                                                                                                            | Not                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
@@ -52,11 +52,11 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | step        | a change to the store's tables, run once and kept with its record                                                                                             | a whole migration                 |
 | migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                       | a step                            |
 | code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                           | the library                       |
-| blank       | lightsail with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                 |                                   |
+| blank       | catboat with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                   |                                   |
 | approve     | what only a person does, to make an assembly everyone's                                                                                                       | accept                            |
 | assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one | the delta; the browser's `change` |
 | link        | what lets someone in, and says who they are                                                                                                                   | `<a>`, `<link>`                   |
-| the library | lightsail's own TypeScript and SQL                                                                                                                            | an app's code                     |
+| the library | catboat's own TypeScript and SQL                                                                                                                              | an app's code                     |
 
 **Borrowed, in their owner's sense**
 
@@ -67,7 +67,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 ## The runtime loop
 
-![lightsail, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
+![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
 
 | #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                    |
 | --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |

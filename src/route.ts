@@ -1,8 +1,8 @@
 // The router: a route is `#/` and a doc's name, and it opens that doc in the page's place for it. The
 // doc says which elements draw it (each thing is the element named by its kind), so there is no table of
 // routes. A page with a list and a place beside it opens a thing's own doc beside its list: an order beside
-// the orders, each live. A page's own script imports it (`lightsail/route`); a view's script has it in reach
-// (`lightsail.route`).
+// the orders, each live. A page's own script imports it (`catboat/route`); a view's script has it in reach
+// (`catboat.route`).
 
 /** A thing's own doc opens beside its list: an order's beside the orders. Each names its list, and the kind
  * its row is drawn as there. */

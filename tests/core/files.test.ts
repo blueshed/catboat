@@ -1,4 +1,4 @@
-// `lightsail/files`, against a real server: lists, whose items may hold a file. A file is kept by its content's
+// `catboat/files`, against a real server: lists, whose items may hold a file. A file is kept by its content's
 // name, and let out through a doc that holds it, to whoever that doc is said to. Kept in a folder,
 // and in a bucket (a pretend one, spoken to by Bun's own S3).
 import { Database } from "bun:sqlite";
@@ -6,14 +6,14 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { lightsail } from "lightsail";
-import { door } from "lightsail/door";
-import { files, folder, paths } from "lightsail/files";
-import { members } from "lightsail/members";
+import { catboat } from "catboat";
+import { door } from "catboat/door";
+import { files, folder, paths } from "catboat/files";
+import { members } from "catboat/members";
 
 import { lists } from "../../examples/lists/server.ts";
 
-const dir = `${tmpdir()}/lightsail-files-${process.pid}`;
+const dir = `${tmpdir()}/catboat-files-${process.pid}`;
 const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 // Sam, with whom the list is shared, and Luke, with whom it isn't
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1), (3, 'Luke', 1)`);
@@ -66,7 +66,7 @@ test("a file is kept by what's in it, and let out through a document that holds 
   expect((await fetch(`${at}/file/${name}?doc=list/1`)).status).toBe(401);
   const carrying = Bun.serve({
     port: 0,
-    routes: { ...files(lightsail(db), folder(dir), { carried: true }) },
+    routes: { ...files(catboat(db), folder(dir), { carried: true }) },
   });
   stops.push(() => carrying.stop(true));
   const by = (link: string) => fetch(`${carrying.url.origin}/file/${name}?doc=list/1&link=${link}`);
@@ -109,7 +109,7 @@ test("a file is kept for this site's own pages alone, by a link, and only so big
   expect([gone.status, gone.headers.get("allow")]).toEqual([405, "GET, PUT"]);
 
   // an app says how big: here, four bytes
-  const s = lightsail(db, "a key");
+  const s = catboat(db, "a key");
   const small = Bun.serve({ port: 0, routes: { ...files(s, folder(dir), { max: 4 }) } });
   stops.push(() => small.stop(true));
   expect(await answer(put("a.png", picture, undefined, small.url.origin))).toEqual([413, "that file is too big"]);
@@ -149,7 +149,7 @@ test("a bucket keeps files as a folder does", async () => {
     secretAccessKey: "a secret",
     region: "auto",
   });
-  const s = lightsail(db, "a key");
+  const s = catboat(db, "a key");
   const app = Bun.serve({ port: 0, routes: { ...files(s, store) } });
   stops.push(() => (app.stop(true), s3.stop(true)));
 
@@ -205,7 +205,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   expect(
     (await fetch(path.keep.replace(/pass=.*/, "pass=" + "0".repeat(32)), { method: "PUT", body: label })).status,
   ).toBe(401);
-  const s = lightsail(db, "a key");
+  const s = catboat(db, "a key");
   const late = Bun.serve({
     port: 0,
     routes: { ...files(s, folder(dir)), "/mcp/:link": door(s, "", paths(s, -1)) },
@@ -242,7 +242,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
 });
 
 test("a file nothing holds counts against who kept it, so far and no further, until a thing holds it", async () => {
-  const s = lightsail(db, "a key");
+  const s = catboat(db, "a key");
   const tight = Bun.serve({ port: 0, routes: { ...files(s, folder(dir), { unheld: 10 }) } });
   stops.push(() => tight.stop(true));
   const one = new Uint8Array([1, 1, 1, 1, 1, 1]);
@@ -269,11 +269,11 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   // a file the store has lost is let go of too
   db.run(`insert into kept_file values ('${"0".repeat(64)}.png', 1, 1, 0, 0)`);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
-  files(lightsail(db), folder(dir));
+  files(catboat(db), folder(dir));
   await Bun.sleep(5);
   expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
-  files(lightsail(db), folder(dir), { after: 0 });
+  files(catboat(db), folder(dir), { after: 0 });
   await Bun.sleep(5);
   expect(await Bun.file(`${dir}/${name}`).exists()).toBe(false);
   const kept = db.query<{ name: string }, []>(`select name from kept_file`).all();
@@ -285,7 +285,7 @@ test("a file a view stops saying is swept only once it has been held by none for
   db.run(`insert into item (list, text, file) values (1, 'held', ?)`, [`file:${name}`]);
   // kept long ago, and held: a sweep finds it held
   db.run(`update kept_file set at = 0, unheld = 0 where name = ?`, [name]);
-  const sweep = async () => (files(lightsail(db), folder(dir)), await Bun.sleep(5));
+  const sweep = async () => (files(catboat(db), folder(dir)), await Bun.sleep(5));
   const since = () =>
     db.query<{ unheld: number | null }, [string]>(`select unheld from kept_file where name = ?`).get(name);
   await sweep();
@@ -313,7 +313,7 @@ test("kept again while nothing holds it, a file is unheld from then; one the sto
   const failing = {
     file: () => ({ exists: async () => false, write: () => Promise.reject(new Error("the bucket is down")) }),
   };
-  const routes = files(lightsail(db, "a key"), failing as never, { after: 1e15 });
+  const routes = files(catboat(db, "a key"), failing as never, { after: 1e15 });
   const app = Bun.serve({ port: 0, routes, error: () => new Response("", { status: 500 }) });
   stops.push(() => app.stop(true));
   const lost = new Uint8Array([6, 6]);
@@ -326,7 +326,7 @@ test("a store from before a kept file said since when nothing holds it is brough
   old.run(`create table kept_file (name text primary key, who not null, size integer not null, at integer not null)`);
   old.run(`insert into kept_file values ('a.png', 1, 1, 0)`);
   members(old, "", { root: "foo" });
-  files(lightsail(old), folder(dir), { after: 1e15 });
+  files(catboat(old), folder(dir), { after: 1e15 });
   expect(old.query(`select * from kept_file`).all()).toEqual([
     { name: "a.png", who: 1, size: 1, at: 0, unheld: expect.any(Number) },
   ]);
@@ -338,13 +338,9 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
   const name = `${"1".repeat(64)}.png`;
   db.run(`insert into kept_file values (?, 1, 1, 0, 0)`, [name]);
   const dropped = () => Promise.reject(new Error("the bucket dropped it"));
-  files(
-    lightsail(db),
-    { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never,
-    {
-      after: 0,
-    },
-  );
+  files(catboat(db), { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never, {
+    after: 0,
+  });
   await Bun.sleep(5);
   expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
   error.mockRestore();
