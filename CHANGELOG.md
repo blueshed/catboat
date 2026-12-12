@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The delta is a file of its own** (Peter: "lightsail.ts is 500 lines long?", then "go ahead"). What is told
+  of a doc, from what was last told and what its query says now, is `src/difference.ts`: pure, over the two JSON
+  texts, asking no store and knowing nobody. `src/lightsail.ts` keeps the store, what's open and the sockets: 491
+  lines → 393. Nothing it does is changed.
+
 - **The todos say what is to be done, apart from the limits kept** (Peter: "the latest svg I am looking at
   suggest we have a lot of to dos still to go", then yes to `tidy.md`, from another session). A todo is now
   `open`, `deferred` or `fixed`. 32 are deferred: browser and socket limits, files and links at rest, assemblies

@@ -6,17 +6,16 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
-import { attrs, element, held, owns } from "./attrs.ts";
+import { attrs, element, held } from "./attrs.ts";
+import { difference, pair, rev, type Said, type Thing, tops } from "./difference.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
-type Thing = { kind: string; key: Who | string; fields: Record<string, unknown> | null };
-/** A thing told to whoever has its doc open: held inside another, it is told where it stands. */
-/** A thing new at a doc's top says where it stands there: `after` the thing before it (null: first). */
-type Told = Thing & { who: Who; doc: string; held?: 1; after?: [string, Who | string] | null; rev?: string };
+/** A thing told to whoever has its doc open (`difference`). */
+type Told = Said & { who: Who; doc: string };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Lightsail = ReturnType<typeof lightsail>;
@@ -79,10 +78,6 @@ export function lightsail(db: Database, secret?: string) {
   /** How many docs of one view someone has open before they are asked together: asking one by one names each,
    * which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
-  // two names as one, whatever is in them
-  const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
-  const name = (t: Thing) => pair(t.kind, t.key);
-  const rev = (things: string) => Bun.hash(things).toString(36);
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
   const tag = ({ kind, key, fields }: Thing): string =>
     !element(kind)
@@ -90,44 +85,6 @@ export function lightsail(db: Database, secret?: string) {
       : `<${kind}${attrs(key, fields)
           .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
           .join("")}>${held(fields).map(tag).join("")}</${kind}>`;
-  /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing as a
-   * row (so a write finds it), and a holder says again those it holds: nesting is how they are said. */
-  const tops = (things: string): Thing[] & { nested?: true } => {
-    const all = JSON.parse(things) as Thing[];
-    // a thing held says its kind as each row does: with no more of them than rows, nothing is held
-    if (!holding(things, all.length)) return all;
-    const inside = new Set<string>();
-    const mark = (list: Thing[]) => {
-      for (const t of list) {
-        const h = held(t.fields);
-        for (const x of h) inside.add(name(x));
-        mark(h);
-      }
-    };
-    mark(all);
-    return Object.assign(
-      all.filter((t) => !inside.has(name(t))),
-      { nested: true as const },
-    );
-  };
-  /** Whether a doc's text says more things than its rows: whether any thing in it holds another. A field's
-   * words can't say `"kind":` so, for their quotes are escaped. */
-  const holding = (things: string, rows: number) => {
-    let n = 0;
-    for (let at = things.indexOf('"kind":'); at !== -1; at = things.indexOf('"kind":', at + 7))
-      if (++n > rows) return true;
-    return false;
-  };
-  /** Every thing a doc says, at any depth, once each: what is its own, and which it holds, as one text.
-   * Said twice, the first is it (the query's fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
-  const flat = (things: Thing[], into = new Map<string, string>()) => {
-    for (const t of things) {
-      const inside = held(t.fields);
-      if (!into.has(name(t))) into.set(name(t), JSON.stringify([owns(t.fields), inside.map(name)]));
-      flat(inside, into);
-    }
-    return into;
-  };
   let server: Server<Socket["data"]> | undefined;
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();
@@ -166,70 +123,15 @@ export function lightsail(db: Database, secret?: string) {
         if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
         else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
       }
-      for (const { doc, things } of docs)
-        if (could(viewOf(doc))) said.push(...difference(who, doc, things, reads.get(doc) ?? "[]"));
+      for (const { doc, things } of docs) {
+        const now = reads.get(doc) ?? "[]";
+        if (!could(viewOf(doc)) || now === things) continue;
+        db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
+        for (const t of difference(things, now)) said.push({ who, doc, ...t });
+      }
     }
     return said;
   });
-
-  /** What is to be told of one person's one doc, read before (`things`) and now. */
-  function difference(who: Who, doc: string, things: string, now: string): Told[] {
-    if (now === things) return [];
-    // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One
-    // the doc holds at its top is told whole, and new there is put there; one held inside another is
-    // told whole too, to every place it stands (`held`), and new, it comes with what holds it
-    const [before, after] = [tops(things), tops(now)];
-    const top = new Map(before.map((t) => [name(t), t]));
-    const had = new Set(top.keys());
-    const inside: Thing[] = [];
-    let put: Thing[];
-    let is: Map<string, string> | undefined;
-    if (!before.nested && !after.nested) {
-      // where nothing is held, before or now, a thing at the top is all there is: its fields say it whole
-      put = after.filter((t) => {
-        const was = top.get(name(t));
-        top.delete(name(t));
-        return !was || JSON.stringify(was.fields) !== JSON.stringify(t.fields);
-      });
-    } else {
-      const was = flat(before);
-      is = flat(after);
-      put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is!.get(name(t)));
-      // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
-      const seen = new Set(after.map(name));
-      const told = new Set(put.map(name));
-      const within = (list: Thing[], whole: boolean) => {
-        for (const t of list) {
-          const n = name(t);
-          if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
-          if (!whole) seen.add(n);
-          within(held(t.fields), whole);
-        }
-      };
-      for (const t of after) within(held(t.fields), told.has(name(t)));
-    }
-    // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder,
-    // and the page moves it there (`lightsail-doc`)
-    const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, fields: null }));
-    db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
-    // one new at the top goes where the doc's query puts it: last, unless a thing comes after it, and then after the
-    // thing before it (none: first). Each an element's (`attrs`): the page has no other
-    const shown = after.filter((t) => element(t.kind));
-    const where = (t: Thing) => {
-      const n = shown.findIndex((s) => name(s) === name(t));
-      if (n < 0 || n === shown.length - 1) return {};
-      const before = shown[n - 1];
-      return { after: before ? ([before.kind, before.key] as [string, Who]) : null };
-    };
-    const told: Told[] = [
-      ...gone.map((t) => ({ who, doc, ...t })),
-      ...put.map((t) => ({ who, doc, ...t, ...(had.has(name(t)) ? {} : where(t)) })),
-      ...inside.map((t) => ({ who, doc, ...t, held: 1 as const })),
-    ];
-    // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it
-    if (told.length) told.at(-1)!.rev = rev(now);
-    return told;
-  }
 
   /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
    * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:

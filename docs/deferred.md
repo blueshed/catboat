@@ -235,7 +235,7 @@ a module a script can't be read as (82), or a trial that holds up a server (106)
 
 ## H. A trick kept (todo 87)
 
-`tops()` finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
+`tops()` (`src/difference.ts`) finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
 say it unescaped, and quick, but a trick to know. **When:** a reading of the JSON itself is shown quicker.
 
 ## I. The examples (todos 21, 23, 24, 29, 31, 38, 69, 83)
