@@ -50,16 +50,18 @@ A fix to blank's page reaches an app when its tag is moved on; nothing of blank 
 
 ## Try it on Railway
 
-The same template repo can be a Railway template, with a **Deploy on Railway** button in its README: one click
-makes a running blank, with a store of its own, in the visitor's own Railway account. What to set up is what live
-blank runs on now (the `blank` service of the `simple` project), with each secret made for whoever deploys it.
+The template repo is also a Railway template, published as `blank` at
+[railway.com/deploy/blank-template](https://railway.com/deploy/blank-template), with a **Deploy on Railway** button
+in the repo's README: one click makes a running blank, with a store of its own, in the visitor's own Railway
+account. It is set up as live blank runs (the `blank` service of the `simple` project), with each secret made for
+whoever deploys it.
 
 ### The template
 
 One service, from the template repo:
 
-- **Start command:** `bun main.ts`, with `NODE_ENV` set below (live blank, run from this repo, is
-  `bun examples/blank/main.ts`).
+- **Start command:** none set; Railway runs the repo's `start` script, `NODE_ENV=production bun main.ts` (live
+  blank, run from this repo, is `bun examples/blank/main.ts`).
 - **A volume** mounted at `/data`: the store and its files live there, and survive a redeploy.
 - **Variables:**
 
@@ -75,16 +77,32 @@ One service, from the template repo:
   `${{secret(32)}}` is a Railway template function: each deploy gets its own random value. Live blank sets no
   `LINK_KEY`; a template should.
 
-Build the template by hand in Railway's template editor. `railway templates create` makes one from an existing
-project, but the `simple` project holds lists too, and live's tokens: if the variables' values come with it, they
-are someone else's way in. Whichever way it is made, every secret in it is a `${{secret(32)}}` before it is
-published.
+### How it was made
+
+From a project of its own, never `simple`, which holds lists too, and live's tokens:
+
+1. A project with the one service from `blueshed/blank`, its volume at `/data`, a public domain, and the
+   variables above, each secret written as `${{secret(32)}}` (Railway makes a value for it there too). Its first
+   start, before the volume was attached, stopped: `/data` wasn't there.
+2. `railway templates create --project <id>` clones it into an unpublished template. The secrets come as
+   `${{secret(32)}}`; the plain values (`BLANK`, `FILES`, `NODE_ENV`) come empty, for the visitor to fill.
+3. In Railway's template editor: the plain values, a description on every variable (publishing asks for one),
+   and the name, icon and description in its Settings. Each edit is only staged, and the deploy page doesn't see
+   it, until **Apply** at the top of the editor's canvas is clicked; a narrow window hides that bar.
+4. `railway templates publish <id> --category Starters --description … --readme-file … --image …`. The overview
+   needs Railway's sections (`railway templates publish` names a missing one), and loses anything written in
+   `<…>`. The overview is kept in the template repo as `railway.md`; `railway templates update <id>
+--readme-file railway.md` sends a change. The icon is blueshed's mark,
+   `https://www.blueshed.co.uk/static/images/mark.png`.
+
+The project it was made from isn't needed after: the template is a copy. Every variable is read in the editor
+before publishing: a token there is in every deploy.
 
 ### After the click
 
-Production prints no link, so the template's description says how in: open the service's **Variables** in
-Railway, copy `ROOT_TOKEN`, and go to `https://<the service's domain>/in/<ROOT_TOKEN>`. An agent is given
-`https://<the service's domain>/mcp/<WRITER_TOKEN>` as its door.
+Production prints no link, so the template's overview says how in: open the service's **Variables** in Railway,
+copy `ROOT_TOKEN`, and go to `https://<the service's domain>/in/<ROOT_TOKEN>`. The page then shows the command
+that gives Claude its door, `https://<the service's domain>/mcp/<WRITER_TOKEN>`.
 
 ### What a visitor's account allows
 
@@ -105,8 +123,8 @@ From Railway's pricing pages (December 2026):
 Walk this in a fresh folder as a visitor (not inside this repo), once `v0.1.0` is pushed:
 
 1. Run `bun create blueshed/blank try-blank && cd try-blank`.
-2. Confirm `bun install` fetches `github:blueshed/lightsail#v0.1.0`, and see whether it installs lightsail's
-   `devDependencies` (`@happy-dom/global-registrator`): installed from a folder (`file:`), it does.
+2. Confirm `bun install` fetches `github:blueshed/lightsail#v0.1.0`, and not lightsail's `devDependencies`
+   (`@happy-dom/global-registrator`), which a folder install (`file:`) does bring.
 3. Run `bun run dev` and open the printed link; `bun check` finds no type errors.
 4. Give an MCP client the printed door (`claude mcp add --transport http blank <door>`), ask it to write an
    assembly, click **Try** to see it in the frame, and click **Approve**.
@@ -116,4 +134,8 @@ Walk this in a fresh folder as a visitor (not inside this repo), once `v0.1.0` i
    the volume across a redeploy.
 
 Walked from a folder install of this repo (12 Dec 2026): steps 3 to 5 hold, but for **Approve**, which is a
-person's; the favicon is bundled from inside `node_modules`.
+person's; the favicon is bundled from inside `node_modules`. Walked from GitHub once `v0.1.0` was public (12 Dec
+2026): steps 1 to 3 hold, and the install brings lightsail, `@types/bun` and its types only. Step 6 from the
+template's Deploy button: it builds and starts, refuses `/in/foo`, signs in with its own `ROOT_TOKEN`, shows the
+command for Claude, and its door answers as lightsail; an assembly written through its door is still waiting after
+a redeploy.
