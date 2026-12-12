@@ -106,13 +106,7 @@ assemblies, each a migration, web components and a description of the change for
 
 ## How It Works
 
-```mermaid
-flowchart LR
-  P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["CatBoat"]
-  A["AI Agent\n(MCP over HTTP)"] <-->|"Same messages"| J
-  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["A doc's SQLite view\n(who, doc, kind, key, fields)"]
-  D --> T["App Tables & Triggers"]
-```
+![A browser page and an AI agent send the same JSON messages to CatBoat, which selects, inserts, updates and deletes through a doc's SQLite view, over the app's tables and triggers](docs/artwork/how-it-works.svg)
 
 Every doc's query is a view, named `doc_` and the first word of the doc's name, describing what each user sees:
 

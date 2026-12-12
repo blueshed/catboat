@@ -5,6 +5,10 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
+  dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
+  we do anything?").
+
 ## [0.2.0] - 2026-12-12
 
 - lightsail is catboat (Peter: "If I were to rename lightsail to CatBoat - since AWS use lightsail - could we rename
