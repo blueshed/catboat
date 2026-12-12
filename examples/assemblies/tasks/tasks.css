@@ -283,9 +283,13 @@ a-step::part(join) {
 a-step::part(how) {
   resize: vertical;
 }
+a-step::part(join),
 a-step::part(needs),
 a-step::part(then) {
   display: none;
+}
+a-step::part(join some) {
+  display: block;
 }
 a-step::part(needs some),
 a-step::part(then some) {

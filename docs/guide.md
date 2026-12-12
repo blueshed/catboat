@@ -319,6 +319,9 @@ sequenceDiagram
 
 SQL can't change a store's shape from within a write, so lightsail lets a module act around one
 (`s.around`): `assemblies` runs an assembly's steps there, and refuses in words (`No`).
+A page trying an assembly speaks on the page's own socket: lightsail lets a module hear each
+message first, read and known whose it is (`s.hear`), and `assemblies` takes those of a trial for
+its copy of the store, leaving the rest to lightsail.
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.

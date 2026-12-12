@@ -546,6 +546,13 @@ an-assembly::part(lines) {
 the-members {
   display: block;
 }
+/* what isn't offered here is gone: a way in, as a list; an agent invited, unless asked for; an agent's link, where
+   there are none */
+the-members[as="list"]::part(trigger),
+the-members:not([agent-invite])::part(agent-as),
+the-members[no-agents]::part(agent-link) {
+  display: none;
+}
 the-members a-member[me="1"] {
   order: -1;
 }

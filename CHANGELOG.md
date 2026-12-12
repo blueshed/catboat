@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **A look is the stylesheet's, not a script's** (todo 123, Peter: "what about 123 - is it really that hard?").
+  Who's in wrote a `<style>` into its shadow root so that `hidden` beat page.css; now page.css hides what isn't
+  offered by the element's own attributes (`as="list"`, `agent-invite`, `no-agents`). A task's step set
+  `style.display` on "Also waits on…"; now it is shown by its part's name (`join some`), as its `needs` is.
+
+- **Assemblies hear the socket, and don't take it over** (todo 121, Peter: "121 sounds like bad code"). They
+  replaced lightsail's socket handlers with their own, reading each message again and asking again whose it is.
+  Now lightsail lets a part hear each message first, read once and known whose (`s.hear({ message, close })`, as
+  `s.around` is for a write): a trial's are taken for its copy of the store, and the rest are lightsail's.
+
 - **One way for each** (todo 79; Peter: "I asked you to do 79").
   - **One router.** Lists, spec and the café open by `route()` as Northwind does: `#/list/3`, `#/spec/2`, `#/order/5`
     (Peter: "Let them go", of the old addresses). Their rows no longer watch the address; the open one is marked by

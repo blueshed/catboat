@@ -19,7 +19,7 @@ import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
-import { type Lightsail, lightsail, No, viewOf, type Who, type Write } from "./lightsail.ts";
+import { type Lightsail, lightsail, No, type Socket, viewOf, type Who, type Write } from "./lightsail.ts";
 import { type Script, script } from "./script.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -403,8 +403,6 @@ export function assemblies(db: Database, sql: string) {
       // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
       // does what their agent may (no link opens anything there), and never with who's in or the assemblies.
       type Trying = { assembly: Who; version: number; on: Database; t: Lightsail };
-      const { message, close } = s.websocket;
-      type Socket = Parameters<typeof message>[0];
       const trying = new Map<Socket, Trying>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
@@ -431,14 +429,8 @@ export function assemblies(db: Database, sql: string) {
         trying.set(ws, { assembly, version: at.version, on, t });
         return t;
       }
-      s.websocket.message = (ws: Socket, text: string | Buffer) => {
-        let m: Record<string, any> | undefined;
-        try {
-          m = JSON.parse(String(text));
-        } catch {}
-        if (m?.try == null) return message(ws, text);
-        const me = own.get(ws.data.link)?.who;
-        if (me == null) return message(ws, text);
+      /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
+      function trial(ws: Socket, m: Record<string, any>, me: Who) {
         // its frame closed: its copy goes
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
@@ -465,11 +457,17 @@ export function assemblies(db: Database, sql: string) {
           tell({ doc, no: (e as Error).message, mark });
           opened();
         }
-      };
-      s.websocket.close = (ws: Socket) => {
-        letGo(ws);
-        close(ws);
-      };
+      }
+      // what a page says of a trial is the trial's, from a person's own link: the rest is lightsail's
+      s.hear({
+        message(ws, m) {
+          const me = m.try == null ? undefined : own.get(ws.data.link)?.who;
+          if (me == null) return false;
+          trial(ws, m, me);
+          return true;
+        },
+        close: letGo,
+      });
 
       // the frame's script, read by its page and put in the frame itself: a frame of no origin can't fetch one
       let script: Promise<string> | undefined;

@@ -43,7 +43,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="276">The web component</text>
 <text class="s" x="137.5" y="296">5 · component</text>
-<text class="n" x="137.5" y="318">123</text>
+<text class="n" x="137.5" y="318">none open</text>
 </g>
 <path class="a" d="M245 302 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
@@ -110,7 +110,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="590">The frame</text>
 <text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">59 121</text>
+<text class="n" x="836.5" y="632">59</text>
 </g>
 <path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>

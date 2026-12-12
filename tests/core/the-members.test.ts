@@ -43,8 +43,6 @@ test("as an avatar: my initial in my colour, that opens the panel; it holds the 
   expect(panel.getAttribute("popover")).toBe("auto");
   // the panel's own button, so the browser opens it, and closes it on a second click
   expect(part<HTMLButtonElement>(them, "trigger").popoverTargetElement).toBe(panel);
-  // the agent's choice isn't offered, and a link for an agent is
-  expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([true, false]);
 });
 
 test("where it invites: Return writes who's named, into who's in, and says it wrote", async () => {
@@ -89,7 +87,6 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   await until(() => part(them, "trigger").textContent === "SR", "everyone");
   expect(part(them, "trigger").getAttribute("part")).toBe("trigger strip");
   expect([...part(them, "trigger").children].map((c) => c.getAttribute("part"))).toEqual(["avatar", "avatar more"]);
-  expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([false, true]);
 
   const write = mock(async () => "");
   doc.write = write;
@@ -123,7 +120,7 @@ test("the page's own links head the panel, the page's still; one taken closes it
 test("as a list: the panel is in the page, with no way in; taken away, it watches no more", () => {
   const them = document.querySelector("the-members")!;
   them.setAttribute("as", "list");
-  expect([part(them, "trigger").hidden, part(them, "panel").hasAttribute("popover")]).toEqual([true, false]);
+  expect(part(them, "panel").hasAttribute("popover")).toBe(false);
   // in the page, there is no panel to close: a link of its own taken leaves it be
   const hide = mock(() => {});
   part(them, "panel").hidePopover = hide;

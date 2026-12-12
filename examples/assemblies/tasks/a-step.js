@@ -72,7 +72,7 @@ define(
       const join = this.$("join");
       const option = (text, value) => Object.assign(document.createElement("option"), { text, value });
       join.replaceChildren(option("Also waits on…", ""), ...list("can").map((c) => option(c.name, c.id)));
-      join.style.display = list("can").length ? "" : "none";
+      join.setAttribute("part", list("can").length ? "join some" : "join");
       this.$("then").textContent = said("then") && `Then: ${said("then")}`;
       this.$("then").setAttribute("part", said("then") ? "then some" : "then");
     }

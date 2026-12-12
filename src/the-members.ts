@@ -27,8 +27,6 @@ export class TheMembers extends HTMLElement {
   constructor() {
     super();
     this.#root.innerHTML =
-      // what isn't offered here is gone, however the page lays the rest out
-      `<style>[hidden] { display: none !important; }</style>` +
       `<button part="trigger" aria-label="Who’s in" aria-haspopup="true"></button>` +
       `<div part="panel"><slot name="mine"></slot><slot></slot>` +
       `<label part="invite-row"><input part="invite" placeholder="Invite" aria-label="Invite someone by name" />` +
@@ -65,10 +63,7 @@ export class TheMembers extends HTMLElement {
     const panel = this.#part("panel");
     if (as === "list") panel.removeAttribute("popover");
     else panel.setAttribute("popover", "auto");
-    this.#part("trigger").hidden = as === "list";
     this.#part("trigger").setAttribute("part", as === "strip" ? "trigger strip" : "trigger");
-    this.#part("agent-as").hidden = !this.hasAttribute("agent-invite");
-    this.#part("agent-link").hidden = this.hasAttribute("no-agents");
     this.#draw();
   }
 
