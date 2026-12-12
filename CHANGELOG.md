@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **What an assembly adds is said to whoever uses the page** (todo 51, Peter: "yes - then 51 is done"). For a day
+  after, the `code` doc says the last assembly approved (`a-change`, its `says`), and blank's page shows it on its
+  line as a notice until something is written. One notice, the latest, and nothing kept per person (Peter: "I might
+  open a page after a while and have five such notices!"). The spec's picture has no todo open in its sixth phase.
+
 - **Three of review 021's mended** (Peter named them: 109, 113, 112). A file is swept once no doc has held it for a
   day, as sweeps have found, not a day after it was kept: one a view stopped saying for a moment was gone when it
   said it again. A step adds when a kept file was first found held by none (109). In a frame trying an assembly, a

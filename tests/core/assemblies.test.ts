@@ -115,6 +115,12 @@ test("approving is a person's, of the version shown; then every page has it", as
   expect(db.query(`select by, approver, turn, approved is not null a from assembly`).all()).toEqual([
     { by: 1, approver: 2, turn: 1, a: 1 },
   ]);
+  // and for a day, what the last approved says it does is said to every member's page (todo 51)
+  const change = () => read(2, "code").filter((t) => t.says);
+  expect(change()).toEqual([{ key: 1, says: "hello, said better" }]);
+  db.run(`update assembly set approved = '2026-01-01T00:00:00Z' where id = 1`);
+  expect(change()).toEqual([]);
+  db.run(`update assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') where id = 1`);
 });
 
 test("its migrations come first, then its styles, and what is run last", async () => {
@@ -760,7 +766,7 @@ test("a store from before assemblies, its document reading its code, is brought 
   const left = () =>
     t
       .open(1, "code")
-      .filter((x) => x.kind !== "a-table")
+      .filter((x) => x.kind !== "a-table" && x.kind !== "a-change")
       .map((x) => [x.kind, x.key]);
   expect(left()).toEqual([["a-leftover", "page.html"]]);
   t.write(1, assembly({ "page.html": "", "home-page.js": "1" }));
@@ -797,7 +803,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
   const code = () =>
     t
       .open(1, "code")
-      .filter((x) => x.kind !== "a-table")
+      .filter((x) => x.kind !== "a-table" && x.kind !== "a-change")
       .map((x) => [x.kind, x.key]);
   expect(code()).toEqual([["a-style", "a.css"]]);
   expect(t.open(1, "assemblies")).toMatchObject([
@@ -897,7 +903,7 @@ test("a bearer who isn't a member reads the web components and styles, which dra
   const names = (who: Who) =>
     t
       .open(who, "code")
-      .filter((v) => v.kind !== "a-table")
+      .filter((v) => v.kind !== "a-table" && v.kind !== "a-change")
       .map((v) => v.key);
   expect(names("guest/1")).toEqual(["a.css", "a.js", "guest-page.js"]);
   expect(names(1)).toEqual(["a.sql", "a.css", "a.js", "guest-page.js"]);
@@ -997,6 +1003,18 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   look.remove();
   delete document.documentElement.dataset.page;
   expect(document.body.innerHTML).toBe("<lightsail-doc></lightsail-doc><footer></footer>");
+});
+
+test("the last assembly approved says what it does as a notice, for the page to show (todo 51)", () => {
+  const notices: string[] = [];
+  const hear = (e: Event) => notices.push((e as CustomEvent).detail);
+  addEventListener("said", hear);
+  const change = doc.appendChild(document.createElement("a-change"));
+  change.setAttribute("key", "3");
+  change.setAttribute("says", "Items go in aisles");
+  change.remove();
+  removeEventListener("said", hear);
+  expect(notices).toEqual(["Items go in aisles"]);
 });
 
 test("what is run is run once, with lightsail in reach; changed, the page is loaded again", async () => {

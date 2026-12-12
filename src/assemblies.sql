@@ -46,7 +46,8 @@ create index if not exists assembly_live_assembly on assembly_live (assembly);
 
 -- Two docs. `code`: the app as it stands, what every page is drawn with, its migrations first and its web
 -- components last, each a thing of its kind (`a-migration`, `a-style`, `a-component`); and beneath, the store's
--- tables, as SQLite keeps them (`a-table`), so whoever writes an assembly knows what is there. A store from before
+-- tables, as SQLite keeps them (`a-table`), so whoever writes an assembly knows what is there; and, for a day after,
+-- the last assembly approved (`a-change`), so what it says it does is said on the page (todo 51). A store from before
 -- may hold what the library took then and takes no more, a page's html or an agent's words (`a-leftover`), until
 -- an assembly takes it away. `assemblies`: every assembly not yet everyone's, whoever's, to be read, tried and
 -- approved. An assembly is never drawn in anyone's page until it is approved: it is tried in a frame, on a copy of
@@ -73,7 +74,11 @@ select * from (
   select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql)
     from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*'
       and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward')
-    order by t.name);
+    order by t.name)
+union all
+select a.who, 'code', 'a-change', d.turn, json_object('says', d.says)
+  from asks a, (select turn, says from assembly
+    where approved > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') order by turn desc limit 1) d;
 
 create view doc_assemblies (who, doc, kind, key, fields) as
 select * from (

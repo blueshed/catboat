@@ -122,7 +122,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // invited from the corner, before the page has anything else
   type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
-  const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table");
+  const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table" && v.kind !== "a-change");
   expect([theirs(2), mine(2, "assemblies").length]).toEqual([[], 1]);
   // Sam may not approve it; nor may the agent that wrote it
   expect(() => s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toThrow(
@@ -136,6 +136,9 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   expect(theirs(2).length).toBe(8);
+  // and what it says it does is said on the page, as a notice, until something is written (todo 51)
+  const says = db.query<{ says: string }, []>(`select says from assembly where id = 1`).get()!.says;
+  expect([$("#no").textContent, $("#no").hasAttribute("ok")]).toEqual([says, true]);
   expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
   type($<HTMLInputElement>("#new-list"), "Shopping");

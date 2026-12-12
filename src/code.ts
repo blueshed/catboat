@@ -4,7 +4,8 @@
 // imports from have run, with what they export (`lightsail/script`). What the page holds is a web component's: the
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
-// (`lists.sql`) is the store's, and drawn as nothing. The store's side is `lightsail/assemblies`. A page that takes
+// (`lists.sql`) is the store's, and drawn as nothing. The last assembly approved, for a day after (`a-change`), is
+// said: what it says it does, as a notice (`said`), for the page to show. The store's side is `lightsail/assemblies`. A page that takes
 // this runs what its store's rules let in.
 import * as route from "./route.ts";
 import { type Script, script } from "./script.ts";
@@ -102,3 +103,15 @@ export class Part extends HTMLElement {
   }
 }
 for (const kind of ["a-style", "a-component"]) lightsail.define(kind, class extends Part {});
+
+/** The last assembly approved: what it says it does, said as a notice (todo 51). */
+lightsail.define(
+  "a-change",
+  class extends HTMLElement {
+    static observedAttributes = ["says"];
+    attributeChangedCallback() {
+      const says = this.getAttribute("says");
+      if (says && this.isConnected) this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));
+    }
+  },
+);

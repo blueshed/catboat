@@ -122,7 +122,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="736">The app, again</text>
 <text class="s" x="370.5" y="756">6 · app-again</text>
-<text class="n" x="370.5" y="778">51</text>
+<text class="n" x="370.5" y="778">none open</text>
 </g>
 <text class="s" style="text-anchor:end" x="944" y="834">↻ back to 1, the app as it stands, for the next assembly</text>
 <text class="s l" x="30" y="868">Beside the loops</text>

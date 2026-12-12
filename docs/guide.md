@@ -245,7 +245,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - Each is held by its name, which says what it is (`src/assemblies.md`). In `code`, each is a thing of its kind:
   `a-migration` (made again at every start, after the app's own SQL; a step run once, when approved),
   `a-component` (run once, with `lightsail` in reach: all of `lightsail/thing`), `a-style`; and the store's tables,
-  as SQLite keeps them (`a-table`), for whoever writes the next assembly.
+  as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
+  approved (`a-change`), whose `says` a page shows as a notice (blank's, on its line, until something is written).
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
   `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)
