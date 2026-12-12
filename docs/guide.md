@@ -147,6 +147,9 @@ const { s } = app(db, sql); // the members around the app's SQL, then lightsail,
 
 `app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
 kept sealed) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
+`database` lets one server at a time have a store: it says which process has it, and on which machine, in `<file>.pid`
+beside it, and refuses a second while that process lives. One left by a process that has gone, or by another
+machine (a container before this one), is taken over; a store in memory has none.
 
 Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,

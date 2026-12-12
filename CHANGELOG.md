@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **A store is one server's at a time** (Peter: "windmill had a pid file and stored it in .run - I think that was
+  good server practice?", "Build it"). `database(file)` says which process has the store, and on which machine, in
+  `<file>.pid` beside it, and a second server started on it is refused in words while that process lives: two would
+  each step it forward and sweep its files, and a write through one never reached the pages open on the other. One
+  left by a process that has gone, or by another machine (a container before this one), is taken over. Beside the
+  store, not in `.run/`, because each app has its own.
+
 - **The spec's picture is read on a dark page** (Peter: "spec.svg does not respect light and dark in it's css"). An
   SVG shown as a picture sees the system's light or dark, not the page's: in a dark editor on a light system it drew
   light with nothing behind it, and its title, legend and loop names were lost. It draws its own background, light or

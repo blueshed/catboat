@@ -13,7 +13,7 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 ## The order
 
 ```ts
-const db = database(file);                                    // lightsail/app: the store, with its pragmas
+const db = database(file);                                    // lightsail/app: the store, one server's alone
 forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
 const { s } = app(db, sql);                                  // the app's SQL inside who's in, then lightsail
 if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
