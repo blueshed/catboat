@@ -65,6 +65,10 @@ link to see an empty canvas with your avatar menu in the top right.
   ```bash
   bun run blank:northwind <door>
   ```
+  A blank page written before each doc was a view of its own shows its lists and tasks again after one change:
+  ```bash
+  bun run blank:forward <door>
+  ```
 
 ---
 

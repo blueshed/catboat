@@ -14,6 +14,7 @@
     "blank:aisles": "bun examples/blank/write.ts aisles",
     "blank:tasks": "bun examples/blank/write.ts tasks",
     "blank:northwind": "bun examples/blank/write.ts northwind",
+    "blank:forward": "bun examples/blank/write.ts forward",
     "test": "bun test --isolate",
     "verify": "bun fmt --check && bun check && bun test --isolate --coverage",
     "bench": "bun tests/lists/difference.ts",

@@ -12,4 +12,4 @@ coveragePathIgnorePatterns = [
 # as joined formats: a line may be 120 wide
 printWidth = 120
 sortImports = true
-ignorePatterns = ["feedback/", "coverage/", "skills/"]
+ignorePatterns = ["feedback/", "coverage/", "skills/", "tests/blank/before/"]

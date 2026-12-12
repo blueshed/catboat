@@ -1,0 +1,25 @@
+<nav>
+      <h2>Lists</h2>
+      <lightsail-doc id="lists" doc="lists"></lightsail-doc>
+      <input id="new-list" placeholder="New list" aria-label="New list" />
+      <h2>Tasks</h2>
+      <lightsail-doc id="tasks" doc="tasks"></lightsail-doc>
+      <input id="new-task" placeholder="New task" aria-label="New task" />
+    </nav>
+    <main hidden>
+      <a class="back" href="#">Lists</a>
+      <lightsail-doc id="list"></lightsail-doc>
+      <input id="new-item" placeholder="Add" aria-label="Add an item" />
+      <input id="new-share" placeholder="Share with" aria-label="Share with" />
+    </main>
+    <main id="task" hidden>
+      <a class="back" href="#">Back</a>
+      <div id="bricks">
+        <svg id="lines" aria-hidden="true"></svg>
+        <lightsail-doc id="the-task"></lightsail-doc>
+      </div>
+      <input id="new-step" placeholder="First step" aria-label="Add a step" />
+    </main>
+    <section id="wall" aria-label="Every task, and how far it has got">
+      <lightsail-doc id="wall-tasks" doc="wall"></lightsail-doc>
+    </section>

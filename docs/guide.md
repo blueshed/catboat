@@ -271,6 +271,7 @@ bun run blank:lists <door>   # writes lists there, through that door, as an agen
 bun run blank:aisles <door>  # then aisles: an aisle holds its items (a thing in a thing)
 bun run blank:tasks <door>   # then tasks: steps that wait on each other, run and edited
 bun run blank:northwind <door>  # or Northwind: a page of routes, a customer's page, and its rows
+bun run blank:forward <door>    # a page from before each doc was a view of its own: its lists and tasks seen again
 ```
 
 Open the first link and the page is blank, and the store holds who's in and nothing more. Run the

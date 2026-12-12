@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **A blank page from before each doc was a view of its own is brought forward by one change** (Peter: "perhaps we
+  should update live", then "Yes, copy it" and "Yes, add and commit"). Live blank's lists and tasks SQL make
+  `document` themselves; on `main` lightsail makes it of every `doc_` view, so, started there, live blank shows
+  nobody its lists or tasks, and a write to them does nothing, though every row is kept (tried on a copy of live
+  blank's store, taken from Railway and never printed: 2 lists, 9 items, 2 tasks, 9 steps). `bun run blank:forward
+<door>` (`examples/blank/forward.ts`) writes the change: tasks as written now, from the page as it stands, and
+  lists' SQL as lists has it now (the same SQL, each doc a view of its own); nothing else of the page, so what was
+  written into it live (its look, its "@dairy" aisles) stays. Rehearsed on the copy, approved: every list, item, task
+  and step seen again, a write heard, at a desk and on a phone. Written as `main`'s lists, aisles and tasks again
+  instead, live's aisles would be replaced by the repo's; lists before tasks fails its try. A test brings forward a
+  store with live's own SQL (`tests/blank/before/`). `live` moves first, then the change is written, and Peter
+  approves it.
+
 - **lightsail's specification: `docs/spec.md`.** Peter: "how do we factorise the library in such a way that we know
   the phase like the movies", then "surely we have a specification of lightsail that describes this!!!!": we had
   none. It opens with his sentence, then the loop as twelve phases, from the open (Peter: "perhaps the first step is open/subscribe?"), the
