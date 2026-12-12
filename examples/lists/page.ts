@@ -1,4 +1,4 @@
-// The page: its document element and each kind of thing it draws, which list is open, its one line of words,
+// The page: its doc element and each kind of thing it draws, which list is open, its one line of words,
 // and where to type. index.html names this file alone: Bun bundles what it imports.
 import "lightsail/doc";
 import "./components/a-list.ts";
@@ -12,7 +12,7 @@ import type { LightsailDoc } from "lightsail/doc";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = $<LightsailDoc>("list");
 
-/** A refusal (a document's `no`), or a notice (a thing's `said`). */
+/** A refusal (a doc's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {
   $("no").textContent = words;
   $("no").toggleAttribute("ok", ok);

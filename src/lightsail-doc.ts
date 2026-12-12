@@ -1,14 +1,13 @@
-// <lightsail-doc doc="…">: the document on arrival. Each thing in it is an element named by its
-// kind, its body as attributes (and `key`, its id: a body has no field of that name). A page's
-// own custom elements are the view.
-import { attrs, element, held } from "./attrs.ts";
+// <lightsail-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
+// attributes (and `key`, its key: no field is named so). A page's own custom elements are the view.
+import { attrs, element, type Fields, held } from "./attrs.ts";
 
 type Said = {
   try?: string | number;
   doc: string;
   kind: string;
-  id: string | number;
-  body: Record<string, unknown> | null;
+  key: string | number;
+  fields: Fields | null;
   clear?: boolean;
   /** Held inside another: told where it stands, never put at the top (`lightsail`'s difference). */
   held?: 1;
@@ -24,7 +23,7 @@ let socket: Promise<WebSocket> | undefined;
 let wait = WAIT;
 /** How the page stands with the server: not yet (""), `in` (its socket is open), `lost` (its socket dropped: it
  * tries again), or `out` (not let in, with no link or one that opens nothing: it tries no more, and `why` is the
- * server's words for it). Every document says which by a state, `:state(in)`, `:state(lost)` or `:state(out)`;
+ * server's words for it). Every doc says which by a state, `:state(in)`, `:state(lost)` or `:state(out)`;
  * lost or out, nothing in it can be used. */
 let state: "" | "in" | "lost" | "out" = "";
 let why = "";
@@ -56,7 +55,7 @@ function dial(ready: (ws: WebSocket) => void) {
     for (const d of docs) if (d.doc === said.doc) d.hear(said);
   };
   ws.onclose = (e) => {
-    // not let in, and the server says why: every document is emptied, it's said once (by the first), and no
+    // not let in, and the server says why: every doc is emptied, it's said once (by the first), and no
     // more is tried. The socket is kept, closed, so nothing more is sent. A new link is a new page.
     if (e.code === 4401) {
       why = e.reason || "That link opens nothing.";
@@ -74,7 +73,7 @@ function dial(ready: (ws: WebSocket) => void) {
 }
 
 /** Say it on the socket while it's open, and answer whether it was said. What's open is opened again when the
- * next socket opens; a write is never kept to be sent late, so its document says it wasn't sent. */
+ * next socket opens; a write is never kept to be sent late, so its doc says it wasn't sent. */
 const send = (ws: WebSocket, m: object) => ws.readyState === WebSocket.OPEN && (ws.send(JSON.stringify(m)), true);
 
 export class LightsailDoc extends HTMLElement {
@@ -88,7 +87,7 @@ export class LightsailDoc extends HTMLElement {
   }
   constructor() {
     super();
-    // a thing in it asks to be changed (some of its body) or taken away (null), and never writes itself: one
+    // a thing in it asks to be changed (some of its fields) or taken away (null), and never writes itself: one
     // held inside another asks where it stands, by its own kind and key
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
@@ -109,15 +108,15 @@ export class LightsailDoc extends HTMLElement {
     if (was != null && was !== now) this.removeAttribute("rev");
     if (this.isConnected) this.open();
   }
-  /** Open the document it names on the socket there is: asked again, nothing; on a new socket, again. Naming
+  /** Open the doc it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
   async open() {
-    // a browser says a document's name before it says it is in the page: it is one of the page's documents
+    // a browser says a doc's name before it says it is in the page: it is one of the page's docs
     // from the first, so the socket asked for here goes where the page's link is carried
     if (this.isConnected) docs.add(this);
     const next = this.isConnected ? this.doc : "";
     if (!next) this.removeAttribute("rev");
-    // named anew, what it shows is another document's: that goes at once, not when the socket comes
+    // named anew, what it shows is another doc's: that goes at once, not when the socket comes
     if (next !== this.#open && !this.hasAttribute("rev")) this.replaceChildren();
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
@@ -130,14 +129,14 @@ export class LightsailDoc extends HTMLElement {
     if (was) send(ws, { close: was });
     if (doc && send(ws, rev ? { open: doc, rev } : { open: doc })) this.removeAttribute("rev");
   }
-  /** Add (no id), change (some of its body), or delete (no body) a thing in this document. */
-  async write(kind: string, id?: string | number | null, body?: Record<string, unknown> | null) {
-    // the document it's written through is the one named now, not whichever is named when the socket comes
+  /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. */
+  async write(kind: string, key?: string | number | null, fields?: Fields | null) {
+    // the doc it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
-    if (state === "lost" || state === "out" || !send(await connect(), { doc, kind, id, body }))
+    if (state === "lost" || state === "out" || !send(await connect(), { doc, kind, key, fields }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
-  /** Say something on the page's socket beside its documents: a frame trying an assembly speaks so, by the page
+  /** Say something on the page's socket beside its docs: a frame trying an assembly speaks so, by the page
    * it is in (`lightsail/an-assembly`). Answers whether it was said. */
   async say(m: object) {
     return send(await connect(), m);
@@ -148,7 +147,7 @@ export class LightsailDoc extends HTMLElement {
     const link = [...docs].some((d) => d.hasAttribute("carried")) && new URLSearchParams(location.search).get("link");
     return link ? `link=${encodeURIComponent(link)}` : "";
   }
-  /** Keep a file, and answer its name (`file:…`) for a thing's body to hold; or nothing, and say why. */
+  /** Keep a file, and answer its name (`file:…`) for a thing's fields to hold; or nothing, and say why. */
   async keep(file: Blob, name = (file as File).name || "file") {
     const to = new URL(`/file/${encodeURIComponent(name)}?${this.#link}`, location.origin);
     // not sent at all (no server to be had) is said as a refusal is: never thrown
@@ -157,58 +156,58 @@ export class LightsailDoc extends HTMLElement {
     if (res?.ok) return words;
     this.hear({ no: words } as Said);
   }
-  /** Where a file that a thing in this document holds is read from. */
+  /** Where a file that a thing in this doc holds is read from. */
   href(file: string) {
     return `/file/${file.replace("file:", "")}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
   }
-  hear({ kind, id, body, clear, no, held: within }: Said) {
+  hear({ kind, key, fields, clear, no, held: within }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     if (clear) return void this.replaceChildren();
     // a kind that isn't an element's makes none, at the top as held (`attrs`)
     if (!element(kind)) return;
-    const top = [...this.children].find(is(kind, id));
-    // a thing the document says has gone from its top is taken away, and the page is told: `gone`, its kind and
-    // id (one held inside another goes when what holds it is told it doesn't)
-    if (!body) {
+    const top = [...this.children].find(is(kind, key));
+    // a thing the doc says has gone from its top is taken away, and the page is told: `gone`, its kind and
+    // key (one held inside another goes when what holds it is told it doesn't)
+    if (!fields) {
       top?.remove();
-      return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, id } }));
+      return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
-    // it is told by who it is: wherever it stands in this document, it is that
+    // it is told by who it is: wherever it stands in this doc, it is that
     const all = [...this.getElementsByTagName(kind)].filter(
-      (el) => is(kind, id)(el) && el.closest("lightsail-doc") === this,
+      (el) => is(kind, key)(el) && el.closest("lightsail-doc") === this,
     );
-    if (!within && !top) all.push(this.appendChild(made(kind, id)));
-    for (const el of all) draw(el, id, body);
+    if (!within && !top) all.push(this.appendChild(made(kind, key)));
+    for (const el of all) draw(el, key, fields);
   }
 }
 /** Whether an element is this thing. */
-const is = (kind: string, id: string | number) => (el: Element) =>
-  el.localName === kind && el.getAttribute("key") === String(id);
-const made = (kind: string, id: string | number) => {
+const is = (kind: string, key: string | number) => (el: Element) =>
+  el.localName === kind && el.getAttribute("key") === String(key);
+const made = (kind: string, key: string | number) => {
   const el = document.createElement(kind);
-  el.setAttribute("key", String(id));
+  el.setAttribute("key", String(key));
   return el;
 };
 
 /** Draw a thing on its element: its own fields its attributes, and what it holds its children, as many and in
  * the order it says, each drawn so in turn. What else is in it (no key: not a thing) is left as it is. */
-function draw(el: Element, id: string | number, body: Record<string, unknown>) {
-  const next = new Map(attrs(id, body));
+function draw(el: Element, key: string | number, fields: Fields) {
+  const next = new Map(attrs(key, fields));
   for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   const was = [...el.children].filter((c) => c.hasAttribute("key"));
-  // one it held already is kept; one at the document's top, now held here, is moved here, the same element
+  // one it held already is kept; one at the doc's top, now held here, is moved here, the same element
   const top = [...(el.closest("lightsail-doc")?.children ?? [])];
-  const things = held(body);
-  const kids = things.map((t) => was.find(is(t.kind, t.id)) ?? top.find(is(t.kind, t.id)) ?? made(t.kind, t.id));
+  const things = held(fields);
+  const kids = things.map((t) => was.find(is(t.kind, t.key)) ?? top.find(is(t.kind, t.key)) ?? made(t.kind, t.key));
   for (const c of was) if (!kids.includes(c)) c.remove();
   kids.forEach(
     (kid, n) =>
       (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&
       (n ? kids[n - 1]!.after(kid) : el.prepend(kid)),
   );
-  // each drawn once it stands in the page, so it knows its document as it draws (its file's address)
-  things.forEach((t, n) => draw(kids[n]!, t.id, t.body ?? {}));
+  // each drawn once it stands in the page, so it knows its doc as it draws (its file's address)
+  things.forEach((t, n) => draw(kids[n]!, t.key, t.fields ?? {}));
 }
 
 if (!customElements.get("lightsail-doc")) customElements.define("lightsail-doc", LightsailDoc);

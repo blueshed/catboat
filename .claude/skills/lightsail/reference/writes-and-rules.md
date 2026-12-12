@@ -13,16 +13,16 @@ Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `
 
 A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its what), made by one who:
 
-- **Add**: no key (`id` in the code, todo 91). `new.body` is the fields given (`body` in the code, todo 91).
-- **Edit**: a key and some fields. `new.body` is the thing's old fields with those merged in (`json_patch`). Read
-  every field from `new.body`, and compare it with `old.body`. A field given as `null` is taken out, so
-  `new.body ->> 'note'` is null.
+- **Add**: no key. `new.fields` is the fields given.
+- **Edit**: a key and some fields. `new.fields` is the thing's old fields with those merged in (`json_patch`).
+  Read every field from `new.fields`, and compare it with `old.fields`. A field given as `null` is taken out, so
+  `new.fields ->> 'note'` is null. The thing's key is `old.key`.
 - **Remove**: a key and no fields.
 
 An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check
 the writer itself.
 
-Test each rule in SQL, through `s.write(who, { doc, kind, id, body })`, before there is a page.
+Test each rule in SQL, through `s.write(who, { doc, kind, key, fields })`, before there is a page.
 
 ## A trigger on its doc's view, per kind
 
@@ -35,7 +35,7 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
   select raise(abort, 'a shipped order is only read')
     from orders where id = cast(substr(new.doc, 7) as integer) and shipped is not null;
   select raise(abort, 'a discontinued product can''t be ordered')
-    from product where id = new.body ->> 'product' and discontinued;
+    from product where id = new.fields ->> 'product' and discontinued;
   insert into order_line (ord, product, price, qty) …;
 end;
 ```
@@ -44,11 +44,11 @@ end;
   alone, so no other doc's triggers hear it. Where one view says several docs (`order/<id>` and a customer's
   `order`), guard by `new.doc` too.
 - Split the edits of one kind by the field that changed:
-  `when … and new.body ->> 'reports_to' is not old.body ->> 'reports_to'` (Northwind's `change_employee`). When
+  `when … and new.fields ->> 'reports_to' is not old.fields ->> 'reports_to'` (Northwind's `change_employee`). When
   two triggers' `when` both hold, both run.
 - A thing is removed only through the docs its delete trigger allows. Northwind's lines are removed only through
   `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
-- In a subquery, name each column's table: `where l.ord = old.id`, never a bare `id`. SQLite reads a bare `id` as
+- In a subquery, name each column's table: `where l.ord = old.key`, never a bare `id`. SQLite reads a bare `id` as
   the nearest table's. The café's "void the order instead" counted the wrong rows that way (todo 72, mended).
 
 ## Nothing changed
@@ -57,8 +57,8 @@ A write that changes no row is refused as `nothing changed`, before anyone is as
 says `is not` for each field it sets:
 
 ```sql
-update product set price = new.body ->> 'price', stock = new.body ->> 'stock'
-  where id = old.id and (price is not new.body ->> 'price' or stock is not new.body ->> 'stock');
+update product set price = new.fields ->> 'price', stock = new.fields ->> 'stock'
+  where id = old.key and (price is not new.fields ->> 'price' or stock is not new.fields ->> 'stock');
 ```
 
 At the door, an agent is told more exactly which nothing it was: no such doc, no such thing, or "it is already

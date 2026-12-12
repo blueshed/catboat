@@ -87,7 +87,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   // migration's skill doc
   expect(said(code["skill.sql"])).toEqual([["lists", words]]);
   expect(JSON.parse(await write(door))).toMatchObject([
-    { kind: "an-assembly", body: { says, by: "Root", via: "Writer" } },
+    { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
   await until(() => all("an-assembly").length === 1, "the assembly, shown");
   expect([$("#assemblies-btn").hidden, $("#assemblies-btn").textContent]).toEqual([false, "1 assembly"]);
@@ -115,10 +115,10 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table");
   expect([theirs(2), mine(2, "assemblies").length]).toEqual([[], 1]);
   // Sam may not approve it; nor may the agent that wrote it
-  expect(() => s.write(2, { doc: "assemblies", kind: "an-assembly", id: 1, body: { approved: 1 } })).toThrow(
+  expect(() => s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toThrow(
     "the first member approves what is everyone's",
   );
-  expect(await agent("edit_thing", { doc: "assemblies", kind: "an-assembly", id: 1, body: { approved: 1 } })).toBe(
+  expect(await agent("edit_thing", { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toBe(
     "approving is a person's",
   );
 
@@ -145,7 +145,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
   // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
   const told = await aisles(door);
-  expect(JSON.parse(told)[0].body.tried).toBe(
+  expect(JSON.parse(told)[0].fields.tried).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
@@ -157,7 +157,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   reload.mockRestore();
   // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it
   const milk = $("#list > an-item");
-  s.write(1, { doc: "list/1", kind: "an-item", id: 1, body: { aisle: "dairy" } });
+  s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { aisle: "dairy" } });
   await until(() => $("#list > an-aisle > an-item"), "milk, in dairy");
   // moved from the top into what holds it, the same element, and never told gone
   expect($("#list > an-item")).toBeNull();
@@ -177,12 +177,12 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   name.dispatchEvent(new Event("change"));
   await until(() => aisle.getAttribute("name") === "Chilled", "the aisle, named");
   // an agent reads it as the doc says it, and edits milk by its own kind and id
-  const read = JSON.parse(await agent("read_doc", { doc: "list/1" })) as { kind: string; body: any }[];
-  expect(read.find((t) => t.kind === "an-aisle")!.body.items.map((i: any) => i.body.text)).toEqual(["milk"]);
-  await agent("edit_thing", { doc: "list/1", kind: "an-item", id: 1, body: { text: "oat milk" } });
+  const read = JSON.parse(await agent("read_doc", { doc: "list/1" })) as { kind: string; fields: any }[];
+  expect(read.find((t) => t.kind === "an-aisle")!.fields.items.map((i: any) => i.fields.text)).toEqual(["milk"]);
+  await agent("edit_thing", { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } });
   await until(() => $("#list > an-aisle > an-item").getAttribute("text") === "oat milk", "oat milk");
   // the same again changes nothing, and the door says so of a held thing as of any: it is there
-  expect(await agent("edit_thing", { doc: "list/1", kind: "an-item", id: 1, body: { text: "oat milk" } })).toBe(
+  expect(await agent("edit_thing", { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } })).toBe(
     "nothing changed: it is already so, or those fields are read, not written",
   );
   // the list opened again: milk in its aisle, and not at the top too
@@ -195,19 +195,19 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   expect(
     mine(2, "code")
       .filter((v) => v.kind !== "a-table")
-      .map((v) => v.id),
+      .map((v) => v.key),
   ).toContain("an-aisle.js");
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
   const told = await tasks(door);
-  expect(JSON.parse(told)[0].body.tried).toBe(
+  expect(JSON.parse(told)[0].fields.tried).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#assemblies > an-assembly"), "approve").click();
-  // tasks say their own documents: lists' SQL is not touched
-  const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { id: string; body: { code: string } }[];
-  const code = (id: string) => kept.find((v) => v.id === id)!.body.code;
+  // tasks say their own docs: lists' SQL is not touched
+  const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];
+  const code = (id: string) => kept.find((v) => v.key === id)!.fields.code;
   const rewritten = assembly(code("skill.sql"), code("tasks.sql")).code;
   expect(rewritten).not.toHaveProperty("lists.sql");
   // nor lists' page: tasks' own script puts its places beside it; and written again, the skill doc has tasks'
@@ -288,8 +288,8 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     s.write(1, {
       doc: "task/1",
       kind: "a-step",
-      id: Number(brick("Fill kettle").getAttribute("key")),
-      body: { join: Number(brick("Brew").getAttribute("key")) },
+      key: Number(brick("Fill kettle").getAttribute("key")),
+      fields: { join: Number(brick("Brew").getAttribute("key")) },
     }),
   ).toThrow("that would have it wait on itself");
   // run: done as it is ready, in any order, a step tapped anywhere; nothing is selected, and none opens
@@ -326,7 +326,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(ready()).toEqual(["Fill kettle", "Get pot"]);
   // an agent adds one, while the pot, as the door says
   const pot = Number(brick("Get pot").getAttribute("key"));
-  await agent("add_thing", { doc: "task/1", kind: "a-step", body: { name: "Get mugs", while: pot } });
+  await agent("add_thing", { doc: "task/1", kind: "a-step", fields: { name: "Get mugs", while: pot } });
   await until(() => brick("Get mugs"), "the mugs");
   expect(where("Get mugs")).toEqual(["2", "3"]);
   // built in another order, the join made last: every step keeps its place, drawn again or not
@@ -365,15 +365,15 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(mode()).toBe("run");
   // review 012: how a step is done is read while running it
   const kettle = Number(brick("Fill kettle").getAttribute("key"));
-  s.write(1, { doc: "task/1", kind: "a-step", id: kettle, body: { how: "Cold water, to the line" } });
+  s.write(1, { doc: "task/1", kind: "a-step", key: kettle, fields: { how: "Cold water, to the line" } });
   await until(() => part(brick("Fill kettle"), "said-how").textContent, "how, said");
   expect(part(brick("Fill kettle"), "said-how").textContent).toBe("Cold water, to the line");
   expect(part(brick("Fill kettle"), "said-how").getAttribute("part")).toBe("said-how some");
   // review 012: a step is next of, or while, one in this task, each
-  const other = s.open(1, "task/2").find((t) => t.kind === "a-step")!.id as number;
+  const other = s.open(1, "task/2").find((t) => t.kind === "a-step")!.key as number;
   s.close(1, ["task/2"]);
   expect(() =>
-    s.write(1, { doc: "task/1", kind: "a-step", body: { name: "Stray", next: kettle, while: other } }),
+    s.write(1, { doc: "task/1", kind: "a-step", fields: { name: "Stray", next: kettle, while: other } }),
   ).toThrow("that step isn't in this task");
   // review 012: a refusal goes when a task or a step is written again
   $("#no").textContent = "an earlier refusal";
@@ -382,13 +382,13 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // review 012: a member who made a task, and ticked a step, can leave: their task is their inviter's, and
   // what they ticked stays done
   const luke = s
-    .write(1, { doc: "members", kind: "a-member", body: { name: "Luke" } })
-    .find((t) => t.kind === "a-member")!.id as number;
-  const mow = s.write(luke, { doc: "tasks", kind: "a-task", body: { name: "Mow" } }).find((t) => t.kind === "a-task")!
-    .id as number;
-  s.write(luke, { doc: "task/1", kind: "a-step", id: kettle, body: { done: 1 } });
+    .write(1, { doc: "members", kind: "a-member", fields: { name: "Luke" } })
+    .find((t) => t.kind === "a-member")!.key as number;
+  const mow = s.write(luke, { doc: "tasks", kind: "a-task", fields: { name: "Mow" } }).find((t) => t.kind === "a-task")!
+    .key as number;
+  s.write(luke, { doc: "task/1", kind: "a-step", key: kettle, fields: { done: 1 } });
   s.close(luke, ["tasks", "task/1"]);
-  s.write(1, { doc: "members", kind: "a-member", id: luke, body: null });
+  s.write(1, { doc: "members", kind: "a-member", key: luke, fields: null });
   expect(db.query("select maker from task where id = ?").get(mow)).toEqual({ maker: 1 });
   expect(db.query("select done, done_by from brick where id = ?").get(kettle)).toEqual({ done: 1, done_by: null });
   await until(
@@ -402,9 +402,9 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
   const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
   expect(again.writer).toBe(writer);
-  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.body).toMatchObject({
+  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
     name: "Chilled",
-    items: [{ kind: "an-item", id: 1, body: { text: "oat milk" } }],
+    items: [{ kind: "an-item", key: 1, fields: { text: "oat milk" } }],
   });
   again.server.stop(true);
   again.db.close();

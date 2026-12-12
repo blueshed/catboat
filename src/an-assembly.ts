@@ -80,8 +80,8 @@ export class AnAssembly extends Thing {
     }
   };
   readonly #told = (e: Event) => {
-    const { try: id, ...said } = (e as CustomEvent).detail;
-    if (String(id) === this.getAttribute("key")) this.#frame.contentWindow?.postMessage({ said }, "*");
+    const { try: key, ...said } = (e as CustomEvent).detail;
+    if (String(key) === this.getAttribute("key")) this.#frame.contentWindow?.postMessage({ said }, "*");
   };
 
   /** Open the page with this assembly, in its frame. */

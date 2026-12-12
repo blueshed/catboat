@@ -1,5 +1,5 @@
-// `lightsail/route`, in happy-dom, with no server: a route names documents, and the page's places are told them.
-// A list, and a thing's own document beside it, its row marked and the way back to it named; a page of one
+// `lightsail/route`, in happy-dom, with no server: a route names docs, and the page's places are told them.
+// A list, and a thing's own doc beside it, its row marked and the way back to it named; a page of one
 // place; and the nav's link to where the page is, marked.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -47,7 +47,7 @@ test("a list, and a thing's own document beside it: its row marked, the way back
   expect([back.getAttribute("href"), back.textContent]).toEqual(["#/orders", "Orders"]);
   // the orders' link is marked, by the kind it stands for
   expect(current()).toEqual(["#/orders"]);
-  // a list the nav doesn't name is named by its document
+  // a list the nav doesn't name is named by its doc
   at("#/thing/7");
   expect([back.getAttribute("href"), back.textContent]).toEqual(["#/things", "things"]);
   // a thing with no list beside it has the place to itself, and no way back

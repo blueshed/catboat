@@ -64,7 +64,7 @@ export async function write(door: string) {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", body: await written() } },
+      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", fields: await written() } },
     }),
   });
   return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;

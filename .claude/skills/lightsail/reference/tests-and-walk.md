@@ -16,11 +16,11 @@ Shown working in `tests/northwind/` and `tests/dom.ts`.
 
 ```ts
 const app = northwind(":memory:", 0, "foo");
-const write = (who, doc, kind, id, body) => app.s.write(who, { doc, kind, id: id ?? undefined, body });
+const write = (who, doc, kind, key, fields) => app.s.write(who, { doc, kind, key: key ?? undefined, fields });
 expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).toThrow("no such customer");
 ```
 
-- Assert what each who reads (`select … from document where who = ? and doc = ?`) and each refusal's words, an
+- Assert what each who reads (`select … from docs where who = ? and doc = ?`) and each refusal's words, an
   agent's who (`agent/<id>`) included.
 - Stop each server afterwards: `server.stop(true)`.
 

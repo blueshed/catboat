@@ -7,7 +7,7 @@ import { page, skill } from "./as-code.ts";
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 const js = async (path: string) => {
   const code = new Bun.Transpiler({ loader: "ts" }).transformSync(await from(path));
-  // what it imports from lightsail/thing is in reach as `lightsail`; the blank page has the document and a link's
+  // what it imports from lightsail/thing is in reach as `lightsail`; the blank page has the doc and a link's
   // row, and each element is a web component of the assembly; anything else it imports isn't there, and is said
   const other = code.match(/^import\b(?![^\n]*"(lightsail\/(thing|doc|a-link)|\.\/components\/[a-z-]+\.ts)")[^\n]*$/m);
   if (other) throw new Error(`${path} imports what a web component kept in the store can't have: ${other[0]}`);
@@ -59,7 +59,7 @@ export async function write(door: string) {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", body: await written() } },
+      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", fields: await written() } },
     }),
   });
   return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;

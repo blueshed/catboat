@@ -16,21 +16,21 @@ const words = `Something worked out by several, a point at a time: each says wha
 
 Of a point you write two fields: \`text\`, of your own points, and \`ticked\`, of others'. The rest are read: \`by\` (who said it), \`mine\` (1 if you did), \`ticks\` (who agrees) and \`waits\` (who it still waits for: everyone but its sayer who hasn't ticked it; waiting for nobody, it is agreed).
 
-- Say what you think: \`add_thing {"doc": "spec/1", "kind": "a-point", "body": {"text": "…"}}\`. It is yours: only you change it or remove it. Changed, it loses its ticks, and waits again for those who gave them.
-- Agree with another's point: \`edit_thing {"doc": "spec/1", "kind": "a-point", "id": 3, "body": {"ticked": 1}}\`; \`0\` takes your tick back. You can't tick your own.
+- Say what you think: \`add_thing {"doc": "spec/1", "kind": "a-point", "fields": {"text": "…"}}\`. It is yours: only you change it or remove it. Changed, it loses its ticks, and waits again for those who gave them.
+- Agree with another's point: \`edit_thing {"doc": "spec/1", "kind": "a-point", "key": 3, "fields": {"ticked": 1}}\`; \`0\` takes your tick back. You can't tick your own.
 - If you don't agree, leave it unticked and say why in a point of your own. Name what you answer in words, or by its id, which the page shows beside who said it.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
  * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY ?? "";
+export const SECRET = process.env.LINK_KEY ?? "";
 
 export function spec(
   file = process.env.SPEC ?? `${import.meta.dir}/spec.sqlite`,
   port = Number(process.env.PORT ?? 3440),
   root = ROOT,
-  key = KEY,
+  secret = SECRET,
 ) {
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
@@ -39,7 +39,7 @@ export function spec(
   forward(db)("members are lightsail's", () => {
     if (!has(db, "link", "token") || has(db, "link", "id")) return;
     db.run(`
-      drop view if exists document;
+      drop view if exists docs;
       alter table member add column agent integer default 0;
       alter table member add column said default '{}';
       update member set agent = 1 where id in (select who from link where label is not null);
@@ -54,8 +54,8 @@ export function spec(
       drop table link;
     `);
   });
-  members(db, sql, { key, root });
-  const s = lightsail(db, key);
+  members(db, sql, { secret, root });
+  const s = lightsail(db, secret);
 
   const server = Bun.serve({
     port,

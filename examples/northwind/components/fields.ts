@@ -1,4 +1,4 @@
-// What Northwind's things share: money said in dollars, a link to another document by its route, and the
+// What Northwind's things share: money said in dollars, a link to another doc by its route, and the
 // fields of a thing written where they stand, each a change of one of its fields.
 import { Thing } from "lightsail/thing";
 
@@ -6,10 +6,10 @@ import { Thing } from "lightsail/thing";
 export const money = (cents: string | null) =>
   (Number(cents ?? 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-/** The route to a document: `#/` and its name. */
+/** The route to a doc: `#/` and its name. */
 export const to = (doc: string) => `#/${doc}`;
 
-/** A link to a document, or (none) the words alone: drawn as a link (`link`) only where it goes somewhere. */
+/** A link to a doc, or (none) the words alone: drawn as a link (`link`) only where it goes somewhere. */
 export function link(a: HTMLAnchorElement, doc: string | null) {
   if (doc) a.href = to(doc);
   else a.removeAttribute("href");
@@ -38,7 +38,7 @@ export const field = (key: string, label: string, as: As = "text") =>
   `<input part="input" data-key="${key}" data-as="${as}" ${as === "date" ? 'type="date"' : ""} ${as === "money" || as === "int" ? 'inputmode="decimal"' : ""} /></label>`;
 
 /** A thing whose fields are written where they stand: each, changed, asks for one write of its own. Until the
- * document says so, a field says what the document says; one that isn't mine to change is only read. */
+ * doc says so, a field says what the doc says; one that isn't mine to change is only read. */
 export abstract class Fields extends Thing {
   protected get inputs() {
     return [...this.root.querySelectorAll<HTMLInputElement>("input[data-key]")];
@@ -63,7 +63,7 @@ export abstract class Fields extends Thing {
     }
   }
 
-  /** What a field shows of what the document says. */
+  /** What a field shows of what the doc says. */
   #says(input: HTMLInputElement) {
     const v = this.getAttribute(input.dataset.key!);
     return v == null ? "" : shown[input.dataset.as as As](v);
@@ -73,7 +73,7 @@ export abstract class Fields extends Thing {
     input.value = this.#says(input);
   }
 
-  /** Each field says what the document says, and is written only where it's mine to. */
+  /** Each field says what the doc says, and is written only where it's mine to. */
   protected fill(mine: boolean) {
     for (const input of this.inputs) {
       this.fillIn(input, this.#says(input));

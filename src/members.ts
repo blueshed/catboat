@@ -1,7 +1,7 @@
-// The trust network, for an app to take: `members(db, sql, { key, root })` puts it around the app's own SQL.
-// Its tables and views are made first (members.sql): who's in is the document `members` (`doc_members`), and
-// `asks` says for whom a who asks; its rules are made after (members.rules.sql). Then `document` is made of every
-// document's own view, `doc_…`, the app's and these. A store from before is brought forward
+// The trust network, for an app to take: `members(db, sql, { secret, root })` puts it around the app's own SQL.
+// Its tables and views are made first (members.sql): who's in is the doc `members` (`doc_members`), and
+// `asks` says for whom a who asks; its rules are made after (members.rules.sql). Then `docs` is made of every
+// doc's own view, `doc_…`, the app's and these. A store from before is brought forward
 // (`forward`): an app whose members were once its own, kept another way, has a step of its own before this.
 import type { Database } from "bun:sqlite";
 
@@ -11,25 +11,25 @@ import tables from "./members.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
 
 type Options = {
-  /** What links are sealed with, if they are: as `lightsail(db, key)` is told. */
-  key?: string;
+  /** What links are sealed with, if they are (`LINK_KEY`): as `lightsail(db, secret)` is told. */
+  secret?: string;
   /** The first member's link: it is said, not made. */
   root: string;
   /** What the first member's invitation would have said, where an app makes something of it. */
   said?: object;
 };
 
-/** `document`: every document's own view (`doc_…`), one after another, made again after the SQL that makes them.
- * What is read across documents (who's told what changed) is read through it; a write goes to the document's own. */
-function documents(on: Database) {
+/** `docs`: every doc's own view (`doc_…`), one after another, made again after the SQL that makes them. What is
+ * read across docs (which docs someone can read) is read through it; a write goes to the doc's own. */
+function docs(on: Database) {
   const views = on
     .query<{ name: string }, []>(
       `select name from sqlite_master where type = 'view' and name glob 'doc_*' order by name`,
     )
     .all();
-  on.run(`drop view if exists document`);
+  on.run(`drop view if exists docs`);
   on.run(
-    `create view document (who, doc, kind, id, body) as ${views.map((v) => `select who, doc, kind, id, body from "${v.name}"`).join(" union all ")}`,
+    `create view docs (who, doc, kind, key, fields) as ${views.map((v) => `select who, doc, kind, key, fields from "${v.name}"`).join(" union all ")}`,
   );
 }
 
@@ -38,10 +38,10 @@ type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`lightsail/assemblies` tries an assembly so). */
-export function members(db: Database, sql: SQL, { key, root, said = {} }: Options) {
+export function members(db: Database, sql: SQL, { secret, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
-  const { sealed } = seals(db, key ?? "");
-  // with no key said the SQL is as it reads without `seal` and `unseal`: plain SQLite
+  const { sealed } = seals(db, secret ?? "");
+  // with no secret said the SQL is as it reads without `seal` and `unseal`: plain SQLite
   const said_ = (text: string) => (sealed ? text : plain(text));
   const step = forward(db);
   step("links are kept in member_link", () => {
@@ -56,12 +56,12 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
   step("a link may have an end", () => {
     if (!has(db, "member_link", "until")) db.run(`alter table member_link add column until`);
   });
-  // With a key said, each link is sealed where it stands, so it opens what it did: at the first start, or
-  // whenever a key is first said. With none, links are kept as they are; but a store whose links were sealed
-  // opens nothing without its key, and says so
+  // With a secret said, each link is sealed where it stands, so it opens what it did: at the first start, or
+  // whenever a secret is first said. With none, links are kept as they are; but a store whose links were sealed
+  // opens nothing without its secret, and says so
   if (!sealed) {
     if (db.query(`select 1 from member_link where token like 'sealed.%'`).get())
-      throw new Error("This store's links are sealed: say LINK_KEY, the key they were sealed with.");
+      throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
   } else db.run(`update member_link set token = seal(token) where token not like 'sealed.%'`);
   // (the first member's own is said anew at every start, whatever sealed the last)
   const lost = !sealed
@@ -73,28 +73,29 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
         .get()!.n;
   if (lost)
     throw new Error(
-      `LINK_KEY isn't the key ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,
+      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,
     );
 
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
     (on: Database) => {
-      // every document's view is made again by the SQL that says it, so one no longer said (an assembly taken back)
-      // is gone; then `document` of them all, and the members' as the app says it or as it is (members.rules.sql).
+      // every doc's view is made again by the SQL that says it, so one no longer said (an assembly taken back)
+      // is gone; then `docs` of them all, and the members' as the app says it or as it is (members.rules.sql).
       // Dropped, each takes its triggers with it
       const said = on.query<{ name: string }, []>(
         `select name from sqlite_master where type = 'view' and name glob 'doc_*'`,
       );
       for (const { name } of said.all()) on.run(`drop view "${name}"`);
-      on.run(`drop view if exists document`);
+      // `document` is what `docs` was called before todo 91
+      on.run(`drop view if exists document; drop view if exists docs`);
       const own = app(on);
-      // an app may have no document of its own: who's in, and what else is said around it, are enough
+      // an app may have no doc of its own: who's in, and what else is said around it, are enough
       if (own.trim()) on.run(said_(own));
       on.run(said_(rules));
-      documents(on);
+      docs(on);
     },
     // a copy of the store opens and seals links as the store does
-    { ready: (on: Database) => void seals(on, key ?? "") },
+    { ready: (on: Database) => void seals(on, secret ?? "") },
   );
   remake(db);
 

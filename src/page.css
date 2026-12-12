@@ -329,6 +329,15 @@ lightsail-doc ::part(sure) {
   background: light-dark(#b3261e, #ff8a80);
   border-color: transparent;
 }
+/* a button tapped once, asking to be tapped again (`twice`): what it would do, said as the dialog's default is */
+lightsail-doc ::part(armed) {
+  color: Canvas;
+  background: light-dark(#b3261e, #ff8a80);
+  opacity: 1;
+  font-size: 0.85rem;
+  padding: 0.15rem 0.65rem;
+  border-radius: 1rem;
+}
 /* offered only to who may: a list's and a share's × to the list's maker; a member's × to who may remove them,
    ✎ to themself, ↻ where their link is mine to see and isn't the first */
 a-member:not([yours="1"])::part(drop),

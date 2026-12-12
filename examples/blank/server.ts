@@ -53,10 +53,10 @@ export function blank(
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,
   // made
-  const link = () => s.open(1, "members").find((t) => t.kind === "a-link")?.body?.path as string | undefined;
+  const link = () => s.open(1, "members").find((t) => t.kind === "a-link")?.fields?.path as string | undefined;
   if (said && s.who(said, true) == null)
     db.run(`insert into member_link (token, who, label) values (seal(?), 1, 'Writer')`, [said]);
-  if (!said && !link()) s.write(1, { doc: "members", kind: "a-link", body: { name: "Writer" } });
+  if (!said && !link()) s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
   const writer = said ? `/mcp/${said}` : link()!;
   s.close(1, ["members", "members", "members"]);
 

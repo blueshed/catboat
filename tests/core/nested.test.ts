@@ -12,24 +12,24 @@ import { enter, leave } from "../dom.ts";
 
 // a shop: aisles, each holding its items. Every thing is a row of its own, so a write finds it; an aisle says
 // again the items it holds, so they stand inside it, and an item in no aisle stands at the top
-const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'id', i.id,
-  'body', json_object('text', i.text))) from (select * from item where ${where} order by id) i))`;
+const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'key', i.id,
+  'fields', json_object('text', i.text))) from (select * from item where ${where} order by id) i))`;
 // what a write to the shop means: on its view, so made again with it
 const rules = `
   create trigger if not exists shop_item instead of update on doc_shop when new.kind = 'an-item'
   begin
-    update item set text = coalesce(new.body ->> 'text', text), aisle = coalesce(new.body ->> 'aisle', aisle)
-    where id = new.id;
+    update item set text = coalesce(new.fields ->> 'text', text), aisle = coalesce(new.fields ->> 'aisle', aisle)
+    where id = new.key;
   end;
   create trigger if not exists shop_aisle instead of update on doc_shop when new.kind = 'an-aisle'
   begin
-    update aisle set name = new.body ->> 'name' where id = new.id;
+    update aisle set name = new.fields ->> 'name' where id = new.key;
   end;`;
 const sql = `
   create table if not exists aisle (id integer primary key, name);
   create table if not exists item (id integer primary key, text, aisle integer references aisle);
   drop view if exists doc_shop;
-  create view doc_shop (who, doc, kind, id, body) as
+  create view doc_shop (who, doc, kind, key, fields) as
     select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
     from member m, aisle a
     union all
@@ -43,53 +43,55 @@ const s = lightsail(db);
 // Bun's own socket, kept before the page's side puts happy-dom's in its place
 const Socket = WebSocket;
 const write = (kind: string, id: number, body: object) =>
-  s.write(1, { doc: "shop", kind, id, body }).map(({ kind, id, body, held }) => ({ kind, id, body, held }));
+  s
+    .write(1, { doc: "shop", kind, key: id, fields: body })
+    .map(({ kind, key: id, fields: body, held }) => ({ kind, key: id, fields: body, held }));
 
 test("the view says things inside things, as a document does", () => {
   expect(s.open(1, "shop")).toEqual([
     {
       kind: "an-aisle",
-      id: 1,
-      body: {
+      key: 1,
+      fields: {
         name: "dairy",
         items: [
-          { kind: "an-item", id: 1, body: { text: "milk" } },
-          { kind: "an-item", id: 2, body: { text: "cheese" } },
+          { kind: "an-item", key: 1, fields: { text: "milk" } },
+          { kind: "an-item", key: 2, fields: { text: "cheese" } },
         ],
       },
     },
-    { kind: "an-aisle", id: 2, body: { name: "bakery", items: [] } },
-    { kind: "an-item", id: 3, body: { text: "bread" } },
+    { kind: "an-aisle", key: 2, fields: { name: "bakery", items: [] } },
+    { kind: "an-item", key: 3, fields: { text: "bread" } },
   ]);
 });
 
 test("a thing inside another is told by itself; what holds it, only when what it holds changes", () => {
   // milk's words: milk alone, though the aisle holds it
   expect(write("an-item", 1, { text: "oat milk" })).toEqual([
-    { kind: "an-item", id: 1, body: { text: "oat milk" }, held: 1 },
+    { kind: "an-item", key: 1, fields: { text: "oat milk" }, held: 1 },
   ]);
   // the aisle renamed: the aisle, with what it holds, and none of it again
-  expect(write("an-aisle", 1, { name: "chilled" }).map((t) => [t.kind, t.id, t.held])).toEqual([
+  expect(write("an-aisle", 1, { name: "chilled" }).map((t) => [t.kind, t.key, t.held])).toEqual([
     ["an-aisle", 1, undefined],
   ]);
   // bread put in the bakery: the bakery told what it holds now, and bread never told gone (it moved)
   expect(write("an-item", 3, { aisle: 2 })).toEqual([
     {
       kind: "an-aisle",
-      id: 2,
-      body: { name: "bakery", items: [{ kind: "an-item", id: 3, body: { text: "bread" } }] },
+      key: 2,
+      fields: { name: "bakery", items: [{ kind: "an-item", key: 3, fields: { text: "bread" } }] },
       held: undefined,
     },
   ]);
   // cheese moved to the bakery: both aisles; cheese is no news of its own
-  expect(write("an-item", 2, { aisle: 2 }).map((t) => [t.kind, t.id, t.held])).toEqual([
+  expect(write("an-item", 2, { aisle: 2 }).map((t) => [t.kind, t.key, t.held])).toEqual([
     ["an-aisle", 1, undefined],
     ["an-aisle", 2, undefined],
   ]);
   // jam, new at the top, then put in the dairy and named again in one write: told once, in the dairy
   db.run(`insert into item values (4, 'jam', null)`);
-  expect(write("an-item", 4, { text: "jam" }).map((t) => [t.kind, t.id])).toEqual([["an-item", 4]]);
-  expect(write("an-item", 4, { text: "plum jam", aisle: 1 }).map((t) => [t.kind, t.id, t.held])).toEqual([
+  expect(write("an-item", 4, { text: "jam" }).map((t) => [t.kind, t.key])).toEqual([["an-item", 4]]);
+  expect(write("an-item", 4, { text: "plum jam", aisle: 1 }).map((t) => [t.kind, t.key, t.held])).toEqual([
     ["an-aisle", 1, undefined],
   ]);
 });
@@ -99,10 +101,10 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   db.run(`create table shelf (id integer primary key, aisle integer)`);
   db.run(`insert into shelf values (1, 2)`);
   db.run(`drop view doc_shop`);
-  db.run(`create view doc_shop (who, doc, kind, id, body) as
+  db.run(`create view doc_shop (who, doc, kind, key, fields) as
     select m.id, 'shop', 'a-shelf', s.id, json_object('aisles', json((
-      select json_group_array(json_object('kind', 'an-aisle', 'id', a.id,
-        'body', json_object('name', a.name, 'items', ${items("aisle = a.id")})))
+      select json_group_array(json_object('kind', 'an-aisle', 'key', a.id,
+        'fields', json_object('name', a.name, 'items', ${items("aisle = a.id")})))
       from aisle a where a.id = s.aisle)))
     from member m, shelf s
     union all
@@ -114,9 +116,9 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   // what was open is asked again, as a start would: the shelf is new at the top
   s.close(1, ["shop"]);
   s.open(1, "shop");
-  expect(write("an-item", 3, { text: "rye" })).toEqual([{ kind: "an-item", id: 3, body: { text: "rye" }, held: 1 }]);
+  expect(write("an-item", 3, { text: "rye" })).toEqual([{ kind: "an-item", key: 3, fields: { text: "rye" }, held: 1 }]);
   // the bakery renamed: the bakery, held, and nothing above it
-  expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.id, t.held])).toEqual([["an-aisle", 2, 1]]);
+  expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
 });
 
 test("the filled page draws what a thing holds inside it", async () => {
@@ -129,12 +131,12 @@ test("the filled page draws what a thing holds inside it", async () => {
     websocket: s.websocket,
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
-  // opened by socket, a document is sent its top, as the filled page has it: a held thing only in its holder
+  // opened by socket, a doc is sent its top, as the filled page has it: a held thing only in its holder
   const ws = new Socket(`ws://localhost:${server.port}/live`, {
     // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
     headers: { cookie: "link=foo" },
   });
-  const heard: { kind?: string; id?: number }[] = [];
+  const heard: { kind?: string; key?: number }[] = [];
   ws.onmessage = (e) => heard.push(JSON.parse(e.data));
   await new Promise((open) => (ws.onopen = open));
   ws.send(JSON.stringify({ open: "shop" }));
@@ -144,7 +146,7 @@ test("the filled page draws what a thing holds inside it", async () => {
   expect(
     heard
       .filter((t) => t.kind)
-      .map((t) => `${t.kind}:${t.id}`)
+      .map((t) => `${t.kind}:${t.key}`)
       .sort(),
   ).toEqual(["a-shelf:1", "an-aisle:1"]);
   expect(html).toContain(
@@ -157,9 +159,9 @@ test("the filled page makes no element for a thing at the top whose kind isn't a
   const bad = new Database(":memory:");
   members(
     bad,
-    `create view doc_bad (who, doc, kind, id, body) as
-      select m.id, 'bad', k.kind, 1, json_object('text', 'x', 'in', json_object('kind', 'an-item', 'id', 2,
-        'body', json_object()))
+    `create view doc_bad (who, doc, kind, key, fields) as
+      select m.id, 'bad', k.kind, 1, json_object('text', 'x', 'in', json_object('kind', 'an-item', 'key', 2,
+        'fields', json_object()))
       from member m, (select 'script' kind union all select 'img' union all select 'a-good') k`,
     { root: "foo" },
   );
@@ -182,8 +184,8 @@ const keys = (el: Element) => [...el.children].map((c) => `${c.localName}:${c.ge
 const aisle = (id: number, name: string, items: [number, string][]) => ({
   doc: "shop",
   kind: "an-aisle",
-  id,
-  body: { name, items: items.map(([id, text]) => ({ kind: "an-item", id, body: { text } })) },
+  key: id,
+  fields: { name, items: items.map(([id, text]) => ({ kind: "an-item", key: id, fields: { text } })) },
 });
 
 beforeAll(async () => {
@@ -202,7 +204,7 @@ test("told, a thing is drawn with what it holds, in the order it says; its own f
       [2, "cheese"],
     ]),
   );
-  doc.hear({ doc: "shop", kind: "an-item", id: 3, body: { text: "bread", bag: { n: 1 }, none: [] } });
+  doc.hear({ doc: "shop", kind: "an-item", key: 3, fields: { text: "bread", bag: { n: 1 }, none: [] } });
   expect(doc.innerHTML).toBe(
     `<an-aisle key="1" name="dairy"><an-item key="1" text="milk"></an-item><an-item key="2" text="cheese"></an-item>` +
       `</an-aisle><an-item key="3" text="bread" bag="{&quot;n&quot;:1}"></an-item>`,
@@ -230,26 +232,26 @@ test("told, a thing is drawn with what it holds, in the order it says; its own f
 
 test("a held thing is told where it stands, every place, and never put at the top; gone, its holder says so", () => {
   doc.hear(aisle(2, "fridge", [[1, "milk"]]));
-  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: { text: "oat milk" }, held: 1 });
+  doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: { text: "oat milk" }, held: 1 });
   expect([...doc.querySelectorAll(`an-item[key="1"]`)].map((e) => e.getAttribute("text"))).toEqual([
     "oat milk",
     "oat milk",
   ]);
-  doc.hear({ doc: "shop", kind: "an-item", id: 9, body: { text: "nowhere" }, held: 1 });
+  doc.hear({ doc: "shop", kind: "an-item", key: 9, fields: { text: "nowhere" }, held: 1 });
   expect(doc.querySelector(`[key="9"]`)).toBeNull();
   // gone from the top: the top's goes, not one held
-  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: null });
+  doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: null });
   expect(doc.querySelectorAll(`an-item[key="1"]`).length).toBe(2);
   doc.hear(aisle(2, "fridge", []));
   expect(keys(doc.querySelector(`an-aisle[key="2"]`)!)).toEqual([]);
-  // a document inside a thing keeps its own
+  // a doc inside a thing keeps its own
   doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<lightsail-doc><an-item key="1"></an-item></lightsail-doc>`;
-  doc.hear({ doc: "shop", kind: "an-item", id: 1, body: { text: "milk" }, held: 1 });
+  doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: { text: "milk" }, held: 1 });
   expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("text")).toBe(false);
 });
 
 test("a thing at the top, now held, is moved into what holds it: the same element, never gone", () => {
-  doc.hear({ doc: "shop", kind: "an-item", id: 5, body: { text: "eggs" } });
+  doc.hear({ doc: "shop", kind: "an-item", key: 5, fields: { text: "eggs" } });
   const eggs = doc.querySelector(`:scope > an-item[key="5"]`)!;
   const gone = mock();
   doc.addEventListener("gone", gone);
@@ -275,8 +277,8 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
   doc.hear({
     doc: "shop",
     kind: "an-aisle",
-    id: 6,
-    body: { name: "photos", items: [{ kind: "a-pic", id: 1, body: { file: "file:cat.png" } }] },
+    key: 6,
+    fields: { name: "photos", items: [{ kind: "a-pic", key: 1, fields: { file: "file:cat.png" } }] },
   });
   expect(read).toEqual(["shop/file:cat.png"]);
 });
@@ -284,9 +286,9 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
 test("a person's JSON, said through as JSON, makes no other element and no handler", async () => {
   const { attrs, held } = await import("../../src/attrs.ts");
   const body = {
-    pic: { kind: "img src=x onerror=alert(1)", id: 1, body: {} },
+    pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
     // a kind and an id, but no body: an object of its own, not a thing
-    tag: { kind: "foo-bar", id: 1 },
+    tag: { kind: "foo-bar", key: 1 },
     onclick: "alert(2)",
     ONLOAD: "alert(3)",
     "a b": 1,
@@ -301,10 +303,10 @@ test("a person's JSON, said through as JSON, makes no other element and no handl
 
 test("a thing at a document's top whose kind isn't an element's makes none, as one held doesn't", () => {
   const before = doc.innerHTML;
-  doc.hear({ doc: "shop", kind: "script", id: 1, body: { text: "alert(1)" } });
+  doc.hear({ doc: "shop", kind: "script", key: 1, fields: { text: "alert(1)" } });
   // a name createElement would throw on
-  doc.hear({ doc: "shop", kind: "img src=x", id: 1, body: {} });
-  doc.hear({ doc: "shop", kind: "script", id: 1, body: null });
+  doc.hear({ doc: "shop", kind: "img src=x", key: 1, fields: {} });
+  doc.hear({ doc: "shop", kind: "script", key: 1, fields: null });
   expect(doc.innerHTML).toBe(before);
 });
 

@@ -64,8 +64,7 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 ## Writing, and the line of words
 
 - A form writes through its doc: `list.write("an-order", null, { customer })`. That is
-  `write(kind, id, body)`: no key (`id` in the code, todo 91) adds, `null` fields (`body` in the code, todo 91)
-  remove.
+  `write(kind, key, fields)`: no key adds, `null` fields remove.
 - A refusal comes back as the `no` event, and a notice from an element as `said`. The page says both in `#no`, and
   clears it on `write` and on a new route (Northwind's `say`, in `route.ts`).
 - A thing taken away sends `gone` (its kind and key) from its doc.

@@ -18,11 +18,11 @@ const words = `The café: front of house, kitchen, and each customer's own order
 - \`members\`: staff (a-member: name, front, kitchen, by, me, yours, path) and your own agent links (a-link: name, path). Front of house invites.
 
 Worked calls:
-- Add a dish: \`add_thing {"doc": "menu", "kind": "a-dish", "body": {"name": "Croissant", "price": 320, "count": 6}}\`.
-- Open an order: \`add_thing {"doc": "orders", "kind": "an-order", "body": {"label": "Window"}}\`.
-- Put a dish on it: \`add_thing {"doc": "order/1", "kind": "an-order-line", "body": {"dish": 1, "qty": 2}}\`.
-- Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "id": 1, "body": {"status": "in"}}\`.
-- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "id": 1, "body": {"status": "fired"}}\` then \`"up"\`.
+- Add a dish: \`add_thing {"doc": "menu", "kind": "a-dish", "fields": {"name": "Croissant", "price": 320, "count": 6}}\`.
+- Open an order: \`add_thing {"doc": "orders", "kind": "an-order", "fields": {"label": "Window"}}\`.
+- Put a dish on it: \`add_thing {"doc": "order/1", "kind": "an-order-line", "fields": {"dish": 1, "qty": 2}}\`.
+- Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "key": 1, "fields": {"status": "in"}}\`.
+- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "key": 1, "fields": {"status": "fired"}}\` then \`"up"\`.
 
 An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, names and removes no member, and doesn't make or change links.`;
 
@@ -30,13 +30,13 @@ An agent stands for the member who made its link: it sees and does what they may
  * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
 export const dev = process.env.NODE_ENV !== "production";
 export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const KEY = process.env.LINK_KEY ?? "";
+export const SECRET = process.env.LINK_KEY ?? "";
 
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
   port = Number(process.env.PORT ?? 3450),
   root = ROOT,
-  key = KEY,
+  secret = SECRET,
 ) {
   const db = new Database(file);
   db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
@@ -45,7 +45,7 @@ export function cafe(
   forward(db)("members are lightsail's", () => {
     if (!has(db, "member", "front")) return;
     db.run(`
-      drop view if exists document; drop view if exists an_order; drop view if exists asks; drop view if exists link;
+      drop view if exists docs; drop view if exists an_order; drop view if exists asks; drop view if exists link;
       create table member_now (
         id integer primary key,
         name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
@@ -63,17 +63,17 @@ export function cafe(
     `);
   });
   // the first member is front of house
-  members(db, sql, { key, root, said: { front: 1 } });
-  // a key said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
-  if (key) {
+  members(db, sql, { secret, root, said: { front: 1 } });
+  // a secret said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
+  if (secret) {
     db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
-    // and each must open with this key, as a member's must: a start that would leave customers out says so
+    // and each must open with this secret, as a member's must: a start that would leave customers out says so
     const { lost } = db
       .query<{ lost: number }, []>(`select count(*) lost from orders where unseal(token) is null`)
       .get()!;
-    if (lost) throw new Error(`LINK_KEY isn't the key ${lost} of this store's orders' links were sealed with.`);
+    if (lost) throw new Error(`LINK_KEY isn't the secret ${lost} of this store's orders' links were sealed with.`);
   }
-  const s = lightsail(db, key);
+  const s = lightsail(db, secret);
 
   const server = Bun.serve({
     port,

@@ -1,7 +1,7 @@
-// lightsail: a document is a view of its own, `doc_<first word> (who, doc, kind, id, body)`, all joined as
-// `document`; and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an
-// agent (its name). Its token is the link as it's kept: as it is, or sealed where a key is said (`seal`, in SQL too).
-// Read is select. Write is insert, update or delete on the document's view. Who hears is its difference.
+// lightsail: a doc is a view of its own, `doc_<first word> (who, doc, kind, key, fields)`, all joined as `docs`;
+// and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an agent (its
+// name). Its token is the link as it's kept: as it is, or sealed where a secret is said (`seal`, in SQL too).
+// Read is select. Write is insert, update or delete on the doc's view. Who hears is its difference.
 import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
@@ -10,10 +10,10 @@ import { attrs, element, held, owns } from "./attrs.ts";
 import { seals } from "./seal.ts";
 
 export type Who = string | number;
-export type Write = { doc: string; kind: string; id?: Who | null; body?: object | null };
+export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
-type Thing = { kind: string; id: Who | string; body: Record<string, unknown> | null };
-/** A thing told to whoever has its document open: held inside another, it is told where it stands. */
+type Thing = { kind: string; key: Who | string; fields: Record<string, unknown> | null };
+/** A thing told to whoever has its doc open: held inside another, it is told where it stands. */
 type Told = Thing & { who: Who; doc: string; held?: 1 };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
@@ -25,11 +25,11 @@ export class No extends Error {}
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
 
-/** The view a document is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
- * `doc_order`). Each has its own triggers, so a write is heard by its own document's alone. */
+/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
+ * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
 export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
-/** How many documents one page may have open: each is asked again after every write. */
+/** How many docs one page may have open: each is asked again after every write. */
 export const OPEN = 64;
 
 /** Whether a request is from this site's own pages: it says no origin, or this one. An origin that is no
@@ -39,15 +39,15 @@ export const here = (req: Request) => {
   return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
 };
 
-/** `key`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
- * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { key })`,
+/** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
+ * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
  * `lightsail(db)` has the same. */
-export function lightsail(db: Database, key?: string) {
-  const { seal } = seals(db, key);
-  // each document someone has open (by how many pages), and what they have been told is in it
+export function lightsail(db: Database, secret?: string) {
+  const { seal } = seals(db, secret);
+  // each doc someone has open (by how many pages), and what they have been told is in it
   db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
-  // the view a document is said by, if it is one: its name is checked before it is put in SQL, and no other
-  // document's view is worked out to read it (`document` would work out every one: Northwind's members, 12 times
+  // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
+  // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
   const viewFor = (doc: string) => {
     const view = viewOf(doc);
@@ -56,8 +56,8 @@ export function lightsail(db: Database, key?: string) {
       db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
     return there ? view : null;
   };
-  const things = `json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things`;
-  // one person's one document, whole, as its view orders it: asked so, the view reads only what is theirs
+  const things = `json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things`;
+  // one person's one doc, whole, as its view orders it: asked so, the view reads only what is theirs
   const ask = (who: Who, doc: string) => {
     const view = viewFor(doc);
     if (!view) return "[]";
@@ -65,30 +65,30 @@ export function lightsail(db: Database, key?: string) {
       .query<{ things: string }, [Who, string]>(`select ${things} from ${view} where who = ? and doc = ?`)
       .get(who, doc)!.things;
   };
-  // all one person's open documents of one view, read in one asking: the view is worked out once for them all, where
+  // all one person's open docs of one view, read in one asking: the view is worked out once for them all, where
   // asked one at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms
-  // so). A document with nothing in it has no row here
+  // so). A doc with nothing in it has no row here
   const askAll = (who: Who, view: string) =>
     db
       .query<{ doc: string; things: string }, [Who, Who]>(
         `select doc, ${things} from ${view} where who = ? and doc in (select doc from heard where who = ?) group by doc`,
       )
       .all(who, who);
-  /** How many documents of one view someone has open before they are asked together: asking one by one names each,
+  /** How many docs of one view someone has open before they are asked together: asking one by one names each,
    * which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
   // two names as one, whatever is in them
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
-  const name = (t: Thing) => pair(t.kind, t.id);
+  const name = (t: Thing) => pair(t.kind, t.key);
   const rev = (things: string) => Bun.hash(things).toString(36);
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
-  const tag = ({ kind, id, body }: Thing): string =>
+  const tag = ({ kind, key, fields }: Thing): string =>
     !element(kind)
       ? ""
-      : `<${kind}${attrs(id, body)
+      : `<${kind}${attrs(key, fields)
           .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
-          .join("")}>${held(body).map(tag).join("")}</${kind}>`;
-  /** What a document has at its top: each thing it says that no thing in it holds. A view says every thing as a
+          .join("")}>${held(fields).map(tag).join("")}</${kind}>`;
+  /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing as a
    * row (so a write finds it), and a holder says again those it holds: nesting is how they are said. */
   const tops = (things: string): Thing[] & { nested?: true } => {
     const all = JSON.parse(things) as Thing[];
@@ -97,7 +97,7 @@ export function lightsail(db: Database, key?: string) {
     const inside = new Set<string>();
     const mark = (list: Thing[]) => {
       for (const t of list) {
-        const h = held(t.body);
+        const h = held(t.fields);
         for (const x of h) inside.add(name(x));
         mark(h);
       }
@@ -108,7 +108,7 @@ export function lightsail(db: Database, key?: string) {
       { nested: true as const },
     );
   };
-  /** Whether a document's text says more things than its rows: whether any thing in it holds another. A field's
+  /** Whether a doc's text says more things than its rows: whether any thing in it holds another. A field's
    * words can't say `"kind":` so, for their quotes are escaped. */
   const holding = (things: string, rows: number) => {
     let n = 0;
@@ -116,12 +116,12 @@ export function lightsail(db: Database, key?: string) {
       if (++n > rows) return true;
     return false;
   };
-  /** Every thing a document says, at any depth, once each: what is its own, and which it holds, as one text.
+  /** Every thing a doc says, at any depth, once each: what is its own, and which it holds, as one text.
    * Said twice, the first is it (the query's fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
   const flat = (things: Thing[], into = new Map<string, string>()) => {
     for (const t of things) {
-      const inside = held(t.body);
-      if (!into.has(name(t))) into.set(name(t), JSON.stringify([owns(t.body), inside.map(name)]));
+      const inside = held(t.fields);
+      if (!into.has(name(t))) into.set(name(t), JSON.stringify([owns(t.fields), inside.map(name)]));
       flat(inside, into);
     }
     return into;
@@ -145,7 +145,7 @@ export function lightsail(db: Database, key?: string) {
   /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
-  /** What changed in what anyone has open: each person's open documents are asked again, and only one that no
+  /** What changed in what anyone has open: each person's open docs are asked again, and only one that no
    * longer reads as it did is looked into. */
   const changed = db.transaction(() => {
     const said: Told[] = [];
@@ -164,11 +164,11 @@ export function lightsail(db: Database, key?: string) {
     return said;
   });
 
-  /** What is to be told of one person's one document, read before (`things`) and now. */
+  /** What is to be told of one person's one doc, read before (`things`) and now. */
   function difference(who: Who, doc: string, things: string, now: string): Told[] {
     if (now === things) return [];
     // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One
-    // the document holds at its top is told whole, and new there is put there; one held inside another is
+    // the doc holds at its top is told whole, and new there is put there; one held inside another is
     // told whole too, to every place it stands (`held`), and new, it comes with what holds it
     const [before, after] = [tops(things), tops(now)];
     const top = new Map(before.map((t) => [name(t), t]));
@@ -176,11 +176,11 @@ export function lightsail(db: Database, key?: string) {
     let put: Thing[];
     let is: Map<string, string> | undefined;
     if (!before.nested && !after.nested) {
-      // where nothing is held, before or now, a thing at the top is all there is: its body says it whole
+      // where nothing is held, before or now, a thing at the top is all there is: its fields say it whole
       put = after.filter((t) => {
         const was = top.get(name(t));
         top.delete(name(t));
-        return !was || JSON.stringify(was.body) !== JSON.stringify(t.body);
+        return !was || JSON.stringify(was.fields) !== JSON.stringify(t.fields);
       });
     } else {
       const was = flat(before);
@@ -194,14 +194,14 @@ export function lightsail(db: Database, key?: string) {
           const n = name(t);
           if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
           if (!whole) seen.add(n);
-          within(held(t.body), whole);
+          within(held(t.fields), whole);
         }
       };
-      for (const t of after) within(held(t.body), told.has(name(t)));
+      for (const t of after) within(held(t.fields), told.has(name(t)));
     }
     // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder,
     // and the page moves it there (`lightsail-doc`)
-    const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, body: null }));
+    const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, fields: null }));
     db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
     return [
       ...[...gone, ...put].map((t) => ({ who, doc, ...t })),
@@ -225,21 +225,21 @@ export function lightsail(db: Database, key?: string) {
     return said;
   }
 
-  /** The documents someone can read. */
+  /** The docs someone can read. */
   const list = (me: Who) =>
     db
-      .query<{ doc: string }, [Who]>(`select distinct doc from document where who = ?`)
+      .query<{ doc: string }, [Who]>(`select distinct doc from docs where who = ?`)
       .all(me)
       .map((d) => d.doc);
 
-  /** Whether a document, as someone sees it, holds a thing one of whose fields is just this (a file's name,
+  /** Whether a doc, as someone sees it, holds a thing one of whose fields is just this (a file's name,
    * as it might be): so what's let out by a name is let out by the view. */
   const holds = (me: Who, doc: string, value: string) => {
     const view = viewFor(doc);
     return (
       view != null &&
       db
-        .query(`select 1 from ${view} d, json_tree(d.body) f where d.who = ? and d.doc = ? and f.atom = ?`)
+        .query(`select 1 from ${view} d, json_tree(d.fields) f where d.who = ? and d.doc = ? and f.atom = ?`)
         .get(me, doc, value) != null
     );
   };
@@ -254,7 +254,7 @@ export function lightsail(db: Database, key?: string) {
     return things;
   }
 
-  /** Open a document: what's in it now, and from here on its changes are told. */
+  /** Open a doc: what's in it now, and from here on its changes are told. */
   const open = (me: Who, doc: string) => tops(join(me, doc));
 
   function close(me: Who, docs: string[]) {
@@ -269,35 +269,36 @@ export function lightsail(db: Database, key?: string) {
     if (e instanceof No) return message;
     if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
     if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
-    // a document whose view has no trigger for such a write takes none: nothing is written
+    // a doc whose view has no trigger for such a write takes none: nothing is written
     if (/^cannot modify doc_\w+ because it is a view$/.test(message)) return "nothing changed";
     console.error("a write the app has no words for:", message);
     return "that couldn't be written";
   }
 
-  /** A write through a document: no id adds, no body deletes, else some of a body changes it.
+  /** A write through a doc: no key adds, no fields delete, else some of its fields change it.
    * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed).
    * `by` is the page that wrote, when a page did. */
-  function write(me: Who, { doc, kind, id, body }: Write, by?: Socket) {
-    if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its document and its kind");
-    if (body != null && (typeof body !== "object" || Array.isArray(body)))
-      throw new Error("a body is a set of named fields");
-    // an id comes back from a page as an attribute: words, whatever it was
-    const at = `who = ? and doc = ? and kind = ? and cast(id as text) = cast(? as text)`;
-    const json = JSON.stringify(body ?? {});
+  function write(me: Who, { doc, kind, key, fields }: Write, by?: Socket) {
+    if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
+    if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
+      throw new Error("fields are a set of named values");
+    // a key comes back from a page as an attribute: words, whatever it was
+    const at = `who = ? and doc = ? and kind = ? and cast(key as text) = cast(? as text)`;
+    const json = JSON.stringify(fields ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
-    // a document no view says takes no write: nothing is written, as nothing is
+    // a doc no view says takes no write: nothing is written, as nothing is
     const view = viewFor(doc);
     const run = () => {
       if (!view) return;
-      if (id == null) db.run(`insert into ${view} (who, doc, kind, body) values (?, ?, ?, ?)`, [me, doc, kind, json]);
-      else if (body == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, id]);
-      else db.run(`update ${view} set body = json_patch(body, ?) where ${at}`, [json, me, doc, kind, id]);
+      if (key == null)
+        db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [me, doc, kind, json]);
+      else if (fields == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, key]);
+      else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, me, doc, kind, key]);
     };
     try {
       // what is done around a write wraps it, the last said outermost
-      arounds.reduce<() => void>((inner, f) => () => f(me, { doc, kind, id, body }, inner), run)();
+      arounds.reduce<() => void>((inner, f) => () => f(me, { doc, kind, key, fields }, inner), run)();
     } catch (e) {
       throw new Error(refusal(e));
     }
@@ -424,7 +425,7 @@ export function lightsail(db: Database, key?: string) {
         }
         if (typeof m.open === "string") {
           if (ws.data.docs.length >= OPEN)
-            return void ws.send(JSON.stringify({ doc: m.open, no: "too many documents are open on this page" }));
+            return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
           ws.data.docs.push(m.open);
           ws.subscribe(pair(me, m.open));
           const things = join(me, m.open);
@@ -436,6 +437,9 @@ export function lightsail(db: Database, key?: string) {
           for (const t of tops(things)) ws.send(JSON.stringify({ doc: m.open, ...t }));
           return;
         }
+        // a page loaded before the library said key and fields (todo 91) would add where it means to change
+        if ("id" in m || "body" in m)
+          return void ws.send(JSON.stringify({ doc: m.doc, no: "This page is from before an update: load it again." }));
         try {
           write(me, m as Write, ws);
         } catch (e) {

@@ -59,15 +59,15 @@ test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and
   ]).toEqual([false, "Window", "Preparing", "£6.40", true, true, true, true, true, "Croissant", "2", "£6.40"]);
 
   // Ben fires and bumps the ticket; customer page updates to Ready without asking
-  await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", id: 1, body: { status: "fired" } });
+  await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", key: 1, fields: { status: "fired" } });
   await until(() => theOrder.getAttribute("status") === "fired", "fired");
   expect(part(theOrder, "status").textContent).toBe("Preparing");
 
-  await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", id: 1, body: { status: "up" } });
+  await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", key: 1, fields: { status: "up" } });
   await until(() => part(theOrder, "status").textContent === "Ready", "Ready");
 
   // Ana runs the order; customer sees Served
-  await doorCall("ana-bot", { doc: "order/1", kind: "the-order", id: 1, body: { status: "run" } });
+  await doorCall("ana-bot", { doc: "order/1", kind: "the-order", key: 1, fields: { status: "run" } });
   await until(() => part(theOrder, "status").textContent === "Served", "Served");
 
   // Customer write attempt changes nothing and shows refusal in #no; Ana's cookie is untouched and still signs her in

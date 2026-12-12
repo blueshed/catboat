@@ -1,6 +1,6 @@
 -- The trust network, for an app to take: who's in, who invited them, and their links. `members(db, sql)` runs
 -- this before the app's own SQL, and members.rules.sql after it.
--- `asks` says for whom a who asks, and `members` who's in: the document `members` is said by it, or by an app's
+-- `asks` says for whom a who asks, and `members` who's in: the doc `members` is said by it, or by an app's
 -- `doc_members` that reads it and says more (members.rules.sql).
 create table if not exists member (
   id integer primary key,
@@ -58,10 +58,10 @@ select id, id, agent from member
 union all
 select 'agent/' || id, who, 1 from member_link where label is not null;
 
--- The `members` document. Everyone sees who's in, and who invited them, each with a colour (one of six, by
+-- The `members` doc. Everyone sees who's in, and who invited them, each with a colour (one of six, by
 -- the order they joined); `yours` are those I may remove (an agent, none); `path` is their link, said to whose it
 -- is and to whoever invited them, and never to an agent.
-create view members (who, doc, kind, id, body) as
+create view members (who, doc, kind, key, fields) as
 select a.who, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
     'agent', iif(m.agent, 1, null), 'colour', (m.id - 1) % 6 + 1,
     'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 // Lists' page, in happy-dom, against the real server: each component, and the page's own script. One page for
-// the file, walked in order as a person would. (The document element's own tests are tests/core/doc.test.ts.)
+// the file, walked in order as a person would. (The doc element's own tests are tests/core/doc.test.ts.)
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,7 @@ const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
-/** How a document says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
+/** How a doc says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
  * a `!`, that nothing in it can be used. */
 const stands = (doc: string | Element) => {
   const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
@@ -223,6 +223,18 @@ test("a list is made, opened by its link, and worked", async () => {
   expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
   part($("#list > a-share"), "drop").click();
   await until(() => !$("#list > a-share"), "the share to go");
+  // reset, tapped twice, unticks everything on the list
+  part(milk, "toggle").click();
+  await until(() => milk.getAttribute("done") === "1", "the tick");
+  const reset = part($("#list > the-list"), "reset");
+  reset.click();
+  expect([reset.textContent, milk.getAttribute("done")]).toEqual(["Reset?", "1"]);
+  reset.click();
+  await until(() => milk.getAttribute("done") === "0", "the list reset");
+  expect(reset.textContent).toBe("Reset");
+  // an item's × asks by a second tap: the first only says so
+  part(milk, "drop").click();
+  expect([part(milk, "drop").textContent, $("#list > an-item")]).toEqual(["Remove?", milk]);
   part(milk, "drop").click();
   await until(() => !$("#list > an-item"), "milk to go");
 });
@@ -233,7 +245,7 @@ test("a list is named where its name stands, heard in both documents", async () 
   field.dispatchEvent(new Event("change"));
   await until(() => part($("#lists > a-list"), "words").textContent === "Food", "the name among my lists");
   expect([field.value, field.size, field.readOnly]).toEqual(["Food", 4, false]);
-  // a name of nothing is no write: the field says what the document says
+  // a name of nothing is no write: the field says what the doc says
   type(field, "  ");
   field.dispatchEvent(new Event("change"));
   expect(field.value).toBe("Food");
@@ -285,7 +297,7 @@ test("a member is removed by whoever may", async () => {
 test("another's list says whose it is, and offers no name to change", async () => {
   // as the page would hear it, of a list made by someone else
   const lists = $<LightsailDoc>("#lists");
-  lists.hear({ doc: "lists", kind: "a-list", id: 7, body: { name: "Walks", by: "Sam", mine: 0 } });
+  lists.hear({ doc: "lists", kind: "a-list", key: 7, fields: { name: "Walks", by: "Sam", mine: 0 } });
   await drawn();
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
   const head = document.body.appendChild(document.createElement("the-list"));
@@ -325,7 +337,12 @@ test("my own link replaced by me, the browser goes in by the new one", () => {
   const go = spyOn(location, "assign").mockImplementation(() => {});
   const members = $<LightsailDoc>("#members");
   const hear = (id: number, me: number, path: string | null) =>
-    members.hear({ doc: "members", kind: "a-member", id, body: path ? { name: `M${id}`, by: "Sam", me, path } : null });
+    members.hear({
+      doc: "members",
+      kind: "a-member",
+      key: id,
+      fields: path ? { name: `M${id}`, by: "Sam", me, path } : null,
+    });
   // told as it is, and told again: nowhere to go
   hear(8, 1, "/in/old");
   hear(8, 1, "/in/old");

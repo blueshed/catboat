@@ -1,15 +1,15 @@
-// The router: a route is `#/` and a document's name, and it opens that document in the page's place for it. The
-// document says which elements draw it (each thing is the element named by its kind), so there is no table of
-// routes. A page with a list and a place beside it opens a thing's own document beside its list: an order beside
+// The router: a route is `#/` and a doc's name, and it opens that doc in the page's place for it. The
+// doc says which elements draw it (each thing is the element named by its kind), so there is no table of
+// routes. A page with a list and a place beside it opens a thing's own doc beside its list: an order beside
 // the orders, each live. A page's own script imports it (`lightsail/route`); a view's script has it in reach
 // (`lightsail.route`).
 
-/** A thing's own document opens beside its list: an order's beside the orders. Each names its list, and the kind
+/** A thing's own doc opens beside its list: an order's beside the orders. Each names its list, and the kind
  * its row is drawn as there. */
 export type Beside = Record<string, { list: string; row: string }>;
 
-/** Mark the way to where the page is (`aria-current`) in its `nav`: the link to this very document, or to the list
- * a document of its kind is in (`data-to`, the first words of the names it stands for). */
+/** Mark the way to where the page is (`aria-current`) in its `nav`: the link to this very doc, or to the list
+ * a doc of its kind is in (`data-to`, the first words of the names it stands for). */
 export function mark() {
   const doc = document.body.dataset.doc ?? location.hash.slice(2);
   const route = document.body.dataset.route ?? "";
@@ -20,11 +20,11 @@ export function mark() {
   }
 }
 
-/** Open the route's document, the page's own (`home`) where the address names none. A list opens in `list`; a
- * thing's own document in `here`, and its list beside it in `list`, its row marked (`--open-row`, on its
- * `open` part). A page with no `list` opens every document in `here`. Where a page has `a.back`, it is the way
+/** Open the route's doc, the page's own (`home`) where the address names none. A list opens in `list`; a
+ * thing's own doc in `here`, and its list beside it in `list`, its row marked (`--open-row`, on its
+ * `open` part). A page with no `list` opens every doc in `here`. Where a page has `a.back`, it is the way
  * back to the list a thing was opened from (on a phone, where the two don't fit side by side). The page is told
- * which document is open (`body[data-doc]`) and its route (`body[data-route]`: the first word of its name), for
+ * which doc is open (`body[data-doc]`) and its route (`body[data-route]`: the first word of its name), for
  * what goes with it, and `opened(doc)`. */
 export function route(
   places: { here: HTMLElement; list?: HTMLElement },

@@ -58,12 +58,12 @@ test("matching rev keeps SSR children, stale rev clears gone things, and quotes/
   ($("#members") as any).hear({
     doc: "members",
     kind: "a-member",
-    id: 1,
-    body: { name: "Peter", me: 1, path: null },
+    key: 1,
+    fields: { name: "Peter", me: 1, path: null },
   });
   expect(ssrMember.hasAttribute("path")).toBe(false);
 
-  // a stale rev on a document that is now empty still empties its stale SSR children
+  // a stale rev on a doc that is now empty still empties its stale SSR children
   db.run(`delete from list`);
   const staleEmpty = document.createElement("lightsail-doc");
   staleEmpty.setAttribute("doc", "lists");

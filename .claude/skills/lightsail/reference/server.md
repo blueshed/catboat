@@ -16,9 +16,9 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 const db = new Database(file);
 db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
 forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
-members(db, sql, { key, root });                             // the app's SQL, inside who's in
+members(db, sql, { secret, root });                          // the app's SQL, inside who's in
 if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
-const s = lightsail(db, key);                                // asks `link`, so `members` comes first
+const s = lightsail(db, secret);                             // asks `link`, so `members` comes first
 Bun.serve({
   port,
   routes: {

@@ -66,8 +66,8 @@ select b.*, b.done = 0 and not exists (
   from brick b;
 
 -- What is said of tasks. Everyone in sees every task: in the column and on the wall (a-task, with its steps
--- as they stand), and in its own document the task itself and its steps: what each waits on, what waits on
--- it, and what it could be made to wait on. Each is a document of its own: tasks, wall and each task/<id>.
+-- as they stand), and in its own doc the task itself and its steps: what each waits on, what waits on
+-- it, and what it could be made to wait on. Each is a doc of its own: tasks, wall and each task/<id>.
 create view a_task (who, id, body) as
 select a.who, t.id, json_object('name', t.name,
     'steps', json((select json_group_array(json_object('name', name, 'done', done, 'ready', ready))
@@ -76,10 +76,10 @@ select a.who, t.id, json_object('name', t.name,
       order by b.done_at desc, b.id desc limit 1),
     'at', (select max(done_at) from brick where task = t.id and done))
   from asks a join task t;
-create view doc_tasks (who, doc, kind, id, body) as select who, 'tasks', 'a-task', id, body from a_task;
-create view doc_wall (who, doc, kind, id, body) as select who, 'wall', 'a-task', id, body from a_task;
+create view doc_tasks (who, doc, kind, key, fields) as select who, 'tasks', 'a-task', id, body from a_task;
+create view doc_wall (who, doc, kind, key, fields) as select who, 'wall', 'a-task', id, body from a_task;
 
-create view doc_task (who, doc, kind, id, body) as
+create view doc_task (who, doc, kind, key, fields) as
 select a.who, 'task/' || t.id, 'the-task', t.id, json_object('name', t.name,
     'started', exists (select 1 from brick where task = t.id and done))
   from asks a join task t
@@ -100,19 +100,19 @@ select a.who, 'task/' || s.task, 'a-step', s.id, json_object('name', s.name, 'ho
 -- A task is made by its name, and named by anyone in. Started again, none of its steps is done.
 drop trigger if exists make_task;
 create trigger make_task instead of insert on doc_tasks when new.doc = 'tasks' and new.kind = 'a-task' begin
-  insert into task (name, maker) select trim(new.body ->> 'name'), member from asks where who = new.who;
+  insert into task (name, maker) select trim(new.fields ->> 'name'), member from asks where who = new.who;
 end;
 drop trigger if exists change_task;
 create trigger change_task instead of update on doc_task when new.kind = 'the-task' begin
-  update task set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
-  update brick set done = 0, done_by = null, done_at = null where task = old.id and new.body ->> 'again' and done;
+  update task set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
+  update brick set done = 0, done_by = null, done_at = null where task = old.key and new.fields ->> 'again' and done;
 end;
 -- A task deleted takes its steps with it.
 drop trigger if exists drop_task;
 create trigger drop_task instead of delete on doc_task when old.kind = 'the-task' begin
-  delete from waits where brick in (select id from brick where task = old.id);
-  delete from brick where task = old.id;
-  delete from task where id = old.id;
+  delete from waits where brick in (select id from brick where task = old.key);
+  delete from brick where task = old.key;
+  delete from task where id = old.key;
 end;
 
 -- A member who leaves: a task they made is their inviter's, and a step they did stays done, by nobody now.
@@ -122,22 +122,22 @@ create trigger task_member_leaves before delete on member begin
   update brick set done_by = null where done_by = old.id;
 end;
 
--- A step is added to the task whose document it is written in: next of a step waits on it; while a step
+-- A step is added to the task whose doc it is written in: next of a step waits on it; while a step
 -- waits on what that one waits on; neither, it waits on nothing.
 drop trigger if exists add_step;
 create trigger add_step instead of insert on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'that step isn''t in this task')
-    from (select new.body ->> 'next' step union all select new.body ->> 'while') o
+    from (select new.fields ->> 'next' step union all select new.fields ->> 'while') o
     where o.step is not null and not exists (
-      select 1 from brick b join doc_task d on d.id = b.task
+      select 1 from brick b join doc_task d on d.key = b.task
       where b.id = o.step and d.who = new.who and d.doc = new.doc and d.kind = 'the-task');
   insert into brick (task, name, how)
-    select d.id, trim(new.body ->> 'name'), nullif(trim(new.body ->> 'how'), '')
+    select d.key, trim(new.fields ->> 'name'), nullif(trim(new.fields ->> 'how'), '')
     from doc_task d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
   insert into waits (brick, on_brick)
-    select (select max(id) from brick), new.body ->> 'next' where new.body ->> 'next' is not null;
+    select (select max(id) from brick), new.fields ->> 'next' where new.fields ->> 'next' is not null;
   insert into waits (brick, on_brick)
-    select (select max(id) from brick), on_brick from waits where brick = new.body ->> 'while';
+    select (select max(id) from brick), on_brick from waits where brick = new.fields ->> 'while';
 end;
 
 -- A step is done once it is ready, and says by whom and when; undone, it says neither. Joined to another, it
@@ -145,28 +145,28 @@ end;
 drop trigger if exists change_step;
 create trigger change_step instead of update on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'not yet: it waits on what comes before it')
-    where new.body ->> 'done' and not old.body ->> 'done' and not old.body ->> 'ready';
-  select raise(abort, 'that step isn''t in this task') where new.body ->> 'join' is not null and not exists (
-    select 1 from brick a join brick b on b.task = a.task where a.id = old.id and b.id = new.body ->> 'join');
-  select raise(abort, 'that would have it wait on itself') where new.body ->> 'join' = old.id
-    or exists (select 1 from before_brick where brick = new.body ->> 'join' and before = old.id);
-  update brick set name = trim(new.body ->> 'name'), how = nullif(trim(new.body ->> 'how'), '')
-    where id = old.id and (name is not trim(new.body ->> 'name') or how is not nullif(trim(new.body ->> 'how'), ''));
-  update brick set done = new.body ->> 'done',
-      done_by = iif(new.body ->> 'done', (select member from asks where who = new.who), null),
-      done_at = iif(new.body ->> 'done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), null)
-    where id = old.id and done is not new.body ->> 'done';
-  insert or ignore into waits (brick, on_brick) select old.id, new.body ->> 'join' where new.body ->> 'join' is not null;
-  delete from waits where brick = old.id and on_brick = new.body ->> 'unwait';
+    where new.fields ->> 'done' and not old.fields ->> 'done' and not old.fields ->> 'ready';
+  select raise(abort, 'that step isn''t in this task') where new.fields ->> 'join' is not null and not exists (
+    select 1 from brick a join brick b on b.task = a.task where a.id = old.key and b.id = new.fields ->> 'join');
+  select raise(abort, 'that would have it wait on itself') where new.fields ->> 'join' = old.key
+    or exists (select 1 from before_brick where brick = new.fields ->> 'join' and before = old.key);
+  update brick set name = trim(new.fields ->> 'name'), how = nullif(trim(new.fields ->> 'how'), '')
+    where id = old.key and (name is not trim(new.fields ->> 'name') or how is not nullif(trim(new.fields ->> 'how'), ''));
+  update brick set done = new.fields ->> 'done',
+      done_by = iif(new.fields ->> 'done', (select member from asks where who = new.who), null),
+      done_at = iif(new.fields ->> 'done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), null)
+    where id = old.key and done is not new.fields ->> 'done';
+  insert or ignore into waits (brick, on_brick) select old.key, new.fields ->> 'join' where new.fields ->> 'join' is not null;
+  delete from waits where brick = old.key and on_brick = new.fields ->> 'unwait';
 end;
 
 -- A step taken away: what waited on it waits on what it waited on, so the wall holds.
 drop trigger if exists drop_step;
 create trigger drop_step instead of delete on doc_task when old.kind = 'a-step' begin
   insert or ignore into waits (brick, on_brick)
-    select w.brick, x.on_brick from waits w join waits x on x.brick = old.id where w.on_brick = old.id;
-  delete from waits where brick = old.id or on_brick = old.id;
-  delete from brick where id = old.id;
+    select w.brick, x.on_brick from waits w join waits x on x.brick = old.key where w.on_brick = old.key;
+  delete from waits where brick = old.key or on_brick = old.key;
+  delete from brick where id = old.key;
 end;
 `;
 
@@ -906,9 +906,9 @@ a-step[data-while]::part(add-while) {
 
 const MD = `Tasks, kept to be done again, shared by whoever is in: each a wall of steps.
 
-- \`tasks\`: every task (a-task: \`name\`, \`steps\` as they stand: \`name\`, \`done\`, \`ready\`; \`by\` and \`at\`, the last step done). \`wall\` says the same, for the wall. Make one: \`add_thing {"doc": "tasks", "kind": "a-task", "body": {"name": "Cup of tea"}}\`.
+- \`tasks\`: every task (a-task: \`name\`, \`steps\` as they stand: \`name\`, \`done\`, \`ready\`; \`by\` and \`at\`, the last step done). \`wall\` says the same, for the wall. Make one: \`add_thing {"doc": "tasks", "kind": "a-task", "fields": {"name": "Cup of tea"}}\`.
 - \`task/<id>\`: the task (the-task: \`name\`, \`started\`; \`{"again": 1}\` makes none of its steps done) and its steps (a-step: \`name\`, \`how\`, \`done\`, \`ready\`, \`by\`, \`at\`, \`waits\`: what it waits on, \`then\`: what waits on it, \`can\`: what it could wait on too).
-- One thing is kept of order: a step waits on another. A step is added next of one (it waits on that one), while one (it waits on what that one waits on), or on its own (it waits on nothing): \`add_thing {"doc": "task/1", "kind": "a-step", "body": {"name": "Boil kettle", "next": 1}}\`, or \`"while": 2\`.
+- One thing is kept of order: a step waits on another. A step is added next of one (it waits on that one), while one (it waits on what that one waits on), or on its own (it waits on nothing): \`add_thing {"doc": "task/1", "kind": "a-step", "fields": {"name": "Boil kettle", "next": 1}}\`, or \`"while": 2\`.
 - \`edit_thing\` of a step: \`{"join": 3}\`, it waits on that one too (refused if that would have it wait on itself); \`{"unwait": 3}\`, it doesn't; \`{"done": 1}\`, only once all it waits on is done. Removed, what waited on it waits on what it waited on.`;
 
 /** The assembly, from what an agent is told of lists, as it is everyone's now; and, where tasks were kept before the
@@ -938,11 +938,11 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
   const [lists, home, said, before] = ["lists.sql", "home-page.js", "skill.sql", "tasks.sql"].map(
-    (id) => code.find((v) => v.id === id)?.body.code,
+    (id) => code.find((v) => v.key === id)?.fields.code,
   );
   if (!lists || !home)
     throw new Error("there are no lists to put tasks beside: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: tasks(said ?? "", before) });
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: tasks(said ?? "", before) });
 }

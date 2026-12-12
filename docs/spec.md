@@ -66,9 +66,6 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
   root, a part, a stylesheet, an input, an event, a frame.
 - Bun's: the websocket, a message, subscribe, publish, a topic.
 
-The library still says `id` and `body`, `key` for the secret, and `document` for the view joining every doc's
-(todo 91).
-
 ## The runtime loop
 
 ![lightsail, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)

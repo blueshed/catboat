@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 afterAll(leave);
 
-/** A members' document filled as the server would: Sam (me), Root, and a link for an agent. */
+/** A members' doc filled as the server would: Sam (me), Root, and a link for an agent. */
 const fill = (doc: Element) => {
   doc.innerHTML =
     `<a-member key="1" name="Root" colour="1" by=""></a-member>` +

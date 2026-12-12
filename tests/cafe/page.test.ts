@@ -111,7 +111,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   await until(() => $("#order > the-order"), "open order");
   expect([$("#order-pane").hidden, [...states.get(row)!].join()]).toEqual([false, "here"]);
 
-  // Clicking dish in menu adds a line to the open order (cross-document POS wiring)
+  // Clicking dish in menu adds a line to the open order (cross-doc POS wiring)
   part($("#menu > a-dish"), "words").click();
   await until(() => $("#order > an-order-line"), "Croissant line");
   const line = $("#order > an-order-line");

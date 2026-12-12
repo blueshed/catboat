@@ -1,11 +1,11 @@
 ---
 name: lightsail
-description: Builds and changes apps on lightsail, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
+description: Builds and changes apps on lightsail, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
 ---
 
 # Building an app on lightsail
 
-**An app is a SQL view for each doc, `doc_<name> (who, doc, kind, id, body)`, and a page that opens docs by their
+**An app is a SQL view for each doc, `doc_<name> (who, doc, kind, key, fields)`, and a page that opens docs by their
 what.** What someone sees is the rows the view gives for their `who`. A write goes through its doc's view, and a
 trigger on it says what it means, or refuses in the app's own words. A page, a customer's link and an agent at the
 door all go through the same views: write a rule once, in SQL, never again in the page.

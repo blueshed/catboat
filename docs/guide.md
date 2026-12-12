@@ -10,11 +10,11 @@ An app says what is said, and to whom, as a view for each doc, named `doc_` and 
 (`lists` is `doc_lists`; `list/1`, `list/2`… are `doc_list`):
 
 ```sql
-create view doc_lists (who, doc, kind, id, body) as …
+create view doc_lists (who, doc, kind, key, fields) as …
 ```
 
-Each row is a thing in a doc, as one person sees it: its key (`id` in the code, todo 91), and its fields as JSON
-(`body` in the code, todo 91). lightsail joins them all into one view, `document`, made again at every start. Then:
+Each row is a thing in a doc, as one person sees it: its `key`, and its `fields` as JSON. lightsail joins them all
+into one view, `docs`, made again at every start. Then:
 
 - **Read** is `select` where `who` is me.
 - **Write, add, delete** are `update`, `insert`, `delete` on the doc's own view. Its `instead of`
@@ -31,19 +31,21 @@ quick is the `lightsail` skill's (`reference/query.md`, Speed).
 ## One message, both ways
 
 ```json
-{ "doc": "list/1", "kind": "an-item", "id": 2, "body": { "text": "bread", "done": 1 } }
+{ "doc": "list/1", "kind": "an-item", "key": 2, "fields": { "text": "bread", "done": 1 } }
 ```
 
-From a page: no `id` adds, no `body` deletes, some of its fields change it. To a page: all its
-fields, or `"body": null` when it has gone. A write that is refused, or changes nothing, is
+From a page: no `key` adds, no `fields` deletes, some of its fields change it. To a page: all its
+fields, or `"fields": null` when it has gone. A message from a page loaded before the library said `key` and
+`fields` (one with `id` or `body`) is refused, and the page told to load again: by those words an edit would
+be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`.
 A page opens a doc with `{ "open": "list/1" }` (with `rev`, when the page arrived already
 filled) and is told what is there in the same words — or nothing, if its `rev` still holds.
 
 ### Things in things
 
-A field that holds a thing (`{ kind, id, body }`) or a list of things is rendered as child elements
-inside its holder's `<slot>`, while writes stay flat by `(doc, kind, id)`. Moving a thing between a
+A field that holds a thing (`{ kind, key, fields }`) or a list of things is rendered as child elements
+inside its holder's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a thing between a
 holder and the doc's top moves the existing DOM element in place, and editing a held thing sends
 only that thing (`held: 1`) without re-sending its parent.
 
@@ -52,12 +54,12 @@ flowchart LR
   subgraph SQL["Doc SQL view (flat rows + nested JSON)"]
     R1["Row: an-item 1 (milk)"]
     R2["Row: an-item 2 (matches)"]
-    R3["Row: an-aisle 1 (dairy)\nbody.items = [ {kind:'an-item', id:1, body:...} ]"]
+    R3["Row: an-aisle 1 (dairy)\nfields.items = [ {kind:'an-item', key:1, fields:...} ]"]
   end
 
   subgraph Diff["Server diff"]
     Tops["Top level: exclude held things\n-> [an-aisle 1, an-item 2]"]
-    Flat["Diff each thing once\nby (kind, id) at any depth"]
+    Flat["Diff each thing once\nby (kind, key) at any depth"]
   end
 
   subgraph DOM["Browser DOM"]
@@ -89,7 +91,7 @@ one and hears it, so it can send its browser there. (So a person has one link of
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
 **A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
-`lightsail(db)` asks for nothing. Say a secret, `lightsail(db, key)` (`key` in the code, todo 91), and `token` is the link as it's
+`lightsail(db)` asks for nothing. Say a secret, `lightsail(db, secret)`, and `token` is the link as it's
 kept, never as it opens: a copy of the store's file, without the secret, gives no link. The same link
 is always sealed the same way, so one is found by its seal; and with the secret a seal is opened again,
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
@@ -124,8 +126,8 @@ add to it, removing is a delete, and the rules are its triggers. It is written o
 take (`lightsail/members`):
 
 ```ts
-members(db, sql, { key, root }); // around the app's own SQL: its tables and views before, its rules after
-const s = lightsail(db, key); // key: only if links are to be kept sealed
+members(db, sql, { secret, root }); // around the app's own SQL: its tables and views before, its rules after
+const s = lightsail(db, secret); // secret (LINK_KEY): only if links are to be kept sealed
 ```
 
 Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say

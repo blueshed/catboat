@@ -1,4 +1,4 @@
-// The café's staff page: front of house, kitchen, or both — each role's documents appear as given.
+// The café's staff page: front of house, kitchen, or both — each role's docs appear as given.
 import "lightsail/doc";
 import "./components/a-dish.ts";
 import "./components/an-order.ts";
@@ -16,7 +16,7 @@ const menu = $<LightsailDoc>("menu");
 const members = $<LightsailDoc>("members");
 const order = $<LightsailDoc>("order");
 
-/** A refusal (a document's `no`), or a notice (a thing's `said`). */
+/** A refusal (a doc's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {
   $("no").textContent = words;
   $("no").toggleAttribute("ok", ok);
@@ -33,7 +33,7 @@ function here() {
 addEventListener("hashchange", here);
 here();
 
-// Cross-document POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
+// Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
 menu.addEventListener("add-dish", (e) => {
   if (!order.doc) return;
   say("");

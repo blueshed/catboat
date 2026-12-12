@@ -1,5 +1,5 @@
 // `lightsail/files`, against a real server: lists, whose items may hold a file. A file is kept by its content's
-// name, and let out through a document that holds it, to whoever that document is said to. Kept in a folder,
+// name, and let out through a doc that holds it, to whoever that doc is said to. Kept in a folder,
 // and in a bucket (a pretend one, spoken to by Bun's own S3).
 import { afterAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
@@ -52,7 +52,7 @@ test("a file is kept by what's in it, and let out through a document that holds 
     "x-content-type-options": "nosniff",
     "content-disposition": "inline",
   });
-  // whoever the list is said to has its file; nobody else, and through no other document
+  // whoever the list is said to has its file; nobody else, and through no other doc
   expect((await get(name, "?doc=list/1", "sams")).status).toBe(200);
   expect((await get(name, "?doc=list/1", "lukes")).status).toBe(404);
   expect((await get(name, "?doc=lists")).status).toBe(404);
@@ -186,12 +186,12 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   const kept = await fetch(path.keep.replace("NAME", "label.png"), { method: "PUT", body: label });
   const name = `file:${sha(label)}.png`;
   expect([kept.status, await kept.text()]).toEqual([201, name]);
-  // held by a thing, through the door as any field is; then read by the same path, through that document
-  const [item] = await ask("add_thing", { doc: "list/1", kind: "an-item", body: { text: "bread", file: name } });
-  expect(item.body.file).toBe(name);
+  // held by a thing, through the door as any field is; then read by the same path, through that doc
+  const [item] = await ask("add_thing", { doc: "list/1", kind: "an-item", fields: { text: "bread", file: name } });
+  expect(item.fields.file).toBe(name);
   const read = (doc: string) => fetch(path.read.replace("NAME", name.slice(5)).replace("DOC", doc));
   expect([(await read("list/1")).status, await (await read("list/1")).bytes()]).toEqual([200, label]);
-  // it is the agent's member's reach, no more: not through a document they don't have
+  // it is the agent's member's reach, no more: not through a doc they don't have
   expect((await read("list/99")).status).toBe(404);
   // a pass nobody was given, or one past its time, opens nothing
   expect(

@@ -49,7 +49,7 @@ create index if not exists assembly_live_assembly on assembly_live (assembly);
 -- an assembly takes it away. `assemblies`: every assembly not yet everyone's, whoever's, to be read, tried and
 -- approved. An assembly is never drawn in anyone's page until it is approved: it is tried in a frame, on a copy of
 -- the store.
-create view doc_code (who, doc, kind, id, body) as
+create view doc_code (who, doc, kind, key, fields) as
 select * from (
   select a.who, 'code', case
       when l.name glob '*.sql' then 'a-migration' when l.name glob '*.js' then 'a-component'
@@ -73,7 +73,7 @@ select * from (
       and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward')
     order by t.name);
 
-create view doc_assemblies (who, doc, kind, id, body) as
+create view doc_assemblies (who, doc, kind, key, fields) as
 select * from (
   select a.who, 'assemblies', 'an-assembly', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', (m.id - 1) % 6 + 1,

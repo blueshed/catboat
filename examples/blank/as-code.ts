@@ -36,7 +36,7 @@ const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 export function skill(words: [string, string][]) {
   return [
     "-- skill: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
-    "create view doc_skill (who, doc, kind, id, body) as",
+    "create view doc_skill (who, doc, kind, key, fields) as",
     words
       .map(
         ([name, text]) =>

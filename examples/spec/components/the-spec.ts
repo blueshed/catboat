@@ -5,7 +5,7 @@ const display = template(
     asks("Delete “{name}” and every point in it?", "Delete"),
 );
 
-/** The spec itself, at the head of its own document: its name, written there by its maker, who deletes it
+/** The spec itself, at the head of its own doc: its name, written there by its maker, who deletes it
  * there too, asked first. */
 export class TheSpec extends Thing {
   static observedAttributes = ["name", "mine"];

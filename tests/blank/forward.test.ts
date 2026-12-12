@@ -62,11 +62,11 @@ test("a page from before shows nobody its lists or tasks, though their rows are 
   db.run(`insert into item (list, text) values (1, 'cheese @dairy')`);
   db.run(`insert into task (name, maker) values ('Mowing', 1)`);
   expect(docs()).toEqual(["code", "members"]);
-  expect(() => s.write(1, { doc: "lists", kind: "a-list", body: { name: "More" } } as never)).toThrow();
+  expect(() => s.write(1, { doc: "lists", kind: "a-list", fields: { name: "More" } } as never)).toThrow();
   expect(
     mine("code")
       .filter((t) => t.kind === "a-leftover")
-      .map((t) => t.id),
+      .map((t) => t.key),
   ).toEqual(["lists.md", "page.html", "tasks.md"]);
 });
 
@@ -104,12 +104,12 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
     ["lists", "Lists, shared by their maker."],
     ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
   ]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", id, body: { approved: version } });
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version } });
   expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "wall"]);
   expect(mine("code").filter((t) => t.kind === "a-leftover")).toEqual([]);
-  expect(mine("list/1").map((t) => t.body?.text ?? t.body?.name)).toEqual(["Food", "cheese @dairy"]);
-  s.write(1, { doc: "lists", kind: "a-list", body: { name: "More" } } as never);
-  expect(mine("lists").map((t) => t.body?.name)).toEqual(["Food", "More"]);
+  expect(mine("list/1").map((t) => t.fields?.text ?? t.fields?.name)).toEqual(["Food", "cheese @dairy"]);
+  s.write(1, { doc: "lists", kind: "a-list", fields: { name: "More" } } as never);
+  expect(mine("lists").map((t) => t.fields?.name)).toEqual(["Food", "More"]);
 });
 
 test("there is nothing to bring forward where it is as the library has it now", () => {

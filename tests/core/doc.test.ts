@@ -1,4 +1,4 @@
-// The document element, in happy-dom, against a real server: a page of nothing but `<lightsail-doc>`s (the things
+// The doc element, in happy-dom, against a real server: a page of nothing but `<lightsail-doc>`s (the things
 // in them are plain elements), walked in order. Lost, back, what it's told and asks and leaves, lost again, out.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
@@ -17,7 +17,7 @@ db.run(`insert into item (list, text) values (1, 'milk')`);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
-/** How a document says the page stands: `in`, `lost` or `out` (`:state(…)`), or none yet; and, with
+/** How a doc says the page stands: `in`, `lost` or `out` (`:state(…)`), or none yet; and, with
  * a `!`, that nothing in it can be used. */
 const stands = (doc: string | Element) => {
   const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
@@ -34,7 +34,7 @@ beforeAll(async () => {
   document.body.innerHTML =
     `<lightsail-doc id="lists" doc="lists"></lightsail-doc><lightsail-doc id="members" doc="members"></lightsail-doc>` +
     `<main><lightsail-doc id="list" doc="list/1"></lightsail-doc></main><p id="no"></p>`;
-  // a page says a document's refusal where it likes: here, in its one line
+  // a page says a doc's refusal where it likes: here, in its one line
   addEventListener("no", (e) => ($("#no").textContent = (e as CustomEvent).detail));
 });
 afterAll(async () => {
@@ -51,7 +51,7 @@ test("with no server to be had, the page says it's lost, and tries again more sl
   await import("lightsail/doc");
   expect(stands("#lists")).toBe(""); // not yet tried
   await until(() => waits.length === 1, "the first try to end");
-  // lost: nothing in a document can be used, and nothing is said in words (the stylesheet says it)
+  // lost: nothing in a doc can be used, and nothing is said in words (the stylesheet says it)
   expect([stands("#lists"), stands("#members"), stands("#list"), said()]).toEqual(["lost!", "lost!", "lost!", ""]);
   waits[0]!.run();
   await until(() => waits.length === 2, "the second try to end");
@@ -76,23 +76,23 @@ test("the server back, it opens what the page names, and draws each thing", asyn
 test("the document element: what it's told, what it asks, and what it leaves", async () => {
   const doc = $<LightsailDoc>("#list");
   // a field a body no longer has is taken off; `key` is the thing's id, whatever a body says
-  doc.hear({ doc: doc.doc, kind: "an-item", id: 9, body: { text: "tea", done: 1, key: "x", note: "hot" } });
+  doc.hear({ doc: doc.doc, kind: "an-item", key: 9, fields: { text: "tea", done: 1, key: "x", note: "hot" } });
   const tea = all("#list > an-item").at(-1)!;
   expect([tea.getAttribute("key"), tea.getAttribute("note")]).toEqual(["9", "hot"]);
-  doc.hear({ doc: doc.doc, kind: "an-item", id: 9, body: { text: "tea", done: null } });
+  doc.hear({ doc: doc.doc, kind: "an-item", key: 9, fields: { text: "tea", done: null } });
   expect([tea.hasAttribute("note"), tea.hasAttribute("done"), tea.getAttribute("text")]).toEqual([false, false, "tea"]);
   // gone is said to the page, whether or not the thing was here
   const gone: object[] = [];
   doc.addEventListener("gone", (e) => gone.push((e as CustomEvent).detail));
-  doc.hear({ doc: doc.doc, kind: "an-item", id: 9, body: null });
-  doc.hear({ doc: doc.doc, kind: "an-item", id: 10, body: null });
+  doc.hear({ doc: doc.doc, kind: "an-item", key: 9, fields: null });
+  doc.hear({ doc: doc.doc, kind: "an-item", key: 10, fields: null });
   expect(gone).toEqual([
-    { kind: "an-item", id: 9 },
-    { kind: "an-item", id: 10 },
+    { kind: "an-item", key: 9 },
+    { kind: "an-item", key: 10 },
   ]);
   expect(tea.isConnected).toBe(false);
 
-  // a thing asks to be changed, and its document writes it: the thing hears it back
+  // a thing asks to be changed, and its doc writes it: the thing hears it back
   const milk = $("#list > an-item");
   milk.dispatchEvent(new CustomEvent("write", { detail: { text: "oat milk" }, bubbles: true }));
   await until(() => milk.getAttribute("text") === "oat milk", "the item to be changed");
@@ -135,7 +135,7 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/png"]);
   // what has no name of its own (a picture pasted, as it might be) is a file all the same
   expect(await list.keep(new Blob(["words"]))).toMatch(/^file:[0-9a-f]{64}\.bin$/);
-  // refused, nothing is answered, and the document says why
+  // refused, nothing is answered, and the doc says why
   expect(await list.keep(new File([], "nothing.png"))).toBeUndefined();
   expect(said()).toBe("there is nothing in that file");
   $("#no").textContent = "";
@@ -159,19 +159,19 @@ test("a socket lost is opened again, and every document with it", async () => {
   // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
   await until(() => lost.readyState === WebSocket.CLOSED, "the socket to close");
   const tries = sockets.length;
-  // a document named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
+  // a doc named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
   // there could be written through the new name. Named as it was again, it is opened when the socket comes
   expect(things("#list").length).toBeGreaterThan(0);
   $("#list").setAttribute("doc", "list/9");
   expect(things("#list")).toEqual([]);
   $("#list").setAttribute("doc", "list/1");
-  // every document says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
+  // every doc says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
   $<LightsailDoc>("#members").open();
   const stray = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
   stray.setAttribute("doc", "lists");
   expect(stands(stray)).toBe("lost!");
-  // a write made meanwhile isn't kept to be sent late: it isn't sent, and its document says so
+  // a write made meanwhile isn't kept to be sent late: it isn't sent, and its doc says so
   $("#no").textContent = "";
   stray.write("a-list", null, { name: "Late" });
   await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
@@ -183,7 +183,7 @@ test("a socket lost is opened again, and every document with it", async () => {
     "the page to come back",
   );
   expect(things("#lists")).toEqual(["a-list:Food"]);
-  // one socket came, and each document is open on it once
+  // one socket came, and each doc is open on it once
   expect(sockets.length).toBe(tries + 1);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
   expect(db.query(`select doc, n from heard order by doc`).all()).toEqual([

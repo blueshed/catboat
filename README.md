@@ -101,21 +101,21 @@ assemblies, each a migration, web components and a description of the change for
 flowchart LR
   P["Browser Page\n(SSR + WebSocket)"] <-->|"JSON messages"| J["Lightsail"]
   A["AI Agent\n(MCP over HTTP)"] <-->|"Same messages"| J
-  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["A doc's SQLite view\n(who, doc, kind, id, body)"]
+  J <-->|"SELECT / INSERT / UPDATE / DELETE"| D["A doc's SQLite view\n(who, doc, kind, key, fields)"]
   D --> T["App Tables & Triggers"]
 ```
 
 Every doc's query is a view, named `doc_` and the first word of the doc's what, describing what each user sees:
 
 ```sql
-create view doc_lists (who, doc, kind, id, body) as
+create view doc_lists (who, doc, kind, key, fields) as
 select m.id, 'lists', 'a-list', l.id, json_object('name', l.name)
 from member m join list l on l.maker = m.id;
 ```
 
-1. **Read:** Lightsail joins every `doc_` view into one, `document`, queries it for the current user, and
-   renders the initial HTML on the server.
-2. **Write:** A browser component or MCP agent sends `{ doc, kind, id, body }`. Lightsail runs an
+1. **Read:** Lightsail asks a doc's own view for the current user, and renders the initial HTML on the
+   server.
+2. **Write:** A browser component or MCP agent sends `{ doc, kind, key, fields }`. Lightsail runs an
    `INSERT`, `UPDATE`, or `DELETE` against that doc's own view (`list/1` → `doc_list`); its
    `INSTEAD OF` triggers validate and commit, and no other doc's hear it.
 3. **Sync:** Lightsail compares every open doc, each `(who, doc)`, with what it last sent, and pushes only the

@@ -1,4 +1,4 @@
-// Northwind's staff page in happy-dom against the real server, as the VP: each route opens its document in the
+// Northwind's staff page in happy-dom against the real server, as the VP: each route opens its doc in the
 // one place, and each thing is drawn and written where it stands.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -14,7 +14,7 @@ const submit = (id: string, fields: Record<string, string>) => {
   for (const [name, value] of Object.entries(fields)) $<HTMLInputElement>(`#${id} [name="${name}"]`).value = value;
   $(`#${id}`).dispatchEvent(new Event("submit", { cancelable: true }));
 };
-/** Go to a route, and wait for its document to be there: a list's, or one thing's, by that thing (the last one's
+/** Go to a route, and wait for its doc to be there: a list's, or one thing's, by that thing (the last one's
  * is gone). */
 async function go(route: string, first: string) {
   location.hash = route;
@@ -114,7 +114,7 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   await until(() => part(line, "figure").textContent === "$239.40", "less 5%");
   // and 3 Tofu at $23.25
   expect(part(order, "figure").textContent).toBe("$309.15");
-  // one write, heard by both documents: the order's row in the list beside it comes to the same
+  // one write, heard by both docs: the order's row in the list beside it comes to the same
   await until(() => part($(`#list > an-order[key="11078"]`), "figure").textContent === "$309.15", "heard beside");
   // × takes a line off
   part($(`#here > an-order-line[key="14"]`), "drop").click();

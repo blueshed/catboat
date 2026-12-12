@@ -1,5 +1,5 @@
 // `lightsail/a-link`, in happy-dom, with no server: the row a link made for an agent is drawn as, and what it
-// asks of its document.
+// asks of its doc.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { enter, leave, part, until } from "../dom.ts";

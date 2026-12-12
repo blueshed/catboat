@@ -1,6 +1,6 @@
-// How long a write takes, as people and documents grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
-// Each case builds the example's store in memory, opens documents as pages would, and times one
-// write through a document: the write itself, and the difference told after it (no sockets).
+// How long a write takes, as people and docs grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
+// Each case builds the example's store in memory, opens docs as pages would, and times one
+// write through a doc: the write itself, and the difference told after it (no sockets).
 import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
@@ -26,7 +26,7 @@ type Case = {
 function run(c: Case) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
-  members(db, sql, { key: "bench", root: "foo" });
+  members(db, sql, { secret: "bench", root: "foo" });
   db.transaction(() => {
     const member = db.query(
       `insert into member (id, name, inviter) values (?, ?, ?) on conflict do update set name = excluded.name`,
@@ -66,7 +66,7 @@ function run(c: Case) {
   const until = performance.now() + 3000;
   for (let n = 0; n < 15 && (n < 3 || performance.now() < until); n++) {
     const t = performance.now();
-    told = s.write(1, { doc: docOf(1), kind: "an-item", id, body: { done: n % 2 ? 0 : 1 } }).length;
+    told = s.write(1, { doc: docOf(1), kind: "an-item", key: id, fields: { done: n % 2 ? 0 : 1 } }).length;
     times.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);

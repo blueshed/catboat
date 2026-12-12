@@ -1,6 +1,6 @@
 // `lightsail/thing`, in happy-dom, with no server: elements made from it here, testing icons, inline naming
 // (default `name` and custom key/blank), link copying (default and custom label), and confirmation dialogs
-// (on × deletion and on a custom trigger/write); drawn once for all that changes together, a field someone is in
+// (on × deletion and on a custom trigger/write), and asking by a second tap; drawn once for all that changes together, a field someone is in
 // left as they have it, and a whole number written.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -12,6 +12,7 @@ let named: HTMLElement;
 let plain: HTMLElement;
 let custom: HTMLElement;
 let counted: HTMLElement & { renders: number };
+let twice: HTMLElement;
 
 beforeAll(async () => {
   enter("http://localhost/");
@@ -36,7 +37,7 @@ beforeAll(async () => {
     constructor() {
       super(template(drop("Remove")));
     }
-    /** The document it's in, by name: a thing asks it to keep a file, and where one is read. */
+    /** The doc it's in, by name: a thing asks it to keep a file, and where one is read. */
     get within() {
       return this.doc?.getAttribute("doc");
     }
@@ -70,17 +71,25 @@ beforeAll(async () => {
       this.fillIn(this.$<HTMLInputElement>("qty"), this.getAttribute("qty") ?? "");
     }
   }
+  class Twice extends Thing {
+    constructor() {
+      super(template(`<button part="does reset">Reset</button>${drop("Remove", "Remove?")}`));
+      this.twice(this.$("reset"), { reset: 1 }, "Reset?");
+    }
+  }
+  define("a-twice", Twice);
   define("a-counted", Counted);
   define("a-named", Named);
   define("a-named", Plain); // named once: the second is left be
   define("a-plain", Plain);
   define("a-custom", Custom);
-  document.body.innerHTML = `<a-named name="$& Sam" mine="1" path="/in/abc"></a-named><a-plain></a-plain><a-custom label="Window" path="/order?link=1"></a-custom><a-counted qty="6" price="2325"></a-counted>`;
-  [named, plain, custom, counted] = [
+  document.body.innerHTML = `<a-named name="$& Sam" mine="1" path="/in/abc"></a-named><a-plain></a-plain><a-custom label="Window" path="/order?link=1"></a-custom><a-counted qty="6" price="2325"></a-counted><a-twice></a-twice>`;
+  [named, plain, custom, counted, twice] = [
     document.querySelector("a-named")!,
     document.querySelector("a-plain")!,
     document.querySelector("a-custom")!,
     document.querySelector("a-counted")! as HTMLElement & { renders: number },
+    document.querySelector("a-twice")!,
   ];
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
   for (const event of ["said", "no"]) addEventListener(event, (e) => told.push([event, (e as CustomEvent).detail]));
@@ -112,7 +121,7 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   expect([field.value, asked]).toEqual(["$& Sam", []]);
   type(field, " Sam ");
   field.dispatchEvent(new Event("change"));
-  // it says what the document says until the document says otherwise
+  // it says what the doc says until the doc says otherwise
   expect([field.value, asked.splice(0)]).toEqual(["$& Sam", [{ name: "Sam" }]]);
   named.setAttribute("mine", "0");
   await drawn();
@@ -173,6 +182,44 @@ test("× takes it away: at once, or asked first, or a custom trigger asks for it
   expect(asked.splice(0)).toEqual([{ status: "void" }]);
 });
 
+test("asked by a second tap: the first says what it asks, and leaving it, Escape or a wait puts it back", () => {
+  const [reset, drop] = [part<HTMLButtonElement>(twice, "reset"), part<HTMLButtonElement>(twice, "drop")];
+  const as = (b: HTMLElement) => [b.textContent, b.getAttribute("part"), b.getAttribute("aria-label")];
+  // a × saying what it asks is asked so, and says it aloud too; a button with no label of its own gets none
+  expect([drop.dataset.sure, as(drop)]).toEqual(["Remove?", ["×", "does drop", "Remove"]]);
+  const waits: (() => void)[] = [];
+  const waiting = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+    return waits.push(run);
+  }) as unknown as typeof setTimeout);
+  drop.click();
+  expect([as(drop), asked]).toEqual([["Remove?", "does drop armed", "Remove?"], []]);
+  drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  expect(as(drop)[0]).toBe("Remove?");
+  drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect([as(drop), asked]).toEqual([["×", "does drop", "Remove"], []]);
+  reset.click();
+  expect(as(reset)).toEqual(["Reset?", "does reset armed", null]);
+  reset.dispatchEvent(new FocusEvent("blur"));
+  expect(as(reset)).toEqual(["Reset", "does reset", null]);
+  // left alone, it is put back when the wait is up; a wait or a blur once it's back changes nothing
+  reset.click();
+  waits.at(-1)!();
+  reset.dispatchEvent(new FocusEvent("blur"));
+  reset.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect([as(reset), asked]).toEqual([["Reset", "does reset", null], []]);
+  // tapped twice, it asks, and is as it was
+  reset.click();
+  reset.click();
+  drop.click();
+  drop.click();
+  expect([as(reset), as(drop), asked.splice(0)]).toEqual([
+    ["Reset", "does reset", null],
+    ["×", "does drop", "Remove"],
+    [{ reset: 1 }, null],
+  ]);
+  waiting.mockRestore();
+});
+
 test("it is drawn once for all that changes together, and a field someone is in is theirs until they leave it", async () => {
   await drawn();
   const qty = part<HTMLInputElement>(counted, "qty");
@@ -182,7 +229,7 @@ test("it is drawn once for all that changes together, and a field someone is in 
   counted.setAttribute("price", "2400");
   await drawn();
   expect([counted.renders, qty.value]).toEqual([2, "7"]);
-  // someone is typing in it when another's change comes: what they typed stays, and shows the document's once left
+  // someone is typing in it when another's change comes: what they typed stays, and shows the doc's once left
   qty.focus();
   qty.value = "1";
   counted.setAttribute("qty", "8");
@@ -191,7 +238,7 @@ test("it is drawn once for all that changes together, and a field someone is in 
   qty.blur();
   await drawn();
   expect(qty.value).toBe("8");
-  // told something and taken off the page in the same moment, it draws nothing: it is in no document now (review 016)
+  // told something and taken off the page in the same moment, it draws nothing: it is in no doc now (review 016)
   const was = counted.renders;
   counted.setAttribute("qty", "9");
   counted.remove();

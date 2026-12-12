@@ -19,7 +19,7 @@ export const own = (tag: string, css: string) => `:root:has(${tag}) {\n${css.rep
 /** The assembly, from the code that is everyone's now (by name): or why there is nothing to bring forward. */
 export function forward(now: Record<string, string | undefined>) {
   const code: Record<string, string> = {};
-  const old = now["lists.sql"]?.includes("create view document");
+  const old = now["lists.sql"]?.includes("create view docs");
   if (old) code["lists.sql"] = lists;
   // a page's html, and its script, its web component; `page.html` is the page at `/`
   for (const name of Object.keys(now).filter((n) => n.endsWith(".html"))) {
@@ -64,7 +64,7 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
-  const now = Object.fromEntries(code.map((v) => [v.id, v.body.code]));
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: forward(now) });
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
+  const now = Object.fromEntries(code.map((v) => [v.key, v.fields.code]));
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: forward(now) });
 }

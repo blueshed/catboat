@@ -13,7 +13,7 @@ Shown working in `examples/northwind/components/`. The smallest is `a-sum.ts`; f
 ## A kind's element
 
 Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts, and its
-fields (`body` in the code, todo 91) are its attributes:
+fields are its attributes:
 
 ```ts
 import { define, template, Thing } from "lightsail/thing";
@@ -32,8 +32,8 @@ export class ASum extends Thing {
 define("a-sum", ASum);
 ```
 
-- List every field it draws in `observedAttributes`, and `key` where it uses its key (`id` in the code,
-  todo 91). A field not listed never draws it again.
+- List every field it draws in `observedAttributes`, and `key` where it uses its key. A field not listed never
+  draws it again.
 - `render()` draws it from its attributes, once after all that change together: a line told its qty and its
   subtotal draws once. Override `render`, not `attributeChangedCallback`.
 - An element that needs the change itself (which attribute, what it was) overrides
@@ -61,9 +61,9 @@ define("a-sum", ASum);
 
 - `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone is typing in it.
   When they leave the input, it shows what the doc says.
-- `this.names(field, key)` writes words from an input where it stands. `this.counts(field, key)` writes a whole
+- `this.names(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
   number. Return writes; Escape puts it back. What isn't one writes nothing.
-- `this.named(field, mine, key)` shows a name, read-only unless `mine`.
+- `this.named(input, mine, name)` shows a name, read-only unless `mine`.
 - Northwind's `Fields` (`fields.ts`) does this for a form of inputs: `field(key, label, as)` in the display, and
   `this.fill(mine)` in `render`. Each input changed asks one write. Money is typed in dollars and written in cents.
 

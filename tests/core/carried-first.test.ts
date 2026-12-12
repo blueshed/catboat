@@ -1,5 +1,5 @@
 // A browser tells an element already in the page its attributes before it tells it that it is connected. So a
-// document's first socket is asked for while nothing yet says the page is there: it must still go where a
+// doc's first socket is asked for while nothing yet says the page is there: it must still go where a
 // carried link goes. (happy-dom tells them the other way round, so the order is made here by hand.)
 import { afterAll, beforeAll, expect, test } from "bun:test";
 

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+- **A list is reset, and an item asks before it goes, by a second tap** (Peter's plan, in `todo.md`, now done and
+  gone). `Thing` has `twice(trigger, write, sure)`: tapped once a button says `sure` (its part `armed`, filled red
+  as a dialog's default is) and tapped again it writes; left, Escape or three seconds put it back. `drop(label,
+sure)` asks so, for something small a dialog would make too much of; `drop(label)` and `asks` are as they were.
+  In lists, an item's × says "Remove?" first, and the list's head has Reset, shown only while something on it is
+  ticked: anyone it's shared with may reset it, as they may tick, and it unticks everything (`{"reset": 1}` on the
+  list, which the door's words say). Its name is still its maker's alone. The plan had the list say `done` when
+  anything on it was; the page knows that already (`#list:has(an-item[done="1"])`), so a tick still changes one
+  thing, and nobody is sent the list's head again for it. Lists in blank has it once its assembly is written again.
+
+- **The library says the spec's words** (todo 91; Peter: "First law of language - distinct!"). A thing is a
+  `kind`, a `key` and its `fields`, everywhere: each doc's view is `(who, doc, kind, key, fields)`, a thing held is
+  `json_object('kind', …, 'key', …, 'fields', …)`, a trigger reads `new.fields` and `old.key`, the message and the
+  door's tools take `key` and `fields`, and a page writes `write(kind, key, fields)`. The view joining every doc's
+  is `docs`, not the browser's `document`; what seals links is the `secret` (`lightsail(db, secret)`,
+  `members(db, sql, { secret })`), and `LINK_KEY` stays the operator's name for it. Every example, test, the
+  guide, the README and the skills say so. A store's assemblies are brought forward once, by a step ("things say
+  key and fields"), as Peter chose: `src/renamed.ts` reads their SQL as tokens and renames only lightsail's
+  words, never a table's own `id`, a string or a comment, and an op shown to an agent in words; what waits is
+  tried again. Tried first on a copy of the live blank store (Peter: "It is a test site and part of our
+  development"): every doc, opened for every member and agent, says what it did before but for the rename, on a
+  Mac and in Linux. A page loaded before the change is refused a write by `id` or `body`, and told to load again.
+
 - **An agent names and removes no member** (todo 13; Peter chose to refuse both, for any agent). Through the door
   an agent could rename the member it acts for and remove those they invited, and Root's agent could remove
   anyone. Now `name_member` says "an agent doesn't name members" and `remove_member` "an agent doesn't remove

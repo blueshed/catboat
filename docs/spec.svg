@@ -31,7 +31,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="130">Its JSON</text>
 <text class="s" x="603.5" y="150">3 · json</text>
-<text class="n" x="603.5" y="172">87 91</text>
+<text class="n" x="603.5" y="172">87</text>
 </g>
 <path class="a" d="M711 156 H721" marker-end="url(#h)"/>
 <g class="ls"><rect x="729" y="108" width="215" height="96" rx="8"/>

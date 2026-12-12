@@ -1,5 +1,5 @@
-// Files. A thing holds one by its name, `file:<sha256>.<ext>`, a field of its body like any other; and a file
-// is let out through a document that holds it, to whoever that document is said to. So who reads a file is
+// Files. A thing holds one by its name, `file:<sha256>.<ext>`, one of its fields like any other; and a file
+// is let out through a doc that holds it, to whoever that doc is said to. So who reads a file is
 // the view's to say, as who reads anything is. Where files are kept is a store: a folder (`folder(path)`), or
 // S3 (`Bun.s3`, or an `S3Client` of your own).
 import type { BunRequest } from "bun";
@@ -31,7 +31,7 @@ const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!
 
 /** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
  * good for a while (ten minutes), that says who asks without saying their link: a link is never put in
- * another address. In it `NAME` is the file's name and `DOC` the document that holds it. */
+ * another address. In it `NAME` is the file's name and `DOC` the doc that holds it. */
 export const paths =
   (s: Lightsail, minutes = 10) =>
   (me: Who, at: string) => {
@@ -74,7 +74,7 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carri
     return new Response(`file:${name}`, { status: 201 });
   }
 
-  /** A file, through a document that holds it (`?doc=…`): not there, or not theirs, is the one answer. */
+  /** A file, through a doc that holds it (`?doc=…`): not there, or not theirs, is the one answer. */
   async function give(req: BunRequest<"/file/:name">, me: string | number, doc: string) {
     const { name } = req.params;
     if (!NAME.test(name) || !s.holds(me, doc, `file:${name}`)) return no(404, "there is no such file");
@@ -97,7 +97,7 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carri
   }
 
   return {
-    /** `/file/:name`: PUT keeps a file and answers its name; GET, with `?doc=…`, gives one that document
+    /** `/file/:name`: PUT keeps a file and answers its name; GET, with `?doc=…`, gives one that doc
      * holds. Who asks is the browser's link, the page's own carried one (`?link=…`), or a pass (`?pass=…`). */
     "/file/:name"(req: BunRequest<"/file/:name">) {
       const at = new URL(req.url).searchParams;

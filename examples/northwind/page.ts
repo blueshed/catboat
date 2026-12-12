@@ -1,6 +1,6 @@
-// Northwind's page for its staff: a list, and the thing opened from it beside it, each a document of its own and
+// Northwind's page for its staff: a list, and the thing opened from it beside it, each a doc of its own and
 // each live, opened by the route. Beside them, the way to each list, and who's in. What a route needs besides its
-// documents is opened with them: an order's lines are chosen from the products.
+// docs is opened with them: an order's lines are chosen from the products.
 import "lightsail/the-members";
 import type { LightsailDoc } from "lightsail/doc";
 import { mark } from "lightsail/route";

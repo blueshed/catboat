@@ -4,7 +4,7 @@ import { to } from "./fields.ts";
 
 const display = template(`<a part="open"><span part="words"></span><small part="whose"></small></a>`);
 
-/** Someone who reports to the employee whose document it is. */
+/** Someone who reports to the employee whose doc it is. */
 export class AReport extends Thing {
   static observedAttributes = ["key", "name", "title"];
 

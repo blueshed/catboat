@@ -67,7 +67,7 @@ test("Peter invites an agent, whose link is the door's, and makes a spec", async
 });
 
 test("a point says whose it is, and marks who agrees and who it waits for; my mark is my tick, but not on my own", async () => {
-  await claude("add_thing", { doc: "spec/1", kind: "a-point", body: { text: "A who is a bearer." } });
+  await claude("add_thing", { doc: "spec/1", kind: "a-point", fields: { text: "A who is a bearer." } });
   await until(() => $("#spec > a-point"), "Claude's point");
   const theirs = $("#spec > a-point");
   // its words; beneath them whose it is, and its number; its sayer's mark, an agent's, in Claude's colour
@@ -114,7 +114,7 @@ test("a point says whose it is, and marks who agrees and who it waits for; my ma
     !mine(own),
     part(own, "marks").firstElementChild!.getAttribute("role"),
   ]).toEqual(["Root · 2", ["Waits for Claude"], true, "img"]);
-  await claude("edit_thing", { doc: "spec/1", kind: "a-point", id: own.getAttribute("key"), body: { ticked: 1 } });
+  await claude("edit_thing", { doc: "spec/1", kind: "a-point", key: own.getAttribute("key"), fields: { ticked: 1 } });
   await until(() => marks(own)[0] === "Claude agrees", "Claude's tick");
   expect(own.hasAttribute("waits")).toBe(false);
   // a third in, a point one has ticked waits for the other: a mark each, in the order they joined

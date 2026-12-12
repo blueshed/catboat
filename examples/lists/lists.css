@@ -55,8 +55,16 @@ the-list::part(name) {
 the-list::part(whose) {
   flex: none;
 }
-/* deleting it keeps to the row's end, away from its name */
-the-list::part(drop) {
+/* resetting it and deleting it keep to the row's end, away from its name; it resets only where something is ticked */
+the-list::part(reset) {
+  margin-inline-start: auto;
+  font-size: 0.85rem;
+  padding-inline: 0.5rem;
+}
+#list:not(:has(> an-item[done="1"])) > the-list::part(reset) {
+  display: none;
+}
+#list:not(:has(> an-item[done="1"])) > the-list::part(drop) {
   margin-inline-start: auto;
 }
 an-item::part(toggle) {
@@ -125,7 +133,7 @@ a-share {
 a-share:not([mine="1"]) {
   padding-inline-end: 0.6rem;
 }
-the-list:not([mine="1"])::part(does),
+the-list:not([mine="1"])::part(drop),
 a-share:not([mine="1"])::part(does) {
   display: none;
 }

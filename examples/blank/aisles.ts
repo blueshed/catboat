@@ -16,15 +16,15 @@ export function aisles(lists: string, item: string) {
   const said = "json_object('text', i.text, 'done', i.done, 'file', i.file";
   const aisle = `${said}, 'aisle', (select name from aisle where id = i.aisle)`;
   let sql = at("lists' SQL")(lists, said, aisle);
-  // an aisle, holding its items, in its list's document; an item is still a row of its own, so it is written
+  // an aisle, holding its items, in its list's doc; an item is still a row of its own, so it is written
   // where it stands, and the page shows it in its aisle
   sql = at("lists' SQL")(
     sql,
     "union all\nselect a.who, 'list/' || h.list, 'a-share'",
     `union all
 select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, 'items', json((
-    select json_group_array(json_object('kind', 'an-item', 'id', i.id,
-      'body', ${aisle})))
+    select json_group_array(json_object('kind', 'an-item', 'key', i.id,
+      'fields', ${aisle})))
     from (select * from item where aisle = x.id order by id) i)))
   from asks a join sees s on s.who = a.member join aisle x on x.list = s.list
   -- an aisle is said while it holds something: emptied, it stands by, to be named again
@@ -35,28 +35,28 @@ select a.who, 'list/' || h.list, 'a-share'`,
   // a list deleted takes its aisles too
   sql = at("lists' SQL")(
     sql,
-    "  delete from item where list = old.id;\n",
-    "  delete from item where list = old.id;\n  delete from aisle where list = old.id;\n",
+    "  delete from item where list = old.key;\n",
+    "  delete from item where list = old.key;\n  delete from aisle where list = old.key;\n",
   );
   sql = sql.concat(`
 
 -- An item is put in an aisle by the aisle's name, which makes it if its list has none of that name; named
 -- nothing, it is in none.
 drop trigger if exists aisle_item;
-create trigger aisle_item instead of update on doc_list when new.kind = 'an-item' and new.body ->> 'aisle' is not null
+create trigger aisle_item instead of update on doc_list when new.kind = 'an-item' and new.fields ->> 'aisle' is not null
 begin
   insert into aisle (list, name)
-    select i.list, trim(new.body ->> 'aisle') from item i
-    where i.id = old.id and trim(new.body ->> 'aisle') <> ''
-      and not exists (select 1 from aisle where list = i.list and name = trim(new.body ->> 'aisle'));
-  update item set aisle = (select id from aisle where list = item.list and name = trim(new.body ->> 'aisle'))
-    where id = old.id and aisle is not (select id from aisle where list = item.list and name = trim(new.body ->> 'aisle'));
+    select i.list, trim(new.fields ->> 'aisle') from item i
+    where i.id = old.key and trim(new.fields ->> 'aisle') <> ''
+      and not exists (select 1 from aisle where list = i.list and name = trim(new.fields ->> 'aisle'));
+  update item set aisle = (select id from aisle where list = item.list and name = trim(new.fields ->> 'aisle'))
+    where id = old.key and aisle is not (select id from aisle where list = item.list and name = trim(new.fields ->> 'aisle'));
 end;
 
 -- An aisle is named where it stands.
 drop trigger if exists name_aisle;
 create trigger name_aisle instead of update on doc_list when new.kind = 'an-aisle' begin
-  update aisle set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
+  update aisle set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
 end;
 `);
   return {
@@ -133,9 +133,9 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
-  const [lists, item] = ["lists.sql", "an-item.js"].map((id) => code.find((v) => v.id === id)?.body.code);
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
+  const [lists, item] = ["lists.sql", "an-item.js"].map((id) => code.find((v) => v.key === id)?.fields.code);
   if (!lists || !item)
     throw new Error("there are no lists to put aisles in: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: aisles(lists, item) });
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item) });
 }

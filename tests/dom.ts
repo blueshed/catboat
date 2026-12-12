@@ -1,4 +1,4 @@
-// A page for the tests, in Bun: happy-dom's window and document, with Bun's own fetch and WebSocket kept,
+// A page for the tests, in Bun: happy-dom's window and doc, with Bun's own fetch and WebSocket kept,
 // so a page test speaks to the real server. `leave()` puts every global back, for the tests after.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 

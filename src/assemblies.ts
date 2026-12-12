@@ -20,9 +20,10 @@ import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
 import { type Lightsail, lightsail, No, type Who, type Write } from "./lightsail.ts";
+import { renamed, renamedWords } from "./renamed.ts";
 import { type Script, script } from "./script.ts";
 
-/** What makes a store's documents and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
+/** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
  * copy for its SQL first (its links sealed, and opened, as the store's are). */
 export type Remake = ((on: Database) => void) & { ready: (on: Database) => void };
 
@@ -111,9 +112,10 @@ export function assemblies(db: Database, sql: string) {
     // what was made of the old shape goes, to be made again of the new; what was written is kept
     for (const t of ["write_view", "change_view", "drop_view", "try_draft", "approve_draft", "drop_draft"])
       db.run(`drop trigger if exists ${t}`);
-    // the document reads the views, and is made again at every start: it goes first, or a rename beneath it fails
+    // `document` (as `docs` was called) reads the views, and is made again at every start: it goes first, or a
+    // rename beneath it fails
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
-      drop view if exists document; drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
+      drop view if exists document; drop view if exists docs; drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
       alter table view_code rename to view_was; drop table if exists view_try`);
     db.run(WAS);
     // each name written then was an assembly of its own; what is everyone's is the last of each name approved
@@ -133,7 +135,7 @@ export function assemblies(db: Database, sql: string) {
     if (!has(db, "view_draft")) return;
     // what was made of the old names goes, to be made again of the new; what was written is kept
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
-      drop view if exists document; drop view if exists doc_views; drop view if exists doc_drafts;
+      drop view if exists document; drop view if exists docs; drop view if exists doc_views; drop view if exists doc_drafts;
       drop view if exists views; drop view if exists view_mine; drop table if exists view_try;
       drop index if exists view_draft_by; drop index if exists view_live_draft;
       alter table view_draft rename to assembly;
@@ -149,7 +151,7 @@ export function assemblies(db: Database, sql: string) {
       .query<{ name: string }, []>(`select name from sqlite_master where type = 'view' and name glob 'doc_*'`)
       .all())
       db.run(`drop view "${name}"`);
-    db.run(`drop view if exists document;
+    db.run(`drop view if exists document; drop view if exists docs;
       create table assembly_code_now (
         assembly integer not null references assembly on delete cascade,
         name constraint "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css" check (
@@ -160,6 +162,20 @@ export function assemblies(db: Database, sql: string) {
       insert into assembly_code_now (assembly, name, code) select assembly, name, code from assembly_code;
       drop table assembly_code;
       alter table assembly_code_now rename to assembly_code`);
+  });
+  step("things say key and fields", () => {
+    if (!has(db, "assembly_code")) return;
+    // each assembly's code said in the library's words as they are now (todo 91): its SQL and its words for an
+    // agent, every assembly's, so one taken back to is as it was but for them. What waits is tried again
+    const each = db.query<{ assembly: Who; name: string; code: string }, []>(
+      `select assembly, name, code from assembly_code where name glob '*.sql' or name glob '*.md'`,
+    );
+    for (const { assembly, name, code } of each.all()) {
+      const now = name.endsWith(".md") ? renamedWords(code) : renamed(code);
+      if (now !== code)
+        db.run(`update assembly_code set code = ? where assembly = ? and name = ?`, [now, assembly, name]);
+    }
+    db.run(`update assembly set tried = null where approved is null`);
   });
 
   /** What is everyone's of the assemblies' migrations, run at every start. */
@@ -255,17 +271,17 @@ export function assemblies(db: Database, sql: string) {
     }
   }
 
-  /** Words for a thing a document says twice, differently, as anyone sees it (`twice`); or nothing. */
+  /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. */
   function twice(on: Database) {
     const docs = on
       .query<{ doc: string; things: string }, []>(
-        `select doc, json_group_array(json_object('kind', kind, 'id', id, 'body', json(body))) things
-         from document group by who, doc`,
+        `select doc, json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
+         from docs group by who, doc`,
       )
       .all();
     for (const { doc, things } of docs) {
       const t = said(JSON.parse(things));
-      if (t) return `${t.kind} ${t.id} is said twice in ${doc}, differently`;
+      if (t) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
     }
   }
 
@@ -298,12 +314,10 @@ export function assemblies(db: Database, sql: string) {
           throw new No("it leaves a row pointing at one that isn't there");
         // the page holds who's in and the code, or nothing could be approved, or taken back, again
         for (const doc of ["members", "code"])
-          if (!on.query(`select 1 from document where who = 1 and doc = ?`).get(doc))
+          if (!on.query(`select 1 from docs where who = 1 and doc = ?`).get(doc))
             throw new No(`it takes ${doc} from the page`);
         // and every assembly waiting, or one hidden could never be approved or taken back (review 016)
-        const shown = on.query<{ n: number }, []>(
-          `select count(*) n from document where who = 1 and doc = 'assemblies'`,
-        );
+        const shown = on.query<{ n: number }, []>(`select count(*) n from docs where who = 1 and doc = 'assemblies'`);
         const waiting = on.query<{ n: number }, []>(`select count(*) n from assembly where approved is null`);
         if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes assemblies from the page");
       })();
@@ -318,16 +332,16 @@ export function assemblies(db: Database, sql: string) {
     /** What an agent is told of assemblies. What it is told of the app is the app's: its migrations' `skill` doc. */
     words,
     /** An assembly written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by
-     * what is said on its page's socket marked `try` (its id). Answers the route the frame's script is read from. */
+     * what is said on its page's socket marked `try` (its key). Answers the route the frame's script is read from. */
     serve(s: Lightsail, remake: Remake) {
       // a doc that says a thing twice, differently, is said at the start, as an assembly that would is refused
       const fault = twice(db);
       if (fault) console.warn(`lightsail/assemblies: ${fault}`);
       s.around((_me: Who, w: Write, run: () => void) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
-        const body = (w.body ?? {}) as Record<string, unknown>;
-        if (w.id != null && body.approved != null) {
-          made(remake, db, w.id, run);
+        const fields = (w.fields ?? {}) as Record<string, unknown>;
+        if (w.key != null && fields.approved != null) {
+          made(remake, db, w.key, run);
           // what was tried before is tried again, on what is everyone's now
           db.run(`update assembly set tried = null where approved is null`);
           // and each copy someone is trying one on is let go, to be made again of it (review 019)
@@ -386,7 +400,7 @@ export function assemblies(db: Database, sql: string) {
         const doc = m.open ?? m.close ?? m.doc;
         // who's in and the assemblies are not in a frame: opened, there is nothing; written, it is refused
         const kept = doc === "members" || doc === "assemblies";
-        // each document it opens is said to be open once all of it is said, so the frame knows when it has all
+        // each doc it opens is said to be open once all of it is said, so the frame knows when it has all
         const opened = () => typeof m.open === "string" && tell({ doc: m.open, opened: 1 });
         if (kept && m.close != null) return;
         if (kept && m.open != null) return void opened();

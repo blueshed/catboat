@@ -12,9 +12,9 @@ const field = (thing: Element, key: string) =>
   thing.shadowRoot!.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!;
 
 beforeAll(async () => {
-  const { body } = db
-    .query<{ body: string }, []>(
-      `select body from document where who = 1 and doc = 'customer/VINET' and kind = 'the-customer'`,
+  const { fields: body } = db
+    .query<{ fields: string }, []>(
+      `select fields from docs where who = 1 and doc = 'customer/VINET' and kind = 'the-customer'`,
     )
     .get()!;
   browser.link = "foo";

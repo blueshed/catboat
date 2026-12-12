@@ -16,7 +16,7 @@ import { browser, enter, leave, states, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
-members(db, sql, { key: "a key", root: "foo" });
+members(db, sql, { secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into member_link (token, who) values (seal('sam-token'), 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
@@ -72,7 +72,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
     normalWs.onmessage = (e) => done(String(e.data));
   });
   normalWs.close();
-  expect(JSON.parse(firstMsg).body.name).toBe("Root list");
+  expect(JSON.parse(firstMsg).fields.name).toBe("Root list");
 
   // Carried page (`/carry`): fills for ?link= alone, stamps `carried`, sends no-referrer, ignores cookie
   const res = await fetch(`${at}/carry?link=sam-token`, { headers: { cookie: "link=foo" } });

@@ -17,7 +17,7 @@ A name says what it is:
 - `lists.sql`: the migration's SQL, what is said and what a write means: tables, a view for each doc, and its
   triggers. Run at every start, after the app's own SQL and in the order of their names, so write it to be run
   again: `create table if not exists`. A doc is a view named `doc_` and its name's first word, with the columns
-  `(who, doc, kind, id, body)`: `doc_lists` says `lists`, `doc_list` says `list/1`, `list/2`…. Its triggers are
+  `(who, doc, kind, key, fields)`: `doc_lists` says `lists`, `doc_list` says `list/1`, `list/2`…. Its triggers are
   `instead of` on it, so each hears its own doc's writes alone. Every `doc_` view is dropped before it runs, its
   triggers with it, and made again by what says it.
 - `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
@@ -45,9 +45,9 @@ asks a`). It says what the app's docs hold and how to write them, and whom the a
 A store from before may hold in `code` what this library took then and takes no more: a page's html or an agent's
 words (`a-leftover`). Write what it says into a web component or the `skill` doc, and take it away (`""`).
 
-A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `id`, `body`) or a list
+A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `key`, `fields`) or a list
 of them is drawn as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
-holder says them with `json_object('kind', 'an-item', 'id', i.id, 'body', json_object(…))` inside
+holder says them with `json_object('kind', 'an-item', 'key', i.id, 'fields', json_object(…))` inside
 `json_group_array`, wrapped in `json(…)` when it comes from a subquery. Every thing is still a row of the doc of
 its own, so a write finds it; the page shows at its top only what nothing holds. A thing said twice must be said
 alike, or the assembly fails on the copy. Its element shows what it holds with a `<slot>` in its display, as
@@ -59,7 +59,7 @@ invite and make a link for an agent. To have them elsewhere, put `<the-members a
 the agent's link, and `agent-invite` lets an invite be an agent's. A link in it as `slot="mine"` heads its panel.
 The corner's goes when a page places its own.
 
-Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "body": {"says": "Items stand by
+Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
 aisle.", "code": {"aisles.step.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
 nobody's page: it is tried on a copy of the store, and `tried` says whether it runs there, and a start after it,
 and whether any rows are lost. Read it before you say it is done. A person sees it with Try: the page as it would
@@ -69,7 +69,7 @@ kept only in the copy. A name whose code is `""` takes that one away.
 - Written again, `edit_thing` of the an-assembly with `code` (all of it, as it is now) or `says`, it is
   the same assembly, a version on, and tried again.
 - `remove_thing` of an an-assembly of yours takes it away.
-- Take back the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "body":
+- Take back the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
 {"undo": 1}}`. It is an assembly that puts back what was everyone's before; what its steps made of the tables
   stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
 - An assembly becomes everyone's when a person approves it, at their page. You can't.

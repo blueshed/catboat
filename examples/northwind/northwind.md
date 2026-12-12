@@ -32,27 +32,27 @@ address when you want them to look at something.
 **Find a product.** Read `products`; each `a-category` holds its `a-product`s with `name`, `price`,
 `stock` and `discontinued`. A discontinued product (`discontinued: 1`) can't be put on an order.
 
-**Take an order.** `add_thing {"doc": "orders", "kind": "an-order", "body": {"customer": "VINET"}}`. It
+**Take an order.** `add_thing {"doc": "orders", "kind": "an-order", "fields": {"customer": "VINET"}}`. It
 answers the new `an-order`: its `id` is the order's number. It is taken by the person you work for, today,
 wanted in four weeks, and ships to the customer's own address.
 
-**Put products on it.** `add_thing {"doc": "order/11078", "kind": "an-order-line", "body": {"product": 11,
+**Put products on it.** `add_thing {"doc": "order/11078", "kind": "an-order-line", "fields": {"product": 11,
 "qty": 12}}`. Leave out `qty` for one. The same product again adds to that line's quantity. Its price is
 the product's price now.
 
-**Change a line.** `edit_thing {"doc": "order/11078", "kind": "an-order-line", "id": 11, "body": {"qty":
+**Change a line.** `edit_thing {"doc": "order/11078", "kind": "an-order-line", "key": 11, "fields": {"qty":
 20}}`, or `{"discount": 5}`. Take it off: `remove_thing {"doc": "order/11078", "kind": "an-order-line",
-"id": 11}`.
+"key": 11}`.
 
 **Say how and when it ships.** `edit_thing` the `the-order` (its id is the order's number) with
 `ship_via` (a shipper's `id` from the order's own `shippers` list), `freight` in cents, or `required` (the
 date it's wanted).
 
-**Ship it.** `edit_thing {"doc": "order/11078", "kind": "the-order", "id": 11078, "body": {"shipped": 1}}`.
+**Ship it.** `edit_thing {"doc": "order/11078", "kind": "the-order", "key": 11078, "fields": {"shipped": 1}}`.
 It needs a shipper and at least one line. Check with your user first: once shipped, nothing on it can
 change.
 
-**Add a customer.** `add_thing {"doc": "customers", "kind": "a-customer", "body": {"code": "BLUES", "name":
+**Add a customer.** `add_thing {"doc": "customers", "kind": "a-customer", "fields": {"code": "BLUES", "name":
 "Blueshed", "country": "UK"}}`. Then fill in their details on `customer/BLUES`: `contact`, `title`,
 `address`, `city`, `postal`, `phone`.
 

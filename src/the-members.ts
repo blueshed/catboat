@@ -1,6 +1,6 @@
 // Who's in, as one element a page places with no script of its own (`docs/guide.md`, the trust network): as an
-// avatar (the default), a strip of them, or a list. The members' document stays in its light DOM, filled as any
-// document is, so page.css draws its rows as it does anywhere; the element adds a way in, and where to invite.
+// avatar (the default), a strip of them, or a list. The members' doc stays in its light DOM, filled as any
+// doc is, so page.css draws its rows as it does anywhere; the element adds a way in, and where to invite.
 // What the page puts in it as `slot="mine"` (its own links: my page, my settings) heads the panel, the page's
 // own still, for its stylesheet and script; a click on one closes the panel.
 //
@@ -48,7 +48,7 @@ export class TheMembers extends HTMLElement {
   connectedCallback() {
     // what it holds, and what is in that, as they come and change
     this.#watch.observe(this, { childList: true, subtree: true, attributes: true });
-    // the document it holds is the page's, if it gave one (so it is filled on first paint); else its own. A
+    // the doc it holds is the page's, if it gave one (so it is filled on first paint); else its own. A
     // browser may say the element is in the page before what is in it is, so it looks once that is said
     queueMicrotask(() => {
       if (!this.#members) this.append(document.createElement("lightsail-doc"));

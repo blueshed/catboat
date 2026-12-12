@@ -55,7 +55,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(JSON.parse(await write(door))).toMatchObject([
     {
       kind: "an-assembly",
-      body: {
+      fields: {
         says,
         by: "Root",
         tried:
@@ -86,8 +86,8 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
 });
 
 test("written again, a fix, its step finds its tables and rows there and leaves them, its line included", async () => {
-  const [again] = JSON.parse(await write(door)) as { body: { tried: string } }[];
-  expect(again!.body.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
+  const [again] = JSON.parse(await write(door)) as { fields: { tried: string } }[];
+  expect(again!.fields.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
 
@@ -97,13 +97,13 @@ test("a customer, by their own link, reads the web components and styles, and no
     .get()!;
   const vinet = s.who(token)!;
   expect(vinet).toBe("customer/VINET");
-  const code = s.open(vinet, "code").map((v) => String(v.id));
+  const code = s.open(vinet, "code").map((v) => String(v.key));
   s.close(vinet, ["code"]);
   expect(code).toEqual(expect.arrayContaining(["customer-page.js", "home-page.js", "customer.css", "route.js"]));
   expect(code.filter((v) => !/\.(css|js)$/.test(v))).toEqual([]);
   const [them] = s.open(vinet, "customer");
   s.close(vinet, ["customer"]);
-  expect(them!.body!.name).toBe("Vins et alcools Chevalier");
+  expect(them!.fields!.name).toBe("Vins et alcools Chevalier");
 });
 
 test("an agent at the door is told whom it works for, then how Northwind is worked", async () => {

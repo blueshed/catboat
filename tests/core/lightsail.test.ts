@@ -10,8 +10,8 @@ import { lists } from "../../examples/lists/server.ts";
 type Said = {
   doc?: string;
   kind?: string;
-  id?: number;
-  body?: Record<string, any> | null;
+  key?: number;
+  fields?: Record<string, any> | null;
   no?: string;
   clear?: boolean;
 };
@@ -69,7 +69,7 @@ function start(key = "") {
       },
       /** Nothing more was said to them: a round trip of their own comes back first. */
       async quiet() {
-        send({ doc: "lists", kind: "a-list", id: 0, body: {} });
+        send({ doc: "lists", kind: "a-list", key: 0, fields: {} });
         expect(await next()).toEqual([{ doc: "lists", no: "nothing changed" }]);
         expect(heard.length).toBe(seen);
       },
@@ -106,18 +106,18 @@ async function shopping() {
   const app = start();
   const peter = await app.page("foo");
   await peter.say({ open: "members" });
-  await peter.say({ doc: "members", kind: "a-member", id: 1, body: { name: "Peter" } });
-  const invited = await peter.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
-  const samId = invited.id!;
-  const sam = await app.page(invited.body!.path.slice(4));
+  await peter.say({ doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
+  const invited = await peter.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const samId = invited.key!;
+  const sam = await app.page(invited.fields!.path.slice(4));
   peter.send({ open: "lists" });
   sam.send({ open: "lists" });
-  const made = await peter.say({ doc: "lists", kind: "a-list", body: { name: "Shopping" } });
-  const doc = `list/${made.id}`;
-  const list = { doc, kind: "the-list", id: made.id };
-  const among = { doc: "lists", kind: "a-list", id: made.id };
+  const made = await peter.say({ doc: "lists", kind: "a-list", fields: { name: "Shopping" } });
+  const doc = `list/${made.key}`;
+  const list = { doc, kind: "the-list", key: made.key };
+  const among = { doc: "lists", kind: "a-list", key: made.key };
   await peter.say({ open: doc });
-  const milk = await peter.say({ doc, kind: "an-item", body: { text: "milk" } });
+  const milk = await peter.say({ doc, kind: "an-item", fields: { text: "milk" } });
   return { ...app, peter, sam, samId, made, doc, list, among, milk };
 }
 /** A list's body as its maker Peter sees it, and as Sam does, shared with her: it says whose it is. */
@@ -166,8 +166,8 @@ test("the trust network is a document: inviting, links, and removing", async () 
   const member = (id: number, body: object | null) => ({
     doc: "members",
     kind: "a-member",
-    id,
-    body: body && { ...body, agent: null, colour: ((id - 1) % 6) + 1 },
+    key: id,
+    fields: body && { ...body, agent: null, colour: ((id - 1) % 6) + 1 },
   });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
@@ -176,30 +176,32 @@ test("the trust network is a document: inviting, links, and removing", async () 
   );
 
   // you name yourself
-  expect((await root.say(member(1, { name: "Peter" }))).body!.name).toBe("Peter");
+  expect((await root.say(member(1, { name: "Peter" }))).fields!.name).toBe("Peter");
   const no = (words: string) => ({ doc: "members", no: words });
   // named what they're named, spaces or no, nothing is changed; named nothing is refused
   expect(await root.say(member(1, { name: " Peter " }))).toEqual(no("nothing changed"));
   expect(await root.say(member(1, { name: "  " }))).toEqual(no("a member needs a name"));
 
   // an invitation is a member, and their link is seen by whoever invited them
-  const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
+  const sams = await root.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } });
   expect(sams).toEqual(member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: link }));
-  expect(await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } })).toEqual(
+  expect(await root.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } })).toEqual(
     no("somebody has that name"),
   );
-  expect(await root.say({ doc: "members", kind: "a-member", body: { name: " " } })).toEqual(
+  expect(await root.say({ doc: "members", kind: "a-member", fields: { name: " " } })).toEqual(
     no("a member needs a name"),
   );
-  expect(await root.say({ doc: "members", kind: "a-link", body: {} })).toEqual(no("a link for an agent needs a name"));
+  expect(await root.say({ doc: "members", kind: "a-link", fields: {} })).toEqual(
+    no("a link for an agent needs a name"),
+  );
 
   // Sam comes in by it and sees her own link, not Peter's; she invites Luke and sees his; Peter doesn't
-  const sam = await page(sams.body!.path.slice(4));
+  const sam = await page(sams.fields!.path.slice(4));
   expect(await sam.says({ open: "members" }, 2)).toEqual([
     member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null }),
-    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.body!.path }),
+    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path }),
   ]);
-  const lukes = await sam.say({ doc: "members", kind: "a-member", body: { name: "Luke" } });
+  const lukes = await sam.say({ doc: "members", kind: "a-member", fields: { name: "Luke" } });
   expect(lukes).toEqual(member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: link }));
   // the first member may remove anyone
   expect(await root.next()).toEqual([member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: null })]);
@@ -214,38 +216,38 @@ test("the trust network is a document: inviting, links, and removing", async () 
 
   // a link replaced: the old one opens nothing, the new one does
   const replaced = await sam.say(member(3, { path: "" }));
-  expect(replaced.body!.path).not.toBe(lukes.body!.path);
-  expect(await visit(lukes.body!.path)).toBe(401);
-  expect(await visit(replaced.body!.path)).toBe(302);
+  expect(replaced.fields!.path).not.toBe(lukes.fields!.path);
+  expect(await visit(lukes.fields!.path)).toBe(401);
+  expect(await visit(replaced.fields!.path)).toBe(302);
   await root.quiet(); // it was never Peter's to see
 
   // her own link replaced by Sam: the page that asked stays in, by the new one, and hears it (to go in by
   // it); another page of hers, still on the old one, is closed
-  const other = await page(sams.body!.path.slice(4));
-  await other.says({ open: "members" }, 3); // the same document, as the same person: it would hear the same
+  const other = await page(sams.fields!.path.slice(4));
+  await other.says({ open: "members" }, 3); // the same doc, as the same person: it would hear the same
   const mine = await sam.say(member(2, { path: "" }));
-  expect(mine.body).toEqual({ ...sams.body!, me: 1, yours: 0, path: link });
-  expect(mine.body!.path).not.toBe(sams.body!.path);
+  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link });
+  expect(mine.fields!.path).not.toBe(sams.fields!.path);
   expect(await other.closed).toBe(4401);
   expect(other.heard.length).toBe(3); // and was told nothing of it
-  expect(await visit(sams.body!.path)).toBe(401);
-  expect(await visit(mine.body!.path)).toBe(302);
-  expect((await root.next())[0]!.body!.path).toBe(mine.body!.path);
-  sams.body!.path = mine.body!.path;
+  expect(await visit(sams.fields!.path)).toBe(401);
+  expect(await visit(mine.fields!.path)).toBe(302);
+  expect((await root.next())[0]!.fields!.path).toBe(mine.fields!.path);
+  sams.fields!.path = mine.fields!.path;
 
   // Sam removed by Peter: Luke, his link, and what Sam made, move up to Peter; Sam's page is closed
   sam.send({ open: "lists" });
-  await sam.say({ doc: "lists", kind: "a-list", body: { name: "Sam's" } });
+  await sam.say({ doc: "lists", kind: "a-list", fields: { name: "Sam's" } });
   root.send({ open: "lists" });
   expect(await root.says(member(2, null), 3)).toEqual(
     expect.arrayContaining([
       member(2, null),
-      member(3, { name: "Luke", by: "Peter", me: 0, yours: 1, path: replaced.body!.path }),
-      { doc: "lists", kind: "a-list", id: 1, body: his("Sam's") },
+      member(3, { name: "Luke", by: "Peter", me: 0, yours: 1, path: replaced.fields!.path }),
+      { doc: "lists", kind: "a-list", key: 1, fields: his("Sam's") },
     ]),
   );
   expect(await sam.closed).toBe(4401);
-  expect(await visit(sams.body!.path)).toBe(401);
+  expect(await visit(sams.fields!.path)).toBe(401);
   expect(db.query(`select name, inviter from member order by id`).all()).toEqual([
     { name: "Peter", inviter: null },
     { name: "Luke", inviter: 1 },
@@ -255,91 +257,107 @@ test("the trust network is a document: inviting, links, and removing", async () 
 test("a write goes through the document, and those who can read it hear it", async () => {
   const { db, peter, sam, samId, made, doc, list, among, milk } = await shopping();
   // adding has no id; a list says whose it is
-  expect(made).toEqual({ doc: "lists", kind: "a-list", id: expect.any(Number), body: his("Shopping") });
-  expect(milk).toEqual({ doc, kind: "an-item", id: expect.any(Number), body: { text: "milk", done: 0, file: null } });
+  expect(made).toEqual({ doc: "lists", kind: "a-list", key: expect.any(Number), fields: his("Shopping") });
+  expect(milk).toEqual({
+    doc,
+    kind: "an-item",
+    key: expect.any(Number),
+    fields: { text: "milk", done: 0, file: null },
+  });
   await sam.quiet(); // it isn't Sam's to see
 
   // Sam can't read it, so can't write it or add to it
   sam.send({ open: doc });
-  expect(await sam.say({ doc, kind: "an-item", body: { text: "gin" } })).toEqual({ doc, no: "nothing changed" });
-  expect(await sam.say({ ...list, body: { name: "Sam's" } })).toEqual({ doc, no: "nothing changed" });
+  expect(await sam.say({ doc, kind: "an-item", fields: { text: "gin" } })).toEqual({ doc, no: "nothing changed" });
+  expect(await sam.say({ ...list, fields: { name: "Sam's" } })).toEqual({ doc, no: "nothing changed" });
 
   // changing who can is heard like any other change: Sam hears the list, and all that's in it
-  expect(await peter.say({ doc, kind: "a-share", body: { name: "Sam" } })).toEqual({
+  expect(await peter.say({ doc, kind: "a-share", fields: { name: "Sam" } })).toEqual({
     doc,
     kind: "a-share",
-    id: samId,
-    body: { name: "Sam", mine: 1, colour: 2 },
+    key: samId,
+    fields: { name: "Sam", mine: 1, colour: 2 },
   });
   expect(await sam.next(4)).toEqual(
     expect.arrayContaining([
-      { ...among, body: hers("Shopping") },
-      { ...list, body: hers("Shopping") },
+      { ...among, fields: hers("Shopping") },
+      { ...list, fields: hers("Shopping") },
       milk,
-      { doc, kind: "a-share", id: samId, body: { name: "Sam", mine: 0, colour: 2 } },
+      { doc, kind: "a-share", key: samId, fields: { name: "Sam", mine: 0, colour: 2 } },
     ]),
   );
 
   // a change says only what changed, and both hear the whole of it
   // (its id as a page sends it, from an attribute)
-  const done = { ...milk, body: { text: "milk", done: 1, file: null } };
-  expect(await sam.say({ doc, kind: "an-item", id: String(milk.id), body: { done: 1 } })).toEqual(done);
+  const done = { ...milk, fields: { text: "milk", done: 1, file: null } };
+  expect(await sam.say({ doc, kind: "an-item", key: String(milk.key), fields: { done: 1 } })).toEqual(done);
   expect(await peter.next()).toEqual([done]);
 
   // may read but not write: refused in the app's own words, to the writer alone
-  expect(await sam.say({ ...list, body: { name: "Sam's" } })).toEqual({ doc, no: "only its maker names a list" });
-  expect(await sam.say({ doc, kind: "a-share", id: samId, body: null })).toEqual({
+  expect(await sam.say({ ...list, fields: { name: "Sam's" } })).toEqual({ doc, no: "only its maker names a list" });
+  expect(await sam.say({ doc, kind: "a-share", key: samId, fields: null })).toEqual({
     doc,
     no: "only its maker stops sharing a list",
   });
-  expect(await sam.say({ doc, kind: "a-share", body: { name: "Peter" } })).toEqual({
+  expect(await sam.say({ doc, kind: "a-share", fields: { name: "Peter" } })).toEqual({
     doc,
     no: "only its maker shares a list",
   });
-  expect(await peter.say({ doc, kind: "a-share", body: { name: " Sam " } })).toEqual({
+  expect(await peter.say({ doc, kind: "a-share", fields: { name: " Sam " } })).toEqual({
     doc,
     no: "it is shared with them already",
   });
   for (const done of ["nope", null, 2])
-    expect(await peter.say({ ...milk, body: { done } })).toEqual({ doc, no: "an item is done or it isn't" });
+    expect(await peter.say({ ...milk, fields: { done } })).toEqual({ doc, no: "an item is done or it isn't" });
   // written as it already is, a thing isn't changed: nobody is told, and the writer is told so
-  expect(await peter.say({ ...milk, body: { text: " milk ", done: 1 } })).toEqual({ doc, no: "nothing changed" });
-  expect(await peter.say({ ...list, body: { name: "Shopping" } })).toEqual({ doc, no: "nothing changed" });
+  expect(await peter.say({ ...milk, fields: { text: " milk ", done: 1 } })).toEqual({ doc, no: "nothing changed" });
+  expect(await peter.say({ ...list, fields: { name: "Shopping" } })).toEqual({ doc, no: "nothing changed" });
   await sam.quiet();
   // a rule on a table refuses by its name
-  expect(await peter.say({ ...list, body: { name: " " } })).toEqual({ doc, no: "a list needs a name" });
-  expect(await peter.say({ ...milk, body: { text: "" } })).toEqual({ doc, no: "an item needs words" });
-  expect(await peter.say({ doc, kind: "an-item", body: {} })).toEqual({ doc, no: "an item needs words" });
-  expect(await peter.say({ doc, kind: "a-share", body: { name: "Nobody" } })).toEqual({
+  expect(await peter.say({ ...list, fields: { name: " " } })).toEqual({ doc, no: "a list needs a name" });
+  expect(await peter.say({ ...milk, fields: { text: "" } })).toEqual({ doc, no: "an item needs words" });
+  expect(await peter.say({ doc, kind: "an-item", fields: {} })).toEqual({ doc, no: "an item needs words" });
+  expect(await peter.say({ doc, kind: "a-share", fields: { name: "Nobody" } })).toEqual({
     doc,
     no: "nobody of that name",
   });
 
-  // one row, two documents: its maker names it, and it's heard in both
-  await peter.says({ ...list, body: { name: "Food" } }, 2);
+  // one row, two docs: its maker names it, and it's heard in both
+  await peter.says({ ...list, fields: { name: "Food" } }, 2);
   expect(await sam.next(2)).toEqual(
     expect.arrayContaining([
-      { ...among, body: hers("Food") },
-      { ...list, body: hers("Food") },
+      { ...among, fields: hers("Food") },
+      { ...list, fields: hers("Food") },
     ]),
   );
 
+  // a list reset is anyone's it's shared with, as a tick is, and both hear it; with nothing ticked, nothing changed;
+  // and a reset doesn't carry a name past its maker
+  const unticked = { ...milk, fields: { text: "milk", done: 0, file: null } };
+  expect(await sam.say({ ...list, fields: { reset: 1 } })).toEqual(unticked);
+  expect(await peter.next()).toEqual([unticked]);
+  expect(await sam.say({ ...list, fields: { reset: 1 } })).toEqual({ doc, no: "nothing changed" });
+  expect(await sam.say({ ...list, fields: { name: "Sam's", reset: 1 } })).toEqual({
+    doc,
+    no: "only its maker names a list",
+  });
+
   // deleting: no body
-  expect(await sam.say({ ...milk, body: null })).toEqual({ ...milk, body: null });
-  expect(await peter.next()).toEqual([{ ...milk, body: null }]);
+  expect(await sam.say({ ...milk, fields: null })).toEqual({ ...milk, fields: null });
+  expect(await peter.next()).toEqual([{ ...milk, fields: null }]);
 
   // unshared, Sam is told everything of it has gone
-  peter.send({ doc, kind: "a-share", id: samId, body: null });
+  peter.send({ doc, kind: "a-share", key: samId, fields: null });
   expect(await sam.next(3)).toEqual(
     expect.arrayContaining([
-      { ...among, body: null },
-      { ...list, body: null },
-      { doc, kind: "a-share", id: samId, body: null },
+      { ...among, fields: null },
+      { ...list, fields: null },
+      { doc, kind: "a-share", key: samId, fields: null },
     ]),
   );
 
   // who can is data that can be asked
-  expect(db.query(`select distinct who from document where doc = ?`).all(doc)).toEqual([{ who: 1 }]);
+  expect(db.query(`select distinct who from docs where doc = ?`).all(doc)).toEqual([{ who: 1 }]);
 
   // closed, nothing is kept of what they had open
   peter.close();
@@ -349,18 +367,18 @@ test("a write goes through the document, and those who can read it hear it", asy
 
 test("a list is deleted by its maker, with all that's on it", async () => {
   const { db, peter, sam, samId, doc, list, among, milk } = await shopping();
-  await peter.say({ doc, kind: "a-share", body: { name: "Sam" } });
+  await peter.say({ doc, kind: "a-share", fields: { name: "Sam" } });
   await sam.next();
   await sam.says({ open: doc }, 3);
-  expect(await sam.say({ ...list, body: null })).toEqual({ doc, no: "only its maker deletes a list" });
+  expect(await sam.say({ ...list, fields: null })).toEqual({ doc, no: "only its maker deletes a list" });
 
   const gone = [
-    { ...among, body: null },
-    { ...list, body: null },
-    { ...milk, body: null },
-    { doc, kind: "a-share", id: samId, body: null },
+    { ...among, fields: null },
+    { ...list, fields: null },
+    { ...milk, fields: null },
+    { doc, kind: "a-share", key: samId, fields: null },
   ];
-  expect(await peter.says({ ...list, body: null }, 4)).toEqual(expect.arrayContaining(gone));
+  expect(await peter.says({ ...list, fields: null }, 4)).toEqual(expect.arrayContaining(gone));
   expect(await sam.next(4)).toEqual(expect.arrayContaining(gone));
   expect(
     db.query(`select (select count(*) from list) + (select count(*) from item) + (select count(*) from share) n`).get(),
@@ -369,21 +387,21 @@ test("a list is deleted by its maker, with all that's on it", async () => {
 
 test("a document closed is told no more", async () => {
   const { peter, sam, doc, list, among } = await shopping();
-  await peter.say({ doc, kind: "a-share", body: { name: "Sam" } });
-  expect(await sam.next()).toEqual([{ ...among, body: hers("Shopping") }]);
+  await peter.say({ doc, kind: "a-share", fields: { name: "Sam" } });
+  expect(await sam.next()).toEqual([{ ...among, fields: hers("Shopping") }]);
 
   // one never opened closes nothing
   sam.send({ close: "nothing" });
   sam.send({ close: "lists" });
-  await peter.says({ ...list, body: { name: "Food" } }, 2);
+  await peter.says({ ...list, fields: { name: "Food" } }, 2);
   await sam.quiet();
-  expect(await sam.say({ open: "lists" })).toEqual({ ...among, body: hers("Food") });
+  expect(await sam.say({ open: "lists" })).toEqual({ ...among, fields: hers("Food") });
 });
 
 test("an agent comes through the door by a link of its member's own", async () => {
   const { at, agent, visit, peter, doc, milk, made } = await shopping();
-  const link = await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
-  expect(link.body).toEqual({
+  const link = await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
+  expect(link.fields).toEqual({
     name: "claude",
     colour: 1,
     path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/),
@@ -392,41 +410,41 @@ test("an agent comes through the door by a link of its member's own", async () =
   });
   // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
   expect(
-    (await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude code" } })).body,
+    (await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { name: "claude code" } })).fields,
   ).toEqual({
     name: "claude code",
     colour: 1,
-    path: link.body!.path,
+    path: link.fields!.path,
     until: null,
     ended: null,
   });
-  await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name: "claude" } });
+  await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { name: "claude" } });
   for (const [name, words] of [
     [" claude ", "nothing changed"],
     ["  ", "a link for an agent needs a name"],
   ])
-    expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: { name } })).toEqual({
+    expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { name } })).toEqual({
       doc: "members",
       no: words,
     });
   // named in the same write, the new one has the new name
   const [gone, again] = await peter.says(
-    { doc: "members", kind: "a-link", id: link.id, body: { name: "Claude", path: "" } },
+    { doc: "members", kind: "a-link", key: link.key, fields: { name: "Claude", path: "" } },
     2,
   );
-  expect([gone!.body, again!.body!.name]).toEqual([null, "Claude"]);
-  expect(await visit(link.body!.path, "POST")).toBe(401);
+  expect([gone!.fields, again!.fields!.name]).toEqual([null, "Claude"]);
+  expect(await visit(link.fields!.path, "POST")).toBe(401);
   Object.assign(link, again);
-  const claude = agent(link.body!.path);
+  const claude = agent(link.fields!.path);
   // a link opens its own way in and no other: an agent's no page, a person's no door
-  expect(await visit(link.body!.path.replace("/mcp/", "/in/"))).toBe(401);
+  expect(await visit(link.fields!.path.replace("/mcp/", "/in/"))).toBe(401);
   expect(await visit("/mcp/foo", "POST")).toBe(401);
 
   const hello = await claude.rpc("initialize", { protocolVersion: "2025-06-18" });
   expect(hello.result.protocolVersion).toBe("2025-06-18");
   // it says who you are and where to read the rest, once: the app's words are in the skill
   expect(hello.result.instructions).toBe(
-    `Documents, read and written by name. Your who here is agent/${link.id}. Before anything else, read_skill: it says how this door is used and what this app is.`,
+    `Docs, read and written by name. Your who here is agent/${link.key}. Before anything else, read_skill: it says how this door is used and what this app is.`,
   );
   expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
     "read_skill",
@@ -442,8 +460,8 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(skill).toContain("# A lightsail doc, through its door");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
-  const post = (body: string) => fetch(at + link.body!.path, { method: "POST", body });
-  expect((await fetch(at + link.body!.path)).status).toBe(405);
+  const post = (body: string) => fetch(at + link.fields!.path, { method: "POST", body });
+  expect((await fetch(at + link.fields!.path)).status).toBe(405);
   expect((await post("not json")).status).toBe(400);
   expect((await post("[]")).status).toBe(400);
   expect((await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }))).status).toBe(202);
@@ -451,41 +469,47 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect((await claude.rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-06-18");
   expect(await claude.call("list_docs")).toEqual(expect.arrayContaining(["lists", doc, "members"]));
   expect(await claude.call("read_doc", { doc })).toEqual(
-    expect.arrayContaining([{ kind: "an-item", id: milk.id, body: milk.body }]),
+    expect.arrayContaining([{ kind: "an-item", key: milk.key, fields: milk.fields }]),
   );
 
   // its write is heard on a page, and answered with what changed
-  const [bread] = await claude.call("add_thing", { doc, kind: "an-item", body: { text: "bread" } });
-  expect(bread).toEqual({ kind: "an-item", id: expect.any(Number), body: { text: "bread", done: 0, file: null } });
+  const [bread] = await claude.call("add_thing", { doc, kind: "an-item", fields: { text: "bread" } });
+  expect(bread).toEqual({ kind: "an-item", key: expect.any(Number), fields: { text: "bread", done: 0, file: null } });
   expect(await peter.next()).toEqual([{ doc, ...bread }]);
-  const ticked = { ...bread, body: { text: "bread", done: 1, file: null } };
-  expect(await claude.call("edit_thing", { doc, kind: "an-item", id: bread.id, body: { done: 1 } })).toEqual([ticked]);
-  expect(await claude.call("remove_thing", { doc, kind: "an-item", id: bread.id })).toEqual([{ ...bread, body: null }]);
+  const ticked = { ...bread, fields: { text: "bread", done: 1, file: null } };
+  expect(await claude.call("edit_thing", { doc, kind: "an-item", key: bread.key, fields: { done: 1 } })).toEqual([
+    ticked,
+  ]);
+  expect(await claude.call("remove_thing", { doc, kind: "an-item", key: bread.key })).toEqual([
+    { ...bread, fields: null },
+  ]);
   expect(await peter.next(2)).toEqual([
     { doc, ...ticked },
-    { doc, ...bread, body: null },
+    { doc, ...bread, fields: null },
   ]);
 
   // refused as a page is; and a verb without what it needs says so, and never does another's work
   const edit = (args: object) => claude.call("edit_thing", { doc, kind: "an-item", ...args });
-  // a write that did nothing says which nothing: no such thing, already so, no such document, not a thing
-  // that document takes, not taken away there
-  expect(await edit({ id: 999, body: { done: 1 } })).toEqual({ no: `there is no an-item 999 in ${doc}` });
-  expect(await edit({ id: milk.id, body: { text: milk.body!.text } })).toEqual({
+  // a write that did nothing says which nothing: no such thing, already so, no such doc, not a thing
+  // that doc takes, not taken away there
+  expect(await edit({ key: 999, fields: { done: 1 } })).toEqual({ no: `there is no an-item 999 in ${doc}` });
+  expect(await edit({ key: milk.key, fields: { text: milk.fields!.text } })).toEqual({
     no: "nothing changed: it is already so, or those fields are read, not written",
   });
-  expect(await claude.call("add_thing", { doc: "list/999", kind: "an-item", body: { text: "x" } })).toEqual({
-    no: "no document called list/999 is yours to write: see list_docs",
+  expect(await claude.call("add_thing", { doc: "list/999", kind: "an-item", fields: { text: "x" } })).toEqual({
+    no: "no doc called list/999 is yours to write: see list_docs",
   });
-  expect(await claude.call("add_thing", { doc, kind: "a-note", body: { text: "x" } })).toEqual({
+  expect(await claude.call("add_thing", { doc, kind: "a-note", fields: { text: "x" } })).toEqual({
     no: `nothing was added: ${doc} takes no such a-note from you`,
   });
-  expect(await claude.call("remove_thing", { doc: "lists", kind: "a-list", id: made.id })).toEqual({
-    no: `a-list ${made.id} isn't taken away through lists`,
+  expect(await claude.call("remove_thing", { doc: "lists", kind: "a-list", key: made.key })).toEqual({
+    no: `a-list ${made.key} isn't taken away through lists`,
   });
-  expect(await edit({ id: milk.id, body: { text: "" } })).toEqual({ no: "an item needs words" });
-  expect(await edit({ body: { text: "not an add" } })).toEqual({ no: "edit_thing needs id" });
-  expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a document is named in words" });
+  expect(await edit({ key: milk.key, fields: { text: "" } })).toEqual({ no: "an item needs words" });
+  expect(await edit({ fields: { text: "not an add" } })).toEqual({ no: "edit_thing needs key" });
+  // the words from before key and fields (todo 91) are no tool's: an edit by them is never an add
+  expect(await edit({ id: milk.key, body: { text: "not an add" } })).toEqual({ no: "edit_thing needs key" });
+  expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a doc is named in words" });
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
   expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
   await peter.quiet();
@@ -493,24 +517,24 @@ test("an agent comes through the door by a link of its member's own", async () =
   // an agent stands for its member, and is told no link: not its member's own, not one its member gave,
   // not another agent's. Nor does it deal in them: links are a person's to give
   const seen = await claude.call("read_doc", { doc: "members" });
-  expect(seen.map((t: Said) => [t.kind, t.body!.name, t.body!.me, t.body!.path ?? null])).toEqual([
+  expect(seen.map((t: Said) => [t.kind, t.fields!.name, t.fields!.me, t.fields!.path ?? null])).toEqual([
     ["a-member", "Peter", 1, null],
     ["a-member", "Sam", 0, null],
   ]);
   const members = (kind: string, body: object, id?: number) =>
-    claude.call(id ? "edit_thing" : "add_thing", { doc: "members", kind, body, ...(id ? { id } : {}) });
+    claude.call(id ? "edit_thing" : "add_thing", { doc: "members", kind, fields: body, ...(id ? { key: id } : {}) });
   expect(await members("a-member", { name: "Mallory" })).toEqual({ no: "an agent doesn't invite" });
   expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
   expect(await members("a-member", { path: "" }, 1)).toEqual({ no: "you replace only your own link, or one you gave" });
   // what it makes is its member's: a list it makes is Peter's
-  const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", body: { name: "By claude" } });
-  expect(mine.body).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
-  expect((await peter.next())[0]!.body).toEqual(mine.body); // Peter's page hears it, as his own
+  const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", fields: { name: "By claude" } });
+  expect(mine.fields).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
+  expect((await peter.next())[0]!.fields).toEqual(mine.fields); // Peter's page hears it, as his own
   // it names nobody, not even Peter, and removes nobody, though Peter may (todo 13)
-  expect(seen.map((t: Said) => t.body!.yours)).toEqual([0, 0]);
+  expect(seen.map((t: Said) => t.fields!.yours)).toEqual([0, 0]);
   expect(await members("a-member", { name: "Samantha" }, 2)).toEqual({ no: "an agent doesn't name members" });
   expect(await members("a-member", { name: "Pete" }, 1)).toEqual({ no: "an agent doesn't name members" });
-  expect(await claude.call("remove_thing", { doc: "members", kind: "a-member", id: 2 })).toEqual({
+  expect(await claude.call("remove_thing", { doc: "members", kind: "a-member", key: 2 })).toEqual({
     no: "an agent doesn't remove members",
   });
   expect(await members("a-member", { name: " Peter " }, 1)).toEqual({
@@ -518,8 +542,11 @@ test("an agent comes through the door by a link of its member's own", async () =
   });
 
   // the link taken away, the door is shut
-  expect(await peter.say({ doc: "members", kind: "a-link", id: link.id, body: null })).toEqual({ ...link, body: null });
-  expect(await visit(link.body!.path, "POST")).toBe(401);
+  expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: null })).toEqual({
+    ...link,
+    fields: null,
+  });
+  expect(await visit(link.fields!.path, "POST")).toBe(401);
 });
 
 test("a socket is held to what a page may send", async () => {
@@ -529,33 +556,39 @@ test("a socket is held to what a page may send", async () => {
     peter.raw(frame);
     expect(await peter.next()).toEqual([{ no: "that isn't a message" }]);
   }
-  // a write names its document and its kind, and a body is fields
-  expect(await peter.say({ kind: "an-item", body: { text: "x" } })).toEqual({
-    no: "a write names its document and its kind",
+  // a write names its doc and its kind, and its fields are named
+  expect(await peter.say({ kind: "an-item", fields: { text: "x" } })).toEqual({
+    no: "a write names its doc and its kind",
   });
-  for (const body of ["milk", ["milk"], 7])
-    expect(await peter.say({ ...milk, body })).toEqual({ doc, no: "a body is a set of named fields" });
+  for (const fields of ["milk", ["milk"], 7])
+    expect(await peter.say({ ...milk, fields })).toEqual({ doc, no: "fields are a set of named values" });
+  // a page from before key and fields would add where it means to change: it is told to load again (todo 91)
+  for (const old of [{ id: 1 }, { body: { text: "x" } }])
+    expect(await peter.say({ doc, kind: "an-item", ...old })).toEqual({
+      doc,
+      no: "This page is from before an update: load it again.",
+    });
 
   // a refusal the app has no words for is never said in the store's
   db.run(
     `create trigger boom instead of insert on doc_list when new.kind = 'a-boom' begin insert into nowhere values (1); end`,
   );
   const logged = spyOn(console, "error").mockImplementation(() => {});
-  expect(await peter.say({ doc, kind: "a-boom", body: {} })).toEqual({ doc, no: "that couldn't be written" });
+  expect(await peter.say({ doc, kind: "a-boom", fields: {} })).toEqual({ doc, no: "that couldn't be written" });
   expect(logged.mock.calls[0]).toEqual(["a write the app has no words for:", "no such table: main.nowhere"]);
   logged.mockRestore();
 
   // a write is kept though nobody has open what it changed: nothing is said, and nothing is called a refusal
   peter.send({ close: doc });
-  peter.send({ ...milk, body: { done: 1 } });
+  peter.send({ ...milk, fields: { done: 1 } });
   await peter.quiet();
-  expect(db.query(`select done from item where id = ?`).get(milk.id!)).toEqual({ done: 1 });
+  expect(db.query(`select done from item where id = ?`).get(milk.key!)).toEqual({ done: 1 });
 
-  // only so many documents on one page
+  // only so many docs on one page
   for (let n = 3; n <= OPEN; n++) peter.send({ open: `nothing/${n}` });
   expect(await peter.say({ open: "one too many" })).toEqual({
     doc: "one too many",
-    no: "too many documents are open on this page",
+    no: "too many docs are open on this page",
   });
 
   // a socket comes from this site's pages alone, and only as a socket
@@ -567,21 +600,21 @@ test("a socket is held to what a page may send", async () => {
 
 test("a page still open is closed once its link opens nothing", async () => {
   const { db, visit, page, peter } = await shopping();
-  const invite = (name: string) => peter.say({ doc: "members", kind: "a-member", body: { name } });
+  const invite = (name: string) => peter.say({ doc: "members", kind: "a-member", fields: { name } });
   // a link replaced: the page it opened is closed before it can hear the new one, though it sends nothing
   const lukes = await invite("Luke");
-  const luke = await page(lukes.body!.path.slice(4));
+  const luke = await page(lukes.fields!.path.slice(4));
   await luke.says({ open: "members" }, 2);
-  const replaced = await peter.say({ doc: "members", kind: "a-member", id: lukes.id, body: { path: "" } });
+  const replaced = await peter.say({ doc: "members", kind: "a-member", key: lukes.key, fields: { path: "" } });
   expect(await luke.closed).toBe(4401);
-  expect(JSON.stringify(luke.heard)).not.toContain(replaced.body!.path);
-  expect(await visit(lukes.body!.path)).toBe(401);
+  expect(JSON.stringify(luke.heard)).not.toContain(replaced.fields!.path);
+  expect(await visit(lukes.fields!.path)).toBe(401);
 
   // a link that goes by no write of anyone's: what its page sends next closes it, unwritten
   const mos = await invite("Mo");
-  const mo = await page(mos.body!.path.slice(4));
-  db.run(`delete from member_link where who = ?`, [mos.id!]);
-  mo.send({ doc: "members", kind: "a-member", body: { name: "Mallory" } });
+  const mo = await page(mos.fields!.path.slice(4));
+  db.run(`delete from member_link where who = ?`, [mos.key!]);
+  mo.send({ doc: "members", kind: "a-member", fields: { name: "Mallory" } });
   expect(await mo.closed).toBe(4401);
   expect(db.query(`select name from member order by id`).all()).toEqual([
     { name: "Peter" },
@@ -631,8 +664,8 @@ test("with a key said, a link is kept sealed: the store holds none as it is, and
   const { db, page } = start("a key");
   const root = await page("foo");
   await root.say({ open: "members" });
-  const sams = await root.say({ doc: "members", kind: "a-member", body: { name: "Sam" } });
-  const link = sams.body!.path.slice(4);
+  const sams = await root.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const link = sams.fields!.path.slice(4);
   // all that's in the store, as a copy of its file would have it, says neither link
   const copy = Buffer.from(db.serialize()).toString("latin1");
   expect([copy.includes(link), copy.includes("foo"), copy.includes("sealed.")]).toEqual([false, false, true]);
@@ -660,49 +693,49 @@ test("a link made for an agent may have an end", async () => {
   const no = (words: string) => ({ doc: "members", no: words });
   const greets = async (path: string) => (await agent(path).rpc("initialize")).result?.serverInfo.name ?? null;
   // an end is a moment, said whole
-  expect(await peter.say({ doc: "members", kind: "a-link", body: { name: "claude", until: "tomorrow" } })).toEqual(
+  expect(await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude", until: "tomorrow" } })).toEqual(
     no("until is a moment, as 2027-01-31T00:00:00Z"),
   );
   // made with its end already past, it opens nothing, and says it has ended
   const link = await peter.say({
     doc: "members",
     kind: "a-link",
-    body: { name: "claude", until: "2000-01-01T00:00:00Z" },
+    fields: { name: "claude", until: "2000-01-01T00:00:00Z" },
   });
-  expect(link.body).toMatchObject({ until: "2000-01-01T00:00:00Z", ended: 1 });
-  expect(await greets(link.body!.path)).toBeNull();
+  expect(link.fields).toMatchObject({ until: "2000-01-01T00:00:00Z", ended: 1 });
+  expect(await greets(link.fields!.path)).toBeNull();
   // given a later end it opens again; an end that is no moment is refused
-  const edit = (body: object) => peter.say({ doc: "members", kind: "a-link", id: link.id, body });
-  expect((await edit({ until: "2999-01-01T00:00:00Z" })).body).toMatchObject({ ended: null });
-  expect(await greets(link.body!.path)).toBe("lightsail");
+  const edit = (body: object) => peter.say({ doc: "members", kind: "a-link", key: link.key, fields: body });
+  expect((await edit({ until: "2999-01-01T00:00:00Z" })).fields).toMatchObject({ ended: null });
+  expect(await greets(link.fields!.path)).toBe("lightsail");
   expect(await edit({ until: "2999-01-01" })).toEqual(no("until is a moment, as 2027-01-31T00:00:00Z"));
   // replaced, it keeps its end; with none, it doesn't end
-  const [gone, anew] = await peter.says({ doc: "members", kind: "a-link", id: link.id, body: { path: "" } }, 2);
-  expect([gone!.body, anew!.body!.until]).toEqual([null, "2999-01-01T00:00:00Z"]);
-  expect((await peter.say({ doc: "members", kind: "a-link", id: anew!.id, body: { until: null } })).body).toMatchObject(
-    { until: null, ended: null },
-  );
-  expect(await greets(anew!.body!.path)).toBe("lightsail");
+  const [gone, anew] = await peter.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
+  expect([gone!.fields, anew!.fields!.until]).toEqual([null, "2999-01-01T00:00:00Z"]);
+  expect(
+    (await peter.say({ doc: "members", kind: "a-link", key: anew!.key, fields: { until: null } })).fields,
+  ).toMatchObject({ until: null, ended: null });
+  expect(await greets(anew!.fields!.path)).toBe("lightsail");
 });
 
 test("an invitation may be an agent's: a member itself, who comes in by the door and is told no link", async () => {
   const { agent, visit, peter } = await shopping();
-  const bot = await peter.say({ doc: "members", kind: "a-member", body: { name: "Robin", agent: 1 } });
-  const path: string = bot.body!.path;
-  expect(bot.body).toMatchObject({ name: "Robin", agent: 1, by: "Peter" });
+  const bot = await peter.say({ doc: "members", kind: "a-member", fields: { name: "Robin", agent: 1 } });
+  const path: string = bot.fields!.path;
+  expect(bot.fields).toMatchObject({ name: "Robin", agent: 1, by: "Peter" });
   expect(path).toMatch(/^\/mcp\/[0-9a-f]{32}$/);
   expect(await visit(path.replace("/mcp/", "/in/"))).toBe(401);
   const robin = agent(path);
   const seen = (await robin.call("read_doc", { doc: "members" })) as Said[];
-  expect(seen.map((m) => [m.body!.name, m.body!.me, m.body!.path])).toEqual([
+  expect(seen.map((m) => [m.fields!.name, m.fields!.me, m.fields!.path])).toEqual([
     ["Peter", 0, null],
     ["Sam", 0, null],
     ["Robin", 1, null],
   ]);
   // it is a member: what it makes is its own; and it invites nobody, and gives no link
-  const [made] = await robin.call("add_thing", { doc: "lists", kind: "a-list", body: { name: "Robin's" } });
-  expect(made.body).toMatchObject({ by: "Robin", mine: 1 });
-  const members = (kind: string) => robin.call("add_thing", { doc: "members", kind, body: { name: "another" } });
+  const [made] = await robin.call("add_thing", { doc: "lists", kind: "a-list", fields: { name: "Robin's" } });
+  expect(made.fields).toMatchObject({ by: "Robin", mine: 1 });
+  const members = (kind: string) => robin.call("add_thing", { doc: "members", kind, fields: { name: "another" } });
   expect(await members("a-member")).toEqual({ no: "an agent doesn't invite" });
   expect(await members("a-link")).toEqual({ no: "links are a person's to give" });
 });
@@ -716,7 +749,7 @@ test("another key than a store's links were sealed with is said at the start; a 
   first.server.stop(true);
   first.db.close();
   expect(() => lists(file, 0, "foo", "another key")).toThrow(
-    "LINK_KEY isn't the key 1 of this store's links were sealed with",
+    "LINK_KEY isn't the secret 1 of this store's links were sealed with",
   );
   // the key lost, the links it sealed are taken out, and each member has a new one
   const store = new Database(file);
@@ -781,13 +814,13 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   expect([runs, fresh.query(`select count(*) n from brought_forward`).get()]).toEqual([1, { n: 2 }]);
 });
 
-test("a key is said once for a store: asked again it is the same, and said two ways it stops", async () => {
+test("a secret is said once for a store: asked again it is the same, and said two ways it stops", async () => {
   const { members } = await import("lightsail/members");
   const { plain } = await import("lightsail/seal");
   const sql = "";
   // said to the members, the join has it without being told
   const sealed = new Database(":memory:");
-  members(sealed, sql, { key: "a key", root: "foo" });
+  members(sealed, sql, { secret: "a key", root: "foo" });
   expect(lightsail(sealed).who("foo")).toBe(1);
   expect(lightsail(sealed, "a key").who("foo")).toBe(1);
   // half an app sealing and half not would open nothing and say nothing: it says so, either way round
@@ -807,7 +840,7 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   const { members } = await import("lightsail/members");
   const { door } = await import("lightsail/door");
   // the skill is written for its reader: here, by their name; a member named Nobody is told nothing of their own
-  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, id, body) as
+  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, key, fields) as
     select a.who, 'skill', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
     from asks a join member m on m.id = a.member where m.name <> 'Nobody' union all
     select a.who, 'skill', 'a-word', 2, json_object('text', 'They may do anything.')
@@ -816,8 +849,8 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   members(db, sql, { root: "foo" });
   const s = lightsail(db);
   // Root makes a link for an agent, as the members' panel does: the agent reads as Root
-  s.write(1, { doc: "members", kind: "a-link", body: { name: "claude" } });
-  const path = s.open(1, "members").find((t) => t.kind === "a-link")!.body!.path as string;
+  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const path = s.open(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
   s.close(1, ["members"]);
   const skill = async (said: string) => {
     const server = Bun.serve({ port: 0, routes: { "/mcp/:link": door(s, said) } });
@@ -852,13 +885,13 @@ test("with no key said a store is plain SQLite: read by anything that reads SQLi
   const read = (key: string) => {
     const file = `${dir}/lightsail-plain-${process.pid}-${key || "none"}.sqlite`;
     const { db, server } = lists(file, 0, "foo", key);
-    db.run(`insert into doc_members (who, doc, kind, body) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
+    db.run(`insert into doc_members (who, doc, kind, fields) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
     server.stop(true);
     db.close();
     // another connection, as `sqlite3` or a backup tool would be: it knows nothing of lightsail
     const other = new Database(file);
     try {
-      return other.query(`select count(*) n from document where who = 1 and doc = 'members'`).get();
+      return other.query(`select count(*) n from docs where who = 1 and doc = 'members'`).get();
     } finally {
       other.close();
       require("node:fs").rmSync(file, { force: true });
@@ -878,7 +911,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
     (await fetch(`http://localhost:${port}/mcp/${link}`, { method: "POST", body: "{}" })).status;
   // no key: among people who trust each other, a link is kept as it is, and SQL's `seal` says what it's given
   const plain = lists(file, 0, "foo");
-  plain.db.run(`insert into doc_members (who, doc, kind, body) values (1, 'members', 'a-link', '{"name":"claude"}')`);
+  plain.db.run(`insert into doc_members (who, doc, kind, fields) values (1, 'members', 'a-link', '{"name":"claude"}')`);
   const { token } = plain.db
     .query<{ token: string }, []>(`select token from member_link where label = 'claude'`)
     .get()!;
@@ -910,8 +943,8 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
     .query<{ token: string }, []>(`select unseal(token) token from member_link where who = 2 and label is null`)
     .get()!.token;
   const tricky = `Say "hi" & <b>bold</b> &amp;`;
-  const second = await peter.say({ doc: "lists", kind: "a-list", body: { name: tricky } });
-  await peter.say({ doc: "members", kind: "a-link", body: { name: "claude" } });
+  const second = await peter.say({ doc: "lists", kind: "a-list", fields: { name: tricky } });
+  await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
 
   const get = async (link?: string) => {
     const res = await fetch(`${at}/`, link ? { headers: { cookie: `link=${link}` } } : undefined);
@@ -942,7 +975,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(p.res.headers.get("cache-control")).toBe("no-store");
   const pRevs = revs(p.html);
   expect([typeof pRevs.lists, typeof pRevs.members, pRevs.list]).toEqual(["string", "string", null]);
-  expect(p.html).toContain(`key="${made.id}"`);
+  expect(p.html).toContain(`key="${made.key}"`);
   expect(p.html).toContain(`name="Shopping"`);
   expect(p.html).toContain(`name="Say &quot;hi&quot; &amp; &lt;b&gt;bold&lt;/b&gt; &amp;amp;"`);
   expect(p.html).toContain(`name="claude"`);
@@ -959,7 +992,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   const fresh = await page("foo");
   fresh.send({ open: "lists", rev: pRevs.lists });
   await fresh.quiet();
-  const third = await peter.say({ doc: "lists", kind: "a-list", body: { name: "Later" } });
+  const third = await peter.say({ doc: "lists", kind: "a-list", fields: { name: "Later" } });
   expect(await fresh.next()).toEqual([third]);
 
   // stale rev: sends clear and every current thing
@@ -1004,20 +1037,20 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
   const db = new Database(":memory:");
   const { members } = require("lightsail/members");
   const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
-  // a second document whose things are of the same kind as a list's, with a rule of its own
+  // a second doc whose things are of the same kind as a list's, with a rule of its own
   const pantry = `create table if not exists jar (id integer primary key, text, done default 0);
     drop view if exists doc_pantry;
-    create view doc_pantry (who, doc, kind, id, body) as
+    create view doc_pantry (who, doc, kind, key, fields) as
       select a.who, 'pantry', 'an-item', j.id, json_object('text', j.text, 'done', j.done) from asks a, jar j;
     create trigger tick_jar instead of update on doc_pantry when new.kind = 'an-item' begin
-      update jar set done = new.body ->> 'done' where id = old.id;
+      update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
   members(db, `${sql}\n${pantry}`, { root: "foo" });
   const s = lightsail(db);
-  s.write(1, { doc: "lists", kind: "a-list", body: { name: "Shop" } });
-  s.write(1, { doc: "list/1", kind: "an-item", body: { text: "milk" } });
+  s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
+  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk" } });
   db.run(`insert into jar (text) values ('rice')`);
-  s.write(1, { doc: "pantry", kind: "an-item", id: 1, body: { done: 1 } });
+  s.write(1, { doc: "pantry", kind: "an-item", key: 1, fields: { done: 1 } });
   expect(db.query(`select text, done from item`).all()).toEqual([{ text: "milk", done: 0 }]);
   expect(db.query(`select text, done from jar`).all()).toEqual([{ text: "rice", done: 1 }]);
 });
@@ -1025,11 +1058,11 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
 test("three lists open are asked of their own view together, and a name no view says is asked of none", async () => {
   const { peter, doc, milk } = await shopping();
   for (const name of ["Garden", "Cellar"]) {
-    const { id } = await peter.say({ doc: "lists", kind: "a-list", body: { name } });
+    const { key: id } = await peter.say({ doc: "lists", kind: "a-list", fields: { name } });
     await peter.say({ open: `list/${id}` });
   }
   for (const nowhere of ["nowhere/1", "nowhere/2", "nowhere/3"]) peter.send({ open: nowhere });
-  const done = { ...milk, body: { text: "milk", done: 1, file: null } };
-  expect(await peter.say({ doc, kind: "an-item", id: milk.id, body: { done: 1 } })).toEqual(done);
+  const done = { ...milk, fields: { text: "milk", done: 1, file: null } };
+  expect(await peter.say({ doc, kind: "an-item", key: milk.key, fields: { done: 1 } })).toEqual(done);
   await peter.quiet();
 });

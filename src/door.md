@@ -6,11 +6,11 @@ Your link is a member's: you see and may change what that member does, no more.
 
 - `list_docs` names the docs you can read. A doc you can't read isn't there for you:
   `read_doc` of it answers `[]`, as an empty one does.
-- `read_doc` answers a doc's things. Each is a `kind`, an `id` and a `body` of fields:
-  `{"kind": "an-item", "id": 2, "body": {"text": "bread", "done": 0}}`.
+- `read_doc` answers a doc's things. Each is a `kind`, a `key` and its `fields`:
+  `{"kind": "an-item", "key": 2, "fields": {"text": "bread", "done": 0}}`.
 - A thing can hold others: a field that is a thing, or a list of them, as an aisle holds its items:
-  `{"kind": "an-aisle", "id": 3, "body": {"name": "dairy", "items": [{"kind": "an-item", "id": 7, …}]}}`.
-  A thing held is still a thing of its own: edit it by its own `kind` and `id`, through the doc
+  `{"kind": "an-aisle", "key": 3, "fields": {"name": "dairy", "items": [{"kind": "an-item", "key": 7, …}]}}`.
+  A thing held is still a thing of its own: edit it by its own `kind` and `key`, through the doc
   you read it in, wherever it stands.
 - The same thing can be in two docs. Others change them while you work, on their pages:
   read again before a write if a while has passed.
@@ -19,25 +19,25 @@ Your link is a member's: you see and may change what that member does, no more.
 
 A write names the doc it goes through, and the kind of thing.
 
-- `add_thing`: its `body`, the fields you know. It is given its id.
-- `edit_thing`: its `id`, and a `body` of only the fields that change.
-- `remove_thing`: its `id`.
+- `add_thing`: its `fields`, those you know. It is given its key.
+- `edit_thing`: its `key`, and `fields`: only those that change.
+- `remove_thing`: its `key`.
 
 Each answers what changed in that doc, as `read_doc` shows a thing; a thing that has gone
-has `"body": null`. A thing moved into another (an item put in an aisle) isn't gone: it is told
+has `"fields": null`. A thing moved into another (an item put in an aisle) isn't gone: it is told
 inside what holds it now. Every page open on it has the change at once.
 
-A field that says `file:…` names a file the app keeps (a picture, a document). A person gives a thing
+A field that says `file:…` names a file the app keeps (a picture, a letter). A person gives a thing
 its file at their page; where the door offers `file_path`, you may too (Files, below). You may write a name you have read into another thing of
 the same doc, or take it off by writing `null`.
 
-Some fields follow from others (a count, somebody's name beside their id, the things a thing holds).
+Some fields follow from others (a count, somebody's name beside their key, the things a thing holds).
 They are read, never written: a write of one changes nothing. Change what a thing holds by writing
 the things held (an item's `aisle`), not the holder.
 
 ## Files
 
-Where the door offers `file_path`, a thing may hold a file: a field of its body that reads
+Where the door offers `file_path`, a thing may hold a file: a field of its own that reads
 `file:<name>`. `file_path` answers two paths, good for a few minutes:
 
 - `keep`: PUT the file's bytes there, with `NAME` its name (`photo.jpg`). The answer is its name as
@@ -50,11 +50,11 @@ A refusal changes nothing and says why. Never make the same write twice.
 
 - In the app's words (as it might be `only its maker names a list`): that write isn't yours to
   make. Do what the words say, or tell your person.
-- `no document called … is yours to write`: the name is wrong, or it isn't shared with you.
+- `no doc called … is yours to write`: the name is wrong, or it isn't shared with you.
   `list_docs` names the ones you have.
-- `there is no <kind> <id> in <doc>`: it has gone, or it was never in that doc. Read it again.
+- `there is no <kind> <key> in <doc>`: it has gone, or it was never in that doc. Read it again.
 - `nothing was added: <doc> takes no such <kind> from you`: that kind isn't added there (or
   that one is there already). `read_doc` shows the kinds a doc holds.
-- `<kind> <id> isn't taken away through <doc>`: the same thing is in another doc, and is
+- `<kind> <key> isn't taken away through <doc>`: the same thing is in another doc, and is
   removed there.
 - `nothing changed: it is already so, or those fields are read, not written`.

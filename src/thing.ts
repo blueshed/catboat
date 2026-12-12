@@ -1,5 +1,5 @@
-// A thing in a document, drawn: what an app's own elements are made from. Its attributes are its body. It
-// never writes itself: it asks, by a `write` event the document it's in hears. How things look is page.css
+// A thing in a doc, drawn: what an app's own elements are made from. Its attributes are its fields. It
+// never writes itself: it asks, by a `write` event the doc it's in hears. How things look is page.css
 // beside this, and the app's own stylesheet, by their parts.
 
 import type { LightsailDoc } from "./lightsail-doc.ts";
@@ -7,8 +7,9 @@ import type { LightsailDoc } from "./lightsail-doc.ts";
 /** A kind's display, parsed once and copied into each of its elements. */
 export const template = (html: string) => Object.assign(document.createElement("template"), { innerHTML: html });
 
-/** A small button that takes the thing away. */
-export const drop = (label: string) => `<button part="does drop" aria-label="${label}" title="${label}">×</button>`;
+/** A small button that takes the thing away: at once, or, saying `sure`, when tapped twice (`twice`). */
+export const drop = (label: string, sure = "") =>
+  `<button part="does drop" aria-label="${label}" title="${label}"${sure && ` data-sure="${sure}"`}>×</button>`;
 
 /** A question asked before an irreversible action (`{name}` is its name), in a dialog of its own, never the
  * browser's, which isn't shown everywhere. Laid out as Apple's guidelines say: its buttons to the right, what
@@ -44,12 +45,14 @@ export abstract class Thing extends HTMLElement {
   constructor(display: HTMLTemplateElement) {
     super();
     this.root.append(display.content.cloneNode(true));
-    // a field left shows what the document says, which may have changed while someone was in it (`fillIn`)
+    // a field left shows what the doc says, which may have changed while someone was in it (`fillIn`)
     this.root.addEventListener("focusout", () => this.attributeChangedCallback());
-    // × takes it away: at once, or asked first where its display has the question (`asks`)
-    const drop = this.root.querySelector(`[part~="drop"]`);
+    // × takes it away: at once, asked first where its display has the question (`asks`), or tapped twice where
+    // it says what it asks (`drop(label, sure)`)
+    const drop = this.root.querySelector<HTMLElement>(`[part~="drop"]`);
     if (drop) {
       if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
+      else if (drop.dataset.sure) this.twice(drop, null, drop.dataset.sure);
       else drop.addEventListener("click", () => this.write(null));
     }
   }
@@ -62,7 +65,7 @@ export abstract class Thing extends HTMLElement {
     this.#due = true;
     queueMicrotask(() => {
       this.#due = false;
-      // off the page, it is in no document, and draws when it is put in one (review 016)
+      // off the page, it is in no doc, and draws when it is put in one (review 016)
       if (this.isConnected) this.render();
       else this.#owed = true;
     });
@@ -80,7 +83,7 @@ export abstract class Thing extends HTMLElement {
   protected render() {}
 
   /** Show a value in a field, unless someone is in it: what they are typing is theirs until they leave it, and
-   * then the field shows what the document says. */
+   * then the field shows what the doc says. */
   protected fillIn(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
     if (this.root.activeElement !== field) field.value = value;
   }
@@ -90,14 +93,14 @@ export abstract class Thing extends HTMLElement {
     return this.root.querySelector<T>(`[part~="${part}"]`)!;
   }
 
-  /** The document it is in: what keeps a file for it (`keep`), and says where one it holds is read (`href`). */
+  /** The doc it is in: what keeps a file for it (`keep`), and says where one it holds is read (`href`). */
   protected get doc() {
     return this.closest<LightsailDoc>("lightsail-doc")!;
   }
 
-  /** Ask for some of its body to change, or (null) to be taken away. */
-  protected write(body: Record<string, unknown> | null) {
-    this.dispatchEvent(new CustomEvent("write", { detail: body, bubbles: true }));
+  /** Ask for some of its fields to change, or (null) to be taken away. */
+  protected write(fields: Record<string, unknown> | null) {
+    this.dispatchEvent(new CustomEvent("write", { detail: fields, bubbles: true }));
   }
 
   /** Wire `trigger` to ask in the thing's `<dialog part="ask">` and send `write` when answered sure. */
@@ -117,6 +120,32 @@ export abstract class Thing extends HTMLElement {
     dialog.addEventListener("close", () => dialog.returnValue && this.write(write));
   }
 
+  /** Wire `trigger` to ask where it stands, for something small that a dialog would make too much of: tapped once it
+   * says `sure` (its part `armed`), and tapped again it sends `write`. Left, Escape, or three seconds unanswered,
+   * and it is as it was. */
+  protected twice(trigger: HTMLElement, write: Record<string, unknown> | null, sure = "Confirm") {
+    type Said = [words: string, label: string | null, part: string];
+    const was: Said = [trigger.textContent, trigger.getAttribute("aria-label"), trigger.getAttribute("part")!];
+    const say = ([words, label, part]: Said) => {
+      trigger.textContent = words;
+      if (label) trigger.setAttribute("aria-label", label);
+      trigger.setAttribute("part", part);
+    };
+    let armed: ReturnType<typeof setTimeout> | undefined;
+    const disarm = () => {
+      clearTimeout(armed);
+      armed = undefined;
+      say(was);
+    };
+    trigger.addEventListener("click", () => {
+      if (armed) return void (disarm(), this.write(write));
+      say([sure, was[1] && sure, `${was[2]} armed`]);
+      armed = setTimeout(disarm, 3000);
+    });
+    trigger.addEventListener("blur", () => armed && disarm());
+    trigger.addEventListener("keydown", (e) => e.key === "Escape" && armed && disarm());
+  }
+
   /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed):
    * that is said too, never thrown. */
   protected copy(name = this.getAttribute("name")) {
@@ -128,35 +157,35 @@ export abstract class Thing extends HTMLElement {
     );
   }
 
-  /** A field its name (or `key`) is written in, where it stands: a change of it asks for one write. Until the
-   * document says so, the field says what the document says. */
-  protected names(field: HTMLInputElement, key = "name", blank = false) {
-    this.#edits(field, key, (words) => (blank || words ? words : undefined));
+  /** An input its name (or the field `name`) is written in, where it stands: a change of it asks for one write.
+   * Until the doc says so, the input says what the doc says. */
+  protected names(field: HTMLInputElement, name = "name", blank = false) {
+    this.#edits(field, name, (words) => (blank || words ? words : undefined));
   }
 
   /** A field a whole number is written in, as `names` is for words: what isn't one writes nothing. */
-  protected counts(field: HTMLInputElement, key: string) {
-    this.#edits(field, key, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
+  protected counts(field: HTMLInputElement, name: string) {
+    this.#edits(field, name, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
   }
 
-  /** A field `key` is written in, read by `read` (nothing: not written). */
-  #edits(field: HTMLInputElement, key: string, read: (words: string) => string | number | undefined) {
+  /** An input the field `name` is written in, read by `read` (nothing: not written). */
+  #edits(field: HTMLInputElement, name: string, read: (words: string) => string | number | undefined) {
     field.addEventListener("change", () => {
       const value = read(field.value.trim());
-      field.value = this.getAttribute(key) ?? "";
-      if (value !== undefined && String(value) !== field.value) this.write({ [key]: value });
+      field.value = this.getAttribute(name) ?? "";
+      if (value !== undefined && String(value) !== field.value) this.write({ [name]: value });
     });
     // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
-      if (e.key === "Escape") field.value = this.getAttribute(key) ?? "";
+      if (e.key === "Escape") field.value = this.getAttribute(name) ?? "";
       if (e.key === "Enter" || e.key === "Escape") field.blur();
     });
   }
 
-  /** Show its name (or `key`) in that field, to be changed only by who may. */
-  protected named(field: HTMLInputElement, mine: boolean, key = "name") {
-    this.fillIn(field, this.getAttribute(key) ?? "");
+  /** Show its name (or the field `name`) in that input, to be changed only by who may. */
+  protected named(field: HTMLInputElement, mine: boolean, name = "name") {
+    this.fillIn(field, this.getAttribute(name) ?? "");
     field.size = Math.max(field.value.length, field.placeholder.length, 1);
     field.readOnly = !mine;
   }

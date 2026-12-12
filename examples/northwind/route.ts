@@ -18,7 +18,7 @@ import { route as open } from "lightsail/route";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** A refusal (a document's `no`), or a notice (a thing's `said`), in the page's one line of words. */
+/** A refusal (a doc's `no`), or a notice (a thing's `said`), in the page's one line of words. */
 export const say = (words: string, ok = false) => {
   $("no").textContent = words;
   $("no").toggleAttribute("ok", ok);
@@ -29,10 +29,10 @@ addEventListener("write", () => say(""));
 // a route opened starts with nothing said
 addEventListener("hashchange", () => say(""));
 
-/** Open the route's documents (`lightsail/route`), and keep the orders newest first. */
+/** Open the route's docs (`lightsail/route`), and keep the orders newest first. */
 export function route(...args: Parameters<typeof open>) {
   open(...args);
-  // a new order goes where the view says orders go, newest first: lightsail puts a thing new at a document's
+  // a new order goes where the view says orders go, newest first: lightsail puts a thing new at a doc's
   // top at its end (todo 68)
   const newest = new MutationObserver((changes) => {
     for (const change of changes)

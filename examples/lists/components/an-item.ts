@@ -4,7 +4,7 @@ const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>` +
     `<a part="file" target="_blank" rel="noopener"><img part="picture" hidden /><span part="type"></span></a>` +
     `<button part="does attach" aria-label="Give it a file" title="Give it a file">${icon(CLIP, "clip")}</button>` +
-    `<input part="pick" type="file" aria-label="A file for this item" hidden />${drop("Remove")}`,
+    `<input part="pick" type="file" aria-label="A file for this item" hidden />${drop("Remove", "Remove?")}`,
 );
 
 /** What a browser draws as a picture, by how a file's name ends. */
@@ -23,7 +23,7 @@ export class AnItem extends Thing {
     this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
     const pick = this.$<HTMLInputElement>("pick");
     this.$("attach").addEventListener("click", () => pick.click());
-    // the file is kept first, and then the item says it holds it: a refusal of either is the document's to say
+    // the file is kept first, and then the item says it holds it: a refusal of either is the doc's to say
     pick.addEventListener("change", async () => {
       const [file] = pick.files!;
       pick.value = "";

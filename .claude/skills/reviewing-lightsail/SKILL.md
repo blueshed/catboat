@@ -44,7 +44,7 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 ## `spec`: is it buildable and lean?
 
 - Does it say **what**, and leave **how** to the coder? Internal names only where the contract needs them (the
-  `document` view, the `link` table, the kinds).
+  `docs` view, the `link` table, the kinds).
 - Is every "X or Y" settled?
 - Is anything there for a future need? It goes to `todo.jsonl` instead.
 - Are its tests about behaviour, including what must not happen, for every role acting on others and on itself?

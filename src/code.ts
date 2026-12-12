@@ -54,7 +54,7 @@ export class Part extends HTMLElement {
   draw() {
     const name = this.getAttribute("key") ?? "";
     const code = this.getAttribute("code");
-    // a thing is put in its document before it is told what it holds: until then there is nothing to draw
+    // a thing is put in its doc before it is told what it holds: until then there is nothing to draw
     if (code == null || code === this.#drawn || !/\.(css|js)$/.test(name)) return;
     this.#drawn = code;
     if (name.endsWith(".js")) return this.run(name, code);

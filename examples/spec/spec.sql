@@ -32,14 +32,14 @@ select p.id, p.spec, p.by, p.text,
     where o.id <> p.by and not exists (select 1 from tick t where t.point = p.id and t.by = o.id) order by o.id))
 from point p;
 
--- Each document is a view of its own: `specs`, and each `spec/<id>`.
+-- Each doc is a view of its own: `specs`, and each `spec/<id>`.
 -- a spec among the specs says how many of its points wait for me
-create view doc_specs (who, doc, kind, id, body) as
+create view doc_specs (who, doc, kind, key, fields) as
 select m.id, 'specs', 'a-spec', s.id, json_object('name', s.name, 'waiting', nullif((select count(*) from point p
     where p.spec = s.id and p.by <> m.id and not exists (select 1 from tick t where t.point = p.id and t.by = m.id)), 0))
   from member m join spec s;
 
-create view doc_spec (who, doc, kind, id, body) as
+create view doc_spec (who, doc, kind, key, fields) as
 select m.id, 'spec/' || s.id, 'the-spec', s.id, json_object('name', s.name, 'mine', s.maker = m.id)
   from member m join spec s
 union all
@@ -61,23 +61,23 @@ end;
 
 -- Specs: made by anyone, named and deleted by their maker. A spec deleted takes its points and their ticks.
 create trigger make_spec instead of insert on doc_specs when new.doc = 'specs' and new.kind = 'a-spec' begin
-  insert into spec (name, maker) values (trim(new.body ->> 'name'), new.who);
+  insert into spec (name, maker) values (trim(new.fields ->> 'name'), new.who);
 end;
 
 create trigger name_spec instead of update on doc_spec when new.kind = 'the-spec' begin
-  select raise(abort, 'only its maker names a spec') where not old.body ->> 'mine';
-  update spec set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
+  select raise(abort, 'only its maker names a spec') where not old.fields ->> 'mine';
+  update spec set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
 end;
 
 create trigger drop_spec instead of delete on doc_spec when old.kind = 'the-spec' begin
-  select raise(abort, 'only its maker deletes a spec') where not old.body ->> 'mine';
-  delete from spec where id = old.id;
+  select raise(abort, 'only its maker deletes a spec') where not old.fields ->> 'mine';
+  delete from spec where id = old.key;
 end;
 
--- Points. Said by anyone, and then theirs: the spec comes from what the sayer sees in the document.
+-- Points. Said by anyone, and then theirs: the spec comes from what the sayer sees in the doc.
 create trigger say_point instead of insert on doc_spec when new.kind = 'a-point' begin
   insert into point (spec, by, text)
-    select id, new.who, trim(new.body ->> 'text') from doc_spec
+    select key, new.who, trim(new.fields ->> 'text') from doc_spec
     where who = new.who and doc = new.doc and kind = 'the-spec';
 end;
 
@@ -85,18 +85,18 @@ end;
 -- before. Its tick (`ticked`: mine) is anyone's but its sayer's.
 create trigger change_point instead of update on doc_spec when new.kind = 'a-point' begin
   select raise(abort, 'ticked is 0 or 1')
-    where typeof(new.body ->> 'ticked') <> 'integer' or new.body ->> 'ticked' not in (0, 1);
+    where typeof(new.fields ->> 'ticked') <> 'integer' or new.fields ->> 'ticked' not in (0, 1);
   select raise(abort, 'only who said a point changes it')
-    where not old.body ->> 'mine' and trim(new.body ->> 'text') is not old.body ->> 'text';
+    where not old.fields ->> 'mine' and trim(new.fields ->> 'text') is not old.fields ->> 'text';
   select raise(abort, 'nobody ticks their own point')
-    where old.body ->> 'mine' and new.body ->> 'ticked' <> old.body ->> 'ticked';
-  delete from tick where point = old.id and trim(new.body ->> 'text') is not old.body ->> 'text';
-  update point set text = trim(new.body ->> 'text') where id = old.id and text is not trim(new.body ->> 'text');
-  insert into tick (point, by) select old.id, old.who where new.body ->> 'ticked' and not old.body ->> 'ticked';
-  delete from tick where point = old.id and by = old.who and not new.body ->> 'ticked';
+    where old.fields ->> 'mine' and new.fields ->> 'ticked' <> old.fields ->> 'ticked';
+  delete from tick where point = old.key and trim(new.fields ->> 'text') is not old.fields ->> 'text';
+  update point set text = trim(new.fields ->> 'text') where id = old.key and text is not trim(new.fields ->> 'text');
+  insert into tick (point, by) select old.key, old.who where new.fields ->> 'ticked' and not old.fields ->> 'ticked';
+  delete from tick where point = old.key and by = old.who and not new.fields ->> 'ticked';
 end;
 
 create trigger drop_point instead of delete on doc_spec when old.kind = 'a-point' begin
-  select raise(abort, 'only who said a point takes it away') where not old.body ->> 'mine';
-  delete from point where id = old.id;
+  select raise(abort, 'only who said a point takes it away') where not old.fields ->> 'mine';
+  delete from point where id = old.key;
 end;

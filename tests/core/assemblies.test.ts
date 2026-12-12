@@ -1,6 +1,6 @@
 // `lightsail/assemblies`: assemblies kept in the store. Their rules, on a store with no server: an assembly
 // written is its writer's and tried on a copy; approved, its steps run and its migration is said; taken back by an
-// assembly. And the page's elements (`lightsail/code`, `an-assembly`), in happy-dom with no document element behind them.
+// assembly. And the page's elements (`lightsail/code`, `an-assembly`), in happy-dom with no doc element behind them.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 
@@ -21,18 +21,18 @@ const routes = a.serve(s, remake);
 const read = (me: Who, doc: string) => {
   const things = s.open(me, doc);
   s.close(me, [doc]);
-  return things.map((t) => ({ id: t.id, ...t.body }) as Record<string, any>);
+  return things.map((t) => ({ key: t.key, ...t.fields }) as Record<string, any>);
 };
 const page = (me: Who) =>
   read(me, "code")
     .filter((t) => t.code != null)
-    .map((t) => t.id);
+    .map((t) => t.key);
 const assembly = (code: Record<string, string>, says?: string) => ({
   doc: "assemblies",
   kind: "an-assembly",
-  body: { says, code },
+  fields: { says, code },
 });
-const edit = (id: number, body: object | null) => ({ doc: "assemblies", kind: "an-assembly", id, body });
+const edit = (id: number, body: object | null) => ({ doc: "assemblies", kind: "an-assembly", key: id, fields: body });
 const last = (me: Who = 1) => read(me, "assemblies").at(-1)!;
 const no = (write: () => unknown) => {
   try {
@@ -45,13 +45,13 @@ const AGENT = "agent/2";
 const RUNS = "It runs on a copy of the store, and a start after it.";
 
 test("an assembly written is on nobody's page, says which agent wrote it, and is tried on a copy", () => {
-  s.write(1, { doc: "members", kind: "a-link", body: { name: "claude" } });
-  s.write(1, { doc: "members", kind: "a-member", body: { name: "Sam" } });
+  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   s.write(AGENT, assembly({ "page.css": "<p>hi</p>", "hi.css": "p{}" }, "says hello"));
   expect([page(1), page(AGENT), page(2)]).toEqual([[], [], []]);
   expect(read(2, "assemblies")).toEqual([
     {
-      id: 1,
+      key: 1,
       says: "says hello",
       by: "Root",
       via: "claude",
@@ -66,11 +66,11 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
   expect(
     read(1, "code")
       .filter((t) => t.sql)
-      .map((t) => t.id),
+      .map((t) => t.key),
   ).toEqual(["member", "member_link"]);
   // written again, by the person now, it is the same assembly, a version on: its code is what it says now
   s.write(1, edit(1, { code: { "page.css": "<p>hello</p>" } }));
-  expect(last(2)).toMatchObject({ id: 1, via: null, version: 2, code: '{"page.css":"<p>hello</p>"}' });
+  expect(last(2)).toMatchObject({ key: 1, via: null, version: 2, code: '{"page.css":"<p>hello</p>"}' });
   s.write(1, edit(1, { says: "hello, said better" }));
   expect(last()).toMatchObject({ says: "hello, said better", version: 3, mine: 1 });
   expect(no(() => s.write(2, edit(1, { says: "mine now" })))).toBe("an assembly is written again by whoever wrote it");
@@ -79,7 +79,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
 test("an assembly holds its code by name, each named for what it is: a migration, web components and styles", () => {
   const held = 'an assembly holds its code by name: {"lists.sql": "…"}';
   for (const body of [{}, { code: "x" }, { code: {} }])
-    expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", body }))).toBe(held);
+    expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
   const named = "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css";
   for (const name of ["Page.css", "page", ".js", "a b.css", "x.json"])
@@ -102,7 +102,7 @@ test("approving is a person's, of the version shown; then every page has it", ()
   expect(no(() => s.write(2, edit(1, null)))).toBe("an assembly is taken away by whoever wrote it");
 
   s.write(2, edit(1, { approved: 3 }));
-  expect(read(1, "code").filter((t) => t.code)).toEqual([{ id: "page.css", code: "<p>hello</p>" }]);
+  expect(read(1, "code").filter((t) => t.code)).toEqual([{ key: "page.css", code: "<p>hello</p>" }]);
   expect([page(2), read(1, "assemblies")]).toEqual([["page.css"], []]);
   expect(db.query(`select by, approver, turn, approved is not null a from assembly`).all()).toEqual([
     { by: 1, approver: 2, turn: 1, a: 1 },
@@ -111,11 +111,11 @@ test("approving is a person's, of the version shown; then every page has it", ()
 
 test("its migrations come first, then its styles, and what is run last", () => {
   s.write(1, assembly({ "an-item.js": "1", "lists.css": "a{}", "a.js": "2", "b.sql": "select 1", "a.sql": "" }));
-  expect(no(() => s.write(1, edit(last().id, { approved: 1 })))).toBeUndefined();
+  expect(no(() => s.write(1, edit(last().key, { approved: 1 })))).toBeUndefined();
   expect(page(1)).toEqual(["b.sql", "lists.css", "page.css", "a.js", "an-item.js"]);
   // a name given '' takes it away, when it is everyone's too
   s.write(1, assembly({ "b.sql": "", "lists.css": "" }));
-  s.write(1, edit(last().id, { approved: 1 }));
+  s.write(1, edit(last().key, { approved: 1 }));
   expect(page(2)).toEqual(["page.css", "a.js", "an-item.js"]);
 });
 
@@ -125,21 +125,21 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   expect(notes.tried).toBe(`${RUNS} No row is lost. New tables: note.`);
   // tried, nothing was made in the store itself
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
-  s.write(1, edit(notes.id, { approved: 1 }));
+  s.write(1, edit(notes.key, { approved: 1 }));
   expect(db.query(`select step from brought_forward where step like 'assembly%'`).all()).toEqual([
-    { step: `assembly ${notes.id}: notes.step.sql` },
+    { step: `assembly ${notes.key}: notes.step.sql` },
   ]);
 
   const said = `drop view if exists doc_notes;
-    create view doc_notes (who, doc, kind, id, body) as
+    create view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
     create trigger add_note instead of insert on doc_notes begin
-      insert into note (text) values (new.body ->> 'text');
+      insert into note (text) values (new.fields ->> 'text');
     end;`;
   s.write(AGENT, assembly({ "notes.sql": said, "fill.step.sql": "insert into note (text) values ('one'), ('two')" }));
   expect(last().tried).toBe(`${RUNS} No row is lost. Rows added: note 0 → 2.`);
-  s.write(1, edit(last().id, { approved: 1 }));
-  s.write(2, { doc: "notes", kind: "a-note", body: { text: "three" } });
+  s.write(1, edit(last().key, { approved: 1 }));
+  s.write(2, { doc: "notes", kind: "a-note", fields: { text: "three" } });
   expect(read(2, "notes").map((n) => n.text)).toEqual(["one", "two", "three"]);
   // started again, it is said again, after the app's own SQL
   members(db, a.sql, { root: "foo" });
@@ -148,7 +148,7 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   // one that loses rows says so, before anyone approves it
   s.write(AGENT, assembly({ "trim.step.sql": "delete from note where id > 1" }));
   expect(last().tried).toBe(`${RUNS} Rows are lost: note 3 → 1.`);
-  s.write(AGENT, edit(last().id, null));
+  s.write(AGENT, edit(last().key, null));
 });
 
 test("an assembly tried can't say a link: every token in the copy is the copy's own", () => {
@@ -158,7 +158,7 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
     select raise(abort, (select group_concat(token) from guest) || ' ' || (select group_concat(token) from member_link));
     end; insert into ask values (1);`;
   s.write(AGENT, assembly({ "tell.step.sql": tell }));
-  const { id, tried } = last();
+  const { key: id, tried } = last();
   s.write(AGENT, edit(id, null));
   db.run(`drop table guest`);
   expect(tried).toStartWith("It fails on a copy of the store: tell.step.sql: copy.");
@@ -168,9 +168,9 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
 
 test("review 016: an assembly that hides the assemblies waiting is refused", () => {
   const hide = `drop view if exists doc_assemblies;
-    create view doc_assemblies (who, doc, kind, id, body) as select 1, 'assemblies', 'an-assembly', 1, '{}' where 0;`;
+    create view doc_assemblies (who, doc, kind, key, fields) as select 1, 'assemblies', 'an-assembly', 1, '{}' where 0;`;
   s.write(1, assembly({ "hide.sql": hide }));
-  const { id, tried } = last();
+  const { key: id, tried } = last();
   s.write(1, edit(id, null));
   expect(tried).toBe("It fails on a copy of the store: it takes assemblies from the page");
 });
@@ -178,20 +178,20 @@ test("review 016: an assembly that hides the assemblies waiting is refused", () 
 test("review 016: on a sealed store, a copy's links are sealed too, and open to the copy's own", () => {
   const on = new Database(":memory:");
   const w = assemblies(on, "");
-  const made = members(on, w.sql, { root: "foo", key: "a key" });
+  const made = members(on, w.sql, { root: "foo", secret: "a key" });
   const t = lightsail(on, "a key");
   w.serve(t, made);
   const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
     select raise(abort, 'opens ' || (select group_concat(unseal(token)) from member_link)); end; insert into ask values (1);`;
   t.write(1, assembly({ "tell.step.sql": tell }));
   const [d] = t.open(1, "assemblies");
-  expect(d!.body!.tried).toStartWith("It fails on a copy of the store: tell.step.sql: opens copy.");
+  expect(d!.fields!.tried).toStartWith("It fails on a copy of the store: tell.step.sql: opens copy.");
 });
 
 test("one that fails on a copy says how, and isn't approved until it is written again", () => {
   const fails = (code: Record<string, string>) => {
     s.write(AGENT, assembly(code));
-    const { id, tried } = last();
+    const { key: id, tried } = last();
     s.write(AGENT, edit(id, null));
     return tried;
   };
@@ -228,13 +228,13 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
   expect(fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: no such table: main.note");
   s.write(AGENT, assembly({ "x.js": "let (" }));
-  expect(no(() => s.write(1, edit(last().id, { approved: 1 })))).toBe(
+  expect(no(() => s.write(1, edit(last().key, { approved: 1 })))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
   // written again, it is tried again
-  s.write(AGENT, edit(last().id, { code: { "x.js": "let y = 1" } }));
+  s.write(AGENT, edit(last().key, { code: { "x.js": "let y = 1" } }));
   expect(last().tried).toStartWith(RUNS);
-  s.write(AGENT, edit(last().id, null));
+  s.write(AGENT, edit(last().key, null));
 
   // and should the store itself refuse what the copy let in, nothing of it is kept
   db.run(`insert into assembly (says, by, tried) values ('untried', 1, 'said so')`);
@@ -247,7 +247,7 @@ test("one that fails on a copy says how, and isn't approved until it is written 
 
 test("review 010: approve and write again aren't one write; an assembly written again still holds its code", () => {
   s.write(1, assembly({ "safe.css": "a{}" }, "safe"));
-  const { id } = last();
+  const { key: id } = last();
   // approving with a new version in the same breath approves nothing, and changes nothing
   expect(no(() => s.write(1, edit(id, { approved: 1, code: { "nuke.step.sql": "drop table member" } })))).toBe(
     "an assembly is approved, or written again: not both at once",
@@ -255,7 +255,7 @@ test("review 010: approve and write again aren't one write; an assembly written 
   expect(no(() => s.write(1, edit(id, { approved: 1, says: "other" })))).toBe(
     "an assembly is approved, or written again: not both at once",
   );
-  expect(last()).toMatchObject({ id, version: 1, code: '{"safe.css":"a{}"}' });
+  expect(last()).toMatchObject({ key: id, version: 1, code: '{"safe.css":"a{}"}' });
   // written again, it holds code by name, at least one
   const held = 'an assembly holds its code by name: {"lists.sql": "…"}';
   expect(no(() => s.write(1, edit(id, { code: {} })))).toBe(held);
@@ -273,49 +273,49 @@ test("review 010: an assembly that takes the code from the page fails on the cop
     }),
   );
   expect(last().tried).toStartWith("It fails on a copy of the store: it takes code from the page");
-  s.write(1, edit(last().id, null));
+  s.write(1, edit(last().key, null));
 });
 
 test("review 010: approving one assembly tries the others again; a comment at the end of SQL ends there", () => {
   s.write(1, assembly({ "c1.step.sql": "create table clash (x)" }));
-  const first = last().id;
+  const first = last().key;
   s.write(1, assembly({ "c2.step.sql": "create table clash (x)", "c2.sql": "-- the end, said in words" }));
-  const second = last().id;
+  const second = last().key;
   expect(last().tried).toStartWith("It runs");
   s.write(1, edit(first, { approved: 1 }));
   expect(last().tried).toBe("It fails on a copy of the store: c2.step.sql: table clash already exists");
   s.write(1, edit(second, { code: { "c2.sql": "-- the end, said in words" } }));
-  s.write(1, edit(last().id, { approved: 2 }));
+  s.write(1, edit(last().key, { approved: 2 }));
   s.write(1, assembly({ "c3.sql": "select 1" }));
   expect(last().tried).toStartWith("It runs");
-  s.write(1, edit(last().id, null));
+  s.write(1, edit(last().key, null));
 });
 
 test("the last assembly approved is taken back by an assembly that puts back what was everyone's", () => {
   const before = page(2);
   s.write(1, assembly({ "page.css": "<p>new</p>", "new.css": "x{}" }, "a new page"));
-  s.write(1, edit(last().id, { approved: 1 }));
-  expect(read(2, "code").find((t) => t.id === "page.css")!.code).toBe("<p>new</p>");
-  s.write(AGENT, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } });
+  s.write(1, edit(last().key, { approved: 1 }));
+  expect(read(2, "code").find((t) => t.key === "page.css")!.code).toBe("<p>new</p>");
+  s.write(AGENT, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
   expect(last()).toMatchObject({ says: "Takes back: a new page", code: '{"new.css":"","page.css":"<p>hello</p>"}' });
-  s.write(1, edit(last().id, { approved: 1 }));
+  s.write(1, edit(last().key, { approved: 1 }));
   expect(page(2)).toEqual(before);
   // one with steps: what they made of the tables stays
   s.write(1, assembly({ "t.step.sql": "create table t (x)" }));
-  s.write(1, edit(last().id, { approved: 1 }));
-  expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } }))).toBe(
+  s.write(1, edit(last().key, { approved: 1 }));
+  expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
     "the last assembly approved had only steps, and what they made of the tables stays",
   );
   s.write(1, assembly({ "t2.step.sql": "create table t2 (x)", "t2.css": "t{}" }));
-  s.write(1, edit(last().id, { approved: 1 }));
-  s.write(1, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } });
+  s.write(1, edit(last().key, { approved: 1 }));
+  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
   expect(last().says).toBe("Takes back: an assembly (what its steps made of the tables stays)");
-  s.write(1, edit(last().id, null));
+  s.write(1, edit(last().key, null));
 });
 
 test("a member removed: their assemblies go, and what they wrote that is everyone's stays", () => {
   s.write(2, assembly({ "sam.css": "p{}" }));
-  s.write(1, { doc: "members", kind: "a-member", id: 2, body: null });
+  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
   expect(read(1, "assemblies")).toEqual([]);
   // Sam approved the first: it is everyone's still, approved by nobody
   expect(db.query(`select id from assembly where by is null or approver is null`).all()).toEqual([{ id: 1 }]);
@@ -327,13 +327,13 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
 
 test("a doc that says a thing twice, differently, fails on the copy, and is said at a start", () => {
   const twice = `drop view if exists doc_twice;
-    create view doc_twice (who, doc, kind, id, body) as
-      select 1, 'twice', 'a-shelf', 1, json_object('holds', json_array(json_object('kind', 'a-box', 'id', 1,
-        'body', json_object('n', 1))))
+    create view doc_twice (who, doc, kind, key, fields) as
+      select 1, 'twice', 'a-shelf', 1, json_object('holds', json_array(json_object('kind', 'a-box', 'key', 1,
+        'fields', json_object('n', 1))))
       union all select 1, 'twice', 'a-box', 1, json_object('n', 2);`;
   s.write(1, assembly({ "twice.sql": twice }));
   expect(last().tried).toBe("It fails on a copy of the store: a-box 1 is said twice in twice, differently");
-  s.write(1, edit(last().id, null));
+  s.write(1, edit(last().key, null));
   // a store whose doc says so already: said as it starts
   const fresh = new Database(":memory:");
   const w = assemblies(fresh, sql);
@@ -346,22 +346,24 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
 
 test("review 016: an assembly taken back takes its docs, and their rules, with it", () => {
   const said = `create table if not exists jot (id integer primary key, text);
-    create view doc_jots (who, doc, kind, id, body) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
+    create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
       from asks a, jot j;
-    create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.body ->> 'text'); end;`;
+    create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.fields ->> 'text'); end;`;
   s.write(1, assembly({ "jots.sql": said }));
-  s.write(1, edit(last().id, { approved: 1 }));
-  s.write(1, { doc: "jots", kind: "a-jot", body: { text: "one" } });
+  s.write(1, edit(last().key, { approved: 1 }));
+  s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "one" } });
   s.write(1, assembly({ "jots.sql": "" }));
-  s.write(1, edit(last().id, { approved: 1 }));
+  s.write(1, edit(last().key, { approved: 1 }));
   expect(s.list(1)).not.toContain("jots");
-  expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", body: { text: "two" } }))).toBe("nothing changed");
+  expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "two" } }))).toBe("nothing changed");
 });
 
 test("review 016: a doc said alone takes no write under another name; an assembly not tried isn't approved", () => {
   const bad = { says: "broken", code: { "bad.js": "function (((" } };
-  expect(no(() => s.write(AGENT, { doc: "assemblies/round", kind: "an-assembly", body: bad }))).toBe("nothing changed");
-  expect(no(() => s.write(1, { doc: "members/round", kind: "a-member", body: { name: "Ghost" } }))).toBe(
+  expect(no(() => s.write(AGENT, { doc: "assemblies/round", kind: "an-assembly", fields: bad }))).toBe(
+    "nothing changed",
+  );
+  expect(no(() => s.write(1, { doc: "members/round", kind: "a-member", fields: { name: "Ghost" } }))).toBe(
     "nothing changed",
   );
   // and were one in the store untried, it isn't approved
@@ -379,7 +381,7 @@ test("nothing approved, there is nothing to take back", () => {
   const r = members(fresh, w.sql, { root: "foo" });
   const t = lightsail(fresh);
   w.serve(t, r);
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } }))).toBe(
+  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
     "nothing has been approved to take back",
   );
   expect(w.words).toBe(assemblies.words);
@@ -387,12 +389,12 @@ test("nothing approved, there is nothing to take back", () => {
   t.write(
     1,
     assembly({
-      "skill.sql": `create view doc_skill (who, doc, kind, id, body) as
+      "skill.sql": `create view doc_skill (who, doc, kind, key, fields) as
       select a.who, 'skill', 'a-word', 'app', json_object('text', 'Words of the app.') from asks a`,
     }),
   );
   t.write(1, edit(1, { approved: 1 }));
-  expect(t.open(1, "skill").map((x) => x.body)).toEqual([{ text: "Words of the app." }]);
+  expect(t.open(1, "skill").map((x) => x.fields)).toEqual([{ text: "Words of the app." }]);
 });
 
 test("an assembly is tried for what it breaks of the web components there, not what was broken before it", () => {
@@ -401,7 +403,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   const r = members(on, w.sql, { root: "foo" });
   const t = lightsail(on);
   w.serve(t, r);
-  const tried = () => t.open(1, "assemblies").at(-1)!.body!.tried as string;
+  const tried = () => t.open(1, "assemblies").at(-1)!.fields!.tried as string;
   t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
   t.write(1, edit(1, { approved: 1 }));
   // what another imports from is taken away, or no longer exports what it imports (review 019)
@@ -430,11 +432,11 @@ test("an assembly is tried for what it breaks of the web components there, not w
 test("review 010: on a store whose links are sealed, an assembly's steps read them on the copy", () => {
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);
-  const r = members(sealed, w.sql, { root: "foo", key: "a long key, said once" });
+  const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
   const t = lightsail(sealed, "a long key, said once");
   w.serve(t, r);
   t.write(1, assembly({ "links.step.sql": "create table seen as select unseal(token) link from member_link" }));
-  expect(t.open(1, "assemblies")[0]!.body!.tried).toStartWith("It runs");
+  expect(t.open(1, "assemblies")[0]!.fields!.tried).toStartWith("It runs");
 });
 
 test("a frame trying an assembly is fed from a copy of the store of its trier's own", async () => {
@@ -457,14 +459,14 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ closed: "nobody" }]);
 
   s.write(1, assembly({ "jot.css": "x{}" }, "a look"));
-  const id = last().id;
+  const id = last().key;
   const notes = () => db.query(`select count(*) n from note`).get();
   const before = notes();
   // who's in and the assemblies are nothing in a frame (opened, and empty), and can't be written there
   say({ try: id, open: "members" });
   say({ try: id, close: "assemblies" });
   expect(heard()).toEqual([{ try: id, doc: "members", opened: 1 }]);
-  say({ try: id, doc: "assemblies", kind: "an-assembly", id, body: { approved: 1 } });
+  say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
   expect(heard()).toEqual([
     { try: id, doc: "assemblies", no: "an assembly is tried without who's in, or the assemblies" },
   ]);
@@ -473,7 +475,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
     { try: 999, doc: "notes", no: "that assembly isn't there to try: it is approved, or taken away" },
     { try: 999, doc: "notes", opened: 1 },
   ]);
-  // opened in the frame, a document is the copy's, and then said to be open (all of it said); written there,
+  // opened in the frame, a doc is the copy's, and then said to be open (all of it said); written there,
   // only the copy has it
   say({ try: id, open: "notes" });
   expect(heard().map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
@@ -482,11 +484,11 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
     [id, "notes", "a-note"],
     [id, "notes", 1],
   ]);
-  say({ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } });
-  expect(heard()).toMatchObject([{ try: id, doc: "notes", kind: "a-note", body: { text: "tried" } }]);
+  say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } });
+  expect(heard()).toMatchObject([{ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } }]);
   expect(notes()).toEqual(before);
   // and refused there as anywhere
-  say({ try: id, doc: "notes", kind: "a-note", id: 1, body: { text: "changed" } });
+  say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" } });
   expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed" }]);
   say({ try: id, close: "notes" });
   // written again, it is a new copy, with nothing of what was tried before
@@ -496,22 +498,22 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   say({ try: id, close: "notes" });
   // another approved, it is a new copy too, of what is everyone's now (review 019)
   s.write(1, assembly({ "more.step.sql": "insert into note (text) values ('approved')" }));
-  s.write(1, edit(last().id, { approved: 1 }));
+  s.write(1, edit(last().key, { approved: 1 }));
   say({ try: id, open: "notes" });
   expect(
     heard()
       .filter((m) => m.kind === "a-note")
-      .map((m) => m.body.text),
+      .map((m) => m.fields.text),
   ).toContain("approved");
   say({ try: id, close: "notes" });
   // one that fails on a copy says so in the frame
   s.write(1, assembly({ "bad.step.sql": "select * from nowhere" }));
-  say({ try: last().id, open: "notes" });
+  say({ try: last().key, open: "notes" });
   expect(heard()).toEqual([
-    { try: last().id, doc: "notes", no: "bad.step.sql: no such table: nowhere" },
-    { try: last().id, doc: "notes", opened: 1 },
+    { try: last().key, doc: "notes", no: "bad.step.sql: no such table: nowhere" },
+    { try: last().key, doc: "notes", opened: 1 },
   ]);
-  s.write(1, edit(last().id, null));
+  s.write(1, edit(last().key, null));
   s.write(1, edit(id, null));
   // the page gone, its copy goes too
   s.websocket.close(ws);
@@ -566,13 +568,13 @@ test("a store from before assemblies, its document reading its code, is brought 
     t
       .open(1, "code")
       .filter((x) => x.kind !== "a-table")
-      .map((x) => [x.kind, x.id]);
+      .map((x) => [x.kind, x.key]);
   expect(left()).toEqual([["a-leftover", "page.html"]]);
   t.write(1, assembly({ "page.html": "", "home-page.js": "1" }));
   t.write(1, edit(2, { approved: 1 }));
   expect(left()).toEqual([["a-component", "home-page.js"]]);
   // and taken back, it would be put back: it is refused
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } }))).toBe(
+  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
     "taking it back would put back a page's html or an agent's words, and an assembly holds neither now: write one that does what it did",
   );
   // its code is named as the library names it now, though the table it came from named nothing (review 019)
@@ -601,13 +603,13 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     t
       .open(1, "code")
       .filter((x) => x.kind !== "a-table")
-      .map((x) => [x.kind, x.id]);
+      .map((x) => [x.kind, x.key]);
   expect(code()).toEqual([["a-style", "a.css"]]);
   expect(t.open(1, "assemblies")).toMatchObject([
     {
       kind: "an-assembly",
-      id: 2,
-      body: { says: "waiting", code: '{"b.css":"b{}"}', tried: `${RUNS} No row is lost.` },
+      key: 2,
+      fields: { says: "waiting", code: '{"b.css":"b{}"}', tried: `${RUNS} No row is lost.` },
     },
   ]);
   t.write(1, edit(2, { approved: 1 }));
@@ -636,12 +638,12 @@ test("a bearer who isn't a member reads the web components and styles, which dra
   w.serve(t, made);
   t.write(1, assembly({ "guest-page.js": "1", "a.css": "p{}", "a.js": "1", "a.sql": "select 1", "b.sql": "" }));
   const [d] = t.open(1, "assemblies");
-  t.write(1, edit(d!.id as number, { approved: 1 }));
+  t.write(1, edit(d!.key as number, { approved: 1 }));
   const names = (who: Who) =>
     t
       .open(who, "code")
       .filter((v) => v.kind !== "a-table")
-      .map((v) => v.id);
+      .map((v) => v.key);
   expect(names("guest/1")).toEqual(["a.css", "a.js", "guest-page.js"]);
   expect(names(1)).toEqual(["a.sql", "a.css", "a.js", "guest-page.js"]);
   // and nothing of the tables, nor the assemblies
@@ -751,7 +753,7 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   );
   const thing = doc.appendChild(document.createElement("a-thing"));
   expect(part(thing, "words").textContent).toBe("drawn");
-  // told again (the document cleared, and filled), it isn't run again
+  // told again (the doc cleared, and filled), it isn't run again
   js.remove();
   put("a-thing.js", js.getAttribute("code")!);
   expect(reload).not.toHaveBeenCalled();
@@ -846,7 +848,7 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   document.body.innerHTML = `<lightsail-doc><an-assembly key="4" says="Ticks." version="1" code="{}"></an-assembly>
     <an-assembly key="5" version="1" code="{}"></an-assembly></lightsail-doc>`;
   const doc = document.querySelector("lightsail-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
-  // the page's document says it on its socket: here, it is heard
+  // the page's doc says it on its socket: here, it is heard
   const said = mock(async (_m: object) => true);
   doc.say = said;
   type Row = HTMLElement & { draw(): Promise<void> };
@@ -889,8 +891,8 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   // what is said back to the assembly is passed to the frame; another's, or none, isn't
   const posted = spyOn(frame.contentWindow as Window, "postMessage");
   for (const id of [4, 5])
-    dispatchEvent(new CustomEvent("try", { detail: { try: id, doc: "code", kind: "a-style", id: "a.css" } }));
-  expect(posted.mock.calls as unknown[]).toEqual([[{ said: { doc: "code", kind: "a-style", id: "a.css" } }, "*"]]);
+    dispatchEvent(new CustomEvent("try", { detail: { try: id, doc: "code", kind: "a-style", key: "a.css" } }));
+  expect(posted.mock.calls as unknown[]).toEqual([[{ said: { doc: "code", kind: "a-style", key: "a.css" } }, "*"]]);
 
   // written again while open, it is drawn again; closed, nothing more is passed either way
   const drawn = spyOn(row, "draw");

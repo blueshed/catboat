@@ -49,18 +49,17 @@ Join `asks`, never `member`, so an agent sees what its member sees.
 
 Each doc's query is a view of its own, named `doc_` and the first word of its name (its what): `orders` is
 `doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's what, the
-kind, the key (`id` in the code, todo 91), and the fields as JSON (`body` in the code, todo 91); several kinds are
-branches, `union all`. lightsail joins every `doc_` view into one, `document`, at each start: never make
-`document` yourself.
+kind, the `key`, and the `fields` as JSON; several kinds are branches, `union all`. lightsail joins every `doc_`
+view into one, `docs`, at each start: never make `docs` yourself.
 
 ```sql
-create view doc_orders (who, doc, kind, id, body) as
+create view doc_orders (who, doc, kind, key, fields) as
 select * from (
   select s.who, 'orders', 'an-order', o.id, json_object('company', o.company, 'total', o.total)
   from sees s join an_order o on o.employee = s.employee order by o.id desc
 );
 
-create view doc_order (who, doc, kind, id, body) as
+create view doc_order (who, doc, kind, key, fields) as
 select r.who, 'order/' || o.id, 'the-order', o.id, json_object(…, 'us', r.us, 'open', r.us and o.shipped is null)
   from order_reader r join orders o on o.id = r.ord
 union all
@@ -95,10 +94,10 @@ A thing that holds others says them in its fields, as a list of things:
 ```sql
 select u.who, 'products', 'a-category', c.id,
   json_object('name', c.name, 'products', (select json_group_array(json_object('kind', 'a-product',
-    'id', p.id, 'body', json(p.body))) from a_product p where p.category = c.id))
+    'key', p.id, 'fields', json(p.fields))) from a_product p where p.category = c.id))
 from us u join category c
 union all
-select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p
+select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 ```
 
 - Each thing held is a row of the doc too, so a write finds it.

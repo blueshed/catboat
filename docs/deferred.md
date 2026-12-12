@@ -4,7 +4,7 @@ Written down while `src/` is small, and not built until a real app hits it.
 
 ## 1. What `doc_` views already cover
 
-`lightsail` asks one thing of an app: a SQLite view `doc_<name> (who, doc, kind, id, body)` for
+`lightsail` asks one thing of an app: a SQLite view `doc_<name> (who, doc, kind, key, fields)` for
 each kind of doc, queried one person and one doc at a time (`where who = ? and doc = ?`). That
 already covers two kinds of filtered reads with no new concept:
 
