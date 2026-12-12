@@ -20,9 +20,16 @@ const display = template(
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
 
-/** The frame's script, from this page's server, read once: a frame of no origin can't fetch it itself. */
+/** The frame's script, from this page's server, read once: a frame of no origin can't fetch it itself. Not given
+ * (a deploy half done), it is asked for again the next time (review 024). */
 let script: Promise<string> | undefined;
-const framed = () => (script ??= fetch("/_try.js").then((r) => r.text()));
+const framed = () =>
+  (script ??= fetch("/_try.js")
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`the frame's script isn't given: ${r.status}`))))
+    .catch((e) => {
+      script = undefined;
+      throw e;
+    }));
 
 /** How this page looks, by its stylesheets (not the styles an assembly has put in it: the frame draws its own). */
 const looks = () =>

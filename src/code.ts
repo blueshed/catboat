@@ -69,7 +69,10 @@ export class Part extends HTMLElement {
   /** Run it. What ran before under its name can't be taken back: the page is loaded again, and runs this. */
   run(name: string, code: string) {
     if (ran.get(name) === code) return;
-    if (ran.has(name)) return location.reload();
+    if (ran.has(name)) {
+      reloading = true;
+      return location.reload();
+    }
     ran.set(name, code);
     let it: Script;
     try {
@@ -106,6 +109,9 @@ export class Part extends HTMLElement {
 }
 for (const kind of ["a-style", "a-component"]) lightsail.define(kind, class extends Part {});
 
+/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
+let reloading = false;
+
 /** Whether this browser was told it already; if not, it is now. */
 function told(notice: string) {
   try {
@@ -130,7 +136,8 @@ lightsail.define(
     }
     attributeChangedCallback() {
       const says = this.getAttribute("says");
-      if (!says || !this.isConnected || says === this.#said) return;
+      // a change comes after its code (`doc_code`'s order): code that loads the page again leaves it to that page
+      if (!says || !this.isConnected || says === this.#said || reloading) return;
       this.#said = says;
       if (told(`${this.getAttribute("key")} ${says}`)) return;
       this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));

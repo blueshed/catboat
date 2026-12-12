@@ -15,14 +15,10 @@ type Seal = (link: string | null) => string | null;
 /** SQL written with `seal(…)` and `unseal(…)`, as it reads where no secret is said: without them. So a store
  * with no secret is plain SQLite, and anything that reads SQLite reads it. */
 export function plain(sql: string) {
-  for (let at: number; (at = sql.search(/\b(un)?seal\(/)) >= 0;) {
-    const open = sql.indexOf("(", at);
-    let depth = 1;
-    let close = open + 1;
-    for (; depth; close++) depth += sql[close] === "(" ? 1 : sql[close] === ")" ? -1 : 0;
-    sql = sql.slice(0, at) + sql.slice(open, close) + sql.slice(close);
-  }
-  return sql;
+  // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is (review 024)
+  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b(?:un)?seal\(/g, (m) =>
+    /^(?:un)?seal\($/.test(m) ? "(" : m,
+  );
 }
 
 /** A secret's two halves (one seals, one marks), worked out once: it is slow by design, so a short one is slow to guess. */

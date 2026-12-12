@@ -32,8 +32,14 @@ export function blank(
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,
   // made
   const link = () => s.read(1, "members").find((t) => t.kind === "a-link")?.fields?.path as string | undefined;
-  if (said && s.who(said, true) == null)
-    db.run(`insert into member_link (token, who, label) values (seal(?), 1, 'Writer')`, [said]);
+  // Said, it is the writer's link as the first member's own is: one said before goes, and an end given it is
+  // taken away, so it opens at every start (review 024)
+  if (said) {
+    db.run(`delete from member_link where who = 1 and label = 'Writer' and unseal(token) is not ?`, [said]);
+    if (!db.query(`select 1 from member_link where unseal(token) = ?`).get(said))
+      db.run(`insert into member_link (token, who, label) values (seal(?), 1, 'Writer')`, [said]);
+    db.run(`update member_link set until = null where unseal(token) = ?`, [said]);
+  }
   if (!said && !link()) s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
   const writer = said ? `/mcp/${said}` : link()!;
 
@@ -53,7 +59,7 @@ export function blank(
       ...pages,
       "/:page": only,
       ...s.routes,
-      ...files(s, store),
+      ...files(s, store, { carried: true }),
       ...tries,
       "/mcp/:link": door(s, a.words, paths(s)),
     },

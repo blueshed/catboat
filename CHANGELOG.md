@@ -11,6 +11,15 @@ What each version of lightsail changes, newest first; how a line is written is [
   descriptions set in Railway's editor, kept only once **Apply** is clicked. Walked from its Deploy button: it
   signs in with its own token, shows Claude's way in, and keeps its store across a redeploy (Peter: "So you are
   giving up", "are you throwing away your work or doing properly now?", "Yes, write them").
+- Review 024's nine findings are mended, todos 145–153 (Peter: "perhaps address feedback 024", "Yes, mend all
+  nine"). With no LINK_KEY, `plain()` no longer hangs on a `seal(` left open, and leaves strings and comments as
+  they are (145). Blank's `WRITER_TOKEN` is its writer's link at every start: an end given it is taken away, one
+  said before opens nothing, and `#start` shows a link that hasn't ended (146); its carried pages have their files
+  (147). A change that runs a component again has its notice said by the page loaded (148). A store, and an
+  assembly's steps, check every view on a rename on a Mac as on Linux (149). LINK_KEY seals every member link,
+  ended ones too (150). Copy with no clipboard says so; a notice isn't held on a phone, empty, or kept without an
+  animation (151). A process that ends takes its `.pid` away, and a failed fetch of the frame's script or a page's
+  shell is asked again (152). And four sentences 0.1.0 moved past; the door says its version (153).
 
 ## [0.1.0] - 2026-12-12
 

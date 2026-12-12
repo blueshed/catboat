@@ -288,9 +288,19 @@ export function lightsail(db: Database, secret?: string) {
     const suffix = path === "/" ? "" : path;
     const from = `/_shell${suffix}`;
     let shell: Promise<string> | undefined;
-    const load = (s: Server<Socket["data"]>) => fetch(new URL(from, s.url)).then((r) => r.text());
+    const load = (s: Server<Socket["data"]>) =>
+      fetch(new URL(from, s.url)).then((r) =>
+        r.ok ? r.text() : Promise.reject(new Error(`${from} isn't given: ${r.status}`)),
+      );
+    // kept once given; not given, it is asked for again by the next request (review 024)
+    const kept = (s: Server<Socket["data"]>) =>
+      (shell ??= load(s).catch((e) => {
+        shell = undefined;
+        throw e;
+      }));
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
-      const raw = await (fresh ? load(s) : (shell ??= load(s)));
+      const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
+      if (raw instanceof Error) return new Response(raw.message, { status: 503 });
       const me = who(linkOf(req, carried));
       const body =
         me == null && !carried

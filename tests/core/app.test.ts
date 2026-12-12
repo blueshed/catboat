@@ -62,3 +62,29 @@ test("a store's process gone, or another machine's, or said in no words, is take
   database(":memory:").close();
   expect(existsSync(":memory:.pid")).toBe(false);
 });
+
+test("a store's process that ends takes its own away, and leaves one another has (review 024)", async () => {
+  const end = async (file: string, then = "") => {
+    const run = `const { database } = await import("lightsail/app"); database(${JSON.stringify(file)}); ${then}`;
+    expect(await Bun.spawn(["bun", "-e", run]).exited).toBe(0);
+    return existsSync(`${file}.pid`);
+  };
+  expect(await end(`${dir}/ends.sqlite`)).toBe(false);
+  const taken = `${dir}/taken.sqlite`;
+  expect(await end(taken, `require("node:fs").writeFileSync("${taken}.pid", "another")`)).toBe(true);
+  expect(said(taken)).toBe("another");
+  // here too: what it leaves to be done as this process ends takes its own away, once, and leaves another's
+  const here = `${dir}/here.sqlite`;
+  database(here).close();
+  const ends = process.listeners("exit").at(-1) as () => void;
+  writeFileSync(`${here}.pid`, "another");
+  ends();
+  expect(said(here)).toBe("another");
+  database(here).close();
+  (process.listeners("exit").at(-1) as () => void)();
+  expect(existsSync(`${here}.pid`)).toBe(false);
+  // and in a store a rename checks every view, on a Mac as on Linux, where it runs
+  const db = database(":memory:");
+  expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
+  db.close();
+});

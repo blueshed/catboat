@@ -1,6 +1,6 @@
 // The page's words (`lightsail/said`): a refusal on its one line until something is written; a notice at its top,
 // heard as it is said, and gone once its animation ends.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { enter, leave } from "../dom.ts";
 
@@ -35,4 +35,20 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
   say("nowhere to say it");
   notice("Orders ring in");
   expect(document.getElementById("said")!.textContent).toBe("Orders ring in");
+});
+
+test("an empty notice says nothing; one with no animation to end is gone as long after (review 024)", async () => {
+  const { notice } = await import("lightsail/said");
+  const at = document.getElementById("said")!;
+  notice("Items go in aisles");
+  notice("");
+  expect(at.innerHTML).toBe("<p>Items go in aisles</p>");
+  // this page has no lightsail/page.css, so no animation: it is taken away after the animation's six seconds
+  const later = spyOn(globalThis, "setTimeout");
+  notice("Orders ring in");
+  const [[gone, after]] = later.mock.calls as unknown as [[() => void, number]];
+  later.mockRestore();
+  expect(after).toBe(6000);
+  gone();
+  expect(at.innerHTML).toBe("");
 });

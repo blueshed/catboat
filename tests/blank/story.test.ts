@@ -57,7 +57,10 @@ afterAll(async () => {
   server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+  for (const at of [dir, `${dir}-writer`]) {
+    rmSync(at, { recursive: true, force: true });
+    for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${at}.sqlite${end}`, { force: true });
+  }
 });
 
 test("the page is blank: nothing of lists is in it, and a refusal is said", async () => {
@@ -88,6 +91,14 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   $("#start-copy").click();
   await until(() => $("#no").textContent === "It couldn’t be copied here: select it, and copy it", "the copy refused");
   clipboard.mockRestore();
+  // and with no clipboard at all, on plain HTTP (review 024)
+  $("#no").textContent = "";
+  const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  $("#start-copy").click();
+  await until(() => $("#no").textContent === "It couldn’t be copied here: select it, and copy it", "no clipboard");
+  if (had) Object.defineProperty(navigator, "clipboard", had);
+  else delete (navigator as { clipboard?: Clipboard }).clipboard;
 });
 
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
@@ -446,6 +457,13 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(part(row, "when").textContent).not.toContain("null");
 });
 
+test("a file is kept with the page's own link in its address, as a carried page asks (review 024)", async () => {
+  const at = `http://localhost:${server.port}`;
+  const kept = await fetch(`${at}/file/a.png?link=foo`, { method: "PUT", body: new Uint8Array([137, 80, 78, 71, 1]) });
+  expect(kept.status).toBe(201);
+  expect((await fetch(`${at}/file/a.png?link=nobody`, { method: "PUT", body: new Uint8Array([1]) })).status).toBe(401);
+});
+
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
   const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
   expect(again.writer).toBe(writer);
@@ -465,4 +483,27 @@ test("started again, the store has what was written, and the writer's link is th
   });
   expect(whose[0]![1]).toStartWith("agent/");
   expect(whose).toEqual([whose[0]!, whose[0]!]);
+});
+
+test("the writer's link said anew replaces the one before, and an end given it is taken away (review 024)", () => {
+  const start = (token: string) => {
+    const told = blank(`${dir}-writer.sqlite`, 0, "foo", folder(`${dir}-writer`), token);
+    told.server.stop(true);
+    return told;
+  };
+  // given an end that has passed, the said link still starts, and opens again
+  const first = start("quill");
+  first.db.run(`update member_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
+  expect(first.s.who("quill", true)).toBeNull();
+  first.db.close();
+  const again = start("quill");
+  expect(again.s.who("quill", true)).toStartWith("agent/");
+  again.db.close();
+  // another said: the one before opens nothing, and the first member's links show the new one alone
+  const rotated = start("quill-2");
+  expect([rotated.s.who("quill", true), rotated.writer]).toEqual([null, "/mcp/quill-2"]);
+  expect(rotated.s.who("quill-2", true)).toStartWith("agent/");
+  const links = rotated.s.read(1, "members").filter((t) => t.kind === "a-link");
+  expect(links.map((t) => t.fields?.path)).toEqual(["/mcp/quill-2"]);
+  rotated.db.close();
 });

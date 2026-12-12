@@ -333,6 +333,8 @@ export function assemblies(db: Database, sql: string) {
   function made(remake: Remake, on: Database, assembly: Who, run = () => {}) {
     const { foreign_keys } = on.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
     on.run(`pragma foreign_keys = off`);
+    // a rename checks every view, tried on a Mac as it runs on Linux (review 024): off is SQLite's own default
+    on.run(`pragma legacy_alter_table = off`);
     try {
       on.transaction(() => {
         run();

@@ -315,6 +315,12 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   expect(await fails({ "x.step.sql": "alter table nope add column y" })).toBe(
     "It fails on a copy of the store: x.step.sql: no such table: nope",
   );
+  // a rename checks every view, on a Mac as on Linux, where it runs (review 024)
+  db.run(`create table ra (x); create table rb (x); create view rab as select * from ra join rb using (x)`);
+  expect(await fails({ "x.step.sql": "drop table rb; alter table ra rename to ra_old" })).toBe(
+    "It fails on a copy of the store: x.step.sql: error in view rab: no such table: main.rb",
+  );
+  db.run(`drop view rab; drop table ra; drop table rb`);
   expect(await fails({ "x.sql": "create table twice (x)" })).toBe(
     "It fails on a copy of the store: its SQL: table twice already exists",
   );
@@ -1113,6 +1119,15 @@ test("what is run is run once, with lightsail in reach; changed, the page is loa
   doc.querySelector("a-component")!.setAttribute("code", `// another`);
   expect(reload).toHaveBeenCalledTimes(1);
   reload.mockRestore();
+  // the change that came with it is said by the page loaded again, not kept as told by this one (review 024)
+  localStorage.clear();
+  const notices: string[] = [];
+  const hear = (e: Event) => notices.push((e as CustomEvent).detail);
+  addEventListener("said", hear);
+  doc.insertAdjacentHTML("beforeend", `<a-change key="7" says="A thing, drawn again"></a-change>`);
+  removeEventListener("said", hear);
+  expect([notices, localStorage.getItem("lightsail-said")]).toEqual([[], null]);
+  doc.querySelector("a-change")!.remove();
 
   // one that fails says so, under its name
   const error = spyOn(console, "error").mockImplementation(() => {});
@@ -1214,6 +1229,9 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   const [row, other] = [...document.querySelectorAll("an-assembly")] as [Row, Row];
   const frame = part<HTMLIFrameElement>(row, "page");
   const dialog = part<HTMLDialogElement>(row, "trying");
+  // the frame's script not given once (a deploy half done), it is asked for again, not kept failed (review 024)
+  fetched.mockImplementationOnce((async () => new Response("", { status: 502 })) as unknown as typeof fetch);
+  await expect(row.draw()).rejects.toThrow("the frame's script isn't given: 502");
   part(row, "try").click();
   await until(() => frame.getAttribute("srcdoc"), "the frame, drawn");
   expect(dialog.open).toBe(true);
@@ -1228,7 +1246,7 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   // it tries the page it was opened on
   expect(frame.srcdoc).toContain(`<html lang="en" data-page="/">`);
   expect(frame.srcdoc).toContain("frame(); // <\\/script> in words</script>");
-  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(fetched).toHaveBeenCalledTimes(2);
   expect(frame.srcdoc).toContain("<style>body { margin: 0 }</style>");
   expect(frame.srcdoc).not.toContain("nav { color: red }");
   delete (document as { styleSheets?: unknown }).styleSheets;

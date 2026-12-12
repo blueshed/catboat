@@ -235,7 +235,7 @@ circle; on a thing a doc says twice differently; on a row pointing at one that i
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
 fail it. The copy seals by a secret of its own, so nothing sealed in the store opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
-twice by its kind and its doc's view (todo 105: that it fails or runs is still said).
+twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105).
 
 ### 4. The frame
 

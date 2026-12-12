@@ -1,6 +1,7 @@
 // The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
 import type { BunRequest } from "bun";
 
+import { version } from "../package.json";
 import { every } from "./attrs.ts";
 import skill from "./door.md" with { type: "text" };
 import { type Lightsail, Unchanged, viewOf, type Who } from "./lightsail.ts";
@@ -101,7 +102,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
         return done({
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: "lightsail", version: "0" },
+          serverInfo: { name: "lightsail", version },
           instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_skill: it says how this door is used and what this app is.`,
         });
       case "ping":

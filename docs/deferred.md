@@ -122,11 +122,11 @@ A log is also a doc: who may read it is the SQL view's to say, as with anything.
 
 ## D. Something to start from
 
-It is `private`, `0.0.0`, and starting a new app outside this repo still means cloning it. Whoever
-chooses between this and PocketBase weighs that against a single binary and a dashboard.
+A new app starts on blank, outside this repo, with `bun create blueshed/blank` or Railway's template
+(`docs/create.md`), and takes lightsail from GitHub by its tag. It isn't on npm: `package.json` says `private`.
+Whoever chooses between this and PocketBase weighs that against a single binary and a dashboard.
 
 1. **Publish it** (`bun add lightsail`): the exports are already said in `package.json`.
-2. **`bun create`**, a template for a new app outside this repo.
 
 Not weighed: an admin screen, or a REST API for each table. Those would make it a smaller
 PocketBase. The store is one file, and SQLite's own tools read it (its links apart, when sealed).

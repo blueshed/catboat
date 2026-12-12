@@ -6,7 +6,7 @@
 //   const db = database(file);
 //   const { s } = app(db, sql);
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { lightsail } from "./lightsail.ts";
@@ -21,11 +21,14 @@ export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
 export const SECRET = process.env.LINK_KEY ?? "";
 
 /** A store, opened as lightsail keeps one: by one server at a time (`<file>.pid`), a row may not point at one that
- * isn't there, and a file is written so that readers needn't wait. */
+ * isn't there, a rename checks every view (on a Mac as on Linux), and a file is written so that readers needn't
+ * wait. */
 export function database(file: string) {
   if (file !== ":memory:") held(file);
   const db = new Database(file);
-  db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  db.run(
+    `pragma foreign_keys = on; pragma legacy_alter_table = off; pragma journal_mode = wal; pragma busy_timeout = 5000`,
+  );
   return db;
 }
 
@@ -45,7 +48,10 @@ function held(file: string) {
   const [pid, host] = existsSync(at) ? readFileSync(at, "utf8").trim().split(" ") : [];
   if (host === hostname() && Number(pid) !== process.pid && alive(Number(pid)))
     throw new Error(`${file} is open in another server already (process ${pid}): stop it, or take away ${at}`);
-  writeFileSync(at, `${process.pid} ${hostname()}\n`);
+  const mine = `${process.pid} ${hostname()}\n`;
+  writeFileSync(at, mine);
+  // a process that ends takes its own away, so none is left for a process given its number later (review 024)
+  process.once("exit", () => existsSync(at) && readFileSync(at, "utf8") === mine && rmSync(at));
 }
 
 /** Whether a process lives: asked by a signal that does nothing (0). Not ours to signal is alive too. */

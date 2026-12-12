@@ -73,6 +73,7 @@ forward(db)("an item may hold a file", () => {
 
 - The SQL's `create table` says the new shape too, so a new store is made as it is now. A new store counts every
   step as run.
-- A step turns `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux. A step that
-  renames a table drops the views that read it first, as `src/assemblies.ts`' own steps do.
+- A store `database` opens, a step, and an assembly's steps on the store or its copy, have `legacy_alter_table`
+  off, so a rename checks every view on a Mac as it does on Linux. A step that renames a table drops the views that
+  read it first, as `src/assemblies.ts`' own steps do.
 - Try a step on a copy of an old store before it goes live.

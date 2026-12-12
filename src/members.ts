@@ -97,8 +97,10 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
         `select m.name from sqlite_master m join pragma_table_info(m.name) c on c.name = 'token' where m.type = 'table'`,
       )
       .all())
+      // every member's link, ended or not (one given back its days opens again); an app's own, those it says
       db.run(
-        `update "${name}" set token = seal(token) where token not like 'sealed.%' and token in (select token from link)`,
+        `update "${name}" set token = seal(token) where token not like 'sealed.%'` +
+          (name === "member_link" ? "" : ` and token in (select token from link)`),
       );
   // (the first member's own is said anew at every start, whatever sealed the last)
   const lost = !sealed

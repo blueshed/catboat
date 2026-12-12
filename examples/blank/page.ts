@@ -25,7 +25,7 @@ count();
 // with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
 // be made here (`lightsail/assemblies`' words)
 const start = () => {
-  const path = document.querySelector("#members > a-link")?.getAttribute("path");
+  const path = document.querySelector("#members > a-link:not([ended])")?.getAttribute("path");
   const made = document.querySelector("#code > :is(a-migration, a-component, a-style)");
   $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
   $("start").hidden = !path || made !== null;
@@ -34,7 +34,7 @@ for (const doc of ["code", "members"])
   new MutationObserver(start).observe($(doc), { childList: true, subtree: true, attributes: true });
 start();
 $("start-copy").addEventListener("click", () =>
-  navigator.clipboard.writeText($("start-add").textContent!).then(
+  (navigator.clipboard?.writeText($("start-add").textContent!) ?? Promise.reject()).then(
     () => notice("Copied: paste it where you run Claude"),
     () => say("It couldn’t be copied here: select it, and copy it"),
   ),

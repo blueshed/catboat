@@ -151,11 +151,19 @@ test("its link is copied, and said; a browser that refuses is said too", async (
   part(named, "words").click();
   await until(() => told.length === 3, "the refusal");
   clipboard.mockRestore();
+  // a browser with no clipboard (plain HTTP) says so as one that refuses (review 024)
+  const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  part(named, "words").click();
+  await until(() => told.length === 4, "no clipboard");
+  if (had) Object.defineProperty(navigator, "clipboard", had);
+  else delete (navigator as { clipboard?: Clipboard }).clipboard;
   expect([copied, told]).toEqual([
     ["http://localhost/in/abc", "http://localhost/order?link=1"],
     [
       ["said", "$& Sam’s link is copied"],
       ["said", "Window’s link is copied"],
+      ["no", "$& Sam’s link couldn’t be copied here"],
       ["no", "$& Sam’s link couldn’t be copied here"],
     ],
   ]);

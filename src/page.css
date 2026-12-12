@@ -126,7 +126,8 @@ body > * > input {
   display: none;
 }
 /* a notice, at the page's top wherever it is scrolled: there a few seconds, then it fades and is gone
-   (`lightsail/said` takes it away as its animation ends); held while the pointer is on it */
+   (`lightsail/said` takes it away as its animation ends); held while the pointer is on it, where a pointer
+   hovers: a tap on a phone would leave it held */
 #said {
   position: fixed;
   inset: calc(0.75rem + env(safe-area-inset-top, 0px)) 0 auto;
@@ -145,8 +146,10 @@ body > * > input {
   background: Canvas;
   animation: said 6s forwards;
 }
-#said > p:hover {
-  animation-play-state: paused;
+@media (hover: hover) {
+  #said > p:hover {
+    animation-play-state: paused;
+  }
 }
 @keyframes said {
   from,

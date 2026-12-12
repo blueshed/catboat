@@ -54,6 +54,24 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a page whose shell isn't given once asks for it again, and doesn't keep it failed (review 024)", async () => {
+  let asked = 0;
+  const once = () => (asked++ ? shell() : new Response("a build half done", { status: 503 }));
+  const flaky = Bun.serve({ port: 0, routes: { ...s.page("/", once), ...s.routes }, websocket: s.websocket });
+  try {
+    const open = () => fetch(`http://localhost:${flaky.port}/`, { headers: { cookie: "link=foo" } });
+    const failed = await open();
+    expect([failed.status, await failed.text()]).toEqual([503, "/_shell isn't given: 503"]);
+    const page = await open();
+    expect([page.status, asked]).toEqual([200, 2]);
+    expect(await page.text()).toContain(`name="Root list"`);
+    await open();
+    expect(asked).toBe(2);
+  } finally {
+    flaky.stop(true);
+  }
+});
+
 test("a normal page ignores ?link=, while a carried page uses ?link= alone with no-referrer", async () => {
   // Normal page (`/`): ignores ?link=sam-token in both SSR and /live, sticking to cookie `foo`
   const normal = await fetch(`${at}/?link=sam-token`, { headers: { cookie: "link=foo" } });

@@ -764,6 +764,11 @@ test("a link made for an agent may have an end", async () => {
     (await peter.say({ doc: "members", kind: "a-link", key: anew!.key, fields: { until: null } })).fields,
   ).toMatchObject({ until: null, ended: null });
   expect(await greets(anew!.fields!.path)).toBe("lightsail");
+  // and says which version it is, as package.json does (review 024)
+  expect((await agent(anew!.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
+    name: "lightsail",
+    version: (await import("../../package.json")).version,
+  });
 });
 
 test("an invitation may be an agent's: a member itself, who comes in by the door and is told no link", async () => {
@@ -809,6 +814,25 @@ test("another key than a store's links were sealed with is said at the start; a 
     { who: 1, link: "foo" },
     { who: 2, link: expect.stringMatching(/^[0-9a-f]{32}$/) },
   ]);
+});
+
+test("a key said once a store has links seals them all, one past its end too, which opens given its days again", () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-ended-${process.pid}.sqlite`;
+  stops.push(() => require("node:fs").rmSync(file, { force: true }));
+  const plain = lists(file, 0, "foo");
+  plain.db.run(
+    `insert into member_link (token, who, label, until) values ('old-bot', 1, 'OldBot', '2000-01-01T00:00:00Z')`,
+  );
+  plain.server.stop(true);
+  plain.db.close();
+  const { db, server } = lists(file, 0, "foo", "a key");
+  stops.push(() => (server.stop(true), db.close()));
+  const kept = () =>
+    db.query<{ token: string }, []>(`select token from member_link where label = 'OldBot'`).get()!.token;
+  const opens = () => db.query(`select 1 from link where unseal(token) = 'old-bot'`).get() != null;
+  expect([kept().startsWith("sealed."), opens()]).toEqual([true, false]);
+  db.run(`update member_link set until = null where label = 'OldBot'`);
+  expect(opens()).toBe(true);
 });
 
 test("a store is brought forward a step at a time: each run once, kept with its record, or not at all", () => {
@@ -882,6 +906,11 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
   );
+  // words that only mention one, in a string or a comment, are kept; one left open ends, as SQLite will say (review 024)
+  const kept = `select 'use seal(x) here', "unseal(" -- seal(
+  /* unseal( */ from t`;
+  expect(plain(kept)).toBe(kept);
+  expect(plain("select seal(token from t")).toBe("select (token from t");
 });
 
 test("an app's words for its door are its `skill` document, as the asker reads it, then what is said to all", async () => {

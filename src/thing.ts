@@ -180,12 +180,12 @@ export abstract class Thing extends HTMLElement {
     trigger.addEventListener("keydown", (e) => e.key === "Escape" && armed && disarm());
   }
 
-  /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed):
-   * that is said too, never thrown. */
+  /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed), or
+   * have no clipboard (plain HTTP, a frame of no origin): that is said too, never thrown (review 024). */
   protected copy(name = this.getAttribute("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
-    navigator.clipboard.writeText(location.origin + this.getAttribute("path")).then(
+    (navigator.clipboard?.writeText(location.origin + this.getAttribute("path")) ?? Promise.reject()).then(
       () => tell("said", `${name}’s link is copied`),
       () => tell("no", `${name}’s link couldn’t be copied here`),
     );
