@@ -124,9 +124,11 @@ export function lightsail(db: Database, secret?: string) {
     // a doc read the same, before and now, by many (one list shared) is worked out once for them all
     const worked = new Map<string, { told: Said[]; rev: string; kept: string }>();
     const open = Map.groupBy(
-      db.query<{ who: Who; doc: string; rev: string; kept: string }, []>(`select who, doc, rev, kept from heard`).all(),
+      db.query<{ who: Who; doc: string; rev: string }, []>(`select who, doc, rev from heard`).all(),
       (h) => h.who,
     );
+    // what is kept of one is read only where its delta is worked out: most a write leaves as they were (todo 124)
+    const kept = db.query<{ kept: string }, [Who, string]>(`select kept from heard where who = ? and doc = ?`);
     for (const [who, docs] of open) {
       const reads = new Map<string, string>();
       for (const [view, of] of Map.groupBy(docs, (d) => viewOf(d.doc))) {
@@ -134,13 +136,13 @@ export function lightsail(db: Database, secret?: string) {
         if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
         else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
       }
-      for (const { doc, rev: was, kept } of docs) {
+      for (const { doc, rev: was } of docs) {
         const now = reads.get(doc) ?? "[]";
         const is = could(viewOf(doc)) && rev(now);
         if (!is || is === was) continue;
         const both = `${was} ${is}`;
         if (!worked.has(both)) {
-          const [told, next] = delta(JSON.parse(kept) as Kept, now);
+          const [told, next] = delta(JSON.parse(kept.get(who, doc)!.kept) as Kept, now, is);
           worked.set(both, { told, rev: is, kept: JSON.stringify(next) });
         }
         const w = worked.get(both)!;
@@ -186,18 +188,19 @@ export function lightsail(db: Database, secret?: string) {
     );
   };
 
+  /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Kept`). */
   function join(me: Who, doc: string) {
     const things = ask(me, doc);
-    const kept = keep(things);
+    const [top, now] = [tops(things), rev(things)];
     db.run(
       `insert into heard values (?, ?, 1, ?, ?) on conflict do update set n = n + 1, rev = excluded.rev, kept = excluded.kept`,
-      [me, doc, kept.rev, JSON.stringify(kept)],
+      [me, doc, now, JSON.stringify(keep(top))],
     );
-    return things;
+    return { top, rev: now };
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */
-  const open = (me: Who, doc: string) => tops(join(me, doc));
+  const open = (me: Who, doc: string) => join(me, doc).top;
 
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
   const read = (me: Who, doc: string) => tops(ask(me, doc));
@@ -378,16 +381,14 @@ export function lightsail(db: Database, secret?: string) {
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
           ws.data.docs.push(m.open);
           ws.subscribe(pair(me, m.open));
-          const things = join(me, m.open);
-          const now = rev(things);
+          const { top, rev: now } = join(me, m.open);
           // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
           // told nothing; else it is told its top whole, in one, and puts it right where it stands
           if (typeof m.rev === "string") {
-            if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: tops(things) }));
+            if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: top }));
             return;
           }
           // its top, as the filled page has it: a thing held comes inside what holds it; the last says its rev
-          const top = tops(things);
           top.forEach((t, n) =>
             ws.send(JSON.stringify({ doc: m.open, ...t, ...(n === top.length - 1 && { rev: now }) })),
           );

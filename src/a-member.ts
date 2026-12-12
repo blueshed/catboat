@@ -19,6 +19,9 @@ const display = template(
  * this browser out; × removes one of those I may, asked first. */
 export class AMember extends Thing {
   static observedAttributes = ["name", "path", "agent"];
+  // its roles are the fields its doc names, so they are watched once it is in one: one changed alone is drawn
+  // (todo 126)
+  #roles = new MutationObserver(() => super.attributeChangedCallback());
 
   constructor() {
     super(display);
@@ -36,6 +39,18 @@ export class AMember extends Thing {
     this.names(field);
     field.addEventListener("blur", () => naming(false));
   }
+  connectedCallback() {
+    super.connectedCallback();
+    const roles = this.roles();
+    if (roles.length) this.#roles.observe(this, { attributeFilter: roles });
+  }
+  disconnectedCallback() {
+    this.#roles.disconnect();
+  }
+  /** The fields its doc shows by name beside a member's (`data-roles`). */
+  private roles() {
+    return (this.doc?.dataset.roles ?? "").split(" ").filter(Boolean);
+  }
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
     super.attributeChangedCallback();
     // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
@@ -50,14 +65,12 @@ export class AMember extends Thing {
     words.textContent = this.getAttribute("name");
     words.disabled = !this.hasAttribute("path");
     // what the app says of its members' rows, on their doc
-    const app: DOMStringMap = this.doc?.dataset ?? {};
     const role = this.$("role");
-    role.textContent = (app.roles ?? "")
-      .split(" ")
-      .filter((field) => field && this.yes(field))
+    role.textContent = this.roles()
+      .filter((field) => this.yes(field))
       .join(", ");
     role.hidden = !role.textContent;
-    this.$("ask").dataset.asks = app.asks ?? ASKS;
+    this.$("ask").dataset.asks = this.doc?.dataset.asks ?? ASKS;
   }
 }
 define("a-member", AMember);

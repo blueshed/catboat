@@ -162,10 +162,10 @@ export class LightsailDoc extends HTMLElement {
     const doc = this.doc;
     const mark = ++marks;
     const answered = new Promise<string>((answer) => asked.set(mark, answer));
-    // made before the first socket is in, it waits for it; and its mark answered meanwhile (that socket lost), it
-    // is refused as one made while lost is, never sent late to a mark nobody holds (todo 114)
-    const ws = state !== "lost" && state !== "out" && (await connect());
-    const sent = ws && asked.has(mark) && send(ws, { doc, kind, key, fields, mark });
+    // made before the first socket is in, it waits for it, or for its mark to be answered meanwhile (that socket
+    // lost): then it is refused at once, as one made while lost is, and never sent late (todos 114, 127)
+    const ws = state !== "lost" && state !== "out" && (await Promise.race([connect(), answered.then(() => null)]));
+    const sent = ws && send(ws, { doc, kind, key, fields, mark });
     if (!sent) asked.delete(mark);
     const no = sent ? await answered : why || "That wasn’t sent: try again in a moment.";
     // shut out after it was sent, the page has said why once
@@ -219,7 +219,7 @@ export class LightsailDoc extends HTMLElement {
   /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
    * the page is told so, as when it is told one has gone. */
   #whole(things: Held[]) {
-    const was = [...this.children].filter((c) => c.hasAttribute("key"));
+    const was = keyed(this);
     hold(
       this,
       things.filter((t) => element(t.kind)),
@@ -231,7 +231,7 @@ export class LightsailDoc extends HTMLElement {
   /** Put a thing new at its top where the doc says: after the thing it names, first of its things (null), or,
    * where it says nothing or names one that isn't here, last. */
   #put(el: Element, after: Said["after"]) {
-    const things = [...this.children].filter((c) => c.hasAttribute("key"));
+    const things = keyed(this);
     const before = after === null ? undefined : after && things.find(is(...after));
     if (before) before.after(el);
     else if (after === null && things[0]) things[0].before(el);
@@ -266,15 +266,33 @@ function draw(el: Element, key: string | number, fields: Fields) {
   hold(el, held(fields));
 }
 
+/** An element's things: its children with a key. */
+const keyed = (el: Element | null) => [...(el?.children ?? [])].filter((c) => c.hasAttribute("key"));
+const id = (kind: string, key: string | number) => `${kind} ${key}`;
+
 /** Put in an element the things it holds (a doc, its top), as many and in the order they're said, each drawn. */
 function hold(el: Element, things: Held[]) {
-  const was = [...el.children].filter((c) => c.hasAttribute("key"));
+  const was = keyed(el);
   // one it held already is kept; one at the doc's top, now held here, is moved here, the same element. Each found
-  // by its kind and key at once, the first of them (todo 120)
+  // by its kind and key at once, the first of them (todo 120); the top looked through only when one isn't here,
+  // and only its things (todo 128)
   const at = new Map<string, Element>();
-  for (const c of [...was, ...(el.closest("lightsail-doc")?.children ?? [])])
-    if (!at.has(`${c.localName} ${c.getAttribute("key")}`)) at.set(`${c.localName} ${c.getAttribute("key")}`, c);
-  const kids = things.map((t) => at.get(`${t.kind} ${t.key}`) ?? made(t.kind, t.key));
+  const index = (list: Element[]) => {
+    for (const c of list) {
+      const n = id(c.localName, c.getAttribute("key")!);
+      if (!at.has(n)) at.set(n, c);
+    }
+  };
+  index(was);
+  let top = false;
+  const find = ({ kind, key }: Held) => {
+    if (!at.has(id(kind, key)) && !top) {
+      top = true;
+      index(keyed(el.closest("lightsail-doc")));
+    }
+    return at.get(id(kind, key)) ?? made(kind, key);
+  };
+  const kids = things.map(find);
   const kept = new Set(kids);
   for (const c of was) if (!kept.has(c)) c.remove();
   kids.forEach(

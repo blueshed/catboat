@@ -73,7 +73,7 @@ function run(c: Case) {
   // what is kept of what each is told (todo 78): its things at the top, and its size
   const { rows, kb } = db
     .query(
-      `select coalesce(sum(json_array_length(kept, '$.top')), 0) rows, coalesce(sum(length(kept)), 0) / 1024.0 kb from heard`,
+      `select coalesce(sum((select count(*) from json_each(kept, '$.is'))), 0) rows, coalesce(sum(length(kept)), 0) / 1024.0 kb from heard`,
     )
     .get() as { rows: number; kb: number };
   db.close();

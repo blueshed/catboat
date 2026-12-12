@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **Review 022** (`feedback/022-fbd5a3a.md`, an outside Gemini, of the three commits since review 021): six
+  findings, todos 124 to 129, each mended (Peter: "yes"). A write reads what is kept of an open doc only where its
+  delta is worked out (124). What is kept says a flat doc's things once, and no rev: a 1000-item list 54 → 35 kB, and
+  a doc's text is parsed and hashed once (125). A member's row draws a role changed alone, the café's `front` or
+  `kitchen` (126). A write made before the first socket, whose try is lost, is refused then, not when the server is
+  back; the review's other case, a link shut out before its socket opens, can't be, as a socket is shut so only once
+  open (127). A doc told whole takes no element without a key for a thing, and looks through its top once (128). A
+  thing held two deep, changed with its holder, is told once, and a flat doc keeps the first of a thing said twice,
+  as a nested one does (129). `bun run bench` counts what is kept by its things.
+
 - **Three small mends.** The step that put stored assemblies in the library's new words has run on live, so its
   code is gone and its name kept: `src/renamed.ts`, its test and its old SQL, 440 lines (todo 116). A doc told
   whole finds each element by its kind and key at once, not by going through the rest (todo 120). A write made

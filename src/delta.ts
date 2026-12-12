@@ -14,17 +14,19 @@ const name = (t: Thing) => pair(t.kind, t.key);
 /** A doc's rev: what it says, hashed. */
 export const rev = (things: string) => Bun.hash(things).toString(36);
 
-/** What someone was told of a doc, kept in place of its text: its rev, who is at its top in order, and every thing
- * it says, at any depth, by who it is, with what is its own and which it holds hashed. A thing that changes is known
- * by its hash as by its text; nothing more is kept of it, however much it says (an assembly's code, todo 78). */
-export type Kept = { rev: string; top: string[]; is: Record<string, string> };
+/** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by who it is,
+ * with what is its own and which it holds hashed; and, where it holds any, who is at its top (where it holds none,
+ * every thing is). A thing that changes is known by its hash as by its text; nothing more is kept of it, however
+ * much it says (an assembly's code, todo 78). Its rev is kept beside it (`lightsail`'s `heard`). */
+export type Kept = { top?: string[]; is: Record<string, string> };
 
-/** What is kept of a doc that says these. */
-export function keep(things: string, top = tops(things)): Kept {
-  const names = top.map(name);
-  // where nothing is held, a thing at the top is all there is: its fields say it whole
-  const is = top.nested ? flat(top) : Object.fromEntries(top.map((t, n) => [names[n], own(t)]));
-  return { rev: rev(things), top: names, is };
+/** What is kept of a doc whose top is this (`tops`). */
+export function keep(top: ReturnType<typeof tops>): Kept {
+  if (top.nested) return { top: top.map(name), is: flat(top) };
+  // where nothing is held, a thing at the top is all there is: its fields say it whole. Said twice, the first is it
+  const is: Record<string, string> = {};
+  for (const t of top) is[name(t)] ??= rev(JSON.stringify(t.fields));
+  return { is };
 }
 
 /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing as a row (so
@@ -72,29 +74,32 @@ function flat(things: Thing[], into: Record<string, string> = {}) {
   return into;
 }
 
-/** What is to be told of a doc, kept as it was told (`before`) and read now; and what is kept of it now. Nothing
- * where they read the same (which its rev says first, quicker). */
-export function delta(before: Kept, now: string): [Said[], Kept] {
+/** What is to be told of a doc, kept as it was told (`before`) and read now (its rev `next`); and what is kept of it
+ * now. Nothing where they read the same (which its rev says first, quicker). */
+export function delta(before: Kept, now: string, next = rev(now)): [Said[], Kept] {
   const after = tops(now);
-  const kept = keep(now, after);
+  const kept = keep(after);
+  const names = after.map(name);
   // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One the doc
   // holds at its top is told whole, and new there is put there; one held inside another is told whole too, to
   // every place it stands (`held`), and new, it comes with what holds it
-  const top = new Set(before.top);
-  const had = new Set(before.top);
+  const had = new Set(before.top ?? Object.keys(before.is));
+  const top = new Set(had);
   const [was, is] = [before.is, kept.is];
-  const put = after.filter((t, n) => !top.delete(kept.top[n]!) || was[kept.top[n]!] !== is[kept.top[n]!]);
+  const put = after.filter((t, n) => !top.delete(names[n]!) || was[names[n]!] !== is[names[n]!]);
   // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
   const inside: Thing[] = [];
   if (after.nested) {
-    const seen = new Set(kept.top);
+    const seen = new Set(names);
     const told = new Set(put.map(name));
     const within = (list: Thing[], whole: boolean) => {
       for (const t of list) {
         const n = name(t);
-        if (!whole && !seen.has(n) && Object.hasOwn(was, n) && was[n] !== is[n]) inside.push(t);
+        // one told by itself is told with what it holds (todo 129)
+        const alone = !whole && !seen.has(n) && Object.hasOwn(was, n) && was[n] !== is[n];
+        if (alone) inside.push(t);
         if (!whole) seen.add(n);
-        within(held(t.fields), whole);
+        within(held(t.fields), whole || alone);
       }
     };
     for (const t of after) within(held(t.fields), told.has(name(t)));
@@ -123,6 +128,6 @@ export function delta(before: Kept, now: string): [Said[], Kept] {
     ...inside.map((t) => ({ ...t, held: 1 as const })),
   ];
   // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it
-  if (said.length) said.at(-1)!.rev = kept.rev;
+  if (said.length) said.at(-1)!.rev = next;
   return [said, kept];
 }

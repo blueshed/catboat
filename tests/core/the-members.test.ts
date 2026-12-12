@@ -182,6 +182,11 @@ test("what an app says of its members' rows, on their doc: the question before o
   await drawn();
   expect([part(ana, "role").textContent, part(ana, "role").hidden]).toEqual(["front, kitchen", false]);
   expect([part(quill, "role").textContent, part(quill, "role").hidden]).toEqual(["", true]);
+  // a role changed alone, live, is drawn (todo 126)
+  ana!.setAttribute("kitchen", "0");
+  quill!.setAttribute("front", "1");
+  await drawn();
+  expect([part(ana, "role").textContent, part(quill, "role").textContent]).toEqual(["front", "front"]);
   // an agent is drawn as one
   expect([ana, quill].map((m) => part(m, "kind").getAttribute("aria-label"))).toEqual(["Person", "Agent"]);
   part(quill, "drop").click();

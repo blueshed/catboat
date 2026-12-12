@@ -119,6 +119,14 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   expect(write("an-item", 3, { text: "rye" })).toEqual([{ kind: "an-item", key: 3, fields: { text: "rye" }, held: 1 }]);
   // the bakery renamed: the bakery, held, and nothing above it
   expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
+  // the bakery and the rye in it changed together: the bakery, held, with the rye in it, and the rye not again
+  // (todo 129)
+  db.run(`update item set text = 'spelt' where id = 3`);
+  const told = write("an-aisle", 2, { name: "loaves" });
+  expect(told.map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
+  expect(told[0]!.fields).toMatchObject({ items: [{ key: 2 }, { key: 3, fields: { text: "spelt" } }] });
+  db.run(`update item set text = 'rye' where id = 3`);
+  write("an-aisle", 2, { name: "bread" });
 });
 
 test("the filled page draws what a thing holds inside it", async () => {
@@ -285,6 +293,16 @@ test("a thing at the top, now held, is moved into what holds it: the same elemen
     eggs,
   ]);
   expect(gone).not.toHaveBeenCalled();
+});
+
+test("an element at the top with no key is no thing: never moved for one whose key is null (todo 128)", () => {
+  const other = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
+  other.innerHTML = `<an-item>a heading</an-item>`;
+  other.hear({ doc: "", kind: "an-aisle", key: 1, fields: { items: [{ kind: "an-item", key: "null", fields: {} }] } });
+  expect(other.innerHTML).toBe(
+    `<an-item>a heading</an-item><an-aisle key="1"><an-item key="null"></an-item></an-aisle>`,
+  );
+  other.remove();
 });
 
 test("a thing held is in the page when it is drawn, so it knows its document", () => {
