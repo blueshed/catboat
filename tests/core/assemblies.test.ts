@@ -1097,6 +1097,12 @@ export { money };`,
     "after.js: fails.js exports no it",
   ]);
   error.mockRestore();
+  // a script waiting on one that waits too runs once, when both have: not again for each that ran before it
+  const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
+  put("mid.js", `import "./first.js";\nglobalThis.runs.push("mid");`);
+  put("late.js", `import "./mid.js";\nglobalThis.runs.push("late");`);
+  put("first.js", `globalThis.runs.push("first");`);
+  expect(runs).toEqual(["first", "mid", "late"]);
   for (const it of doc.querySelectorAll(CODE)) it.remove();
   document.querySelector("home-page")?.remove();
 });

@@ -44,8 +44,10 @@ export function cafe(
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
   forward(db)("members are lightsail's", () => {
     if (!has(db, "member", "front")) return;
+    // every view goes, whatever it was (each is made again at the start): a rename checks them all
+    for (const { name } of db.query<{ name: string }, []>(`select name from sqlite_master where type = 'view'`).all())
+      db.run(`drop view "${name}"`);
     db.run(`
-      drop view if exists docs; drop view if exists an_order; drop view if exists asks; drop view if exists link;
       create table member_now (
         id integer primary key,
         name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),

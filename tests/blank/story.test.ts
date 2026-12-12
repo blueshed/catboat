@@ -210,6 +210,20 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
       .filter((v) => v.kind !== "a-table")
       .map((v) => v.key),
   ).toContain("an-aisle.js");
+  // lists written again takes aisles off the page, and aisles written again puts them back: its step ran once,
+  // and isn't in it again; milk is still in its aisle
+  const approved = async (told: string, what: string) => {
+    expect(await tried(told)).toStartWith("It runs on a copy of the store");
+    const again = spyOn(location, "reload").mockImplementation(() => {});
+    part($("#assemblies > an-assembly"), "approve").click();
+    await until(() => !$("#assemblies > an-assembly"), what);
+    again.mockRestore();
+  };
+  await approved(await write(door), "lists, again");
+  expect(JSON.stringify(mine(1, "list/1"))).not.toContain("an-aisle");
+  await approved(await aisles(door), "aisles, again");
+  const back = mine(1, "list/1").find((t) => t.kind === "an-aisle")!.fields!;
+  expect([back.name, (back.items as { fields: { text: string } }[])[0]!.fields.text]).toEqual(["Chilled", "oat milk"]);
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {

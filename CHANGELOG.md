@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **What was left after 59, mended** (Peter: "fix thos outstanding issues").
+  - **A script waiting on one that waits too runs once.** A script that ran called each one waiting from a list
+    taken before it began; one run by another as it ran was called again from that list. Old tasks (waiting on
+    lists' `home-page.js`, itself waiting on `a-list.js`) drew its nav and its page twice.
+  - **The café's store from before starts.** Its step "members are lightsail's" dropped four views by name; a store
+    had one more (`document`), and the rename, checked, failed on it. It drops every view, as each is made again.
+  - **Aisles written again leaves out its step.** Lists written again takes aisles off the page (its SQL and its
+    item are aisles' own); aisles written again put back its step, which had run, and failed (`table aisle already
+exists`). `bun run blank:aisles` leaves the step out where aisles are already there.
+
 - **A picture is drawn in a frame trying an assembly** (todo 59). The frame has no origin, so no cookie, and
   `/file` refused it. Now a trial gives its frame a pass, as the door gives an agent one, good while the frame has
   its copy; the frame reads each file by it. A pass says what it holds by (`pass(s, me, holds)` in

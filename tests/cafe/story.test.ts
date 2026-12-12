@@ -655,6 +655,8 @@ test("a store from when the café's members were its own is brought forward: rol
     create view asks (who, member, agent) as select id, id, 0 from member;
     create view link (token, who, label) as select token, member, label from member_link;
     create view docs (who, doc, kind, key, fields) as select m.id, 'members', 'a-member', m.id, '{}' from member m where m.front;
+    -- a view of its own time, named nowhere now: the rename checks it too, so it goes as every view does
+    create view document (who, name) as select id, name from member;
     insert into member (id, name, front, kitchen, inviter) values (1, 'Ana', 1, 0, null), (2, 'Ben', 0, 1, 1);
     insert into member_link (token, member, label) values ('old-root', 1, null), ('bens', 2, null), ('ana-bot', 1, 'bot');
     insert into dish (id, name, price, count) values (1, 'Croissant', 320, 5);
