@@ -1,4 +1,4 @@
-# The view: docs in SQL
+# The query: docs in SQL
 
 ## Contents
 
@@ -103,7 +103,7 @@ select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p
 
 - Each thing held is a row of the doc too, so a write finds it.
 - Say it exactly as its own row does. Northwind uses one view, `a_product`, for both. If they differ, the page
-  shows whichever came first, and the blank page refuses the change.
+  shows whichever came first, and an assembly that does so fails its trial.
 - Wrap fields that come from a subquery in `json(…)`, or they arrive as text.
 
 ## Speed

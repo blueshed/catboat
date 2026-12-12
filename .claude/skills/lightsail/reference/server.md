@@ -15,9 +15,10 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 ```ts
 const db = new Database(file);
 db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
-members(db, sql, { root });
-if (!db.query(`select 1 from employee`).get()) db.run(data);
-const s = lightsail(db);
+forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
+members(db, sql, { key, root });                             // the app's SQL, inside who's in
+if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
+const s = lightsail(db, key);                                // asks `document`, so it must be made
 Bun.serve({
   port,
   routes: {
@@ -47,7 +48,7 @@ Bun.serve({
 
 ## The door and files
 
-- `door(s, words)`: `words` is the app's `.md` as text, or a function that answers it.
+- `door(s, words)`: `words` is the app's `.md` as text.
 - To keep files, spread `...files(s, store)` (the `/file/:name` route) into the routes, with `folder(path)` or a
   bucket as the store. Give the door `paths(s)` too, so an agent can keep one: `door(s, words, paths(s))`.
 - A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
@@ -62,7 +63,7 @@ Bun.serve({
 
 ## Steps
 
-The view and its triggers are made again at each start. The tables are not. A change to a table that holds rows
+Each doc's view and its triggers are made again at each start. The tables are not. A change to a table that holds rows
 is a step: named, run once, and recorded in `brought_forward`:
 
 ```ts

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **The skills speak the spec's words** (Peter: "Mostly is not good enough"). The `lightsail` skill calls its step
+  and its reference on docs in SQL the query, as the spec's phase is, and says each doc's view where it said the
+  view; a thing said twice differently fails an assembly's trial, not "the change"; the door's words are the app's
+  "in two", and a review counts lines in each file, not each part.
+- **Each fact is said in one place** (Peter: "why waste context when good structure improves performance"). The
+  `lightsail` skill's `SKILL.md` is the way in, 97 lines to 60: what an app is, the steps, the map, and its
+  references by step. Its words table, which repeated the spec's and had drifted from it, is gone: the words are
+  `docs/spec.md`'s, and the few of a builder's own were in the references already. Its server code, which had
+  drifted from `reference/server.md`'s, is said there alone, whole (a step, the secret, a carried page); and that
+  reference says the door takes its words as text, as it does now. `reviewing-lightsail` points to the skill's
+  references for the contract and the tests, and its `delete` lens asks for anything said twice. CLAUDE.md says
+  the rule.
+
 - **The spec is an intro to build, not a history** (Peter: "I want an intro to build not a history lesson"). The
   film's names for the phases, the sayings quoted as justification and what was are gone from `docs/spec.md`. An
   assembly is said by what it is chiefly for (Peter: "its primary purpose is to migrate the database, add a component

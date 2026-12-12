@@ -66,20 +66,19 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 
 - Read the change against `docs/spec.md` first (its phase, and the rule), then `README.md`, `CLAUDE.md`,
   `src/door.md`, `todo.jsonl`, and the review or spec it answers.
-- The contract: `document (who, doc, kind, id, body)`, `link (token, who, label)`, refusals in the app's own words
-  (a trigger's `raise`, a named check), never SQLite's.
+- The contract, as the `lightsail` skill's references say it: each doc's view, `link`, refusals in the app's own
+  words, never SQLite's.
 - Look for silent failures, lost updates, seams between layers (a trigger, a websocket's link, a cookie, a
   stylesheet), the page's websocket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
   words a person wrote.
-- Every role on every target, itself included; tests against the real server (`tests/core/lightsail.test.ts`,
-  each example's `tests/<example>/page.test.ts`); `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS
-  changed.
+- Every role on every target, itself included, tested as the `lightsail` skill's `reference/tests-and-walk.md`
+  says; `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS changed.
 - `src/` never names an example.
 
 ## `size`: did it get smaller?
 
 - Lines before and after, for `src/`, each example in `examples/` (its SQL, CSS, elements) and `tests/`: `git diff
-  --stat`, and `wc -l` on each part.
+  --stat`, and `wc -l` on each file.
 - What was taken away, or merged?
 - If it only adds, why can't the addition be smaller?
 
@@ -88,5 +87,5 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 - Code nobody calls, or called once and wrapped; a helper with one caller; triggers, rules or options nothing uses;
   tests that test the same thing twice.
 - What could be one: two triggers, two elements, two helpers, two ways to the same end.
-- Anything stale in `README.md`, `CLAUDE.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, `docs/` or the skills.
+- Anything said twice (it is said once, and linked), or stale, in `README.md`, `CLAUDE.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, `docs/` or the skills.
 - The result is a review that takes things away and adds nothing new.

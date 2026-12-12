@@ -78,7 +78,7 @@ secret, opens nothing.
 ## The door's words
 
 An agent comes in at `/mcp/<link>`. It reads `read_skill` first: the door's own words (`src/door.md`), then the
-app's, in two parts.
+app's, in two.
 
 1. **For whom it works**: the app's `skill` doc, each thing's `text` in the view's order. It is read as the
    agent's who (`agent/<id>`), so join `us` or `asks`, as every branch does. Northwind's says whom you work for, who

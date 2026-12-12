@@ -9,6 +9,9 @@ it is a different reader, and the two aren't merged.
 
 ## How work is done here
 
+- **Each fact is said in one place**, and everything else links to it: the words and the phases are
+  `docs/spec.md`'s, how each part works `docs/guide.md`'s, how an app is built the `lightsail` skill's references.
+  A copy is how they drift.
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
