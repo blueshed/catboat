@@ -8,6 +8,7 @@ import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, held, owns } from "./attrs.ts";
 import { seals } from "./seal.ts";
+import { touched } from "./touched.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
@@ -30,7 +31,7 @@ export type Around = (me: Who, write: Write, run: () => void) => void;
  * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
 export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
-/** How many docs one page may have open: each is asked again after every write. */
+/** How many docs one page may have open: each is asked again after a write to a table it reads. */
 export const OPEN = 64;
 
 /** Whether a request is from this site's own pages: it says no origin, or this one. An origin that is no
@@ -143,13 +144,17 @@ export function lightsail(db: Database, secret?: string) {
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
 
+  /** Since it was last asked, whether a doc's view could have changed: it reads a table written. */
+  const since = touched(db);
+
   /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
-  /** What changed in what anyone has open: each person's open docs are asked again, and only one that no
-   * longer reads as it did is looked into. */
+  /** What changed in what anyone has open: each person's open docs that a write could have changed are asked
+   * again, and only one that no longer reads as it did is looked into. */
   const changed = db.transaction(() => {
     const said: Told[] = [];
+    const could = since();
     const open = Map.groupBy(
       db.query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`).all(),
       (h) => h.who,
@@ -157,10 +162,12 @@ export function lightsail(db: Database, secret?: string) {
     for (const [who, docs] of open) {
       const reads = new Map<string, string>();
       for (const [view, of] of Map.groupBy(docs, (d) => viewOf(d.doc))) {
+        if (!could(view)) continue;
         if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
         else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
       }
-      for (const { doc, things } of docs) said.push(...difference(who, doc, things, reads.get(doc) ?? "[]"));
+      for (const { doc, things } of docs)
+        if (could(viewOf(doc))) said.push(...difference(who, doc, things, reads.get(doc) ?? "[]"));
     }
     return said;
   });

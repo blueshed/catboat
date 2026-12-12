@@ -1,0 +1,130 @@
+// Which docs a write could have changed (`src/touched.ts`), on lists' store: only the docs whose view reads a table
+// the write changed are asked again, and none is left behind. The oracle is asking every open doc again: after each
+// of many writes, of every kind and by every hand, each doc someone has open reads as they were last told.
+import { Database } from "bun:sqlite";
+import { expect, spyOn, test } from "bun:test";
+
+import { lightsail } from "lightsail";
+import { members } from "lightsail/members";
+
+import sql from "../../examples/lists/lists.sql" with { type: "text" };
+
+function start() {
+  const db = new Database(":memory:");
+  members(db, sql, { root: "foo" });
+  db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
+  db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
+  db.run(`insert into share (list, member) values (1, 2)`);
+  db.run(`insert into item (list, text) values (1, 'milk'), (2, 'saw')`);
+  const s = lightsail(db);
+  for (const [who, doc] of [
+    [1, "lists"],
+    [1, "list/1"],
+    [1, "members"],
+    [2, "lists"],
+    [2, "list/1"],
+    [2, "list/2"],
+    [2, "nothing/1"],
+  ] as const)
+    s.open(who, doc);
+  return { db, s };
+}
+
+/** What each doc someone has open reads now, beside what they were last told of it. */
+function behind(db: Database) {
+  const heard = db.query<{ who: number; doc: string; things: string }, []>(`select who, doc, things from heard`).all();
+  return heard.filter(({ who, doc, things }) => {
+    const view = `doc_${doc.split("/")[0]}`;
+    const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+    const now = there
+      ? db
+          .query<{ things: string }, [number, string]>(
+            `select json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
+             from ${view} where who = ? and doc = ?`,
+          )
+          .get(who, doc)!.things
+      : "[]";
+    return now !== things;
+  });
+}
+
+/** The views asked again while `f` runs. */
+function asked(db: Database, f: () => void) {
+  const spy = spyOn(db, "query");
+  try {
+    f();
+    return [
+      ...new Set(
+        spy.mock.calls.flatMap(([q]) => (/json_group_array/.test(q) ? (/from (doc_\w+)/.exec(q)?.[1] ?? []) : [])),
+      ),
+    ].sort();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+test("a write asks again only the docs whose view reads a table it changed", () => {
+  const { db, s } = start();
+  // an item is a list's: lists and members read no item
+  expect(asked(db, () => s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "bread" } }))).toEqual([
+    "doc_list",
+  ]);
+  // a list's name is in lists and in each list
+  expect(asked(db, () => s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: "Food!" } }))).toEqual([
+    "doc_list",
+    "doc_lists",
+  ]);
+  // a member's name is in every doc that says who
+  db.run(`update member set name = 'Samuel' where id = 2`);
+  expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_lists", "doc_members"]);
+  // nothing written, nothing asked
+  expect(asked(db, () => s.changed())).toEqual([]);
+  expect(behind(db)).toEqual([]);
+});
+
+test("when the store's shape changes, every doc is asked again, as it may read otherwise", () => {
+  const { db, s } = start();
+  db.run(`create table aside (x)`);
+  expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_lists", "doc_members"]);
+  // and a table made since is noted as any other
+  db.run(`insert into aside values (1)`);
+  expect(asked(db, () => s.changed())).toEqual([]);
+  // a view that reads a virtual table of the store's is read by that table's own code: asked after any write
+  db.run(`create virtual table words using fts5 (text)`);
+  db.run(
+    `create view doc_words (who, doc, kind, key, fields) as select m.id, 'words', 'a-word', w.rowid, json_object('text', w.text) from member m, words w`,
+  );
+  s.open(1, "words");
+  s.changed();
+  db.run(`insert into item (list, text) values (2, 'nails')`);
+  expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_words"]);
+  db.run(`insert into words values ('hello')`);
+  expect(asked(db, () => s.changed())).toContain("doc_words");
+  expect(behind(db)).toEqual([]);
+});
+
+test("after many writes, of every kind and by every hand, no doc anyone has open is behind", () => {
+  const { db, s } = start();
+  // a random walk, the same each run
+  let seed = 7;
+  const random = (n: number) => ((seed = (seed * 48271) % 2147483647) % n) + 0;
+  const writes = [
+    () => s.write(1 + random(2), { doc: `list/${1 + random(2)}`, kind: "an-item", fields: { text: `x${random(9)}` } }),
+    () => s.write(1 + random(2), { doc: "list/1", kind: "an-item", key: 1 + random(6), fields: { done: random(2) } }),
+    () => s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: `Food ${random(9)}` } }),
+    () => s.write(2, { doc: "lists", kind: "a-list", fields: { name: `More ${random(9)}` } }),
+    () => s.write(1 + random(2), { doc: `list/${1 + random(2)}`, kind: "an-item", key: 1 + random(9), fields: null }),
+    () => (db.run(`update member set name = ? where id = 2`, [`Sam ${random(9)}`]), s.changed()),
+    () => (db.run(`delete from share where list = 1`), s.changed()),
+    () => (db.run(`insert or ignore into share (list, member) values (1, 2)`), s.changed()),
+    () => (db.run(`insert into item (list, text) values (?, 'by hand')`, [1 + random(2)]), s.changed()),
+  ];
+  for (let n = 0; n < 300; n++) {
+    try {
+      writes[random(writes.length)]!();
+    } catch {
+      // refused, or nothing changed: as a page's write may be
+    }
+    expect(behind(db)).toEqual([]);
+  }
+});

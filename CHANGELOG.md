@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **A write asks again only the docs whose view reads a table it changed** (todo 12, its first step, as Peter
+  chose). Every open doc was asked again after every write. Now SQLite's own plan of each doc's view says which
+  tables it reads, and a temp trigger on each table notes which a write changed (`src/touched.ts`); the app says
+  nothing new. A change of the store's shape asks every doc. Northwind, its first member with 200 orders open: a
+  supplier's contact 4.8 → 0.3 ms; an order line, which every order reads, 5.9 → 5.7 ms. Tested against asking
+  every doc, over 300 random writes by every hand. One list shared on a thousand pages is as it was: which docs a
+  changed row reaches is todo 12 still.
+
 - **A file nothing holds is swept, and nobody may keep many of them** (todo 33, as Peter chose). A file was kept
   for good, held or not, so anyone with a link could fill the folder or the bucket, 8 MiB at a time. Now each
   file kept is recorded in the store (`kept_file`): one that no doc holds counts against who kept it, 64 MiB at
