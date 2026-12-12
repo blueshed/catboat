@@ -347,6 +347,19 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   s.write(1, edit(id, null));
 });
 
+test("review 023: where the app's approvers are nobody yet, approving says so; an agent is said to approve none", async () => {
+  const none = new Database(":memory:");
+  const w = assemblies(none, "create view approvers (member) as select null where 0;");
+  const r = members(none, w.sql, { root: "foo" });
+  const t = lightsail(none);
+  w.serve(t, r);
+  t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  t.write(1, assembly({ "a.css": "a{}" }));
+  await settled();
+  expect(no(() => t.write(1, edit(1, { approved: 1 })))).toBe("nobody here approves what is everyone's yet");
+  expect(t.read(AGENT, "assemblies")[0]!.fields!.approves).toBe(0);
+});
+
 test("review 010: approve and write again aren't one write; an assembly written again still holds its code", async () => {
   s.write(1, assembly({ "safe.css": "a{}" }, "safe"));
   await settled();
@@ -636,6 +649,13 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ no: "that isn't a message" }]);
   s.websocket.message(socket("nobody"), JSON.stringify({ try: 1, open: "notes" }));
   expect(heard()).toEqual([{ closed: "nobody" }]);
+  // a guest, by an app's own link (a customer's), is no member: they try nothing (review 023)
+  const links = (more: string) =>
+    db.run(`drop view link; create view link (token, who, label) as select * from member_links${more}`);
+  links(` union all select 'guest', 'customer/1', null`);
+  s.websocket.message(socket("guest"), JSON.stringify({ try: 1, open: "notes" }));
+  expect(heard()).toEqual([{ try: 1, no: "an assembly is tried by a member" }]);
+  links("");
 
   s.write(1, assembly({ "jot.css": "x{}" }, "a look"));
   await settled();
@@ -656,9 +676,12 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ try: id, doc: "assemblies", opened: 1 }]);
   say({ try: id, doc: "members", kind: "a-member", fields: { name: "Sam" } });
   say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
+  // nor by a write that says it opens something it doesn't name (review 023)
+  say({ try: id, doc: "members", open: 0, kind: "a-member", fields: { name: "Ghost" } });
   expect(heard()).toEqual([
     { try: id, doc: "members", no: "an assembly is tried without writing who's in, or the assemblies" },
     { try: id, doc: "assemblies", no: "an assembly is tried without writing who's in, or the assemblies" },
+    { try: id, doc: "members", no: "an assembly is tried without writing who's in, or the assemblies" },
   ]);
   say({ try: 999, open: "notes" });
   expect(heard()).toEqual([
@@ -672,9 +695,9 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const pass = String(given?.pass);
   expect(pass).toMatch(/^[0-9a-f]{32}$/);
   // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
-  const file = files(s, folder(`${require("node:os").tmpdir()}/lightsail-try-${process.pid}`))["/file/:name"];
-  const read = async (p: string) => {
-    const name = `${"0".repeat(64)}.png`;
+  const kept = `${require("node:os").tmpdir()}/lightsail-try-${process.pid}`;
+  const file = files(s, folder(kept))["/file/:name"];
+  const read = async (p: string, name = `${"0".repeat(64)}.png`) => {
     const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), { params: { name } });
     return (await file(req as any)).status;
   };
@@ -695,6 +718,15 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   // and refused there as anywhere
   say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" }, mark: 2 });
   expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed", mark: 2 }]);
+  // a file the copy's doc holds is read by its pass, though the store's holds it nowhere; and none is kept by it
+  // (review 023)
+  const shown = `${"1".repeat(64)}.png`;
+  await Bun.write(`${kept}/${shown}`, "a picture");
+  say({ try: id, doc: "notes", kind: "a-note", fields: { text: `file:${shown}` }, mark: 3 });
+  heard();
+  expect([await read(pass, shown), s.holds(1, "notes", `file:${shown}`)]).toEqual([200, false]);
+  const put = new Request(`http://localhost/file/x.txt?pass=${pass}`, { method: "PUT", body: "x" });
+  expect((await file(Object.assign(put, { params: { name: "x.txt" } }) as any)).status).toBe(403);
   // another page of the same person's has a copy of its own, without what was written in this one's
   const other = socket("foo");
   const tried = (page: typeof ws) => {
@@ -1037,8 +1069,17 @@ test("the last assembly approved says what it does as a notice, for the page to 
   change.setAttribute("key", "3");
   change.setAttribute("says", "Items go in aisles");
   change.remove();
+  // made with its words before it is put on the page, or drawn from the page's own text, it says them once it is
+  // there, and once: moved, it doesn't again (review 023)
+  const made = document.createElement("a-change");
+  made.setAttribute("says", "Steps wait on steps");
+  doc.append(made);
+  doc.append(made);
+  made.remove();
+  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.replaceChildren();
   removeEventListener("said", hear);
-  expect(notices).toEqual(["Items go in aisles"]);
+  expect(notices).toEqual(["Items go in aisles", "Steps wait on steps", "Orders ring in"]);
 });
 
 test("what is run is run once, with lightsail in reach; changed, the page is loaded again", async () => {
@@ -1164,6 +1205,11 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(part(row, "trying-words").textContent).toBe("Ticks.");
   // the frame has the page's look, a doc for the code, and its script, said so it ends where it does
   expect(frame.srcdoc).toContain(`<lightsail-doc id="code" doc="code"></lightsail-doc>`);
+  // and who's in, in the corner, as blank's page has them, so a page that offers a control by who's in shows it
+  // there as it will (review 023)
+  expect(frame.srcdoc).toContain(
+    `<the-members id="shell-members" as="avatar"><lightsail-doc id="members" doc="members"></lightsail-doc></the-members>`,
+  );
   // it tries the page it was opened on
   expect(frame.srcdoc).toContain(`<html lang="en" data-page="/">`);
   expect(frame.srcdoc).toContain("frame(); // <\\/script> in words</script>");
@@ -1211,6 +1257,10 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   other.setAttribute("version", "2");
   from(frame.contentWindow, { say: { open: "again" } });
   expect(said).toHaveBeenCalledTimes(2);
+  // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
+  part(row, "try").click();
+  await until(() => frame.getAttribute("srcdoc"), "the frame, drawn again");
   row.remove();
+  expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   fetched.mockRestore();
 });

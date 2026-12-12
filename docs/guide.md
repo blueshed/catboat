@@ -219,9 +219,10 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
   not shown.
-- Each file kept is recorded in the store (`kept_file`: who kept it first, how big, when). One that no doc
-  holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and a while after
-  it was kept (`{ after }`, a day unless said) it is swept away: at a start, and every hour after. Whether a doc
+- Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
+  that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and once
+  no doc has held it for a while (`{ after }`, a day unless said; kept again, from then) it is swept away: at a
+  start, and every hour after. Whether a doc
   holds it is read of every doc, as anyone sees it, and only when all the keeper has kept, held or not, would be
   past the limit (todo 115). A file kept before the record was is never
   swept.
@@ -277,8 +278,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the
   page's socket marked as the assembly's, and the server answers from a copy of the store of that page's own,
   with the assembly made, made again when it is written again and let go when the frame closes or the page goes. What is written in
-  the frame is kept only in the copy; who's in is read there, as the page will have it, and not written; the assemblies are not in it. Anyone may try any assembly, and
-  the frame says whether the page runs, or what failed.
+  the frame is kept only in the copy; who's in is read there, as the page will have it, and not written; the assemblies are not in it. It reads a file by a pass
+  of its own, through the copy's docs, and keeps none. Any member may try any assembly (a guest by an app's own link
+  may not), and the frame says whether the page runs, or what failed.
 - **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s
   are, and its views, triggers and rules made again), and every open page has it. Approve names the version it
   was shown: one written since is refused. Approving is a person's, never an agent's; which person is the app's
@@ -312,7 +314,7 @@ sequenceDiagram
 
   Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandboxed iframe)
   Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
-  S->>Mem: Serve per-user copy (blocks members & assemblies)
+  S->>Mem: Serve per-user copy (members read, not written; no assemblies)
   S-->>Fr: Stream docs + { opened: 1 }
   Fr->>Hu: Report "It runs on the page." (or runtime errors)
 

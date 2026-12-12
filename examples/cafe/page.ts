@@ -1,6 +1,6 @@
 // The café's staff page: front of house, kitchen, or both — each role's docs appear as given.
 import "lightsail/doc";
-import { say } from "lightsail/said";
+import "lightsail/said";
 import "./components/a-dish.ts";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
@@ -27,14 +27,12 @@ route({ here: order, list: orders }, "orders", { order: { list: "orders", row: "
 // Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
 menu.addEventListener("add-dish", (e) => {
   if (!order.doc) return;
-  say("");
   order.write("an-order-line", null, { dish: (e as CustomEvent).detail.dish, qty: 1 });
 });
 
 $<HTMLFormElement>("open-order").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>("new-order");
-  say("");
   void sent(orders.write("an-order", null, { label: input.value.trim() }), input);
 });
 
@@ -43,7 +41,6 @@ $<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
   const name = $<HTMLInputElement>("dish-name");
   const price = $<HTMLInputElement>("dish-price");
   const count = $<HTMLInputElement>("dish-count");
-  say("");
   const dish = { name: name.value.trim(), price: Number(price.value || 0), count: Number(count.value || 0) };
   void sent(menu.write("a-dish", null, dish), name, price, count);
 });
@@ -53,9 +50,8 @@ $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
   const name = $<HTMLInputElement>("new-member");
   const front = $<HTMLInputElement>("role-front");
   const kitchen = $<HTMLInputElement>("role-kitchen");
-  say("");
   const member = { name: name.value.trim(), front: front.checked ? 1 : 0, kitchen: kitchen.checked ? 1 : 0 };
   if (member.name) void sent(members.write("a-member", null, member), name);
 });
 
-typed($<HTMLInputElement>("new-link"), (name) => (say(""), members.write("a-link", null, { name })));
+typed($<HTMLInputElement>("new-link"), (name) => members.write("a-link", null, { name }));

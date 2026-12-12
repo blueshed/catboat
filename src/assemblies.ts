@@ -403,15 +403,16 @@ export function assemblies(db: Database, sql: string) {
       // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
       // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
       // does what their agent may (no link opens anything there): who's in is read, as the page will have it, and
-      // never written; the assemblies are neither. Its
-      // frame, of no origin, sends no cookie: it reads a file by a pass of its own, good while the copy is its.
+      // never written; the assemblies are neither. Its frame, of no origin, sends no cookie: it reads a file by a
+      // pass of its own, through the copy's docs, good while the copy is its, and keeps none.
       type Trying = { assembly: Who; version: number; on: Database; t: Lightsail; pass: string };
       const trying = new Map<Socket, Trying>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
         trying.delete(ws);
       };
-      const own = db.query<{ who: Who }, [string]>(`select who from link where token = ? and label is null`);
+      // who tries one: a person who is a member, never a guest by an app's own link (a customer's) (review 023)
+      const person = db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`);
       const version = db.query<{ version: number }, [Who]>(
         `select version from assembly where id = ? and approved is null`,
       );
@@ -429,8 +430,9 @@ export function assemblies(db: Database, sql: string) {
           throw e;
         }
         const t = lightsail(on);
-        const holds = () => trying.get(ws)?.on === on && own.get(ws.data.link)?.who === me;
-        const tried = { assembly, version: at.version, on, t, pass: pass(s, me, holds, 24 * 60).pass };
+        // a page whose link opens nothing now is shut, and its copy let go with it
+        const holds = () => trying.get(ws)?.on === on;
+        const tried = { assembly, version: at.version, on, t, pass: pass(s, me, holds, 24 * 60, t).pass };
         trying.set(ws, tried);
         return tried;
       }
@@ -439,25 +441,28 @@ export function assemblies(db: Database, sql: string) {
         // its frame closed: its copy goes
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
-        const doc = m.open ?? m.close ?? m.doc;
+        const open = typeof m.open === "string" ? m.open : undefined;
+        const close = typeof m.close === "string" ? m.close : undefined;
+        // what neither opens nor closes a doc is a write (review 023)
+        const writes = open === undefined && close === undefined;
+        const doc = open ?? close ?? m.doc;
         // the assemblies are not in a frame: opened, there is nothing. Who's in is read from the copy, so a page
         // offers what it will to whom it will; neither is written there (todo 132)
         const kept = doc === "assemblies";
-        const unwritten = (kept || doc === "members") && m.open == null && m.close == null;
         // each doc it opens is said to be open once all of it is said, so the frame knows when it has all
-        const opened = () => typeof m.open === "string" && tell({ doc: m.open, opened: 1 });
-        if (kept && m.close != null) return;
-        if (kept && m.open != null) return void opened();
+        const opened = () => open !== undefined && tell({ doc: open, opened: 1 });
+        if (kept && !writes) return void opened();
         // a write is answered by its mark, done or refused, as a page's is: its thing hears why (todo 113)
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
-          if (unwritten) throw new No("an assembly is tried without writing who's in, or the assemblies");
+          if (writes && (kept || doc === "members"))
+            throw new No("an assembly is tried without writing who's in, or the assemblies");
           const { t, pass } = copyFor(ws, m.try, me);
-          if (typeof m.close === "string") return t.close(me, [m.close]);
-          if (typeof m.open === "string") {
+          if (close !== undefined) return t.close(me, [close]);
+          if (open !== undefined) {
             // its pass first, so what it draws of a file is read by it
             tell({ pass });
-            for (const thing of t.open(me, m.open)) tell({ doc: m.open, ...thing });
+            for (const thing of t.open(me, open)) tell({ doc: open, ...thing });
             return void opened();
           }
           for (const { who, ...thing } of t.write(me, m as Write)) if (who === me) tell(thing);
@@ -467,12 +472,12 @@ export function assemblies(db: Database, sql: string) {
           opened();
         }
       }
-      // what a page says of a trial is the trial's, from a person's own link: the rest is lightsail's
+      // what a page says of a trial is the trial's, and tried only by a member: the rest is lightsail's
       s.hear({
-        message(ws, m) {
-          const me = m.try == null ? undefined : own.get(ws.data.link)?.who;
-          if (me == null) return false;
-          trial(ws, m, me);
+        message(ws, m, me) {
+          if (m.try == null) return false;
+          if (person.get(me)) trial(ws, m, me);
+          else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
           return true;
         },
         close: letGo,

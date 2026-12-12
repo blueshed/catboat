@@ -1,7 +1,7 @@
 // The page: its doc element and each kind of thing it draws, which list is open, its one line of words,
 // and where to type. index.html names this file alone: Bun bundles what it imports.
 import "lightsail/doc";
-import { say } from "lightsail/said";
+import "lightsail/said";
 import "./components/a-list.ts";
 import "./components/the-list.ts";
 import "./components/an-item.ts";
@@ -26,7 +26,7 @@ list.addEventListener("gone", (e) => {
 
 /** A field whose words, on Return, are a thing of that kind in that doc. */
 const adds = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
-  typed($<HTMLInputElement>(id), (words) => (say(""), doc.write(kind, null, { [field]: words })));
+  typed($<HTMLInputElement>(id), (words) => doc.write(kind, null, { [field]: words }));
 adds("new-list", $("lists"), "a-list");
 adds("new-item", list, "an-item", "text");
 adds("new-share", list, "a-share");

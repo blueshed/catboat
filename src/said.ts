@@ -10,6 +10,5 @@ export function say(words: string, ok = false) {
 }
 addEventListener("no", (e) => say((e as CustomEvent).detail));
 addEventListener("said", (e) => say((e as CustomEvent).detail, true));
-// what it said before is done with once something is written: by a thing, or by who's in
-addEventListener("write", () => say(""));
+// what it said before is done with once something is written, by a thing or by the page: each doc says so
 addEventListener("wrote", () => say(""));

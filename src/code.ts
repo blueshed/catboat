@@ -111,9 +111,16 @@ lightsail.define(
   "a-change",
   class extends HTMLElement {
     static observedAttributes = ["says"];
+    /** What it said last: put on the page, or moved in it, it says it once (review 023). */
+    #said: string | null = null;
+    connectedCallback() {
+      this.attributeChangedCallback();
+    }
     attributeChangedCallback() {
       const says = this.getAttribute("says");
-      if (says && this.isConnected) this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));
+      if (!says || !this.isConnected || says === this.#said) return;
+      this.#said = says;
+      this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));
     }
   },
 );

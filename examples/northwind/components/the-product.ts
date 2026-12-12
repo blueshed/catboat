@@ -29,6 +29,8 @@ export class TheProduct extends Fields {
   ];
   readonly #choose = this.root.querySelector<HTMLLabelElement>("[data-choose]")!;
   readonly #supplier = this.#choose.querySelector("select")!;
+  /** The suppliers it was last drawn with, as the doc said them. */
+  #suppliers: string | null | undefined;
 
   constructor() {
     super(display);
@@ -49,16 +51,20 @@ export class TheProduct extends Fields {
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
     gone.checked = this.yes("discontinued");
     gone.disabled = !mine;
-    // who may set it chooses from those the doc says; nobody yet is a choice too
-    const suppliers: [number, string][] = JSON.parse(a("suppliers") ?? "null") ?? [];
-    this.#choose.hidden = !suppliers.length;
-    const option = (words: string, value: string) =>
-      Object.assign(document.createElement("option"), { textContent: words, value });
-    this.#supplier.replaceChildren(
-      option("Nobody yet", ""),
-      ...suppliers.map(([id, name]) => option(name, String(id))),
-    );
-    this.#supplier.value = a("supplier") ?? "";
+    // who may set it chooses from those the doc says; nobody yet is a choice too. Made again only when they
+    // change, and the one chosen shown unless someone is choosing (review 023)
+    if (a("suppliers") !== this.#suppliers) {
+      this.#suppliers = a("suppliers");
+      const suppliers: [number, string][] = JSON.parse(this.#suppliers ?? "null") ?? [];
+      this.#choose.hidden = !suppliers.length;
+      const option = (words: string, value: string) =>
+        Object.assign(document.createElement("option"), { textContent: words, value });
+      this.#supplier.replaceChildren(
+        option("Nobody yet", ""),
+        ...suppliers.map(([id, name]) => option(name, String(id))),
+      );
+    }
+    this.fillIn(this.#supplier, a("supplier") ?? "");
     this.fill(mine);
   }
 }

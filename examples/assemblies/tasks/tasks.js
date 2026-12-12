@@ -204,9 +204,8 @@ addEventListener("toggle", draw, true);
 task.addEventListener("gone", (e) => {
   if (e.detail.kind === "the-task") location.hash = "";
 });
-typed($("new-task"), (name) => (($("no").textContent = ""), $("tasks").write("a-task", null, { name })));
+typed($("new-task"), (name) => $("tasks").write("a-task", null, { name }));
 typed($("new-step"), (name) => {
-  $("no").textContent = "";
   adding = true;
   return task.write("a-step", null, selected && chosen() ? { name, [mode]: Number(selected) } : { name });
 });

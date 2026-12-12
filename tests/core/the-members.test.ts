@@ -5,13 +5,11 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { drawn, enter, leave, part, type, until } from "../dom.ts";
 
 type Doc = HTMLElement & { write: (kind: string, key: null, fields: object) => Promise<string> };
-const wrote: unknown[] = [];
 const asked: unknown[] = [];
 
 beforeAll(async () => {
   enter("http://localhost/");
   await import("lightsail/the-members");
-  addEventListener("wrote", () => wrote.push(1));
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
 });
 afterAll(leave);
@@ -45,7 +43,7 @@ test("as an avatar: my initial in my colour, that opens the panel; it holds the 
   expect(part<HTMLButtonElement>(them, "trigger").popoverTargetElement).toBe(panel);
 });
 
-test("where it invites: Return writes who's named, into who's in, and says it wrote", async () => {
+test("where it invites: Return writes who's named, into who's in", async () => {
   const them = document.querySelector("the-members")!;
   const doc = them.querySelector("lightsail-doc") as Doc;
   const write = mock(async () => "");
@@ -62,7 +60,7 @@ test("where it invites: Return writes who's named, into who's in, and says it wr
     ["a-link", null, { name: "quill" }],
   ]);
   await Bun.sleep(0);
-  expect([invite.value, wrote.length]).toEqual(["", 2]);
+  expect(invite.value).toBe("");
   // refused, what was typed stays, to be put right (todo 15); what is typed since stays too
   doc.write = mock(async () => "somebody has that name");
   type(invite, "Jo");

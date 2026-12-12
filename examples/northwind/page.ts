@@ -49,7 +49,6 @@ function form(id: string, send: (v: Record<string, string>) => void) {
     const fields = [...f.querySelectorAll("input")];
     const v = Object.fromEntries(fields.map((i) => [i.name, i.value.trim()]));
     if (fields.some((i) => i.required && !v[i.name])) return;
-    say("");
     send(v);
     f.reset();
   });

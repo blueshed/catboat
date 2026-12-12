@@ -121,7 +121,7 @@ stylesheet styles. What it holds shows where its display has a `<slot>`. It neve
 ### 6. The write
 
 A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. The doc's
-element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's what. An
+element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's name. An
 add is asked of the doc's element itself, with no key. While the doc's websocket is lost or its link opens nothing
 (7), its element can't be used, and a write is refused in words, never kept to be sent later. A write carries a
 mark of the page's own, and is answered with it, to that page alone: done, once what it changed has been
@@ -247,7 +247,7 @@ or what failed.
 
 ### 5. The approval
 
-Only a person approves, never an agent, and which person is the app's to say, by a trigger of its own. The
+Only a person approves, never an agent, and which person is the app's to say, by a view of its own (`approvers`). The
 approval names the version it was shown, and one written since is refused, as is one that failed its trial. In one
 transaction, its migration is run: its steps, each once and kept with its record, and its queries, triggers and
 rules made again. Its web components and styles become everyone's, in its turn. Any of it failing is a
@@ -265,7 +265,7 @@ now, and the app as it stands (1) is the app the next assembly is written agains
 These take part in the loops at the phases named, and give no phase anything it doesn't already take.
 
 - **Who and links** (`who`): a link says who someone is (runtime 1, 7); who may read is what the query answers
-  (runtime 2), who may write is what the triggers allow (runtime 8), and who may approve is the app's own trigger
+  (runtime 2), who may write is what the triggers allow (runtime 8), and who may approve is the app's own view
   (building 5). A person's own link opens their page, never the door; one they made for an agent opens the door,
   never a page. One of the app's own links (a customer's) is carried in a page's address (`?link=…`, runtime 7),
   beside the browser's own. An agent is told no links, invites no one, and gives no link.

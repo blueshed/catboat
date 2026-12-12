@@ -107,12 +107,18 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   const nos: [EventTarget | null, string][] = [];
   const no = (e: Event) => nos.push([e.target, (e as CustomEvent).detail]);
   addEventListener("no", no);
+  // and each says it is made (`wrote`), by whatever asked: the page's own write, or a thing's (review 023)
+  const wrote: (EventTarget | null)[] = [];
+  const made = (e: Event) => wrote.push(e.target);
+  addEventListener("wrote", made);
   expect(await doc.write("an-item", milk.getAttribute("key"), { text: "soy milk" })).toBe("");
   expect(milk.getAttribute("text")).toBe("soy milk");
   const refused: Asked = new CustomEvent("write", { detail: { text: "" }, bubbles: true });
   milk.dispatchEvent(refused);
   expect([await refused.answered, nos]).toEqual(["an item needs words", [[milk, "an item needs words"]]]);
+  expect(wrote).toEqual([doc, milk]);
   removeEventListener("no", no);
+  removeEventListener("wrote", made);
   // but only from its own things: one further in isn't its to write
   const sent = spyOn(sockets.at(-1)!, "send");
   const inner = document.createElement("span");
@@ -162,6 +168,14 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
   globalThis.fetch = real;
   expect(said()).toBe("That file wasn’t kept: try again in a moment.");
+  $("#no").textContent = "";
+  // in a frame trying an assembly (its pass on the page), none is kept: it is said, and nothing is sent (review 023)
+  globalThis.fetch = (() => Promise.reject(new Error("sent"))) as unknown as typeof fetch;
+  document.documentElement.dataset.pass = "p";
+  expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
+  delete document.documentElement.dataset.pass;
+  globalThis.fetch = real;
+  expect(said()).toBe("a file isn't kept while an assembly is tried");
   $("#no").textContent = "";
 });
 

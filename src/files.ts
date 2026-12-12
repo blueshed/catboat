@@ -30,19 +30,22 @@ const SHOWN = /^(image|audio|video)\//;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** The passes given, for each app: who each is for, whether what gave it holds still (`holds`), and when it ends.
- * Kept here and nowhere else: a start forgets them. */
-const given = new WeakMap<Lightsail, Map<string, { who: Who; holds: () => boolean; until: number }>>();
+/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, and the copy of the store
+ * it is for, if it is a copy's (`copy`). */
+type Given = { who: Who; holds: () => boolean; until: number; copy?: Lightsail };
+/** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
+const given = new WeakMap<Lightsail, Map<string, Given>>();
 const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
 /** A pass: words that say who asks for a file, put in an address in place of a link (a link is never put in
- * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. */
-export function pass(s: Lightsail, me: Who, holds: () => boolean, minutes = 10) {
+ * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. A copy's
+ * (a frame trying an assembly) reads a file through the copy's docs, and keeps none (review 023). */
+export function pass(s: Lightsail, me: Who, holds: () => boolean, minutes = 10, copy?: Lightsail) {
   const all = passes(s);
   for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
   const p = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
   const until = Date.now() + minutes * 60_000;
-  all.set(p, { who: me, holds, until });
+  all.set(p, { who: me, holds, until, copy });
   return { pass: p, until };
 }
 
@@ -148,25 +151,29 @@ export function files(
     const name = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
     // a file new to the store counts against who keeps it, until a doc holds it. Which are held is read of every
     // doc, so only when all they have kept would be past the limit (todo 115)
-    if (!db.query(`select 1 from kept_file where name = ?`).get(name)) {
-      if (keeps.get(me)!.n + bytes.length > unheld && loose(me) + bytes.length > unheld)
-        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
-      db.run(`insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)`, [
-        name,
-        me,
-        bytes.length,
-        Date.now(),
-      ]);
-    }
+    if (
+      !db.query(`select 1 from kept_file where name = ?`).get(name) &&
+      keeps.get(me)!.n + bytes.length > unheld &&
+      loose(me) + bytes.length > unheld
+    )
+      return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
     const kept = store.file(name);
     if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(name).type });
+    // recorded once it is kept: one the store failed to keep counts against nobody. Kept again while no doc holds
+    // it, it is unheld from now, so it isn't swept as its name is given back (review 023)
+    db.run(
+      `insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)
+         on conflict (name) do update set unheld = ?4 where unheld is not null`,
+      [name, me, bytes.length, Date.now()],
+    );
     return new Response(`file:${name}`, { status: 201 });
   }
 
-  /** A file, through a doc that holds it (`?doc=…`): not there, or not theirs, is the one answer. */
-  async function give(req: BunRequest<"/file/:name">, me: string | number, doc: string) {
+  /** A file, through a doc that holds it (`?doc=…`), as the store (or its copy, `on`) says the doc: not there, or
+   * not theirs, is the one answer. */
+  async function give(req: BunRequest<"/file/:name">, me: string | number, doc: string, on = s) {
     const { name } = req.params;
-    if (!NAME.test(name) || !s.holds(me, doc, `file:${name}`)) return no(404, "there is no such file");
+    if (!NAME.test(name) || !on.holds(me, doc, `file:${name}`)) return no(404, "there is no such file");
     const kept = store.file(name);
     if (!(await kept.exists())) return no(404, "there is no such file");
     const type = Bun.file(name).type;
@@ -202,8 +209,9 @@ export function files(
             ? held.who
             : null;
       if (me == null) return no(401, "That link opens nothing.");
-      if (req.method === "PUT") return keep(req, me);
-      if (req.method === "GET") return give(req, me, at.get("doc") ?? "");
+      if (req.method === "PUT")
+        return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : keep(req, me);
+      if (req.method === "GET") return give(req, me, at.get("doc") ?? "", held?.copy);
       return new Response("a file is GET or PUT", { status: 405, headers: { allow: "GET, PUT" } });
     },
   };

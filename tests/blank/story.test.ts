@@ -233,6 +233,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#assemblies > an-assembly"), "approve").click();
+  await until(() => !$("#assemblies > an-assembly"), "tasks, approved");
   // tasks say their own docs: lists' SQL is not touched
   const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];
   const code = (id: string) => kept.find((v) => v.key === id)!.fields.code;

@@ -143,12 +143,17 @@ async function drawn(sizes: number[]) {
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
   browser.link = "foo";
   await import("../../examples/lists/page.ts");
+  // what never comes fails, in words, rather than waiting for ever (review 023)
   const so = async (it: () => unknown) => {
-    while (!it()) await Bun.sleep(0);
+    const until = performance.now() + 10_000;
+    while (!it()) {
+      if (performance.now() > until) throw new Error(`the page never drew it: ${it}`);
+      await Bun.sleep(0);
+    }
   };
   const rows = [];
   for (const [l, items] of sizes.entries()) {
-    location.hash = `#list/${l + 1}`;
+    location.hash = `#/list/${l + 1}`;
     await so(() => document.querySelectorAll("#list > an-item").length === items);
     const tick = part(document.querySelector("#list > an-item"), "toggle");
     const times: number[] = [];

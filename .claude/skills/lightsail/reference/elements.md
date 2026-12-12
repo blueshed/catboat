@@ -40,7 +40,7 @@ define("a-sum", ASum);
   `attributeChangedCallback(name, was, now)` and calls `super.attributeChangedCallback()` first
   (`src/a-member.ts`).
 - Off the page, it doesn't draw: it is in no doc. It draws when it is put on the page. An element with its
-  own `connectedCallback` calls `super.connectedCallback()` first (lists' `a-list`).
+  own `connectedCallback` calls `super.connectedCallback()` first (`src/a-member.ts`).
 - `this.$("words")` is a part of its display, by name: one name among the part's (`part="does drop"` is
   `this.$("drop")` too).
 - `render()` draws nothing unless it is overridden: an element that draws nothing of its fields needs none.

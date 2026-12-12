@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **Review 023** (`feedback/023-24c2ccc.md`, an outside Gemini, of the fourteen commits since review 022): nine
+  findings, todos 136 to 144 (its 135 to 143: 135 was deferred's), each mended (Peter: "please read and implement
+  review 023"). Only a member tries an assembly: a guest by an app's own link is told so; a write that says
+  `open: 0` is a write, and refused on who's in; the trial takes whose page it is from lightsail (136). Try's pass
+  reads a file through the copy's docs and keeps none, and `doc.keep()` in the frame says so instead of throwing
+  (137). `bun run bench` no longer waits for ever on lists' page, and fails in words if a page never draws (138).
+  Approving where the app's `approvers` are nobody says so, where it said nothing the page took as done; an agent
+  is said to approve none (139). Try's frame has who's in in its corner, as blank's page has them, and a row taken
+  off the page while Try is open lets its copy go (140). A file is recorded once the store has kept it, and kept
+  again while nothing holds it, is unheld from then (141). Each doc's write says `wrote`, so `lightsail/said`
+  clears the line on a page's own write: the clears by hand in lists, spec, the café, Northwind and tasks are gone;
+  `a-change` says its words once it is on the page (142). Blank reads who's in at its start, and the product's
+  supplier isn't set again under someone choosing (143). Stale sentences in the spec, the guide, the skill and the
+  frame, and a paste in this file, mended (144). And a blank story test that read the code before its Approve had
+  landed (4 runs in 10 failed) waits for it.
+
 - **Todo 12 is said only as open** (Peter: "Yes, take it out"). `docs/deferred.md`'s section A no longer lists it
   among its deferred todos; its words still point to it, open.
 
@@ -12,13 +28,11 @@
 
 - **The skill says what an agent growing an app from blank was left to guess** (todo 132; Peter: "Finish 132
   first"). blank.md says how blank starts and its door's protocol, which of SKILL.md's steps an assembly takes,
-  and what a step file is for; elements.md says `drop`, `asks`, `ask` and `# Changelog
-
-as `Thing` does them, and hides a
-control by its fields in the stylesheet; writes-and-rules.md says whose `who` a trigger reads, and `asks`'
-columns; page-and-routes.md says how a thing's own fields are drawn. Try's frame now reads who's in from its
-copy, so a page that offers a control by who's in shows it there as it will; it still isn't written there.
-The members list draws its fields' focus rings whole (Peter: "focus ring is clipped").
+  and what a step file is for; elements.md says `drop`, `asks`, `ask` and `$` as `Thing` does them, and hides a
+  control by its fields in the stylesheet; writes-and-rules.md says whose `who` a trigger reads, and `asks`'
+  columns; page-and-routes.md says how a thing's own fields are drawn. Try's frame now reads who's in from its
+  copy, so a page that offers a control by who's in shows it there as it will; it still isn't written there.
+  The members list draws its fields' focus rings whole (Peter: "focus ring is clipped").
 
 - **Blank's Try takes forms and dialogs, and Approve is offered to whoever approves** (todos 133, 134; Peter:
   "complete your work or be honest about it"). Try's frame lets a form submit and a dialog's buttons answer

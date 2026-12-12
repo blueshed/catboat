@@ -8,7 +8,7 @@ import "./said.ts";
 import { Part } from "./code.ts";
 import "./the-members.ts";
 
-// A link to a place in the page (`#list/1`) is read against the page that holds the frame, which has an
+// A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
 // address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.
 addEventListener("click", (e) => {
   const a = e.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);

@@ -56,8 +56,10 @@ create view if not exists approvers (member) as select id from member where not 
 create trigger approve_assembly instead of update on doc_assemblies
 when old.kind = 'an-assembly' and new.fields ->> 'approved' is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
-  select raise(abort, 'what is everyone''s is approved by ' ||
-      (select group_concat(name, ' or ') from (select name from member where id in (select member from approvers) order by id)))
+  -- the app's view may name nobody yet: then that is said (review 023)
+  select raise(abort, coalesce('what is everyone''s is approved by ' ||
+      (select group_concat(name, ' or ') from (select name from member where id in (select member from approvers) order by id)),
+      'nobody here approves what is everyone''s yet'))
     where not old.fields ->> 'approves';
   select raise(abort, 'an assembly is approved, or written again: not both at once')
     where new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says';

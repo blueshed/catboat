@@ -104,8 +104,6 @@ export class TheMembers extends HTMLElement {
       if (!this.#members) return;
       const answer = this.#members.write(kind, null, { name, ...more() });
       this.#agent.checked = false;
-      // what was said before is done with, once something is written
-      this.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));
       return answer;
     });
   }

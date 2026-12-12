@@ -38,6 +38,8 @@ export class AnAssembly extends Thing {
   static observedAttributes = ["says", "by", "via", "code", "tried", "version", "approves"];
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
+  /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
+  #from: LightsailDoc | null = null;
 
   constructor() {
     super(display);
@@ -87,20 +89,24 @@ export class AnAssembly extends Thing {
 
   /** Open the page with this assembly, in its frame. */
   async show() {
+    this.#from = this.closest<LightsailDoc>("lightsail-doc");
     addEventListener("message", this.#heard);
     addEventListener("try", this.#told);
     this.#dialog.showModal();
     await this.draw();
   }
-  /** Draw the frame anew: a page of this one's look, its code as the copy says, and the frame's script; the
-   * page it tries is the one it was opened on (`data-page`: a frame's own address is none). */
+  /** Draw the frame anew: a page of this one's look, its code as the copy says, who's in as blank's corner has them
+   * (`examples/blank/index.html`), and the frame's script; the page it tries is the one it was opened on
+   * (`data-page`: a frame's own address is none). */
   async draw() {
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
     const js = (await framed()).replaceAll("</script", "<\\/script");
     this.#frame.srcdoc =
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
-      `<lightsail-doc id="code" doc="code"></lightsail-doc><p id="no" role="status"></p>` +
+      `<lightsail-doc id="code" doc="code"></lightsail-doc>` +
+      `<header class="shell"><the-members id="shell-members" as="avatar"><lightsail-doc id="members" doc="members"></lightsail-doc></the-members></header>` +
+      `<p id="no" role="status"></p>` +
       `<script type="module">${js}</script></body></html>`;
   }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
@@ -108,8 +114,7 @@ export class AnAssembly extends Thing {
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
     if (this.#frame.srcdoc) {
-      // off the page, it is in no doc: its page's socket lets the copy go as the page does
-      void this.closest<LightsailDoc>("lightsail-doc")?.say({ try: this.number("key"), shut: 1 });
+      void this.#from?.say({ try: this.number("key"), shut: 1 });
       this.#frame.srcdoc = "";
     }
     if (this.#dialog.open) this.#dialog.close();

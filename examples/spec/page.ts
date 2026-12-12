@@ -1,7 +1,7 @@
 // The page: its doc element and each kind of thing it draws, which spec is open, its one line of words,
 // and where to type.
 import "lightsail/doc";
-import { say } from "lightsail/said";
+import "lightsail/said";
 import "./components/a-spec.ts";
 import "./components/the-spec.ts";
 import "./components/a-point.ts";
@@ -28,7 +28,7 @@ spec.addEventListener("gone", (e) => {
 
 /** A field whose words, on Return, are a thing of that kind in that doc. */
 const adds = (id: string, doc: LightsailDoc, kind: string, field = "name", more = {}) =>
-  typed($<HTMLInputElement>(id), (words) => (say(""), doc.write(kind, null, { [field]: words, ...more })));
+  typed($<HTMLInputElement>(id), (words) => doc.write(kind, null, { [field]: words, ...more }));
 adds("new-spec", $("specs"), "a-spec");
 adds("new-point", spec, "a-point", "text");
 adds("new-member", $("members"), "a-member");

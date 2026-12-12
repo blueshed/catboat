@@ -302,6 +302,25 @@ test("a file a view stops saying is swept only once it has been held by none for
   db.run(`delete from item where text = 'held'`);
 });
 
+test("kept again while nothing holds it, a file is unheld from then; one the store failed to keep counts against nobody (review 023)", async () => {
+  const bytes = new Uint8Array([5, 5]);
+  const name = (await (await put("again.png", bytes)).text()).slice(5);
+  const since = () => db.query<{ unheld: number }, [string]>(`select unheld from kept_file where name = ?`).get(name);
+  db.run(`update kept_file set unheld = 0 where name = ?`, [name]);
+  expect(await answer(put("again.png", bytes))).toEqual([201, `file:${name}`]);
+  expect(since()!.unheld).toBeGreaterThan(0);
+
+  const failing = {
+    file: () => ({ exists: async () => false, write: () => Promise.reject(new Error("the bucket is down")) }),
+  };
+  const routes = files(lightsail(db, "a key"), failing as never, { after: 1e15 });
+  const app = Bun.serve({ port: 0, routes, error: () => new Response("", { status: 500 }) });
+  stops.push(() => app.stop(true));
+  const lost = new Uint8Array([6, 6]);
+  expect((await put("lost.png", lost, undefined, app.url.origin)).status).toBe(500);
+  expect(db.query(`select 1 from kept_file where name = ?`).get(`${sha(lost)}.png`)).toBeNull();
+});
+
 test("a store from before a kept file said since when nothing holds it is brought forward (todo 109)", () => {
   const old = new Database(":memory:");
   old.run(`create table kept_file (name text primary key, who not null, size integer not null, at integer not null)`);

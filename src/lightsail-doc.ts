@@ -160,6 +160,8 @@ export class LightsailDoc extends HTMLElement {
   async write(kind: string, key?: string | number | null, fields?: Fields | null, by: Element = this) {
     // the doc it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
+    // said, for whatever is done with once something is written (`lightsail/said`): a thing's write, or the page's
+    by.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));
     const mark = ++marks;
     const answered = new Promise<string>((answer) => asked.set(mark, answer));
     // made before the first socket is in, it waits for it, or for its mark to be answered meanwhile (that socket
@@ -188,6 +190,9 @@ export class LightsailDoc extends HTMLElement {
   }
   /** Keep a file, and answer its name (`file:…`) for a thing's fields to hold; or nothing, and say why. */
   async keep(file: Blob, name = (file as File).name || "file") {
+    // a frame trying an assembly has no origin to send it from, and its pass keeps nothing (review 023)
+    if (document.documentElement.dataset.pass)
+      return void this.hear({ no: "a file isn't kept while an assembly is tried" } as Said);
     const to = new URL(`/file/${encodeURIComponent(name)}?${this.#link}`, location.origin);
     // not sent at all (no server to be had) is said as a refusal is: never thrown
     const res = await fetch(to, { method: "PUT", body: file }).catch(() => null);
