@@ -104,8 +104,12 @@ test("lists is written through the door in one call, and is on nobody's page unt
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
   expect(await $<LightsailDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
-  await until(() => tried.length, "the copy's code");
-  expect(tried[0]).toMatchObject({ try: 1, doc: "code", kind: "a-migration" });
+  await until(() => tried.length > 1, "the copy's code");
+  // first the pass its frame reads a file by, then the copy's code
+  expect(tried.slice(0, 2)).toMatchObject([
+    { try: 1, pass: expect.any(String) },
+    { try: 1, doc: "code", kind: "a-migration" },
+  ]);
   removeEventListener("try", hear);
   expect(part($("an-assembly"), "tried").textContent).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",

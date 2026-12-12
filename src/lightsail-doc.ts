@@ -178,8 +178,11 @@ export class LightsailDoc extends HTMLElement {
     return send(await connect(), m);
   }
   /** Where this page's link goes in an address, when the page carries it there: any doc of it says so, as its
-   * socket does, and one a web component puts in the page later needn't (review 019). */
+   * socket does, and one a web component puts in the page later needn't (review 019). A frame trying an assembly
+   * has no link and no cookie: its pass (`html[data-pass]`) goes there instead. */
   get #link() {
+    const pass = document.documentElement.dataset.pass;
+    if (pass) return `pass=${encodeURIComponent(pass)}`;
     const link = [...docs].some((d) => d.hasAttribute("carried")) && new URLSearchParams(location.search).get("link");
     return link ? `link=${encodeURIComponent(link)}` : "";
   }

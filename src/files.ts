@@ -30,10 +30,21 @@ const SHOWN = /^(image|audio|video)\//;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** The passes given, for each app: who each is for, the agent's link it was given by, and when it ends. Kept here
- * and nowhere else: a start forgets them, and they are short. */
-const given = new WeakMap<Lightsail, Map<string, { who: Who; link: string; until: number }>>();
+/** The passes given, for each app: who each is for, whether what gave it holds still (`holds`), and when it ends.
+ * Kept here and nowhere else: a start forgets them. */
+const given = new WeakMap<Lightsail, Map<string, { who: Who; holds: () => boolean; until: number }>>();
 const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!;
+
+/** A pass: words that say who asks for a file, put in an address in place of a link (a link is never put in
+ * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. */
+export function pass(s: Lightsail, me: Who, holds: () => boolean, minutes = 10) {
+  const all = passes(s);
+  for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
+  const p = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+  const until = Date.now() + minutes * 60_000;
+  all.set(p, { who: me, holds, until });
+  return { pass: p, until };
+}
 
 /** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
  * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
@@ -41,14 +52,11 @@ const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!
 export const paths =
   (s: Lightsail, minutes = 10) =>
   (me: Who, at: string, link: string) => {
-    const all = passes(s);
-    for (const [pass, { until }] of all) if (until < Date.now()) all.delete(pass);
-    const pass = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
-    const until = Date.now() + minutes * 60_000;
-    all.set(pass, { who: me, link, until });
+    // an agent's: good while its link opens the door
+    const { pass: p, until } = pass(s, me, () => s.who(link, true) === me, minutes);
     return {
-      keep: `${at}/file/NAME?pass=${pass}`,
-      read: `${at}/file/NAME?doc=DOC&pass=${pass}`,
+      keep: `${at}/file/NAME?pass=${p}`,
+      read: `${at}/file/NAME?doc=DOC&pass=${p}`,
       until: new Date(until).toISOString(),
     };
   };
@@ -178,14 +186,15 @@ export function files(
      * holds. Who asks is the browser's link, the page's own carried one (`?link=…`), or a pass (`?pass=…`). */
     "/file/:name"(req: BunRequest<"/file/:name">) {
       const at = new URL(req.url).searchParams;
-      // who asks: a pass the door gave (an agent's, for a while), or the browser's link, or the page's own
-      const pass = at.get("pass");
-      const held = pass == null ? undefined : passes(s).get(pass);
+      // who asks: a pass (an agent's, or a frame's trying an assembly, for a while), or the browser's link, or
+      // the page's own
+      const given = at.get("pass");
+      const held = given == null ? undefined : passes(s).get(given);
       const me =
-        pass == null
+        given == null
           ? s.who(linkOf(req, carried))
-          : // a pass is its agent's link's: ended or taken away, the pass opens nothing either
-            held && held.until > Date.now() && s.who(held.link, true) === held.who
+          : // what gave it gone (a link taken away, a frame closed), the pass opens nothing either
+            held && held.until > Date.now() && held.holds()
             ? held.who
             : null;
       if (me == null) return no(401, "That link opens nothing.");

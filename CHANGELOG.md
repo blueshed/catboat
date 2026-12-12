@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A picture is drawn in a frame trying an assembly** (todo 59). The frame has no origin, so no cookie, and
+  `/file` refused it. Now a trial gives its frame a pass, as the door gives an agent one, good while the frame has
+  its copy; the frame reads each file by it. A pass says what it holds by (`pass(s, me, holds)` in
+  `lightsail/files`): the door's, while its agent's link opens; a trial's, while its frame is open.
+
 - **A look is the stylesheet's, not a script's** (todo 123, Peter: "what about 123 - is it really that hard?").
   Who's in wrote a `<style>` into its shadow root so that `hidden` beat page.css; now page.css hides what isn't
   offered by the element's own attributes (`as="list"`, `agent-invite`, `no-agents`). A task's step set

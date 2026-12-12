@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { lightsail, type Who } from "lightsail";
 import { assemblies } from "lightsail/assemblies";
 import { door } from "lightsail/door";
+import { files, folder } from "lightsail/files";
 import { members } from "lightsail/members";
 
 import { drawn, enter, leave, part, until } from "../dom.ts";
@@ -654,9 +655,20 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
     { try: 999, doc: "notes", opened: 1 },
   ]);
   // opened in the frame, a doc is the copy's, and then said to be open (all of it said); written there,
-  // only the copy has it
+  // only the copy has it. First, its pass: a frame of no origin sends no cookie, and reads a file by it
   say({ try: id, open: "notes" });
-  expect(heard().map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
+  const [given, ...opened] = heard();
+  const pass = String(given?.pass);
+  expect(pass).toMatch(/^[0-9a-f]{32}$/);
+  // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
+  const file = files(s, folder(`${require("node:os").tmpdir()}/lightsail-try-${process.pid}`))["/file/:name"];
+  const read = async (p: string) => {
+    const name = `${"0".repeat(64)}.png`;
+    const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), { params: { name } });
+    return (await file(req as any)).status;
+  };
+  expect(await read(pass)).toBe(404);
+  expect(opened.map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
     [id, "notes", "a-note"],
     [id, "notes", "a-note"],
     [id, "notes", "a-note"],
@@ -681,14 +693,15 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   };
   expect([tried(other), tried(ws)]).toEqual([0, 1]);
   s.websocket.close(other);
-  // its frame closed, its copy goes: opened again, what was written there is gone
+  // its frame closed, its copy goes, and its pass opens nothing: opened again, what was written there is gone
   say({ try: id, shut: 1 });
+  expect(await read(pass)).toBe(401);
   expect(await tried(ws)).toBe(0);
   // written again, it is a new copy, with nothing of what was tried before
   s.write(1, edit(id, { says: "a look, again" }));
   await settled();
   say({ try: id, open: "notes" });
-  expect(heard().length).toBe(4);
+  expect(heard().length).toBe(5);
   say({ try: id, close: "notes" });
   // another approved, it is a new copy too, of what is everyone's now (review 019)
   s.write(1, assembly({ "more.step.sql": "insert into note (text) values ('approved')" }));
