@@ -162,7 +162,10 @@ export class LightsailDoc extends HTMLElement {
     const doc = this.doc;
     const mark = ++marks;
     const answered = new Promise<string>((answer) => asked.set(mark, answer));
-    const sent = state !== "lost" && state !== "out" && send(await connect(), { doc, kind, key, fields, mark });
+    // made before the first socket is in, it waits for it; and its mark answered meanwhile (that socket lost), it
+    // is refused as one made while lost is, never sent late to a mark nobody holds (todo 114)
+    const ws = state !== "lost" && state !== "out" && (await connect());
+    const sent = ws && asked.has(mark) && send(ws, { doc, kind, key, fields, mark });
     if (!sent) asked.delete(mark);
     const no = sent ? await answered : why || "That wasn’t sent: try again in a moment.";
     // shut out after it was sent, the page has said why once
@@ -266,10 +269,14 @@ function draw(el: Element, key: string | number, fields: Fields) {
 /** Put in an element the things it holds (a doc, its top), as many and in the order they're said, each drawn. */
 function hold(el: Element, things: Held[]) {
   const was = [...el.children].filter((c) => c.hasAttribute("key"));
-  // one it held already is kept; one at the doc's top, now held here, is moved here, the same element
-  const top = [...(el.closest("lightsail-doc")?.children ?? [])];
-  const kids = things.map((t) => was.find(is(t.kind, t.key)) ?? top.find(is(t.kind, t.key)) ?? made(t.kind, t.key));
-  for (const c of was) if (!kids.includes(c)) c.remove();
+  // one it held already is kept; one at the doc's top, now held here, is moved here, the same element. Each found
+  // by its kind and key at once, the first of them (todo 120)
+  const at = new Map<string, Element>();
+  for (const c of [...was, ...(el.closest("lightsail-doc")?.children ?? [])])
+    if (!at.has(`${c.localName} ${c.getAttribute("key")}`)) at.set(`${c.localName} ${c.getAttribute("key")}`, c);
+  const kids = things.map((t) => at.get(`${t.kind} ${t.key}`) ?? made(t.kind, t.key));
+  const kept = new Set(kids);
+  for (const c of was) if (!kept.has(c)) c.remove();
   kids.forEach(
     (kid, n) =>
       (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&

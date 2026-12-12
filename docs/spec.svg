@@ -43,13 +43,13 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="276">The web component</text>
 <text class="s" x="137.5" y="296">5 · component</text>
-<text class="n" x="137.5" y="318">54 79</text>
+<text class="n" x="137.5" y="318">54 79 123</text>
 </g>
 <path class="a" d="M245 302 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="276">The write</text>
 <text class="s" x="370.5" y="296">6 · write</text>
-<text class="n" x="370.5" y="318">114</text>
+<text class="n" x="370.5" y="318">none open</text>
 </g>
 <path class="a" d="M478 302 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
@@ -79,7 +79,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="422">The DOM change</text>
 <text class="s" x="603.5" y="442">11 · dom-change</text>
-<text class="n" x="603.5" y="464">11 120</text>
+<text class="n" x="603.5" y="464">11</text>
 </g>
 <path class="a" d="M711 448 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>
@@ -92,7 +92,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="590">The app as it stands</text>
 <text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">107 116</text>
+<text class="n" x="137.5" y="632">none open</text>
 </g>
 <path class="a" d="M245 616 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>

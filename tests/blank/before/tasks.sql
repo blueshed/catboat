@@ -75,20 +75,20 @@ select a.who, 'task/' || s.task, 'a-step', s.id, json_object('name', s.name, 'ho
 
 -- A task is made by its name, and named by anyone in. Started again, none of its steps is done.
 drop trigger if exists make_task;
-create trigger make_task instead of insert on document when new.doc = 'tasks' and new.kind = 'a-task' begin
-  insert into task (name, maker) select trim(new.body ->> 'name'), member from asks where who = new.who;
+create trigger make_task instead of insert on docs when new.doc = 'tasks' and new.kind = 'a-task' begin
+  insert into task (name, maker) select trim(new.fields ->> 'name'), member from asks where who = new.who;
 end;
 drop trigger if exists change_task;
-create trigger change_task instead of update on document when new.kind = 'the-task' begin
-  update task set name = trim(new.body ->> 'name') where id = old.id and name is not trim(new.body ->> 'name');
-  update brick set done = 0, done_by = null, done_at = null where task = old.id and new.body ->> 'again' and done;
+create trigger change_task instead of update on docs when new.kind = 'the-task' begin
+  update task set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
+  update brick set done = 0, done_by = null, done_at = null where task = old.key and new.fields ->> 'again' and done;
 end;
 -- A task deleted takes its steps with it.
 drop trigger if exists drop_task;
-create trigger drop_task instead of delete on document when old.kind = 'the-task' begin
-  delete from waits where brick in (select id from brick where task = old.id);
-  delete from brick where task = old.id;
-  delete from task where id = old.id;
+create trigger drop_task instead of delete on docs when old.kind = 'the-task' begin
+  delete from waits where brick in (select id from brick where task = old.key);
+  delete from brick where task = old.key;
+  delete from task where id = old.key;
 end;
 
 -- A member who leaves: a task they made is their inviter's, and a step they did stays done, by nobody now.
@@ -101,46 +101,46 @@ end;
 -- A step is added to the task whose document it is written in: next of a step waits on it; while a step
 -- waits on what that one waits on; neither, it waits on nothing.
 drop trigger if exists add_step;
-create trigger add_step instead of insert on document when new.kind = 'a-step' begin
+create trigger add_step instead of insert on docs when new.kind = 'a-step' begin
   select raise(abort, 'that step isn''t in this task')
-    from (select new.body ->> 'next' step union all select new.body ->> 'while') o
+    from (select new.fields ->> 'next' step union all select new.fields ->> 'while') o
     where o.step is not null and not exists (
-      select 1 from brick b join document d on d.id = b.task
+      select 1 from brick b join docs d on d.key = b.task
       where b.id = o.step and d.who = new.who and d.doc = new.doc and d.kind = 'the-task');
   insert into brick (task, name, how)
-    select d.id, trim(new.body ->> 'name'), nullif(trim(new.body ->> 'how'), '')
-    from document d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
+    select d.key, trim(new.fields ->> 'name'), nullif(trim(new.fields ->> 'how'), '')
+    from docs d where d.who = new.who and d.doc = new.doc and d.kind = 'the-task';
   insert into waits (brick, on_brick)
-    select (select max(id) from brick), new.body ->> 'next' where new.body ->> 'next' is not null;
+    select (select max(id) from brick), new.fields ->> 'next' where new.fields ->> 'next' is not null;
   insert into waits (brick, on_brick)
-    select (select max(id) from brick), on_brick from waits where brick = new.body ->> 'while';
+    select (select max(id) from brick), on_brick from waits where brick = new.fields ->> 'while';
 end;
 
 -- A step is done once it is ready, and says by whom and when; undone, it says neither. Joined to another, it
 -- waits on that one too, unless that one waits on it; and it is let go of one it waits on.
 drop trigger if exists change_step;
-create trigger change_step instead of update on document when new.kind = 'a-step' begin
+create trigger change_step instead of update on docs when new.kind = 'a-step' begin
   select raise(abort, 'not yet: it waits on what comes before it')
-    where new.body ->> 'done' and not old.body ->> 'done' and not old.body ->> 'ready';
-  select raise(abort, 'that step isn''t in this task') where new.body ->> 'join' is not null and not exists (
-    select 1 from brick a join brick b on b.task = a.task where a.id = old.id and b.id = new.body ->> 'join');
-  select raise(abort, 'that would have it wait on itself') where new.body ->> 'join' = old.id
-    or exists (select 1 from before_brick where brick = new.body ->> 'join' and before = old.id);
-  update brick set name = trim(new.body ->> 'name'), how = nullif(trim(new.body ->> 'how'), '')
-    where id = old.id and (name is not trim(new.body ->> 'name') or how is not nullif(trim(new.body ->> 'how'), ''));
-  update brick set done = new.body ->> 'done',
-      done_by = iif(new.body ->> 'done', (select member from asks where who = new.who), null),
-      done_at = iif(new.body ->> 'done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), null)
-    where id = old.id and done is not new.body ->> 'done';
-  insert or ignore into waits (brick, on_brick) select old.id, new.body ->> 'join' where new.body ->> 'join' is not null;
-  delete from waits where brick = old.id and on_brick = new.body ->> 'unwait';
+    where new.fields ->> 'done' and not old.fields ->> 'done' and not old.fields ->> 'ready';
+  select raise(abort, 'that step isn''t in this task') where new.fields ->> 'join' is not null and not exists (
+    select 1 from brick a join brick b on b.task = a.task where a.id = old.key and b.id = new.fields ->> 'join');
+  select raise(abort, 'that would have it wait on itself') where new.fields ->> 'join' = old.key
+    or exists (select 1 from before_brick where brick = new.fields ->> 'join' and before = old.key);
+  update brick set name = trim(new.fields ->> 'name'), how = nullif(trim(new.fields ->> 'how'), '')
+    where id = old.key and (name is not trim(new.fields ->> 'name') or how is not nullif(trim(new.fields ->> 'how'), ''));
+  update brick set done = new.fields ->> 'done',
+      done_by = iif(new.fields ->> 'done', (select member from asks where who = new.who), null),
+      done_at = iif(new.fields ->> 'done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), null)
+    where id = old.key and done is not new.fields ->> 'done';
+  insert or ignore into waits (brick, on_brick) select old.key, new.fields ->> 'join' where new.fields ->> 'join' is not null;
+  delete from waits where brick = old.key and on_brick = new.fields ->> 'unwait';
 end;
 
 -- A step taken away: what waited on it waits on what it waited on, so the wall holds.
 drop trigger if exists drop_step;
-create trigger drop_step instead of delete on document when old.kind = 'a-step' begin
+create trigger drop_step instead of delete on docs when old.kind = 'a-step' begin
   insert or ignore into waits (brick, on_brick)
-    select w.brick, x.on_brick from waits w join waits x on x.brick = old.id where w.on_brick = old.id;
-  delete from waits where brick = old.id or on_brick = old.id;
-  delete from brick where id = old.id;
+    select w.brick, x.on_brick from waits w join waits x on x.brick = old.key where w.on_brick = old.key;
+  delete from waits where brick = old.key or on_brick = old.key;
+  delete from brick where id = old.key;
 end;

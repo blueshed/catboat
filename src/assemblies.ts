@@ -20,7 +20,6 @@ import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
 import { type Lightsail, lightsail, No, viewOf, type Who, type Write } from "./lightsail.ts";
-import { renamed, renamedWords } from "./renamed.ts";
 import { type Script, script } from "./script.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -188,20 +187,9 @@ export function assemblies(db: Database, sql: string) {
       drop table assembly_code;
       alter table assembly_code_now rename to assembly_code`);
   });
-  step("things say key and fields", () => {
-    if (!has(db, "assembly_code")) return;
-    // each assembly's code said in the library's words as they are now (todo 91): its SQL and its words for an
-    // agent, every assembly's, so one taken back to is as it was but for them. What waits is tried again
-    const each = db.query<{ assembly: Who; name: string; code: string }, []>(
-      `select assembly, name, code from assembly_code where name glob '*.sql' or name glob '*.md'`,
-    );
-    for (const { assembly, name, code } of each.all()) {
-      const now = name.endsWith(".md") ? renamedWords(code) : renamed(code);
-      if (now !== code)
-        db.run(`update assembly_code set code = ? where assembly = ? and name = ?`, [now, assembly, name]);
-    }
-    db.run(`update assembly set tried = null where approved is null`);
-  });
+  // each assembly's code was said in the library's words as they are now (todo 91): run on every store there was,
+  // live's on 12 Dec, its code is gone (todo 116), and its name kept so it isn't run again
+  step("things say key and fields", () => {});
   step("an assembly says it failed apart from its words", () => {
     if (!has(db, "assembly")) return;
     // what was approved, or refused, by what `tried` said (todo 81)

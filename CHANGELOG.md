@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **Three small mends.** The step that put stored assemblies in the library's new words has run on live, so its
+  code is gone and its name kept: `src/renamed.ts`, its test and its old SQL, 440 lines (todo 116). A doc told
+  whole finds each element by its kind and key at once, not by going through the rest (todo 120). A write made
+  before the page's first socket opens, whose try is lost, is refused, not sent late when a socket comes (todo 114).
+
+- **The rules Claude kept in its memory are the repo's now** (Peter: "start with lightsail"). Two tests hold
+  what can be checked: lightsail takes no runtime dependency, and every `bun run` the README names is a script.
+  CLAUDE.md says the rest: a control tried with a real click, a walk never on Peter's lists, every sentence checked
+  against the code, docs that describe his idea in his words, an agent's change helped and not fenced, and
+  `bun fmt` by name. The review skill starts from what the work makes possible. Two looks set from a script are
+  todo 123.
+
+- **Live blank keeps its own aisles** (todo 107, Peter: "1"). Its aisles, an item's aisle at the end of its words
+  ("milk @dairy"), work on the library as it is now. The repo's aisles go on plain lists only, so they aren't
+  written there.
+
 - **What someone was told of a doc is kept short** (todo 78). `heard` kept every open doc's JSON for each person
   (a member with blank's drafts open, 300 KB); it keeps each thing's hash now, and the doc's rev apart, and a thing
   is known changed by its hash as it was by its text. A doc read the same by many is worked out once for them all,

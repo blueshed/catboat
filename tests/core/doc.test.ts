@@ -27,6 +27,7 @@ const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
 /** The delays the page asked to wait, and each wait's end, held until the test runs it. */
 const waits: { ms: number; run: () => void }[] = [];
+let early: Promise<string>;
 let waiting: ReturnType<typeof spyOn> | undefined;
 
 beforeAll(async () => {
@@ -50,6 +51,8 @@ test("with no server to be had, the page says it's lost, and tries again more sl
   browser.down = true;
   await import("lightsail/doc");
   expect(stands("#lists")).toBe(""); // not yet tried
+  // a write made before the first socket is in waits for it; that try lost, it is refused, never sent late (todo 114)
+  early = $<LightsailDoc>("#list").write("an-item", null, { text: "early" });
   await until(() => waits.length === 1, "the first try to end");
   // lost: nothing in a doc can be used, and nothing is said in words (the stylesheet says it)
   expect([stands("#lists"), stands("#members"), stands("#list"), said()]).toEqual(["lost!", "lost!", "lost!", ""]);
@@ -71,6 +74,8 @@ test("the server back, it opens what the page names, and draws each thing", asyn
   await until(() => $("#list > an-item"), "the list's item");
   expect([things("#lists"), things("#list")]).toEqual([["a-list:Food"], ["the-list:Food", "an-item:milk"]]);
   expect($("#list > an-item").getAttribute("key")).toBe("1");
+  expect(await early).toBe("That wasn’t sent: try again in a moment.");
+  expect(db.query(`select count(*) n from item where text = 'early'`).get()).toEqual({ n: 0 });
 });
 
 test("the document element: what it's told, what it asks, and what it leaves", async () => {

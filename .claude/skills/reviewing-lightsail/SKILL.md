@@ -13,6 +13,11 @@ pick by when it's run. Any reviewer reads this, Claude or Gemini or another; it 
 second real use, not before; use what Bun, SQLite, HTML, CSS and the browser already do; leave nothing that can be
 taken away.
 
+**A review starts from what the work makes possible**, in the spec's terms, and only then says what it needs to
+keep that promise. A fault the idea needs mended is written as part of the idea, not as a verdict on it (Peter, 9
+Dec 2026: "if you cannot see the vision you cannot help develop it!"). It judges the library, not the demo around
+it: what each decision buys, what it costs, measured, and where that bites.
+
 | Lens       | When to run it                                                   | Who runs it                          |
 | ---------- | ---------------------------------------------------------------- | ------------------------------------ |
 | `spec`     | a spec or change plan is written, before anyone builds it        | anyone but its author                |

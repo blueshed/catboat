@@ -41,6 +41,21 @@ it is a different reader, and the two aren't merged.
   those aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
   holds `src/` and `examples/` to it.
 - **A page is looked at, at a desk and on a phone,** before it is said to work.
+- **A control is tried as a person tries it**: a real click away from its words and at its edge, and a key
+  press. A script's `click()` proves the handler, not the page.
+- **Peter's own lists are in `examples/lists/lists.sqlite`.** A walk runs on a store of its own
+  (`:memory:`, or a copy), never on his.
+- **Every sentence about lightsail is checked against the code** before anyone reads it, and a "try it" is
+  walked on a fresh clone, as a visitor, before a push is asked for. A test holds the README's `bun run`
+  commands to the scripts.
+- **Docs describe Peter's idea, not only today's code.** His sentences are quoted as he wrote them, with
+  nothing added. Prose names a part and what it does: no simile, no selling. A new name is checked against
+  `docs/spec.md`'s Words first.
+- **An agent's change is helped, not fenced** (Peter, 9 Dec 2026: "we need to facilitate the realtime agent
+  not constrain them - give them tools not to make mistakes"). It gets ways to try, look, read and undo; a
+  person's approval is the gate. A refusal is added only when something went wrong without it.
+- **Others work in this tree.** `bun fmt` is given its files by name, never run bare (it rewrites files that
+  aren't yours). Branches are compared in a `git worktree` outside the repo, never by `git stash`.
 
 ## The tests and the stores
 

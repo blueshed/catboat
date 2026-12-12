@@ -1,5 +1,5 @@
-// A blank page written by the library as it was at 7311fb3 (12 Dec 2026, as live blank was): its lists' and tasks'
-// SQL made `document`, which lightsail now makes of every `doc_` view; and it held a page's html (`page.html`), its
+// A blank page written by the library as it was at 7311fb3 (12 Dec 2026, as live blank was), its lists' and tasks'
+// SQL in the words todo 91's step gave it (`before/`: the step's code is gone, todo 116); and it held a page's html (`page.html`), its
 // script (`page.js`) and an agent's words (`lists.md`, `tasks.md`) as code. Started now, it shows nobody its lists
 // or tasks, though every row is kept, and what the library takes no more is left over; the assembly
 // `blank:forward` writes, approved, shows them again, the page a web component and the words the skill doc, and a

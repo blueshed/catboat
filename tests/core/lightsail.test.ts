@@ -1086,6 +1086,20 @@ test("a page asks in a dialog of its own, never the browser's", async () => {
     }
 });
 
+test("lightsail runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  expect(pkg.dependencies).toBeUndefined();
+  expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
+});
+
+test("every `bun run` the README tells a visitor to try is a script", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  const readme = await Bun.file(new URL("../../README.md", import.meta.url)).text();
+  const named = [...readme.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
+  expect(named.length).toBeGreaterThan(0);
+  expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
+});
+
 test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {
   const db = new Database(":memory:");
   const { members } = require("lightsail/members");
