@@ -64,15 +64,6 @@ export function cafe(
   });
   // the first member is front of house
   members(db, sql, { secret, root, said: { front: 1 } });
-  // a secret said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
-  if (secret) {
-    db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
-    // and each must open with this secret, as a member's must: a start that would leave customers out says so
-    const { lost } = db
-      .query<{ lost: number }, []>(`select count(*) lost from orders where unseal(token) is null`)
-      .get()!;
-    if (lost) throw new Error(`LINK_KEY isn't the secret ${lost} of this store's orders' links were sealed with.`);
-  }
   const s = lightsail(db, secret);
 
   const server = Bun.serve({

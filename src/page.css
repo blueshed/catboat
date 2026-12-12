@@ -252,6 +252,26 @@ lightsail-doc ::part(leave) {
     background: color-mix(in srgb, currentColor 7%, transparent);
   }
 }
+/* a row that is a link, the whole of it (`part="open row"`): where the row lights, a tap opens it */
+lightsail-doc ::part(row) {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin: -0.3rem -0.5rem;
+  padding: 0.3rem 0.5rem;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 0.5rem;
+}
+@media (hover: hover) {
+  lightsail-doc ::part(row):hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+}
 a-member[path]::part(words),
 lightsail-doc ::part(open),
 lightsail-doc ::part(toggle),

@@ -141,7 +141,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   type($<HTMLInputElement>("#new-list"), "Shopping");
   await until(() => $("#lists > a-list"), "the list");
   expect(part($("#lists > a-list"), "words").textContent).toBe("Shopping");
-  location.hash = "#list/1";
+  location.hash = "#/list/1";
   await until(() => $("#list > the-list"), "the list, open");
   type($<HTMLInputElement>("#new-item"), "milk");
   await until(() => $("#list > an-item"), "the item");

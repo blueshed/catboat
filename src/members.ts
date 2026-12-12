@@ -59,26 +59,6 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
   step("a link may have an end", () => {
     if (!has(db, "member_link", "until")) db.run(`alter table member_link add column until`);
   });
-  // With a secret said, each link is sealed where it stands, so it opens what it did: at the first start, or
-  // whenever a secret is first said. With none, links are kept as they are; but a store whose links were sealed
-  // opens nothing without its secret, and says so
-  if (!sealed) {
-    if (db.query(`select 1 from member_link where token like 'sealed.%'`).get())
-      throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
-  } else db.run(`update member_link set token = seal(token) where token not like 'sealed.%'`);
-  // (the first member's own is said anew at every start, whatever sealed the last)
-  const lost = !sealed
-    ? 0
-    : db
-        .query<{ n: number }, []>(
-          `select count(*) n from member_link where unseal(token) is null and not (who = 1 and label is null)`,
-        )
-        .get()!.n;
-  if (lost)
-    throw new Error(
-      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links out of member_link: each member is given a new one at the start.`,
-    );
-
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
     (on: Database) =>
@@ -103,6 +83,35 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     { ready: (on: Database) => void seals(on, secret && COPY) },
   );
   remake(db);
+
+  // A link is what the `link` view says opens something: a member's, or one of the app's own (a customer's). With a
+  // secret said, each is sealed where it stands, a table's `token`, so it opens what it did: at the first start, or
+  // whenever a secret is first said. With none, links are kept as they are; but a store whose links were sealed
+  // opens nothing without its secret, and says so
+  if (!sealed) {
+    if (db.query(`select 1 from link where token like 'sealed.%'`).get())
+      throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
+  } else
+    for (const { name } of db
+      .query<{ name: string }, []>(
+        `select m.name from sqlite_master m join pragma_table_info(m.name) c on c.name = 'token' where m.type = 'table'`,
+      )
+      .all())
+      db.run(
+        `update "${name}" set token = seal(token) where token not like 'sealed.%' and token in (select token from link)`,
+      );
+  // (the first member's own is said anew at every start, whatever sealed the last)
+  const lost = !sealed
+    ? 0
+    : db
+        .query<{ n: number }, []>(
+          `select count(*) n from link where unseal(token) is null and not (who = 1 and label is null)`,
+        )
+        .get()!.n;
+  if (lost)
+    throw new Error(
+      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`,
+    );
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);
   db.run(`delete from member_link where who = 1 and label is null`);

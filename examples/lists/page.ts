@@ -8,7 +8,8 @@ import "./components/a-share.ts";
 import "lightsail/a-member";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
-import { sent } from "lightsail/thing";
+import { route } from "lightsail/route";
+import { typed } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = $<LightsailDoc>("list");
@@ -23,31 +24,20 @@ addEventListener("said", (e) => say((e as CustomEvent).detail, true));
 // what it said before is done with once something is written
 addEventListener("write", () => say(""));
 
-function here() {
-  // a list alone is opened here, whatever the address says
-  const doc = location.hash.startsWith("#list/") ? location.hash.slice(1) : "";
-  list.setAttribute("doc", doc);
-  list.parentElement!.hidden = !doc;
-}
-addEventListener("hashchange", here);
-here();
+// a list opens beside the lists, its row marked there
+route({ here: list, list: $("lists") }, "lists", { list: { list: "lists", row: "a-list" } }, () => {
+  list.parentElement!.hidden = !list.hasAttribute("doc");
+});
 // the list that's open has gone (deleted, or no longer shared with me): no list is open
 list.addEventListener("gone", (e) => {
   if ((e as CustomEvent).detail.kind === "the-list") location.hash = "";
 });
 
-const typed = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
-  // Return writes what's typed; leaving the field doesn't
-  $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
-    // Return while a word is still being composed (an IME) is the word's
-    if (e.key !== "Enter" || e.isComposing) return;
-    const input = e.target as HTMLInputElement;
-    say("");
-    const text = input.value.trim();
-    if (text) void sent(doc.write(kind, null, { [field]: text }), input);
-  });
-typed("new-list", $("lists"), "a-list");
-typed("new-item", list, "an-item", "text");
-typed("new-share", list, "a-share");
-typed("new-member", $("members"), "a-member");
-typed("new-link", $("members"), "a-link");
+/** A field whose words, on Return, are a thing of that kind in that doc. */
+const adds = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
+  typed($<HTMLInputElement>(id), (words) => (say(""), doc.write(kind, null, { [field]: words })));
+adds("new-list", $("lists"), "a-list");
+adds("new-item", list, "an-item", "text");
+adds("new-share", list, "a-share");
+adds("new-member", $("members"), "a-member");
+adds("new-link", $("members"), "a-link");

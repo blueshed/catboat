@@ -109,7 +109,8 @@ is always sealed the same way, so one is found by its seal; and with the secret 
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
 `seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no secret they say
 what they're given. A secret is long, unguessable, and kept where the store isn't (the examples read
-`LINK_KEY`). Said for the first time, it seals each link where it stands. After that it is needed, and
+`LINK_KEY`). Said for the first time, it seals each link the `link` view says where it stands, a
+table's `token`. After that it is needed, and
 isn't changed: a store's links are opened only by the secret that sealed them, and a start without it,
 or with another, says so.
 

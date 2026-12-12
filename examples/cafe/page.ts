@@ -9,7 +9,8 @@ import "./components/a-ticket-line.ts";
 import "lightsail/a-member";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
-import { sent } from "lightsail/thing";
+import { route } from "lightsail/route";
+import { sent, typed } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const orders = $<LightsailDoc>("orders");
@@ -26,13 +27,10 @@ addEventListener("no", (e) => say((e as CustomEvent).detail));
 addEventListener("said", (e) => say((e as CustomEvent).detail, true));
 addEventListener("write", () => say(""));
 
-function here() {
-  const doc = location.hash.startsWith("#order/") ? location.hash.slice(1) : "";
-  order.setAttribute("doc", doc);
-  $("order-pane").hidden = !doc;
-}
-addEventListener("hashchange", here);
-here();
+// an order opens beside the orders, its row marked there
+route({ here: order, list: orders }, "orders", { order: { list: "orders", row: "an-order" } }, () => {
+  $("order-pane").hidden = !order.hasAttribute("doc");
+});
 
 // Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
 menu.addEventListener("add-dish", (e) => {
@@ -68,10 +66,4 @@ $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
   if (member.name) void sent(members.write("a-member", null, member), name);
 });
 
-$<HTMLInputElement>("new-link").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.isComposing) return;
-  const input = e.target as HTMLInputElement;
-  say("");
-  const name = input.value.trim();
-  if (name) void sent(members.write("a-link", null, { name }), input);
-});
+typed($<HTMLInputElement>("new-link"), (name) => (say(""), members.write("a-link", null, { name })));

@@ -2,7 +2,13 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { spec } from "../../examples/spec/server.ts";
-import { browser, enter, leave, part, states, type, until } from "../dom.ts";
+import { browser, enter, leave, part, type, until } from "../dom.ts";
+
+/** The row marked open: the rule `route()` writes for it. */
+const marked = (row: Element) =>
+  [...document.head.querySelectorAll("style")].some((s) =>
+    s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
+  );
 
 const { server } = spec(":memory:", 0, "foo");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -61,7 +67,7 @@ test("Peter invites an agent, whose link is the door's, and makes a spec", async
   expect([part(row, "words").textContent, part(row, "whose").textContent]).toEqual(["The café", ""]);
   location.hash = part<HTMLAnchorElement>(row, "open").hash;
   await until(() => $("#spec > the-spec"), "the spec, open");
-  expect([$("main").hidden, [...states.get(row)!].join()]).toEqual([false, "here"]);
+  expect([$("main").hidden, marked(row)]).toEqual([false, true]);
   const name = part<HTMLInputElement>($("#spec > the-spec"), "name");
   expect([name.value, name.readOnly]).toEqual(["The café", false]);
 });

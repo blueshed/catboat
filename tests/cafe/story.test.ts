@@ -720,11 +720,30 @@ test("a café whose customers' links were sealed doesn't start with another key,
   first.server.stop(true);
   first.db.close();
   expect(() => cafe(file, 0, "foo", "another key")).toThrow(
-    "LINK_KEY isn't the secret 1 of this store's orders' links were sealed with",
+    "LINK_KEY isn't the secret 1 of this store's links were sealed with",
   );
   const again = cafe(file, 0, "foo", "one key");
   expect(again.db.query(`select count(*) n from orders`).get()).toEqual({ n: 1 });
   again.server.stop(true);
   again.db.close();
   require("node:fs").rmSync(file, { force: true });
+});
+
+test("a key said for the first time seals a customer's link where it stands, and it opens their order still", () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-cafe-first-key-${process.pid}.sqlite`;
+  const first = cafe(file, 0, "foo");
+  first.db.run(
+    `insert into doc_orders (who, doc, kind, fields) values (1, 'orders', 'an-order', '{"label":"Table 4"}')`,
+  );
+  const { token } = first.db.query<{ token: string }, []>(`select token from orders`).get()!;
+  first.server.stop(true);
+  first.db.close();
+  const sealed = cafe(file, 0, "foo", "a key");
+  expect([
+    sealed.db.query<{ sealed: number }, []>(`select token like 'sealed.%' sealed from orders`).get()!.sealed,
+    sealed.db.query<{ who: string }, [string]>(`select who from link where token = seal(?)`).get(token)!.who,
+  ]).toEqual([1, "order/1"]);
+  sealed.server.stop(true);
+  sealed.db.close();
+  for (const end of ["", "-wal", "-shm"]) require("node:fs").rmSync(`${file}${end}`, { force: true });
 });

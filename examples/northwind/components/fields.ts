@@ -25,7 +25,7 @@ const shown: Record<As, (v: string) => string> = {
   money: (v) => (Number(v) / 100).toFixed(2),
   date: (v) => v,
 };
-const read: Record<As, (v: string) => unknown> = {
+const read: Record<As, (v: string) => string | number | null | undefined> = {
   text: (v) => v || null,
   int: (v) => (/^\d+$/.test(v) ? Number(v) : undefined),
   money: (v) => (/^\d+(\.\d{1,2})?$/.test(v) ? Math.round(Number(v) * 100) : undefined),
@@ -47,19 +47,8 @@ export abstract class Fields extends Thing {
   constructor(display: HTMLTemplateElement) {
     super(display);
     for (const input of this.inputs) {
-      const key = input.dataset.key!;
       const as = input.dataset.as as As;
-      input.addEventListener("change", () => {
-        const value = read[as](input.value.trim());
-        const was = this.getAttribute(key);
-        this.#show(input);
-        if (value !== undefined && String(value ?? "") !== (was ?? "")) this.write({ [key]: value });
-      });
-      input.addEventListener("keydown", (e) => {
-        if (e.isComposing) return;
-        if (e.key === "Escape") this.#show(input);
-        if (e.key === "Enter" || e.key === "Escape") input.blur();
-      });
+      this.edits(input, input.dataset.key!, read[as], shown[as]);
     }
   }
 
@@ -67,10 +56,6 @@ export abstract class Fields extends Thing {
   #says(input: HTMLInputElement) {
     const v = this.getAttribute(input.dataset.key!);
     return v == null ? "" : shown[input.dataset.as as As](v);
-  }
-
-  #show(input: HTMLInputElement) {
-    input.value = this.#says(input);
   }
 
   /** Each field says what the doc says, and is written only where it's mine to. */

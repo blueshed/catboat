@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+- **One way for each** (todo 79; Peter: "I asked you to do 79").
+  - **One router.** Lists, spec and the café open by `route()` as Northwind does: `#/list/3`, `#/spec/2`, `#/order/5`
+    (Peter: "Let them go", of the old addresses). Their rows no longer watch the address; the open one is marked by
+    `route()`'s rule alone, a blue background where it was blue words. A way back the nav doesn't name keeps the
+    page's own words for it (`Lists`).
+  - **One row that is a link** (todo 54, Peter: "surely 54 is not so difficult?"): `part="open row"`, its link, bold
+    and hover said once in page.css (`::part(row)`), apart from Northwind's and tasks' `open`.
+  - **One field editor**: `Thing`'s `edits(input, name, read, shown)`, which `names`, `counts` and Northwind's
+    `Fields` use. **One Return-to-add**: `typed(input, write)` in `lightsail/thing`, for lists, spec, the café,
+    who's in, Northwind's category and tasks.
+  - **One module reader**: `IMPORT` in `lightsail/script`; lists' assembly keeps its imports, as Northwind's does.
+  - **Links sealed by the `link` view**: a secret said for the first time seals every link it says, where it stands
+    (a table's `token`), and a start checks them all; the café's own sealing is gone. Todo 79's detail corrected:
+    Northwind's customers' links were sealed already.
+
 - **A clock, an assembly with no SQL** (Peter: "Nothing crosses the socket per tick"). `examples/assemblies/clock/`
   is a page at `/clock` and `<a-clock zone="Europe/Zurich">`, a web component from `Thing` that draws pips'
   Swiss railway clock as SVG in its shadow root, from a generator yielding `{ svg, delay }`, each tick on the

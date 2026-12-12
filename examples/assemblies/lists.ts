@@ -1,25 +1,12 @@
 // Lists, as one assembly: its migration (with its words for an agent, the `skill` doc), its web components (its page
-// among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a script is run with
-// `lightsail` in reach, and imports nothing). `write(door)` writes it through an agent's link, as an agent would: an
+// among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a script is a module, run
+// once what it imports from has run). `write(door)` writes it through an agent's link, as an agent would: an
 // assembly, its writer's member's alone until approved.
-import { page, skill } from "./as-code.ts";
+import { module, page, skill } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
-const js = async (path: string) => {
-  const code = new Bun.Transpiler({ loader: "ts" }).transformSync(await from(path));
-  // what it imports from lightsail/thing is in reach as `lightsail`; the blank page has the doc and a member's and
-  // a link's rows, and each element is a web component of the assembly; anything else it imports isn't there, and
-  // is said
-  const other = code.match(
-    /^import\b(?![^\n]*"(lightsail\/(thing|doc|a-member|a-link)|\.\/components\/[a-z-]+\.ts)")[^\n]*$/m,
-  );
-  if (other) throw new Error(`${path} imports what a web component kept in the store can't have: ${other[0]}`);
-  return code
-    .replace(/^import\s*\{([^}]*)\}\s*from\s*"lightsail\/thing";?$/gm, "const {$1} = lightsail;")
-    .replace(/^import\b.*$/gm, "")
-    .replace(/^export /gm, "")
-    .trim();
-};
+/** A script of lists', as an assembly holds it: its imports kept, from lightsail and from each other. */
+const js = async (path: string) => module(await from(path));
 
 /** Lists: what is kept, what is said and what a write means; what an agent is told; its look; and what it runs, its
  * page among it. */
@@ -46,7 +33,7 @@ export async function written() {
       .replace(/\n\s*<lightsail-doc\s+id="members"[^>]*><\/lightsail-doc>/, "")
       .replace(/\n\s*<input id="new-(member|link)"[^\n]*/g, "")
       .trim(),
-    (await js("page.ts")).replace(/^typed\("new-(member|link)".*\n?/gm, "").trim(),
+    (await js("page.ts")).replace(/^adds\("new-(member|link)".*\n?/gm, "").trim(),
   );
   return {
     says: "Lists, shared by their maker: what is kept, what an agent is told, the page, how it looks, and what it runs.",

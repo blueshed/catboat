@@ -62,7 +62,9 @@ Give a secret (lists reads `LINK_KEY`) to keep links sealed: `members(db, sql, {
 secret, opens nothing.
 
 - `seal()` and `unseal()` are SQL functions with or without a secret. With no secret, they give back what they are given.
-- Once a store is sealed, every start needs that secret.
+- A secret said for the first time seals every link the `link` view says, where it stands (its table's `token`):
+  a member's, and the app's own. The app seals nothing by hand.
+- Once a store is sealed, every start needs that secret, and says so for any link it doesn't open.
 
 ## Agents
 

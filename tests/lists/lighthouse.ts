@@ -29,7 +29,7 @@ try {
     "bunx",
     "--yes",
     "lighthouse",
-    `http://localhost:${server.port}/#list/1`,
+    `http://localhost:${server.port}/#/list/1`,
     ...(form === "desktop" ? ["--preset=desktop"] : []),
     "--extra-headers",
     JSON.stringify({ Cookie: "link=foo" }),
@@ -52,7 +52,7 @@ try {
   };
   const report = (await Bun.file(out).json()) as Report;
 
-  console.log(`Lighthouse (${form}) — http://localhost:${server.port}/#list/1`);
+  console.log(`Lighthouse (${form}) — http://localhost:${server.port}/#/list/1`);
   let ok = true;
   for (const [id, c] of Object.entries(report.categories)) {
     const score = Math.round((c.score ?? 0) * 100);

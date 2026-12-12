@@ -11,6 +11,12 @@ import { folder } from "lightsail/files";
 import { lists } from "../../examples/lists/server.ts";
 import { browser, drawn, enter, leave, part, sockets, states, type, until } from "../dom.ts";
 
+/** The row marked open: the rule `route()` writes for it. */
+const marked = (row: Element) =>
+  [...document.head.querySelectorAll("style")].some((s) =>
+    s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
+  );
+
 const dir = `${tmpdir()}/lightsail-lists-${process.pid}`;
 const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -150,9 +156,9 @@ test("a list is made, opened by its link, and worked", async () => {
   expect([part(among, "words").textContent, part(among, "whose").textContent, link.hash]).toEqual([
     "Shopping",
     "",
-    "#list/1",
+    "#/list/1",
   ]);
-  expect(states.get(among)!.has("here")).toBe(false);
+  expect(marked(among)).toBe(false);
 
   // an address that isn't a list opens nothing
   location.hash = "members";
@@ -160,7 +166,7 @@ test("a list is made, opened by its link, and worked", async () => {
   expect($("main").hidden).toBe(true);
   location.hash = link.hash;
   await until(() => $("#list > the-list"), "the list itself");
-  expect([$("main").hidden, states.get(among)!.has("here")]).toEqual([false, true]);
+  expect([$("main").hidden, marked(among)]).toEqual([false, true]);
   const head = $("#list > the-list");
   expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").textContent]).toEqual([
     "Shopping",

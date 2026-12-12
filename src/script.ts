@@ -15,6 +15,11 @@ export type Script = {
 
 const NAME = /^[A-Za-z_$][\w$]*$/;
 
+/** An import, as a web component's script says it (`import { a, b as c } from "lightsail/thing";`, or
+ * `import "./a-list.js";`): its names, and where from. It may be said over many lines (`import {\n  a,\n} from
+ * "./c.js";`), and a word after it (`// needed`) is no part of it. */
+export const IMPORT = /^[ \t]*import\s*(?:\{([^}]*)\}\s*from\s*)?["']([^"']+)["'];?[ \t]*(?:\/\/[^\n]*)?$/gm;
+
 /** `a`, `a as b`: a name, and the name it has on the other side. */
 function pairs(list: string) {
   return list
@@ -34,23 +39,18 @@ export function script(code: string): Script {
   const from: string[] = [];
   const given: Script["given"] = [];
   const reach: string[] = [];
-  let body = code.replace(
-    /^[ \t]*import\s*(?:\{([^}]*)\}\s*from\s*)?["']([^"']+)["'];?[ \t]*$/gm,
-    (_, list: string | undefined, at: string) => {
-      const them = pairs(list ?? "");
-      if (at.startsWith("lightsail/")) reach.push(...them.map(([a, b]) => (a === b ? a : `${a}: ${b}`)));
-      else if (/^\.\/[\w.-]+\.js$/.test(at)) {
-        // a script imported for nothing but its having run is waited for too
-        const there = at.slice(2);
-        if (!from.includes(there)) from.push(there);
-        for (const [name, as] of them) given.push({ from: there, name, as });
-      } else
-        throw new Error(
-          `a web component imports from lightsail/… or from a script beside it, as ./fields.js: not ${at}`,
-        );
-      return "";
-    },
-  );
+  let body = code.replace(IMPORT, (_, list: string | undefined, at: string) => {
+    const them = pairs(list ?? "");
+    if (at.startsWith("lightsail/")) reach.push(...them.map(([a, b]) => (a === b ? a : `${a}: ${b}`)));
+    else if (/^\.\/[\w.-]+\.js$/.test(at)) {
+      // a script imported for nothing but its having run is waited for too
+      const there = at.slice(2);
+      if (!from.includes(there)) from.push(there);
+      for (const [name, as] of them) given.push({ from: there, name, as });
+    } else
+      throw new Error(`a web component imports from lightsail/… or from a script beside it, as ./fields.js: not ${at}`);
+    return "";
+  });
   const exports: string[] = [];
   const named: string[] = [];
   body = body

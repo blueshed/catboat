@@ -42,6 +42,7 @@
     "./the-members": "./src/the-members.ts",
     "./assemblies": "./src/assemblies.ts",
     "./code": "./src/code.ts",
+    "./script": "./src/script.ts",
     "./an-assembly": "./src/an-assembly.ts",
     "./page.css": "./src/page.css"
   }
