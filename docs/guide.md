@@ -52,7 +52,7 @@ arrived filled, or its socket came back) opens it with its `rev`, and is told no
 After a write, a doc someone has open is asked again only if its view reads a table the write changed
 (`src/touched.ts`): SQLite's own plan of the view (`explain`) says which tables it reads, and a temp trigger on
 each table notes the write. The app says nothing of it. When the store's shape changes, or another connection
-has written to it (`pragma data_version`), every open doc is asked. What it saves is in the CHANGELOG; which docs a
+has written to it (`pragma data_version`), every open doc is asked. What it saved is in the [history](history.md); which docs a
 changed row can reach, not only its table, is todo 12.
 
 ### Things in things

@@ -18,8 +18,9 @@ it is a different reader, and the two aren't merged.
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
   It passes before a commit, and runs again on Linux for `main` and `live` (`.github/workflows/verify.yml`).
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
-  where it was his. What isn't done is a todo: a line in `todo.jsonl` with its number, and the
-  CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
+  where it was his. A version, on Peter's word, puts them under its number and date, with `package.json`'s
+  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. What isn't done is a
+  todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). What is
   deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
   `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
