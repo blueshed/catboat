@@ -25,7 +25,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="130">The query</text>
 <text class="s" x="370.5" y="150">2 · query</text>
-<text class="n" x="370.5" y="172">14 39 57 74 83</text>
+<text class="n" x="370.5" y="172">14 39 57 83</text>
 </g>
 <path class="a" d="M478 156 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
@@ -139,7 +139,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>
 <text class="s" x="602.75" y="922">files</text>
-<text class="n" x="602.75" y="944">33 34 40</text>
+<text class="n" x="602.75" y="944">34 40</text>
 </g>
 <g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="834.25" y="902">Routes</text>

@@ -232,3 +232,42 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   ).json()) as any;
   expect(none.result.content[0].text).toBe("no tool called file_path");
 });
+
+test("a file nothing holds counts against who kept it, so far and no further, until a thing holds it", async () => {
+  const s = lightsail(db, "a key");
+  const tight = Bun.serve({ port: 0, routes: { ...files(s, folder(dir), { unheld: 10 }) } });
+  stops.push(() => tight.stop(true));
+  const one = new Uint8Array([1, 1, 1, 1, 1, 1]);
+  const two = new Uint8Array([2, 2, 2, 2, 2, 2]);
+  const first = await (await put("one.png", one, undefined, tight.url.origin)).text();
+  expect(await answer(put("two.png", two, undefined, tight.url.origin))).toEqual([
+    413,
+    "you have kept that much that nothing holds yet: put what you have kept in a thing first",
+  ]);
+  // one already kept is no more kept, whoever sends it
+  expect((await put("one.png", one, undefined, tight.url.origin)).status).toBe(201);
+  expect((await put("one.png", one, { cookie: "link=sams" }, tight.url.origin)).status).toBe(201);
+  // held by a thing, it counts no more
+  db.run(`insert into item (list, text, file) values (1, 'ones', ?)`, [first]);
+  expect((await put("two.png", two, undefined, tight.url.origin)).status).toBe(201);
+  // kept by who sent it first
+  expect(db.query(`select who, size from kept_file where name = ?`).get(first.slice(5))).toEqual({ who: 1, size: 6 });
+});
+
+test("at a start, and each hour, a file nothing holds is swept a while after it was kept; one held stays", async () => {
+  const loose = new Uint8Array([3, 3, 3]);
+  const name = (await (await put("loose.png", loose)).text()).slice(5);
+  const holding = db.query<{ file: string }, []>(`select file from item where file is not null`).all();
+  // a file the store has lost is let go of too
+  db.run(`insert into kept_file values ('${"0".repeat(64)}.png', 1, 1, 0)`);
+  // kept a moment ago, it is kept still at a start that sweeps what is a day old
+  files(lightsail(db), folder(dir));
+  await Bun.sleep(5);
+  expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
+  // a start that sweeps all that no doc holds
+  files(lightsail(db), folder(dir), { after: 0 });
+  await Bun.sleep(5);
+  expect(await Bun.file(`${dir}/${name}`).exists()).toBe(false);
+  const kept = db.query<{ name: string }, []>(`select name from kept_file`).all();
+  expect(kept.map((k) => `file:${k.name}`).sort()).toEqual([...new Set(holding.map((h) => h.file))].sort());
+});

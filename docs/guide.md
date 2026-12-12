@@ -205,7 +205,12 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
   not shown.
-- `store` is anything that gives a file by its name: `folder(path)`, or S3 by Bun's own client
+- Each file kept is recorded in the store (`kept_file`: who kept it first, how big, when). One that no doc
+  holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and a while after
+  it was kept (`{ after }`, a day unless said) it is swept away: at a start, and every hour after. Whether a doc
+  holds it is read of every doc, as anyone sees it, once each time. A file kept before the record was is never
+  swept.
+- `store` is anything that gives a file by its name, and takes one away: `folder(path)`, or S3 by Bun's own client
   (`Bun.s3`, which reads `S3_BUCKET` and the rest, or an `S3Client` of your own).
 
 On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to write, and

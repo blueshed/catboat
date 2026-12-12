@@ -384,6 +384,8 @@ export function lightsail(db: Database, secret?: string) {
     around: (f: Around) => void arounds.push(f),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
     changed: () => void tell(),
+    /** The store, for what keeps its own record in it beside the app's (`lightsail/files`). */
+    db,
     who,
     list,
     holds,

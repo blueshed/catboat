@@ -274,7 +274,8 @@ These take part in the loops at the phases named, and give no phase anything it 
   message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
   writes an assembly (building 2), and never approves one (building 5).
 - **Files** (`files`): a field holds a file's name, `file:<sha256>.<ext>`, its content's hash; a file is kept by
-  someone with a link, no larger than the app allows, and let out to whoever's doc holds it (runtime 2). An agent
+  someone with a link, no larger than the app allows, and let out to whoever's doc holds it (runtime 2). One no
+  doc holds counts against who kept it, and is swept a while after. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
 - **Routes** (`routes`): a route names the what of the doc the page opens (runtime 1).
 - **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and

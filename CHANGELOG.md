@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **A file nothing holds is swept, and nobody may keep many of them** (todo 33, as Peter chose). A file was kept
+  for good, held or not, so anyone with a link could fill the folder or the bucket, 8 MiB at a time. Now each
+  file kept is recorded in the store (`kept_file`): one that no doc holds counts against who kept it, 64 MiB at
+  most, and a day after it was kept it is swept away, at a start and every hour after. A store gives `delete()`
+  as well, as Bun's files and S3's do; `s.db` is the store, for the record. Whether a doc holds a file is read of
+  every doc, once each time a new file is kept or a sweep runs.
+
+- **What docs there are is the queries** (todo 74, closed as Peter chose). Since todo 91 each doc is its query,
+  `doc_` and its name's first word, and found by that alone; what else it named is its own todo (2, 10, 12, 14,
+  28, 79). `list_docs`, measured again: Northwind's first member, 1,043 docs, 4.6 ms.
+
 - **A store's code is taken out to files, and written into another** (todo 47). What an agent wrote into one
   store alone stayed there: aisles were in the live store and nowhere else. `bun run blank:out <store> <folder>`
   takes what is everyone's in a store out to a folder, a file for each name, and `bun run blank:in <door> <folder>`

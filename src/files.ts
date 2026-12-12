@@ -1,7 +1,8 @@
 // Files. A thing holds one by its name, `file:<sha256>.<ext>`, one of its fields like any other; and a file
 // is let out through a doc that holds it, to whoever that doc is said to. So who reads a file is
 // the view's to say, as who reads anything is. Where files are kept is a store: a folder (`folder(path)`), or
-// S3 (`Bun.s3`, or an `S3Client` of your own).
+// S3 (`Bun.s3`, or an `S3Client` of your own). Each file kept is recorded, by whom and when: one that no doc holds
+// counts against its keeper, so far and no further, and a day after it was kept it is swept away.
 import type { BunRequest } from "bun";
 
 import { here, type Lightsail, type Who } from "./lightsail.ts";
@@ -11,6 +12,7 @@ type Kept = {
   exists(): Promise<boolean>;
   write(data: Uint8Array, options?: object): Promise<number>;
   stream(): ReadableStream;
+  delete(): Promise<void>;
 };
 
 /** Where files are kept: anything that gives a file by its name, as `Bun.s3` does. */
@@ -23,6 +25,9 @@ export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${pa
 const NAME = /^[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 /** What a browser may show where it stands: anything else is taken down to be opened. */
 const SHOWN = /^(image|audio|video)\//;
+/** An hour, and a day. */
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 
 /** The passes given, for each app: who each is for, and when it ends. Kept here and nowhere else: a start
  * forgets them, and they are short. */
@@ -49,13 +54,57 @@ export const paths =
 
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
  * may be. `carried`: an app with a page whose link is in its address (`s.page(…, { carried: true })`) says
- * so, and only then is a link taken from this route's address too. */
-export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carried = false } = {}) {
+ * so, and only then is a link taken from this route's address too. `unheld` is the most bytes one person may
+ * have kept that no doc holds yet, and `after` how long such a file is kept before it is swept: at a start, and
+ * every hour after. */
+export function files(
+  s: Lightsail,
+  store: Store,
+  { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = DAY } = {},
+) {
   const no = (status: number, words: string) => new Response(words, { status });
+  const { db } = s;
+  // each file kept: who kept it first, how big, and when (a file kept before this record was is never swept)
+  db.run(
+    `create table if not exists kept_file (name text primary key, who not null, size integer not null, at integer not null)`,
+  );
+  /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
+  const held = () =>
+    new Set(
+      db
+        .query<{ name: string }, []>(
+          `select distinct substr(f.atom, 6) name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
+        )
+        .all()
+        .map((f) => f.name),
+    );
+  /** How many bytes someone has kept that no doc holds. */
+  const loose = (me: Who) => {
+    const holding = held();
+    return db
+      .query<{ name: string; size: number }, [Who]>(`select name, size from kept_file where who = ?`)
+      .all(me)
+      .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
+  };
+  /** Take away each file no doc holds that was kept long enough ago. */
+  async function sweep() {
+    const holding = held();
+    const old = db
+      .query<{ name: string }, [number]>(`select name from kept_file where at <= ?`)
+      .all(Date.now() - after)
+      .filter((f) => !holding.has(f.name));
+    for (const { name } of old) {
+      const kept = store.file(name);
+      if (await kept.exists()) await kept.delete();
+      db.run(`delete from kept_file where name = ?`, [name]);
+    }
+  }
+  void sweep();
+  setInterval(sweep, HOUR).unref();
 
   /** Keep what's sent, and answer its name: for the page to write into a thing. Its name is its content's, so
    * the same file sent twice is kept once. */
-  async function keep(req: BunRequest<"/file/:name">) {
+  async function keep(req: BunRequest<"/file/:name">, me: Who) {
     if (!here(req)) return no(403, "not from here");
     if (Number(req.headers.get("content-length")) > max) return no(413, "that file is too big");
     // read as it comes, and no further than it may be: what it says of its own length may be nothing
@@ -69,6 +118,12 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carri
     if (!bytes.length) return no(400, "there is nothing in that file");
     const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
     const name = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
+    // a file new to the store counts against who keeps it, until a doc holds it
+    if (!db.query(`select 1 from kept_file where name = ?`).get(name)) {
+      if (loose(me) + bytes.length > unheld)
+        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
+      db.run(`insert into kept_file values (?, ?, ?, ?)`, [name, me, bytes.length, Date.now()]);
+    }
     const kept = store.file(name);
     if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(name).type });
     return new Response(`file:${name}`, { status: 201 });
@@ -111,7 +166,7 @@ export function files(s: Lightsail, store: Store, { max = 8 * 1024 * 1024, carri
             ? held.who
             : null;
       if (me == null) return no(401, "That link opens nothing.");
-      if (req.method === "PUT") return keep(req);
+      if (req.method === "PUT") return keep(req, me);
       if (req.method === "GET") return give(req, me, at.get("doc") ?? "");
       return new Response("a file is GET or PUT", { status: 405, headers: { allow: "GET, PUT" } });
     },
