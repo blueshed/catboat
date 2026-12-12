@@ -655,6 +655,8 @@ test("a store from when the café's members were its own is brought forward: rol
     create view asks (who, member, agent) as select id, id, 0 from member;
     create view link (token, who, label) as select token, member, label from member_link;
     create view docs (who, doc, kind, key, fields) as select m.id, 'members', 'a-member', m.id, '{}' from member m where m.front;
+    -- a view of its own time, named nowhere now: the rename checks it too, so it goes as every view does
+    create view document (who, name) as select id, name from member;
     insert into member (id, name, front, kitchen, inviter) values (1, 'Ana', 1, 0, null), (2, 'Ben', 0, 1, 1);
     insert into member_link (token, member, label) values ('old-root', 1, null), ('bens', 2, null), ('ana-bot', 1, 'bot');
     insert into dish (id, name, price, count) values (1, 'Croissant', 320, 5);
@@ -720,11 +722,30 @@ test("a café whose customers' links were sealed doesn't start with another key,
   first.server.stop(true);
   first.db.close();
   expect(() => cafe(file, 0, "foo", "another key")).toThrow(
-    "LINK_KEY isn't the secret 1 of this store's orders' links were sealed with",
+    "LINK_KEY isn't the secret 1 of this store's links were sealed with",
   );
   const again = cafe(file, 0, "foo", "one key");
   expect(again.db.query(`select count(*) n from orders`).get()).toEqual({ n: 1 });
   again.server.stop(true);
   again.db.close();
   require("node:fs").rmSync(file, { force: true });
+});
+
+test("a key said for the first time seals a customer's link where it stands, and it opens their order still", () => {
+  const file = `${require("node:os").tmpdir()}/lightsail-cafe-first-key-${process.pid}.sqlite`;
+  const first = cafe(file, 0, "foo");
+  first.db.run(
+    `insert into doc_orders (who, doc, kind, fields) values (1, 'orders', 'an-order', '{"label":"Table 4"}')`,
+  );
+  const { token } = first.db.query<{ token: string }, []>(`select token from orders`).get()!;
+  first.server.stop(true);
+  first.db.close();
+  const sealed = cafe(file, 0, "foo", "a key");
+  expect([
+    sealed.db.query<{ sealed: number }, []>(`select token like 'sealed.%' sealed from orders`).get()!.sealed,
+    sealed.db.query<{ who: string }, [string]>(`select who from link where token = seal(?)`).get(token)!.who,
+  ]).toEqual([1, "order/1"]);
+  sealed.server.stop(true);
+  sealed.db.close();
+  for (const end of ["", "-wal", "-shm"]) require("node:fs").rmSync(`${file}${end}`, { force: true });
 });

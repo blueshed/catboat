@@ -3,16 +3,12 @@
 // and a customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from lightsail,
 // and from each other, as `./fields.js`): a web component's script is a module, run once what it imports from has
 // run. `write(door)` writes it through an agent's link, as an agent would.
-import { page } from "./as-code.ts";
+import { module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.meta.url)).text();
 
-/** A script of Northwind's, as an assembly holds it: its types gone, and what it imports of its own named as it is kept. */
-const js = async (path: string) =>
-  new Bun.Transpiler({ loader: "ts" })
-    .transformSync(await from(path))
-    .replace(/(["'])\.\/(?:components\/)?([a-z-]+)\.ts\1/g, `"./$2.js"`)
-    .trim();
+/** A script of Northwind's, as an assembly holds it. */
+const js = async (path: string) => module(await from(path));
 
 /** What a page holds: what its body holds, but its line of words and script, which the blank page has. */
 const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<p id="no"`)).trim();

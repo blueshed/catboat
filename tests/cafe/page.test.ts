@@ -3,7 +3,13 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { cafe } from "../../examples/cafe/server.ts";
-import { browser, enter, leave, part, states, type, until } from "../dom.ts";
+import { browser, enter, leave, part, type, until } from "../dom.ts";
+
+/** The row marked open: the rule `route()` writes for it. */
+const marked = (row: Element) =>
+  [...document.head.querySelectorAll("style")].some((s) =>
+    s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
+  );
 
 const { db, server } = cafe(":memory:", 0, "foo");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -109,7 +115,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   ]);
   location.hash = part<HTMLAnchorElement>(row, "open").hash;
   await until(() => $("#order > the-order"), "open order");
-  expect([$("#order-pane").hidden, [...states.get(row)!].join()]).toEqual([false, "here"]);
+  expect([$("#order-pane").hidden, marked(row)]).toEqual([false, true]);
 
   // Clicking dish in menu adds a line to the open order (cross-doc POS wiring)
   part($("#menu > a-dish"), "words").click();

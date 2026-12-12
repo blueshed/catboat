@@ -110,7 +110,8 @@ is always sealed the same way, so one is found by its seal; and with the secret 
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
 `seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no secret they say
 what they're given. A secret is long, unguessable, and kept where the store isn't (the examples read
-`LINK_KEY`). Said for the first time, it seals each link where it stands. After that it is needed, and
+`LINK_KEY`). Said for the first time, it seals each link the `link` view says where it stands, a
+table's `token`. After that it is needed, and
 isn't changed: a store's links are opened only by the secret that sealed them, and a start without it,
 or with another, says so.
 
@@ -322,6 +323,9 @@ sequenceDiagram
 
 SQL can't change a store's shape from within a write, so lightsail lets a module act around one
 (`s.around`): `assemblies` runs an assembly's steps there, and refuses in words (`No`).
+A page trying an assembly speaks on the page's own socket: lightsail lets a module hear each
+message first, read and known whose it is (`s.hear`), and `assemblies` takes those of a trial for
+its copy of the store, leaving the rest to lightsail.
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.

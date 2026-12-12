@@ -62,10 +62,15 @@ define("a-sum", ASum);
 - `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone is typing in it.
   When they leave the input, it shows what the doc says.
 - `this.names(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
-  number. Return writes; Escape puts it back. What isn't one writes nothing.
+  number. Return writes; Escape puts it back. What isn't one writes nothing. Both are `this.edits(input, name, read,
+  shown)`: what the input says is `read` (`undefined` writes nothing, `null` empties the field), and what the doc says
+  is `shown` in it.
 - `this.named(input, mine, name)` shows a name, read-only unless `mine`.
 - Northwind's `Fields` (`fields.ts`) does this for a form of inputs: `field(key, label, as)` in the display, and
-  `this.fill(mine)` in `render`. Each input changed asks one write. Money is typed in dollars and written in cents.
+  `this.fill(mine)` in `render`, each input by `this.edits`. Money is typed in dollars and written in cents.
+- `typed(input, write)` (`lightsail/thing`) adds what's typed, on Return: `write` is given the words and answers the
+  write, and the input is emptied once it is done (`sent`). `typed($("new-list"), (name) => lists.write("a-list", null,
+  { name }))`.
 
 ## Writing, and asking first
 

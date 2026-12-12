@@ -13,7 +13,7 @@ import { touched } from "./touched.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
-type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
+export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
@@ -33,6 +33,10 @@ export class Unchanged extends Error {
 
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
+
+/** A part that hears a page's messages (`hear`): each, read, and whose page it is, before lightsail does anything
+ * with it; answering true, it was the part's own, and lightsail does no more. It hears a page go too. */
+export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
 
 /** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
  * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
@@ -105,6 +109,8 @@ export function lightsail(db: Database, secret?: string) {
   const SHUT = [4401, "That link opens nothing."] as const;
   /** What is done around each write (`around`). */
   const arounds: Around[] = [];
+  /** What hears a page's messages before lightsail does (`hear`). */
+  const hearers: Hearer[] = [];
 
   /** Whose a link is, by how it's kept (sealed), or null. */
   const whose = (kept: string, agent = false) =>
@@ -320,6 +326,8 @@ export function lightsail(db: Database, secret?: string) {
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
     around: (f: Around) => void arounds.push(f),
+    /** Hear each page's messages before lightsail does, and each page go: an assembly tried is so. */
+    hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
     changed: () => void tell(),
     /** The store, for what keeps its own record in it beside the app's (`lightsail/files`). */
@@ -374,6 +382,7 @@ export function lightsail(db: Database, secret?: string) {
         // a link is asked each time: one that went by no write of anyone's opens nothing from then on
         const me = whose(ws.data.link);
         if (me == null) return ws.close(...SHUT);
+        if (hearers.some((h) => h.message(ws, m, me))) return;
         if (typeof m.close === "string") {
           const i = ws.data.docs.indexOf(m.close);
           if (i < 0) return;
@@ -413,6 +422,7 @@ export function lightsail(db: Database, secret?: string) {
         }
       },
       close(ws: Socket) {
+        for (const h of hearers) h.close(ws);
         pages.delete(ws);
         close(ws.data.who, ws.data.docs);
       },

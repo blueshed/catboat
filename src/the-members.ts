@@ -11,7 +11,7 @@ import "./lightsail-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
 import type { LightsailDoc } from "./lightsail-doc.ts";
-import { define, icon, PERSON, sent } from "./thing.ts";
+import { define, icon, PERSON, typed } from "./thing.ts";
 
 /** The first letter of a name, to stand for its member; none, the person icon. */
 const initial = (name: string | null) => [...(name ?? "").trim()][0]?.toUpperCase() ?? "";
@@ -27,8 +27,6 @@ export class TheMembers extends HTMLElement {
   constructor() {
     super();
     this.#root.innerHTML =
-      // what isn't offered here is gone, however the page lays the rest out
-      `<style>[hidden] { display: none !important; }</style>` +
       `<button part="trigger" aria-label="Who’s in" aria-haspopup="true"></button>` +
       `<div part="panel"><slot name="mine"></slot><slot></slot>` +
       `<label part="invite-row"><input part="invite" placeholder="Invite" aria-label="Invite someone by name" />` +
@@ -65,10 +63,7 @@ export class TheMembers extends HTMLElement {
     const panel = this.#part("panel");
     if (as === "list") panel.removeAttribute("popover");
     else panel.setAttribute("popover", "auto");
-    this.#part("trigger").hidden = as === "list";
     this.#part("trigger").setAttribute("part", as === "strip" ? "trigger strip" : "trigger");
-    this.#part("agent-as").hidden = !this.hasAttribute("agent-invite");
-    this.#part("agent-link").hidden = this.hasAttribute("no-agents");
     this.#draw();
   }
 
@@ -103,17 +98,15 @@ export class TheMembers extends HTMLElement {
     trigger.replaceChildren(...(shown.length ? shown : [undefined]).map(chip));
   }
 
-  /** A field that writes what's typed into who's in, on Return (not while a word is composed), emptied once done. */
+  /** A field whose words, on Return, are a thing of that kind in who's in. */
   #typed(part: string, kind: string, more: () => Record<string, unknown> = () => ({})) {
-    const field = this.#part<HTMLInputElement>(part);
-    field.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.isComposing) return;
-      const name = field.value.trim();
-      if (!name || !this.#members) return;
-      void sent(this.#members.write(kind, null, { name, ...more() }), field);
+    typed(this.#part<HTMLInputElement>(part), (name) => {
+      if (!this.#members) return;
+      const answer = this.#members.write(kind, null, { name, ...more() });
       this.#agent.checked = false;
       // what was said before is done with, once something is written
       this.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));
+      return answer;
     });
   }
 }

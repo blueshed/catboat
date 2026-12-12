@@ -1,5 +1,5 @@
 import "./home-page.js";
-import { sent } from "lightsail/thing";
+import { typed } from "lightsail/thing";
 const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
 // list is, or the wall. Where there is no lists' page, there is no wall.
@@ -204,17 +204,9 @@ addEventListener("toggle", draw, true);
 task.addEventListener("gone", (e) => {
   if (e.detail.kind === "the-task") location.hash = "";
 });
-$("new-task").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.isComposing) return;
+typed($("new-task"), (name) => (($("no").textContent = ""), $("tasks").write("a-task", null, { name })));
+typed($("new-step"), (name) => {
   $("no").textContent = "";
-  const name = e.target.value.trim();
-  if (name) sent($("tasks").write("a-task", null, { name }), e.target);
-});
-$("new-step").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.isComposing) return;
-  $("no").textContent = "";
-  const name = e.target.value.trim();
-  if (!name) return;
   adding = true;
-  sent(task.write("a-step", null, selected && chosen() ? { name, [mode]: Number(selected) } : { name }), e.target);
+  return task.write("a-step", null, selected && chosen() ? { name, [mode]: Number(selected) } : { name });
 });

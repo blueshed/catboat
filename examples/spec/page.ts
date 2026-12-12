@@ -7,7 +7,8 @@ import "./components/the-spec.ts";
 import "./components/a-point.ts";
 import "lightsail/a-member";
 import type { LightsailDoc } from "lightsail/doc";
-import { sent } from "lightsail/thing";
+import { route } from "lightsail/route";
+import { typed } from "lightsail/thing";
 
 import { told } from "./components/who.ts";
 
@@ -16,29 +17,19 @@ const spec = $<LightsailDoc>("spec");
 // who's in has changed (one come, gone, renamed): the points are told
 new MutationObserver(told).observe($("members"), { childList: true, subtree: true, attributes: true });
 
-function here() {
-  // a spec alone is opened here, whatever the address says
-  const doc = location.hash.startsWith("#spec/") ? location.hash.slice(1) : "";
-  spec.setAttribute("doc", doc);
-  spec.parentElement!.hidden = !doc;
-}
-addEventListener("hashchange", here);
-here();
+// a spec opens beside the specs, its row marked there
+route({ here: spec, list: $("specs") }, "specs", { spec: { list: "specs", row: "a-spec" } }, () => {
+  spec.parentElement!.hidden = !spec.hasAttribute("doc");
+});
 // the spec that's open has gone: none is open
 spec.addEventListener("gone", (e) => {
   if ((e as CustomEvent).detail.kind === "the-spec") location.hash = "";
 });
 
-/** Return writes what's typed (not while a word is still being composed); leaving the field doesn't. */
-const typed = (id: string, doc: LightsailDoc, kind: string, field = "name", more = {}) =>
-  $<HTMLInputElement>(id).addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
-    const input = e.target as HTMLInputElement;
-    say("");
-    const text = input.value.trim();
-    if (text) void sent(doc.write(kind, null, { [field]: text, ...more }), input);
-  });
-typed("new-spec", $("specs"), "a-spec");
-typed("new-point", spec, "a-point", "text");
-typed("new-member", $("members"), "a-member");
-typed("new-agent", $("members"), "a-member", "name", { agent: 1 });
+/** A field whose words, on Return, are a thing of that kind in that doc. */
+const adds = (id: string, doc: LightsailDoc, kind: string, field = "name", more = {}) =>
+  typed($<HTMLInputElement>(id), (words) => (say(""), doc.write(kind, null, { [field]: words, ...more })));
+adds("new-spec", $("specs"), "a-spec");
+adds("new-point", spec, "a-point", "text");
+adds("new-member", $("members"), "a-member");
+adds("new-agent", $("members"), "a-member", "name", { agent: 1 });

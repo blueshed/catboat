@@ -34,6 +34,8 @@ export function route(
 ) {
   const { here, list } = places;
   const back = document.querySelector<HTMLAnchorElement>("a.back");
+  // its own words, where the page gives it some
+  const words = back?.textContent;
   // the open thing's row, marked in its list by a rule, which marks it wherever and whenever it is drawn
   const marked = document.head.appendChild(document.createElement("style"));
   const name = (el: HTMLElement, doc: string | null | undefined) =>
@@ -53,7 +55,8 @@ export function route(
       : "";
     if (back && its) {
       back.href = `#/${its.list}`;
-      back.textContent = document.querySelector(`nav a[href="#/${its.list}"]`)?.textContent ?? its.list;
+      // its words are its list's link's in the nav; where the nav has none, its own, or its list's name
+      back.textContent = document.querySelector(`nav a[href="#/${its.list}"]`)?.textContent ?? (words || its.list);
     } else back?.removeAttribute("href");
     document.body.dataset.doc = doc;
     document.body.dataset.route = first;

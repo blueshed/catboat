@@ -93,7 +93,8 @@ export class Part extends HTMLElement {
         made.set(name, {});
         this.#fault(name, e);
       }
-      for (const next of [...waiting.values()]) next();
+      // each still waiting: one that ran as another did isn't run again
+      for (const [there, next] of [...waiting]) if (waiting.has(there)) next();
     };
     go();
   }

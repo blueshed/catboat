@@ -18,8 +18,9 @@ import words from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
+import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
-import { type Lightsail, lightsail, No, viewOf, type Who, type Write } from "./lightsail.ts";
+import { type Lightsail, lightsail, No, type Socket, viewOf, type Who, type Write } from "./lightsail.ts";
 import { type Script, script } from "./script.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -401,10 +402,9 @@ export function assemblies(db: Database, sql: string) {
 
       // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
       // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
-      // does what their agent may (no link opens anything there), and never with who's in or the assemblies.
-      type Trying = { assembly: Who; version: number; on: Database; t: Lightsail };
-      const { message, close } = s.websocket;
-      type Socket = Parameters<typeof message>[0];
+      // does what their agent may (no link opens anything there), and never with who's in or the assemblies. Its
+      // frame, of no origin, sends no cookie: it reads a file by a pass of its own, good while the copy is its.
+      type Trying = { assembly: Who; version: number; on: Database; t: Lightsail; pass: string };
       const trying = new Map<Socket, Trying>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
@@ -414,11 +414,11 @@ export function assemblies(db: Database, sql: string) {
       const version = db.query<{ version: number }, [Who]>(
         `select version from assembly where id = ? and approved is null`,
       );
-      function copyFor(ws: Socket, assembly: Who) {
+      function copyFor(ws: Socket, assembly: Who, me: Who) {
         const at = version.get(assembly);
         if (!at) throw new No("that assembly isn't there to try: it is approved, or taken away");
         const had = trying.get(ws);
-        if (had && had.assembly === assembly && had.version === at.version) return had.t;
+        if (had && had.assembly === assembly && had.version === at.version) return had;
         letGo(ws);
         const on = copy(db, remake);
         try {
@@ -428,17 +428,13 @@ export function assemblies(db: Database, sql: string) {
           throw e;
         }
         const t = lightsail(on);
-        trying.set(ws, { assembly, version: at.version, on, t });
-        return t;
+        const holds = () => trying.get(ws)?.on === on && own.get(ws.data.link)?.who === me;
+        const tried = { assembly, version: at.version, on, t, pass: pass(s, me, holds, 24 * 60).pass };
+        trying.set(ws, tried);
+        return tried;
       }
-      s.websocket.message = (ws: Socket, text: string | Buffer) => {
-        let m: Record<string, any> | undefined;
-        try {
-          m = JSON.parse(String(text));
-        } catch {}
-        if (m?.try == null) return message(ws, text);
-        const me = own.get(ws.data.link)?.who;
-        if (me == null) return message(ws, text);
+      /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
+      function trial(ws: Socket, m: Record<string, any>, me: Who) {
         // its frame closed: its copy goes
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
@@ -453,9 +449,11 @@ export function assemblies(db: Database, sql: string) {
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
           if (kept) throw new No("an assembly is tried without who's in, or the assemblies");
-          const t = copyFor(ws, m.try);
+          const { t, pass } = copyFor(ws, m.try, me);
           if (typeof m.close === "string") return t.close(me, [m.close]);
           if (typeof m.open === "string") {
+            // its pass first, so what it draws of a file is read by it
+            tell({ pass });
             for (const thing of t.open(me, m.open)) tell({ doc: m.open, ...thing });
             return void opened();
           }
@@ -465,11 +463,17 @@ export function assemblies(db: Database, sql: string) {
           tell({ doc, no: (e as Error).message, mark });
           opened();
         }
-      };
-      s.websocket.close = (ws: Socket) => {
-        letGo(ws);
-        close(ws);
-      };
+      }
+      // what a page says of a trial is the trial's, from a person's own link: the rest is lightsail's
+      s.hear({
+        message(ws, m) {
+          const me = m.try == null ? undefined : own.get(ws.data.link)?.who;
+          if (me == null) return false;
+          trial(ws, m, me);
+          return true;
+        },
+        close: letGo,
+      });
 
       // the frame's script, read by its page and put in the frame itself: a frame of no origin can't fetch one
       let script: Promise<string> | undefined;

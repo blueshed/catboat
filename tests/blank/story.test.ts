@@ -104,8 +104,12 @@ test("lists is written through the door in one call, and is on nobody's page unt
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
   expect(await $<LightsailDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
-  await until(() => tried.length, "the copy's code");
-  expect(tried[0]).toMatchObject({ try: 1, doc: "code", kind: "a-migration" });
+  await until(() => tried.length > 1, "the copy's code");
+  // first the pass its frame reads a file by, then the copy's code
+  expect(tried.slice(0, 2)).toMatchObject([
+    { try: 1, pass: expect.any(String) },
+    { try: 1, doc: "code", kind: "a-migration" },
+  ]);
   removeEventListener("try", hear);
   expect(part($("an-assembly"), "tried").textContent).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
@@ -141,7 +145,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   type($<HTMLInputElement>("#new-list"), "Shopping");
   await until(() => $("#lists > a-list"), "the list");
   expect(part($("#lists > a-list"), "words").textContent).toBe("Shopping");
-  location.hash = "#list/1";
+  location.hash = "#/list/1";
   await until(() => $("#list > the-list"), "the list, open");
   type($<HTMLInputElement>("#new-item"), "milk");
   await until(() => $("#list > an-item"), "the item");
@@ -206,6 +210,20 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
       .filter((v) => v.kind !== "a-table")
       .map((v) => v.key),
   ).toContain("an-aisle.js");
+  // lists written again takes aisles off the page, and aisles written again puts them back: its step ran once,
+  // and isn't in it again; milk is still in its aisle
+  const approved = async (told: string, what: string) => {
+    expect(await tried(told)).toStartWith("It runs on a copy of the store");
+    const again = spyOn(location, "reload").mockImplementation(() => {});
+    part($("#assemblies > an-assembly"), "approve").click();
+    await until(() => !$("#assemblies > an-assembly"), what);
+    again.mockRestore();
+  };
+  await approved(await write(door), "lists, again");
+  expect(JSON.stringify(mine(1, "list/1"))).not.toContain("an-aisle");
+  await approved(await aisles(door), "aisles, again");
+  const back = mine(1, "list/1").find((t) => t.kind === "an-aisle")!.fields!;
+  expect([back.name, (back.items as { fields: { text: string } }[])[0]!.fields.text]).toEqual(["Chilled", "oat milk"]);
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {

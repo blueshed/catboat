@@ -38,6 +38,18 @@ export async function sent(answer: Promise<string>, ...fields: HTMLInputElement[
   fields.forEach((f, n) => f.value === was[n] && (f.value = ""));
 }
 
+/** A field whose words are written on Return (not while a word is still being composed): `write` is given them,
+ * and answers the write, or nothing where it writes nothing. Nothing typed writes nothing; written, the field is
+ * emptied once it is done (`sent`). Leaving the field writes nothing. */
+export function typed(field: HTMLInputElement, write: (words: string) => Promise<string> | void) {
+  field.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    const words = field.value.trim();
+    const answer = words ? write(words) : undefined;
+    if (answer) void sent(answer, field);
+  });
+}
+
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);
@@ -182,25 +194,36 @@ export abstract class Thing extends HTMLElement {
   /** An input its name (or the field `name`) is written in, where it stands: a change of it asks for one write.
    * Until the doc says so, the input says what the doc says. */
   protected names(field: HTMLInputElement, name = "name", blank = false) {
-    this.#edits(field, name, (words) => (blank || words ? words : undefined));
+    this.edits(field, name, (words) => (blank || words ? words : undefined));
   }
 
   /** A field a whole number is written in, as `names` is for words: what isn't one writes nothing. */
   protected counts(field: HTMLInputElement, name: string) {
-    this.#edits(field, name, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
+    this.edits(field, name, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
   }
 
-  /** An input the field `name` is written in, read by `read` (nothing: not written). */
-  #edits(field: HTMLInputElement, name: string, read: (words: string) => string | number | undefined) {
+  /** An input the field `name` is written in: what it says is `read` (nothing: not written; null: emptied), and
+   * what the doc says is `shown` in it. A change of it asks for one write; until the doc says so, the input says
+   * what the doc says. */
+  protected edits(
+    field: HTMLInputElement,
+    name: string,
+    read: (words: string) => string | number | null | undefined,
+    shown = (value: string) => value,
+  ) {
+    const says = () => {
+      const value = this.getAttribute(name);
+      return value == null ? "" : shown(value);
+    };
     field.addEventListener("change", () => {
       const value = read(field.value.trim());
-      field.value = this.getAttribute(name) ?? "";
-      if (value !== undefined && String(value) !== field.value) this.write({ [name]: value });
+      field.value = says();
+      if (value !== undefined && String(value ?? "") !== (this.getAttribute(name) ?? "")) this.write({ [name]: value });
     });
     // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
-      if (e.key === "Escape") field.value = this.getAttribute(name) ?? "";
+      if (e.key === "Escape") field.value = says();
       if (e.key === "Enter" || e.key === "Escape") field.blur();
     });
   }

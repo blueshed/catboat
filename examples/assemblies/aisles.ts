@@ -17,8 +17,9 @@ const at = (what: string) => (text: string, where: string, put: string) => {
   return text.replace(where, put);
 };
 
-/** The assembly, from lists' SQL and its item's element, as they are everyone's now. */
-export function aisles(lists: string, item: string) {
+/** The assembly, from lists' SQL and its item's element, as they are everyone's now. Written again (lists written
+ * again over it, and aisles put back beside), its step has run already, on the tables as they stood: it is left out. */
+export function aisles(lists: string, item: string, again = false) {
   // an item says the name of its aisle, as a row of its own and held in its aisle alike
   const said = "json_object('text', i.text, 'done', i.done, 'file', i.file";
   const aisle = `${said}, 'aisle', (select name from aisle where id = i.aisle)`;
@@ -49,7 +50,7 @@ select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, '
   return {
     says: "A list has aisles, and an aisle holds its items: an item is put in one by its name.",
     code: {
-      "aisles.step.sql": STEP!,
+      ...(again ? {} : { "aisles.step.sql": STEP! }),
       "lists.sql": sql,
       // an item's aisle, written beside it: a name puts it in that aisle, and nothing takes it out
       "an-item.js": [
@@ -84,5 +85,6 @@ export async function write(door: string) {
   const [lists, item] = ["lists.sql", "an-item.js"].map((id) => code.find((v) => v.key === id)?.fields.code);
   if (!lists || !item)
     throw new Error("there are no lists to put aisles in: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item) });
+  const again = code.some((v) => v.key === "an-aisle.js");
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item, again) });
 }

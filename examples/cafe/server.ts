@@ -1,4 +1,4 @@
-import { app, database, dev, SECRET } from "lightsail/app";
+import { app, database, dev } from "lightsail/app";
 import { door } from "lightsail/door";
 import { forward, has } from "lightsail/forward";
 
@@ -27,15 +27,17 @@ export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
   port = Number(process.env.PORT ?? 3450),
   root?: string,
-  secret = SECRET,
+  secret?: string,
 ) {
   const db = database(file);
   // a store from when the café's members were its own: their roles in columns of their own, their links by
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
   forward(db)("members are lightsail's", () => {
     if (!has(db, "member", "front")) return;
+    // every view goes, whatever it was (each is made again at the start): a rename checks them all
+    for (const { name } of db.query<{ name: string }, []>(`select name from sqlite_master where type = 'view'`).all())
+      db.run(`drop view "${name}"`);
     db.run(`
-      drop view if exists docs; drop view if exists an_order; drop view if exists asks; drop view if exists link;
       create table member_now (
         id integer primary key,
         name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
@@ -54,15 +56,6 @@ export function cafe(
   });
   // the first member is front of house
   const { s } = app(db, sql, { root, secret, said: { front: 1 } });
-  // a secret said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
-  if (secret) {
-    db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
-    // and each must open with this secret, as a member's must: a start that would leave customers out says so
-    const { lost } = db
-      .query<{ lost: number }, []>(`select count(*) lost from orders where unseal(token) is null`)
-      .get()!;
-    if (lost) throw new Error(`LINK_KEY isn't the secret ${lost} of this store's orders' links were sealed with.`);
-  }
 
   const server = Bun.serve({
     port,
