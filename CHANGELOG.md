@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The keyboard goes as the eye does in a list** (todo 11, Peter: "fix 11"). Lists' doc says the list, then who
+  it's shared with, then its items, the order they are drawn, and its stylesheet moves none of them: a share added
+  after the items stood above them but was reached by Tab after them. Aisles go in after the loose items, as they
+  were drawn, and move nothing either.
+
 - **A thing's fields are split once, and a doc's tree walked by one function** (todo 119, Peter: "sounds like a good
   idea"). `split()` parts a thing's fields into its own and the things they hold, and copies them only where it
   holds any; `every()` walks a doc at any depth, for the delta, the door and a doc said twice. A doc of 200 aisles of

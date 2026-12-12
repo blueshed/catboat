@@ -1,6 +1,5 @@
 /* an aisle: its name over the items it holds */
 an-aisle {
-  order: 1;
   flex-direction: column;
   align-items: stretch;
   padding-inline: 0;

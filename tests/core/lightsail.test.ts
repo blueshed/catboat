@@ -14,6 +14,7 @@ type Said = {
   fields?: Record<string, any> | null;
   no?: string;
   things?: Said[];
+  after?: [string, number] | null;
   done?: number;
   mark?: number;
 };
@@ -287,14 +288,16 @@ test("a write goes through the document, and those who can read it hear it", asy
     kind: "a-share",
     key: samId,
     fields: { name: "Sam", mine: 1, colour: 2 },
+    // who it's shared with stands before its items, as it is drawn (todo 11)
+    after: ["the-list", 1],
   });
   // each new in the list says where it goes there: the list first, and each after the one before it, but the last
   expect(await sam.next(4)).toEqual(
     expect.arrayContaining([
       { ...among, fields: hers("Shopping") },
       { ...list, fields: hers("Shopping"), after: null },
-      { ...milk, after: ["the-list", list.key] },
-      { doc, kind: "a-share", key: samId, fields: { name: "Sam", mine: 0, colour: 2 } },
+      { doc, kind: "a-share", key: samId, fields: { name: "Sam", mine: 0, colour: 2 }, after: ["the-list", list.key] },
+      milk,
     ]),
   );
 

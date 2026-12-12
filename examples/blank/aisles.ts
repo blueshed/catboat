@@ -26,19 +26,19 @@ export function aisles(lists: string, item: string) {
   let sql = at("lists' SQL")(lists, said, aisle);
   // an aisle, holding its items, in its list's doc; an item is still a row of its own, so it is written
   // where it stands, and the page shows it in its aisle
+  const loose = "  from asks a join sees s on s.who = a.member join item i on i.list = s.list";
   sql = at("lists' SQL")(
     sql,
-    "union all\nselect a.who, 'list/' || h.list, 'a-share'",
-    `union all
+    loose,
+    `${loose}
+union all
 select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, 'items', json((
     select json_group_array(json_object('kind', 'an-item', 'key', i.id,
       'fields', ${aisle})))
     from (select * from item where aisle = x.id order by id) i)))
   from asks a join sees s on s.who = a.member join aisle x on x.list = s.list
   -- an aisle is said while it holds something: emptied, it stands by, to be named again
-  where exists (select 1 from item where aisle = x.id)
-union all
-select a.who, 'list/' || h.list, 'a-share'`,
+  where exists (select 1 from item where aisle = x.id)`,
   );
   // a list deleted takes its aisles too
   sql = at("lists' SQL")(

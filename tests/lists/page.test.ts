@@ -224,6 +224,9 @@ test("a list is made, opened by its link, and worked", async () => {
   type($<HTMLInputElement>("#new-share"), "Sam");
   await until(() => $("#list > a-share"), "the share");
   expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
+  // shared after its items were, it stands in the page where it is drawn, before them: the keyboard goes as the
+  // eye does (todo 11)
+  expect([...$("#list").children].map((c) => c.localName).slice(0, 3)).toEqual(["the-list", "a-share", "an-item"]);
   part($("#list > a-share"), "drop").click();
   await until(() => !$("#list > a-share"), "the share to go");
   // reset, tapped twice, unticks everything on the list

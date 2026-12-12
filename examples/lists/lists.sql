@@ -46,15 +46,16 @@ create view a_list (who, id, fields) as
 create view doc_lists (who, doc, kind, key, fields) as
 select a.who, 'lists', 'a-list', l.id, l.fields from asks a join a_list l on l.who = a.member;
 
--- among my lists it is a list to open; in its own doc it is the list itself, to name
+-- among my lists it is a list to open; in its own doc it is the list itself, to name; then who it's shared with,
+-- and its items: in the order they are drawn, so the keyboard goes as the eye does (todo 11)
 create view doc_list (who, doc, kind, key, fields) as
 select a.who, 'list/' || l.id, 'the-list', l.id, l.fields from asks a join a_list l on l.who = a.member
 union all
-select a.who, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text, 'done', i.done, 'file', i.file)
-  from asks a join sees s on s.who = a.member join item i on i.list = s.list
-union all
 select a.who, 'list/' || h.list, 'a-share', h.member, json_object('name', m.name, 'mine', l.maker = s.who, 'colour', (m.id - 1) % 6 + 1)
-  from asks a join sees s on s.who = a.member join share h on h.list = s.list join member m on m.id = h.member join list l on l.id = h.list;
+  from asks a join sees s on s.who = a.member join share h on h.list = s.list join member m on m.id = h.member join list l on l.id = h.list
+union all
+select a.who, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text, 'done', i.done, 'file', i.file)
+  from asks a join sees s on s.who = a.member join item i on i.list = s.list;
 
 -- What a write to a doc means beneath it.
 
