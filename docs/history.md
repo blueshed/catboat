@@ -1,6 +1,9 @@
-# Changelog
+# History
 
-## [Unreleased]
+The changelog as it was kept until 0.1.0: each change, newest first, in the words of its day, quoting Peter
+where it was his. From 0.1.0 on, what changes is in [CHANGELOG.md](../CHANGELOG.md).
+
+## Before 0.1.0
 
 - **A notice is a toast, said once** (Peter: "why the notice at the bottom? That is a developers message not a
   users", "but why is it not a toast that disappears and is only sent once?", "Yes, build all three"). A thing's
