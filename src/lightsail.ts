@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, held } from "./attrs.ts";
-import { delta, pair, rev, type Said, type Thing, tops } from "./delta.ts";
+import { delta, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
@@ -53,8 +53,9 @@ export const here = (req: Request) => {
  * `lightsail(db)` has the same. */
 export function lightsail(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
-  // each doc someone has open (by how many pages), and what they have been told is in it
-  db.run(`create temp table if not exists heard (who, doc, n, things, primary key (who, doc))`);
+  // each doc someone has open (by how many pages), and what is kept of what they have been told is in it (`Kept`),
+  // its rev apart so a doc that reads the same is known so without the rest
+  db.run(`create temp table if not exists heard (who, doc, n, rev, kept, primary key (who, doc))`);
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
@@ -120,8 +121,10 @@ export function lightsail(db: Database, secret?: string) {
   const changed = db.transaction(() => {
     const said: Told[] = [];
     const could = since();
+    // a doc read the same, before and now, by many (one list shared) is worked out once for them all
+    const worked = new Map<string, { told: Said[]; rev: string; kept: string }>();
     const open = Map.groupBy(
-      db.query<{ who: Who; doc: string; things: string }, []>(`select who, doc, things from heard`).all(),
+      db.query<{ who: Who; doc: string; rev: string; kept: string }, []>(`select who, doc, rev, kept from heard`).all(),
       (h) => h.who,
     );
     for (const [who, docs] of open) {
@@ -131,11 +134,18 @@ export function lightsail(db: Database, secret?: string) {
         if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
         else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
       }
-      for (const { doc, things } of docs) {
+      for (const { doc, rev: was, kept } of docs) {
         const now = reads.get(doc) ?? "[]";
-        if (!could(viewOf(doc)) || now === things) continue;
-        db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
-        for (const t of delta(things, now)) said.push({ who, doc, ...t });
+        const is = could(viewOf(doc)) && rev(now);
+        if (!is || is === was) continue;
+        const both = `${was} ${is}`;
+        if (!worked.has(both)) {
+          const [told, next] = delta(JSON.parse(kept) as Kept, now);
+          worked.set(both, { told, rev: is, kept: JSON.stringify(next) });
+        }
+        const w = worked.get(both)!;
+        db.run(`update heard set rev = ?, kept = ? where who = ? and doc = ?`, [w.rev, w.kept, who, doc]);
+        for (const t of w.told) said.push({ who, doc, ...t });
       }
     }
     return said;
@@ -178,16 +188,19 @@ export function lightsail(db: Database, secret?: string) {
 
   function join(me: Who, doc: string) {
     const things = ask(me, doc);
-    db.run(`insert into heard values (?, ?, 1, ?) on conflict do update set n = n + 1, things = excluded.things`, [
-      me,
-      doc,
-      things,
-    ]);
+    const kept = keep(things);
+    db.run(
+      `insert into heard values (?, ?, 1, ?, ?) on conflict do update set n = n + 1, rev = excluded.rev, kept = excluded.kept`,
+      [me, doc, kept.rev, JSON.stringify(kept)],
+    );
     return things;
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */
   const open = (me: Who, doc: string) => tops(join(me, doc));
+
+  /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
+  const read = (me: Who, doc: string) => tops(ask(me, doc));
 
   function close(me: Who, docs: string[]) {
     for (const doc of docs) db.run(`update heard set n = n - 1 where who = ? and doc = ?`, [me, doc]);
@@ -306,6 +319,7 @@ export function lightsail(db: Database, secret?: string) {
     who,
     list,
     holds,
+    read,
     open,
     close,
     write,

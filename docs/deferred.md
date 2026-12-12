@@ -71,7 +71,7 @@ rest with an end (`lightsail/seal`), files (`lightsail/files`), and migrations
 (`lightsail/forward`). These are the remaining four, written down and not built. Where a todo
 already says it, the todo is named.
 
-## A. A write's cost that doesn't grow with what's open (todos 12, 14)
+## A. A write's cost that doesn't grow with what's open (todos 12, 14, 122)
 
 After a write each open doc whose view reads a table it changed is asked again (option 2 below), so one list
 open on a thousand pages is still re-read person by person.
@@ -87,6 +87,11 @@ open on a thousand pages is still re-read person by person.
    query. Built on 12 Dec (`src/touched.ts`, the guide's "One message, both ways").
    - **Pro:** nothing for the app to say, and much smaller than full delta compilation.
    - **Con:** by table, not by row: a tick of milk still asks every open list. That is todo 12, open.
+
+3. **A doc many have open, asked once for them all** (todo 122). One query of its view for every
+   person who has it open (`where doc = ? and who in (…) group by who`), in place of one each.
+   - **Pro:** nothing for the app to say; the view might be worked out once, not a thousand times.
+   - **Con:** a view that searches by `who` may be slower asked for many; only the bench says.
 
 Ruled out by `docs/spec.md`'s rule: asking the app to declare reach beside its SQL views (tried
 with `reach_<table>` and undone on 11 Dec — see todo 12), or splitting `doc` into a name and key

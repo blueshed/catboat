@@ -70,9 +70,14 @@ function run(c: Case) {
     times.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);
-  const rows = (db.query(`select coalesce(sum(json_array_length(things)), 0) n from heard`).get() as { n: number }).n;
+  // what is kept of what each is told (todo 78): its things at the top, and its size
+  const { rows, kb } = db
+    .query(
+      `select coalesce(sum(json_array_length(kept, '$.top')), 0) rows, coalesce(sum(length(kept)), 0) / 1024.0 kb from heard`,
+    )
+    .get() as { rows: number; kb: number };
   db.close();
-  return { ...c, rows, told, ms: times[times.length >> 1]!, opening };
+  return { ...c, rows, kb, told, ms: times[times.length >> 1]!, opening };
 }
 
 const cases: Case[] = [];
@@ -107,12 +112,12 @@ cases.push({
 });
 
 const only = process.argv[2];
-console.log(`| case | people | items | rows open | told | ms a write | ms to open all |`);
-console.log(`|---|---:|---:|---:|---:|---:|---:|`);
+console.log(`| case | people | items | rows open | kB kept | told | ms a write | ms to open all |`);
+console.log(`|---|---:|---:|---:|---:|---:|---:|---:|`);
 for (const c of cases) {
   if (only && !c.name.includes(only)) continue;
   const r = run(c);
   console.log(
-    `| ${r.name} | ${r.people} | ${r.items} | ${r.rows} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
+    `| ${r.name} | ${r.people} | ${r.items} | ${r.rows} | ${r.kb.toFixed(0)} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
   );
 }

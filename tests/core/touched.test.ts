@@ -10,6 +10,7 @@ import { lightsail } from "lightsail";
 import { members } from "lightsail/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
+import { rev } from "../../src/delta.ts";
 
 function start() {
   const db = new Database(":memory:");
@@ -34,8 +35,8 @@ function start() {
 
 /** What each doc someone has open reads now, beside what they were last told of it. */
 function behind(db: Database) {
-  const heard = db.query<{ who: number; doc: string; things: string }, []>(`select who, doc, things from heard`).all();
-  return heard.filter(({ who, doc, things }) => {
+  const heard = db.query<{ who: number; doc: string; rev: string }, []>(`select who, doc, rev from heard`).all();
+  return heard.filter(({ who, doc, rev: was }) => {
     const view = `doc_${doc.split("/")[0]}`;
     const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
     const now = there
@@ -46,7 +47,7 @@ function behind(db: Database) {
           )
           .get(who, doc)!.things
       : "[]";
-    return now !== things;
+    return rev(now) !== was;
   });
 }
 

@@ -1,6 +1,6 @@
 // The delta (docs/spec.md, runtime 9): what is to be told of a doc someone has open, from what they were last told
-// of it and what its query says now, both its JSON text. A thing is told by who it is (its kind and key), wherever
-// it stands; nothing here asks the store, or knows who is told.
+// of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by who it is (its kind and
+// key), wherever it stands; nothing here asks the store, or knows who is told.
 import { element, held, owns } from "./attrs.ts";
 
 export type Thing = { kind: string; key: string | number; fields: Record<string, unknown> | null };
@@ -13,6 +13,19 @@ export const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
 const name = (t: Thing) => pair(t.kind, t.key);
 /** A doc's rev: what it says, hashed. */
 export const rev = (things: string) => Bun.hash(things).toString(36);
+
+/** What someone was told of a doc, kept in place of its text: its rev, who is at its top in order, and every thing
+ * it says, at any depth, by who it is, with what is its own and which it holds hashed. A thing that changes is known
+ * by its hash as by its text; nothing more is kept of it, however much it says (an assembly's code, todo 78). */
+export type Kept = { rev: string; top: string[]; is: Record<string, string> };
+
+/** What is kept of a doc that says these. */
+export function keep(things: string, top = tops(things)): Kept {
+  const names = top.map(name);
+  // where nothing is held, a thing at the top is all there is: its fields say it whole
+  const is = top.nested ? flat(top) : Object.fromEntries(top.map((t, n) => [names[n], own(t)]));
+  return { rev: rev(things), top: names, is };
+}
 
 /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing as a row (so
  * a write finds it), and a holder says again those it holds: nesting is how they are said. */
@@ -44,47 +57,42 @@ function holding(things: string, rows: number) {
   return false;
 }
 
-/** Every thing a doc says, at any depth, once each: what is its own, and which it holds, as one text. Said twice,
- * the first is it (the query's fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
-function flat(things: Thing[], into = new Map<string, string>()) {
+/** A thing, hashed: its fields, or, where it holds others, what is its own and which it holds. */
+const own = (t: Thing, inside = held(t.fields)) =>
+  rev(JSON.stringify(inside.length ? [owns(t.fields), inside.map(name)] : t.fields));
+
+/** Every thing a doc says, at any depth, once each, hashed (`own`). Said twice, the first is it (the query's
+ * fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
+function flat(things: Thing[], into: Record<string, string> = {}) {
   for (const t of things) {
     const inside = held(t.fields);
-    if (!into.has(name(t))) into.set(name(t), JSON.stringify([owns(t.fields), inside.map(name)]));
+    into[name(t)] ??= own(t, inside);
     flat(inside, into);
   }
   return into;
 }
 
-/** What is to be told of a doc, read before (`things`) and now: nothing where they read the same. */
-export function delta(things: string, now: string): Said[] {
-  if (now === things) return [];
+/** What is to be told of a doc, kept as it was told (`before`) and read now; and what is kept of it now. Nothing
+ * where they read the same (which its rev says first, quicker). */
+export function delta(before: Kept, now: string): [Said[], Kept] {
+  const after = tops(now);
+  const kept = keep(now, after);
   // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One the doc
   // holds at its top is told whole, and new there is put there; one held inside another is told whole too, to
   // every place it stands (`held`), and new, it comes with what holds it
-  const [before, after] = [tops(things), tops(now)];
-  const top = new Map(before.map((t) => [name(t), t]));
-  const had = new Set(top.keys());
+  const top = new Set(before.top);
+  const had = new Set(before.top);
+  const [was, is] = [before.is, kept.is];
+  const put = after.filter((t, n) => !top.delete(kept.top[n]!) || was[kept.top[n]!] !== is[kept.top[n]!]);
+  // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
   const inside: Thing[] = [];
-  let put: Thing[];
-  let is: Map<string, string> | undefined;
-  if (!before.nested && !after.nested) {
-    // where nothing is held, before or now, a thing at the top is all there is: its fields say it whole
-    put = after.filter((t) => {
-      const was = top.get(name(t));
-      top.delete(name(t));
-      return !was || JSON.stringify(was.fields) !== JSON.stringify(t.fields);
-    });
-  } else {
-    const was = flat(before);
-    is = flat(after);
-    put = after.filter((t) => !top.delete(name(t)) || was.get(name(t)) !== is!.get(name(t)));
-    // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
-    const seen = new Set(after.map(name));
+  if (after.nested) {
+    const seen = new Set(kept.top);
     const told = new Set(put.map(name));
     const within = (list: Thing[], whole: boolean) => {
       for (const t of list) {
         const n = name(t);
-        if (!whole && !seen.has(n) && was.has(n) && was.get(n) !== is!.get(n)) inside.push(t);
+        if (!whole && !seen.has(n) && Object.hasOwn(was, n) && was[n] !== is[n]) inside.push(t);
         if (!whole) seen.add(n);
         within(held(t.fields), whole);
       }
@@ -93,12 +101,18 @@ export function delta(things: string, now: string): Said[] {
   }
   // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder, and
   // the page moves it there (`lightsail-doc`)
-  const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, fields: null }));
+  const gone = [...top]
+    .filter((n) => !Object.hasOwn(is, n))
+    .map((n) => {
+      const [kind, key] = JSON.parse(n) as [string, string | number];
+      return { kind, key, fields: null };
+    });
   // one new at the top goes where the doc's query puts it: last, unless a thing comes after it, and then after the
   // thing before it (none: first). Each an element's (`attrs`): the page has no other
   const shown = after.filter((t) => element(t.kind));
+  const at = new Map(shown.map((t, n) => [t, n]));
   const where = (t: Thing) => {
-    const n = shown.findIndex((s) => name(s) === name(t));
+    const n = at.get(t) ?? -1;
     if (n < 0 || n === shown.length - 1) return {};
     const before = shown[n - 1];
     return { after: before ? ([before.kind, before.key] as [string, string | number]) : null };
@@ -109,6 +123,6 @@ export function delta(things: string, now: string): Said[] {
     ...inside.map((t) => ({ ...t, held: 1 as const })),
   ];
   // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it
-  if (said.length) said.at(-1)!.rev = rev(now);
-  return said;
+  if (said.length) said.at(-1)!.rev = kept.rev;
+  return [said, kept];
 }

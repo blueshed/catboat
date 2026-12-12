@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **What someone was told of a doc is kept short** (todo 78). `heard` kept every open doc's JSON for each person
+  (a member with blank's drafts open, 300 KB); it keeps each thing's hash now, and the doc's rev apart, and a thing
+  is known changed by its hash as it was by its text. A doc read the same by many is worked out once for them all,
+  the door reads a doc without opening it, and a new thing finds its place by a Map. A 1000-item list kept 77 → 54
+  kB; a write to it 0.93 → 1.20 ms, as every thing in it is hashed; one shared by ten 8.98 → 5.70 ms. `bun run
+bench` says what is kept. From `steps.md`, a plan for `src/` written beside the reviews: the rest is todos 119 to
+  122, and the file is gone.
+
 - **A member's row is written once** (todo 37). Lists, spec and the café draw `lightsail/a-member`, and their own
   three rows are gone. What an app's rows say of their own is said on its members' doc: `data-asks`, the question
   before one is removed, and `data-roles`, the fields shown by name beside a name (the café's `front kitchen`). The

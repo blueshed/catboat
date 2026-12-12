@@ -43,9 +43,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
     // a verb takes just what its schema says, so an edit without its key is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
     if (name === "read_skill") {
-      const mine = s.open(me, "skill");
-      s.close(me, ["skill"]);
-      const words = [...mine.map((t) => (t.fields as { text?: string } | null)?.text), said]
+      const words = [...s.read(me, "skill").map((t) => (t.fields as { text?: string } | null)?.text), said]
         .filter(Boolean)
         .join("\n\n");
       return words ? `${skill}\n## This app\n\n${words}\n` : skill;
@@ -56,10 +54,10 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
     // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
     if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(a.doc)))
       throw new Error(`no doc called ${a.doc}: see list_docs`);
-    // the doc is open for the length of the call, so a write answers what changed in it
+    if (name === "read_doc") return s.read(me, a.doc);
+    // the doc is open for the length of the write, so it answers what changed in it
     const things = s.open(me, a.doc);
     try {
-      if (name === "read_doc") return things;
       return s
         .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as any)
         .filter((t) => t.who === me && t.doc === a.doc)
