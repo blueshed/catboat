@@ -48,6 +48,11 @@ export const here = (req: Request) => {
   return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
 };
 
+/** The link a request comes with: a carried page's own in its address (`?link=…`) first, then the browser's
+ * cookie. A page that isn't carried has the cookie alone. */
+export const linkOf = (req: BunRequest, carried: boolean) =>
+  (carried ? new URL(req.url).searchParams.get("link") : null) ?? req.cookies.get("link");
+
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
  * `lightsail(db)` has the same. */
@@ -256,17 +261,17 @@ export function lightsail(db: Database, secret?: string) {
   }
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
-   * closed with 4401 and the words for why. A carried socket takes `?link=…` alone and never falls back to a cookie. */
+   * closed with 4401 and the words for why. A carried socket takes `?link=…` first, and the cookie with none. */
   const upgrade = (carried: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
     server = s;
     if (!here(req)) return new Response("not from here", { status: 403 });
     // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
     // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-    const link = carried ? (new URL(req.url).searchParams.get("link") ?? "") : (req.cookies.get("link") ?? "");
+    const link = linkOf(req, carried) ?? "";
     // a socket holds its link as the store does, sealed
     const kept = seal(link)!;
     const me = whose(kept);
-    const no = me != null ? undefined : carried || link ? SHUT[1] : "You need your link to come in.";
+    const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
     if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no } }))
       return new Response(null, { status: 400 });
   };
@@ -280,7 +285,7 @@ export function lightsail(db: Database, secret?: string) {
     const load = (s: Server<Socket["data"]>) => fetch(new URL(from, s.url)).then((r) => r.text());
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
       const raw = await (fresh ? load(s) : (shell ??= load(s)));
-      const me = who(carried ? new URL(req.url).searchParams.get("link") : req.cookies.get("link"));
+      const me = who(linkOf(req, carried));
       const body =
         me == null && !carried
           ? raw

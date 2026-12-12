@@ -51,7 +51,8 @@ Write an assembly with a small script that reads the app's files and calls the d
   as tasks does beside lists.
 - `bun run blank:forward <door>` writes the assembly that brings a store from before forward.
 - Tasks and aisles are kept as the files an assembly holds (`examples/assemblies/aisles/`, `examples/assemblies/tasks/`),
-  read as they are.
+  read as they are. So is the clock (`examples/assemblies/clock/`), an assembly with no SQL: a page at `/clock` and
+  a web component that keeps its own time, sending nothing on the socket.
   `bun run blank:out <store> <folder>` takes what is everyone's in a store out to a folder, a file for each name;
   `bun run blank:in <door> <folder> [says]` writes a folder's `.sql`, `.js` and `.css` in through a door, as one
   assembly (`examples/assemblies/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.

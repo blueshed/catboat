@@ -229,10 +229,13 @@ test("4–6, 10: customer sees only their order, Ana stays Ana opening it, and c
     total: 920,
   });
 
-  // Bad or missing link on /order closes 4401, never falling back to Ana's cookie
-  for (const bad of ["not-a-real-order", ""]) {
+  // A bad or empty link in /order's address closes 4401, never falling back to Ana's cookie
+  for (const [bad, reason] of [
+    ["not-a-real-order", "That link opens nothing."],
+    ["", "You need your link to come in."],
+  ] as const) {
     const ws = await page("foo", bad);
-    expect(await ws.closed).toEqual({ code: 4401, reason: "That link opens nothing." });
+    expect(await ws.closed).toEqual({ code: 4401, reason });
   }
   const badHtml = await (await fetch(`${at}/order?link=bad`, { headers: { cookie: "link=foo" } })).text();
   expect(badHtml).not.toContain("<the-order");

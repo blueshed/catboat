@@ -1,0 +1,16 @@
+/* a clock: across the page's columns, as big as the screen lets it be beside the page's own margins, in the middle */
+main.clock {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+}
+a-clock {
+  display: block;
+  inline-size: min(100%, calc(100dvh - 8rem), 36rem);
+  aspect-ratio: 1;
+}
+a-clock::part(face) {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}

@@ -135,8 +135,8 @@ One websocket carries all of a page's docs, both ways, a message at a time. Who 
 link, asked again at every message, and after every write before anything is published: a page whose link opens
 nothing now is closed (`4401`) before it hears the delta, but for the page whose own write replaced its own link.
 A page that is lost tries again, and subscribes to its docs again (1); one whose link opens nothing is told so in
-words and tries no more. A page carried by a link in its address (`?link=…`) is let in by that link alone, never by
-a cookie, and the link is sent nowhere (`no-referrer`).
+words and tries no more. A page carried by a link in its address (`?link=…`) is let in by that link first, and
+by the browser's cookie when its address has none; the link is sent nowhere (`no-referrer`).
 
 ### 8. The query, again
 

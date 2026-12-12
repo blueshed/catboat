@@ -92,8 +92,8 @@ flowchart LR
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
 for a person's own link, a name for one made for an agent. lightsail asks it and nothing else:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
-and a page opened with `?link=<token>` in its address comes in by that link alone (with
-`referrer-policy: no-referrer`, never setting or falling back to the browser's cookie).
+and a page opened with `?link=<token>` in its address comes in by that link, and by the browser's
+cookie when its address has none (with `referrer-policy: no-referrer`, never setting the cookie).
 `/out` signs the browser out: it forgets its link, which still opens what it did. It is a thing
 done (a POST) by one of this site's own pages, so a link to it, or another site, signs nobody out.
 A link is asked at every message and after every write: one replaced, or its member removed, opens

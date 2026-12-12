@@ -6,7 +6,7 @@
 import type { BunRequest } from "bun";
 
 import { forward, has } from "./forward.ts";
-import { here, type Lightsail, type Who } from "./lightsail.ts";
+import { here, type Lightsail, linkOf, type Who } from "./lightsail.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
 type Kept = {
@@ -183,7 +183,7 @@ export function files(
       const held = pass == null ? undefined : passes(s).get(pass);
       const me =
         pass == null
-          ? s.who((carried ? at.get("link") : null) ?? req.cookies.get("link"))
+          ? s.who(linkOf(req, carried))
           : // a pass is its agent's link's: ended or taken away, the pass opens nothing either
             held && held.until > Date.now() && s.who(held.link, true) === held.who
             ? held.who

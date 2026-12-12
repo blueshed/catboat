@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **A clock, an assembly with no SQL** (Peter: "Nothing crosses the socket per tick"). `examples/assemblies/clock/`
+  is a page at `/clock` and `<a-clock zone="Europe/Zurich">`, a web component from `Thing` that draws pips'
+  Swiss railway clock as SVG in its shadow root, from a generator yielding `{ svg, delay }`, each tick on the
+  second; started when it is put on the page and stopped when it is taken off; another `zone` redraws it. Written
+  in by `bun run blank:in <door> examples/assemblies/clock`. Looked at at a desk and on a phone, and its socket
+  watched: it sends and hears nothing as it ticks.
+
+- **A carried page takes the link in its address first, then the cookie** (Peter: "I thought that just gave
+  precedence - url then cookie"). It took the address's alone, so blank's `/clock` without `?link=` opened
+  nothing for a person signed in; files already took both. One function says it for the page, its socket and its
+  files (`linkOf`); a link in the address that opens nothing still opens nothing, whatever the cookie.
+
 - **Blank's folder is blank** (Peter: "why is the blank folder not what you need to run a new blank?").
   `examples/blank/` is its server, page and look, and nothing else: the assemblies written into it, and the scripts
   that write them (`blank:lists`, `blank:aisles`, `blank:tasks`, `blank:northwind`, `blank:forward`, `blank:out`,

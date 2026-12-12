@@ -60,6 +60,7 @@ assemblies, each a migration, web components and a description of the change for
   bun run blank:lists <door>    # shared lists & items
   bun run blank:aisles <door>   # group items into aisles
   bun run blank:tasks <door>    # visual task-dependency wall (run & edit modes)
+  bun run blank:in <door> examples/assemblies/clock   # a Swiss railway clock at /clock, no SQL
   ```
   Or, into a fresh blank page, a whole multi-route app in one assembly: Northwind's orders, customers,
   products and suppliers, with its 830 orders and a page for each customer:

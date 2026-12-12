@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 // Carried links (`?link=…`) are opt-in per page (`s.page(path, html, { carried: true })`):
 // a normal page ignores `?link=` and uses the browser's cookie alone; a carried page fills and opens its own
-// socket for `?link=` alone, never falling back to the cookie, and serves with `referrer-policy: no-referrer`.
+// socket for `?link=` first and the cookie with none, and serves with `referrer-policy: no-referrer`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,24 +83,39 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   expect(html).not.toContain(`name="Root list"`);
   expect(html).toContain(`carried=""`);
 
-  // Bad or missing link on carried page never falls back to cookie `foo`
-  for (const path of ["/carry?link=nope", "/carry"]) {
-    const badRes = await fetch(`${at}${path}`, { headers: { cookie: "link=foo" } });
-    expect(badRes.headers.get("referrer-policy")).toBe("no-referrer");
-    const badHtml = await badRes.text();
-    expect(badHtml).not.toContain("<a-list");
-    expect(badHtml).toContain(`carried=""`);
-  }
-  for (const wsPath of ["/_live/carry?link=nope", "/_live/carry"]) {
-    const ws = new WebSocket(`ws://localhost:${server.port}${wsPath}`, {
-      // @ts-expect-error Bun’s WebSocket takes headers
-      headers: { cookie: "link=foo" },
-    });
-    const closed = await new Promise<{ code: number; reason: string }>(
+  // A link in the address that opens nothing opens nothing, whatever the cookie
+  const badRes = await fetch(`${at}/carry?link=nope`, { headers: { cookie: "link=foo" } });
+  expect(badRes.headers.get("referrer-policy")).toBe("no-referrer");
+  const badHtml = await badRes.text();
+  expect(badHtml).not.toContain("<a-list");
+  expect(badHtml).toContain(`carried=""`);
+  const closed = (path: string, headers: Record<string, string>) => {
+    // @ts-expect-error Bun’s WebSocket takes headers
+    const ws = new WebSocket(`ws://localhost:${server.port}${path}`, { headers });
+    return new Promise<{ code: number; reason: string }>(
       (done) => (ws.onclose = (e) => done({ code: e.code, reason: e.reason })),
     );
-    expect(closed).toEqual({ code: 4401, reason: "That link opens nothing." });
-  }
+  };
+  expect(await closed("/_live/carry?link=nope", { cookie: "link=foo" })).toEqual({
+    code: 4401,
+    reason: "That link opens nothing.",
+  });
+  expect(await closed("/_live/carry", {})).toEqual({ code: 4401, reason: "You need your link to come in." });
+
+  // With none in the address, a carried page is the cookie's, as `/` is
+  const plain = await (await fetch(`${at}/carry`, { headers: { cookie: "link=foo" } })).text();
+  expect(plain).toContain(`name="Root list"`);
+  expect(plain).toContain(`carried=""`);
+  const plainWs = new WebSocket(`ws://localhost:${server.port}/_live/carry`, {
+    // @ts-expect-error Bun’s WebSocket takes headers
+    headers: { cookie: "link=foo" },
+  });
+  const plainFirst = await new Promise<string>((done) => {
+    plainWs.onopen = () => plainWs.send(JSON.stringify({ open: "lists" }));
+    plainWs.onmessage = (e) => done(String(e.data));
+  });
+  plainWs.close();
+  expect(JSON.parse(plainFirst).fields.name).toBe("Root list");
 
   // Carried root route (`/` with carried: true) mounts `/_live` alongside `/live`
   const rootRes = await fetch(`http://localhost:${rootCarried.port}/?link=sam-token`, {

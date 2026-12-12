@@ -1,0 +1,94 @@
+// The clock, written into the blank page through the door from its files (`examples/assemblies/clock/`), approved, and
+// opened at /clock in happy-dom against the real server: a Swiss railway clock that keeps its own time, in the zone
+// its attribute says, and sends and hears nothing on the page's socket as it ticks.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { folder } from "lightsail/files";
+
+import { write } from "../../examples/assemblies/carry.ts";
+import { blank } from "../../examples/blank/server.ts";
+import { browser, enter, leave, sockets, states, until } from "../dom.ts";
+
+const dir = `${tmpdir()}/lightsail-blank-clock-${process.pid}`;
+const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const at = `http://localhost:${server.port}`;
+const clock = () => document.querySelector("a-clock")!;
+const face = (it = clock()) => it.shadowRoot!.querySelector("svg")!;
+const said = () => face().querySelector("title")?.textContent;
+/** The second hand: the last of the lines, drawn over the rest. */
+const second = (it = clock()) => [...face(it).querySelectorAll("line")].at(-1)!.outerHTML;
+
+beforeAll(async () => {
+  const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
+  const { key } = (JSON.parse(told) as { key: number }[])[0]!;
+  await until(() => db.query(`select 1 from assembly where id = ? and tried is not null`).get(key), "tried");
+  // approved by the first member, as a person approves it on their page
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: 1 } });
+  s.close(1, ["assemblies"]);
+
+  browser.link = "foo";
+  enter(`${at}/clock`);
+  const html = await (await fetch(`${at}/clock`, { headers: { cookie: "link=foo" } })).text();
+  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
+  await import("../../examples/blank/page.ts");
+  await until(() => clock()?.shadowRoot?.querySelector("svg title"), "the clock");
+  // and the page's docs are in: what it sends as it opens them is sent
+  await until(() => [...document.querySelectorAll("lightsail-doc")].every((d) => states.get(d)?.has("in")), "its docs");
+});
+afterAll(async () => {
+  await leave();
+  server.stop(true);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+});
+
+test("at /clock, a Swiss railway clock, telling Zurich's time", () => {
+  expect(clock().getAttribute("zone")).toBe("Europe/Zurich");
+  const now = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Zurich",
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date());
+  // the minute may turn between the two
+  expect([now, now.replace(/\d\d$/, (m) => String((+m + 59) % 60).padStart(2, "0"))]).toContain(said()!.slice(0, 5));
+  expect(said()).toEndWith(" in Europe/Zurich");
+  // a dial of 12 hours and 48 minutes, and three hands
+  expect(face().querySelectorAll("line").length).toBe(63);
+});
+
+test("it ticks by itself: the page's socket sends and hears nothing", async () => {
+  const socket = sockets.at(-1)!;
+  let heard = 0;
+  socket.addEventListener("message", () => heard++);
+  const send = socket.send;
+  let sent = 0;
+  socket.send = (...a) => (sent++, send.apply(socket, a));
+  const was = second();
+  await until(() => second() !== was, "a tick");
+  const then = second();
+  await until(() => second() !== then, "another tick");
+  socket.send = send;
+  expect([sent, heard]).toEqual([0, 0]);
+});
+
+test("its zone is an attribute: another redraws it", async () => {
+  clock().setAttribute("zone", "Asia/Tokyo");
+  await until(() => said()?.endsWith(" in Asia/Tokyo"), "Tokyo's time");
+  clock().setAttribute("zone", "Europe/Zurich");
+  await until(() => said()?.endsWith(" in Europe/Zurich"), "Zurich's again");
+});
+
+test("taken off the page it stops, and put back it goes again", async () => {
+  const it = clock();
+  const where = it.parentElement!;
+  it.remove();
+  const was = second(it);
+  await Bun.sleep(1100);
+  expect(second(it)).toBe(was);
+  where.append(it);
+  await until(() => second(it) !== was, "a tick");
+});

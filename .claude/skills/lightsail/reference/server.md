@@ -41,8 +41,8 @@ Bun.serve({
 - `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<lightsail-doc doc>` in it arrives
   filled with that doc's things, for whoever opens it.
 - `fresh: dev` reads the page again at each request. Without it, the page is read once.
-- `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link alone, and leaves
-  the browser's own link (its cookie) alone. It has its own websocket and sends no referrer.
+- `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link first, by the
+  browser's own link (its cookie) when the address has none, and never sets the cookie. It has its own websocket and sends no referrer.
 - `s.routes` is `/in/:link` (signs a browser in by a person's link, then goes to `/`), `/out` (signs it out; POST,
   from the page) and `/live` (the page's websocket).
 

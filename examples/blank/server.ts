@@ -49,8 +49,8 @@ export function blank(
   const writer = said ? `/mcp/${said}` : link()!;
   s.close(1, ["members", "members", "members"]);
 
-  // a page of its own, by its path (`<customer-page>` at `/customer`): carried, its link in the address. Its name
-  // is an element's: another (`/favicon.ico`) is no page (review 019)
+  // a page of its own, by its path (`<customer-page>` at `/customer`): carried, its link in the address, or the
+  // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page (review 019)
   const pages = s.page("/:page", page, { fresh: dev, carried: true });
   type Serve = (req: BunRequest<"/:page">, at: Server<any>) => Response | Promise<Response>;
   const named = pages["/:page"] as Serve;
