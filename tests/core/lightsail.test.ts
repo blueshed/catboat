@@ -52,7 +52,7 @@ function start(key = "") {
     const why = ended.then((e) => e.reason);
     await new Promise((open) => (ws.onopen = open));
     const send = (m: object) => ws.send(JSON.stringify(m));
-    /** The next n things said. A difference is told in no promised order, so they're found by kind. */
+    /** The next n things said. A delta is told in no promised order, so they're found by kind. */
     async function next(n = 1) {
       seen += n;
       while (heard.length < seen) await new Promise<void>((r) => (waiting = r));
@@ -425,7 +425,7 @@ test("a document closed is told no more", async () => {
 });
 
 test("an agent comes through the door by a link of its member's own", async () => {
-  const { at, agent, visit, peter, doc, milk, made } = await shopping();
+  const { db, at, agent, visit, peter, doc, milk, made } = await shopping();
   const link = await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
   expect(link.fields).toEqual({
     name: "claude",
@@ -543,6 +543,17 @@ test("an agent comes through the door by a link of its member's own", async () =
   });
   expect(await claude.call("read_doc", { doc: "list/999" })).toEqual([]);
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
+  // an app's own refusal is its own, whatever its words: the door knows a write that wrote nothing by what it is,
+  // not by its words (todo 81)
+  db.run(`create view doc_quiet (who, doc, kind, key, fields) as select who, 'quiet', 'a-hush', 1, '{}' from asks;
+    create trigger hush instead of insert on doc_quiet begin select raise(abort, 'nothing changed'); end;`);
+  expect(await claude.call("add_thing", { doc: "quiet", kind: "a-hush", fields: {} })).toEqual({
+    no: "nothing changed",
+  });
+  // and one that wrote nothing is still said for what it is
+  expect(await claude.call("edit_thing", { doc: "quiet", kind: "a-hush", key: 1, fields: {} })).toEqual({
+    no: "nothing changed: it is already so, or those fields are read, not written",
+  });
   expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
   await peter.quiet();
 

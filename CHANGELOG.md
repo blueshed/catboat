@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- **Review 021** (`feedback/021-2b8e212.md`, an outside Claude, of everything since review 020): eleven findings,
+  todos 108 to 118. Todo 43 is closed by what it measured (a list written no longer asks the code doc again), todo
+  12's detail says what is still open, and todo 39's words are put right.
+- **Review 021 mended, where it said how** (todos 108, 110, 111, 117, 118). A sweep of the files that fails is said
+  and tried again in an hour, and a trial's timer catches what it throws: either stopped the server, at a start and
+  on the hour (108). A write by another connection to the store asks every open doc again (`pragma data_version`),
+  as before todo 12's first step: a script beside the server, or `sqlite3` on the volume, was seen only at a write to
+  the same table (110). The touched trigger asks in its `when` clause: 100,000 inserts 250 → 21 ms (111). The delta's
+  file is `src/delta.ts` and its function `delta()`, the spec's word: a difference is what the spec says it isn't
+  (117). README and `docs/deferred.md` say what is asked again now, and the guide leaves the timings to this file
+  (118).
+- **What a write did is known by what it is, not its words** (todo 81, from review 015). The door read "nothing
+  changed" from a refusal's text, and approval was refused where `tried` began "It fails", so a message reworded
+  changed what was done, and an app's own refusal in those words was misread. A write that writes no row throws
+  `Unchanged` now, and an assembly that fails on a copy says so in a column of its own, `fails`, which a step adds
+  to a store from before from what `tried` said.
+
 - **An assembly taken back leaves nothing of its SQL behind** (todo 57, from review 010; Peter: "why don't we do
   that"). Its doc views went with it, but a helper view or a trigger on a table it made stayed, made by nothing:
   lists' `sees` and `a_list`, and `member_leaves`, still acting when a member was removed. Now every view and

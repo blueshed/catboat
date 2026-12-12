@@ -3,6 +3,8 @@
 // of many writes, of every kind and by every hand, each doc someone has open reads as they were last told.
 import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { lightsail } from "lightsail";
 import { members } from "lightsail/members";
@@ -126,5 +128,29 @@ test("after many writes, of every kind and by every hand, no doc anyone has open
       // refused, or nothing changed: as a page's write may be
     }
     expect(behind(db)).toEqual([]);
+  }
+});
+
+test("a write by another connection to the store asks every open doc again, as no trigger here notes it", () => {
+  const file = `${tmpdir()}/lightsail-touched-${process.pid}.sqlite`;
+  try {
+    const db = new Database(file);
+    db.run(`pragma journal_mode = wal`);
+    members(db, sql, { root: "foo" });
+    db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
+    const s = lightsail(db);
+    s.open(1, "lists");
+    s.open(1, "members");
+    // another hand on the same file: a script beside the server, or sqlite3 on the volume
+    const other = new Database(file);
+    other.run(`update list set name = 'Food by hand' where id = 1`);
+    other.close();
+    expect(asked(db, () => s.changed())).toEqual(["doc_lists", "doc_members"]);
+    expect(behind(db)).toEqual([]);
+    // and then only what this connection writes
+    expect(asked(db, () => s.changed())).toEqual([]);
+    db.close();
+  } finally {
+    for (const end of ["", "-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
   }
 });

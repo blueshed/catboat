@@ -99,8 +99,11 @@ export function files(
       db.run(`delete from kept_file where name = ?`, [name]);
     }
   }
-  void sweep();
-  setInterval(sweep, HOUR).unref();
+  // a sweep that fails is said, and tried again in an hour: nobody hears a timer's error, and it would stop the
+  // server (review 021)
+  const swept = () => sweep().catch((e) => console.error("sweeping the files failed, to be tried again:", e));
+  void swept();
+  setInterval(swept, HOUR).unref();
 
   /** Keep what's sent, and answer its name: for the page to write into a thing. Its name is its content's, so
    * the same file sent twice is kept once. */

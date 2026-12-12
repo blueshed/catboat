@@ -1,20 +1,20 @@
 // lightsail: a doc is a view of its own, `doc_<first word> (who, doc, kind, key, fields)`, all joined as `docs`;
 // and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an agent (its
 // name). Its token is the link as it's kept: as it is, or sealed where a secret is said (`seal`, in SQL too).
-// Read is select. Write is insert, update or delete on the doc's view. Who hears is its difference.
+// Read is select. Write is insert, update or delete on the doc's view. Who hears is told its delta.
 import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, held } from "./attrs.ts";
-import { difference, pair, rev, type Said, type Thing, tops } from "./difference.ts";
+import { delta, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
 export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
-/** A thing told to whoever has its doc open (`difference`). */
+/** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
@@ -22,6 +22,14 @@ export type Lightsail = ReturnType<typeof lightsail>;
 
 /** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
 export class No extends Error {}
+
+/** A write that wrote no row: refused by its being nothing. Known by what it is, not by its words (todo 81), so an
+ * app's own refusal in the same words is the app's. */
+export class Unchanged extends Error {
+  constructor() {
+    super("nothing changed");
+  }
+}
 
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
@@ -127,7 +135,7 @@ export function lightsail(db: Database, secret?: string) {
         const now = reads.get(doc) ?? "[]";
         if (!could(viewOf(doc)) || now === things) continue;
         db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
-        for (const t of difference(things, now)) said.push({ who, doc, ...t });
+        for (const t of delta(things, now)) said.push({ who, doc, ...t });
       }
     }
     return said;
@@ -193,8 +201,6 @@ export function lightsail(db: Database, secret?: string) {
     if (e instanceof No) return message;
     if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
     if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
-    // a doc whose view has no trigger for such a write takes none: nothing is written
-    if (/^cannot modify doc_\w+ because it is a view$/.test(message)) return "nothing changed";
     console.error("a write the app has no words for:", message);
     return "that couldn't be written";
   }
@@ -224,10 +230,12 @@ export function lightsail(db: Database, secret?: string) {
       // what is done around a write wraps it, the last said outermost
       arounds.reduce<() => void>((inner, f) => () => f(me, { doc, kind, key, fields }, inner), run)();
     } catch (e) {
+      // a doc whose view has no trigger for such a write takes none: nothing is written
+      if (/^cannot modify doc_\w+ because it is a view$/.test((e as Error).message)) throw new Unchanged();
       throw new Error(refusal(e));
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
-    if (changes() === before) throw new Error("nothing changed");
+    if (changes() === before) throw new Unchanged();
     return tell(by);
   }
 

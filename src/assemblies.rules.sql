@@ -41,6 +41,7 @@ when old.kind = 'an-assembly' and new.fields ->> 'approved' is null
     select old.key, key, coalesce(value, '') from json_each(new.fields, '$.code') where new.fields -> 'code' is not old.fields -> 'code';
   update assembly set says = new.fields ->> 'says', version = version + 1,
     tried = iif(new.fields -> 'code' is not old.fields -> 'code', null, tried),
+    fails = iif(new.fields -> 'code' is not old.fields -> 'code', null, fails),
     via = (select label from member_links where who = old.who and label is not null),
     at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
     where id = old.key;
@@ -56,7 +57,8 @@ when old.kind = 'an-assembly' and new.fields ->> 'approved' is not null begin
     where new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says';
   select raise(abort, 'it has been written again since: look at it again') where new.fields ->> 'approved' is not old.fields ->> 'version';
   select raise(abort, 'it is being tried on a copy of the store: look again in a moment') where old.fields ->> 'tried' is null;
-  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.fields ->> 'tried' glob 'It fails*';
+  select raise(abort, 'it failed on a copy of the store: it is written again first')
+    where (select fails from assembly where id = old.key);
   update assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
     approver = (select member from asks where who = old.who),
     turn = (select coalesce(max(turn), 0) + 1 from assembly)

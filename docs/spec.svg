@@ -49,7 +49,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="276">The write</text>
 <text class="s" x="370.5" y="296">6 · write</text>
-<text class="n" x="370.5" y="318">none open</text>
+<text class="n" x="370.5" y="318">114</text>
 </g>
 <path class="a" d="M478 302 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
@@ -61,13 +61,13 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="276">The query, again</text>
 <text class="s" x="836.5" y="296">8 · query-again</text>
-<text class="n" x="836.5" y="318">81</text>
+<text class="n" x="836.5" y="318">none open</text>
 </g>
 <path class="a" d="M836.5 350 V375 H137.5 V392" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="422">The delta</text>
 <text class="s" x="137.5" y="442">9 · delta</text>
-<text class="n" x="137.5" y="464">12 43 78</text>
+<text class="n" x="137.5" y="464">12 78</text>
 </g>
 <path class="a" d="M245 448 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
@@ -92,7 +92,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="590">The app as it stands</text>
 <text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">107</text>
+<text class="n" x="137.5" y="632">107 116</text>
 </g>
 <path class="a" d="M245 616 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
@@ -110,7 +110,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="590">The frame</text>
 <text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">59</text>
+<text class="n" x="836.5" y="632">59 113</text>
 </g>
 <path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
@@ -139,7 +139,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>
 <text class="s" x="602.75" y="922">files</text>
-<text class="n" x="602.75" y="944">none open</text>
+<text class="n" x="602.75" y="944">109 115</text>
 </g>
 <g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="834.25" y="902">Routes</text>
@@ -149,7 +149,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="side"><rect x="30" y="992" width="219.5" height="96" rx="8"/>
 <text class="h" x="139.75" y="1014">Apps and process</text>
 <text class="s" x="139.75" y="1034">apps, process</text>
-<text class="n" x="139.75" y="1056">70 80 53 84</text>
+<text class="n" x="139.75" y="1056">70 80 112 53 84</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>

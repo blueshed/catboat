@@ -1,7 +1,7 @@
 // `lightsail/files`, against a real server: lists, whose items may hold a file. A file is kept by its content's
 // name, and let out through a doc that holds it, to whoever that doc is said to. Kept in a folder,
 // and in a bucket (a pretend one, spoken to by Bun's own S3).
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -276,4 +276,22 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   expect(await Bun.file(`${dir}/${name}`).exists()).toBe(false);
   const kept = db.query<{ name: string }, []>(`select name from kept_file`).all();
   expect(kept.map((k) => `file:${k.name}`).sort()).toEqual([...new Set(holding.map((h) => h.file))].sort());
+});
+
+test("a sweep that fails is said, and the server goes on: tried again in an hour (review 021)", async () => {
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const name = `${"1".repeat(64)}.png`;
+  db.run(`insert into kept_file values (?, 1, 1, 0)`, [name]);
+  const dropped = () => Promise.reject(new Error("the bucket dropped it"));
+  files(
+    lightsail(db),
+    { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never,
+    {
+      after: 0,
+    },
+  );
+  await Bun.sleep(5);
+  expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
+  error.mockRestore();
+  db.run(`delete from kept_file where name = ?`, [name]);
 });

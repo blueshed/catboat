@@ -1,7 +1,8 @@
 // Which docs a write could have changed, known from the queries alone: the tables each doc's view reads, as SQLite
 // plans it (`explain`), and the tables a write changed, noted by a trigger on each (temp: this connection's own,
 // never kept in the store). A doc whose view reads none of them is not asked again. When the store's shape
-// changes, any doc may read otherwise, and every one is asked.
+// changes, any doc may read otherwise, and every one is asked; so too when another connection has written to it,
+// which no trigger here notes (`data_version`).
 import type { Database } from "bun:sqlite";
 
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -18,6 +19,9 @@ export function touched(db: Database) {
   /** What each view reads, worked out once a shape: null, it may read what no trigger notes. */
   const reads = new Map<string, Set<string> | null>();
   const version = () => db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
+  /** What another connection has committed: it changes when one does, never for this one's own. */
+  const theirs = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
+  let seen = theirs();
 
   /** Note each table's writes again, as the store is shaped now. */
   function note() {
@@ -30,8 +34,10 @@ export function touched(db: Database) {
     const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_")).map((t) => t.name);
     for (const t of tables)
       for (const op of ["insert", "update", "delete"])
-        db.run(`create temp trigger ${named(`touched ${t} ${op}`)} after ${op} on main.${named(t)} begin
-          insert into touched select ${said(t)} where not exists (select 1 from touched where name = ${said(t)}); end`);
+        // noted once: asked first in `when`, the trigger runs no more for its table's other rows (ten times quicker
+        // than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
+        db.run(`create temp trigger ${named(`touched ${t} ${op}`)} after ${op} on main.${named(t)}
+          when not exists (select 1 from touched where name = ${said(t)}) begin insert into touched values (${said(t)}); end`);
     // a change to the store's list of what it holds is a change of its shape
     noted = new Set(["sqlite_master", ...tables]);
     const pages = db.query<{ rootpage: number; tbl_name: string }, []>(
@@ -68,8 +74,11 @@ export function touched(db: Database) {
   note();
   /** What was written since it was last asked, as a test of a doc's view: whether the doc could have changed. */
   return () => {
-    const whole = version() !== shape;
-    if (whole) note();
+    const others = theirs() !== seen;
+    seen = theirs();
+    const reshaped = version() !== shape;
+    if (reshaped) note();
+    const whole = reshaped || others;
     const written = new Set(db.query<{ name: string }, []>(`select name from touched`).values().flat() as string[]);
     db.run(`delete from touched`);
     return (view: string) => {

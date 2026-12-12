@@ -3,7 +3,7 @@ import type { BunRequest } from "bun";
 
 import { type Held, held } from "./attrs.ts";
 import skill from "./door.md" with { type: "text" };
-import { type Lightsail, viewOf, type Who } from "./lightsail.ts";
+import { type Lightsail, Unchanged, viewOf, type Who } from "./lightsail.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -67,7 +67,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
     } catch (e) {
       // a write that did nothing: which nothing is said from what the doc holds for them, so an agent
       // (who can't see a page) knows what to do next
-      if ((e as Error).message !== "nothing changed") throw e;
+      if (!(e instanceof Unchanged)) throw e;
       const { doc, kind, key } = a;
       if (!things.length && !s.list(me).includes(doc))
         throw new Error(`no doc called ${doc} is yours to write: see list_docs`);

@@ -123,8 +123,8 @@ from member m join list l on l.maker = m.id;
 2. **Write:** A browser component or MCP agent sends `{ doc, kind, key, fields }`. Lightsail runs an
    `INSERT`, `UPDATE`, or `DELETE` against that doc's own view (`list/1` → `doc_list`); its
    `INSTEAD OF` triggers validate and commit, and no other doc's hear it.
-3. **Sync:** Lightsail compares every open doc, each `(who, doc)`, with what it last sent, and pushes only the
-   delta over WebSockets.
+3. **Sync:** Lightsail asks again each open doc, each `(who, doc)`, whose view reads a table the write
+   changed, compares it with what it last sent, and pushes only the delta over WebSockets.
 
 Its two loops, runtime and building, phase by phase, and what each phase takes and gives, are the
 [specification](docs/spec.md). See the [Developer Guide](docs/guide.md) for the full API, nested

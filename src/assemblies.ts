@@ -202,6 +202,12 @@ export function assemblies(db: Database, sql: string) {
     }
     db.run(`update assembly set tried = null where approved is null`);
   });
+  step("an assembly says it failed apart from its words", () => {
+    if (!has(db, "assembly")) return;
+    // what was approved, or refused, by what `tried` said (todo 81)
+    if (!has(db, "assembly", "fails")) db.run(`alter table assembly add column fails integer`);
+    db.run(`update assembly set fails = 1 where tried glob 'It fails*'`);
+  });
 
   /** What is everyone's of the assemblies' migrations, run at every start. */
   const live = (on: Database) =>
@@ -244,14 +250,15 @@ export function assemblies(db: Database, sql: string) {
   /** Try an assembly on a copy of the store, as approving it would, and say what it did: whether it runs, and a
    * start after it; what each table holds before and after; and what it breaks of the web components there: one
    * that doesn't read as a script, imports from one that isn't there or a name it doesn't export, or in a circle. */
-  function tried(remake: Remake, assembly: Who) {
-    const on = copy(db, remake);
+  function tried(remake: Remake, assembly: Who): { words: string; fails?: 1 } {
+    let on: Database | undefined;
     try {
+      const it = (on = copy(db, remake));
       // the code there is now, and once it is made: its own, and what it leaves as it was. What it breaks of the web
       // components there is said; what was broken before it is not its own
       const code = (sql: string, ...at: Who[]) =>
         new Map(
-          on
+          it
             .query<{ name: string; code: string }, Who[]>(sql)
             .all(...at)
             .map((c) => [c.name, c.code]),
@@ -266,7 +273,7 @@ export function assemblies(db: Database, sql: string) {
           assembly,
         ),
       ).find((f) => !was.has(f));
-      if (broken) return `It fails on a copy of the store: ${broken}`;
+      if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
       const before = rows(on);
       apply(remake, on, assembly);
       // and a start after it, which runs its SQL again
@@ -281,7 +288,7 @@ export function assemblies(db: Database, sql: string) {
       const grew = [...after]
         .filter(([t, n]) => before.has(t) && n > before.get(t)!)
         .map(([t, n]) => `${t} ${before.get(t)} → ${n}`);
-      return [
+      const words = [
         "It runs on a copy of the store, and a start after it.",
         lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
         fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
@@ -289,10 +296,11 @@ export function assemblies(db: Database, sql: string) {
       ]
         .filter(Boolean)
         .join(" ");
+      return { words };
     } catch (e) {
-      return `It fails on a copy of the store: ${(e as Error).message}`;
+      return { words: `It fails on a copy of the store: ${(e as Error).message}`, fails: 1 };
     } finally {
-      on.close();
+      on?.close();
     }
   }
 
@@ -374,7 +382,7 @@ export function assemblies(db: Database, sql: string) {
         if (w.key != null && fields.approved != null) {
           made(remake, db, w.key, run);
           // what was tried before is tried again, on what is everyone's now
-          db.run(`update assembly set tried = null where approved is null`);
+          db.run(`update assembly set tried = null, fails = null where approved is null`);
           // and each copy someone is trying one on is let go, to be made again of it (review 019)
           for (const { on } of trying.values()) on.close();
           trying.clear();
@@ -382,8 +390,13 @@ export function assemblies(db: Database, sql: string) {
         // tried after the write is answered, not in it: what it did is told as any change is
         due ??= setTimeout(() => {
           due = undefined;
-          untried();
-          s.changed();
+          // nobody hears a timer's error: it is said, and the server goes on (review 021)
+          try {
+            untried();
+            s.changed();
+          } catch (e) {
+            console.error("trying an assembly, or telling what it did, failed:", e);
+          }
         });
       });
       let due: ReturnType<typeof setTimeout> | undefined;
@@ -391,8 +404,10 @@ export function assemblies(db: Database, sql: string) {
       const untried = () => {
         for (const { id } of db
           .query<{ id: number }, []>(`select id from assembly where tried is null and approved is null`)
-          .all())
-          db.run(`update assembly set tried = ? where id = ?`, [tried(remake, id), id]);
+          .all()) {
+          const { words, fails } = tried(remake, id);
+          db.run(`update assembly set tried = ?, fails = ? where id = ?`, [words, fails ?? null, id]);
+        }
       };
       untried();
 

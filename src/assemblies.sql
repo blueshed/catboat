@@ -19,6 +19,8 @@ create table if not exists assembly (
   at default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   version integer not null default 1,
   tried,
+  -- 1 where it failed on a copy of the store, so it isn't approved; what it did is said in `tried`
+  fails integer,
   approved,
   approver integer references member,
   turn integer

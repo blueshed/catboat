@@ -73,8 +73,8 @@ already says it, the todo is named.
 
 ## A. A write's cost that doesn't grow with what's open (todos 12, 14)
 
-After every write each open doc is asked again, and one list open on a thousand pages is still
-re-read person by person.
+After a write each open doc whose view reads a table it changed is asked again (option 2 below), so one list
+open on a thousand pages is still re-read person by person.
 
 1. **Derive reach from the `doc_` SQL views (DBSP delta rules).**
    From a view's own joins and a changed row (from row triggers), compute which open docs the write
@@ -198,8 +198,9 @@ shared machine (20).
 - **The key links are sealed with can't be changed (36).** A start with another key says so and stops. Lost or
   replaced, its links are taken out by hand and everyone is sent a new one; keeping them needs both keys at once.
   A key is only for whoever says one.
-- **A link's end is told at the next write, not at its moment (39).** Past its end a link opens nothing at once,
-  but the page that shows it struck through hears so only when something is next written.
+- **A link's end is told at the next write to who's in, not at its moment (39).** Past its end a link opens
+  nothing at once, but the page that shows it struck through hears so only when something is next written to a
+  table the members' view reads (review 021).
 - **A dropped connection to the bucket isn't tried again (40).** Railway's bucket dropped S3 connections under
   load on 27 Oct 2026, seen on another app; lists, live on one, gave forty 200s of forty. A dropped read is an
   error to whoever asked; a dropped `exists` writes the file again, harmlessly.
@@ -239,7 +240,7 @@ a module a script can't be read as (82), or a trial that holds up a server (106)
 
 ## H. A trick kept (todo 87)
 
-`tops()` (`src/difference.ts`) finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
+`tops()` (`src/delta.ts`) finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
 say it unescaped, and quick, but a trick to know. **When:** a reading of the JSON itself is shown quicker.
 
 ## I. The examples (todos 21, 23, 24, 29, 31, 38, 69, 83)

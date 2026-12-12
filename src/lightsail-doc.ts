@@ -12,7 +12,7 @@ type Said = {
   things?: Held[];
   /** What the doc is now, said with the last of a change: kept, and asked with when its socket comes back. */
   rev?: string;
-  /** Held inside another: told where it stands, never put at the top (`lightsail`'s difference). */
+  /** Held inside another: told where it stands, never put at the top (`lightsail`'s delta). */
   held?: 1;
   /** New at the doc's top: the thing it goes after there, or null, first (none said: last). */
   after?: [string, string | number] | null;

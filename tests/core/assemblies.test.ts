@@ -818,6 +818,63 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
   );
 });
 
+test("review 021: a trial's timer that fails says so, and the server goes on", async () => {
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const changed = spyOn(s, "changed").mockImplementation(() => {
+    throw new Error("a doc can't be read");
+  });
+  s.write(1, assembly({ "z.css": "p {}" }));
+  await settled();
+  expect(error).toHaveBeenCalledWith("trying an assembly, or telling what it did, failed:", expect.any(Error));
+  changed.mockRestore();
+  error.mockRestore();
+  s.write(1, edit(last().key, null));
+  await settled();
+});
+
+test("todo 81: one that failed is known by what it is, not its words; a store from before says which did", async () => {
+  const on = new Database(":memory:");
+  const start = () => {
+    const w = assemblies(on, "");
+    const made = members(on, w.sql, { root: "foo" });
+    const t = lightsail(on);
+    w.serve(t, made);
+    return t;
+  };
+  let t = start();
+  t.write(1, assembly({ "x.js": "let (" }));
+  t.write(1, assembly({ "y.css": "p {}" }));
+  await settled();
+  const fails = () => on.query(`select id, fails from assembly order by id`).all();
+  expect(fails()).toEqual([
+    { id: 1, fails: 1 },
+    { id: 2, fails: null },
+  ]);
+  // as a store kept them before todo 81: what failed was said in its words alone
+  const made = on.query<{ type: string; name: string }, []>(
+    `select type, name from sqlite_master where type in ('view', 'trigger')`,
+  );
+  for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name}"`);
+  on.run(`alter table assembly drop column fails;
+    delete from brought_forward where step = 'an assembly says it failed apart from its words'`);
+  t = start();
+  expect(fails()).toEqual([
+    { id: 1, fails: 1 },
+    { id: 2, fails: null },
+  ]);
+  expect(no(() => t.write(1, edit(1, { approved: 1 })))).toBe(
+    "it failed on a copy of the store: it is written again first",
+  );
+  t.write(1, edit(2, { approved: 1 }));
+  // written again, it is tried again, and what it did said again
+  t.write(1, edit(1, { code: { "x.js": "export const x = 1;" } }));
+  await settled();
+  expect(fails()).toEqual([
+    { id: 1, fails: null },
+    { id: 2, fails: null },
+  ]);
+});
+
 test("a bearer who isn't a member reads the web components and styles, which draw their page: not the migrations", async () => {
   const on = new Database(":memory:");
   // an app with a link of its own besides its members': a guest's

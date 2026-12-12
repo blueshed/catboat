@@ -1,6 +1,6 @@
 // How long a write takes, as people and docs grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
 // Each case builds the example's store in memory, opens docs as pages would, and times one
-// write through a doc: the write itself, and the difference told after it (no sockets).
+// write through a doc: the write itself, and the delta told after it (no sockets).
 import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";

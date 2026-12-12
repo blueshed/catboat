@@ -56,7 +56,7 @@ function flat(things: Thing[], into = new Map<string, string>()) {
 }
 
 /** What is to be told of a doc, read before (`things`) and now: nothing where they read the same. */
-export function difference(things: string, now: string): Said[] {
+export function delta(things: string, now: string): Said[] {
   if (now === things) return [];
   // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One the doc
   // holds at its top is told whole, and new there is put there; one held inside another is told whole too, to
