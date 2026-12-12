@@ -19,11 +19,11 @@ export class AnOrderLine extends Thing {
     for (const key of ["qty", "discount"]) this.counts(this.$(key), key);
   }
   render() {
-    const open = this.getAttribute("open") === "1";
+    const open = this.yes("open");
     const name = this.$<HTMLAnchorElement>("words");
     name.textContent = this.getAttribute("name");
     // a product is ours to look into; to the customer it's a name
-    link(name, this.getAttribute("us") === "1" ? `product/${this.getAttribute("key")}` : null);
+    link(name, this.yes("us") ? `product/${this.getAttribute("key")}` : null);
     this.$("price").textContent = money(this.getAttribute("price"));
     for (const key of ["qty", "discount"]) {
       const input = this.$<HTMLInputElement>(key);

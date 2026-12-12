@@ -13,7 +13,9 @@ type Said = {
   key?: number;
   fields?: Record<string, any> | null;
   no?: string;
-  clear?: boolean;
+  things?: Said[];
+  done?: number;
+  mark?: number;
 };
 
 const stops: (() => void)[] = [];
@@ -36,7 +38,14 @@ function start(key = "") {
       // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
       headers: { cookie: `link=${link}` },
     });
-    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
+    // the rev a change ends with is kept by doc, apart from what was said: it is tested on its own
+    const revs = new Map<string, string>();
+    ws.onmessage = (e) => {
+      const { rev, ...said } = JSON.parse(e.data);
+      if (rev) revs.set(said.doc, rev);
+      heard.push(said);
+      waiting?.();
+    };
     /** The code its socket is closed with, when the server closes it; and the words it's closed with. */
     const ended = new Promise<CloseEvent>((done) => (ws.onclose = done));
     const closed = ended.then((e) => e.code);
@@ -51,6 +60,7 @@ function start(key = "") {
     }
     return {
       heard,
+      revs,
       why,
       send,
       /** A frame as it is, not made into JSON. */
@@ -278,11 +288,12 @@ test("a write goes through the document, and those who can read it hear it", asy
     key: samId,
     fields: { name: "Sam", mine: 1, colour: 2 },
   });
+  // each new in the list says where it goes there: the list first, and each after the one before it, but the last
   expect(await sam.next(4)).toEqual(
     expect.arrayContaining([
       { ...among, fields: hers("Shopping") },
-      { ...list, fields: hers("Shopping") },
-      milk,
+      { ...list, fields: hers("Shopping"), after: null },
+      { ...milk, after: ["the-list", list.key] },
       { doc, kind: "a-share", key: samId, fields: { name: "Sam", mine: 0, colour: 2 } },
     ]),
   );
@@ -341,6 +352,21 @@ test("a write goes through the document, and those who can read it hear it", asy
     doc,
     no: "only its maker names a list",
   });
+
+  // a write with a mark of the page's own is answered with it, to the writer alone: done once what changed is
+  // heard, or refused; a mark that isn't a number is no mark
+  expect(await peter.says({ ...milk, fields: { done: 1 }, mark: 7 }, 2)).toEqual([
+    { ...milk, fields: { text: "milk", done: 1, file: null } },
+    { doc, done: 7 },
+  ]);
+  expect(await sam.next()).toEqual([{ ...milk, fields: { text: "milk", done: 1, file: null } }]);
+  expect(await peter.say({ ...list, fields: { name: " " }, mark: 8 })).toEqual({
+    doc,
+    no: "a list needs a name",
+    mark: 8,
+  });
+  expect(await peter.say({ ...list, fields: { name: " " }, mark: "8" })).toEqual({ doc, no: "a list needs a name" });
+  await sam.quiet();
 
   // deleting: no body
   expect(await sam.say({ ...milk, fields: null })).toEqual({ ...milk, fields: null });
@@ -995,11 +1021,21 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   const third = await peter.say({ doc: "lists", kind: "a-list", fields: { name: "Later" } });
   expect(await fresh.next()).toEqual([third]);
 
-  // stale rev: sends clear and every current thing
+  // a change ends with the doc's rev as it is now
+  const now = fresh.revs.get("lists")!;
+  expect(now).not.toBe(pRevs.lists);
+  // stale rev: the doc's top, whole, in one, with its rev, for the page to put right where it stands
   const stale = await page("foo");
-  const told = await stale.says({ open: "lists", rev: "stale" }, 4);
-  expect(told[0]).toEqual({ doc: "lists", clear: true });
-  expect(told.slice(1)).toEqual([made, second, third]);
+  const bare = ({ doc: _, ...thing }: Said) => thing;
+  expect(await stale.say({ open: "lists", rev: "stale" })).toEqual({
+    doc: "lists",
+    things: [made, second, third].map(bare),
+  });
+  expect(stale.revs.get("lists")).toBe(now);
+  // asked with the rev a change ended with, as a page whose socket came back is, it is told nothing
+  const back = await page("foo");
+  back.send({ open: "lists", rev: now });
+  await back.quiet();
 
   // in production (`fresh = false`) the shell is fetched once and kept
   let shells = 0;

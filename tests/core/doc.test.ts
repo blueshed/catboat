@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import type { LightsailDoc } from "lightsail/doc";
+import type { Asked, LightsailDoc } from "lightsail/doc";
 import { folder } from "lightsail/files";
 
 import { lists } from "../../examples/lists/server.ts";
@@ -96,6 +96,16 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   const milk = $("#list > an-item");
   milk.dispatchEvent(new CustomEvent("write", { detail: { text: "oat milk" }, bubbles: true }));
   await until(() => milk.getAttribute("text") === "oat milk", "the item to be changed");
+  // a write is answered: "" once done (what changed heard first), or why not, said on the thing that asked
+  const nos: [EventTarget | null, string][] = [];
+  const no = (e: Event) => nos.push([e.target, (e as CustomEvent).detail]);
+  addEventListener("no", no);
+  expect(await doc.write("an-item", milk.getAttribute("key"), { text: "soy milk" })).toBe("");
+  expect(milk.getAttribute("text")).toBe("soy milk");
+  const refused: Asked = new CustomEvent("write", { detail: { text: "" }, bubbles: true });
+  milk.dispatchEvent(refused);
+  expect([await refused.answered, nos]).toEqual(["an item needs words", [[milk, "an item needs words"]]]);
+  removeEventListener("no", no);
   // but only from its own things: one further in isn't its to write
   const sent = spyOn(sockets.at(-1)!, "send");
   const inner = document.createElement("span");
@@ -150,6 +160,7 @@ test("a document keeps a file for a thing to hold, and says where it's read from
 
 test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
+  const food = $("#lists > a-list");
   // a write while it closes is not sent, and the page says so; what's open is opened again by the next
   const sent = spyOn(lost, "send");
   lost.close();
@@ -159,6 +170,8 @@ test("a socket lost is opened again, and every document with it", async () => {
   // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
   await until(() => lost.readyState === WebSocket.CLOSED, "the socket to close");
   const tries = sockets.length;
+  // the store changes while the page is away, as by another's write it wasn't there to hear
+  db.run(`insert into list (name, maker) values ('Away', 1)`);
   // a doc named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
   // there could be written through the new name. Named as it was again, it is opened when the socket comes
   expect(things("#list").length).toBeGreaterThan(0);
@@ -182,7 +195,9 @@ test("a socket lost is opened again, and every document with it", async () => {
     () => sockets.at(-1) !== lost && $("#list > the-list") && $("#members > a-member"),
     "the page to come back",
   );
-  expect(things("#lists")).toEqual(["a-list:Food"]);
+  // come back, each doc is put right where it stands, never emptied: the same elements, and what changed
+  await until(() => things("#lists").length === 2, "the list made while away");
+  expect([things("#lists"), $("#lists > a-list")]).toEqual([["a-list:Food", "a-list:Away"], food]);
   // one socket came, and each doc is open on it once
   expect(sockets.length).toBe(tries + 1);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
@@ -199,8 +214,10 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);
-  $<LightsailDoc>("#lists").write("a-list", null, { name: "Mine still?" });
+  // a write sent as it's shut out is answered why, and that is said once, by the page
+  const mine = $<LightsailDoc>("#lists").write("a-list", null, { name: "Mine still?" });
   await until(() => said() === "That link opens nothing.", "the page to say so");
+  expect(await mine).toBe("That link opens nothing.");
   // out, not lost: it isn't trying, and nothing can be used
   expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
   // what's written after is not sent, and the page goes on saying why
@@ -209,6 +226,6 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   await until(() => said() === "That link opens nothing.", "the page to say so again");
   await Bun.sleep(1100);
   expect(sockets.length).toBe(tries);
-  // neither was written: there is still the one list
-  expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 1 });
+  // neither was written: there are still the two lists
+  expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 2 });
 });

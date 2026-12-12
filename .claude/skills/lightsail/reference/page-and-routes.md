@@ -58,14 +58,15 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
   `body[data-doc]` and `body[data-route]` (its what's first word) say where the page is.
 - The last argument runs at each route. Open there what goes with it: an order's lines are chosen from the
   products, so Northwind opens `catalogue` on `products` while an order is open.
-- The page puts a thing new at a doc's top at its end (not yet: todo 68). Northwind's `route.ts` moves a new
-  order to where newest first says.
+- A thing new at a doc's top goes where the doc's query puts it: a new order first, where they are newest first.
 
 ## Writing, and the line of words
 
 - A form writes through its doc: `list.write("an-order", null, { customer })`. That is
   `write(kind, key, fields)`: no key adds, `null` fields remove.
-- A refusal comes back as the `no` event, and a notice from an element as `said`. The page says both in `#no`, and
+- `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
+  refusal's words.
+- A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. The page says both in `#no`, and
   clears it on `write` and on a new route (Northwind's `say`, in `route.ts`).
 - A thing taken away sends `gone` (its kind and key) from its doc.
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
@@ -93,5 +94,6 @@ lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure s
   the rest.
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
   page's own look is said as [Grown from blank](blank.md) says.
-- Mark a thing with a style rule, as the router marks the open row, never with an attribute on it: the next
-  drawing takes away any attribute its fields don't say.
+- Mark a thing with an attribute of the page's own (`aria-current`), or a style rule where it may not be drawn
+  yet, as the router marks the open row. A drawing takes away only the attributes it drew. Never mark it with
+  a field's name: the next drawing says what the field says.

@@ -2,7 +2,7 @@
 // never writes itself: it asks, by a `write` event the doc it's in hears. How things look is page.css
 // beside this, and the app's own stylesheet, by their parts.
 
-import type { LightsailDoc } from "./lightsail-doc.ts";
+import type { Asked, LightsailDoc } from "./lightsail-doc.ts";
 
 /** A kind's display, parsed once and copied into each of its elements. */
 export const template = (html: string) => Object.assign(document.createElement("template"), { innerHTML: html });
@@ -88,6 +88,17 @@ export abstract class Thing extends HTMLElement {
     if (this.root.activeElement !== field) field.value = value;
   }
 
+  /** Whether a field says yes: `1`, as a doc says a yes (`true` in SQL is 1). */
+  protected yes(field: string) {
+    return this.getAttribute(field) === "1";
+  }
+
+  /** A field that is a number, as a number: none (null) where it says nothing. */
+  protected number(field: string) {
+    const said = this.getAttribute(field);
+    return said === null || said === "" ? null : Number(said);
+  }
+
   /** A part of its display, by name. */
   protected $<T extends HTMLElement = HTMLElement>(part: string) {
     return this.root.querySelector<T>(`[part~="${part}"]`)!;
@@ -98,9 +109,12 @@ export abstract class Thing extends HTMLElement {
     return this.closest<LightsailDoc>("lightsail-doc")!;
   }
 
-  /** Ask for some of its fields to change, or (null) to be taken away. */
+  /** Ask for some of its fields to change, or (null) to be taken away. Answers "" when it is done, or why it
+   * isn't (said on it as a `no` too), as the doc it's in answers; in none, "" at once. */
   protected write(fields: Record<string, unknown> | null) {
-    this.dispatchEvent(new CustomEvent("write", { detail: fields, bubbles: true }));
+    const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
+    this.dispatchEvent(asked);
+    return asked.answered ?? Promise.resolve("");
   }
 
   /** Wire `trigger` to ask in the thing's `<dialog part="ask">` and send `write` when answered sure. */

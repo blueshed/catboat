@@ -35,7 +35,7 @@ export class AMember extends Thing {
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
     super.attributeChangedCallback();
     // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
-    if (name === "path" && was && now && was !== now && this.getAttribute("me") === "1") location.assign(now);
+    if (name === "path" && was && now && was !== now && this.yes("me")) location.assign(now);
   }
   render() {
     const words = this.$<HTMLButtonElement>("words");

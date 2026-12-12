@@ -23,7 +23,7 @@ export class AList extends Thing {
   render() {
     this.$<HTMLAnchorElement>("open").href = `#list/${this.getAttribute("key")}`;
     this.$("words").textContent = this.getAttribute("name");
-    this.$("whose").textContent = this.getAttribute("mine") === "1" ? "" : this.getAttribute("by");
+    this.$("whose").textContent = this.yes("mine") ? "" : this.getAttribute("by");
     this.#here();
   }
 }

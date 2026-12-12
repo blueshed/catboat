@@ -1,6 +1,6 @@
 // <lightsail-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
 // attributes (and `key`, its key: no field is named so). A page's own custom elements are the view.
-import { attrs, element, type Fields, held } from "./attrs.ts";
+import { attrs, element, type Fields, type Held, held } from "./attrs.ts";
 
 type Said = {
   try?: string | number;
@@ -8,10 +8,18 @@ type Said = {
   kind: string;
   key: string | number;
   fields: Fields | null;
-  clear?: boolean;
+  /** The doc's top, whole: a page that had it, told it is other than it was, puts it right where it stands. */
+  things?: Held[];
+  /** What the doc is now, said with the last of a change: kept, and asked with when its socket comes back. */
+  rev?: string;
   /** Held inside another: told where it stands, never put at the top (`lightsail`'s difference). */
   held?: 1;
+  /** New at the doc's top: the thing it goes after there, or null, first (none said: last). */
+  after?: [string, string | number] | null;
   no?: string;
+  /** A write of this page's, by its mark: done, or (with `no`) refused. */
+  done?: number;
+  mark?: number;
 };
 
 /** How long before the first try at a lost socket, and the longest between tries: each try waits twice the last. */
@@ -27,6 +35,14 @@ let wait = WAIT;
  * lost or out, nothing in it can be used. */
 let state: "" | "in" | "lost" | "out" = "";
 let why = "";
+/** Each write the page has sent and not yet heard answered, by its mark: answered "" (done) or why not. */
+const asked = new Map<number, (no: string) => void>();
+let marks = 0;
+/** Answer every write not yet answered: its socket went before it was. */
+const unanswered = (no: string) => {
+  for (const answer of asked.values()) answer(no);
+  asked.clear();
+};
 const says = (d: LightsailDoc) => {
   for (const s of ["in", "lost", "out"]) d.states[s === state ? "add" : "delete"](s);
   d.inert = state === "lost" || state === "out";
@@ -52,6 +68,10 @@ function dial(ready: (ws: WebSocket) => void) {
     const said: Said = JSON.parse(e.data);
     // what is said to a frame trying an assembly is its own, not this page's docs' (`lightsail/an-assembly`)
     if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
+    // a write of this page's, answered: done, or refused
+    const mark = said.done ?? said.mark;
+    const answer = mark === undefined ? undefined : asked.get(mark);
+    if (answer) return void (asked.delete(mark!), answer(said.no ?? ""));
     for (const d of docs) if (d.doc === said.doc) d.hear(said);
   };
   ws.onclose = (e) => {
@@ -61,9 +81,11 @@ function dial(ready: (ws: WebSocket) => void) {
       why = e.reason || "That link opens nothing.";
       stand("out");
       for (const d of docs) d.replaceChildren();
+      unanswered(why);
       return void [...docs][0]?.hear({ no: why } as Said);
     }
     stand("lost");
+    unanswered("That wasn’t answered: look before you write it again.");
     // tried again after a wait, twice as long each time. A socket that had opened is done with, and the next
     // is waited for anew; one that never opened is waited for still, by whoever was waiting
     if (opened) socket = new Promise((again) => setTimeout(() => dial(again), wait));
@@ -92,10 +114,12 @@ export class LightsailDoc extends HTMLElement {
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
       if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("lightsail-doc") === this)
-        this.write(thing.localName, thing.getAttribute("key"), (e as CustomEvent).detail);
+        (e as Asked).answered = this.write(thing.localName, thing.getAttribute("key"), (e as Asked).detail, thing);
     });
   }
   connectedCallback() {
+    // what the server drew is drawn: a page's script, run after, marks things with attributes of its own
+    for (const el of this.querySelectorAll("[key]")) if (!drawn.has(el)) drawn.set(el, new Set(el.getAttributeNames()));
     docs.add(this);
     says(this);
     this.open();
@@ -124,17 +148,26 @@ export class LightsailDoc extends HTMLElement {
     if (doc === was) return;
     this.#on = ws;
     this.#open = doc;
-    const rev = this.getAttribute("rev");
-    if (!rev) this.replaceChildren();
+    // what it holds already (filled by the server, or open before this socket) is asked after by its rev, and put
+    // right where it stands, never emptied: what is being typed, a dialog open and where it's scrolled stay
+    const rev = this.getAttribute("rev") ?? (this.querySelector("[key]") ? "" : null);
     if (was) send(ws, { close: was });
-    if (doc && send(ws, rev ? { open: doc, rev } : { open: doc })) this.removeAttribute("rev");
+    if (doc) send(ws, rev === null ? { open: doc } : { open: doc, rev });
   }
-  /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. */
-  async write(kind: string, key?: string | number | null, fields?: Fields | null) {
+  /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. Answers once the
+   * server has: "" when it is written (and what changed is heard), or why it isn't, said as a `no` by `by`, the
+   * thing that asked (or the doc), so it may know its own write was refused. */
+  async write(kind: string, key?: string | number | null, fields?: Fields | null, by: Element = this) {
     // the doc it's written through is the one named now, not whichever is named when the socket comes
     const doc = this.doc;
-    if (state === "lost" || state === "out" || !send(await connect(), { doc, kind, key, fields }))
-      this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
+    const mark = ++marks;
+    const answered = new Promise<string>((answer) => asked.set(mark, answer));
+    const sent = state !== "lost" && state !== "out" && send(await connect(), { doc, kind, key, fields, mark });
+    if (!sent) asked.delete(mark);
+    const no = sent ? await answered : why || "That wasn’t sent: try again in a moment.";
+    // shut out after it was sent, the page has said why once
+    if (no && !(sent && state === "out")) by.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
+    return no;
   }
   /** Say something on the page's socket beside its docs: a frame trying an assembly speaks so, by the page
    * it is in (`lightsail/an-assembly`). Answers whether it was said. */
@@ -160,9 +193,10 @@ export class LightsailDoc extends HTMLElement {
   href(file: string) {
     return `/file/${file.replace("file:", "")}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
   }
-  hear({ kind, key, fields, clear, no, held: within }: Said) {
+  hear({ kind, key, fields, things, rev, no, held: within, after }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
-    if (clear) return void this.replaceChildren();
+    if (rev) this.setAttribute("rev", rev);
+    if (things) return this.#whole(things);
     // a kind that isn't an element's makes none, at the top as held (`attrs`)
     if (!element(kind)) return;
     const top = [...this.children].find(is(kind, key));
@@ -176,10 +210,35 @@ export class LightsailDoc extends HTMLElement {
     const all = [...this.getElementsByTagName(kind)].filter(
       (el) => is(kind, key)(el) && el.closest("lightsail-doc") === this,
     );
-    if (!within && !top) all.push(this.appendChild(made(kind, key)));
+    if (!within && !top) all.push(this.#put(made(kind, key), after));
     for (const el of all) draw(el, key, fields);
   }
+  /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
+   * the page is told so, as when it is told one has gone. */
+  #whole(things: Held[]) {
+    const was = [...this.children].filter((c) => c.hasAttribute("key"));
+    hold(
+      this,
+      things.filter((t) => element(t.kind)),
+    );
+    for (const c of was)
+      if (!this.contains(c))
+        this.dispatchEvent(new CustomEvent("gone", { detail: { kind: c.localName, key: c.getAttribute("key") } }));
+  }
+  /** Put a thing new at its top where the doc says: after the thing it names, first of its things (null), or,
+   * where it says nothing or names one that isn't here, last. */
+  #put(el: Element, after: Said["after"]) {
+    const things = [...this.children].filter((c) => c.hasAttribute("key"));
+    const before = after === null ? undefined : after && things.find(is(...after));
+    if (before) before.after(el);
+    else if (after === null && things[0]) things[0].before(el);
+    else this.append(el);
+    return el;
+  }
 }
+/** A thing's `write` event: the doc it is in answers it, as its `write` does. */
+export type Asked = CustomEvent<Fields | null> & { answered?: Promise<string> };
+
 /** Whether an element is this thing. */
 const is = (kind: string, key: string | number) => (el: Element) =>
   el.localName === kind && el.getAttribute("key") === String(key);
@@ -189,16 +248,26 @@ const made = (kind: string, key: string | number) => {
   return el;
 };
 
+/** The attributes each thing's fields were last drawn as: only those are taken away when its fields no longer say
+ * them, so a page or an element may mark a thing with attributes of its own. */
+const drawn = new WeakMap<Element, Set<string>>();
+
 /** Draw a thing on its element: its own fields its attributes, and what it holds its children, as many and in
- * the order it says, each drawn so in turn. What else is in it (no key: not a thing) is left as it is. */
+ * the order it says, each drawn so in turn. What else is on it or in it (an attribute it wasn't drawn with; no
+ * key: not a thing) is left as it is. */
 function draw(el: Element, key: string | number, fields: Fields) {
   const next = new Map(attrs(key, fields));
-  for (const { name } of [...el.attributes]) if (!next.has(name)) el.removeAttribute(name);
+  for (const name of drawn.get(el) ?? []) if (!next.has(name)) el.removeAttribute(name);
+  drawn.set(el, new Set(next.keys()));
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  hold(el, held(fields));
+}
+
+/** Put in an element the things it holds (a doc, its top), as many and in the order they're said, each drawn. */
+function hold(el: Element, things: Held[]) {
   const was = [...el.children].filter((c) => c.hasAttribute("key"));
   // one it held already is kept; one at the doc's top, now held here, is moved here, the same element
   const top = [...(el.closest("lightsail-doc")?.children ?? [])];
-  const things = held(fields);
   const kids = things.map((t) => was.find(is(t.kind, t.key)) ?? top.find(is(t.kind, t.key)) ?? made(t.kind, t.key));
   for (const c of was) if (!kids.includes(c)) c.remove();
   kids.forEach(

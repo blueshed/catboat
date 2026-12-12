@@ -1,5 +1,5 @@
 // What Northwind's pages share: every element of Northwind's, the line of words, and its route: the library's
-// (`lightsail/route`), with the orders kept newest first.
+// (`lightsail/route`).
 import "lightsail/doc";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
@@ -14,7 +14,7 @@ import "./components/the-supplier.ts";
 import "./components/the-employee.ts";
 import "./components/a-report.ts";
 import "./components/a-sum.ts";
-import { route as open } from "lightsail/route";
+import { route } from "lightsail/route";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -29,21 +29,5 @@ addEventListener("write", () => say(""));
 // a route opened starts with nothing said
 addEventListener("hashchange", () => say(""));
 
-/** Open the route's docs (`lightsail/route`), and keep the orders newest first. */
-export function route(...args: Parameters<typeof open>) {
-  open(...args);
-  // a new order goes where the view says orders go, newest first: lightsail puts a thing new at a doc's
-  // top at its end (todo 68)
-  const newest = new MutationObserver((changes) => {
-    for (const change of changes)
-      for (const added of change.addedNodes)
-        if (added instanceof Element && added.localName === "an-order") {
-          const key = Number(added.getAttribute("key"));
-          const older = [...(change.target as Element).children].find(
-            (o) => o.localName === "an-order" && Number(o.getAttribute("key")) < key,
-          );
-          if (older && added.nextElementSibling !== older) older.before(added);
-        }
-  });
-  for (const doc of [args[0].here, args[0].list]) if (doc) newest.observe(doc, { childList: true });
-}
+/** The library's router: a new order goes first, where the view puts it. */
+export { route };

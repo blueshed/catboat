@@ -18,7 +18,7 @@ export class TheList extends Thing {
     this.twice(this.$("reset"), { reset: 1 }, "Reset?");
   }
   render() {
-    this.named(this.$("name"), this.getAttribute("mine") === "1");
+    this.named(this.$("name"), this.yes("mine"));
     this.$("whose").textContent = `${this.getAttribute("by")}’s`;
   }
 }

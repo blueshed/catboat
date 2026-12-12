@@ -28,7 +28,14 @@ function start() {
       // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
       headers: { cookie: `link=${link}` },
     });
-    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), waiting?.());
+    // the rev a change ends with is kept by doc, apart from what was said: it is tested on its own
+    const revs = new Map<string, string>();
+    ws.onmessage = (e) => {
+      const { rev, ...said } = JSON.parse(e.data);
+      if (rev) revs.set(said.doc, rev);
+      heard.push(said);
+      waiting?.();
+    };
     const closed = new Promise<number>((done) => (ws.onclose = (e) => done(e.code)));
     await new Promise((open) => (ws.onopen = open));
     const send = (m: object) => ws.send(JSON.stringify(m));

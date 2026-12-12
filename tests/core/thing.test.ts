@@ -11,7 +11,7 @@ const told: [string, string][] = [];
 let named: HTMLElement;
 let plain: HTMLElement;
 let custom: HTMLElement;
-let counted: HTMLElement & { renders: number };
+let counted: HTMLElement & { renders: number; cost: number | null };
 let twice: HTMLElement;
 
 beforeAll(async () => {
@@ -30,7 +30,7 @@ beforeAll(async () => {
       this.$("words").addEventListener("click", () => this.copy());
     }
     render() {
-      this.named(this.$("name"), this.getAttribute("mine") === "1");
+      this.named(this.$("name"), this.yes("mine"));
     }
   }
   class Plain extends Thing {
@@ -62,6 +62,11 @@ beforeAll(async () => {
   class Counted extends Thing {
     static observedAttributes = ["qty", "price"];
     renders = 0;
+    /** What its fields come to: none where it says no price. */
+    get cost() {
+      const price = this.number("price");
+      return price === null ? null : price * this.number("qty")!;
+    }
     constructor() {
       super(template(`<input part="qty" />`));
       this.counts(this.$("qty"), "qty");
@@ -88,7 +93,7 @@ beforeAll(async () => {
     document.querySelector("a-named")!,
     document.querySelector("a-plain")!,
     document.querySelector("a-custom")!,
-    document.querySelector("a-counted")! as HTMLElement & { renders: number },
+    document.querySelector("a-counted")! as HTMLElement & { renders: number; cost: number | null },
     document.querySelector("a-twice")!,
   ];
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
@@ -261,4 +266,10 @@ test("a whole number is written; anything else, or the same, writes nothing", ()
     qty.dispatchEvent(new Event("change"));
   }
   expect([asked.splice(0), qty.value]).toEqual([[{ qty: 9 }, { qty: 9 }], "8"]);
+  // a number is read from its field as one, and a field saying nothing is none
+  expect(counted.cost).toBe(8 * 2400);
+  counted.setAttribute("price", "");
+  expect(counted.cost).toBeNull();
+  counted.removeAttribute("price");
+  expect(counted.cost).toBeNull();
 });

@@ -14,7 +14,8 @@ export type Write = { doc: string; kind: string; key?: Who | null; fields?: obje
 type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 type Thing = { kind: string; key: Who | string; fields: Record<string, unknown> | null };
 /** A thing told to whoever has its doc open: held inside another, it is told where it stands. */
-type Told = Thing & { who: Who; doc: string; held?: 1 };
+/** A thing new at a doc's top says where it stands there: `after` the thing before it (null: first). */
+type Told = Thing & { who: Who; doc: string; held?: 1; after?: [string, Who | string] | null; rev?: string };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Lightsail = ReturnType<typeof lightsail>;
@@ -172,6 +173,7 @@ export function lightsail(db: Database, secret?: string) {
     // told whole too, to every place it stands (`held`), and new, it comes with what holds it
     const [before, after] = [tops(things), tops(now)];
     const top = new Map(before.map((t) => [name(t), t]));
+    const had = new Set(top.keys());
     const inside: Thing[] = [];
     let put: Thing[];
     let is: Map<string, string> | undefined;
@@ -203,10 +205,23 @@ export function lightsail(db: Database, secret?: string) {
     // and the page moves it there (`lightsail-doc`)
     const gone = [...top.values()].filter((t) => !is?.has(name(t))).map((t) => ({ ...t, fields: null }));
     db.run(`update heard set things = ? where who = ? and doc = ?`, [now, who, doc]);
-    return [
-      ...[...gone, ...put].map((t) => ({ who, doc, ...t })),
+    // one new at the top goes where the doc's query puts it: last, unless a thing comes after it, and then after the
+    // thing before it (none: first). Each an element's (`attrs`): the page has no other
+    const shown = after.filter((t) => element(t.kind));
+    const where = (t: Thing) => {
+      const n = shown.findIndex((s) => name(s) === name(t));
+      if (n < 0 || n === shown.length - 1) return {};
+      const before = shown[n - 1];
+      return { after: before ? ([before.kind, before.key] as [string, Who]) : null };
+    };
+    const told: Told[] = [
+      ...gone.map((t) => ({ who, doc, ...t })),
+      ...put.map((t) => ({ who, doc, ...t, ...(had.has(name(t)) ? {} : where(t)) })),
       ...inside.map((t) => ({ who, doc, ...t, held: 1 as const })),
     ];
+    // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it
+    if (told.length) told.at(-1)!.rev = rev(now);
+    return told;
   }
 
   /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
@@ -429,21 +444,31 @@ export function lightsail(db: Database, secret?: string) {
           ws.data.docs.push(m.open);
           ws.subscribe(pair(me, m.open));
           const things = join(me, m.open);
+          const now = rev(things);
+          // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
+          // told nothing; else it is told its top whole, in one, and puts it right where it stands
           if (typeof m.rev === "string") {
-            if (m.rev === rev(things)) return;
-            ws.send(JSON.stringify({ doc: m.open, clear: true }));
+            if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: tops(things) }));
+            return;
           }
-          // its top, as the filled page has it: a thing held comes inside what holds it
-          for (const t of tops(things)) ws.send(JSON.stringify({ doc: m.open, ...t }));
+          // its top, as the filled page has it: a thing held comes inside what holds it; the last says its rev
+          const top = tops(things);
+          top.forEach((t, n) =>
+            ws.send(JSON.stringify({ doc: m.open, ...t, ...(n === top.length - 1 && { rev: now }) })),
+          );
           return;
         }
         // a page loaded before the library said key and fields (todo 91) would add where it means to change
         if ("id" in m || "body" in m)
           return void ws.send(JSON.stringify({ doc: m.doc, no: "This page is from before an update: load it again." }));
+        // a write may carry a mark of the page's own (a number): it is answered with it, done or refused, to the
+        // page alone. What changed is published, as to every page, before it is answered done
+        const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
           write(me, m as Write, ws);
+          if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
         } catch (e) {
-          ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message }));
+          ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message, mark }));
         }
       },
       close(ws: Socket) {

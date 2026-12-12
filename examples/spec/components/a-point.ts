@@ -58,8 +58,7 @@ export class APoint extends Thing {
         mark = document.createElement(tag);
         mark.dataset.who = key;
         mark.setAttribute("role", who?.me ? "checkbox" : "img");
-        if (who?.me)
-          mark.addEventListener("click", () => this.write({ ticked: this.getAttribute("ticked") === "1" ? 0 : 1 }));
+        if (who?.me) mark.addEventListener("click", () => this.write({ ticked: this.yes("ticked") ? 0 : 1 }));
       }
       mark.setAttribute("part", ["mark", ticked && "ticked", who?.me && "mine"].filter(Boolean).join(" "));
       mark.innerHTML = icon(ticked ? TICK : who?.agent ? AGENT : PERSON, "sign");

@@ -193,7 +193,7 @@ beforeAll(async () => {
   await import("lightsail/doc");
   document.body.innerHTML = `<lightsail-doc doc="shop"></lightsail-doc>`;
   doc = document.querySelector("lightsail-doc")!;
-  doc.write = mock(async (...a: unknown[]) => void asked.push(a));
+  doc.write = mock(async (...a: unknown[]) => (asked.push(a), ""));
 });
 afterAll(leave);
 
@@ -228,6 +228,30 @@ test("told, a thing is drawn with what it holds, in the order it says; its own f
     ]),
   );
   expect(keys(doc.querySelector("an-aisle")!)).toEqual(["an-item:1", "an-item:4", "hr:null"]);
+  // a mark the page puts on a thing is its own, and stays; a field no longer said goes
+  const bread = doc.querySelector(`an-item[key="3"]`)!;
+  bread.setAttribute("aria-current", "true");
+  doc.hear({ doc: "shop", kind: "an-item", key: 3, fields: { text: "rye" } });
+  expect(bread.outerHTML).toBe(`<an-item key="3" text="rye" aria-current="true"></an-item>`);
+});
+
+test("a thing new at the top goes where the doc says: first, after the one it names, or last", () => {
+  const top = () => [...doc.children].filter((c) => c.parentElement === doc).map((c) => c.getAttribute("key"));
+  const was = top();
+  const item = (key: number, after?: [string, number] | null) =>
+    doc.hear({ doc: "shop", kind: "an-item", key, fields: { text: "new" }, ...(after !== undefined && { after }) });
+  item(10, null);
+  item(11, ["an-item", 10]);
+  item(12, ["an-item", 99]); // one that isn't here: last
+  item(13);
+  expect(top()).toEqual(["10", "11", ...was, "12", "13"]);
+  for (const key of [10, 11, 12, 13]) doc.hear({ doc: "shop", kind: "an-item", key, fields: null });
+  // in a doc with no thing in it yet, first is last
+  const empty = document.body.appendChild(document.createElement("lightsail-doc")) as LightsailDoc;
+  empty.append(document.createElement("hr"));
+  empty.hear({ doc: "", kind: "an-item", key: 1, fields: { text: "one" }, after: null });
+  expect(empty.innerHTML).toBe(`<hr><an-item key="1" text="one"></an-item>`);
+  empty.remove();
 });
 
 test("a held thing is told where it stands, every place, and never put at the top; gone, its holder says so", () => {
@@ -315,5 +339,7 @@ test("a thing inside another asks where it stands, by its own kind and key", () 
   milk.dispatchEvent(new CustomEvent("write", { detail: { text: "skimmed" }, bubbles: true }));
   // what isn't a thing (no key) asks nothing
   doc.querySelector("hr")!.dispatchEvent(new CustomEvent("write", { detail: {}, bubbles: true }));
-  expect(asked).toEqual([["an-item", "1", { text: "skimmed" }]]);
+  // the doc says a refusal on the thing that asked
+  const [kind, key, fields, by] = asked[0] as unknown[];
+  expect([kind, key, fields, by === milk, asked.length]).toEqual(["an-item", "1", { text: "skimmed" }, true, 1]);
 });

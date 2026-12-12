@@ -509,7 +509,7 @@ define("a-step", class extends Thing {
     super(display);
     this.names(this.$("name"));
     this.names(this.$("how"), "how", true);
-    this.$("toggle").addEventListener("click", () => this.write({ done: this.getAttribute("done") === "1" ? 0 : 1 }));
+    this.$("toggle").addEventListener("click", () => this.write({ done: this.yes("done") ? 0 : 1 }));
     const join = this.$("join");
     join.addEventListener("change", () => {
       const id = Number(join.value);
@@ -529,8 +529,8 @@ define("a-step", class extends Thing {
   render() {
     const said = (name) => this.getAttribute(name) ?? "";
     const list = (name) => JSON.parse(said(name) || "[]");
-    const done = said("done") === "1";
-    const now = done ? "done" : said("ready") === "1" ? "ready" : "waiting";
+    const done = this.yes("done");
+    const now = done ? "done" : this.yes("ready") ? "ready" : "waiting";
     for (const s of ["done", "ready", "waiting"]) s === now ? this.#state.add(s) : this.#state.delete(s);
     this.$("words").textContent = said("name");
     this.named(this.$("name"), true);

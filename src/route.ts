@@ -34,7 +34,7 @@ export function route(
 ) {
   const { here, list } = places;
   const back = document.querySelector<HTMLAnchorElement>("a.back");
-  // the open thing's row, marked in its list: an attribute on it would go at its next drawing, so a rule
+  // the open thing's row, marked in its list by a rule, which marks it wherever and whenever it is drawn
   const marked = document.head.appendChild(document.createElement("style"));
   const name = (el: HTMLElement, doc: string | null | undefined) =>
     doc ? el.setAttribute("doc", doc) : el.removeAttribute("doc");

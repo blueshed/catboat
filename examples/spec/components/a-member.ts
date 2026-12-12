@@ -45,10 +45,10 @@ export class AMember extends Thing {
     const colour = this.getAttribute("colour") ?? undefined;
     if (this.hasAttribute("name") && colour)
       members.set(this.getAttribute("name")!, {
-        key: Number(this.getAttribute("key")),
+        key: this.number("key")!,
         colour,
         agent,
-        me: this.getAttribute("me") === "1",
+        me: this.yes("me"),
       });
     told();
     this.$("kind").innerHTML = agent ? AGENT : PERSON;

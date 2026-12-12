@@ -19,7 +19,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="30" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="130">The subscribe</text>
 <text class="s" x="137.5" y="150">1 · subscribe</text>
-<text class="n" x="137.5" y="172">3 26 75</text>
+<text class="n" x="137.5" y="172">3 26</text>
 </g>
 <path class="a" d="M245 156 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
@@ -37,7 +37,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="729" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="130">The DOM</text>
 <text class="s" x="836.5" y="150">4 · dom</text>
-<text class="n" x="836.5" y="172">76</text>
+<text class="n" x="836.5" y="172">none open</text>
 </g>
 <path class="a" d="M836.5 204 V229 H137.5 V246" marker-end="url(#h)"/>
 <g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
@@ -55,7 +55,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="276">The websocket</text>
 <text class="s" x="603.5" y="296">7 · socket</text>
-<text class="n" x="603.5" y="318">17 19 20 86</text>
+<text class="n" x="603.5" y="318">17 19 20</text>
 </g>
 <path class="a" d="M711 302 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
@@ -79,7 +79,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="422">The DOM change</text>
 <text class="s" x="603.5" y="442">11 · dom-change</text>
-<text class="n" x="603.5" y="464">11 68</text>
+<text class="n" x="603.5" y="464">11</text>
 </g>
 <path class="a" d="M711 448 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>

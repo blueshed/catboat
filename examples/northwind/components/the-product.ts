@@ -32,7 +32,7 @@ export class TheProduct extends Fields {
   }
   render() {
     const a = (k: string) => this.getAttribute(k);
-    const mine = a("mine") === "1";
+    const mine = this.yes("mine");
     this.$("title").textContent = a("name");
     this.$("category").textContent = a("category");
     const supplier = this.$<HTMLAnchorElement>("supplier");
@@ -41,7 +41,7 @@ export class TheProduct extends Fields {
     this.$("whose").textContent =
       `${a("per_unit") ?? ""} · ${a("on_order") ?? 0} on order, reordered at ${a("reorder") ?? 0}`;
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
-    gone.checked = a("discontinued") === "1";
+    gone.checked = this.yes("discontinued");
     gone.disabled = !mine;
     this.fill(mine);
   }

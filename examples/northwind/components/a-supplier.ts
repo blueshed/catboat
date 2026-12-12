@@ -18,7 +18,7 @@ export class ASupplier extends Thing {
     this.$<HTMLAnchorElement>("open").href = to(`supplier/${a("key")}`);
     this.$("words").textContent = a("name");
     this.$("whose").textContent = [a("city"), a("country")].filter(Boolean).join(", ");
-    this.$("state").textContent = a("products") === "1" ? "1 product" : `${a("products") ?? 0} products`;
+    this.$("state").textContent = this.number("products") === 1 ? "1 product" : `${a("products") ?? 0} products`;
   }
 }
 define("a-supplier", ASupplier);

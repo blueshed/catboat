@@ -30,7 +30,7 @@ export class TheSupplier extends Fields {
   }
   render() {
     this.$("title").textContent = this.getAttribute("name");
-    this.fill(this.getAttribute("mine") === "1");
+    this.fill(this.yes("mine"));
   }
 }
 define("the-supplier", TheSupplier);

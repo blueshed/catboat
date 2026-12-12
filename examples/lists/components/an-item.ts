@@ -32,7 +32,7 @@ export class AnItem extends Thing {
     });
   }
   get done() {
-    return this.getAttribute("done") === "1";
+    return this.yes("done");
   }
   render() {
     const text = this.getAttribute("text") ?? "";

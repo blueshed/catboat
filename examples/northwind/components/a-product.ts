@@ -21,7 +21,7 @@ export class AProduct extends Thing {
     this.$("words").textContent = a("name");
     this.$("whose").textContent = a("per_unit");
     this.$("figure").textContent = money(a("price"));
-    this.$("state").textContent = a("discontinued") === "1" ? "discontinued" : `${a("stock")} in stock`;
+    this.$("state").textContent = this.yes("discontinued") ? "discontinued" : `${a("stock")} in stock`;
   }
 }
 define("a-product", AProduct);

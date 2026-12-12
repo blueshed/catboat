@@ -31,16 +31,13 @@ export class AMember extends Thing {
   }
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
     super.attributeChangedCallback();
-    if (name === "path" && was && now && was !== now && this.getAttribute("me") === "1") location.assign(now);
+    if (name === "path" && was && now && was !== now && this.yes("me")) location.assign(now);
   }
   render() {
     const words = this.$<HTMLButtonElement>("words");
     words.textContent = this.getAttribute("name");
     words.disabled = !this.hasAttribute("path");
-    const roles = [
-      this.getAttribute("front") === "1" ? "front" : "",
-      this.getAttribute("kitchen") === "1" ? "kitchen" : "",
-    ].filter(Boolean);
+    const roles = [this.yes("front") ? "front" : "", this.yes("kitchen") ? "kitchen" : ""].filter(Boolean);
     this.$("role").textContent = roles.join(", ");
   }
 }

@@ -46,8 +46,8 @@ export class TheOrder extends Fields {
   }
   render() {
     const a = (k: string) => this.getAttribute(k);
-    const us = a("us") === "1";
-    const open = a("open") === "1";
+    const us = this.yes("us");
+    const open = this.yes("open");
     this.$("title").textContent = `Order ${a("key")}`;
     const customer = this.$<HTMLAnchorElement>("customer");
     customer.textContent = a("company");

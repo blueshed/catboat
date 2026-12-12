@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- **A write is answered to the thing that asked** (todo 86). A refusal named only its doc, so two writes on one doc
+  couldn't be told apart, and the element that wrote never learnt it failed. Now a write carries a mark of the
+  page's own, and is answered with it to that page alone: `{doc, done}` once what it changed is published (Peter
+  chose a write that goes through answered too), or `{doc, no, mark}`. `doc.write()` and a thing's `this.write()`
+  answer `""` or the refusal's words, and the refusal is a `no` on the element that asked, which bubbles to the
+  page's line as before. What changed is still published to every page, never the answer. A socket gone before
+  the answer says so: "That wasn’t answered: look before you write it again." Todo 15 can keep what is typed
+  until the answer now.
+
+- **A socket that comes back puts each doc right where it stands** (todo 75, from review 015). It emptied every
+  doc and drew it again, one thing at a time: Northwind's 830 orders, 4,150 draws, and what was typed, a dialog
+  and the scroll gone each time. Now the last message of every change carries the doc's `rev`, and the page keeps
+  it. A page that has a doc already (arrived filled, or its socket come back) opens it with its `rev`: still so,
+  it is told nothing; else its top, whole, in one message, which it puts right by key in place with the code that
+  draws a thing's children. A thing no longer there is `gone`, as one removed is. `{clear}` is no more.
+
+- **A new thing is put where its doc orders it** (todo 68). A thing new at a doc's top was drawn at its end, so an
+  order just taken showed at the bottom of Northwind's 830, and its `route.ts` moved it with a MutationObserver.
+  Now the publish says where it stands: `after` the thing before it as the doc's JSON orders them, or `null`,
+  first; where it is last, nothing, so most messages are as they were. The page puts it there, and Northwind's
+  observer is gone. The door's answers to an agent are as they were.
+
+- **A page may mark a thing, and the mark stays** (todo 76). A drawing took away every attribute a thing's
+  fields didn't say, so nothing but a field could stand on its element. Now it takes away only those it drew (what
+  the server drew is read before a page's script runs), and a page's own attribute, or an element's, is left.
+  Fields stay attributes, `title` and `hidden` among them, as Peter chose. An element reads a field as a yes,
+  `this.yes("open")`, or a number, `this.number("qty")`, in one place (`Thing`), in place of the `=== "1"` and
+  `Number(…)` written by hand in `src/` and every example.
+
 - **A list is reset, and an item asks before it goes, by a second tap** (Peter's plan, in `todo.md`, now done and
   gone). `Thing` has `twice(trigger, write, sure)`: tapped once a button says `sure` (its part `armed`, filled red
   as a dialog's default is) and tapped again it writes; left, Escape or three seconds put it back. `drop(label,

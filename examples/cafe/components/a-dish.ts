@@ -23,9 +23,7 @@ export class ADish extends Thing {
     const priceButton = this.$("price");
     const penceField = this.$<HTMLInputElement>("pence");
     words.addEventListener("click", () =>
-      this.dispatchEvent(
-        new CustomEvent("add-dish", { detail: { dish: Number(this.getAttribute("key")) }, bubbles: true }),
-      ),
+      this.dispatchEvent(new CustomEvent("add-dish", { detail: { dish: this.number("key") }, bubbles: true })),
     );
     const naming = (on: boolean) => ((nameField.hidden = !on), (words.hidden = on));
     this.$("rename").addEventListener("click", () => {

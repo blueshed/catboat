@@ -14,14 +14,14 @@ export class ACategory extends Thing {
     const add = this.$<HTMLInputElement>("add");
     add.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing || !add.value.trim()) return;
-      void this.doc.write("a-product", null, { name: add.value.trim(), category: Number(this.getAttribute("key")) });
+      void this.doc.write("a-product", null, { name: add.value.trim(), category: this.number("key") });
       add.value = "";
     });
   }
   render() {
     this.$("title").textContent = this.getAttribute("name");
     this.$("whose").textContent = this.getAttribute("description");
-    this.$("add").hidden = this.getAttribute("mine") !== "1";
+    this.$("add").hidden = !this.yes("mine");
   }
 }
 define("a-category", ACategory);

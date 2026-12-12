@@ -38,16 +38,22 @@ From a page: no `key` adds, no `fields` deletes, some of its fields change it. T
 fields, or `"fields": null` when it has gone. A message from a page loaded before the library said `key` and
 `fields` (one with `id` or `body`) is refused, and the page told to load again: by those words an edit would
 be an add. A write that is refused, or changes nothing, is
-answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`.
-A page opens a doc with `{ "open": "list/1" }` (with `rev`, when the page arrived already
-filled) and is told what is there in the same words — or nothing, if its `rev` still holds.
+answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
+carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
+published, or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
+done, or why not, and the refusal is a `no` event on the thing that asked.
+A page opens a doc with `{ "open": "list/1" }` and is told what is there in the same words, the last of them
+with the doc's `rev`; the last message of every change carries it too. A page that holds the doc already (it
+arrived filled, or its socket came back) opens it with its `rev`, and is told nothing if it still holds, or
+`{ "doc", "rev", "things": […] }`, its top whole, which the page puts right by key where it stands.
 
 ### Things in things
 
 A field that holds a thing (`{ kind, key, fields }`) or a list of things is rendered as child elements
 inside its holder's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a thing between a
 holder and the doc's top moves the existing DOM element in place, and editing a held thing sends
-only that thing (`held: 1`) without re-sending its parent.
+only that thing (`held: 1`) without re-sending its parent. A thing new at the top says what it comes `after`
+there (`null`: first), as the doc's JSON orders them, unless it is last.
 
 ```mermaid
 flowchart LR

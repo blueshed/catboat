@@ -19,7 +19,7 @@ export class ASum extends Thing {
     this.$<HTMLAnchorElement>("open").href = to(`employee/${a("employee")}`);
     this.$("state").textContent = a("month");
     this.$("words").textContent = a("name");
-    this.$("whose").textContent = a("orders") === "1" ? "1 order" : `${a("orders")} orders`;
+    this.$("whose").textContent = this.number("orders") === 1 ? "1 order" : `${a("orders")} orders`;
     this.$("figure").textContent = money(a("total"));
   }
 }

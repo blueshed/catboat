@@ -89,8 +89,10 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 A page names the what of each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server
 for the who its link says, and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
-then on whatever is published to it reaches that page. A `rev` that still matches is sent nothing more. Leaving a
-doc, or closing the websocket, unsubscribes it.
+then on whatever is published to it reaches that page. A `rev` that still matches is sent nothing more; one that
+doesn't is sent the doc's top whole, in one message, which the page puts right where it stands (11). A websocket
+that comes back subscribes again with the `rev` each doc was last published with. Leaving a doc, or closing the
+websocket, unsubscribes it.
 
 ### 2. The query
 
@@ -122,7 +124,10 @@ stylesheet styles. What it holds shows where its display has a `<slot>`. It neve
 A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. The doc's
 element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's what. An
 add is asked of the doc's element itself, with no key. While the doc's websocket is lost or its link opens nothing
-(7), its element can't be used, and a write is refused in words, never kept to be sent later.
+(7), its element can't be used, and a write is refused in words, never kept to be sent later. A write carries a
+mark of the page's own, and is answered with it, to that page alone: done, once what it changed has been
+published (10), or refused in words, which the doc's element says on the component that asked. What changed is
+never the answer: it is published, to every page alike.
 
 ### 7. The websocket
 
@@ -153,17 +158,20 @@ could have changed is known from the queries and their JSON alone.
 
 A doc's delta is published to the doc, the topic each page that subscribed to it (1) is on, and to no other: a
 thing whole, or gone. The topic is the doc, its who as well as its what, because the query answers each who as
-they may see it. A thing held inside another is published where it stands. Where a new thing stands among the
-others, as its query orders them (2), and the doc's `rev` after the delta, are what the publish may give more of
-(todos 68 and 75): each is known from the query, and neither is asked of the app.
+they may see it. A thing held inside another is published where it stands. A thing new at the doc's top says where it stands
+among the others, as its query orders them (2): after the thing before it, or first (`after`), and nothing where
+it is last. The last message of a delta carries the doc's `rev` after it. Each is known from the query, and none
+is asked of the app.
 
 ### 11. The DOM change
 
 A message changes the elements of its thing wherever they stand in the doc: a new thing is added, a changed one
 has its attributes and children set as the mapping (4) says, and one gone is removed. An attribute that says what
-it said is not touched. A new thing at the doc's top is put at its end, until the publish says where it stands
-(todo 68); a page whose websocket comes back empties its doc and is sent it whole, until it is put right by key in
-place (todo 75).
+it said is not touched; one drawn from a field no longer said is taken away, and any other (the page's, the
+element's own) is left. A new thing at the doc's top is put where the publish says it stands, and
+last where it says nothing. A doc sent whole is put right by key, in place: each thing kept where it can be and
+drawn, in the order it says, and one no longer there removed. Nothing is emptied, so what someone is typing, a
+dialog and where the page is scrolled stay.
 
 ### 12. The web component, again
 

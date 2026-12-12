@@ -10,7 +10,7 @@ export class ATicketLine extends Thing {
     super(display);
   }
   render() {
-    this.style.order = String(Number(this.getAttribute("ticket") ?? 0) * 2 + 1);
+    this.style.order = String((this.number("ticket") ?? 0) * 2 + 1);
     this.$("qty").textContent = `${this.getAttribute("qty") ?? 1}×`;
     this.$("words").textContent = this.getAttribute("name");
   }

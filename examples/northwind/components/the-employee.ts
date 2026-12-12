@@ -47,7 +47,7 @@ export class TheEmployee extends Thing {
     this.$("role").textContent = a("title");
     const boss = this.$<HTMLAnchorElement>("boss");
     boss.textContent = a("boss") ?? "nobody";
-    link(boss, a("up") === "1" ? `employee/${a("reports_to")}` : null);
+    link(boss, this.yes("up") ? `employee/${a("reports_to")}` : null);
     // who reports to whom: a choice for the VP, else the name of whom they report to
     const select = this.$<HTMLSelectElement>("choice");
     const bosses = JSON.parse(a("bosses") ?? "[]") as { id: number; name: string }[];
@@ -58,7 +58,7 @@ export class TheEmployee extends Thing {
     );
     this.fillIn(select, a("reports_to") ?? "");
     // the VP reports to nobody, and that isn't a choice
-    select.hidden = a("top") !== "1" || !a("reports_to");
+    select.hidden = !this.yes("top") || !a("reports_to");
     boss.hidden = !select.hidden;
     // each particular whole on its line: it breaks between them, never inside a phone number or a date
     const bits = [
@@ -74,7 +74,7 @@ export class TheEmployee extends Thing {
       }),
     );
     this.$("notes").textContent = a("notes");
-    this.$("invite").hidden = a("member") === "1" || a("me") === "1";
+    this.$("invite").hidden = this.yes("member") || this.yes("me");
   }
 }
 define("the-employee", TheEmployee);

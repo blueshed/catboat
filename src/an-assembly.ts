@@ -40,7 +40,7 @@ export class AnAssembly extends Thing {
 
   constructor() {
     super(display);
-    const approve = () => this.write({ approved: Number(this.getAttribute("version") ?? 1) });
+    const approve = () => this.write({ approved: this.number("version") ?? 1 });
     for (const button of this.root.querySelectorAll(`[part~="approve"]`)) button.addEventListener("click", approve);
     this.$("try").addEventListener("click", () => this.show());
     // said after it closes: opened again since, it stays as it is
@@ -71,7 +71,7 @@ export class AnAssembly extends Thing {
   /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it. */
   readonly #heard = (e: MessageEvent) => {
     if (e.source !== this.#frame.contentWindow) return;
-    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: Number(this.getAttribute("key")) });
+    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.number("key") });
     // the page with it, settled: it runs, or what failed
     if (Array.isArray(e.data?.ran)) {
       const fails = e.data.ran.length > 0;

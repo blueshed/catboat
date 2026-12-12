@@ -48,11 +48,11 @@ define("a-sum", ASum);
 
 ## From fields to element
 
-- Each of its fields is an attribute, as text. Read a truth as `getAttribute("open") === "1"`, because `"0"`
-  is text, and true.
+- Each of its fields is an attribute, as text. Read a truth as `this.yes("open")` (it says `1`: `"0"` is text,
+  and true) and a number as `this.number("qty")` (null where it says nothing).
 - Its key is its `key` attribute.
-- A field that is null or absent has no attribute: read `this.getAttribute(k) ?? …`. Each drawing takes away any
-  attribute its fields don't say.
+- A field that is null or absent has no attribute: read `this.getAttribute(k) ?? …`. Each drawing takes away an
+  attribute it drew that its fields no longer say, and leaves any other: the page's, or the element's own.
 - An object or a list that isn't things is JSON text: `JSON.parse(this.getAttribute("shippers") ?? "[]")`.
 - A thing it holds is a child element, drawn by its own element. Show held things with a `<slot>` in the display.
   Without one, they are there but not seen.
@@ -70,7 +70,9 @@ define("a-sum", ASum);
 ## Writing, and asking first
 
 - An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields, and
-  `this.write(null)` asks it to take it away. A thing held writes where it stands, by its own kind and key.
+  `this.write(null)` asks it to take it away. A thing held writes where it stands, by its own kind and key. It
+  answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
+  back what it showed.
 - `drop(label)` in the display is a × that writes `null` at once. Put `asks(question, sure)` in the display too, and
   × asks first, in a `<dialog>`.
 - `this.ask(button, write, label)` asks before any write. The-order's Ship is
@@ -88,7 +90,7 @@ define("a-sum", ASum);
 The trigger decides, the fields say it, and the element shows it. Hide or grey what the fields say can't be:
 
 ```ts
-const open = this.getAttribute("open") === "1";
+const open = this.yes("open");
 input.readOnly = !open;
 this.$("drop").hidden = !open;
 ```

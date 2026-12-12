@@ -15,7 +15,7 @@ export class TheSpec extends Thing {
     this.names(this.$("name"));
   }
   render() {
-    this.named(this.$("name"), this.getAttribute("mine") === "1");
+    this.named(this.$("name"), this.yes("mine"));
   }
 }
 define("the-spec", TheSpec);
