@@ -1,3 +1,17 @@
+## What can be done here
+
+Whoever gave you this door may know nothing of it yet. Before you write anything, read `code`, and tell them, in a
+few words of their own, not these:
+
+- what this is: an app that grows by changes you write, each tried by them on a copy of what is kept, and
+  everyone's only once they approve it;
+- what is here now (with nothing in `code` but its tables, nothing: a blank page), and what it could become:
+  anything a few people keep and share, such as a shopping list, a board of tasks that wait on each other, or a
+  page that shows the time, built a step at a time;
+- and ask what they want, and who will use it with them.
+
+Then write the first change, small, for them to try.
+
 ## The app itself
 
 This app is grown from blank by assemblies kept in its store, and you may write one. An assembly is a migration

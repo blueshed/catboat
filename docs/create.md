@@ -1,0 +1,119 @@
+# Starting an app with `bun create`
+
+How someone starts a [blank](../examples/blank/) app with one command, without cloning the library's repo or
+publishing to npm. What blank and its assemblies are is in the [specification](spec.md); how each part works is
+the [guide](guide.md).
+
+## Why not `bun create blueshed/lightsail`
+
+Running `bun create` directly against this repo breaks in two ways:
+
+1. **Package self-references break.** `bun create` rewrites `"name"` in [package.json](../package.json) from
+   `"lightsail"` to the target folder's name. Every example imports the library through `"exports"` under the
+   name `"lightsail"` (`lightsail/app`, `lightsail/doc`, `lightsail/page.css`…); renaming `"name"` breaks those
+   imports.
+2. **The library's repo lands in the app.** `bun create` downloads the whole default branch: `src/`, `tests/`,
+   `docs/`, `feedback/`, `CHANGELOG.md`, `todo.jsonl`, all five examples, and [bunfig.toml](../bunfig.toml) with
+   its 100% coverage threshold.
+
+## A companion template repo
+
+Blank's own code stays here, and the library gives it as `lightsail/blank` (`examples/blank/server.ts`, with its
+page, look and favicon beside it). The template, `blueshed/blank`, is a small repo of its own that depends on
+this one through GitHub and starts blank where it is:
+
+```bash
+bun create blueshed/blank my-app
+cd my-app
+bun run dev
+```
+
+`bun create` downloads the template, sets `"name"` in its `package.json` to `my-app`, runs `bun install`, and
+starts git. No npm publish is needed: Bun installs `"lightsail": "github:blueshed/lightsail#v0.1.0"`, and an
+import resolves through [package.json](../package.json)'s `"exports"` as TypeScript and CSS, with no build step.
+A fix to blank's page reaches an app when its tag is moved on; nothing of blank is copied into it.
+
+### Files in the template repo
+
+- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), and on
+  your own machine says the first member's link and the agent's door, as `examples/blank/main.ts` does.
+- `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), lightsail at
+  its tag, and `@types/bun`.
+- `tsconfig.json`: this repo's, and lightsail's declarations of `.sql` and `.md` imports
+  (`node_modules/lightsail/src/*.d.ts`), which a type check of the app doesn't otherwise see.
+- `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `PORT`, `BLANK`, `FILES`,
+  `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
+- `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
+- `README.md`: starting it, giving an agent the door, and getting in on Railway.
+
+`"private": true` in [package.json](../package.json) only stops `npm publish`; it doesn't stop a GitHub install.
+
+## Try it on Railway
+
+The same template repo can be a Railway template, with a **Deploy on Railway** button in its README: one click
+makes a running blank, with a store of its own, in the visitor's own Railway account. What to set up is what live
+blank runs on now (the `blank` service of the `simple` project), with each secret made for whoever deploys it.
+
+### The template
+
+One service, from the template repo:
+
+- **Start command:** `bun main.ts`, with `NODE_ENV` set below (live blank, run from this repo, is
+  `bun examples/blank/main.ts`).
+- **A volume** mounted at `/data`: the store and its files live there, and survive a redeploy.
+- **Variables:**
+
+  | Variable       | Value                | Why                                                                    |
+  | -------------- | -------------------- | ---------------------------------------------------------------------- |
+  | `NODE_ENV`     | `production`         | no default tokens, and no link printed at the start                    |
+  | `BLANK`        | `/data/blank.sqlite` | the store, on the volume                                               |
+  | `FILES`        | `/data/files`        | the files people keep, on the volume                                   |
+  | `ROOT_TOKEN`   | `${{secret(32)}}`    | the first member's link, `/in/<ROOT_TOKEN>`: made anew for each deploy |
+  | `WRITER_TOKEN` | `${{secret(32)}}`    | the agent's door, `/mcp/<WRITER_TOKEN>`, that writes assemblies        |
+  | `LINK_KEY`     | `${{secret(32)}}`    | links sealed in the store (unsaid, they are kept as they are)          |
+
+  `${{secret(32)}}` is a Railway template function: each deploy gets its own random value. Live blank sets no
+  `LINK_KEY`; a template should.
+
+Build the template by hand in Railway's template editor. `railway templates create` makes one from an existing
+project, but the `simple` project holds lists too, and live's tokens: if the variables' values come with it, they
+are someone else's way in. Whichever way it is made, every secret in it is a `${{secret(32)}}` before it is
+published.
+
+### After the click
+
+Production prints no link, so the template's description says how in: open the service's **Variables** in
+Railway, copy `ROOT_TOKEN`, and go to `https://<the service's domain>/in/<ROOT_TOKEN>`. An agent is given
+`https://<the service's domain>/mcp/<WRITER_TOKEN>` as its door.
+
+### What a visitor's account allows
+
+From Railway's pricing pages (December 2026):
+
+- A new account has a 30-day trial with a one-time $5, then the Free plan: $5 of use a month, no card.
+- Free and trial accounts have one volume of 0.5 GB: enough for a store of lists and their words, not for many
+  pictures.
+- On the Free plan a service sleeps after 5 to 10 minutes with nothing going out, and wakes on the next request.
+  Railway counts a WebSocket held open as staying awake; a page left open holds one.
+- Volumes made on a trial account are deleted 30 days after its credits end, unless the account is upgraded.
+- A deploy runs from the template's repo until the visitor ejects it (**Upstream Repo** in the service's
+  settings) into a copy of their own.
+- A published open-source template earns a share of what its deploys spend (Railway's kickback program).
+
+## Checklist before sharing
+
+Walk this in a fresh folder as a visitor (not inside this repo), once `v0.1.0` is pushed:
+
+1. Run `bun create blueshed/blank try-blank && cd try-blank`.
+2. Confirm `bun install` fetches `github:blueshed/lightsail#v0.1.0`, and see whether it installs lightsail's
+   `devDependencies` (`@happy-dom/global-registrator`): installed from a folder (`file:`), it does.
+3. Run `bun run dev` and open the printed link; `bun check` finds no type errors.
+4. Give an MCP client the printed door (`claude mcp add --transport http blank <door>`), ask it to write an
+   assembly, click **Try** to see it in the frame, and click **Approve**.
+5. Start it as production (`NODE_ENV=production ROOT_TOKEN=… WRITER_TOKEN=… bun run start`): it says only its
+   address; without `ROOT_TOKEN` it won't start.
+6. Deploy it with the Railway template, sign in with `ROOT_TOKEN` from its Variables, and see the store kept on
+   the volume across a redeploy.
+
+Walked from a folder install of this repo (12 Dec 2026): steps 3 to 5 hold, but for **Approve**, which is a
+person's; the favicon is bundled from inside `node_modules`.

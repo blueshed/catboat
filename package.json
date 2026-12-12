@@ -46,6 +46,7 @@
     "./code": "./src/code.ts",
     "./script": "./src/script.ts",
     "./an-assembly": "./src/an-assembly.ts",
-    "./page.css": "./src/page.css"
+    "./page.css": "./src/page.css",
+    "./blank": "./examples/blank/server.ts"
   }
 }

@@ -1,9 +1,10 @@
 // The page: nothing of its own but a way in. Its web components and styles are the code that is everyone's, kept
 // in the store and drawn as they are told (`lightsail/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
-// places its own; and a refusal is said, and a notice (the last assembly approved), until the app says them its own way.
+// places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
+// and until anything is approved, the way in for an agent.
 import "lightsail/doc";
-import "lightsail/said";
+import { notice, say } from "lightsail/said";
 import "lightsail/code";
 import "lightsail/an-assembly";
 // who's in, and the rows an app's page has of them, as lists' are
@@ -20,3 +21,21 @@ const count = () => {
 };
 new MutationObserver(count).observe($("assemblies"), { childList: true });
 count();
+
+// with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
+// be made here (`lightsail/assemblies`' words)
+const start = () => {
+  const path = document.querySelector("#members > a-link")?.getAttribute("path");
+  const made = document.querySelector("#code > :is(a-migration, a-component, a-style)");
+  $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
+  $("start").hidden = !path || made !== null;
+};
+for (const doc of ["code", "members"])
+  new MutationObserver(start).observe($(doc), { childList: true, subtree: true, attributes: true });
+start();
+$("start-copy").addEventListener("click", () =>
+  navigator.clipboard.writeText($("start-add").textContent!).then(
+    () => notice("Copied: paste it where you run Claude"),
+    () => say("It couldn’t be copied here: select it, and copy it"),
+  ),
+);

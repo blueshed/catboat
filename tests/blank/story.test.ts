@@ -72,6 +72,22 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   $<LightsailDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
   expect($("#no").textContent).toBe("code is named as lists.sql, aisles.step.sql, an-item.js or lists.css");
+  // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
+  await until(() => !$("#start").hidden, "the way in");
+  expect($("#start-add").textContent).toBe(`claude mcp add --transport http blank ${door}`);
+  const copied: string[] = [];
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
+  $("#start-copy").click();
+  await until(() => $("#said").textContent, "copied");
+  expect([copied, $("#said").textContent]).toEqual([
+    [$("#start-add").textContent],
+    "Copied: paste it where you run Claude",
+  ]);
+  // refused by the browser, it says so, as a refusal
+  clipboard.mockImplementation(() => Promise.reject(new Error("not allowed")));
+  $("#start-copy").click();
+  await until(() => $("#no").textContent === "It couldn’t be copied here: select it, and copy it", "the copy refused");
+  clipboard.mockRestore();
 });
 
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
@@ -138,6 +154,8 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
+  // and the way in is gone: the page is lists'
+  expect($("#start").hidden).toBe(true);
   expect(theirs(2).length).toBe(8);
   // and what it says it does is said on the page, as a notice, at its top (todo 51)
   const says = db.query<{ says: string }, []>(`select says from assembly where id = 1`).get()!.says;

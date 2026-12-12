@@ -40,7 +40,8 @@ bun run blank
 ```
 
 This prints two URLs: your login link and an MCP endpoint (`<door>`) for an AI agent. Open your login
-link to see blank: an empty canvas with your avatar menu in the top right. An app grows from blank by
+link to see blank: an empty page with your avatar menu in the top right, and, until anything is approved, the
+command that gives Claude its door. Ask Claude what it can make there. An app grows from blank by
 assemblies, each a migration, web components and a description of the change for agents.
 
 - **With an AI agent (e.g. Claude Code):**
@@ -172,6 +173,7 @@ Set these environment variables in production (see [`.env.example`](.env.example
 - [docs/spec.md](docs/spec.md) — specification of the runtime and building loops, and the words used across the library
 - [docs/guide.md](docs/guide.md) — building apps with Lightsail (views, triggers, components, assemblies, routes, files, MCP)
 - [docs/deferred.md](docs/deferred.md) — what is deliberately not built yet
+- [docs/create.md](docs/create.md) — starting an app with `bun create blueshed/blank`, and trying it on Railway
 - [.claude/skills/lightsail/](.claude/skills/lightsail/SKILL.md) — the skill an AI agent loads to build an app,
   step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
   and the same app written into a blank page
