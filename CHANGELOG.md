@@ -5,6 +5,10 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+Review 024 mended, and blank moved onto it (Peter: "as part of our release we need to update blank too").
+
 - blank is a Railway template, `blank` at [railway.com/deploy/blank-template](https://railway.com/deploy/blank-template),
   with blueshed's mark (Peter: "Use the CLI", "can we use the blueshed svg logo with it?", "Yes, publish it"), and
   [docs/create.md](docs/create.md) says how it was made: from a project of its own, with the plain values and
