@@ -13,7 +13,7 @@ already covers two kinds of filtered reads with no new concept:
 - **Resource-addressed docs:** `order/12`, `table/4`, `list/1`, `spec/1` — the `doc` string _is_
   the parameter, because the SQL view can enumerate every finite resource that exists.
 
-Two existing todos sit right at this edge:
+Two deferred todos sit right at this edge: 14, revisited as §A says, and 26, as §4 says.
 
 - **Todo 14 (`examples/lists/lists.sql`):** `doc = 'list/' || id` can't always be pushed into an
   index on `id` (expression indexes help for child tables; keeping it inside the SQL view matches
@@ -73,29 +73,14 @@ already says it, the todo is named.
 
 ## A. A write's cost that doesn't grow with what's open (todos 14, 122)
 
-After a write each open doc whose view reads a table it changed is asked again (option 2 below), so one list
-open on a thousand pages is still re-read person by person.
+Which docs a write asks again is todo 12, open. Deferred beside it:
 
-1. **Derive reach from the `doc_` SQL views (DBSP delta rules).**
-   From a view's own joins and a changed row (from row triggers), compute which open docs the write
-   could have touched, and ask only those.
-   - **Pro:** nothing declared beside the SQL view (holds `docs/spec.md`'s rule), so nothing to
-     drift out of step.
-   - **Con:** compiling delta queries from arbitrary SQL views is real machinery in `src/`.
-2. **SQLite says what was written.**
-   Triggers name the tables a write changed; a doc's tables are read once from `explain` of its
-   query. Built on 12 Dec (`src/touched.ts`, the guide's "One message, both ways").
-   - **Pro:** nothing for the app to say, and much smaller than full delta compilation.
-   - **Con:** by table, not by row: a tick of milk still asks every open list. That is todo 12, open.
-
-3. **A doc many have open, asked once for them all** (todo 122). One query of its view for every
-   person who has it open (`where doc = ? and who in (…) group by who`), in place of one each.
-   - **Pro:** nothing for the app to say; the view might be worked out once, not a thousand times.
-   - **Con:** a view that searches by `who` may be slower asked for many; only the bench says.
-
-Ruled out by `docs/spec.md`'s rule: asking the app to declare reach beside its SQL views (tried
-with `reach_<table>` and undone on 11 Dec — see todo 12), or splitting `doc` into a name and key
-column (see todo 14).
+- **A doc many have open, asked once for them all (122).** One query of its view for every person who has it open
+  (`where doc = ? and who in (…) group by who`), in place of one each. Nothing for the app to say, and the view
+  might be worked out once, not a thousand times; but a view that searches by `who` may be slower asked for many.
+  Only the bench says.
+- **A doc's name split into a name and a key column (14)** is ruled out by `docs/spec.md`'s rule (§1 says what it
+  would mend).
 
 **When:** an app with more than a few hundred pages open at once, or a doc that many share.
 

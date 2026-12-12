@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **What is deferred and what is a todo are apart in content, not only in number** (Peter: "It's not the numbers
+  its the content"). `docs/deferred.md`'s section A no longer carries todo 12's ways and history (they are its note's):
+  it points to 12, and keeps only what is deferred, 122 and 14. Section 1 says 14 and 26 are deferred, and where each
+  is revisited.
+
 - **Review 023** (`feedback/023-24c2ccc.md`, an outside Gemini, of the fourteen commits since review 022): nine
   findings, todos 136 to 144 (its 135 to 143: 135 was deferred's), each mended (Peter: "please read and implement
   review 023"). Only a member tries an assembly: a guest by an app's own link is told so; a write that says
