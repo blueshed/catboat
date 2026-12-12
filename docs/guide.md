@@ -246,13 +246,17 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the
   same assembly, a version on; only whoever wrote it writes it again or takes it away.
 - **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything): as
-  approving it would, and a start after it. What it did is said beside it (`tried`): that it runs, or how it
-  fails; any rows lost; the tables it makes. One that fails isn't approved until it is written again.
+  approving it would, and a start after it. It is tried once its write is answered (the server's next turn, never
+  inside the write), and again only when its code changes or another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
+  fails; any rows lost; the tables it makes. One that fails isn't approved until it is written again. A draft's SQL
+  runs over every member's rows there, so the copy seals by a throwaway secret, and the words say only what the
+  SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
+  doesn't say".
 - **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a frame of no
   origin of its own (`sandbox="allow-scripts"`), over the page: what the assembly runs there can't reach the page,
   its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the
-  page's socket marked as the assembly's, and the server answers from a copy of the store of that person's own,
-  with the assembly made, made again when it is written again and let go when the page goes. What is written in
+  page's socket marked as the assembly's, and the server answers from a copy of the store of that page's own,
+  with the assembly made, made again when it is written again and let go when the frame closes or the page goes. What is written in
   the frame is kept only in the copy; who's in and the assemblies are not in it. Anyone may try any assembly, and
   the frame says whether the page runs, or what failed.
 - **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s

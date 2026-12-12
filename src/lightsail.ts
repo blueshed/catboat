@@ -382,6 +382,8 @@ export function lightsail(db: Database, secret?: string) {
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
     around: (f: Around) => void arounds.push(f),
+    /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
+    changed: () => void tell(),
     who,
     list,
     holds,

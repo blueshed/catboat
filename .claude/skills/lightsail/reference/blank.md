@@ -49,6 +49,10 @@ Write an assembly with a small script that reads the app's files and calls the d
   `skill([[name, words], …])` the `skill` doc, which another assembly reads back (`words`) and puts its own beside,
   as tasks does beside lists.
 - `bun run blank:forward <door>` writes the assembly that brings a store from before forward.
+- Tasks and aisles are kept as the files an assembly holds (`examples/blank/assemblies/`), read as they are.
+  `bun run blank:out <store> <folder>` takes what is everyone's in a store out to a folder, a file for each name;
+  `bun run blank:in <door> <folder> [says]` writes a folder's `.sql`, `.js` and `.css` in through a door, as one
+  assembly (`examples/blank/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.
 - Blank says a refusal itself, in `#no`, and clears it when a write goes through; `<lightsail-doc>` and
   `<the-members>` are on its page already.
 

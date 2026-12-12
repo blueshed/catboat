@@ -92,7 +92,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="590">The app as it stands</text>
 <text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">47</text>
+<text class="n" x="137.5" y="632">107</text>
 </g>
 <path class="a" d="M245 616 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
@@ -104,7 +104,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="590">The trial</text>
 <text class="s" x="603.5" y="610">3 · trial</text>
-<text class="n" x="603.5" y="632">77 88</text>
+<text class="n" x="603.5" y="632">105 106</text>
 </g>
 <path class="a" d="M711 616 H721" marker-end="url(#h)"/>
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>

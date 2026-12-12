@@ -24,7 +24,8 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and new.fields ->> 'und
 end;
 
 -- Written again by whoever wrote it, it is the same assembly, a version on: its code is what it says now (a name
--- left out is no longer in it; '' still takes one away), and it is tried again.
+-- left out is no longer in it; '' still takes one away), and it is tried again if its code changed: what it
+-- says of itself is not tried.
 create trigger write_assembly_again instead of update on doc_assemblies
 when old.kind = 'an-assembly' and new.fields ->> 'approved' is null
   and (new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says') begin
@@ -38,7 +39,8 @@ when old.kind = 'an-assembly' and new.fields ->> 'approved' is null
   delete from assembly_code where assembly = old.key and new.fields -> 'code' is not old.fields -> 'code';
   insert into assembly_code (assembly, name, code)
     select old.key, key, coalesce(value, '') from json_each(new.fields, '$.code') where new.fields -> 'code' is not old.fields -> 'code';
-  update assembly set says = new.fields ->> 'says', version = version + 1, tried = null,
+  update assembly set says = new.fields ->> 'says', version = version + 1,
+    tried = iif(new.fields -> 'code' is not old.fields -> 'code', null, tried),
     via = (select label from member_links where who = old.who and label is not null),
     at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
     where id = old.key;
@@ -53,7 +55,8 @@ when old.kind = 'an-assembly' and new.fields ->> 'approved' is not null begin
   select raise(abort, 'an assembly is approved, or written again: not both at once')
     where new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says';
   select raise(abort, 'it has been written again since: look at it again') where new.fields ->> 'approved' is not old.fields ->> 'version';
-  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.fields ->> 'tried' is null or old.fields ->> 'tried' glob 'It fails*';
+  select raise(abort, 'it is being tried on a copy of the store: look again in a moment') where old.fields ->> 'tried' is null;
+  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.fields ->> 'tried' glob 'It fails*';
   update assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
     approver = (select member from asks where who = old.who),
     turn = (select coalesce(max(turn), 0) + 1 from assembly)

@@ -19,7 +19,7 @@ import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
 import { forward, has } from "./forward.ts";
-import { type Lightsail, lightsail, No, type Who, type Write } from "./lightsail.ts";
+import { type Lightsail, lightsail, No, viewOf, type Who, type Write } from "./lightsail.ts";
 import { renamed, renamedWords } from "./renamed.ts";
 import { type Script, script } from "./script.ts";
 
@@ -43,6 +43,31 @@ function copy(db: Database, remake: Remake) {
   for (const { name } of kept.all())
     it.run(`update "${name}" set token = seal('copy.' || lower(hex(randomblob(16)))) where token is not null`);
   return it;
+}
+
+/** Whether words are written in the store's SQL or an assembly's code, quoted as SQL quotes them: a value read
+ * from a row isn't, unless its writer knew it already. */
+const written = (on: Database, words: string) => {
+  const quoted = `'${words.replaceAll("'", "''")}'`;
+  return (
+    on
+      .query(
+        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from assembly_code where instr(code, ?1)`,
+      )
+      .get(quoted) != null
+  );
+};
+
+/** What SQLite said of a fault, in words a writer may read: a trial runs a draft's SQL over every member's rows,
+ * and SQL can put any value it reads in a rule's words (`raise`) or in what SQLite quotes back (a JSON path), so
+ * those are said only where its SQL says them (todo 88). */
+function fit(on: Database, e: unknown) {
+  const { code, message } = e as { code?: string; message: string };
+  if (code === "SQLITE_CONSTRAINT_TRIGGER")
+    return written(on, message) ? message : "a rule refused it, in words its SQL doesn't say";
+  return message.replace(/'((?:[^']|'')*)'/g, (all, words: string) =>
+    written(on, words.replaceAll("''", "'")) ? all : "'…'",
+  );
 }
 
 /** The tables as they were when each name written was an assembly of its own, for a store brought forward from before
@@ -201,7 +226,7 @@ export function assemblies(db: Database, sql: string) {
       try {
         on.run(code);
       } catch (e) {
-        throw new No(`${name}: ${(e as Error).message}`);
+        throw new No(`${name}: ${fit(on, e)}`);
       }
       on.run(`insert into brought_forward (step) values (?)`, [`assembly ${assembly}: ${name}`]);
     }
@@ -212,7 +237,7 @@ export function assemblies(db: Database, sql: string) {
     try {
       remake(on);
     } catch (e) {
-      throw new No(`its SQL: ${(e as Error).message}`);
+      throw new No(`its SQL: ${fit(on, e)}`);
     }
   }
 
@@ -246,7 +271,7 @@ export function assemblies(db: Database, sql: string) {
       apply(remake, on, assembly);
       // and a start after it, which runs its SQL again
       again(remake, on);
-      const fault = twice(on);
+      const fault = twice(on, true);
       if (fault) throw new Error(fault);
       const after = rows(on);
       const lost = [...before]
@@ -271,8 +296,10 @@ export function assemblies(db: Database, sql: string) {
     }
   }
 
-  /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. */
-  function twice(on: Database) {
+  /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. Said of a trial
+   * (`fit`), its key and its doc's name are values read from rows: it says its kind, where its SQL does, and the
+   * doc's view. */
+  function twice(on: Database, trial = false) {
     const docs = on
       .query<{ doc: string; things: string }, []>(
         `select doc, json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
@@ -281,7 +308,11 @@ export function assemblies(db: Database, sql: string) {
       .all();
     for (const { doc, things } of docs) {
       const t = said(JSON.parse(things));
-      if (t) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
+      if (!t) continue;
+      if (!trial) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
+      const view = viewOf(doc);
+      const there = on.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+      return `${written(on, t.kind) ? t.kind : "a thing"} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
     }
   }
 
@@ -348,8 +379,14 @@ export function assemblies(db: Database, sql: string) {
           for (const { on } of trying.values()) on.close();
           trying.clear();
         } else run();
-        untried();
+        // tried after the write is answered, not in it: what it did is told as any change is
+        due ??= setTimeout(() => {
+          due = undefined;
+          untried();
+          s.changed();
+        });
       });
+      let due: ReturnType<typeof setTimeout> | undefined;
       // and what was written before this start, and not tried
       const untried = () => {
         for (const { id } of db
@@ -359,22 +396,27 @@ export function assemblies(db: Database, sql: string) {
       };
       untried();
 
-      // Each person trying an assembly has a copy of the store of their own, with it made: one at a time, made
-      // again when the assembly is written again, and let go with their page. In it they do what their agent may
-      // (no link opens anything there), and never with who's in or the assemblies.
+      // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
+      // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
+      // does what their agent may (no link opens anything there), and never with who's in or the assemblies.
       type Trying = { assembly: Who; version: number; on: Database; t: Lightsail };
-      const trying = new Map<Who, Trying>();
+      const { message, close } = s.websocket;
+      type Socket = Parameters<typeof message>[0];
+      const trying = new Map<Socket, Trying>();
+      const letGo = (ws: Socket) => {
+        trying.get(ws)?.on.close();
+        trying.delete(ws);
+      };
       const own = db.query<{ who: Who }, [string]>(`select who from link where token = ? and label is null`);
       const version = db.query<{ version: number }, [Who]>(
         `select version from assembly where id = ? and approved is null`,
       );
-      function copyFor(me: Who, assembly: Who) {
+      function copyFor(ws: Socket, assembly: Who) {
         const at = version.get(assembly);
         if (!at) throw new No("that assembly isn't there to try: it is approved, or taken away");
-        const had = trying.get(me);
+        const had = trying.get(ws);
         if (had && had.assembly === assembly && had.version === at.version) return had.t;
-        had?.on.close();
-        trying.delete(me);
+        letGo(ws);
         const on = copy(db, remake);
         try {
           apply(remake, on, assembly);
@@ -383,11 +425,9 @@ export function assemblies(db: Database, sql: string) {
           throw e;
         }
         const t = lightsail(on);
-        trying.set(me, { assembly, version: at.version, on, t });
+        trying.set(ws, { assembly, version: at.version, on, t });
         return t;
       }
-      const { message, close } = s.websocket;
-      type Socket = Parameters<typeof message>[0];
       s.websocket.message = (ws: Socket, text: string | Buffer) => {
         let m: Record<string, any> | undefined;
         try {
@@ -396,6 +436,8 @@ export function assemblies(db: Database, sql: string) {
         if (m?.try == null) return message(ws, text);
         const me = own.get(ws.data.link)?.who;
         if (me == null) return message(ws, text);
+        // its frame closed: its copy goes
+        if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
         const doc = m.open ?? m.close ?? m.doc;
         // who's in and the assemblies are not in a frame: opened, there is nothing; written, it is refused
@@ -406,7 +448,7 @@ export function assemblies(db: Database, sql: string) {
         if (kept && m.open != null) return void opened();
         try {
           if (kept) throw new No("an assembly is tried without who's in, or the assemblies");
-          const t = copyFor(me, m.try);
+          const t = copyFor(ws, m.try);
           if (typeof m.close === "string") return t.close(me, [m.close]);
           if (typeof m.open === "string") {
             for (const thing of t.open(me, m.open)) tell({ doc: m.open, ...thing });
@@ -419,9 +461,7 @@ export function assemblies(db: Database, sql: string) {
         }
       };
       s.websocket.close = (ws: Socket) => {
-        const me = own.get(ws.data.link)?.who ?? ws.data.who;
-        trying.get(me)?.on.close();
-        trying.delete(me);
+        letGo(ws);
         close(ws);
       };
 

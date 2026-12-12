@@ -37,6 +37,16 @@ async function agent(name: string, args: object) {
   });
   return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
 }
+/** An assembly written through the door is answered before it is tried: read again a moment after, as an agent
+ * does, it says what it did. */
+async function tried(told: string) {
+  type Said = { key: number; fields: { tried: string | null } };
+  const [written] = JSON.parse(told) as [Said];
+  expect(written.fields.tried).toBeNull();
+  await Bun.sleep(5);
+  return (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find((a) => a.key === written.key)!
+    .fields.tried;
+}
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
@@ -144,8 +154,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
   // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
-  const told = await aisles(door);
-  expect(JSON.parse(told)[0].fields.tried).toBe(
+  expect(await tried(await aisles(door))).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
@@ -200,8 +209,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
-  const told = await tasks(door);
-  expect(JSON.parse(told)[0].fields.tried).toBe(
+  expect(await tried(await tasks(door))).toBe(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
   );
   part($("#assemblies > an-assembly"), "approve").click();

@@ -71,7 +71,12 @@ test("a page from before shows nobody its lists or tasks, though their rows are 
 });
 
 test("brought forward by one assembly, approved: its lists and tasks are seen, and written, again", async () => {
-  expect(await write(door)).toContain("It runs on a copy of the store");
+  await write(door);
+  // tried once its write is answered
+  await Bun.sleep(5);
+  expect(db.query(`select tried from assembly where approved is null`).get()).toEqual({
+    tried: expect.stringContaining("It runs on a copy of the store"),
+  });
   const d = db.query<{ id: number; version: number }, []>(`select id, version from assembly where approved is null`);
   const { id, version } = d.get()!;
   const names = db.query<{ name: string }, [number]>(`select name from assembly_code where assembly = ? order by name`);
@@ -91,6 +96,7 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
     "tasks.md",
     "tasks.sql",
     "the-task.js",
+    "when.js",
   ]);
   const held = (name: string) =>
     db

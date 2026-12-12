@@ -227,19 +227,22 @@ and one that had only steps is not taken back.
 
 ### 3. The trial
 
-Each version written is tried at once on a copy of the store, with no link that opens anything there: made
-everyone's as approving it would, then started again. What it did is said beside it (`tried`): that it runs, or
+Each version whose code is new is tried on a copy of the store once its write is answered, with no link that
+opens anything there: made everyone's as approving it would, then started again. What it did is told as any change
+is, and until then it isn't approved. What it did is said beside it (`tried`): that it runs, or
 how it fails, in words; the rows each table lost or gained, and the tables new. It fails on a web component that
 doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
 circle; on a thing a doc says twice differently; on a row pointing at one that isn't there; and where the store
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
-fail it.
+fail it. The copy seals by a secret of its own, so nothing sealed in the store opens there. Its words say no value
+read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
+twice by its kind and its doc's view (todo 105: that it fails or runs is still said).
 
 ### 4. The frame
 
 A person who asks sees the page as it would be with the assembly, in a frame with no origin of its own, over their
 own page. The frame's websocket is the page holding it, and the server answers it from a copy of the store of that
-person's own, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
+page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
 copy; who's in and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
 or what failed.
 

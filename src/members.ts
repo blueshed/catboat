@@ -33,6 +33,9 @@ function docs(on: Database) {
   );
 }
 
+/** What a copy of a store seals with, where the store is sealed: one for every copy, made new at each start. */
+const COPY = crypto.randomUUID();
+
 /** The app's SQL: as it is, or as a store says it (`lightsail/assemblies`: what is everyone's of its migrations). */
 type SQL = string | ((on: Database) => string);
 
@@ -94,8 +97,8 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
       on.run(said_(rules));
       docs(on);
     },
-    // a copy of the store opens and seals links as the store does
-    { ready: (on: Database) => void seals(on, secret ?? "") },
+    // a copy of the store seals links as the store does, by a secret of its own: it opens none of the store's
+    { ready: (on: Database) => void seals(on, secret && COPY) },
   );
   remake(db);
 

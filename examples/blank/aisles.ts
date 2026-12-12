@@ -4,6 +4,14 @@
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
 // look. An item in no aisle stands in the list as it did.
 
+/** Aisles' own code, each in its file (`assemblies/aisles/`): the step that makes the table, the triggers put at
+ * lists' SQL's end, an aisle's web component, and its look. What it changes of lists' own is changed here. */
+const own = async (name: string) =>
+  (await Bun.file(new URL(`assemblies/aisles/${name}`, import.meta.url)).text()).trimEnd();
+const [STEP, END, AISLE, CSS] = await Promise.all(
+  ["aisles.step.sql", "lists-end.sql", "an-aisle.js", "aisles.css"].map(own),
+);
+
 /** Put in, beside what is there: and what isn't there, said. */
 const at = (what: string) => (text: string, where: string, put: string) => {
   if (!text.includes(where)) throw new Error(`${what} has no ${JSON.stringify(where)} for aisles to go by`);
@@ -38,36 +46,11 @@ select a.who, 'list/' || h.list, 'a-share'`,
     "  delete from item where list = old.key;\n",
     "  delete from item where list = old.key;\n  delete from aisle where list = old.key;\n",
   );
-  sql = sql.concat(`
-
--- An item is put in an aisle by the aisle's name, which makes it if its list has none of that name; named
--- nothing, it is in none.
-drop trigger if exists aisle_item;
-create trigger aisle_item instead of update on doc_list when new.kind = 'an-item' and new.fields ->> 'aisle' is not null
-begin
-  insert into aisle (list, name)
-    select i.list, trim(new.fields ->> 'aisle') from item i
-    where i.id = old.key and trim(new.fields ->> 'aisle') <> ''
-      and not exists (select 1 from aisle where list = i.list and name = trim(new.fields ->> 'aisle'));
-  update item set aisle = (select id from aisle where list = item.list and name = trim(new.fields ->> 'aisle'))
-    where id = old.key and aisle is not (select id from aisle where list = item.list and name = trim(new.fields ->> 'aisle'));
-end;
-
--- An aisle is named where it stands.
-drop trigger if exists name_aisle;
-create trigger name_aisle instead of update on doc_list when new.kind = 'an-aisle' begin
-  update aisle set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
-end;
-`);
+  sql = sql.concat(`\n\n${END}\n`);
   return {
     says: "A list has aisles, and an aisle holds its items: an item is put in one by its name.",
     code: {
-      "aisles.step.sql": `create table aisle (
-  id integer primary key,
-  list integer references list,
-  name constraint "an aisle needs a name" check (name is not null and trim(name) <> '')
-);
-alter table item add column aisle integer references aisle;`,
+      "aisles.step.sql": STEP!,
       "lists.sql": sql,
       // an item's aisle, written beside it: a name puts it in that aisle, and nothing takes it out
       "an-item.js": [
@@ -82,43 +65,8 @@ alter table item add column aisle integer references aisle;`,
         ["super(display);", 'super(display);\n    this.names(this.$("aisle"), "aisle", true);'],
         ["render() {", 'render() {\n    this.named(this.$("aisle"), true, "aisle");'],
       ].reduce((code, [where, put]) => at("lists' item")(code, where!, put!), item),
-      "an-aisle.js": `const { Thing, define, template } = lightsail;
-const display = template(\`<input part="name" aria-label="Aisle" /><slot></slot>\`);
-/** An aisle: its name, written where it stands, and the items it holds. */
-define("an-aisle", class extends Thing {
-  static observedAttributes = ["name"];
-  constructor() {
-    super(display);
-    this.names(this.$("name"));
-  }
-  render() {
-    this.named(this.$("name"), true);
-  }
-});`,
-      "aisles.css": `/* an aisle: its name over the items it holds */
-an-aisle {
-  order: 1;
-  flex-direction: column;
-  align-items: stretch;
-  padding-inline: 0;
-}
-/* an item's aisle, beside it: quiet until it is written in */
-an-item::part(aisle) {
-  font-size: 0.8rem;
-  opacity: 0.6;
-  margin-inline-start: auto;
-}
-an-item::part(aisle):focus {
-  opacity: 1;
-}
-an-aisle::part(name) {
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  opacity: 0.7;
-  padding-inline: 0.5rem;
-}`,
+      "an-aisle.js": AISLE!,
+      "aisles.css": CSS!,
     },
   };
 }

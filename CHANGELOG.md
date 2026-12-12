@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+- **A store's code is taken out to files, and written into another** (todo 47). What an agent wrote into one
+  store alone stayed there: aisles were in the live store and nowhere else. `bun run blank:out <store> <folder>`
+  takes what is everyone's in a store out to a folder, a file for each name, and `bun run blank:in <door> <folder>`
+  writes a folder's `.sql`, `.js` and `.css` in through a door, as one assembly, tried there and approved by a
+  person as any other (`examples/blank/carry.ts`). Blank's tasks and aisles are kept as those files
+  (`examples/blank/assemblies/`), not strings in a script. The live store's 9 Dec aisles are written over by the
+  repo's, as Peter chose, once main is live: todo 107.
+
+- **Trying an assembly no longer holds up its write** (todo 77, from review 015). It was tried inside the
+  writer's write: with Northwind in, 71 ms the server waited, every time it was written, its words alone too. Now
+  it is tried once its write is answered, on the server's next turn (Peter chose this over a Worker), and what it
+  did is told as any change is; until then it can't be approved ("it is being tried on a copy of the store: look
+  again in a moment"). It is tried again only when its code changes, or another is approved. A copy tried in a
+  frame is the page's own, not the member's, and goes when its frame closes. An agent's write of one is answered
+  with `tried` empty, and the door's words say to read `assemblies` again. That a trial reads every doc for a thing
+  said twice is todo 106.
+
+- **A trial says no value read from a row** (todo 88, as Peter chose). A draft's SQL runs over every member's rows
+  on the copy, and its tried words carried SQLite's own text, which SQL can fill with any value it reads: a
+  `raise` built from a row, or a JSON path SQLite quotes back. Now a rule's words are said where the SQL or an
+  assembly's code says them, else "a rule refused it, in words its SQL doesn't say", and a quoted value only where
+  it is written, else `'…'`; a thing said twice is said by its kind and its doc's view, never its key. The copy
+  seals by a secret of its own, made at each start, so nothing sealed in the store opens there. That a draft runs
+  or fails still says one bit of a row to its writer: todo 105.
+
 - **A write is answered to the thing that asked** (todo 86). A refusal named only its doc, so two writes on one doc
   couldn't be told apart, and the element that wrote never learnt it failed. Now a write carries a mark of the
   page's own, and is answered with it to that page alone: `{doc, done}` once what it changed is published (Peter

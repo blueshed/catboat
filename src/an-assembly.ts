@@ -3,6 +3,7 @@
 // assembly runs there can't reach this page, its link, or its socket. The frame's socket is this page's
 // (`src/frame.ts`): what it says goes on this page's socket marked as the assembly's, and the server answers
 // from a copy of the store of this person's own, with the assembly made. Nothing in this page runs it.
+import type { LightsailDoc } from "./lightsail-doc.ts";
 import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
@@ -102,11 +103,15 @@ export class AnAssembly extends Thing {
       `<lightsail-doc id="code" doc="code"></lightsail-doc><p id="no" role="status"></p>` +
       `<script type="module">${js}</script></body></html>`;
   }
-  /** Closed: nothing more is said to it, or for it. */
+  /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
   hide() {
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
-    if (this.#frame.srcdoc) this.#frame.srcdoc = "";
+    if (this.#frame.srcdoc) {
+      // off the page, it is in no doc: its page's socket lets the copy go as the page does
+      void this.closest<LightsailDoc>("lightsail-doc")?.say({ try: this.number("key"), shut: 1 });
+      this.#frame.srcdoc = "";
+    }
     if (this.#dialog.open) this.#dialog.close();
   }
 }

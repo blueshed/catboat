@@ -18,6 +18,15 @@ const dir = `${tmpdir()}/lightsail-blank-northwind-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
+/** An assembly written through the door, as the door answers it and then, tried once its write is answered, as it
+ * stands a moment after. */
+async function tried(told: string) {
+  const [written] = JSON.parse(told) as { key: number }[];
+  await Bun.sleep(5);
+  const all = s.open(1, "assemblies");
+  s.close(1, ["assemblies"]);
+  return all.find((a) => a.key === written!.key)!.fields!;
+}
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
@@ -52,18 +61,13 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(code["home-page.js"]).toStartWith(
     `import"lightsail/the-members";\nimport { mark } from "lightsail/route";\nimport { $, route, say } from "./route.js";\n`,
   );
-  expect(JSON.parse(await write(door))).toMatchObject([
-    {
-      kind: "an-assembly",
-      fields: {
-        says,
-        by: "Root",
-        tried:
-          "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
-          "employee, order_line, orders, product, shipper, supplier.",
-      },
-    },
-  ]);
+  expect(await tried(await write(door))).toMatchObject({
+    says,
+    by: "Root",
+    tried:
+      "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
+      "employee, order_line, orders, product, shipper, supplier.",
+  });
 });
 
 test("approved, the page is Northwind's: the orders, and an order opened beside them, each live", async () => {
@@ -86,8 +90,9 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
 });
 
 test("written again, a fix, its step finds its tables and rows there and leaves them, its line included", async () => {
-  const [again] = JSON.parse(await write(door)) as { fields: { tried: string } }[];
-  expect(again!.fields.tried).toBe("It runs on a copy of the store, and a start after it. No row is lost.");
+  expect((await tried(await write(door))).tried).toBe(
+    "It runs on a copy of the store, and a start after it. No row is lost.",
+  );
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
 

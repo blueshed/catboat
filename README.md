@@ -70,6 +70,11 @@ assemblies, each a migration, web components and a description of the change for
   ```bash
   bun run blank:forward <door>
   ```
+  A store's code, taken out to files, and written into another as one assembly:
+  ```bash
+  bun run blank:out <store> <folder>
+  bun run blank:in <door> <folder>
+  ```
 
 ---
 

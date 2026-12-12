@@ -61,13 +61,14 @@ The corner's goes when a page places its own.
 
 Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
 aisle.", "code": {"aisles.step.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
-nobody's page: it is tried on a copy of the store, and `tried` says whether it runs there, and a start after it,
-and whether any rows are lost. Read it before you say it is done. A person sees it with Try: the page as it would
+nobody's page: it is tried on a copy of the store a moment after you write it (your write is answered with
+`tried` empty), and `tried` says whether it runs there, and a start after it, and whether any rows are lost.
+Read `assemblies` again for it before you say it is done. A person sees it with Try: the page as it would
 be, in a frame, drawn from a copy of the store of their own with the assembly made, where what they write is
 kept only in the copy. A name whose code is `""` takes that one away.
 
 - Written again, `edit_thing` of the an-assembly with `code` (all of it, as it is now) or `says`, it is
-  the same assembly, a version on, and tried again.
+  the same assembly, a version on, and tried again if its code changed.
 - `remove_thing` of an an-assembly of yours takes it away.
 - Take back the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
 {"undo": 1}}`. It is an assembly that puts back what was everyone's before; what its steps made of the tables
