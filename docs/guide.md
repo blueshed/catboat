@@ -141,8 +141,9 @@ its own `doc_members` reading `members` to say more, as the café's roles): an `
 - a member's link is on the member (`path`), seen by whose it is and by whoever invited them; any
   change to it replaces it; replaced by its own member, their page goes in by the new one;
 - a member makes links of their own for agents (`a-link`). An agent has a who of its own, which
-  stands for its member: it sees and does what they may, but for links. It is told none (not
-  its member's own, not one they gave, not another agent's) and deals in none;
+  stands for its member: it sees and does what they may, but for links and members. It is told no
+  link (not its member's own, not one they gave, not another agent's) and deals in none; it invites,
+  names and removes nobody, its member and itself included (`yours` is none of them);
 - such a link may have an end (`until`, a moment: `2027-01-31T00:00:00Z`). Past it, it opens
   nothing and says so (`ended`); given a later end, or none, it opens again;
 - an invitation that says `agent` is an agent's: a member itself, who comes in by the door.

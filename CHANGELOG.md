@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+- **An agent names and removes no member** (todo 13; Peter chose to refuse both, for any agent). Through the door
+  an agent could rename the member it acts for and remove those they invited, and Root's agent could remove
+  anyone. Now `name_member` says "an agent doesn't name members" and `remove_member` "an agent doesn't remove
+  members", for an agent acting for a member and for a member that is itself an agent; `yours` is none to an
+  agent, so nothing offers it. The guide's rules and the examples' door words say so. The spec example's test of a
+  name changed on every point now has Root rename itself, as Claude can't.
+
+- **The gate runs on Linux for `main` and `live`** (todo 67, from review 013). `.github/workflows/verify.yml` runs
+  `bun run verify` on Ubuntu, with the Bun `package.json` names, on each push or pull request to either branch.
+  Tried in Linux before it was written, it found what it is for: three Northwind tests failed there, and passed on
+  a Mac. A category's `products`, an employee's `bosses` and an order's `shippers` were subqueries not wrapped in
+  `json(…)`, so Linux's SQLite (3.54.1) gave them as text; wrapped, as the query reference says, all pass on both.
+
+- **A thing at a doc's top makes an element only if its kind is an element's name** (todo 92, from review 017;
+  Peter: "Yes, do that"). One test of a kind, `element()` in `src/attrs.ts`, is asked by a thing held, by the
+  filled page's `tag()` and by the page's `hear()`: a query answering kind `script` or `img` puts nothing in the
+  page, on the server or in the browser, and the page never asks `createElement` for a name it would throw on. A
+  field called plain `on` is kept, as todo 85 said: only `on` and letters is a handler's name.
+
 - **Review 020** (Gemini, `feedback/020-dc9fa44.md`, of `a5cfc97` and `dc9fa44`; Peter: "please read 020"), all
   five findings mended, todos 100–104 fixed. An agent is told to say a page's own style where its element is,
   `:root:has(customer-page)`, as nothing is inside it (100). Each fact is said in one place: `src/assemblies.md`

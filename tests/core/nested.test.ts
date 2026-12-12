@@ -153,6 +153,28 @@ test("the filled page draws what a thing holds inside it", async () => {
   );
 });
 
+test("the filled page makes no element for a thing at the top whose kind isn't an element's", async () => {
+  const bad = new Database(":memory:");
+  members(
+    bad,
+    `create view doc_bad (who, doc, kind, id, body) as
+      select m.id, 'bad', k.kind, 1, json_object('text', 'x', 'in', json_object('kind', 'an-item', 'id', 2,
+        'body', json_object()))
+      from member m, (select 'script' kind union all select 'img' union all select 'a-good') k`,
+    { root: "foo" },
+  );
+  const b = lightsail(bad);
+  const server = Bun.serve({
+    port: 0,
+    routes: { ...b.page("/", () => new Response(`<lightsail-doc doc="bad"></lightsail-doc>`)), ...b.routes },
+    websocket: b.websocket,
+  });
+  const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
+  server.stop(true);
+  expect(html).toContain(`><a-good key="1" text="x"><an-item key="2"></an-item></a-good></lightsail-doc>`);
+  expect(html).not.toMatch(/<script key|<img/);
+});
+
 // The page's side.
 let doc: LightsailDoc;
 const asked: unknown[] = [];
@@ -270,9 +292,20 @@ test("a person's JSON, said through as JSON, makes no other element and no handl
     "a b": 1,
     words: "fine",
     on_order: 5,
+    // on alone is no handler's name: on and letters is
+    on: "yes",
   };
   expect(held(body)).toEqual([]);
-  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order"]);
+  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order", "on"]);
+});
+
+test("a thing at a document's top whose kind isn't an element's makes none, as one held doesn't", () => {
+  const before = doc.innerHTML;
+  doc.hear({ doc: "shop", kind: "script", id: 1, body: { text: "alert(1)" } });
+  // a name createElement would throw on
+  doc.hear({ doc: "shop", kind: "img src=x", id: 1, body: {} });
+  doc.hear({ doc: "shop", kind: "script", id: 1, body: null });
+  expect(doc.innerHTML).toBe(before);
 });
 
 test("a thing inside another asks where it stands, by its own kind and key", () => {

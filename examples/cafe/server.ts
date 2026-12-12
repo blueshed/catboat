@@ -24,7 +24,7 @@ Worked calls:
 - Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "id": 1, "body": {"status": "in"}}\`.
 - Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "id": 1, "body": {"status": "fired"}}\` then \`"up"\`.
 
-An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, and doesn't make or change links.`;
+An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, names and removes no member, and doesn't make or change links.`;
 
 /** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
  * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */

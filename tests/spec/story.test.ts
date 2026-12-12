@@ -130,7 +130,8 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
   // you name yourself, and only yourself
   expect(await peter.say(member(2, { name: "Claudia" }))).toEqual(no("you name only yourself"));
   expect(await peter.say(member(1, { name: "Gemini" }))).toEqual(no("somebody has that name"));
-  expect((await claude("edit_thing", member(2, { name: "Claude 2" })))[0].body.name).toBe("Claude 2");
+  // an agent names nobody, itself included (todo 13)
+  expect(await claude("edit_thing", member(2, { name: "Claude 2" }))).toEqual({ no: "an agent doesn't name members" });
 });
 
 test("2, 3, 4: each says what it thinks, and every point says whose it is", async () => {
@@ -237,8 +238,9 @@ test("whoever invited a member removes them: their link opens nothing, and their
   // Dana, whom Peter invited, invited Sam
   db.run(`insert into member (id, name, inviter) values (4, 'Dana', 1), (5, 'Sam', 4)`);
   db.run(`insert into member_link (token, who) values (seal('danas'), 4), (seal('sams'), 5)`);
-  expect(await claude("remove_thing", member(3))).toEqual({ no: "you remove only those you invited" });
-  expect(await claude("remove_thing", member(2))).toEqual({ no: "you remove only those you invited" });
+  // an agent removes nobody, itself included (todo 13)
+  expect(await claude("remove_thing", member(3))).toEqual({ no: "an agent doesn't remove members" });
+  expect(await claude("remove_thing", member(2))).toEqual({ no: "an agent doesn't remove members" });
   // Peter at another page, with only who's in open: the first member stays, and he hears Gemini go
   const root = await page("foo");
   await root.says({ open: "members" }, 5);

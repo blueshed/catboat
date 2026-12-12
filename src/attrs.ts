@@ -10,19 +10,18 @@
 /** A thing, as a document says one. */
 export type Held = { kind: string; id: string | number; body: Record<string, unknown> | null };
 
-/** A thing held: its kind reads as a custom element's name, so a field's value can make no other element (a
- * person's JSON, said through a view as JSON, may say any `kind`); one that doesn't is JSON text, as any
- * other object is. */
+/** Whether a kind reads as a custom element's name, so it can make no other element (a person's JSON, said through
+ * a view as JSON, may say any `kind`, and so may a query): one test, on the server and in the page, for a thing at
+ * a document's top and one held alike. */
+export const element = (kind: unknown): kind is string =>
+  typeof kind === "string" && /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(kind);
+
+/** A thing held: its kind is an element's (`element`); one whose isn't is JSON text, as any other object is. */
 const isThing = (v: unknown): v is Held =>
-  typeof v === "object" &&
-  v !== null &&
-  typeof (v as Held).kind === "string" &&
-  /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test((v as Held).kind) &&
-  (v as Held).id != null &&
-  "body" in v;
+  typeof v === "object" && v !== null && element((v as Held).kind) && (v as Held).id != null && "body" in v;
 
 /** A field that can be an attribute: a plain name, and never a handler's (`on` and letters), whoever wrote it. */
-const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on[a-z]*$/i.test(name);
+const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on[a-z]+$/i.test(name);
 
 /** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
 const things = (v: unknown): Held[] | null =>

@@ -1,0 +1,18 @@
+# The gate (`bun run verify`: the format, the types, and every line and function tested) on Linux, where the
+# store's SQLite checks every view on a rename as it does live, for main and for live (todo 67).
+name: verify
+on:
+  push:
+    branches: [main, live]
+  pull_request:
+    branches: [main, live]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run verify

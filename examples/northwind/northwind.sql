@@ -199,7 +199,7 @@ select r.who, 'order/' || o.id, 'the-order', o.id,
     'shipper', h.name, 'freight', o.freight, 'ship_name', o.ship_name, 'ship_city', o.ship_city,
     'ship_country', o.ship_country, 'total', coalesce((select sum(subtotal) from a_line where ord = o.id), 0),
     'us', r.us, 'open', r.us and o.shipped is null,
-    'shippers', iif(r.us, (select json_group_array(json_object('id', id, 'name', name)) from shipper), null))
+    'shippers', iif(r.us, json((select json_group_array(json_object('id', id, 'name', name)) from shipper)), null))
 from order_reader r join orders o on o.id = r.ord left join customer c on c.id = o.customer
   left join employee e on e.id = o.employee left join shipper h on h.id = o.ship_via
 union all
@@ -248,8 +248,8 @@ create view doc_products (who, doc, kind, id, body) as
 -- products: each category holding its products, and each product as a row of its own, so a write finds it
 select u.who, 'products', 'a-category', c.id,
   json_object('name', c.name, 'description', c.description, 'mine', u.boss,
-    'products', (select json_group_array(json_object('kind', 'a-product', 'id', p.id, 'body', json(p.body)))
-      from a_product p where p.category = c.id))
+    'products', json((select json_group_array(json_object('kind', 'a-product', 'id', p.id, 'body', json(p.body)))
+      from a_product p where p.category = c.id)))
 from us u join category c
 union all
 select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p;
@@ -289,8 +289,8 @@ select s.who, 'employee/' || e.id, 'the-employee', e.id,
     'up', exists (select 1 from sees x where x.who = s.who and x.employee = e.reports_to),
     'me', e.id = u.employee, 'top', u.top,
     'member', exists (select 1 from staff where employee = e.id),
-    'bosses', iif(u.top, (select json_group_array(json_object('id', id, 'name', first || ' ' || last))
-      from employee where id <> e.id), null))
+    'bosses', iif(u.top, json((select json_group_array(json_object('id', id, 'name', first || ' ' || last))
+      from employee where id <> e.id)), null))
 from sees s join us u on u.who = s.who join employee e on e.id = s.employee
 union all
 select s.who, 'employee/' || e.reports_to, 'a-report', e.id, json_object('name', e.first || ' ' || e.last, 'title', e.title)

@@ -12,7 +12,7 @@ const words = `Something worked out by several, a point at a time: each says wha
 
 - \`specs\`: the specs (a-spec: name; waiting: how many of its points wait for your tick). Add one to start a spec; it is then yours to name, or to remove, through its own document.
 - \`spec/<id>\`: one spec: itself (the-spec: name; mine: 1 if you made it) and its points (a-point).
-- \`members\`: who's in (a-member: name; me: 1 on your own row; agent: 1 for an agent; colour: the page's colour for them; yours: 1 if you may remove them; path: their link, where it is yours to see). You change your own name and no other. People invite; an agent doesn't.
+- \`members\`: who's in (a-member: name; me: 1 on your own row; agent: 1 for an agent; colour: the page's colour for them; yours: 1 if you may remove them; path: their link, where it is yours to see). You change your own name and no other. People invite, name themselves and remove those they invited; an agent does none of these.
 
 Of a point you write two fields: \`text\`, of your own points, and \`ticked\`, of others'. The rest are read: \`by\` (who said it), \`mine\` (1 if you did), \`ticks\` (who agrees) and \`waits\` (who it still waits for: everyone but its sayer who hasn't ticked it; waiting for nobody, it is agreed).
 

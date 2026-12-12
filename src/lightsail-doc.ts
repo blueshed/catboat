@@ -1,7 +1,7 @@
 // <lightsail-doc doc="…">: the document on arrival. Each thing in it is an element named by its
 // kind, its body as attributes (and `key`, its id: a body has no field of that name). A page's
 // own custom elements are the view.
-import { attrs, held } from "./attrs.ts";
+import { attrs, element, held } from "./attrs.ts";
 
 type Said = {
   try?: string | number;
@@ -164,6 +164,8 @@ export class LightsailDoc extends HTMLElement {
   hear({ kind, id, body, clear, no, held: within }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     if (clear) return void this.replaceChildren();
+    // a kind that isn't an element's makes none, at the top as held (`attrs`)
+    if (!element(kind)) return;
     const top = [...this.children].find(is(kind, id));
     // a thing the document says has gone from its top is taken away, and the page is told: `gone`, its kind and
     // id (one held inside another goes when what holds it is told it doesn't)

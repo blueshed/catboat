@@ -59,12 +59,12 @@ union all
 select 'agent/' || id, who, 1 from member_link where label is not null;
 
 -- The `members` document. Everyone sees who's in, and who invited them, each with a colour (one of six, by
--- the order they joined); `yours` are those I may remove; `path` is their link, said to whose it is and to
--- whoever invited them, and never to an agent.
+-- the order they joined); `yours` are those I may remove (an agent, none); `path` is their link, said to whose it
+-- is and to whoever invited them, and never to an agent.
 create view members (who, doc, kind, id, body) as
 select a.who, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
     'agent', iif(m.agent, 1, null), 'colour', (m.id - 1) % 6 + 1,
-    'yours', m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
+    'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
     'path', iif(not a.agent and me.id in (m.id, m.inviter), iif(m.agent, '/mcp/', '/in/') || unseal(l.token), null))
   from asks a join member me on me.id = a.member join member m left join member i on i.id = m.inviter
   left join member_link l on l.who = m.id and l.label is null

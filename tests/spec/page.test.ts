@@ -122,9 +122,9 @@ test("a point says whose it is, and marks who agrees and who it waits for; my ma
   await until(() => marks(own).length === 2, "Sam to be waited for");
   expect(marks(own)).toEqual(["Claude agrees", "Waits for Sam"]);
   // a name changed is changed on every point
-  await claude("edit_thing", { doc: "members", kind: "a-member", id: 2, body: { name: "Claude 2" } });
-  await until(() => marks(own)[0] === "Claude 2 agrees", "the new name");
-  expect(part(theirs, "by").textContent).toBe("Claude 2 · 1");
+  ($("#members") as any).write("a-member", 1, { name: "Root 2" });
+  await until(() => part(own, "by").textContent === "Root 2 · 2", "the new name");
+  expect(part(theirs, "by").textContent).toBe("Claude · 1");
 
   // what isn't mine to do is refused in words, and a write clears them
   ($("#spec") as any).write("a-point", theirs.getAttribute("key"), null);
@@ -139,7 +139,7 @@ test("I name myself by the pencil, and remove one I invited, asked first", async
   const [words, field] = [part(me, "words"), part<HTMLInputElement>(me, "name")];
   expect(part<HTMLButtonElement>(me, "out").form!.getAttribute("action")).toBe("/out");
   part(me, "rename").click();
-  expect([words.hidden, field.hidden, field.value]).toEqual([true, false, "Root"]);
+  expect([words.hidden, field.hidden, field.value]).toEqual([true, false, "Root 2"]);
   type(field, "Peter");
   field.dispatchEvent(new Event("change"));
   field.dispatchEvent(new Event("blur"));

@@ -502,11 +502,17 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(await members("a-member", { name: "Mallory" })).toEqual({ no: "an agent doesn't invite" });
   expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
   expect(await members("a-member", { path: "" }, 1)).toEqual({ no: "you replace only your own link, or one you gave" });
-  // what it makes is its member's: a list it makes is Peter's, and it may name Peter, and nobody else
+  // what it makes is its member's: a list it makes is Peter's
   const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", body: { name: "By claude" } });
   expect(mine.body).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
   expect((await peter.next())[0]!.body).toEqual(mine.body); // Peter's page hears it, as his own
-  expect(await members("a-member", { name: "Samantha" }, 2)).toEqual({ no: "you name only yourself" });
+  // it names nobody, not even Peter, and removes nobody, though Peter may (todo 13)
+  expect(seen.map((t: Said) => t.body!.yours)).toEqual([0, 0]);
+  expect(await members("a-member", { name: "Samantha" }, 2)).toEqual({ no: "an agent doesn't name members" });
+  expect(await members("a-member", { name: "Pete" }, 1)).toEqual({ no: "an agent doesn't name members" });
+  expect(await claude.call("remove_thing", { doc: "members", kind: "a-member", id: 2 })).toEqual({
+    no: "an agent doesn't remove members",
+  });
   expect(await members("a-member", { name: " Peter " }, 1)).toEqual({
     no: "nothing changed: it is already so, or those fields are read, not written",
   });

@@ -16,7 +16,7 @@ it is a different reader, and the two aren't merged.
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
-  It passes before a commit.
+  It passes before a commit, and runs again on Linux for `main` and `live` (`.github/workflows/verify.yml`).
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
   where it was his. What isn't done is a todo: a line in `todo.jsonl` with its number, and the
   CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).

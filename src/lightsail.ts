@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
-import { attrs, held, owns } from "./attrs.ts";
+import { attrs, element, held, owns } from "./attrs.ts";
 import { seals } from "./seal.ts";
 
 export type Who = string | number;
@@ -81,11 +81,13 @@ export function lightsail(db: Database, key?: string) {
   const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
   const name = (t: Thing) => pair(t.kind, t.id);
   const rev = (things: string) => Bun.hash(things).toString(36);
-  // a thing, and what it holds inside it (`attrs`)
+  // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
   const tag = ({ kind, id, body }: Thing): string =>
-    `<${kind}${attrs(id, body)
-      .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
-      .join("")}>${held(body).map(tag).join("")}</${kind}>`;
+    !element(kind)
+      ? ""
+      : `<${kind}${attrs(id, body)
+          .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
+          .join("")}>${held(body).map(tag).join("")}</${kind}>`;
   /** What a document has at its top: each thing it says that no thing in it holds. A view says every thing as a
    * row (so a write finds it), and a holder says again those it holds: nesting is how they are said. */
   const tops = (things: string): Thing[] & { nested?: true } => {
