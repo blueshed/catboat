@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A thing's fields are split once, and a doc's tree walked by one function** (todo 119, Peter: "sounds like a good
+  idea"). `split()` parts a thing's fields into its own and the things they hold, and copies them only where it
+  holds any; `every()` walks a doc at any depth, for the delta, the door and a doc said twice. A doc of 200 aisles of
+  5 items is kept 0.65 → 0.54 ms, and its delta worked out 0.90 → 0.77 ms.
+
 - **What an assembly adds is said to whoever uses the page** (todo 51, Peter: "yes - then 51 is done"). For a day
   after, the `code` doc says the last assembly approved (`a-change`, its `says`), and blank's page shows it on its
   line as a notice until something is written. One notice, the latest, and nothing kept per person (Peter: "I might

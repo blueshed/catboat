@@ -326,7 +326,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
 });
 
 test("a person's JSON, said through as JSON, makes no other element and no handler", async () => {
-  const { attrs, held } = await import("../../src/attrs.ts");
+  const { attrs, split } = await import("../../src/attrs.ts");
   const body = {
     pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
     // a kind and an id, but no body: an object of its own, not a thing
@@ -339,8 +339,8 @@ test("a person's JSON, said through as JSON, makes no other element and no handl
     // on alone is no handler's name: on and letters is
     on: "yes",
   };
-  expect(held(body)).toEqual([]);
-  expect(attrs(1, body).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order", "on"]);
+  expect(split(body).inside).toEqual([]);
+  expect(attrs(1, split(body).own).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order", "on"]);
 });
 
 test("a thing at a document's top whose kind isn't an element's makes none, as one held doesn't", () => {

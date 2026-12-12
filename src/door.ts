@@ -1,7 +1,7 @@
 // The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
 import type { BunRequest } from "bun";
 
-import { type Held, held } from "./attrs.ts";
+import { every } from "./attrs.ts";
 import skill from "./door.md" with { type: "text" };
 import { type Lightsail, Unchanged, viewOf, type Who } from "./lightsail.ts";
 
@@ -71,8 +71,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link:
         throw new Error(`no doc called ${doc} is yours to write: see list_docs`);
       if (name === "add_thing") throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`);
       // it may stand at the top, or be held inside a thing there
-      const everywhere = (list: Held[]): Held[] => list.flatMap((t) => [t, ...everywhere(held(t.fields))]);
-      if (!everywhere(things).some((t) => t.kind === kind && String(t.key) === String(key)))
+      if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
         throw new Error(`there is no ${kind} ${key} in ${doc}`);
       if (name === "remove_thing") throw new Error(`${kind} ${key} isn't taken away through ${doc}`);
       throw new Error("nothing changed: it is already so, or those fields are read, not written");

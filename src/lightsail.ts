@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
-import { attrs, element, held } from "./attrs.ts";
+import { attrs, element, split } from "./attrs.ts";
 import { delta, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
@@ -88,12 +88,12 @@ export function lightsail(db: Database, secret?: string) {
    * which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
-  const tag = ({ kind, key, fields }: Thing): string =>
-    !element(kind)
-      ? ""
-      : `<${kind}${attrs(key, fields)
-          .map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`)
-          .join("")}>${held(fields).map(tag).join("")}</${kind}>`;
+  const tag = ({ kind, key, fields }: Thing): string => {
+    if (!element(kind)) return "";
+    const { own, inside } = split(fields);
+    const attributes = attrs(key, own).map(([k, v]) => ` ${k}="${Bun.escapeHTML(v)}"`);
+    return `<${kind}${attributes.join("")}>${inside.map(tag).join("")}</${kind}>`;
+  };
   let server: Server<Socket["data"]> | undefined;
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();

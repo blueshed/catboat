@@ -1,6 +1,6 @@
 // <lightsail-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
 // attributes (and `key`, its key: no field is named so). A page's own custom elements are the view.
-import { attrs, element, type Fields, type Held, held } from "./attrs.ts";
+import { attrs, element, type Fields, type Held, split } from "./attrs.ts";
 
 type Said = {
   try?: string | number;
@@ -259,11 +259,12 @@ const drawn = new WeakMap<Element, Set<string>>();
  * the order it says, each drawn so in turn. What else is on it or in it (an attribute it wasn't drawn with; no
  * key: not a thing) is left as it is. */
 function draw(el: Element, key: string | number, fields: Fields) {
-  const next = new Map(attrs(key, fields));
+  const { own, inside } = split(fields);
+  const next = new Map(attrs(key, own));
   for (const name of drawn.get(el) ?? []) if (!next.has(name)) el.removeAttribute(name);
   drawn.set(el, new Set(next.keys()));
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-  hold(el, held(fields));
+  hold(el, inside);
 }
 
 /** An element's things: its children with a key. */

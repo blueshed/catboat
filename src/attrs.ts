@@ -30,17 +30,39 @@ const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on[a-z]+
 const things = (v: unknown): Held[] | null =>
   isThing(v) ? [v] : Array.isArray(v) && v.every(isThing) ? (v as Held[]) : null;
 
-/** The things a thing's fields hold, field by field, each list in its order: its element's children. */
-export const held = (fields: Fields | null): Held[] => Object.values(fields ?? {}).flatMap((v) => things(v) ?? []);
+/** A thing's fields, split once: what is its own (its element's attributes), and the things they hold, field by
+ * field, each list in its order (its element's children). Where it holds none, its own are its fields themselves:
+ * read, never changed. */
+export type Split = { own: Fields; inside: Held[] };
+export function split(fields: Fields | null): Split {
+  // most things hold nothing: their fields are their own as they are, never copied
+  let own: Fields = fields ?? {};
+  const inside: Held[] = [];
+  for (const name in fields) {
+    const held = things(fields[name]);
+    if (!held) continue;
+    if (own === fields) own = { ...fields };
+    delete own[name];
+    inside.push(...held);
+  }
+  return { own, inside };
+}
 
-/** A thing's fields without the things they hold: what is its own. */
-export const owns = (fields: Fields | null) =>
-  fields && Object.fromEntries(Object.entries(fields).filter(([, v]) => !things(v)));
+/** Each thing in a list, and each it holds at any depth, in order, with its fields split: the one walk of a doc's
+ * tree (todo 119). */
+export function every<T extends Held>(list: T[], into: [T, Split][] = []): [T, Split][] {
+  for (const t of list) {
+    const s = split(t.fields);
+    into.push([t, s]);
+    every(s.inside as T[], into);
+  }
+  return into;
+}
 
-/** Its element's attributes: its key, and each of its own fields that says something. */
-export function attrs(key: string | number, fields: Fields | null): [string, string][] {
+/** Its element's attributes: its key, and each of its own fields (`split`) that says something. */
+export function attrs(key: string | number, own: Fields): [string, string][] {
   const out: [string, string][] = [["key", String(key)]];
-  for (const [name, value] of Object.entries(owns(fields) ?? {}))
+  for (const [name, value] of Object.entries(own))
     if (name !== "key" && value != null && named(name))
       out.push([name, typeof value === "object" ? JSON.stringify(value) : String(value)]);
   return out;
@@ -50,15 +72,10 @@ export function attrs(key: string | number, fields: Fields | null): [string, str
  * it is a fault in the doc's query (said where an assembly is tried: `lightsail/assemblies`). */
 export function twice(things: Held[]): Held | undefined {
   const said = new Map<string, string>();
-  const walk = (list: Held[]): Held | undefined => {
-    for (const t of list) {
-      const name = JSON.stringify([t.kind, t.key]);
-      const fields = JSON.stringify(t.fields);
-      if (said.has(name) && said.get(name) !== fields) return t;
-      said.set(name, fields);
-      const inside = walk(held(t.fields));
-      if (inside) return inside;
-    }
-  };
-  return walk(things);
+  for (const [t] of every(things)) {
+    const name = JSON.stringify([t.kind, t.key]);
+    const fields = JSON.stringify(t.fields);
+    if (said.has(name) && said.get(name) !== fields) return t;
+    said.set(name, fields);
+  }
 }

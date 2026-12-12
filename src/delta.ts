@@ -1,7 +1,7 @@
 // The delta (docs/spec.md, runtime 9): what is to be told of a doc someone has open, from what they were last told
 // of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by who it is (its kind and
 // key), wherever it stands; nothing here asks the store, or knows who is told.
-import { element, held, owns } from "./attrs.ts";
+import { element, every, type Split, split } from "./attrs.ts";
 
 export type Thing = { kind: string; key: string | number; fields: Record<string, unknown> | null };
 /** A thing told: gone (`fields` null), whole, or held inside another and told where it stands (`held`). One new at
@@ -36,14 +36,7 @@ export function tops(things: string): Thing[] & { nested?: true } {
   // a thing held says its kind as each row does: with no more of them than rows, nothing is held
   if (!holding(things, all.length)) return all;
   const inside = new Set<string>();
-  const mark = (list: Thing[]) => {
-    for (const t of list) {
-      const h = held(t.fields);
-      for (const x of h) inside.add(name(x));
-      mark(h);
-    }
-  };
-  mark(all);
+  for (const [, s] of every(all)) for (const x of s.inside) inside.add(name(x));
   return Object.assign(
     all.filter((t) => !inside.has(name(t))),
     { nested: true as const },
@@ -60,17 +53,14 @@ function holding(things: string, rows: number) {
 }
 
 /** A thing, hashed: its fields, or, where it holds others, what is its own and which it holds. */
-const own = (t: Thing, inside = held(t.fields)) =>
-  rev(JSON.stringify(inside.length ? [owns(t.fields), inside.map(name)] : t.fields));
+const own = (t: Thing, { own, inside }: Split) =>
+  rev(JSON.stringify(inside.length ? [own, inside.map(name)] : t.fields));
 
 /** Every thing a doc says, at any depth, once each, hashed (`own`). Said twice, the first is it (the query's
  * fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
-function flat(things: Thing[], into: Record<string, string> = {}) {
-  for (const t of things) {
-    const inside = held(t.fields);
-    into[name(t)] ??= own(t, inside);
-    flat(inside, into);
-  }
+function flat(things: Thing[]) {
+  const into: Record<string, string> = {};
+  for (const [t, s] of every(things)) into[name(t)] ??= own(t, s);
   return into;
 }
 
@@ -99,10 +89,10 @@ export function delta(before: Kept, now: string, next = rev(now)): [Said[], Kept
         const alone = !whole && !seen.has(n) && Object.hasOwn(was, n) && was[n] !== is[n];
         if (alone) inside.push(t);
         if (!whole) seen.add(n);
-        within(held(t.fields), whole || alone);
+        within(split(t.fields).inside, whole || alone);
       }
     };
-    for (const t of after) within(held(t.fields), told.has(name(t)));
+    for (const t of after) within(split(t.fields).inside, told.has(name(t)));
   }
   // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder, and
   // the page moves it there (`lightsail-doc`)
