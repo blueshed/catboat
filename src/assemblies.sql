@@ -84,6 +84,7 @@ create view doc_assemblies (who, doc, kind, key, fields) as
 select * from (
   select a.who, 'assemblies', 'an-assembly', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', (m.id - 1) % 6 + 1,
+      'approves', a.member in (select member from approvers),
       'code', (select json_group_object(name, code) from (select name, code from assembly_code where assembly = d.id order by name)) ->> '$')
     from asks a join assembly d on d.approved is null join member m on m.id = d.by
     order by d.id);

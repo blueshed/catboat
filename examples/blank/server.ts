@@ -9,10 +9,7 @@ import page from "./index.html";
 
 // The blank page's own SQL: who's in, and the assemblies, and nothing more. What else is said, and what a write
 // means, is written into it by them. And this app's rule for them: the first member approves.
-const sql = `drop trigger if exists first_member_approves;
-  create trigger first_member_approves before update of approved on assembly when new.approver is not 1 begin
-    select raise(abort, 'the first member approves what is everyone''s');
-  end;`;
+const sql = `create view approvers (member) as select 1;`;
 
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
  * kept and what a write means, are written. */

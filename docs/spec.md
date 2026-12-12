@@ -37,8 +37,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 | Word        | Is                                                                                                                                                            | Not                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| doc         | a query answered for one who and one what: its things, as JSON. Two people with one what open have two docs                                                   | the browser's `document`          |
-| what        | a doc's name, `order/10248`: its query's word, then which one                                                                                                 |                                   |
+| doc         | what a page opens, named `order/10248`: its query's word, then which one. Its query answers it for each who, as they may see it: its things, as JSON          | the browser's `document`          |
 | who         | the person a link says someone is                                                                                                                             |                                   |
 | thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
 | kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
@@ -72,13 +71,13 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 | #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                    |
 | --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 1   | The subscribe            | `subscribe`       | a page naming the what of each doc it shows, for the who its link says                  | the who and each what, for the query; and the page's websocket subscribed to each doc                                    |
-| 2   | The query                | `query`           | a who and a what                                                                        | the doc: its things, each a kind, a key and its fields, as JSON, in order                                                |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the who its link says                              | the who and each doc, for the query; and the page's websocket subscribed to each doc                                     |
+| 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                 |
 | 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top, each thing holding its own in its fields                                                                  |
 | 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields attributes, what it holds its children, in order |
 | 5   | The web component        | `component`       | its element: attributes and children                                                    | what a person sees and uses, drawn in its own shadow root, styled by its parts                                           |
 | 6   | The write                | `write`           | a person's action on a component                                                        | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key         |
-| 7   | The websocket            | `socket`          | the message: what, kind, key (none on an add) and fields (`null` on a removal)          | the message at the server, as the who the page's link says; and back, whatever is published to the page                  |
+| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who the page's link says; and back, whatever is published to the page                  |
 | 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                            |
 | 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                           |
 | 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                 |
@@ -87,7 +86,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 ### 1. The subscribe
 
-A page names the what of each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server
+A page names each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server
 for the who its link says, and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
 then on whatever is published to it reaches that page. A `rev` that still matches is sent nothing more; one that
 doesn't is sent the doc's top whole, in one message, which the page puts right where it stands (11). A websocket
@@ -97,8 +96,8 @@ websocket, unsubscribes it.
 ### 2. The query
 
 The query is the only place an app says what is in a doc, who may see it, and in what order. Each doc's query is
-a view of its own, named `doc_` and the first word of its what (`doc_order` answers `order/10248`, `order/10249`…).
-Asked for one who and one what, it answers that doc's things as JSON.
+a view of its own, named `doc_` and the first word of the doc's name (`doc_order` answers `order/10248`,
+`order/10249`…). Asked for one who and one doc, it answers that doc's things, as that who may see them, as JSON.
 
 ### 3. Its JSON
 
@@ -157,7 +156,7 @@ could have changed is known from the queries and their JSON alone.
 ### 10. The publish
 
 A doc's delta is published to the doc, the topic each page that subscribed to it (1) is on, and to no other: a
-thing whole, or gone. The topic is the doc, its who as well as its what, because the query answers each who as
+thing whole, or gone. The topic is the doc and its who, because the query answers each who as
 they may see it. A thing held inside another is published where it stands. A thing new at the doc's top says where it stands
 among the others, as its query orders them (2): after the thing before it, or first (`after`), and nothing where
 it is last. The last message of a delta carries the doc's `rev` after it. Each is known from the query, and none
@@ -243,7 +242,7 @@ twice by its kind and its doc's view (todo 105: that it fails or runs is still s
 A person who asks sees the page as it would be with the assembly, in a frame with no origin of its own, over their
 own page. The frame's websocket is the page holding it, and the server answers it from a copy of the store of that
 page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
-copy; who's in and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
+copy; who's in is read there, and not written, and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
 or what failed.
 
 ### 5. The approval
@@ -277,6 +276,6 @@ These take part in the loops at the phases named, and give no phase anything it 
   someone with a link, no larger than the app allows, and let out to whoever's doc holds it (runtime 2). One no
   doc holds counts against who kept it, and is swept a while after. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
-- **Routes** (`routes`): a route names the what of the doc the page opens (runtime 1).
+- **Routes** (`routes`): a route names the doc the page opens (runtime 1).
 - **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and
   deploying.

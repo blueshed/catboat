@@ -30,6 +30,8 @@ Copy this, and tick each step as it passes:
 - [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a link
 ```
 
+An assembly grown from blank takes them as [Grown from blank](reference/blank.md) says.
+
 Run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
 passes. Handed over, it is reviewed (`reviewing-lightsail`, its `diff` lens).
 

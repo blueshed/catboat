@@ -175,8 +175,8 @@ write.
 
 # Addendum (12 Dec 2026): limits kept, and the examples' polish
 
-Each is a todo whose status is `deferred`: it is said here, and its line in `todo.jsonl` points here. None is
-built until what its **When** says happens.
+Each is said here alone, under the number it was given, and isn't in `todo.jsonl`. None is built until what its
+**When** says happens.
 
 ## E. The socket and the browser (todos 3, 17, 19, 20)
 
@@ -259,3 +259,31 @@ What the examples could do better, and none of it the library's:
   Northwind's datalist is made again at any change in products. Better: a join in the query.
 
 **When:** the example is shown to someone for what it lacks.
+
+## J. Functions on the server (todos 130, 131)
+
+What a doc works out is its query's: a total or a count is SQL in its view, and after every write each open doc is
+asked again (runtime 9), so it stays right with nothing more. limakilo built `src/through.ts` to find which records a
+change reaches; lightsail gets that from the delta. Two ways past plain SQL were weighed (12 Dec 2026):
+
+- **A function in TypeScript, called from SQL (130).** Bun's `db.function()` gives SQL a function of the server's;
+  the library has two already, `seal` and `unseal` (`src/seal.ts`). An app's own would be code on the server, which
+  the spec's rule doesn't ask of an app and an assembly doesn't carry (the addendum on side effects, above). It must
+  be deterministic: a doc is asked again only after a write, so one that reads the clock is stale until the next
+  write, and nobody is told when it changes. Time is the page's: the store keeps a date, and a web component
+  compares it with now.
+- **A formula kept as data (131).** A row holds an expression and a view works it out, by one function the library
+  gives, `formula(text, json)`: shinko's language, pure, bounded in steps, with no clock, network or host; a
+  function the host passes in (`sum`, `count`, `days`) takes plain values and gives one. The one form of code as
+  data that needs no approval, since it can reach nothing; and it lets a person, not a developer, say a computed
+  field. Sources: blueshed/shinko `src/formula.ts` (run's host functions, its todo 104); blueshed/limakilo
+  `docs/plans/formulas.md` (§3, the language; phase 4, host functions), `src/formulas.ts` and `src/through.ts`.
+
+pips (blueshed/pips) is where the idea began: a node's code, run where it says (`@browser`), a generator yielding a
+value and when to yield again (`yield { value, delay }`); its Swiss clock is one, in `pears.db` at `/swiss_clock`.
+blueshed/apples_pears `pears.md` says it as a rule: "A value only ever changes by a yield", and a node that yields
+unprompted is a source. In lightsail such a generator is a web component's own, in an assembly: what it draws is the
+page's, and nothing of it crosses the socket.
+
+**When:** a computed field SQL can't say readably (130, 131), or people who aren't developers want to write one
+(131).

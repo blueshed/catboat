@@ -1,6 +1,6 @@
 // The delta (docs/spec.md, runtime 9): what is to be told of a doc someone has open, from what they were last told
-// of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by who it is (its kind and
-// key), wherever it stands; nothing here asks the store, or knows who is told.
+// of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by its kind and key,
+// wherever it stands; nothing here asks the store, or knows who is told.
 import { element, every, type Split, split } from "./attrs.ts";
 
 export type Thing = { kind: string; key: string | number; fields: Record<string, unknown> | null };
@@ -14,8 +14,8 @@ const name = (t: Thing) => pair(t.kind, t.key);
 /** A doc's rev: what it says, hashed. */
 export const rev = (things: string) => Bun.hash(things).toString(36);
 
-/** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by who it is,
- * with what is its own and which it holds hashed; and, where it holds any, who is at its top (where it holds none,
+/** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by its kind
+ * and key, with what is its own and which it holds hashed; and, where it holds any, which are at its top (where it holds none,
  * every thing is). A thing that changes is known by its hash as by its text; nothing more is kept of it, however
  * much it says (an assembly's code, todo 78). Its rev is kept beside it (`lightsail`'s `heard`). */
 export type Kept = { top?: string[]; is: Record<string, string> };
@@ -70,7 +70,7 @@ export function delta(before: Kept, now: string, next = rev(now)): [Said[], Kept
   const after = tops(now);
   const kept = keep(after);
   const names = after.map(name);
-  // a thing is told by who it is, wherever it stands: when what is its own changes, or what it holds. One the doc
+  // a thing is told by its kind and key, wherever it stands: when what is its own changes, or what it holds. One the doc
   // holds at its top is told whole, and new there is put there; one held inside another is told whole too, to
   // every place it stands (`held`), and new, it comes with what holds it
   const had = new Set(before.top ?? Object.keys(before.is));

@@ -41,7 +41,9 @@ define("a-sum", ASum);
   (`src/a-member.ts`).
 - Off the page, it doesn't draw: it is in no doc. It draws when it is put on the page. An element with its
   own `connectedCallback` calls `super.connectedCallback()` first (lists' `a-list`).
-- `this.$("words")` is a part of its display, by name.
+- `this.$("words")` is a part of its display, by name: one name among the part's (`part="does drop"` is
+  `this.$("drop")` too).
+- `render()` draws nothing unless it is overridden: an element that draws nothing of its fields needs none.
 - A row in a list is an `<a part="open">` to its own doc (`#/order/11074`). The router marks the open one.
 - Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` (`fields.ts`) leaves
   the words alone where `doc` is null.
@@ -79,11 +81,12 @@ define("a-sum", ASum);
   answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
   back what it showed. A field whose words are written is emptied by `sent(write, field)` (`lightsail/thing`), once
   done; refused, it keeps them, to be put right.
-- `drop(label)` in the display is a × that writes `null` at once. Put `asks(question, sure)` in the display too, and
-  × asks first, in a `<dialog>`.
-- `this.ask(button, write, label)` asks before any write. The-order's Ship is
-  `this.ask(this.$("ship"), { shipped: 1 }, () => "order " + this.getAttribute("key"))`. `{name}` in the question
-  is what `label` answers.
+- `drop(label, sure)` and `asks(question, sure)` (`lightsail/thing`) are HTML, put in the display's template.
+  `drop(label)` is a × (`part="does drop"`) that `Thing` wires itself: it writes `null` at once; with `asks(…)` in
+  the display too, it asks first, in that `<dialog>`; with `sure` and no dialog, it is tapped twice.
+- `this.ask(button, write, label)` asks before any write, in the display's `asks(…)` dialog: the question is
+  `asks`' own, with `{name}` as `label` answers (by default the thing's `name` field). The-order's Ship is
+  `this.ask(this.$("ship"), { shipped: 1 }, () => "order " + this.getAttribute("key"))`.
 - Never use `confirm`, `alert` or `prompt`. In a WebView or the browser pane they answer no, unseen.
 - `this.copy()` copies its `path` and says so (`said`), or says why it couldn't (`no`).
 - `this.doc` is its doc's element. `this.doc.keep(file)` keeps a file and answers its name, and
@@ -93,12 +96,14 @@ define("a-sum", ASum);
 
 ## What the person may do
 
-The trigger decides, the fields say it, and the element shows it. Hide or grey what the fields say can't be:
+The trigger decides, the fields say it, and the stylesheet shows it. An element knows of its reader only what its
+doc says to them: a field such as `mine` or `open`, said in the view for each who. Hide what the fields say can't be
+by the element's attribute, in the stylesheet:
 
-```ts
-const open = this.yes("open");
-input.readOnly = !open;
-this.$("drop").hidden = !open;
+```css
+an-order-line:not([open="1"])::part(drop) { display: none; }
 ```
 
-(`an-order-line.ts`). A refusal is for what slips past, never for what the page offered.
+(`northwind.css`). Not by `hidden`: page.css gives each `does` part its `display`, which `hidden` doesn't
+override. Grey a field in the element, `input.readOnly = !this.yes("open")`. A refusal is for what slips past,
+never for what the page offered.

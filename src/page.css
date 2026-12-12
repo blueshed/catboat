@@ -459,7 +459,9 @@ lightsail-doc ::part(action) {
   background: var(--blue);
   border-color: transparent;
 }
-an-assembly:not([mine="1"])::part(drop) {
+an-assembly:not([mine="1"])::part(drop),
+/* Approve is offered to whoever approves, and to nobody the store would refuse (todo 134) */
+an-assembly:not([approves="1"])::part(approve) {
   display: none;
 }
 an-assembly::part(tried) {
@@ -647,6 +649,8 @@ the-members::part(panel):popover-open {
 the-members[as="list"]::part(panel) {
   inline-size: auto;
   max-block-size: none;
+  /* nothing to scroll, and a field's focus ring is drawn outside it */
+  overflow: visible;
   padding: 0;
   border: 0;
   box-shadow: none;

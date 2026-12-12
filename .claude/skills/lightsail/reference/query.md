@@ -46,8 +46,8 @@ Join `asks`, never `member`, so an agent sees what its member sees.
 
 ## A doc's view
 
-Each doc's query is a view of its own, named `doc_` and the first word of its name (its what): `orders` is
-`doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's what, the
+Each doc's query is a view of its own, named `doc_` and the first word of its name: `orders` is
+`doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's name, the
 kind, the `key`, and the `fields` as JSON; several kinds are branches, `union all`. lightsail joins every `doc_`
 view into one, `docs`, at each start: never make `docs` yourself.
 
@@ -65,7 +65,7 @@ union all
 …;
 ```
 
-- A doc's what is its route: `order/10248` opens at `#/order/10248`.
+- A doc's name is its route: `order/10248` opens at `#/order/10248`.
 - A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
 - A list in order is a subquery with its own `order by`, as `orders` is above.

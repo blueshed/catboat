@@ -402,7 +402,8 @@ export function assemblies(db: Database, sql: string) {
 
       // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
       // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
-      // does what their agent may (no link opens anything there), and never with who's in or the assemblies. Its
+      // does what their agent may (no link opens anything there): who's in is read, as the page will have it, and
+      // never written; the assemblies are neither. Its
       // frame, of no origin, sends no cookie: it reads a file by a pass of its own, good while the copy is its.
       type Trying = { assembly: Who; version: number; on: Database; t: Lightsail; pass: string };
       const trying = new Map<Socket, Trying>();
@@ -439,8 +440,10 @@ export function assemblies(db: Database, sql: string) {
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
         const doc = m.open ?? m.close ?? m.doc;
-        // who's in and the assemblies are not in a frame: opened, there is nothing; written, it is refused
-        const kept = doc === "members" || doc === "assemblies";
+        // the assemblies are not in a frame: opened, there is nothing. Who's in is read from the copy, so a page
+        // offers what it will to whom it will; neither is written there (todo 132)
+        const kept = doc === "assemblies";
+        const unwritten = (kept || doc === "members") && m.open == null && m.close == null;
         // each doc it opens is said to be open once all of it is said, so the frame knows when it has all
         const opened = () => typeof m.open === "string" && tell({ doc: m.open, opened: 1 });
         if (kept && m.close != null) return;
@@ -448,7 +451,7 @@ export function assemblies(db: Database, sql: string) {
         // a write is answered by its mark, done or refused, as a page's is: its thing hears why (todo 113)
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
-          if (kept) throw new No("an assembly is tried without who's in, or the assemblies");
+          if (unwritten) throw new No("an assembly is tried without writing who's in, or the assemblies");
           const { t, pass } = copyFor(ws, m.try, me);
           if (typeof m.close === "string") return t.close(me, [m.close]);
           if (typeof m.open === "string") {

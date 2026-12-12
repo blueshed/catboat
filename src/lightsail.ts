@@ -12,7 +12,7 @@ import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
-export type Write = { doc: string; kind: string; key?: Who | null; fields?: object | null };
+export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
 export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };

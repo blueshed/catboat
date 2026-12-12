@@ -38,7 +38,7 @@ import "./components/an-order.ts";
 
 ## Routes
 
-A route is `#/` and a doc's name (its what). `route` opens it in the page's place for it, so there is no table of
+A route is `#/` and a doc's name. `route` opens it in the page's place for it, so there is no table of
 routes:
 
 ```ts
@@ -50,12 +50,12 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 - A list opens in `list`. A thing's own doc (`order/11074`) opens in `here`, with its list beside it in
   `list`. Its row there is marked (`--open-row`, on the row's `open` part). Each is live: a write in one is heard in
   the other.
-- A doc with no `/` in its what (`sales`) opens in `list`. Name it in the nav, and leave it out of `beside`.
+- A doc with no `/` in its name (`sales`) opens in `list`. Name it in the nav, and leave it out of `beside`.
 - A thing whose first word isn't in `beside` (`employee/2`) has the page to itself. A page of one place gives
   `here` alone (`examples/northwind/customer.ts`).
 - `a.back` is the way back to the list on a phone, named as the nav names it.
 - The nav's `<a>` to where you are gets `aria-current`. `data-to` names the routes it stands for.
-  `body[data-doc]` and `body[data-route]` (its what's first word) say where the page is.
+  `body[data-doc]` and `body[data-route]` (its name's first word) say where the page is.
 - The last argument runs at each route. Open there what goes with it: an order's lines are chosen from the
   products, so Northwind opens `catalogue` on `products` while an order is open.
 - A thing new at a doc's top goes where the doc's query puts it: a new order first, where they are newest first.
@@ -95,7 +95,10 @@ lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure s
   it in the page's blue, and the app gives it its shape (its border, padding and size).
 - Hide a control from those it isn't for, by who's in:
   `body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses { display: none; }`. The trigger still refuses
-  the rest.
+  the rest. A page grown from blank does the same: who's in is in its light DOM, and in Try too. A control on a
+  thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
+- A field in the page (`body > * > input`) has page.css's look; one in a thing's display starts plain, as the words
+  it is, and is the app's to draw by its part (Northwind's `lightsail-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
   page's own look is said as [Grown from blank](blank.md) says.
 - Mark a thing with an attribute of the page's own (`aria-current`), or a style rule where it may not be drawn

@@ -212,7 +212,7 @@ export class LightsailDoc extends HTMLElement {
       top?.remove();
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
-    // it is told by who it is: wherever it stands in this doc, it is that
+    // it is told by its kind and key: wherever it stands in this doc, it is that
     const all = [...this.getElementsByTagName(kind)].filter(
       (el) => is(kind, key)(el) && el.closest("lightsail-doc") === this,
     );

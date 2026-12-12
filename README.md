@@ -111,7 +111,7 @@ flowchart LR
   D --> T["App Tables & Triggers"]
 ```
 
-Every doc's query is a view, named `doc_` and the first word of the doc's what, describing what each user sees:
+Every doc's query is a view, named `doc_` and the first word of the doc's name, describing what each user sees:
 
 ```sql
 create view doc_lists (who, doc, kind, key, fields) as

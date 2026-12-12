@@ -125,9 +125,11 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => all("#members > a-member").length === 2, "Sam");
   const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table" && v.kind !== "a-change");
   expect([theirs(2), mine(2, "assemblies").length]).toEqual([[], 1]);
-  // Sam may not approve it; nor may the agent that wrote it
+  // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
+  expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
+  expect($("#assemblies > an-assembly").getAttribute("approves")).toBe("1");
   expect(() => s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toThrow(
-    "the first member approves what is everyone's",
+    "what is everyone's is approved by Root",
   );
   expect(await agent("edit_thing", { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toBe(
     "approving is a person's",

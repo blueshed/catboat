@@ -1,7 +1,7 @@
 -- What a write to `assemblies` means beneath it, on `doc_assemblies`: run after the app's SQL. `code` is read,
 -- never written: an assembly is written as a whole, in `assemblies`. Who may approve is the app's to say, by a
--- trigger of its own `before update of approved on assembly` (`new.approver` is who would): with none, any person
--- may. What an assembly's migration does to the tables is run by `lightsail/assemblies` when it is approved (SQL
+-- view of its own, `approvers (member)`: with none, any person may. The page reads it too (`approves`), so it
+-- offers Approve to none it would refuse. What an assembly's migration does to the tables is run by `lightsail/assemblies` when it is approved (SQL
 -- can't change the shape of a store from within a write), and tried on a copy of the store each time it is
 -- written.
 
@@ -50,9 +50,15 @@ end;
 -- Approved, an assembly is everyone's: every page has it at once, and its steps are run (by
 -- `lightsail/assemblies`, in the same transaction). Approve says the version it was shown: one written again since is refused. It is a
 -- person's to say, never an agent's.
+-- who approves, where the app says none: any person
+create view if not exists approvers (member) as select id from member where not agent;
+
 create trigger approve_assembly instead of update on doc_assemblies
 when old.kind = 'an-assembly' and new.fields ->> 'approved' is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
+  select raise(abort, 'what is everyone''s is approved by ' ||
+      (select group_concat(name, ' or ') from (select name from member where id in (select member from approvers) order by id)))
+    where not old.fields ->> 'approves';
   select raise(abort, 'an assembly is approved, or written again: not both at once')
     where new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says';
   select raise(abort, 'it has been written again since: look at it again') where new.fields ->> 'approved' is not old.fields ->> 'version';

@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+- **The skill says what an agent growing an app from blank was left to guess** (todo 132; Peter: "Finish 132
+  first"). blank.md says how blank starts and its door's protocol, which of SKILL.md's steps an assembly takes,
+  and what a step file is for; elements.md says `drop`, `asks`, `ask` and `# Changelog
+
+as `Thing` does them, and hides a
+control by its fields in the stylesheet; writes-and-rules.md says whose `who` a trigger reads, and `asks`'
+columns; page-and-routes.md says how a thing's own fields are drawn. Try's frame now reads who's in from its
+copy, so a page that offers a control by who's in shows it there as it will; it still isn't written there.
+The members list draws its fields' focus rings whole (Peter: "focus ring is clipped").
+
+- **Blank's Try takes forms and dialogs, and Approve is offered to whoever approves** (todos 133, 134; Peter:
+  "complete your work or be honest about it"). Try's frame lets a form submit and a dialog's buttons answer
+  (`allow-forms`), so a page tried there works as it will. Who approves is the app's view `approvers (member)`,
+  in place of a trigger: the rule reads it, and the assemblies doc says it to each (`approves`), so Approve isn't
+  offered to a member it would refuse. Blank's says the first member, refused in words naming them.
+
+- **What is deferred is said in `docs/deferred.md` alone** (Peter: "they cannot be in todo if they are in deferred").
+  The 31 deferred lines are out of `todo.jsonl`; each is still said in `docs/deferred.md` under its number, which
+  isn't used again, and CLAUDE.md says so.
+
 - **The examples' deferred gaps, built** (Peter: "I ask claude to fix thing only bits are fixed and nothing gets
   ticked off"). Spec's page replaces the link of one you invited, by the ↻ beside them (todo 23); a point changed
   after you ticked it says what you agreed to, "You agreed to “…”", until you tick it again, kept in a table

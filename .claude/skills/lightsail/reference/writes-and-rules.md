@@ -11,7 +11,11 @@ Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `
 
 ## A write
 
-A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its what), made by one who:
+A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its name), made by one who:
+the writer, `new.who` in an insert and `old.who` in an update or a delete. A person's who is their member's id; an
+agent's is `agent/<id>`. The member a who acts for is `asks (who, member, agent)`'s: `(select member from asks where
+who = new.who)`, and `agent` is 1 for an agent.
+
 
 - **Add**: no key. `new.fields` is the fields given.
 - **Edit**: a key and some fields. `new.fields` is the thing's old fields with those merged in (`json_patch`).

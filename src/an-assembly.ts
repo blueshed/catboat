@@ -17,7 +17,7 @@ const display = template(
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
     `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button></form>` +
-    `<iframe part="page" sandbox="allow-scripts" title="The page, with this assembly"></iframe></dialog>`,
+    `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
 
 /** The frame's script, from this page's server, read once: a frame of no origin can't fetch it itself. */
@@ -32,10 +32,10 @@ const looks = () =>
     .join("\n");
 
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it did on a copy of the
- * store; Try opens the page with it, in a frame; Approve makes the version shown everyone's; × takes away one of
+ * store; Try opens the page with it, in a frame; Approve, offered to whoever approves, makes the version shown everyone's; × takes away one of
  * mine; and beneath, the names of its code, which open it. */
 export class AnAssembly extends Thing {
-  static observedAttributes = ["says", "by", "via", "code", "tried", "version"];
+  static observedAttributes = ["says", "by", "via", "code", "tried", "version", "approves"];
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
 

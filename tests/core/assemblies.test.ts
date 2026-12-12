@@ -64,6 +64,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       version: 1,
       tried: `${RUNS} No row is lost.`,
       mine: 0,
+      approves: 1,
       colour: 1,
       code: JSON.stringify({ "hi.css": "p{}", "page.css": "<p>hi</p>" }),
     },
@@ -641,13 +642,23 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const id = last().key;
   const notes = () => db.query(`select count(*) n from note`).get();
   const before = notes();
-  // who's in and the assemblies are nothing in a frame (opened, and empty), and can't be written there
+  // who's in is read in a frame, from the copy, as the page will have it (todo 132); the assemblies are nothing
+  // there (opened, and empty); neither is written there
   say({ try: id, open: "members" });
+  const members = heard();
+  expect([members.some((t) => t.kind === "a-member"), members.at(-1)]).toEqual([
+    true,
+    { try: id, doc: "members", opened: 1 },
+  ]);
+  say({ try: id, close: "members" });
+  say({ try: id, open: "assemblies" });
   say({ try: id, close: "assemblies" });
-  expect(heard()).toEqual([{ try: id, doc: "members", opened: 1 }]);
+  expect(heard()).toEqual([{ try: id, doc: "assemblies", opened: 1 }]);
+  say({ try: id, doc: "members", kind: "a-member", fields: { name: "Sam" } });
   say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
   expect(heard()).toEqual([
-    { try: id, doc: "assemblies", no: "an assembly is tried without who's in, or the assemblies" },
+    { try: id, doc: "members", no: "an assembly is tried without writing who's in, or the assemblies" },
+    { try: id, doc: "assemblies", no: "an assembly is tried without writing who's in, or the assemblies" },
   ]);
   say({ try: 999, open: "notes" });
   expect(heard()).toEqual([

@@ -6,7 +6,7 @@ the [README](../README.md); what each phase of its two loops, runtime and buildi
 
 ## A doc's query is a view
 
-An app says what is said, and to whom, as a view for each doc, named `doc_` and the first word of the doc's what
+An app says what is said, and to whom, as a view for each doc, named `doc_` and the first word of the doc's name
 (`lists` is `doc_lists`; `list/1`, `list/2`… are `doc_list`):
 
 ```sql
@@ -215,7 +215,7 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
 - `PUT /file/<its name>` keeps what's sent and answers `file:<sha256>.<ext>`: its name is what's in
   it, so the same file is kept once. From this site's own pages alone, by a link, and only so big
   (`{ max }`, 8 MiB unless said).
-- `GET /file/<sha256>.<ext>?doc=<a doc's what>` gives it, if a thing in that doc, as the asker
+- `GET /file/<sha256>.<ext>?doc=<a doc's name>` gives it, if a thing in that doc, as the asker
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
   not shown.
@@ -272,16 +272,17 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
   doesn't say".
 - **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a frame of no
-  origin of its own (`sandbox="allow-scripts"`), over the page: what the assembly runs there can't reach the page,
+  origin of its own (`sandbox="allow-scripts allow-forms"`: its scripts run and its forms and dialogs answer), over the page: what the assembly runs there can't reach the page,
   its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the
   page's socket marked as the assembly's, and the server answers from a copy of the store of that page's own,
   with the assembly made, made again when it is written again and let go when the frame closes or the page goes. What is written in
-  the frame is kept only in the copy; who's in and the assemblies are not in it. Anyone may try any assembly, and
+  the frame is kept only in the copy; who's in is read there, as the page will have it, and not written; the assemblies are not in it. Anyone may try any assembly, and
   the frame says whether the page runs, or what failed.
 - **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s
   are, and its views, triggers and rules made again), and every open page has it. Approve names the version it
   was shown: one written since is refused. Approving is a person's, never an agent's; which person is the app's
-  to say, by a trigger of its own (`before update of approved on assembly`).
+  to say, by a view of its own, `approvers (member)` (blank's: the first member; with none, any person). The
+  assemblies doc says it to each (`approves`), so Approve is offered to nobody it would refuse.
 - **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it,
   approved as any is. What its steps made of the tables stays.
 - Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
@@ -308,7 +309,7 @@ sequenceDiagram
   S->>Live: Save tried report
   S-->>Hu: Assemblies menu updates live
 
-  Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandbox="allow-scripts" iframe)
+  Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandboxed iframe)
   Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
   S->>Mem: Serve per-user copy (blocks members & assemblies)
   S-->>Fr: Stream docs + { opened: 1 }
@@ -345,7 +346,7 @@ told whom it works for and what they may do, not what someone might.
 
 ## Routes
 
-A route is `#/` and a doc's what, and `route(places, home, beside)` (`lightsail/route`) opens it in the
+A route is `#/` and a doc's name, and `route(places, home, beside)` (`lightsail/route`) opens it in the
 page's place for it: a list in `list`, a thing's own in `here` with its list beside it in `list`, its row
 marked. There is no table of routes: the doc's kinds choose the elements that draw it. A script kept in the store
 has it as `lightsail.route`. Northwind's page is the one to read.

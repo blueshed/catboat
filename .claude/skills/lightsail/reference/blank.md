@@ -3,6 +3,8 @@
 ## Contents
 
 - [What blank is](#what-blank-is)
+- [Starting it, and its door](#starting-it-and-its-door)
+- [The steps, for an assembly](#the-steps-for-an-assembly)
 - [Northwind, as an assembly](#northwind-as-an-assembly)
 - [Writing one](#writing-one)
 - [The first member and the corner](#the-first-member-and-the-corner)
@@ -27,11 +29,41 @@ Bun.serve({ routes: { …, ...tries, "/mcp/:link": door(s, a.words, paths(s)) },
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
+## Starting it, and its door
+
+- `bun run blank` starts `examples/blank/main.ts` (`server.ts` only exports `blank()`). On your own machine it
+  says two addresses: the first member's sign-in (`/in/foo`) and the writer's door (`/mcp/<link>`, an agent's
+  link the first member has from the start). Say neither link anywhere but to the person.
+- `BLANK=:memory:` gives it a store of its own, gone when it stops; `PORT` its port (3433 unless said).
+- `bun run blank` watches the files: a change to any of them, yours or another's, starts it again, and a store in
+  memory starts empty. For a walk that must last, start it with `bun examples/blank/main.ts`.
+- The door is MCP: JSON-RPC 2.0, one message to each POST to `/mcp/<link>` (no batch), by an agent's link alone
+  (a person's own opens nothing there). `initialize`, then `tools/call` with `read_skill`, `read_doc`,
+  `add_thing`, `edit_thing`, `remove_thing` and `file_path`. `examples/assemblies/northwind.ts`'s `write(door)`
+  is a whole call.
+
+## The steps, for an assembly
+
+SKILL.md's steps are for an app in this repo. An assembly written through the door takes them so:
+
+- 1, the map: as for any app.
+- 2 and 3, the query and the triggers: its `.sql`. A new table is `create table if not exists` there, and needs no
+  step: a step (`.step.sql`) is for what can't be run twice, as `alter table … add column`, or rows put in once.
+- 4, the rules: tried on a copy when it is written (`tried`), and walked in Try. Each person's Try is a copy of
+  their own, so a rule between two people is walked once it is approved, on a blank of its own (`BLANK=:memory:`),
+  never on a store anyone uses.
+- 5 and 6, who's in and the server: blank's own. Who approves is blank's too (the first member: its view
+  `approvers`).
+- 7, the page: `home-page.js` and its web components (below), its look in its `.css`.
+- 8, the page test: Try. The frame is the page as it will be, on the copy: its forms submit, its dialogs answer, and
+  who's in is there to read; who's in and the assemblies aren't written there, and say so.
+- 9, the walk: Try at a desk and on a phone, then, once approved, as each person.
+
 ## Northwind, as an assembly
 
 | Name | What it is |
 | --- | --- |
-| `northwind.step.sql` | its migration's step, run once, when approved, before the rest of the migration: its tables (`create table if not exists`) and its rows (`insert or ignore`), so a fix written again finds them there. Its tables and indexes stay in `northwind.sql` too |
+| `northwind.step.sql` | its migration's step, run once, when approved, before the rest of the migration: its rows (`insert or ignore`), and the tables they go in first (`create table if not exists`), so a fix written again finds them there. Its tables and indexes stay in `northwind.sql` too: a table alone needs no step |
 | `northwind.sql` | its migration's SQL, run at every start: its tables, a view for each of its docs, and their triggers; and the `skill` doc, what an agent at the door is told: whom it works for, and how Northwind is worked |
 | `northwind.css` | its styles, without their `@import` (blank has `page.css`) |
 | `an-order.js`, `fields.js`, `route.js` | its web components, and the scripts they import |

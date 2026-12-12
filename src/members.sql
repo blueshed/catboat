@@ -11,7 +11,7 @@ create table if not exists member (
   -- the invitation, as it was said: what an app makes of it (a role, as it might be) is the app's
   said default '{}'
 );
--- `token` is seal(the link), and unseal(token) says it to whoever may be told: sealed where a key is said,
+-- `token` is seal(the link), and unseal(token) says it to whoever may be told: sealed where a secret is said,
 -- the link itself where none is.
 create table if not exists member_link (
   id integer primary key,
@@ -34,7 +34,7 @@ drop view if exists link;
 drop view if exists member_links;
 drop trigger if exists link_sealed;
 
--- Where links are sealed (a key is said), however one is made it isn't kept as it is.
+-- Where links are sealed (a secret is said), however one is made it isn't kept as it is.
 create trigger link_sealed before insert on member_link when new.token is not seal(unseal(new.token)) begin
   select raise(abort, 'a link is kept sealed');
 end;

@@ -20,9 +20,9 @@ it is a different reader, and the two aren't merged.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
   where it was his. What isn't done is a todo: a line in `todo.jsonl` with its number, and the
   CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
-  A todo is `open` (to be done: the spec's picture shows it), `deferred` (a limit kept, or an idea not built
-  until an app meets it: said in `docs/deferred.md`, with when to revisit it, and its line points there) or
-  `fixed` (done, or no longer so).
+  A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). What is
+  deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
+  `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
   reviews are written, naming who wrote it and the commit it reviewed. What it found is mended or made a todo,
   and the CHANGELOG says which. How to review is the `reviewing-lightsail` skill
