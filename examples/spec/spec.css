@@ -3,6 +3,10 @@
 main:not(:has(the-spec)) #new-point {
   display: none;
 }
+/* who's in stands apart from the specs above them */
+#members {
+  margin-top: 2rem;
+}
 a-spec,
 the-spec {
   font-weight: 600;

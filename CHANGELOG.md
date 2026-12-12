@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **A member's row is written once** (todo 37). Lists, spec and the café draw `lightsail/a-member`, and their own
+  three rows are gone. What an app's rows say of their own is said on its members' doc: `data-asks`, the question
+  before one is removed, and `data-roles`, the fields shown by name beside a name (the café's `front kitchen`). The
+  row draws an agent as one. Spec's rows now offer ↻, which spec's links already allowed (todo 23); its row was
+  copied before ↻ came.
+- **A thing's main action is filled once** (todo 56): `page.css` fills an `action` part in the blue, with an
+  assembly's Approve. The café no longer makes two buttons plain and then fills them.
+- **The shared stylesheet sets no margin an app undoes** (todo 55): `#members`' margin is lists' and spec's. Its
+  narrow-screen rule in `page.css` never applied, as it came before the wide one, and is gone.
+- Todo 54 is still open: its rows need a name of their own before `page.css` can say their look once.
+
 - **Review 021** (`feedback/021-2b8e212.md`, an outside Claude, of everything since review 020): eleven findings,
   todos 108 to 118. Todo 43 is closed by what it measured (a list written no longer asks the code doc again), todo
   12's detail says what is still open, and todo 39's words are put right.

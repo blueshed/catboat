@@ -1,5 +1,5 @@
 /* What every example's page shares: the page, its line of words, a document and the things in it by their
-   parts, a question's dialog, a member's row, and a colour for each member. */
+   parts, a thing's main action, a question's dialog, a member's row, and a colour for each member. */
 /* The page. */
 :root {
   color-scheme: light dark;
@@ -89,9 +89,6 @@ main {
   body:has(> main:not([hidden]) > input) #no {
     top: calc(0.75rem + env(safe-area-inset-top, 0px));
     bottom: auto;
-  }
-  #members {
-    margin-top: 1.5rem;
   }
 }
 body > * > input {
@@ -205,9 +202,6 @@ lightsail-doc {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-}
-#members {
-  margin-top: 2rem;
 }
 lightsail-doc > *,
 lightsail-doc [key] [key] {
@@ -359,6 +353,12 @@ a-member::part(name) {
   min-inline-size: 0;
   padding: 0.3rem 0.25rem 0.3rem 0.35rem;
 }
+/* their roles, where the app says any, beside their name */
+a-member::part(role) {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  white-space: nowrap;
+}
 /* a link made for an agent: the last day it opens stands beneath its name, as plain as its name is; past it,
    the link is struck through */
 a-link {
@@ -432,10 +432,12 @@ an-assembly::part(approve) {
   border: 1px solid var(--line);
   border-radius: 1rem;
 }
-an-assembly::part(approve) {
+/* what a thing is chiefly for, where it has one (an `action` part; an assembly's Approve): filled, in the blue */
+an-assembly::part(approve),
+lightsail-doc ::part(action) {
   color: Canvas;
   background: var(--blue);
-  border-color: var(--blue);
+  border-color: transparent;
 }
 an-assembly:not([mine="1"])::part(drop) {
   display: none;

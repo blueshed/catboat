@@ -144,6 +144,8 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
     true,
     false,
   ]);
+  // a person each, and no roles where the app says none
+  expect([part(root, "kind").getAttribute("aria-label"), part(root, "role").hidden]).toEqual(["Person", true]);
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async () => {});
   part(me, "words").click();
   await until(() => clipboard.mock.calls.length, "copied");
@@ -169,4 +171,21 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
   me!.setAttribute("path", "/in/new");
   expect(assign.mock.calls).toEqual([["/in/new"]]);
   assign.mockRestore();
+});
+
+test("what an app says of its members' rows, on their doc: the question before one is removed, and their roles", async () => {
+  document.body.innerHTML =
+    `<lightsail-doc doc="members" data-asks="Remove {name}? Their lists pass on." data-roles="front kitchen">` +
+    `<a-member key="1" name="Ana" front="1" kitchen="1" path="/in/a"></a-member>` +
+    `<a-member key="2" name="quill" agent="1" front="0"></a-member></lightsail-doc>`;
+  const [ana, quill] = [...document.querySelectorAll("a-member")];
+  await drawn();
+  expect([part(ana, "role").textContent, part(ana, "role").hidden]).toEqual(["front, kitchen", false]);
+  expect([part(quill, "role").textContent, part(quill, "role").hidden]).toEqual(["", true]);
+  // an agent is drawn as one
+  expect([ana, quill].map((m) => part(m, "kind").getAttribute("aria-label"))).toEqual(["Person", "Agent"]);
+  part(quill, "drop").click();
+  expect(part(quill, "asks").textContent).toBe("Remove quill? Their lists pass on.");
+  part<HTMLDialogElement>(quill, "ask").close("");
+  expect(asked).toEqual([]);
 });

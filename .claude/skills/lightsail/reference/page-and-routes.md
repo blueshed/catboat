@@ -77,7 +77,8 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 ## The look
 
 The app's stylesheet imports `lightsail/page.css` (the page, its line of words, a doc's things by their
-parts, the dialog, a member's row, each member's colour), and draws its own parts with `::part()`:
+parts, a thing's main action, the dialog, a member's row, each member's colour), and draws its own parts with
+`::part()`:
 
 ```css
 @import "lightsail/page.css";
@@ -89,6 +90,8 @@ lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure s
 - Let each column draw its rows by its own width: `container-type: inline-size` on it, and
   `@container (max-width: 34rem)` for compact rows.
 - Show a form with the list it adds to: `#lists:has(> #list[doc="orders"]) #take-order`.
+- Name a thing's main action, where it has one, `part="action"` (the café's next step for an order): page.css fills
+  it in the page's blue, and the app gives it its shape (its border, padding and size).
 - Hide a control from those it isn't for, by who's in:
   `body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses { display: none; }`. The trigger still refuses
   the rest.

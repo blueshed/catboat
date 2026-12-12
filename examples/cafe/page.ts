@@ -6,7 +6,7 @@ import "./components/the-order.ts";
 import "./components/an-order-line.ts";
 import "./components/a-ticket.ts";
 import "./components/a-ticket-line.ts";
-import "./components/a-member.ts";
+import "lightsail/a-member";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
 import { sent } from "lightsail/thing";

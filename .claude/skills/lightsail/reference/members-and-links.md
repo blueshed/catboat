@@ -19,6 +19,10 @@ rules and its doc's fields, are `docs/guide.md`'s (The trust network). `root`, t
 empty. An app whose people are its members (lists) needs nothing more; what an app adds is here.
 - What goes with a member who is removed is a trigger `before delete on member`. In lists, their lists move up to
   whoever invited them.
+- A member's row is `lightsail/a-member`, in `<the-members>` or in the page's own `<lightsail-doc doc="members">`.
+  What the app's rows say of their own is said on that doc: `data-asks`, the question before one is removed
+  (`{name}` is theirs; lists' says where their lists go), and `data-roles`, the fields shown by name beside theirs
+  where they say 1 (the café's `front kitchen`).
 - What an invitation said is kept in `member.said`, for the app to use. The café reads a member's roles from it
   (`said ->> 'front'`).
 

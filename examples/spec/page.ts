@@ -4,12 +4,16 @@ import "lightsail/doc";
 import "./components/a-spec.ts";
 import "./components/the-spec.ts";
 import "./components/a-point.ts";
-import "./components/a-member.ts";
+import "lightsail/a-member";
 import type { LightsailDoc } from "lightsail/doc";
 import { sent } from "lightsail/thing";
 
+import { told } from "./components/who.ts";
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const spec = $<LightsailDoc>("spec");
+// who's in has changed (one come, gone, renamed): the points are told
+new MutationObserver(told).observe($("members"), { childList: true, subtree: true, attributes: true });
 
 /** A refusal (a doc's `no`), or a notice (a thing's `said`). */
 const say = (words: string, ok = false) => {

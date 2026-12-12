@@ -5,7 +5,7 @@ import "./components/a-list.ts";
 import "./components/the-list.ts";
 import "./components/an-item.ts";
 import "./components/a-share.ts";
-import "./components/a-member.ts";
+import "lightsail/a-member";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
 import { sent } from "lightsail/thing";

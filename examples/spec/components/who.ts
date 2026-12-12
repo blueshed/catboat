@@ -1,7 +1,21 @@
-// Who's in, as the page has been told: a point is drawn with its sayer's colour and a mark for each of the
-// others, so it asks here what a name's colour is, whether they're an agent, and whether they're me.
+// Who's in, as the members' doc (`#members`) holds them: a point is drawn with its sayer's colour and a mark for each
+// of the others, so it asks here what a name's colour is, whether they're an agent, and whether they're me.
 export type Who = { key: number; colour: string; agent: boolean; me: boolean };
-export const members = new Map<string, Who>();
+export const members = {
+  /** A member by their name, as their row says now. */
+  get(name: string): Who | undefined {
+    const row = [...document.querySelectorAll("#members > a-member")].find((m) => m.getAttribute("name") === name);
+    const yes = (field: string) => row?.getAttribute(field) === "1";
+    return (
+      row && {
+        key: Number(row.getAttribute("key")),
+        colour: row.getAttribute("colour") ?? "",
+        agent: yes("agent"),
+        me: yes("me"),
+      }
+    );
+  },
+};
 /** Who's in has changed: every point draws itself again. */
 export const told = () => dispatchEvent(new Event("members"));
 

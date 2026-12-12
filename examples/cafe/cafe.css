@@ -89,6 +89,7 @@ nav form label {
   padding-inline: 0.15rem;
   font-size: 0.85rem;
 }
+/* a button: its words in a border; an order's and a ticket's next step is its main action, filled (page.css) */
 nav form button,
 the-order::part(action),
 the-order::part(link),
@@ -96,13 +97,18 @@ the-order::part(void),
 a-ticket::part(action) {
   font: inherit;
   font-size: 0.85rem;
-  color: inherit;
-  background: none;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 0.5rem;
   min-block-size: var(--target);
   padding: 0.25rem 0.65rem;
   cursor: pointer;
+}
+nav form button,
+the-order::part(link),
+the-order::part(void) {
+  color: inherit;
+  background: none;
+  border-color: var(--line);
 }
 nav form button:focus-visible,
 the-order::part(action):focus-visible,
@@ -112,12 +118,6 @@ a-ticket::part(action):focus-visible,
 a-dish::part(price):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-the-order::part(action),
-a-ticket::part(action) {
-  background: var(--blue);
-  color: Canvas;
-  border-color: transparent;
 }
 
 /* Menu dishes */
@@ -300,18 +300,10 @@ a-ticket-line::part(qty) {
   min-inline-size: 2rem;
 }
 
-/* Members and agent links */
-#members {
-  margin-top: 0;
-}
+/* Members */
 a-member::part(words),
 a-member::part(name) {
   flex: 1 1 3.5rem;
-}
-a-member::part(role) {
-  font-size: 0.75rem;
-  opacity: 0.7;
-  white-space: nowrap;
 }
 
 /* Narrow viewports: the café's wider sidebar stacks sooner than lists and spec. */

@@ -8,6 +8,10 @@ main:not(:has(the-list)) #new-item {
 a-share {
   color: var(--hue, inherit);
 }
+/* who's in stands apart from the lists above them */
+#members {
+  margin-top: 2rem;
+}
 @media (hover: hover) {
   a-list:hover,
   an-item:hover {

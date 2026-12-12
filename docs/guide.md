@@ -169,9 +169,11 @@ What an app adds to it, on its own tables (what goes with a member removed, what
 own, a rule it would rather not have), is the `lightsail` skill's (`reference/members-and-links.md`).
 
 `lightsail/a-link` is the row such a link is drawn as: an app's page imports it. `lightsail/a-member` is a
-member's row, for any app, and `lightsail/the-members` is who's in as one element a page places with no
-script: `<the-members as="avatar">` (the default), `as="strip"` or `as="list"`, with `no-agents` and
-`agent-invite`. It holds the members' doc in its light DOM and adds where to invite.
+member's row, for any app (what an app's rows say of their own, it says on its members' doc: the
+`lightsail` skill's `reference/members-and-links.md`), and `lightsail/the-members` is who's in as one
+element a page places with no script: `<the-members as="avatar">` (the default), `as="strip"` or
+`as="list"`, with `no-agents` and `agent-invite`. It holds the members' doc in its light DOM and adds
+where to invite.
 What the page puts in it as `slot="mine"` heads its panel: the page's own links (Northwind's "My page"),
 still the page's for its stylesheet and script, and one taken closes the panel.
 

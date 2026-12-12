@@ -7,9 +7,12 @@ import { page, skill } from "./as-code.ts";
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 const js = async (path: string) => {
   const code = new Bun.Transpiler({ loader: "ts" }).transformSync(await from(path));
-  // what it imports from lightsail/thing is in reach as `lightsail`; the blank page has the doc and a link's
-  // row, and each element is a web component of the assembly; anything else it imports isn't there, and is said
-  const other = code.match(/^import\b(?![^\n]*"(lightsail\/(thing|doc|a-link)|\.\/components\/[a-z-]+\.ts)")[^\n]*$/m);
+  // what it imports from lightsail/thing is in reach as `lightsail`; the blank page has the doc and a member's and
+  // a link's rows, and each element is a web component of the assembly; anything else it imports isn't there, and
+  // is said
+  const other = code.match(
+    /^import\b(?![^\n]*"(lightsail\/(thing|doc|a-member|a-link)|\.\/components\/[a-z-]+\.ts)")[^\n]*$/m,
+  );
   if (other) throw new Error(`${path} imports what a web component kept in the store can't have: ${other[0]}`);
   return code
     .replace(/^import\s*\{([^}]*)\}\s*from\s*"lightsail\/thing";?$/gm, "const {$1} = lightsail;")
@@ -40,7 +43,7 @@ export async function written() {
     "home-page",
     html
       .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
-      .replace(/\n\s*<lightsail-doc id="members"[^\n]*/, "")
+      .replace(/\n\s*<lightsail-doc\s+id="members"[^>]*><\/lightsail-doc>/, "")
       .replace(/\n\s*<input id="new-(member|link)"[^\n]*/g, "")
       .trim(),
     (await js("page.ts")).replace(/^typed\("new-(member|link)".*\n?/gm, "").trim(),
