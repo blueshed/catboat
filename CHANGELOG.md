@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **The todos say what is to be done, apart from the limits kept** (Peter: "the latest svg I am looking at
+  suggest we have a lot of to dos still to go", then yes to `tidy.md`, from another session). A todo is now
+  `open`, `deferred` or `fixed`. 32 are deferred: browser and socket limits, files and links at rest, assemblies
+  and the code a store keeps, a trick kept, and the examples' polish, each said in `docs/deferred.md` (§B, §C,
+  §1, §E to §I) with when to revisit it, and its line points there. 22 are open, and the spec's picture shows
+  those alone. Todo 41 stays open: a pass the door gave still keeps and reads files after its agent's link
+  has ended. Todo 89's file is where todo 47 put tasks.
+
 - **A write asks again only the docs whose view reads a table it changed** (todo 12, its first step, as Peter
   chose). Every open doc was asked again after every write. Now SQLite's own plan of each doc's view says which
   tables it reads, and a temp trigger on each table notes which a write changed (`src/touched.ts`); the app says

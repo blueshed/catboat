@@ -83,10 +83,10 @@ re-read person by person.
      drift out of step.
    - **Con:** compiling delta queries from arbitrary SQL views is real machinery in `src/`.
 2. **SQLite says what was written.**
-   Bun's `db.onUpdate` (or triggers) names the tables a write changed; a doc's tables are read once
-   from `explain` of its query.
+   Triggers name the tables a write changed; a doc's tables are read once from `explain` of its
+   query. Built on 12 Dec (`src/touched.ts`, the guide's "One message, both ways").
    - **Pro:** nothing for the app to say, and much smaller than full delta compilation.
-   - **Con:** by table, not by row: a tick of milk still asks every open list.
+   - **Con:** by table, not by row: a tick of milk still asks every open list. That is todo 12, open.
 
 Ruled out by `docs/spec.md`'s rule: asking the app to declare reach beside its SQL views (tried
 with `reach_<table>` and undone on 11 Dec — see todo 12), or splitting `doc` into a name and key
@@ -165,3 +165,91 @@ or an agent when a doc changes, instead of polling or waiting for a person to sa
 
 **When:** a real app needs unattended retries, scheduled work, or agents woken automatically on a
 write.
+
+---
+
+# Addendum (12 Dec 2026): limits kept, and the examples' polish
+
+Each is a todo whose status is `deferred`: it is said here, and its line in `todo.jsonl` points here. None is
+built until what its **When** says happens.
+
+## E. The socket and the browser (todos 3, 17, 19, 20)
+
+- **`bun --hot` loses what's open (3).** What's open is `heard`, a temp table on the store's connection. A hot
+  reload makes a new connection while sockets stay, so their writes land and nobody is told. The examples run
+  with `--watch`, where sockets drop and pages open again.
+- **A socket's `Origin` is held to its host, not to http or https (17).** A page on http of the same host may
+  open a socket to the https site; a browser that counts them as two sites doesn't send the cookie, so it is
+  refused as nobody. Comparing them needs the proxy to say what the request was (`x-forwarded-proto`), and one
+  that doesn't would lock every page out.
+- **"Not connected" is words from the stylesheet (19).** `#no` is given them by `::before` while a doc is lost,
+  to keep the page's words in one place without script (Peter's word). A screen reader may not say them.
+- **Signing out leaves the browser's other tabs in (20).** `/out` forgets the browser's link; a page open in
+  another tab keeps its socket until it loads again or loses it. Closing them needs the server to know which
+  sockets are one browser's.
+
+**When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone who signs out on a
+shared machine (20).
+
+## F. Files and links at rest (todos 34, 36, 39, 40)
+
+- **A file is read whole to be kept, and given whole (34).** It is held in memory to be named by its content, so
+  it is only so big (`max`); and no part of it can be asked for (a `Range`), so a film can't be moved about in.
+- **The key links are sealed with can't be changed (36).** A start with another key says so and stops. Lost or
+  replaced, its links are taken out by hand and everyone is sent a new one; keeping them needs both keys at once.
+  A key is only for whoever says one.
+- **A link's end is told at the next write, not at its moment (39).** Past its end a link opens nothing at once,
+  but the page that shows it struck through hears so only when something is next written.
+- **A dropped connection to the bucket isn't tried again (40).** Railway's bucket dropped S3 connections under
+  load on 27 Oct 2026, seen on another app; lists, live on one, gave forty 200s of forty. A dropped read is an
+  error to whoever asked; a dropped `exists` writes the file again, harmlessly.
+
+**When:** films or files bigger than `max` (34), a key that has got out (36), a page where an end must show at
+its moment (39), a dropped read seen in production (40).
+
+## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 71, 82, 105, 106)
+
+- **Whoever approves an assembly runs it as themself to see it (44).** Try puts another's draft on my page, as
+  me: among people who trust each other, the look before yes. Not built: a link that reads and can't write to try
+  by, or the change shown beside what it replaces.
+- **What is run and then taken away stays until a reload (46), and a web component changed loads every open
+  page again (52).** A browser can't take back a custom element it defined; so what's typed in a field is lost
+  when one changes.
+- **A holder with no `<slot>` shows none of what it holds, and nothing says so (60).** A trial doesn't run an
+  assembly's scripts, so it can't see. `src/assemblies.md` says it.
+- **Web components kept from before 11 Dec draw once for each attribute (71).** Their `attributeChangedCallback`
+  overrides `Thing`'s; written again with `render`, they draw once. Blank's live store holds such.
+- **A script kept in the store is read as a module by regular expression (82).** Default imports and exports are
+  refused, an import line inside a template string is misread, and it needs `new Function`. Better: Blob URLs
+  and an import map, modules as the browser reads them.
+- **Whether a draft runs on the copy says one bit of any row (105).** A step that fails only where a row says
+  something tells its writer so, one bit a draft (todo 88 took out the values). Better: a trial on a copy that
+  holds only what the writer's member may read, where the app can say which. Accepted among people who trust
+  each other.
+- **A trial checks every doc for a thing said twice (106).** Blank with Northwind: 64 ms of a trial's 71, after
+  the write is answered (todo 77). Better: only the docs of the views the assembly makes or changes, and those
+  that read them.
+
+**When:** people who don't trust each other write assemblies (44, 105), long forms on a page that changes (52),
+a module a script can't be read as (82), or a trial that holds up a server (106).
+
+## H. A trick kept (todo 87)
+
+`tops()` finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
+say it unescaped, and quick, but a trick to know. **When:** a reading of the JSON itself is shown quicker.
+
+## I. The examples (todos 21, 23, 24, 29, 31, 38, 69, 83)
+
+What the examples could do better, and none of it the library's:
+
+- **Review 004's leftovers (21):** a page test signed in as an invited member, and `on delete cascade` in
+  lists' SQL, which an existing store takes only by a migration.
+- **spec:** a link can't be replaced at the page, only through the doc (23); a point's words are changed through
+  the door, not at the page (24); a point changed after you ticked it doesn't say what it said before (29).
+- **café:** on a phone the order's main button is at its head, not under the thumb (31).
+- **lists:** an item's file is replaced at the page, never taken off (38).
+- **Northwind:** a product added has no supplier, and nothing on the page sets one (69).
+- **Joins in the page (83):** spec's points read their sayer's colour from another doc's elements, and
+  Northwind's datalist is made again at any change in products. Better: a join in the query.
+
+**When:** the example is shown to someone for what it lacks.
