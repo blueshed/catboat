@@ -243,6 +243,16 @@ test("products: in their categories; one added, priced, stocked and discontinued
     "nobody yet",
     false,
   ]);
+  // and is given one where it stands, from those the doc says (todo 69); and none again
+  const choose = it.shadowRoot!.querySelector("select")!;
+  expect([choose.closest("label")!.hidden, choose.value, choose.options[0]!.text]).toEqual([false, "", "Nobody yet"]);
+  choose.value = "5";
+  choose.dispatchEvent(new Event("change"));
+  await until(() => it.getAttribute("supplier") === "5", "a supplier");
+  expect(part<HTMLAnchorElement>(it, "supplier").getAttribute("href")).toBe("#/supplier/5");
+  choose.value = "";
+  choose.dispatchEvent(new Event("change"));
+  await until(() => !it.hasAttribute("supplier"), "nobody again");
 });
 
 test("suppliers: one added; one kept, and what they supply", async () => {

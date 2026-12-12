@@ -3,6 +3,7 @@ import { CLIP, define, drop, icon, template, Thing } from "lightsail/thing";
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i><span part="words"></span></button>` +
     `<a part="file" target="_blank" rel="noopener"><img part="picture" hidden /><span part="type"></span></a>` +
+    `<button part="does unclip" aria-label="Take the file off" title="Take the file off">×</button>` +
     `<button part="does attach" aria-label="Give it a file" title="Give it a file">${icon(CLIP, "clip")}</button>` +
     `<input part="pick" type="file" aria-label="A file for this item" hidden />${drop("Remove", "Remove?")}`,
 );
@@ -11,15 +12,19 @@ const display = template(
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
 
 /** An item: a checkbox that ticks it or unticks it, the file it holds (a picture is shown small; either opens
- * it), a paperclip that gives it one in place of any it has, and × to take it away. */
+ * it) and × beside it to take it off, tapped twice (todo 38), a paperclip that gives it one in place of any it
+ * has, and × to take the item away. */
 export class AnItem extends Thing {
   static observedAttributes = ["text", "done", "file"];
-  /** Where its file opens: in its row only while it holds one. */
+  /** Where its file opens, and what takes it off: in its row only while it holds one. */
   readonly #file = this.$<HTMLAnchorElement>("file");
+  readonly #unclip = this.$("unclip");
 
   constructor() {
     super(display);
     this.#file.remove();
+    this.#unclip.remove();
+    this.twice(this.#unclip, { file: null }, "Take off?");
     this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
     const pick = this.$<HTMLInputElement>("pick");
     this.$("attach").addEventListener("click", () => pick.click());
@@ -39,7 +44,7 @@ export class AnItem extends Thing {
     this.$("words").textContent = text;
     this.$("toggle").ariaChecked = String(this.done);
     const file = this.getAttribute("file");
-    if (!file) return void this.#file.remove();
+    if (!file) return void (this.#file.remove(), this.#unclip.remove());
     const [picture, kind] = [this.#file.querySelector("img")!, this.#file.querySelector("span")!];
     const at = this.doc.href(file);
     this.#file.href = at;
@@ -49,7 +54,7 @@ export class AnItem extends Thing {
     if (picture.hidden) picture.removeAttribute("src");
     else picture.src = at;
     kind.textContent = picture.hidden ? file.slice(file.lastIndexOf(".") + 1) : "";
-    this.$("attach").before(this.#file);
+    this.$("attach").before(this.#file, this.#unclip);
   }
 }
 define("an-item", AnItem);

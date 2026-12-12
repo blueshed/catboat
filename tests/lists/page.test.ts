@@ -204,7 +204,12 @@ test("a list is made, opened by its link, and worked", async () => {
   expect([file.getAttribute("href"), picture.hidden, picture.getAttribute("src"), picture.getAttribute("alt")]).toEqual(
     [at, false, at, "milk"],
   );
-  expect([kind.textContent, part(milk, "attach").previousElementSibling]).toEqual(["", file]);
+  const unclip = part(milk, "unclip");
+  expect([kind.textContent, unclip.previousElementSibling, part(milk, "attach").previousElementSibling]).toEqual([
+    "",
+    file,
+    unclip,
+  ]);
   // given another, that takes its place: what isn't a picture says what kind of thing it is
   give(new File(["oat, not soya"], "which.txt"));
   await until(() => milk.getAttribute("file")?.endsWith(".txt"), "the note");
@@ -213,13 +218,21 @@ test("a list is made, opened by its link, and worked", async () => {
   give(new File([], "nothing.png"));
   await until(() => said() === "there is nothing in that file", "the refusal");
   expect(milk.getAttribute("file")).toEndWith(".txt");
-  // an item holds only a file that was kept here; and it is taken off as any field is
+  // an item holds only a file that was kept here
   const list = $<LightsailDoc>("#list");
   list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
-  list.write("an-item", milk.getAttribute("key"), { file: null });
+  // × beside the file takes it off, tapped twice (todo 38): once, it asks
+  unclip.click();
+  expect([unclip.textContent, unclip.getAttribute("part"), milk.hasAttribute("file")]).toEqual([
+    "Take off?",
+    "does unclip armed",
+    true,
+  ]);
+  unclip.click();
   await until(() => !milk.hasAttribute("file"), "the file to go");
   expect(part(milk, "file")).toBeNull();
+  expect(part(milk, "unclip")).toBeNull();
 
   type($<HTMLInputElement>("#new-share"), "Sam");
   await until(() => $("#list > a-share"), "the share");

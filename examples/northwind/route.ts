@@ -1,6 +1,7 @@
 // What Northwind's pages share: every element of Northwind's, the line of words, and its route: the library's
 // (`lightsail/route`).
 import "lightsail/doc";
+import { say } from "lightsail/said";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
 import "./components/an-order-line.ts";
@@ -18,14 +19,6 @@ import { route } from "lightsail/route";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** A refusal (a doc's `no`), or a notice (a thing's `said`), in the page's one line of words. */
-export const say = (words: string, ok = false) => {
-  $("no").textContent = words;
-  $("no").toggleAttribute("ok", ok);
-};
-addEventListener("no", (e) => say((e as CustomEvent).detail));
-addEventListener("said", (e) => say((e as CustomEvent).detail, true));
-addEventListener("write", () => say(""));
 // a route opened starts with nothing said
 addEventListener("hashchange", () => say(""));
 

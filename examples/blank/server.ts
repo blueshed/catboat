@@ -1,12 +1,9 @@
-import { Database } from "bun:sqlite";
-
 import type { BunRequest, Server } from "bun";
-import { lightsail } from "lightsail";
+import { app, database, dev } from "lightsail/app";
 import { assemblies } from "lightsail/assemblies";
 import { door } from "lightsail/door";
 import { files, folder, paths, type Store } from "lightsail/files";
 import { forward } from "lightsail/forward";
-import { members } from "lightsail/members";
 
 import page from "./index.html";
 
@@ -17,27 +14,22 @@ const sql = `drop trigger if exists first_member_approves;
     select raise(abort, 'the first member approves what is everyone''s');
   end;`;
 
-export const dev = process.env.NODE_ENV !== "production";
-export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
  * kept and what a write means, are written. */
 export function blank(
   file = process.env.BLANK ?? `${import.meta.dir}/blank.sqlite`,
   port = Number(process.env.PORT ?? 3433),
-  root = ROOT,
+  root?: string,
   store: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
   said = process.env.WRITER_TOKEN,
 ) {
-  const db = new Database(file);
-  db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  const db = database(file);
   const a = assemblies(db, sql);
   // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
   // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
   // isn't run again
   forward(db)("lists' SQL is a change of its own", () => {});
-  const remake = members(db, a.sql, { root });
-  const s = lightsail(db);
+  const { s, remake } = app(db, a.sql, { root });
   const tries = a.serve(s, remake);
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,

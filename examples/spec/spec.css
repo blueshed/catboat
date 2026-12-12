@@ -98,6 +98,10 @@ a-point::part(by) {
   color: var(--hue);
   font-size: 0.8rem;
 }
+a-point::part(agreed) {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
 a-point::part(marks) {
   display: flex;
   flex-wrap: wrap;

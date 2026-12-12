@@ -59,7 +59,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(code["an-order.js"]).toContain(`import { money, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
   expect(code["home-page.js"]).toStartWith(
-    `import"lightsail/the-members";\nimport { mark } from "lightsail/route";\nimport { $, route, say } from "./route.js";\n`,
+    `import"lightsail/the-members";\nimport { mark } from "lightsail/route";\nimport { say } from "lightsail/said";\nimport { $, route } from "./route.js";\n`,
   );
   expect(await tried(await write(door))).toMatchObject({
     says,

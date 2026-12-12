@@ -17,6 +17,13 @@ create table if not exists tick (
   by integer references member,
   primary key (point, by)
 );
+-- What someone agreed a point said, kept when a change took their tick away, until they tick it again (todo 29)
+create table if not exists agreed (
+  point integer references point on delete cascade,
+  by integer references member,
+  text not null,
+  primary key (point, by)
+);
 create index if not exists point_spec on point (spec);
 
 drop view if exists a_point;
@@ -44,12 +51,14 @@ select m.id, 'spec/' || s.id, 'the-spec', s.id, json_object('name', s.name, 'min
   from member m join spec s
 union all
 select m.id, 'spec/' || p.spec, 'a-point', p.id, json_object('text', p.text, 'by', b.name, 'mine', p.by = m.id,
-    'ticked', exists (select 1 from tick t where t.point = p.id and t.by = m.id), 'ticks', p.ticks, 'waits', p.waits)
+    'ticked', exists (select 1 from tick t where t.point = p.id and t.by = m.id), 'ticks', p.ticks, 'waits', p.waits,
+    'agreed', (select a.text from agreed a where a.point = p.id and a.by = m.id))
   from member m join a_point p join member b on b.id = p.by;
 
 -- Removed, a member's points and ticks go with them, and the specs they made pass to whoever invited them.
 create trigger member_leaves before delete on member begin
   delete from tick where by = old.id;
+  delete from agreed where by = old.id;
   delete from point where by = old.id;
   update spec set maker = old.inviter where maker = old.id;
 end;
@@ -82,7 +91,8 @@ create trigger say_point instead of insert on doc_spec when new.kind = 'a-point'
 end;
 
 -- Its words are its sayer's to change, and changed it loses its ticks: what was agreed was what it said
--- before. Its tick (`ticked`: mine) is anyone's but its sayer's.
+-- before, which each who ticked it is shown (`agreed`) until they tick it again. Its tick (`ticked`: mine) is
+-- anyone's but its sayer's.
 create trigger change_point instead of update on doc_spec when new.kind = 'a-point' begin
   select raise(abort, 'ticked is 0 or 1')
     where typeof(new.fields ->> 'ticked') <> 'integer' or new.fields ->> 'ticked' not in (0, 1);
@@ -90,7 +100,10 @@ create trigger change_point instead of update on doc_spec when new.kind = 'a-poi
     where not old.fields ->> 'mine' and trim(new.fields ->> 'text') is not old.fields ->> 'text';
   select raise(abort, 'nobody ticks their own point')
     where old.fields ->> 'mine' and new.fields ->> 'ticked' <> old.fields ->> 'ticked';
+  insert or ignore into agreed (point, by, text) select point, by, old.fields ->> 'text' from tick
+    where point = old.key and trim(new.fields ->> 'text') is not old.fields ->> 'text';
   delete from tick where point = old.key and trim(new.fields ->> 'text') is not old.fields ->> 'text';
+  delete from agreed where point = old.key and by = old.who and new.fields ->> 'ticked';
   update point set text = trim(new.fields ->> 'text') where id = old.key and text is not trim(new.fields ->> 'text');
   insert into tick (point, by) select old.key, old.who where new.fields ->> 'ticked' and not old.fields ->> 'ticked';
   delete from tick where point = old.key and by = old.who and not new.fields ->> 'ticked';

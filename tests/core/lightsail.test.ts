@@ -6,6 +6,7 @@ import { forward, has } from "lightsail/forward";
 import { seals } from "lightsail/seal";
 
 import { lists } from "../../examples/lists/server.ts";
+import { enter, leave } from "../dom.ts";
 
 type Said = {
   doc?: string;
@@ -1080,14 +1081,13 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
 });
 
 test("a page asks in a dialog of its own, never the browser's", async () => {
-  // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer no, unseen
-  for (const dir of ["src", "examples"])
-    for await (const file of new Bun.Glob("**/*.{ts,html}").scan(
-      Bun.fileURLToPath(new URL(`../../${dir}`, import.meta.url)),
-    )) {
-      const text = await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text();
-      expect([file, text.match(/\b(confirm|alert|prompt)\(/)?.[0]]).toEqual([file, undefined]);
-    }
+  // confirm, alert and prompt aren't shown everywhere (a WebView, a browser pane): there they answer nothing,
+  // unseen. Every page test is held to it: a page that asks by one is refused as it's left (tests/dom.ts).
+  enter("http://localhost/");
+  expect([confirm("Drop it?"), alert("Dropped"), prompt("Its name?")]).toEqual([undefined, undefined, undefined]);
+  await expect(leave()).rejects.toThrow("the page asked by confirm, alert, prompt: it asks in a <dialog> of its own");
+  enter("http://localhost/");
+  await leave();
 });
 
 test("lightsail runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {

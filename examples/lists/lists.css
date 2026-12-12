@@ -106,6 +106,25 @@ an-item::part(picture) {
   border-radius: 0.25rem;
   vertical-align: middle;
 }
+/* the file and the × that takes it off are one chip, so it is plain which × is the file's (todo 38) */
+an-item::part(file) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: var(--target);
+  padding: 0.1rem 0.15rem;
+  border: 1px solid var(--line);
+  border-inline-end: 0;
+  border-radius: 0.4rem 0 0 0.4rem;
+}
+an-item::part(unclip) {
+  box-sizing: border-box;
+  align-self: stretch;
+  margin-inline-start: -0.5rem;
+  border: 1px solid var(--line);
+  border-inline-start: 0;
+  border-radius: 0 0.4rem 0.4rem 0;
+}
 an-item::part(clip) {
   inline-size: 1em;
   block-size: 1em;

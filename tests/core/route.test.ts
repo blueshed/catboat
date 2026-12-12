@@ -18,12 +18,20 @@ const at = (hash: string) => {
   location.hash = hash;
   dispatchEvent(new HashChangeEvent("hashchange"));
 };
-const marked = () => [...document.head.querySelectorAll("style")].at(-1)!.textContent;
+/** The rows the page marks open: those its rule picks (happy-dom drops a rule with `::part()`, so the rule's
+ * selector is asked of the page itself), drawn as the open row. */
+const marked = () => {
+  const rule = [...document.head.querySelectorAll("style")].at(-1)!.textContent!;
+  if (!rule) return [];
+  const [rows, draw] = rule.split("::part(open)");
+  expect(draw).toBe(" { background: var(--open-row); }");
+  return [...document.querySelectorAll(rows!)].map((r) => r.getAttribute("key"));
+};
 const current = () => [...document.querySelectorAll("nav a[aria-current]")].map((a) => a.getAttribute("href"));
 
 test("a list, and a thing's own document beside it: its row marked, the way back named, the nav marked", () => {
   document.body.innerHTML = `<nav><a href="#/orders" data-to="order">Orders</a><a href="#/sales">Sales</a></nav>
-    <a class="back"></a><section id="list"></section><section id="here"></section>`;
+    <a class="back"></a><section id="list"><an-order key="1107"></an-order><an-order key="11078"></an-order><a-thing key="11078"></a-thing></section><section id="here"></section>`;
   const opened: string[] = [];
   const beside = { order: { list: "orders", row: "an-order" }, thing: { list: "things", row: "a-thing" } };
   route({ here: $("here"), list: $("list") }, "orders", beside, (doc) => opened.push(doc));
@@ -33,7 +41,7 @@ test("a list, and a thing's own document beside it: its row marked, the way back
     false,
     "orders",
   ]);
-  expect([marked(), document.querySelector("a.back")!.hasAttribute("href")]).toEqual(["", false]);
+  expect([marked(), document.querySelector("a.back")!.hasAttribute("href")]).toEqual([[], false]);
   expect(current()).toEqual(["#/orders"]);
   // an order: beside the orders, its row marked, the way back to them named as the nav names them
   at("#/order/11078");
@@ -42,7 +50,8 @@ test("a list, and a thing's own document beside it: its row marked, the way back
     "order/11078",
     "order",
   ]);
-  expect(marked()).toBe(`#list an-order[key="11078"]::part(open) { background: var(--open-row); }`);
+  // of rows whose keys differ, and a row of another kind with the same key, only its own
+  expect(marked()).toEqual(["11078"]);
   const back = document.querySelector<HTMLAnchorElement>("a.back")!;
   expect([back.getAttribute("href"), back.textContent]).toEqual(["#/orders", "Orders"]);
   // the orders' link is marked, by the kind it stands for

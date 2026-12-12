@@ -24,11 +24,19 @@ export const states = new WeakMap<Element, Set<string>>();
 export const sockets: WebSocket[] = [];
 export const browser = { link: "", down: false };
 
+/** What a page asked by the browser's own confirm, alert or prompt, which aren't shown everywhere (a WebView, a
+ * browser pane) and there answer nothing, unseen: as here. A page asks in a `<dialog>` of its own, and a page
+ * left having asked one is refused (`leave`). */
+export const asked: string[] = [];
+
 export function enter(url: string) {
   const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
   // a frame is a page of its own (a change is tried in one): loaded, as a browser would, from what it holds
   GlobalRegistrator.register({ url, settings: { enableIframePageLoading: true } });
   for (const [name, was] of kept) Object.defineProperty(globalThis, name, was);
+  asked.length = 0;
+  for (const name of ["confirm", "alert", "prompt"])
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: () => void asked.push(name) });
 
   // a browser sends its cookie with a socket; Bun's WebSocket is told to
   globalThis.WebSocket = class extends Native {
@@ -78,6 +86,7 @@ export async function leave() {
   await Bun.sleep(10);
   globalThis.WebSocket = Native;
   await GlobalRegistrator.unregister();
+  if (asked.length) throw new Error(`the page asked by ${asked.join(", ")}: it asks in a <dialog> of its own`);
 }
 
 /** Wait until it's so: a page hears by a socket, a moment after it asks. */

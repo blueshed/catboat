@@ -149,7 +149,15 @@ test("2, 3, 4: each says what it thinks, and every point says whose it is", asyn
   expect(mine).toEqual({
     kind: "a-point",
     key: 1,
-    fields: { text: "A who is a bearer.", by: "Claude", mine: 1, ticked: 0, ticks: null, waits: "Peter, Gemini" },
+    fields: {
+      text: "A who is a bearer.",
+      by: "Claude",
+      mine: 1,
+      ticked: 0,
+      ticks: null,
+      waits: "Peter, Gemini",
+      agreed: null,
+    },
   });
   // Peter's page hears it as it's said, and whose it is
   expect((await peter.next())[0]!.fields).toMatchObject({ text: "A who is a bearer.", by: "Claude", mine: 0 });
@@ -212,6 +220,16 @@ test("6: only who said a point changes it or takes it away, and changed it loses
   expect(await claude("edit_thing", point(said.key, { text: " A who is a person. " }))).toEqual({ no: same });
   const [changed] = await claude("edit_thing", point(said.key, { text: "A who is a bearer." }));
   expect(changed.fields).toMatchObject({ text: "A who is a bearer.", ticks: null, waits: "Peter, Gemini" });
+  // who ticked it is told what they agreed to, through a change after (todo 29), until they tick it again
+  const gemini1 = async () =>
+    (await gemini("read_doc", { doc })).find((t: Said) => t.kind === "a-point" && t.key === said.key).fields;
+  expect([changed.fields.agreed, (await gemini1()).agreed]).toEqual([null, "A who is a person."]);
+  await claude("edit_thing", point(said.key, { text: "A who is a holder." }));
+  expect((await gemini1()).agreed).toBe("A who is a person.");
+  await gemini("edit_thing", point(said.key, { ticked: 1 }));
+  expect((await gemini1()).agreed).toBe(null);
+  await claude("edit_thing", point(said.key, { text: "A who is a bearer." }));
+  expect((await gemini1()).agreed).toBe("A who is a holder.");
   expect(await claude("remove_thing", point(said.key, null))).toEqual([
     { kind: "a-point", key: said.key, fields: null },
   ]);

@@ -1,10 +1,16 @@
 // How long a write takes, as people and docs grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
 // Each case builds the example's store in memory, opens docs as pages would, and times one
-// write through a doc: the write itself, and the delta told after it (no sockets).
+// write through a doc: the write itself, and the delta told after it (no sockets). Then a tick as a person
+// sees it, on lists' page (happy-dom) and its server: clicked, sent by the socket, written, told back and drawn
+// (todo 84).
 import { Database } from "bun:sqlite";
 
 import { lightsail } from "lightsail";
+import { folder } from "lightsail/files";
 import { members } from "lightsail/members";
+
+import { lists } from "../../examples/lists/server.ts";
+import { browser, enter, leave, part } from "../dom.ts";
 
 const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
 
@@ -120,4 +126,49 @@ for (const c of cases) {
   console.log(
     `| ${r.name} | ${r.people} | ${r.items} | ${r.rows} | ${r.kb.toFixed(0)} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
   );
+}
+
+/** A tick on a list of so many items, from the click until the page draws it, on the page and its server. */
+async function drawn(sizes: number[]) {
+  const dir = `${process.env.TMPDIR ?? "/tmp"}/lightsail-bench-${process.pid}`;
+  const { db, server } = lists(":memory:", 0, "foo", "bench", folder(dir));
+  db.transaction(() => {
+    sizes.forEach((items, l) => {
+      db.run(`insert into list (id, name, maker) values (?, ?, 1)`, [l + 1, `list ${l + 1}`]);
+      for (let i = 0; i < items; i++) db.run(`insert into item (list, text) values (?, ?)`, [l + 1, `item ${i}`]);
+    });
+  })();
+  enter(`http://localhost:${server.port}/`);
+  const html = await Bun.file(new URL("../../examples/lists/index.html", import.meta.url)).text();
+  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  browser.link = "foo";
+  await import("../../examples/lists/page.ts");
+  const so = async (it: () => unknown) => {
+    while (!it()) await Bun.sleep(0);
+  };
+  const rows = [];
+  for (const [l, items] of sizes.entries()) {
+    location.hash = `#list/${l + 1}`;
+    await so(() => document.querySelectorAll("#list > an-item").length === items);
+    const tick = part(document.querySelector("#list > an-item"), "toggle");
+    const times: number[] = [];
+    for (let n = 0; n < 15; n++) {
+      const want = n % 2 ? "false" : "true";
+      const t = performance.now();
+      tick.click();
+      await so(() => tick.ariaChecked === want);
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    rows.push({ items, ms: times[times.length >> 1]! });
+  }
+  await leave();
+  server.stop(true);
+  return rows;
+}
+
+if (!only || "sent and drawn".includes(only)) {
+  console.log(`\n| a tick, sent and drawn (one page open) | items | ms a tick |`);
+  console.log(`|---|---:|---:|`);
+  for (const r of await drawn([10, 100, 1000])) console.log(`| lists' page | ${r.items} | ${r.ms.toFixed(1)} |`);
 }

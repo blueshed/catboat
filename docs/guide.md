@@ -41,7 +41,8 @@ be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
 published, or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
-done, or why not, and the refusal is a `no` event on the thing that asked.
+done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `lightsail/said` says it
+in its one line of words, `<p id="no">`, as it does a thing's notice (`said`), until something is written.
 A page opens a doc with `{ "open": "list/1" }` and is told what is there in the same words, the last of them
 with the doc's `rev`; the last message of every change carries it too. A page that holds the doc already (it
 arrived filled, or its socket came back) opens it with its `rev`, and is told nothing if it still holds, or
@@ -135,12 +136,16 @@ stateDiagram-v2
 
 It is a doc like any other: `members` holds who's in and the links you may see; inviting is an
 add to it, removing is a delete, and the rules are its triggers. It is written once, for an app to
-take (`lightsail/members`):
+take (`lightsail/members`). An app starts in one order, which `lightsail/app` keeps:
 
 ```ts
-members(db, sql, { secret, root }); // around the app's own SQL: its tables and views before, its rules after
-const s = lightsail(db, secret); // secret (LINK_KEY): only if links are to be kept sealed
+const db = database(file); // the store, opened as lightsail keeps one
+// the app's own steps, if a store from before is brought forward (`lightsail/forward`)
+const { s } = app(db, sql); // the members around the app's SQL, then lightsail, both sealing with LINK_KEY
 ```
+
+`app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
+kept sealed) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
 
 Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
@@ -233,8 +238,7 @@ building loop); what it may hold, by name, is what an agent is told (`src/assemb
 
 ```ts
 const a = assemblies(db, sql); // around the app's own SQL, as the members are
-const remake = members(db, a.sql, { root });
-const s = lightsail(db);
+const { s, remake } = app(db, a.sql);
 const tries = a.serve(s, remake); // an assembly written is tried; one approved is run; Bun.serve's routes: ...tries
 // and the door tells an agent of them, and of what has been written: door(s, a.words)
 ```

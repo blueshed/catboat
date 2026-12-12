@@ -1,9 +1,6 @@
-import { Database } from "bun:sqlite";
-
-import { lightsail } from "lightsail";
+import { app, database, dev, SECRET } from "lightsail/app";
 import { door } from "lightsail/door";
 import { forward, has } from "lightsail/forward";
-import { members } from "lightsail/members";
 
 import sql from "./cafe.sql" with { type: "text" };
 import page from "./index.html";
@@ -26,20 +23,13 @@ Worked calls:
 
 An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, names and removes no member, and doesn't make or change links.`;
 
-/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
- * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
-export const dev = process.env.NODE_ENV !== "production";
-export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const SECRET = process.env.LINK_KEY ?? "";
-
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
   port = Number(process.env.PORT ?? 3450),
-  root = ROOT,
+  root?: string,
   secret = SECRET,
 ) {
-  const db = new Database(file);
-  db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  const db = database(file);
   // a store from when the café's members were its own: their roles in columns of their own, their links by
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
   forward(db)("members are lightsail's", () => {
@@ -63,7 +53,7 @@ export function cafe(
     `);
   });
   // the first member is front of house
-  members(db, sql, { secret, root, said: { front: 1 } });
+  const { s } = app(db, sql, { root, secret, said: { front: 1 } });
   // a secret said (now, or for the first time): a customer's link is sealed where it stands, as a member's is
   if (secret) {
     db.run(`update orders set token = seal(token) where token not like 'sealed.%'`);
@@ -73,7 +63,6 @@ export function cafe(
       .get()!;
     if (lost) throw new Error(`LINK_KEY isn't the secret ${lost} of this store's orders' links were sealed with.`);
   }
-  const s = lightsail(db, secret);
 
   const server = Bun.serve({
     port,

@@ -259,7 +259,10 @@ create view doc_product (who, doc, kind, key, fields) as
 select u.who, 'product/' || p.id, 'the-product', p.id,
   json_object('name', p.name, 'category', k.name, 'supplier', p.supplier, 'company', s.name,
     'per_unit', p.per_unit, 'price', p.price, 'stock', p.stock, 'on_order', p.on_order, 'reorder', p.reorder,
-    'discontinued', p.discontinued, 'mine', u.boss)
+    'discontinued', p.discontinued, 'mine', u.boss,
+    -- the suppliers to choose from, [id, name] by name, for whoever may set it (todo 69)
+    'suppliers', iif(u.boss, (select json_group_array(json_array(id, name)) from (select id, name from supplier
+      order by name)), null))
 from us u join product p left join category k on k.id = p.category left join supplier s on s.id = p.supplier;
 
 create view doc_suppliers (who, doc, kind, key, fields) as
@@ -336,7 +339,7 @@ from us u join employee e on e.id = u.employee left join employee r on r.id = e.
 union all
 select u.who, 'skill', 'a-word', 2, json_object('text',
   '**Keep products.** `edit_thing` a `the-product` on `product/<id>`: `price` in cents, `stock`, `discontinued` ' ||
-  '(`1` or `0`). Add one: `add_thing {"doc": "products", "kind": "a-product", "fields": {"name": "Earl Grey", ' ||
+  '(`1` or `0`) and `supplier`, an `a-supplier`''s id (its `suppliers` says each, as [id, name]). Add one: `add_thing {"doc": "products", "kind": "a-product", "fields": {"name": "Earl Grey", ' ||
   '"category": 1}}`, where `category` is an `a-category`''s id.' || char(10, 10) ||
   '**Keep suppliers.** `add_thing` an `a-supplier` on `suppliers` with `name` and `country`; `edit_thing` a ' ||
   '`the-supplier` on `supplier/<id>` for their details.')
@@ -457,10 +460,12 @@ end;
 create trigger change_product instead of update on doc_product
 when old.doc like 'product/%' and old.kind = 'the-product' begin
   select raise(abort, 'only the VP and a manager change a product') where not old.fields ->> 'mine';
+  select raise(abort, 'no such supplier') where new.fields ->> 'supplier' is not null
+    and not exists (select 1 from supplier where id = new.fields ->> 'supplier');
   update product set price = new.fields ->> 'price', stock = new.fields ->> 'stock',
-      discontinued = new.fields ->> 'discontinued'
+      discontinued = new.fields ->> 'discontinued', supplier = new.fields ->> 'supplier'
     where id = old.key and (price is not new.fields ->> 'price' or stock is not new.fields ->> 'stock'
-      or discontinued is not new.fields ->> 'discontinued');
+      or discontinued is not new.fields ->> 'discontinued' or supplier is not new.fields ->> 'supplier');
 end;
 
 create trigger add_supplier instead of insert on doc_suppliers

@@ -270,6 +270,19 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
   expect(() => write(buchanan, "product/11", "the-product", 11, { price: -1 })).toThrow("a price can't be negative");
   write(buchanan, "product/11", "the-product", 11, { price: 2250, stock: 30, discontinued: 1 });
   expect(read(suyama, "product/11")[0]!.fields).toMatchObject({ price: 2250, stock: 30, discontinued: 1 });
+  // its supplier is set by whoever keeps it, from those there are (todo 69); who only reads isn't offered them
+  expect(read(suyama, `product/${tea.key}`)[0]!.fields.suppliers).toBe(null);
+  expect(read(buchanan, `product/${tea.key}`)[0]!.fields.suppliers).toContainEqual([
+    5,
+    "Cooperativa de Quesos 'Las Cabras'",
+  ]);
+  expect(() => write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: 99 })).toThrow(
+    "no such supplier",
+  );
+  write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: 5 });
+  expect(read(suyama, `product/${tea.key}`)[0]!.fields).toMatchObject({ supplier: 5 });
+  write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: null });
+  expect(read(suyama, `product/${tea.key}`)[0]!.fields.supplier).toBe(null);
 
   expect(() => write(suyama, "suppliers", "a-supplier", null, { name: "Us" })).toThrow(
     "only the VP and a manager add a supplier",

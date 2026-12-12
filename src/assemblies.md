@@ -23,7 +23,8 @@ A name says what it is:
 - `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
 column`). Run once, when the assembly is approved, in the same transaction that makes the rest everyone's.
 - `an-item.js`: a web component: a module, run once. It imports from lightsail
-  (`import { Thing, define, template } from "lightsail/thing"`, `import { route } from "lightsail/route"`) and
+  (`import { Thing, define, template } from "lightsail/thing"`, `import { route } from "lightsail/route"`, `import { say } from "lightsail/said"`, which says words
+  on the page's line) and
   from the scripts beside it, by name (`import { Fields } from "./fields.js"`), and runs once those have; what it
   exports is theirs. An assembly that leaves one importing from a script that isn't there, or a name it doesn't
   export, or in a circle (where none would run), fails on the copy. A kind of thing is drawn by the element of its name: `define("an-item", …)`. `route` opens

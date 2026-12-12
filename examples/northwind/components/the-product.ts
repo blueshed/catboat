@@ -5,11 +5,13 @@ import { field, Fields, link } from "./fields.ts";
 const display = template(
   `<h1 part="title"></h1><p part="links"><span part="category"></span> · supplied by <a part="supplier"></a></p>` +
     `<div part="fields">${field("price", "Price, $", "money")}${field("stock", "In stock", "int")}` +
+    `<label part="field" data-choose><span part="label">Supplier</span><select part="choice"></select></label>` +
     `<label part="field"><span part="label">Discontinued</span><input part="check" type="checkbox" data-gone /></label></div>` +
     `<p part="whose"></p>`,
 );
 
-/** A product: its price and stock, and whether it's discontinued, set by the VP and a manager. */
+/** A product: its price and stock, its supplier, chosen from those its doc says (todo 69), and whether it's
+ * discontinued, set by the VP and a manager. */
 export class TheProduct extends Fields {
   static observedAttributes = [
     "name",
@@ -23,12 +25,16 @@ export class TheProduct extends Fields {
     "reorder",
     "discontinued",
     "mine",
+    "suppliers",
   ];
+  readonly #choose = this.root.querySelector<HTMLLabelElement>("[data-choose]")!;
+  readonly #supplier = this.#choose.querySelector("select")!;
 
   constructor() {
     super(display);
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
     gone.addEventListener("change", () => this.write({ discontinued: gone.checked ? 1 : 0 }));
+    this.#supplier.addEventListener("change", () => this.write({ supplier: Number(this.#supplier.value) || null }));
   }
   render() {
     const a = (k: string) => this.getAttribute(k);
@@ -43,6 +49,16 @@ export class TheProduct extends Fields {
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
     gone.checked = this.yes("discontinued");
     gone.disabled = !mine;
+    // who may set it chooses from those the doc says; nobody yet is a choice too
+    const suppliers: [number, string][] = JSON.parse(a("suppliers") ?? "null") ?? [];
+    this.#choose.hidden = !suppliers.length;
+    const option = (words: string, value: string) =>
+      Object.assign(document.createElement("option"), { textContent: words, value });
+    this.#supplier.replaceChildren(
+      option("Nobody yet", ""),
+      ...suppliers.map(([id, name]) => option(name, String(id))),
+    );
+    this.#supplier.value = a("supplier") ?? "";
     this.fill(mine);
   }
 }

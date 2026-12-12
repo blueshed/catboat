@@ -4,8 +4,9 @@
 import "lightsail/the-members";
 import type { LightsailDoc } from "lightsail/doc";
 import { mark } from "lightsail/route";
+import { say } from "lightsail/said";
 
-import { $, route, say } from "./route.ts";
+import { $, route } from "./route.ts";
 
 const here = $<LightsailDoc>("here");
 const list = $<LightsailDoc>("list");

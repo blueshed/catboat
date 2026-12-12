@@ -103,6 +103,23 @@ test("a point says whose it is, and marks who agrees and who it waits for; my ma
   myButton.click();
   await until(() => theirs.getAttribute("ticked") === "0", "my tick taken back");
   expect(mine(theirs)).toBe(myButton);
+  // changed after I ticked it, it says what I agreed to, until I tick it again (todo 29)
+  expect(part(theirs, "agreed").hidden).toBe(true);
+  myButton.click();
+  await until(() => theirs.getAttribute("ticked") === "1", "my tick again");
+  const it = { doc: "spec/1", kind: "a-point", key: theirs.getAttribute("key") };
+  await claude("edit_thing", { ...it, fields: { text: "A who is a holder." } });
+  await until(() => theirs.hasAttribute("agreed"), "what I agreed to");
+  expect([part(theirs, "agreed").hidden, part(theirs, "agreed").textContent, marks(theirs)]).toEqual([
+    false,
+    "You agreed to “A who is a bearer.”",
+    ["Waits for Root"],
+  ]);
+  mine(theirs).click();
+  await until(() => !theirs.hasAttribute("agreed"), "agreed again");
+  expect(part(theirs, "agreed").hidden).toBe(true);
+  await claude("edit_thing", { ...it, fields: { text: "A who is a bearer." } });
+  await until(() => theirs.getAttribute("ticked") === "0", "my tick gone with the change");
 
   // my own point: no mark of mine; another's mark is a role=img span with a hidden svg; Claude's tick agrees it
   type($<HTMLInputElement>("#new-point"), "Consistency is key.");
@@ -134,7 +151,7 @@ test("a point says whose it is, and marks who agrees and who it waits for; my ma
   expect(said()).toBe("");
 });
 
-test("I name myself by the pencil, and remove one I invited, asked first", async () => {
+test("I name myself by the pencil, replace the link of one I invited, and remove them, asked first", async () => {
   const me = $("#members > a-member");
   const [words, field] = [part(me, "words"), part<HTMLInputElement>(me, "name")];
   expect(part<HTMLButtonElement>(me, "out").form!.getAttribute("action")).toBe("/out");
@@ -147,6 +164,12 @@ test("I name myself by the pencil, and remove one I invited, asked first", async
   expect([words.hidden, field.hidden, words.textContent]).toEqual([false, true, "Peter"]);
 
   const sam = all("#members > a-member")[2]!;
+  // a link that got out is replaced where it stands, and they keep what they said (todo 23)
+  const was = sam.getAttribute("path");
+  part(sam, "replace").click();
+  await until(() => sam.getAttribute("path") !== was, "Sam's new link");
+  expect(sam.getAttribute("path")).toStartWith("/in/");
+
   part(sam, "drop").click();
   expect(part(sam, "asks").textContent).toBe(
     "Remove Sam? Their link will open nothing, and their points and ticks go with them.",

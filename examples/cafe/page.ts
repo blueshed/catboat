@@ -1,5 +1,6 @@
 // The café's staff page: front of house, kitchen, or both — each role's docs appear as given.
 import "lightsail/doc";
+import { say } from "lightsail/said";
 import "./components/a-dish.ts";
 import "./components/an-order.ts";
 import "./components/the-order.ts";
@@ -16,15 +17,6 @@ const orders = $<LightsailDoc>("orders");
 const menu = $<LightsailDoc>("menu");
 const members = $<LightsailDoc>("members");
 const order = $<LightsailDoc>("order");
-
-/** A refusal (a doc's `no`), or a notice (a thing's `said`). */
-const say = (words: string, ok = false) => {
-  $("no").textContent = words;
-  $("no").toggleAttribute("ok", ok);
-};
-addEventListener("no", (e) => say((e as CustomEvent).detail));
-addEventListener("said", (e) => say((e as CustomEvent).detail, true));
-addEventListener("write", () => say(""));
 
 function here() {
   const doc = location.hash.startsWith("#order/") ? location.hash.slice(1) : "";

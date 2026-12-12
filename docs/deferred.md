@@ -248,17 +248,13 @@ a module a script can't be read as (82), or a trial that holds up a server (106)
 `tops()` (`src/delta.ts`) finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
 say it unescaped, and quick, but a trick to know. **When:** a reading of the JSON itself is shown quicker.
 
-## I. The examples (todos 21, 23, 24, 29, 31, 38, 69, 83)
+## I. The examples (todos 21, 24, 83)
 
 What the examples could do better, and none of it the library's:
 
 - **Review 004's leftovers (21):** a page test signed in as an invited member, and `on delete cascade` in
   lists' SQL, which an existing store takes only by a migration.
-- **spec:** a link can't be replaced at the page, only through the doc (23); a point's words are changed through
-  the door, not at the page (24); a point changed after you ticked it doesn't say what it said before (29).
-- **café:** on a phone the order's main button is at its head, not under the thumb (31).
-- **lists:** an item's file is replaced at the page, never taken off (38).
-- **Northwind:** a product added has no supplier, and nothing on the page sets one (69).
+- **spec:** a point's words are changed through the door, not at the page (24).
 - **Joins in the page (83):** spec's points read their sayer's colour from another doc's elements, and
   Northwind's datalist is made again at any change in products. Better: a join in the query.
 

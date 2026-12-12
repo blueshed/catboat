@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+- **The examples' deferred gaps, built** (Peter: "I ask claude to fix thing only bits are fixed and nothing gets
+  ticked off"). Spec's page replaces the link of one you invited, by the ↻ beside them (todo 23); a point changed
+  after you ticked it says what you agreed to, "You agreed to “…”", until you tick it again, kept in a table
+  `agreed` and said to the door as the point's field `agreed` (todo 29). On a phone the café's order keeps its next
+  step (Ring in, Run, Take money) at the foot of the screen, under the thumb (todo 31). Lists' item file is a chip
+  with a × that takes it off, asked twice (todo 38). Northwind's product page chooses its supplier, or nobody, from
+  those its doc says to whoever keeps products (todo 69). Each looked at at a desk and on a phone, and tried with
+  real clicks.
+
+- **Tests that passed for the wrong reason, mended** (todo 84). The route test asks the page which rows its rule
+  marks, among rows whose keys differ, not the stylesheet's text; a page that asks by `confirm`, `alert` or
+  `prompt` in any page test is refused as it is left (`tests/dom.ts`), in place of searching the source; and
+  `bun run bench` times a tick on lists' page too: clicked, sent by its socket, written, told back and drawn.
+
+- **An app starts by two calls, and its page's line of words by one import** (todo 80; Peter: "yes, build 80").
+  `lightsail/app` gives `database(file)`, the store opened with lightsail's pragmas, and `app(db, sql)`, the
+  members around the app's SQL and lightsail on them, sealing links with the same secret; it reads ROOT_TOKEN and
+  LINK_KEY, and says `dev`, once for every app. An app's own steps go between the two. `lightsail/said` says a
+  refusal (`no`) or a notice (`said`) in `<p id="no">` and clears it once something is written, in place of the
+  same lines in seven places; an assembly has `say` in reach as it has `lightsail/thing`. Blank's line now clears
+  after a thing's own write too, not only after who's in is written.
+
+- **The skill, tried by a fresh agent** (todo 70). It built a community garden into blank from the skill alone, with
+  a browser, at a desk and on a phone, and stopped at Approve. It worked; where it guessed is todo 132, and blank's
+  Try frame refusing forms and a dialog's buttons, and Approve shown to a member who can't, are todos 133 and 134.
+
+- **Blank's Railway links needn't be replaced** (Peter: "it is a sample railway installation so that we can test
+  on the iphone"). Todo 53 is closed.
+
 - **A clock, an assembly with no SQL** (Peter: "Nothing crosses the socket per tick"). `examples/assemblies/clock/`
   is a page at `/clock` and `<a-clock zone="Europe/Zurich">`, a web component from `Thing` that draws pips'
   Swiss railway clock as SVG in its shadow root, from a generator yielding `{ svg, delay }`, each tick on the

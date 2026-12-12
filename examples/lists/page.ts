@@ -1,6 +1,7 @@
 // The page: its doc element and each kind of thing it draws, which list is open, its one line of words,
 // and where to type. index.html names this file alone: Bun bundles what it imports.
 import "lightsail/doc";
+import { say } from "lightsail/said";
 import "./components/a-list.ts";
 import "./components/the-list.ts";
 import "./components/an-item.ts";
@@ -12,16 +13,6 @@ import { sent } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = $<LightsailDoc>("list");
-
-/** A refusal (a doc's `no`), or a notice (a thing's `said`). */
-const say = (words: string, ok = false) => {
-  $("no").textContent = words;
-  $("no").toggleAttribute("ok", ok);
-};
-addEventListener("no", (e) => say((e as CustomEvent).detail));
-addEventListener("said", (e) => say((e as CustomEvent).detail, true));
-// what it said before is done with once something is written
-addEventListener("write", () => say(""));
 
 function here() {
   // a list alone is opened here, whatever the address says

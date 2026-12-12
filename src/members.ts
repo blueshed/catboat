@@ -10,7 +10,7 @@ import rules from "./members.rules.sql" with { type: "text" };
 import tables from "./members.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
 
-type Options = {
+export type Options = {
   /** What links are sealed with, if they are (`LINK_KEY`): as `lightsail(db, secret)` is told. */
   secret?: string;
   /** The first member's link: it is said, not made. */
@@ -37,7 +37,7 @@ function docs(on: Database) {
 const COPY = crypto.randomUUID();
 
 /** The app's SQL: as it is, or as a store says it (`lightsail/assemblies`: what is everyone's of its migrations). */
-type SQL = string | ((on: Database) => string);
+export type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`lightsail/assemblies` tries an assembly so). */

@@ -1,10 +1,7 @@
-import { Database } from "bun:sqlite";
-
-import { lightsail } from "lightsail";
+import { app, database, dev } from "lightsail/app";
 import { door } from "lightsail/door";
 import { files, folder, paths, type Store } from "lightsail/files";
 import { forward, has } from "lightsail/forward";
-import { members } from "lightsail/members";
 
 import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
@@ -21,29 +18,21 @@ export const words = `Lists, shared by their maker.
 
 An item may hold a file (\`file\`: a picture, say). To give it one, ask \`file_path\`, PUT the file to \`keep\`, and write the name it answers into the item's \`file\`.`;
 
-/** The first member's link is ROOT_TOKEN: `foo` on your own machine, and it must be said anywhere else.
- * LINK_KEY, if it is said, is what links are sealed with in the store: unsaid, they are kept as they are. */
-export const dev = process.env.NODE_ENV !== "production";
-export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
-export const SECRET = process.env.LINK_KEY ?? "";
 /** Where files are kept: a bucket, where S3_BUCKET names one (Bun reads its S3_* settings), else a folder. */
 export const STORE: Store = process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? `${import.meta.dir}/files`);
 
 export function lists(
   file = process.env.LISTS ?? `${import.meta.dir}/lists.sqlite`,
   port = Number(process.env.PORT ?? 3430),
-  root = ROOT,
-  secret = SECRET,
+  root?: string,
+  secret?: string,
   store = STORE,
 ) {
-  const db = new Database(file);
-  // a row may not point at one that isn't there; and a file is written so that readers needn't wait
-  db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+  const db = database(file);
   forward(db)("an item may hold a file", () => {
     if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
   });
-  members(db, sql, { secret, root });
-  const s = lightsail(db, secret);
+  const { s } = app(db, sql, { root, secret });
 
   const server = Bun.serve({
     port,

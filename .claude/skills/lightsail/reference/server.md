@@ -13,12 +13,10 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 ## The order
 
 ```ts
-const db = new Database(file);
-db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout = 5000`);
+const db = database(file);                                    // lightsail/app: the store, with its pragmas
 forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
-members(db, sql, { secret, root });                          // the app's SQL, inside who's in
+const { s } = app(db, sql);                                  // the app's SQL inside who's in, then lightsail
 if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
-const s = lightsail(db, secret);                             // asks `link`, so `members` comes first
 Bun.serve({
   port,
   routes: {
@@ -31,9 +29,10 @@ Bun.serve({
 });
 ```
 
-- Run steps (`forward`) before `members`, because they change the tables the SQL then reads.
-- Call `members` before `lightsail`. `lightsail(db)` asks `link` at once, and a secret is given once for a store.
-- Put a new store's rows in after `members`, which made their tables.
+- `database`, `app` and `dev` are `lightsail/app`'s. `app` calls `members` and then `lightsail`, both with the same
+  secret, and reads `ROOT_TOKEN` and `LINK_KEY` unless it is told them: `app(db, sql, { root, secret, said })`.
+- Run steps (`forward`) between `database` and `app`, because they change the tables the SQL then reads.
+- Put a new store's rows in after `app`, which made their tables.
 - Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
 
 ## Pages

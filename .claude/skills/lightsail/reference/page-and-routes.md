@@ -66,8 +66,9 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
   `write(kind, key, fields)`: no key adds, `null` fields remove.
 - `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
   refusal's words.
-- A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. The page says both in `#no`, and
-  clears it on `write` and on a new route (Northwind's `say`, in `route.ts`).
+- A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
+  `lightsail/said` says both in `#no`, and clears it once something is written; `say(words)` says something there
+  itself (Northwind clears it on a new route, in `route.ts`).
 - A thing taken away sends `gone` (its kind and key) from its doc.
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
 - While the websocket is lost, every doc's element is `:state(lost)`. When it isn't let in, every doc's element

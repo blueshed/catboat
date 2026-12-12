@@ -57,9 +57,8 @@ select token, 'customer/' || id, null from customer;
 
 ## Sealed links
 
-Give a secret (lists reads `LINK_KEY`) to keep links sealed: `members(db, sql, { secret, root })` and
-`lightsail(db, secret)`, with the same secret. Then a copy of the store, without the
-secret, opens nothing.
+Say a secret (`LINK_KEY`, which `app` reads) to keep links sealed: `app(db, sql)` gives the members and lightsail
+the same one. Then a copy of the store, without the secret, opens nothing.
 
 - `seal()` and `unseal()` are SQL functions with or without a secret. With no secret, they give back what they are given.
 - Once a store is sealed, every start needs that secret.

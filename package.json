@@ -29,6 +29,7 @@
   },
   "exports": {
     ".": "./src/lightsail.ts",
+    "./app": "./src/app.ts",
     "./door": "./src/door.ts",
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
@@ -37,6 +38,7 @@
     "./doc": "./src/lightsail-doc.ts",
     "./route": "./src/route.ts",
     "./thing": "./src/thing.ts",
+    "./said": "./src/said.ts",
     "./a-link": "./src/a-link.ts",
     "./a-member": "./src/a-member.ts",
     "./the-members": "./src/the-members.ts",

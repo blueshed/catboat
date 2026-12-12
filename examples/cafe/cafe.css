@@ -421,4 +421,23 @@ body:not(.customer) > main,
   body:has(> main:not([hidden])) a-dish::part(drop) {
     display: none;
   }
+  /* the order's next step (Ring in, Run, Take money) keeps to the foot of the screen, under the thumb, and the
+     line of words goes to the head, clear of it (todo 31) */
+  body:has(the-order[path]:is([status="open"], [status="up"], [status="run"])) {
+    padding-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(the-order[path]:is([status="open"], [status="up"], [status="run"])) #no {
+    top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+  the-order[path]::part(action) {
+    position: fixed;
+    z-index: 5;
+    inset-inline: 0.75rem;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    min-block-size: 3rem;
+    font-size: 1rem;
+    /* nothing shows beneath it or beside it as the page passes under */
+    box-shadow: 0 0.75rem 0 0.75rem Canvas;
+  }
 }

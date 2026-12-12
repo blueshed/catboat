@@ -20,8 +20,7 @@ is all a new blank needs. An app grows from it by assemblies, written through th
 
 ```ts
 const a = assemblies(db, sql);
-const remake = members(db, a.sql, { root });
-const s = lightsail(db);
+const { s, remake } = app(db, a.sql);
 const tries = a.serve(s, remake);
 Bun.serve({ routes: { …, ...tries, "/mcp/:link": door(s, a.words, paths(s)) }, websocket: s.websocket });
 ```

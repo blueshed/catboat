@@ -1,6 +1,6 @@
 // The code that is everyone's, drawn: `<lightsail-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-component` (`an-item.js`) is run,
-// once, with `lightsail` (all of `lightsail/thing`, and `lightsail/route`) in reach, and once the web components it
+// once, with `lightsail` (all of `lightsail/thing`, `lightsail/route` and `lightsail/said`) in reach, and once the web components it
 // imports from have run, with what they export (`lightsail/script`). What the page holds is a web component's: the
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
@@ -8,11 +8,12 @@
 // said: what it says it does, as a notice (`said`), for the page to show. The store's side is `lightsail/assemblies`. A page that takes
 // this runs what its store's rules let in.
 import * as route from "./route.ts";
+import * as said from "./said.ts";
 import { type Script, script } from "./script.ts";
 import * as thing from "./thing.ts";
 
 /** What a web component's script has in reach, as `lightsail`. */
-const lightsail = { ...thing, ...route };
+const lightsail = { ...thing, ...route, ...said };
 
 /** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
 const ran = new Map<string, string>();
