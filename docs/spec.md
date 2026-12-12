@@ -227,8 +227,8 @@ everyone's as approving it would, then started again. What it did is said beside
 how it fails, in words; the rows each table lost or gained, and the tables new. It fails on a web component that
 doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
 circle; on a thing a doc says twice differently; on a row pointing at one that isn't there; and where the store
-would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. What was so before it is not
-its fault.
+would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
+fail it.
 
 ### 4. The frame
 

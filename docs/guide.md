@@ -1,6 +1,6 @@
 # The lightsail guide
 
-How each part of lightsail works, for someone building an app with it. What it is, and how to try it, is
+How lightsail works, for someone building an app with it. What it is, and how to try it, is
 the [README](../README.md); what each phase of its two loops, runtime and building, takes and gives is the
 [specification](spec.md); working on the library is [CLAUDE.md](../CLAUDE.md).
 
@@ -25,10 +25,8 @@ Each row is a thing in a doc, as one person sees it: its key (`id` in the code, 
 - **Who hears** is the view's delta across a write, for what each person has open.
 
 A doc is asked for one person at a time (`where who = ? and doc = ?`), and someone with three or more
-open is asked for them all at once, so the view is worked out once for them. Write the view so
-that `who` reaches the tables: type the columns that hold keys (`integer`), index what the view
-joins by, and make a part the view uses twice a view of its own, not a `with`. `bun run bench`
-shows what a write costs.
+open is asked for them all at once, so the view is worked out once for them. How to write a view that stays
+quick is the `lightsail` skill's (`reference/query.md`, Speed).
 
 ## One message, both ways
 
@@ -131,8 +129,10 @@ const s = lightsail(db, key); // key: only if links are to be kept sealed
 ```
 
 Who's in is the doc `members` (`doc_members`, made by lightsail from the view `members`; an app may say
-its own `doc_members` reading `members` to say more, as the café's roles), and the app asks for whom a who asks
-with `asks (who, member, agent)`. The rules:
+its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
+`by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, and `path`
+(their link, said to them and to whoever invited them). The app asks for whom a who asks with
+`asks (who, member, agent)`. The rules:
 
 - you invite as yourself, and the invitation is a link, made in SQL;
 - you name only yourself;
@@ -147,15 +147,11 @@ with `asks (who, member, agent)`. The rules:
   nothing and says so (`ended`); given a later end, or none, it opens again;
 - an invitation that says `agent` is an agent's: a member itself, who comes in by the door.
 
-The first member's link is `ROOT_TOKEN`: said at each start, never made.
+The first member (`member.id = 1`, `Root` until renamed) comes in by `ROOT_TOKEN`: said at each start, never
+made.
 
-What an app adds is on its own tables. What goes with a member who is removed is a trigger
-`before delete on member` (lists passes their lists up to whoever invited them). What an invitation
-said is kept as it was said (`member.said`), for the app to make something of: the café reads a
-member's roles from it, and refuses one without (`before insert on member`). An app with links of its
-own besides (the café's customers, by their order's) makes `link` anew:
-`select * from member_links union all …`. And an app that would rather not have a rule refuses it on
-the table (spec, where an agent is always a member, makes no link for one to act as somebody).
+What an app adds to it, on its own tables (what goes with a member removed, what an invitation said, links of its
+own, a rule it would rather not have), is the `lightsail` skill's (`reference/members-and-links.md`).
 
 `lightsail/a-link` is the row such a link is drawn as: an app's page imports it. `lightsail/a-member` is a
 member's row, for any app, and `lightsail/the-members` is who's in as one element a page places with no
@@ -209,10 +205,9 @@ On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to wri
 ## Assemblies: the building loop
 
 An app can be grown from blank while it runs, an assembly at a time, written as its things are: by a member, or by
-their agent at the door. An assembly is a migration (what is kept, what is said and what a write means), web
-components (what is run) and their styles (how it looks). An app says so (`lightsail/assemblies`), and starts with
-nothing but who's in; the rest is written, live, while it is used. Each phase of this loop is in the
-[specification](spec.md), the building loop.
+their agent at the door. What an assembly is, and each phase of this loop, is the [specification](spec.md)'s (the
+building loop); what it may hold, by name, is what an agent is told (`src/assemblies.md`). An app says so
+(`lightsail/assemblies`), and starts with nothing but who's in; the rest is written, live, while it is used.
 
 ```ts
 const a = assemblies(db, sql); // around the app's own SQL, as the members are
@@ -225,12 +220,10 @@ const tries = a.serve(s, remake); // an assembly written is tried; one approved 
 Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`, every assembly waiting
 (`doc_assemblies`).
 
-- Each is named as a file would be, and its name says what it is: `lists.sql` its migration's SQL, its docs'
-  views, triggers and rules (made again at every start, after the app's own SQL); `aisles.step.sql` its
-  migration's step, a change to the tables (run once); `an-item.js` a web component (run once, with `lightsail` in
-  reach: all of `lightsail/thing`); `lists.css` its styles. That is all an assembly holds. In `code`, each is a
-  thing of its kind: `a-migration`, `a-component`, `a-style`; and the store's tables, as SQLite keeps them
-  (`a-table`), for whoever writes the next assembly.
+- Each is held by its name, which says what it is (`src/assemblies.md`). In `code`, each is a thing of its kind:
+  `a-migration` (made again at every start, after the app's own SQL; a step run once, when approved),
+  `a-component` (run once, with `lightsail` in reach: all of `lightsail/thing`), `a-style`; and the store's tables,
+  as SQLite keeps them (`a-table`), for whoever writes the next assembly.
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
   `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)
@@ -238,8 +231,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   its docs are found by their ids and styled by the app's stylesheet. One assembly can put its own beside
   another's page by a script that imports it (`import "./home-page.js"`), as blank's tasks do beside lists.
 - **What an agent is told is the migration's**: a doc, `skill`, each thing's `text`, as the one who asks reads
-  it, read by the door after its own words (`select a.who, 'skill', 'a-word', 'lists', json_object('text', '…')
-from asks a`). A store from before may hold what the library took then and takes no more, a page's html or an
+  it, read by the door after its own words. A store from before may hold what the library took then and takes no more, a page's html or an
   agent's words (`a-leftover` in `code`), until an assembly takes it away (blank's `forward.ts` writes one).
 - **An assembly is written whole**, with one `says`, in one call: aisles is a column, what is said of it and how
   an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the

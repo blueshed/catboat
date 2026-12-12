@@ -439,7 +439,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   ]);
   // the skill, and the app's own words after it
   const skill = await claude.call("read_skill");
-  expect(skill).toContain("# A lightsail document, through its door");
+  expect(skill).toContain("# A lightsail doc, through its door");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
   const post = (body: string) => fetch(at + link.body!.path, { method: "POST", body });

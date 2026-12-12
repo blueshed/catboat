@@ -75,21 +75,15 @@ function faults(code: Map<string, string>) {
       if (read.get(g.from)?.exports.includes(g.name) === false)
         said.push(`${name} imports ${g.name} from ${g.from}, and ${g.from} exports no ${g.name}`);
   }
-  const done = new Set<string>();
-  const circle = (name: string, path: string[]): string[] | undefined => {
-    if (path.includes(name)) return [...path.slice(path.indexOf(name)), name];
-    if (done.has(name)) return;
-    for (const there of read.get(name)?.from ?? []) {
-      const found = circle(there, [...path, name]);
-      if (found) return found;
-    }
-    done.add(name);
-  };
-  for (const name of read.keys()) {
-    const found = circle(name, []);
-    if (!found) continue;
-    said.push(`${found.join(" imports from ")}, in a circle: none of them would run`);
-    for (const there of found) done.add(there);
+  // every circle, each said once, from the first of its names: one already broken hides no other through it
+  for (const start of [...read.keys()].sort()) {
+    const walk = (name: string, path: string[]) => {
+      for (const there of read.get(name)!.from)
+        if (there === start)
+          said.push(`${[...path, start].join(" imports from ")}, in a circle: none of them would run`);
+        else if (there > start && read.has(there) && !path.includes(there)) walk(there, [...path, there]);
+    };
+    walk(start, [start]);
   }
   return said;
 }

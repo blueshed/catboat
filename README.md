@@ -41,7 +41,7 @@ bun run blank
 
 This prints two URLs: your login link and an MCP endpoint (`<door>`) for an AI agent. Open your login
 link to see blank: an empty canvas with your avatar menu in the top right. An app grows from blank by
-assemblies, each a migration, web components and their styles.
+assemblies, each a migration, web components and a description of the change for agents.
 
 - **With an AI agent (e.g. Claude Code):**
 
@@ -86,8 +86,8 @@ assemblies, each a migration, web components and their styles.
   read and write through the exact same SQL rules as humans, but cannot see private links, invite
   members, or approve assemblies.
 - **Apps grown live, an assembly at a time.** With assemblies kept in the store (`lightsail/assemblies`), an agent
-  writes a migration (its steps, and its SQL views and triggers), Web Components and their styles as one atomic
-  assembly. Lightsail tries it on an in-memory copy of your store, runs the page in an opaque-origin `<iframe>`, and
+  writes a migration (its steps, its SQL views and triggers, and a description of the change for agents), Web
+  Components and their styles as one atomic assembly. Lightsail tries it on an in-memory copy of your store, runs the page in an opaque-origin `<iframe>`, and
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.

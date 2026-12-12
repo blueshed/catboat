@@ -50,7 +50,7 @@ Unlooked at, it doesn't work yet.
 
 - Start it on a port of its own, on a store in memory: `PORT=3461 NORTHWIND=:memory: bun examples/northwind/main.ts`.
   It doesn't watch for changes, so restart it after any change to `src/` or the app.
-- A store in memory is lost when the server stops. Walk the blank page on a store in a file, or a person's
+- A store in memory is lost when the server stops. Walk blank on a store in a file, or a person's
   approval is lost with it.
 - If `bun --watch` says "Failed to load bundled module" in the middle of an edit, restart the server.
 - Look at every route at a desk and on a phone (the browser pane's `mobile`). Walk it as each person: someone who

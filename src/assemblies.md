@@ -1,8 +1,9 @@
 ## The app itself
 
 This app is grown from blank by assemblies kept in its store, and you may write one. An assembly is a migration
-(what is kept, what is said and what a write means, in SQL), web components (what is run, in js) and their styles
-(how it looks, in css), and nothing else. Write it whole: everything one thing needs, in one call, with what it
+(what is kept, what is said and what a write means, in SQL, with a description of the change for agents in its
+`skill` doc), web components (what is run, in js) and, if it needs them, styles (how it looks, in css), and nothing
+else. Write it whole: everything one thing needs, in one call, with what it
 does in words, for the person who approves it.
 
 - `code`: the app as it stands, what every page is drawn with: its migrations, web components and styles that are
@@ -34,7 +35,7 @@ column`). Run once, when the assembly is approved, in the same transaction that 
   path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a link in its
   address (`/customer?link=…`) and leaving the browser's own alone, so one of the app's own links (a customer's, a
   guest's) opens it; such a bearer reads the web components and styles, and none of the migrations.
-- `lists.css`: styles, for every page: one page's own are said under its element (`customer-page …`). An
+- `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`): a page's web component draws before itself, so nothing is inside it. An
   element's display is its shadow DOM, reached by `::part()`.
 
 What an agent is told of the app, after this, is its migration's: a doc, `skill`, each thing's `text`, in order, as

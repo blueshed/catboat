@@ -43,7 +43,7 @@ are the rules' own: when a rule changes in the SQL, its line on the map changes 
 
 Read the file for the step at hand. Each stands alone, and says each thing once.
 
-- **[The query: docs in SQL](reference/sql-documents.md)** (step 2): an app's SQL file, who sees what, a doc's
+- **[The query: docs in SQL](reference/query.md)** (step 2): an app's SQL file, who sees what, a doc's
   view, a thing's fields, things inside things, speed.
 - **[Writes and refusals](reference/writes-and-rules.md)** (3): triggers, guards, `nothing changed`, refusals in
   words.

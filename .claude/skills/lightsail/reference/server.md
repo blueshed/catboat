@@ -18,7 +18,7 @@ db.run(`pragma foreign_keys = on; pragma journal_mode = wal; pragma busy_timeout
 forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
 members(db, sql, { key, root });                             // the app's SQL, inside who's in
 if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
-const s = lightsail(db, key);                                // asks `document`, so it must be made
+const s = lightsail(db, key);                                // asks `link`, so `members` comes first
 Bun.serve({
   port,
   routes: {
@@ -32,7 +32,7 @@ Bun.serve({
 ```
 
 - Run steps (`forward`) before `members`, because they change the tables the SQL then reads.
-- Call `members` before `lightsail`. `lightsail(db)` asks `document` at once, and a secret is given once for a store.
+- Call `members` before `lightsail`. `lightsail(db)` asks `link` at once, and a secret is given once for a store.
 - Put a new store's rows in after `members`, which made their tables.
 - Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
 
@@ -74,5 +74,6 @@ forward(db)("an item may hold a file", () => {
 
 - The SQL's `create table` says the new shape too, so a new store is made as it is now. A new store counts every
   step as run.
-- A step turns `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux.
+- A step turns `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux. A step that
+  renames a table drops the views that read it first, as `src/assemblies.ts`' own steps do.
 - Try a step on a copy of an old store before it goes live.

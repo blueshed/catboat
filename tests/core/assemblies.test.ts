@@ -418,6 +418,13 @@ test("an assembly is tried for what it breaks of the web components there, not w
   );
   t.write(1, assembly({ "new.css": "p{}" }));
   expect(tried()).toStartWith(RUNS);
+  // and a circle there already hides no new one through the same web component (review 020)
+  on.run(`insert into assembly_code values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
+    insert into assembly_live values ('a.js', 1), ('b.js', 1)`);
+  t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
+  expect(tried()).toBe(
+    "It fails on a copy of the store: a.js imports from c.js imports from a.js, in a circle: none of them would run",
+  );
 });
 
 test("review 010: on a store whose links are sealed, an assembly's steps read them on the copy", () => {

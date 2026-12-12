@@ -14,17 +14,9 @@ Shown working in `examples/northwind/northwind.sql` (`staff`, `us`, `link`, `ski
 
 ## The members
 
-`members(db, sql, { key, root, said })` puts lightsail's trust network around the app's SQL. `src/members.sql`
-runs before it (the tables, `link`, `asks` and the `members` doc). `src/members.rules.sql` runs after it
-(invite, rename, replace a link, remove).
-
-- The first member is `member.id = 1`, named `Root` until renamed. Their link is `root`. It must not be empty.
-- `asks (who, member, agent)` says who asks for which member: a member for themself, an agent for the member whose
-  link it has.
-- The `members` doc holds an `a-member` for each member: `name`, `by` (who invited them), `me` (1 on your own
-  row), `yours` (1 if you may remove them), `colour`, `agent`, and `path` (their link, said to them and to whoever
-  invited them).
-- An app whose people are its members (lists) needs nothing more.
+`members(db, sql, { key, root, said })` puts lightsail's trust network around the app's SQL: how it works, its
+rules and its doc's fields, are `docs/guide.md`'s (The trust network). `root`, the first member's link, must not be
+empty. An app whose people are its members (lists) needs nothing more; what an app adds is here.
 - What goes with a member who is removed is a trigger `before delete on member`. In lists, their lists move up to
   whoever invited them.
 - What an invitation said is kept in `member.said`, for the app to use. The café reads a member's roles from it
@@ -71,9 +63,7 @@ secret, opens nothing.
 ## Agents
 
 - A member makes a link for an agent: an `a-link` added to `members`. Its who is `agent/<id>`. It sees and does
-  what its member may, but it is told no link and can't make one.
-- A link for an agent may end: `until`, a moment such as `2027-01-31T00:00:00Z`.
-- An invitation that says `agent` makes an agent that is a member itself. Its own link opens the door.
+  what its member may, but it is told no link and can't make one; what else holds for it is `docs/guide.md`'s.
 
 ## The door's words
 

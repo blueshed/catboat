@@ -3,23 +3,19 @@
 ## Contents
 
 - [What blank is](#what-blank-is)
-- [What an assembly holds](#what-an-assembly-holds)
-- [Scripts](#scripts)
-- [Writing and trying an assembly](#writing-and-trying-an-assembly)
+- [Northwind, as an assembly](#northwind-as-an-assembly)
+- [Writing one](#writing-one)
 - [The first member and the corner](#the-first-member-and-the-corner)
 
-Shown working in `examples/blank/northwind.ts` and `tests/blank/northwind.test.ts`. Its rules are
-`src/assemblies.md`. The phases it goes through are the building loop, in `docs/spec.md`.
+What an assembly is, is `docs/spec.md`'s (the building loop); how it is kept, tried and approved, `docs/guide.md`'s;
+and what it may hold, by name, and how it is written, `src/assemblies.md`'s, which the door serves in `read_skill`:
+call that first. Shown working in `examples/blank/northwind.ts` and `tests/blank/northwind.test.ts`.
 
 ## What blank is
 
 Blank (`examples/blank/`) is a store with who's in and nothing more, and a page with nothing on it. An app grows
-from it by assemblies, each a migration, web components and their styles, written through the door as one
-(`add_thing` on `assemblies`), tried on a copy of the store, and made everyone's when a person approves it. An agent
-never approves, and never clicks Approve.
-
-Call the door's `read_skill` first. Its "The app itself" (`src/assemblies.md`) is the rules an assembly is held
-to. The steps are the same as any app's. The server is blank's own:
+from it by assemblies, written through the door (`add_thing` on `assemblies`), and made everyone's when a person
+approves one. An agent never approves, and never clicks Approve. Its server:
 
 ```ts
 const a = assemblies(db, sql);
@@ -31,11 +27,7 @@ Bun.serve({ routes: { …, ...tries, "/mcp/:link": door(s, a.words, paths(s)) },
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
-## What an assembly holds
-
-An assembly is a migration, web components and their styles, each by its name, kept in the store
-(`lightsail/assemblies`), and nothing else. Once approved, blank keeps each by its name in its `code` doc, a thing
-of its kind: `a-migration`, `a-component`, `a-style`. A name's ending says what it is. Northwind's:
+## Northwind, as an assembly
 
 | Name | What it is |
 | --- | --- |
@@ -43,44 +35,22 @@ of its kind: `a-migration`, `a-component`, `a-style`. A name's ending says what 
 | `northwind.sql` | its migration's SQL, run at every start: its tables, a view for each of its docs, and their triggers; and the `skill` doc, what an agent at the door is told: whom it works for, and how Northwind is worked |
 | `northwind.css` | its styles, without their `@import` (blank has `page.css`) |
 | `an-order.js`, `fields.js`, `route.js` | its web components, and the scripts they import |
-| `home-page.js` | the page at `/`, a web component: blank places `<home-page>`, and it draws what the page holds (its body, without `#no` or a script) just before itself, as the body's own, then runs the page's script |
-| `customer-page.js` | the page at `/customer`, opened by a link in its address: blank places `<customer-page>` there. Its bearer reads the web components and styles, never the migration |
-| `customer.css` | that page's own look, said under its element (`:root:has(customer-page) { … }`) |
+| `home-page.js` | the page at `/`: its body, without `#no` or a script, drawn just before `<home-page>`, then the page's script run |
+| `customer-page.js` | the page at `/customer`, opened by a link in its address |
+| `customer.css` | that page's own look, said where its element is (`:root:has(customer-page) { … }`) |
 
-- A page is written with `examples/blank/as-code.ts`' `page(tag, html, script)`, and the `skill` doc with its
-  `skill([[name, words], …])`, which another assembly reads back (`words`) and puts its own beside, as tasks does.
-- A migration's SQL runs after blank's own, in the order of the names. Styles go in the order of their names too,
-  and are every page's: say which page a rule is for.
-- A name whose code is `""` takes that one away.
-- A step that renames a table: drop the views that read it first, as `src/assemblies.ts`' own steps do. On a Mac a
-  rename there checks no view; on Linux, where it runs live, it does.
-- A store written before may hold a page's html or an agent's words, which the library took then and takes no
-  more (`a-leftover` in `code`). `bun run blank:forward <door>` writes the assembly that brings it forward.
+## Writing one
 
-## Scripts
+Write an assembly with a small script that reads the app's files and calls the door:
 
-- A web component imports from `lightsail/thing` (`Thing`, `define`, `template`, `asks`, …), from
-  `lightsail/route`, and from the scripts beside it by name: `import { Fields } from "./fields.js"`. It runs once
-  those have. One that puts its own beside another assembly's page imports it: `import "./home-page.js"`.
-- Write `import { … } from "…"` and `export`. Any other import is refused when the assembly is tried.
-- `<lightsail-doc>` and `<the-members>` are on the page already.
-- Blank says a refusal itself, in `#no`, and clears it when a write goes through. A page needs no line of words of
-  its own unless it says more.
-
-## Writing and trying an assembly
-
-Write it with a small script that reads the app's files and calls the door. `examples/blank/northwind.ts` does it
-for Northwind: `written()` makes its code from Northwind's own files (TypeScript transpiled, `./components/x.ts`
-named `./x.js`), and `write(door)` calls `add_thing`. `bun run blank:northwind <door>` runs it.
-
-- Tried, an assembly says whether it runs on a copy and a start after it, which rows are lost, which tables are
-  new, which rows are added, and any thing said twice, differently. Read it before you say it is done.
-- A person sees it with Try: the page as it would be, in a frame, on a copy of their own.
-- A fix before approval is `edit_thing` of the `an-assembly` with all of its `code`: the same assembly, a version
-  on, tried again. After approval, a fix is a new assembly.
-- `add_thing` of an `an-assembly` with `{"undo": 1}` takes back the last assembly approved. What its steps made of
-  the tables stays; one that took away a store's leftovers (a page's html, an agent's words) isn't taken back, as that
-  would put them back.
+- `examples/blank/northwind.ts`: `written()` makes Northwind's code from its own files (TypeScript transpiled,
+  `./components/x.ts` named `./x.js`), and `write(door)` calls `add_thing`. `bun run blank:northwind <door>`.
+- `examples/blank/as-code.ts`: `page(tag, html, script)` makes a page's web component, and
+  `skill([[name, words], …])` the `skill` doc, which another assembly reads back (`words`) and puts its own beside,
+  as tasks does beside lists.
+- `bun run blank:forward <door>` writes the assembly that brings a store from before forward.
+- Blank says a refusal itself, in `#no`, and clears it when a write goes through; `<lightsail-doc>` and
+  `<the-members>` are on its page already.
 
 ## The first member and the corner
 

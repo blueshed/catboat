@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Review 020** (Gemini, `feedback/020-dc9fa44.md`, of `a5cfc97` and `dc9fa44`; Peter: "please read 020"), all
+  five findings mended, todos 100–104 fixed. An agent is told to say a page's own style where its element is,
+  `:root:has(customer-page)`, as nothing is inside it (100). Each fact is said in one place: `src/assemblies.md`
+  stands whole, as the door serves it; the guide says how assemblies work and takes what one is from the spec;
+  `reference/blank.md` keeps only blank's own; the guide owns the trust network's rules and the query reference
+  the speed rules; CLAUDE.md points to each file's opening lines and `package.json`, 138 lines to 65 (101). The
+  door's skill says doc, the query's reference is `query.md`, and the spec's trial says a web component broken
+  before an assembly doesn't fail it (102). The server reference says `lightsail(db)` asks `link` (103). The trial
+  finds every import circle, so one already broken hides no new one; blank's `page()` lifts an import with a word
+  after it (104).
+
 - **The skills speak the spec's words** (Peter: "Mostly is not good enough"). The `lightsail` skill calls its step
   and its reference on docs in SQL the query, as the spec's phase is, and says each doc's view where it said the
   view; a thing said twice differently fails an assembly's trial, not "the change"; the door's words are the app's

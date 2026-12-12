@@ -134,6 +134,9 @@ test("there is nothing to bring forward where it is as the library has it now", 
     `import {\n  a,\n  b,\n} from "./c.js";\nimport "./d.js";\nconst HTML = \`<p>\`;`,
   );
   expect(many.code["home-page.js"]).toContain(`    a(b);\n  }`);
+  // and one with a word after it, the word left behind (review 020)
+  const noted = forward({ "page.html": "<p>", "page.js": `import { a } from "./a.js"; // needed\na();` });
+  expect(noted.code["home-page.js"]).toStartWith(`import { a } from "./a.js";\nconst HTML`);
   // what a page holds is held as it was written, whatever it says
   const said = forward({ "page.html": "<p>`a` ${b} \\</p>" }).code["home-page.js"]!;
   expect(said).toContain("const HTML = `<p>\\`a\\` \\${b} \\\\</p>`;");

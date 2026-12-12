@@ -108,11 +108,10 @@ select u.who, 'products', 'a-product', p.id, p.body from us u join a_product p
 
 ## Speed
 
-A doc is asked for one who at a time. Someone with three or more docs open is asked for all of them at once. So
-each branch must be quick for one `who` alone:
+A doc is asked for one who at a time (`docs/guide.md`), so each branch must be quick for one `who` alone:
 
 - Let `who` reach the tables by joins, so each branch reads only that person's rows.
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
-- Make a part the view uses twice a view of its own, not a `with`. A view is read for one who alone; a `with`
+- Make what the view reads twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
 - `bun run bench` shows what a write costs.

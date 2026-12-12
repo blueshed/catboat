@@ -8,8 +8,9 @@
  * the top, as a web component's imports are. */
 export function page(tag: string, html: string, js = "") {
   // an import is hoisted whole, though it is said over many lines, as \`import {\n  a,\n  b,\n} from "./c.js";\`
-  const IMPORT = /^[ \t]*import\b(?:[^;"'{]|\{[^}]*\})*(?:["'][^"']*["'])?;?[ \t]*$/gm;
-  const imports = js.match(IMPORT) ?? [];
+  // (a word after it, as `// needed`, is left out)
+  const IMPORT = /^[ \t]*import\b(?:[^;"'{/]|\{[^}]*\})*(?:["'][^"']*["'])?;?[ \t]*(?:\/\/[^\n]*)?$/gm;
+  const imports = (js.match(IMPORT) ?? []).map((i) => i.replace(/[ \t]*\/\/[^\n]*$/, ""));
   const body = js
     .replace(IMPORT, "")
     .trim()

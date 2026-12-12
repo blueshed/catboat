@@ -34,8 +34,7 @@ import "lightsail/the-members";
 import "./components/an-order.ts";
 ```
 
-`<the-members>` is who's in: `as="avatar"` (the default), `"strip"` or `"list"`. `no-agents` leaves out making a
-link for an agent, and `agent-invite` lets an invitation be an agent's. Its `slot="mine"` `<a>`s head its panel.
+`<the-members>` is who's in, as `docs/guide.md` says (The trust network): an avatar, a strip or a list.
 
 ## Routes
 
@@ -93,7 +92,7 @@ lightsail-doc ::part(open) { display: grid; grid-template-areas: "words figure s
 - Hide a control from those it isn't for, by who's in:
   `body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses { display: none; }`. The trigger still refuses
   the rest.
-- Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`: the blank page keeps
-  only what a page's body holds.
+- Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
+  page's own look is said as [Grown from blank](blank.md) says.
 - Mark a thing with a style rule, as the router marks the open row, never with an attribute on it: the next
   drawing takes away any attribute its fields don't say.
