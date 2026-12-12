@@ -42,7 +42,8 @@ answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a 
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
 published, or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `lightsail/said` says it
-in its one line of words, `<p id="no">`, as it does a thing's notice (`said`), until something is written.
+in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
+in `#said`, for a few seconds, and then it fades and goes.
 A page opens a doc with `{ "open": "list/1" }` and is told what is there in the same words, the last of them
 with the doc's `rev`; the last message of every change carries it too. A page that holds the doc already (it
 arrived filled, or its socket came back) opens it with its `rev`, and is told nothing if it still holds, or
@@ -256,7 +257,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `a-migration` (made again at every start, after the app's own SQL; a step run once, when approved),
   `a-component` (run once, with `lightsail` in reach: all of `lightsail/thing`), `a-style`; and the store's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
-  approved (`a-change`), whose `says` a page shows as a notice (blank's, on its line, until something is written).
+  approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which keeps what it was told in its storage).
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
   `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)

@@ -260,9 +260,10 @@ select u.who, 'product/' || p.id, 'the-product', p.id,
   json_object('name', p.name, 'category', k.name, 'supplier', p.supplier, 'company', s.name,
     'per_unit', p.per_unit, 'price', p.price, 'stock', p.stock, 'on_order', p.on_order, 'reorder', p.reorder,
     'discontinued', p.discontinued, 'mine', u.boss,
-    -- the suppliers to choose from, [id, name] by name, for whoever may set it (todo 69)
-    'suppliers', iif(u.boss, (select json_group_array(json_array(id, name)) from (select id, name from supplier
-      order by name)), null))
+    -- the suppliers to choose from, [id, name] by name, for whoever may set it (todo 69); json(), as Bun's SQLite
+    -- on Linux doesn't carry JSON out of a subquery and would say it as text
+    'suppliers', iif(u.boss, json((select json_group_array(json_array(id, name)) from (select id, name from supplier
+      order by name))), null))
 from us u join product p left join category k on k.id = p.category left join supplier s on s.id = p.supplier;
 
 create view doc_suppliers (who, doc, kind, key, fields) as

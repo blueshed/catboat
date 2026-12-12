@@ -145,7 +145,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
   part(theOrder, "link").click();
-  await until(() => said() === "Patio’s link is copied", "copied notice");
+  await until(() => $("#said").textContent === "Patio’s link is copied", "copied notice");
   expect(copied[0]).toContain("/order?link=");
   clipboard.mockImplementation(() => Promise.reject(new Error("denied")));
   part(theOrder, "link").click();
@@ -229,7 +229,7 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   // Copy and replace Ben's link
   const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   part(ben, "words").click();
-  await until(() => said() === "Ben’s link is copied", "Ben link copied");
+  await until(() => $("#said").textContent === "Ben’s link is copied", "Ben link copied");
   const wasPath = ben.getAttribute("path");
   part(ben, "replace").click();
   await until(() => ben.getAttribute("path") !== wasPath, "Ben link replaced");
@@ -249,7 +249,7 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   await until(() => $("#members > a-link"), "agent link");
   const alink = $("#members > a-link");
   part(alink, "words").click();
-  await until(() => said() === "pos-agent’s link is copied", "agent link copied");
+  await until(() => $("#said").textContent === "pos-agent’s link is copied", "agent link copied");
   clipboard.mockRestore();
   const oldKey = alink.getAttribute("key");
   part(alink, "replace").click();

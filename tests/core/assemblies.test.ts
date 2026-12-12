@@ -1061,7 +1061,8 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.body.innerHTML).toBe("<lightsail-doc></lightsail-doc><footer></footer>");
 });
 
-test("the last assembly approved says what it does as a notice, for the page to show (todo 51)", () => {
+test("the last assembly approved says what it does as a notice, once in a browser, for the page to show (todo 51)", () => {
+  localStorage.clear();
   const notices: string[] = [];
   const hear = (e: Event) => notices.push((e as CustomEvent).detail);
   addEventListener("said", hear);
@@ -1078,8 +1079,22 @@ test("the last assembly approved says what it does as a notice, for the page to 
   made.remove();
   doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
   doc.replaceChildren();
+  // told it in this browser, it isn't told again: the page loaded again, or another page
+  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.replaceChildren();
+  // a frame of no origin of its own has no storage, and is refused it: there, it is said each time it is drawn
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get: () => {
+      throw new DOMException("The document is sandboxed", "SecurityError");
+    },
+  });
+  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.replaceChildren();
+  Object.defineProperty(globalThis, "localStorage", storage);
   removeEventListener("said", hear);
-  expect(notices).toEqual(["Items go in aisles", "Steps wait on steps", "Orders ring in"]);
+  expect(notices).toEqual(["Items go in aisles", "Steps wait on steps", "Orders ring in", "Orders ring in"]);
 });
 
 test("what is run is run once, with lightsail in reach; changed, the page is loaded again", async () => {

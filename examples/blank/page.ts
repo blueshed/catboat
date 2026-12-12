@@ -1,7 +1,7 @@
 // The page: nothing of its own but a way in. Its web components and styles are the code that is everyone's, kept
 // in the store and drawn as they are told (`lightsail/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
-// places its own; and a refusal is said, or a notice (the last assembly approved), until the app says it its own way.
+// places its own; and a refusal is said, and a notice (the last assembly approved), until the app says them its own way.
 import "lightsail/doc";
 import "lightsail/said";
 import "lightsail/code";

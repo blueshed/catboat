@@ -88,8 +88,8 @@ Write an assembly with a small script that reads the app's files and calls the d
   `bun run blank:in <door> <folder> [says]` writes a folder's `.sql`, `.js` and `.css` in through a door, as one
   assembly (`examples/assemblies/carry.ts`). So what an agent wrote into one store alone is kept, and goes into another.
   A store whose code was made with steps (aisles, tasks) is refused: each ran once, on the tables as they stood.
-- Blank says a refusal itself, in `#no`, and for a day the last assembly approved, as a notice (`a-change` in
-  `code`); it clears either when a write goes through; `<lightsail-doc>` and
+- Blank says a refusal itself, in `#no`, until a write goes through; and for a day the last assembly approved,
+  as a notice at the page's top (`a-change` in `code`), once in a browser, gone a few seconds after; `<lightsail-doc>` and
   `<the-members>` are on its page already.
 
 ## The first member and the corner

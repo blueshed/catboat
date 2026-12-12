@@ -50,7 +50,8 @@ export function forward(now: Record<string, string | undefined>) {
   if (old || now["tasks.sql"])
     Object.assign(code, tasks(code["skill.sql"] ?? now["skill.sql"] ?? "", now["tasks.sql"]).code);
   return {
-    says: "The page as the library has it now: each doc a view of its own, the page a web component, and what an agent is told the skill doc; nothing else of the page changed.",
+    // nothing a person sees of the page changes, so nothing is said to them (`a-change`)
+    says: "",
     code,
   };
 }

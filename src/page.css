@@ -103,8 +103,8 @@ body > * > input {
   background: none;
   color: inherit;
 }
-/* the page's one line of words, at its foot wherever the page is scrolled: a refusal, or (ok) a notice.
-   With nothing to say it isn't there. */
+/* the page's one line of words, a refusal, at its foot wherever the page is scrolled. With nothing to say it
+   isn't there. */
 #no {
   position: fixed;
   bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
@@ -122,12 +122,40 @@ body > * > input {
   border: 1px solid currentColor;
   background: Canvas;
 }
-#no[ok] {
-  color: inherit;
-  border-color: var(--line);
-}
 #no:empty {
   display: none;
+}
+/* a notice, at the page's top wherever it is scrolled: there a few seconds, then it fades and is gone
+   (`lightsail/said` takes it away as its animation ends); held while the pointer is on it */
+#said {
+  position: fixed;
+  inset: calc(0.75rem + env(safe-area-inset-top, 0px)) 0 auto;
+  z-index: 11;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 1.5rem);
+  margin-inline: auto;
+}
+#said > p {
+  margin: 0;
+  padding: 0.2rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: 0.85rem;
+  text-align: center;
+  background: Canvas;
+  animation: said 6s forwards;
+}
+#said > p:hover {
+  animation-play-state: paused;
+}
+@keyframes said {
+  from,
+  85% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 /* the socket is lost (a document says so): the line says that before whatever else it says, for as long as
    it's so; and what's on the page, which may be old, dims */

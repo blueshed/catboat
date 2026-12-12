@@ -191,7 +191,7 @@ test("customers: added by a code; one opened, kept, and their own link copied", 
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
   part(vinet, "copy").click();
-  await until(() => said() === "Vins et alcools Chevalier’s link is copied", "copied");
+  await until(() => $("#said").textContent === "Vins et alcools Chevalier’s link is copied", "copied");
   expect(copied[0]).toStartWith(`http://localhost:${server.port}/customer?link=`);
   clipboard.mockRestore();
 });

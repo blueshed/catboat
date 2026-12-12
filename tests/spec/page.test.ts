@@ -49,7 +49,7 @@ test("Peter invites an agent, whose link is the door's, and makes a spec", async
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));
   part(all("#members > a-member")[1], "words").click();
-  await until(() => said() === "Claude’s link is copied", "the notice");
+  await until(() => $("#said").textContent === "Claude’s link is copied", "the notice");
   expect(copied).toEqual([location.origin + path]);
   clipboard.mockRestore();
   claude = async (name, args = {}) => {

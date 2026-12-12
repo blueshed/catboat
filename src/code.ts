@@ -5,7 +5,7 @@
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
 // (`lists.sql`) is the store's, and drawn as nothing. The last assembly approved, for a day after (`a-change`), is
-// said: what it says it does, as a notice (`said`), for the page to show. The store's side is `lightsail/assemblies`. A page that takes
+// said: what it says it does, as a notice (`said`), once in a browser. The store's side is `lightsail/assemblies`. A page that takes
 // this runs what its store's rules let in.
 import * as route from "./route.ts";
 import * as said from "./said.ts";
@@ -106,7 +106,19 @@ export class Part extends HTMLElement {
 }
 for (const kind of ["a-style", "a-component"]) lightsail.define(kind, class extends Part {});
 
-/** The last assembly approved: what it says it does, said as a notice (todo 51). */
+/** Whether this browser was told it already; if not, it is now. */
+function told(notice: string) {
+  try {
+    if (localStorage.getItem("lightsail-said") === notice) return true;
+    localStorage.setItem("lightsail-said", notice);
+  } catch {
+    // a frame of no origin of its own keeps nothing
+  }
+  return false;
+}
+
+/** The last assembly approved: what it says it does, said as a notice (todo 51), once in a browser: what it said last
+ * is kept in the browser's storage. A frame of no origin of its own has none, and says it once it is on the page. */
 lightsail.define(
   "a-change",
   class extends HTMLElement {
@@ -120,6 +132,7 @@ lightsail.define(
       const says = this.getAttribute("says");
       if (!says || !this.isConnected || says === this.#said) return;
       this.#said = says;
+      if (told(`${this.getAttribute("key")} ${says}`)) return;
       this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));
     }
   },

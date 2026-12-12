@@ -139,9 +139,9 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   expect(theirs(2).length).toBe(8);
-  // and what it says it does is said on the page, as a notice, until something is written (todo 51)
+  // and what it says it does is said on the page, as a notice, at its top (todo 51)
   const says = db.query<{ says: string }, []>(`select says from assembly where id = 1`).get()!.says;
-  expect([$("#no").textContent, $("#no").hasAttribute("ok")]).toEqual([says, true]);
+  expect($("#said").textContent).toBe(says);
   expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
   type($<HTMLInputElement>("#new-list"), "Shopping");

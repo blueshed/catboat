@@ -20,6 +20,10 @@ body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   align-items: center;
   gap: 0.5rem;
 }
+/* a notice is said beneath that strip, clear of what is in the corner */
+#said {
+  top: calc(3.75rem + env(safe-area-inset-top, 0px));
+}
 /* a page that places who's in has them where it says: the corner's are not shown twice */
 body:has(the-members:not(#shell-members)) #shell-members {
   display: none;

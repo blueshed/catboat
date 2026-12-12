@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **A notice is a toast, said once** (Peter: "why the notice at the bottom? That is a developers message not a
+  users", "but why is it not a toast that disappears and is only sent once?", "Yes, build all three"). A thing's
+  notice (`said`) is said at the page's top, in `#said`, and fades and goes after a few seconds (held while the
+  pointer is on it); a refusal keeps the line at the foot, `#no`, until something is written. The last assembly
+  approved (`a-change`) is said once in a browser, which keeps what it was told in its storage; a frame trying an
+  assembly has none, and says it as it is drawn. Brought forward (`blank:forward`) says nothing to whoever uses
+  the page, as nothing they see changes: its words were for whoever approved it. And a Northwind product's
+  suppliers are JSON again on Linux, where Bun's SQLite says JSON from a subquery as text (`json()` around it):
+  `verify` failed there on `main` and `live` at 8fc0a1c.
+
 - **A store is one server's at a time** (Peter: "windmill had a pid file and stored it in .run - I think that was
   good server practice?", "Build it"). `database(file)` says which process has the store, and on which machine, in
   `<file>.pid` beside it, and a second server started on it is refused in words while that process lives: two would

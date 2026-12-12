@@ -96,7 +96,6 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   // refused, what was typed stays, to be put right (todo 15)
   expect(invite.value).toBe("Sam");
   invite.value = "";
-  expect($("#no").hasAttribute("ok")).toBe(false);
 
   type($<HTMLInputElement>("#new-link"), "claude");
   await until(() => $("#members > a-link"), "the agent's link");
@@ -114,17 +113,15 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
     link.getAttribute("colour"),
   ]).toEqual([true, "Person", "2", "1"]);
 
-  // copied: said as a notice; refused by the browser: said as a refusal
+  // copied: said as a notice, at the page's top; refused by the browser: said as a refusal, on its line
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));
   part(sam, "words").click();
-  await until(() => said() === "Sam’s link is copied", "the notice");
-  expect($("#no").hasAttribute("ok")).toBe(true);
+  await until(() => $("#said").textContent === "Sam’s link is copied", "the notice");
   expect(copied[0]).toBe(location.origin + sam.getAttribute("path"));
   clipboard.mockImplementation(() => Promise.reject(new Error("not allowed")));
   part(link, "words").click();
   await until(() => said() === "claude’s link couldn’t be copied here", "the refusal");
-  expect($("#no").hasAttribute("ok")).toBe(false);
   clipboard.mockRestore();
 
   // replaced: a member's link changes where it stands; an agent's is a new one
