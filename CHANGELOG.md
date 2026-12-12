@@ -18,5 +18,8 @@ The first version with a number: lightsail as the [README](README.md), [docs/spe
 - Blank, with nothing approved, shows the first member the command that gives Claude its door, and the door's words
   have Claude say what can be made there, and ask, before it writes (Peter: "I don't think lists is right - I think
   we need the link to claude and then claude explains what can be done?").
+- lightsail is MIT licensed, copyright blueshed.co.uk Ltd (Peter: "but I would like blueshed to own it", "legal name
+  is blueshed.co.uk - a uk registered limited company", "Yes, add MIT"): `LICENSE`, and `license` and `author` in
+  `package.json`.
 - The changelog until now is [docs/history.md](docs/history.md), and this one starts here (Peter: "I would
   suggest moving the changelog to feedback and creating a new changelog from here on", "docs/history.md").

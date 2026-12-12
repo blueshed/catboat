@@ -178,6 +178,7 @@ Set these environment variables in production (see [`.env.example`](.env.example
   step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
   and the same app written into a blank page
 - [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules
+- [LICENSE](LICENSE) — MIT, copyright blueshed.co.uk Ltd
 - [CHANGELOG.md](CHANGELOG.md) — what each version changes, from 0.1.0
 - [docs/history.md](docs/history.md) — every change before 0.1.0, and why, day by day
 
