@@ -4,15 +4,16 @@
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
 .l{text-anchor:start} .h{font-size:15px;font-weight:600} .s{font-size:12px} .n{font-size:13px}
-rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:#888780}
+rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:#888780}
 .app rect{fill:#E1F5EE;stroke:#0F6E56} .app text{fill:#085041}
 .ls rect{fill:#EEEDFE;stroke:#534AB7} .ls text{fill:#3C3489}
 .side rect{fill:#F1EFE8;stroke:#5F5E5A} .side text{fill:#444441} svg>text{fill:#5F5E5A} svg>text.t{fill:#2C2C2A}
-@media (prefers-color-scheme:dark){svg{background:#1f1f1e}
+@media (prefers-color-scheme:dark){#bg{fill:#1f1f1e}
 .app rect{fill:#085041;stroke:#5DCAA5} .app text{fill:#E1F5EE}
 .ls rect{fill:#3C3489;stroke:#AFA9EC} .ls text{fill:#EEEDFE}
 .side rect{fill:#444441;stroke:#B4B2A9} .side text{fill:#F1EFE8} svg>text{fill:#B4B2A9} svg>text.t{fill:#F1EFE8}}
 </style>
+<rect id="bg" width="100%" height="100%"/>
 <defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
 <text class="h l t" x="30" y="28">lightsail, phase by phase</text>
 <text class="s l" x="30" y="96">The runtime loop</text>

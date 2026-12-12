@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The spec's picture is read on a dark page** (Peter: "spec.svg does not respect light and dark in it's css"). An
+  SVG shown as a picture sees the system's light or dark, not the page's: in a dark editor on a light system it drew
+  light with nothing behind it, and its title, legend and loop names were lost. It draws its own background, light or
+  dark, as a rectangle behind everything: a background set on the `<svg>` itself isn't drawn by every viewer.
+
 - **What is deferred and what is a todo are apart in content, not only in number** (Peter: "It's not the numbers
   its the content"). `docs/deferred.md`'s section A no longer carries todo 12's ways and history (they are its note's):
   it points to 12, and keeps only what is deferred, 122 and 14. Section 1 says 14 and 26 are deferred, and where each
