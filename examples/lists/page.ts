@@ -8,6 +8,7 @@ import "./components/a-share.ts";
 import "./components/a-member.ts";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
+import { sent } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = $<LightsailDoc>("list");
@@ -42,8 +43,8 @@ const typed = (id: string, doc: LightsailDoc, kind: string, field = "name") =>
     if (e.key !== "Enter" || e.isComposing) return;
     const input = e.target as HTMLInputElement;
     say("");
-    if (input.value.trim()) doc.write(kind, null, { [field]: input.value.trim() });
-    input.value = "";
+    const text = input.value.trim();
+    if (text) void sent(doc.write(kind, null, { [field]: text }), input);
   });
 typed("new-list", $("lists"), "a-list");
 typed("new-item", list, "an-item", "text");

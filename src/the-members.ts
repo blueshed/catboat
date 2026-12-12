@@ -11,7 +11,7 @@ import "./lightsail-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
 import type { LightsailDoc } from "./lightsail-doc.ts";
-import { define, icon, PERSON } from "./thing.ts";
+import { define, icon, PERSON, sent } from "./thing.ts";
 
 /** The first letter of a name, to stand for its member; none, the person icon. */
 const initial = (name: string | null) => [...(name ?? "").trim()][0]?.toUpperCase() ?? "";
@@ -103,15 +103,14 @@ export class TheMembers extends HTMLElement {
     trigger.replaceChildren(...(shown.length ? shown : [undefined]).map(chip));
   }
 
-  /** A field that writes what's typed into who's in, on Return (not while a word is composed), and is cleared. */
+  /** A field that writes what's typed into who's in, on Return (not while a word is composed), emptied once done. */
   #typed(part: string, kind: string, more: () => Record<string, unknown> = () => ({})) {
     const field = this.#part<HTMLInputElement>(part);
     field.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       const name = field.value.trim();
-      field.value = "";
-      if (!name) return;
-      void this.#members?.write(kind, null, { name, ...more() });
+      if (!name || !this.#members) return;
+      void sent(this.#members.write(kind, null, { name, ...more() }), field);
       this.#agent.checked = false;
       // what was said before is done with, once something is written
       this.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));

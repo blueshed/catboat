@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 
 import { drawn, enter, leave, part, type, until } from "../dom.ts";
 
-type Doc = HTMLElement & { write: (kind: string, id: null, body: object) => Promise<void> };
+type Doc = HTMLElement & { write: (kind: string, key: null, fields: object) => Promise<string> };
 const wrote: unknown[] = [];
 const asked: unknown[] = [];
 
@@ -47,10 +47,10 @@ test("as an avatar: my initial in my colour, that opens the panel; it holds the 
   expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([true, false]);
 });
 
-test("where it invites: Return writes who's named, into who's in, and says it wrote", () => {
+test("where it invites: Return writes who's named, into who's in, and says it wrote", async () => {
   const them = document.querySelector("the-members")!;
   const doc = them.querySelector("lightsail-doc") as Doc;
-  const write = mock(async () => {});
+  const write = mock(async () => "");
   doc.write = write;
   const invite = part<HTMLInputElement>(them, "invite");
   type(invite, "  ", "Enter");
@@ -63,7 +63,20 @@ test("where it invites: Return writes who's named, into who's in, and says it wr
     ["a-member", null, { name: "Jo" }],
     ["a-link", null, { name: "quill" }],
   ]);
+  await Bun.sleep(0);
   expect([invite.value, wrote.length]).toEqual(["", 2]);
+  // refused, what was typed stays, to be put right (todo 15); what is typed since stays too
+  doc.write = mock(async () => "somebody has that name");
+  type(invite, "Jo");
+  await Bun.sleep(0);
+  expect(invite.value).toBe("Jo");
+  let done!: (no: string) => void;
+  doc.write = mock(() => new Promise<string>((r) => (done = r)));
+  type(invite, "Jo");
+  invite.value = "Jon";
+  done("");
+  await Bun.sleep(0);
+  expect(invite.value).toBe("Jon");
 });
 
 test("as a strip: everyone's initial, mine first; an invite may be an agent's, and no agent's link is made here", async () => {
@@ -78,7 +91,7 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   expect([...part(them, "trigger").children].map((c) => c.getAttribute("part"))).toEqual(["avatar", "avatar more"]);
   expect([part(them, "agent-as").hidden, part(them, "agent-link").hidden]).toEqual([false, true]);
 
-  const write = mock(async () => {});
+  const write = mock(async () => "");
   doc.write = write;
   part<HTMLInputElement>(them, "agent").checked = true;
   type(part<HTMLInputElement>(them, "invite"), "quill");

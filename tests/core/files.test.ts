@@ -193,6 +193,12 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   expect([(await read("list/1")).status, await (await read("list/1")).bytes()]).toEqual([200, label]);
   // it is the agent's member's reach, no more: not through a doc they don't have
   expect((await read("list/99")).status).toBe(404);
+  // a pass is its agent's link's: ended, the pass opens nothing either, to read or to keep; again, it does (todo 41)
+  db.run(`update member_link set until = '2000-01-01T00:00:00Z' where label = 'claude'`);
+  expect((await read("list/1")).status).toBe(401);
+  expect((await fetch(path.keep.replace("NAME", "label.png"), { method: "PUT", body: label })).status).toBe(401);
+  db.run(`update member_link set until = null where label = 'claude'`);
+  expect((await read("list/1")).status).toBe(200);
   // a pass nobody was given, or one past its time, opens nothing
   expect(
     (await fetch(path.keep.replace(/pass=.*/, "pass=" + "0".repeat(32)), { method: "PUT", body: label })).status,

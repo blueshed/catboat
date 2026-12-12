@@ -488,6 +488,35 @@ test("review 016: an assembly taken back takes its docs, and their rules, with i
   expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "two" } }))).toBe("nothing changed");
 });
 
+test("review 010: an assembly taken back leaves none of its views or triggers, and every row it kept", async () => {
+  const objects = () =>
+    db
+      .query<{ name: string }, []>(
+        `select name from sqlite_master where name in ('scrap', 'scrapped', 'scrap_member_leaves')`,
+      )
+      .all()
+      .map((o) => o.name);
+  // a table, a view that is no doc's, and a trigger on a table that isn't its own
+  const said = `create table if not exists scrap (id integer primary key, who, text);
+    drop view if exists scrapped;
+    create view scrapped (who, n) as select who, count(*) from scrap group by who;
+    drop trigger if exists scrap_member_leaves;
+    create trigger scrap_member_leaves before delete on member begin delete from scrap where who = old.id; end;`;
+  s.write(1, assembly({ "scraps.sql": said }));
+  await settled();
+  s.write(1, edit(last().key, { approved: 1 }));
+  await settled();
+  db.run(`insert into scrap (who, text) values (1, 'kept')`);
+  expect(objects().sort()).toEqual(["scrap", "scrap_member_leaves", "scrapped"]);
+  s.write(1, assembly({ "scraps.sql": "" }));
+  await settled();
+  s.write(1, edit(last().key, { approved: 1 }));
+  await settled();
+  // its view and its trigger are gone, as nothing says them; its table, and what it holds, stay
+  expect(objects()).toEqual(["scrap"]);
+  expect(db.query(`select text from scrap`).all()).toEqual([{ text: "kept" }]);
+});
+
 test("review 016: a doc said alone takes no write under another name; an assembly not tried isn't approved", async () => {
   const bad = { says: "broken", code: { "bad.js": "function (((" } };
   expect(no(() => s.write(AGENT, { doc: "assemblies/round", kind: "an-assembly", fields: bad }))).toBe(

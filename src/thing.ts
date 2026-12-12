@@ -30,6 +30,14 @@ export const CLIP = `<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.58
 export const icon = (inside: string, part: string, label = "") =>
   `<svg part="${part}" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
 
+/** Fields whose words were sent in a write (`answer`, what `write` answers): emptied once it is done, each that still
+ * says what was sent. Refused, they keep it, to be put right and sent again. */
+export async function sent(answer: Promise<string>, ...fields: HTMLInputElement[]) {
+  const was = fields.map((f) => f.value);
+  if (await answer) return;
+  fields.forEach((f, n) => f.value === was[n] && (f.value = ""));
+}
+
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);

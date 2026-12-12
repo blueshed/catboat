@@ -72,21 +72,24 @@ test("a member names themself by the pencil, and Escape leaves the name be", asy
 });
 
 test("inviting, an agent's link, copying a link and replacing one", async () => {
-  // leaving a field writes nothing; Return does, and empties it
+  // leaving a field writes nothing; Return does, and empties it once it is done
   const invite = $<HTMLInputElement>("#new-member");
   type(invite, "Sam", "Tab");
   type(invite, "Sam", "Enter", true); // a word still being composed
   expect(invite.value).toBe("Sam");
   type(invite, "  ");
   type(invite, "Sam");
-  expect(invite.value).toBe("");
   await until(() => all("#members > a-member").length === 2, "Sam");
+  await until(() => invite.value === "", "the field emptied");
   const sam = all("#members > a-member")[1]!;
   expect(part<HTMLButtonElement>(sam, "words").disabled).toBe(false);
 
   // a refusal is said in the page's one line
   type(invite, "Sam");
   await until(() => said() === "somebody has that name", "the refusal");
+  // refused, what was typed stays, to be put right (todo 15)
+  expect(invite.value).toBe("Sam");
+  invite.value = "";
   expect($("#no").hasAttribute("ok")).toBe(false);
 
   type($<HTMLInputElement>("#new-link"), "claude");

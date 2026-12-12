@@ -72,7 +72,8 @@ define("a-sum", ASum);
 - An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields, and
   `this.write(null)` asks it to take it away. A thing held writes where it stands, by its own kind and key. It
   answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
-  back what it showed.
+  back what it showed. A field whose words are written is emptied by `sent(write, field)` (`lightsail/thing`), once
+  done; refused, it keeps them, to be put right.
 - `drop(label)` in the display is a × that writes `null` at once. Put `asks(question, sure)` in the display too, and
   × asks first, in a `<dialog>`.
 - `this.ask(button, write, label)` asks before any write. The-order's Ship is

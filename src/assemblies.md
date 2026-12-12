@@ -18,8 +18,8 @@ A name says what it is:
   triggers. Run at every start, after the app's own SQL and in the order of their names, so write it to be run
   again: `create table if not exists`. A doc is a view named `doc_` and its name's first word, with the columns
   `(who, doc, kind, key, fields)`: `doc_lists` says `lists`, `doc_list` says `list/1`, `list/2`…. Its triggers are
-  `instead of` on it, so each hears its own doc's writes alone. Every `doc_` view is dropped before it runs, its
-  triggers with it, and made again by what says it.
+  `instead of` on it, so each hears its own doc's writes alone. Every view and trigger is dropped before it runs,
+  and made again by what says it: one taken back leaves none behind. Tables are never dropped.
 - `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
 column`). Run once, when the assembly is approved, in the same transaction that makes the rest everyone's.
 - `an-item.js`: a web component: a module, run once. It imports from lightsail

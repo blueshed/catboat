@@ -536,6 +536,12 @@ test("an agent comes through the door by a link of its member's own", async () =
   // the words from before key and fields (todo 91) are no tool's: an edit by them is never an add
   expect(await edit({ id: milk.key, body: { text: "not an add" } })).toEqual({ no: "edit_thing needs key" });
   expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a doc is named in words" });
+  // a doc with no view is no doc; one whose view has nothing for you is empty (todo 28)
+  expect(await claude.call("read_doc", { doc: "note/1" })).toEqual({ no: "no doc called note/1: see list_docs" });
+  expect(await claude.call("add_thing", { doc: "../lists", kind: "a-list", fields: {} })).toEqual({
+    no: "no doc called ../lists: see list_docs",
+  });
+  expect(await claude.call("read_doc", { doc: "list/999" })).toEqual([]);
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
   expect((await claude.rpc("resources/list")).error.message).toBe("no method called resources/list");
   await peter.quiet();

@@ -5,7 +5,7 @@ Your link is a member's: you see and may change what that member does, no more.
 ## Read first
 
 - `list_docs` names the docs you can read. A doc you can't read isn't there for you:
-  `read_doc` of it answers `[]`, as an empty one does.
+  `read_doc` of it answers `[]`, as an empty one does. A name that is no doc's is refused.
 - `read_doc` answers a doc's things. Each is a `kind`, a `key` and its `fields`:
   `{"kind": "an-item", "key": 2, "fields": {"text": "bread", "done": 0}}`.
 - A thing can hold others: a field that is a thing, or a list of them, as an aisle holds its items:
@@ -50,6 +50,8 @@ A refusal changes nothing and says why. Never make the same write twice.
 
 - In the app's words (as it might be `only its maker names a list`): that write isn't yours to
   make. Do what the words say, or tell your person.
+- `no doc called …`: there is no such doc. `list_docs` names the ones you have. A doc there is, with
+  nothing in it for you, reads `[]`.
 - `no doc called … is yours to write`: the name is wrong, or it isn't shared with you.
   `list_docs` names the ones you have.
 - `there is no <kind> <key> in <doc>`: it has gone, or it was never in that doc. Read it again.

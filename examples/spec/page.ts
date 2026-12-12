@@ -6,6 +6,7 @@ import "./components/the-spec.ts";
 import "./components/a-point.ts";
 import "./components/a-member.ts";
 import type { LightsailDoc } from "lightsail/doc";
+import { sent } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const spec = $<LightsailDoc>("spec");
@@ -38,8 +39,8 @@ const typed = (id: string, doc: LightsailDoc, kind: string, field = "name", more
     if (e.key !== "Enter" || e.isComposing) return;
     const input = e.target as HTMLInputElement;
     say("");
-    if (input.value.trim()) doc.write(kind, null, { [field]: input.value.trim(), ...more });
-    input.value = "";
+    const text = input.value.trim();
+    if (text) void sent(doc.write(kind, null, { [field]: text, ...more }), input);
   });
 typed("new-spec", $("specs"), "a-spec");
 typed("new-point", spec, "a-point", "text");

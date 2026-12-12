@@ -3,7 +3,7 @@ import type { BunRequest } from "bun";
 
 import { type Held, held } from "./attrs.ts";
 import skill from "./door.md" with { type: "text" };
-import type { Lightsail, Who } from "./lightsail.ts";
+import { type Lightsail, viewOf, type Who } from "./lightsail.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -35,9 +35,9 @@ const FILE = tool(
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
  * do, not what someone might; then what is `said` to everyone. An app that keeps files says where an agent may
  * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
-export function door(s: Lightsail, said = "", file?: (me: Who, at: string) => object) {
+export function door(s: Lightsail, said = "", file?: (me: Who, at: string, link: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
-  function call(me: Who, name: string, a: Record<string, any>, at: string): unknown {
+  function call(me: Who, name: string, a: Record<string, any>, at: string, link: string): unknown {
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its key is never an add
@@ -51,8 +51,11 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string) => ob
       return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     }
     if (name === "list_docs") return s.list(me);
-    if (name === "file_path") return file!(me, at);
+    if (name === "file_path") return file!(me, at, link);
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
+    // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
+    if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(a.doc)))
+      throw new Error(`no doc called ${a.doc}: see list_docs`);
     // the doc is open for the length of the call, so a write answers what changed in it
     const things = s.open(me, a.doc);
     try {
@@ -113,7 +116,7 @@ export function door(s: Lightsail, said = "", file?: (me: Who, at: string) => ob
           // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
           const here = new URL(req.url);
           const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
-          const answer = call(me, m.params?.name, m.params?.arguments ?? {}, at);
+          const answer = call(me, m.params?.name, m.params?.arguments ?? {}, at, req.params.link);
           return done({
             content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }],
           });

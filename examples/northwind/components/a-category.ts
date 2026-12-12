@@ -1,4 +1,4 @@
-import { define, template, Thing } from "lightsail/thing";
+import { define, sent, template, Thing } from "lightsail/thing";
 
 const display = template(
   `<h2 part="title"></h2><p part="whose"></p><slot></slot>` +
@@ -14,8 +14,7 @@ export class ACategory extends Thing {
     const add = this.$<HTMLInputElement>("add");
     add.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing || !add.value.trim()) return;
-      void this.doc.write("a-product", null, { name: add.value.trim(), category: this.number("key") });
-      add.value = "";
+      void sent(this.doc.write("a-product", null, { name: add.value.trim(), category: this.number("key") }), add);
     });
   }
   render() {

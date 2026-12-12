@@ -29,22 +29,22 @@ const SHOWN = /^(image|audio|video)\//;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** The passes given, for each app: who each is for, and when it ends. Kept here and nowhere else: a start
- * forgets them, and they are short. */
-const given = new WeakMap<Lightsail, Map<string, { who: Who; until: number }>>();
+/** The passes given, for each app: who each is for, the agent's link it was given by, and when it ends. Kept here
+ * and nowhere else: a start forgets them, and they are short. */
+const given = new WeakMap<Lightsail, Map<string, { who: Who; link: string; until: number }>>();
 const passes = (s: Lightsail) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
 /** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
- * good for a while (ten minutes), that says who asks without saying their link: a link is never put in
- * another address. In it `NAME` is the file's name and `DOC` the doc that holds it. */
+ * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
+ * link: a link is never put in another address. In it `NAME` is the file's name and `DOC` the doc that holds it. */
 export const paths =
   (s: Lightsail, minutes = 10) =>
-  (me: Who, at: string) => {
+  (me: Who, at: string, link: string) => {
     const all = passes(s);
     for (const [pass, { until }] of all) if (until < Date.now()) all.delete(pass);
     const pass = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
     const until = Date.now() + minutes * 60_000;
-    all.set(pass, { who: me, until });
+    all.set(pass, { who: me, link, until });
     return {
       keep: `${at}/file/NAME?pass=${pass}`,
       read: `${at}/file/NAME?doc=DOC&pass=${pass}`,
@@ -162,7 +162,8 @@ export function files(
       const me =
         pass == null
           ? s.who((carried ? at.get("link") : null) ?? req.cookies.get("link"))
-          : held && held.until > Date.now()
+          : // a pass is its agent's link's: ended or taken away, the pass opens nothing either
+            held && held.until > Date.now() && s.who(held.link, true) === held.who
             ? held.who
             : null;
       if (me == null) return no(401, "That link opens nothing.");

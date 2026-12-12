@@ -16,9 +16,8 @@ Shown working in `examples/northwind/northwind.sql`. The smallest is `examples/l
 `members()` runs it at every start, so everything in it must be able to run twice:
 
 - Tables and indexes are `create … if not exists`.
-- Every `doc_` view is dropped by lightsail before this file runs, its triggers with it, so say each again here.
-  Any other view is dropped first (`drop view if exists sees;`), and its triggers made again after it. A trigger
-  on a table (Northwind's `member_employee`) is dropped by name.
+- Every view and every trigger is dropped by lightsail before this file runs, so say each again here: what an
+  assembly taken back made goes with it. Tables are never dropped, and what they hold stays.
 - A change to a table that already holds rows is a step, run once by the server, never this file.
 
 A rule a row must keep is a named check on its table. Its name is the refusal's words:

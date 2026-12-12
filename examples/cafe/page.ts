@@ -9,6 +9,7 @@ import "./components/a-ticket-line.ts";
 import "./components/a-member.ts";
 import "lightsail/a-link";
 import type { LightsailDoc } from "lightsail/doc";
+import { sent } from "lightsail/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const orders = $<LightsailDoc>("orders");
@@ -44,8 +45,7 @@ $<HTMLFormElement>("open-order").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>("new-order");
   say("");
-  orders.write("an-order", null, { label: input.value.trim() });
-  input.value = "";
+  void sent(orders.write("an-order", null, { label: input.value.trim() }), input);
 });
 
 $<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
@@ -54,14 +54,8 @@ $<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
   const price = $<HTMLInputElement>("dish-price");
   const count = $<HTMLInputElement>("dish-count");
   say("");
-  menu.write("a-dish", null, {
-    name: name.value.trim(),
-    price: Number(price.value || 0),
-    count: Number(count.value || 0),
-  });
-  name.value = "";
-  price.value = "";
-  count.value = "";
+  const dish = { name: name.value.trim(), price: Number(price.value || 0), count: Number(count.value || 0) };
+  void sent(menu.write("a-dish", null, dish), name, price, count);
 });
 
 $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
@@ -70,19 +64,14 @@ $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
   const front = $<HTMLInputElement>("role-front");
   const kitchen = $<HTMLInputElement>("role-kitchen");
   say("");
-  if (name.value.trim())
-    members.write("a-member", null, {
-      name: name.value.trim(),
-      front: front.checked ? 1 : 0,
-      kitchen: kitchen.checked ? 1 : 0,
-    });
-  name.value = "";
+  const member = { name: name.value.trim(), front: front.checked ? 1 : 0, kitchen: kitchen.checked ? 1 : 0 };
+  if (member.name) void sent(members.write("a-member", null, member), name);
 });
 
 $<HTMLInputElement>("new-link").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.isComposing) return;
   const input = e.target as HTMLInputElement;
   say("");
-  if (input.value.trim()) members.write("a-link", null, { name: input.value.trim() });
-  input.value = "";
+  const name = input.value.trim();
+  if (name) void sent(members.write("a-link", null, { name }), input);
 });

@@ -81,22 +81,24 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
 
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
-    (on: Database) => {
-      // every doc's view is made again by the SQL that says it, so one no longer said (an assembly taken back)
-      // is gone; then `docs` of them all, and the members' as the app says it or as it is (members.rules.sql).
-      // Dropped, each takes its triggers with it
-      const said = on.query<{ name: string }, []>(
-        `select name from sqlite_master where type = 'view' and name glob 'doc_*'`,
-      );
-      for (const { name } of said.all()) on.run(`drop view "${name}"`);
-      // `document` is what `docs` was called before todo 91
-      on.run(`drop view if exists document; drop view if exists docs`);
-      const own = app(on);
-      // an app may have no doc of its own: who's in, and what else is said around it, are enough
-      if (own.trim()) on.run(said_(own));
-      on.run(said_(rules));
-      docs(on);
-    },
+    (on: Database) =>
+      on.transaction(() => {
+        // every view and trigger is made again by the SQL that says it, so one no longer said (an assembly taken
+        // back) is gone, and nothing it made is left behind (todo 57). Tables are never dropped: what they hold
+        // stays. Then the members' own, the app's, the members' rules (as the app says them or as they are) and
+        // `docs` of every doc's view
+        const made = on.query<{ type: string; name: string }, []>(
+          `select type, name from sqlite_master where type in ('view', 'trigger') and name not glob 'sqlite_*'`,
+        );
+        // a view dropped takes its triggers with it: what is gone already is let be
+        for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
+        on.run(said_(tables));
+        const own = app(on);
+        // an app may have no doc of its own: who's in, and what else is said around it, are enough
+        if (own.trim()) on.run(said_(own));
+        on.run(said_(rules));
+        docs(on);
+      })(),
     // a copy of the store seals links as the store does, by a secret of its own: it opens none of the store's
     { ready: (on: Database) => void seals(on, secret && COPY) },
   );

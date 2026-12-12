@@ -14,6 +14,7 @@ define(
       super(display);
     }
     connectedCallback() {
+      super.connectedCallback();
       addEventListener("hashchange", this.#here);
       this.#here();
     }

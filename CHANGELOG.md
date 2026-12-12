@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+- **An assembly taken back leaves nothing of its SQL behind** (todo 57, from review 010; Peter: "why don't we do
+  that"). Its doc views went with it, but a helper view or a trigger on a table it made stayed, made by nothing:
+  lists' `sees` and `a_list`, and `member_leaves`, still acting when a member was removed. Now every view and
+  trigger is dropped before the SQL runs, at every start and on a copy, and made again by what says it, in one
+  transaction. Tables are never dropped: what they hold stays.
+
+- **What's typed stays when its write is refused** (todo 15, as Peter planned it). A field was emptied as Return
+  was pressed, before the write was answered, so a refused name was gone. `sent(write, ...fields)`
+  (`lightsail/thing`) empties them once it is done, each that still says what was sent; refused, they keep it, to
+  be put right. Members, lists, spec, the café, Northwind's category and blank's tasks use it.
+- **A task draws what it was told while off the page** (todo 89): `a-task` calls `super.connectedCallback()`.
+- **The door says when a doc isn't there** (todo 28, as planned). `read_doc` of a name no doc has answered `[]`, as
+  an empty doc does, and three of four agents asked for better. A name whose first word has no `doc_` view is
+  refused now, read or written: `no doc called note/1: see list_docs`. One whose view has nothing for you is
+  empty, as before.
+- **A file pass ends with its agent's link** (todo 41, its bug). A pass the door gave read and kept files for its
+  ten minutes though its agent's link had ended or gone. It holds the link it was given by now, and opens nothing
+  once that link doesn't. That a file's name is a key for whoever once saw it is deferred (`docs/deferred.md`, §F).
+
 - **The delta is a file of its own** (Peter: "lightsail.ts is 500 lines long?", then "go ahead"). What is told
   of a doc, from what was last told and what its query says now, is `src/difference.ts`: pure, over the two JSON
   texts, asking no store and knowing nobody. `src/lightsail.ts` keeps the store, what's open and the sockets: 491

@@ -191,7 +191,7 @@ built until what its **When** says happens.
 **When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone who signs out on a
 shared machine (20).
 
-## F. Files and links at rest (todos 34, 36, 39, 40)
+## F. Files and links at rest (todos 34, 36, 39, 40, 41)
 
 - **A file is read whole to be kept, and given whole (34).** It is held in memory to be named by its content, so
   it is only so big (`max`); and no part of it can be asked for (a `Range`), so a film can't be moved about in.
@@ -203,9 +203,13 @@ shared machine (20).
 - **A dropped connection to the bucket isn't tried again (40).** Railway's bucket dropped S3 connections under
   load on 27 Oct 2026, seen on another app; lists, live on one, gave forty 200s of forty. A dropped read is an
   error to whoever asked; a dropped `exists` writes the file again, harmlessly.
+- **A file's name is a key to it, for whoever once saw it (41).** A file is let out through any doc that holds its
+  name in any field, so whoever saw a name (on a list since unshared) can write it into a thing of their own and
+  go on reading it: unsharing doesn't take a file back. Fair among people who trust each other. (The pass the
+  door gives now ends with its agent's link.)
 
 **When:** films or files bigger than `max` (34), a key that has got out (36), a page where an end must show at
-its moment (39), a dropped read seen in production (40).
+its moment (39), a dropped read seen in production (40), a file that must be taken back from someone (41).
 
 ## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 71, 82, 105, 106)
 
