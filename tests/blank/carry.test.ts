@@ -2,13 +2,14 @@
 // to a folder (`blank:out`), and the folder written into another blank page through its door (`blank:in`), as one
 // assembly, tried there and approved by its member as any other.
 import { afterAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { folder } from "lightsail/files";
 
-import { everyones, out, read, write as carried } from "../../examples/blank/carry.ts";
+import { write as aisles } from "../../examples/blank/aisles.ts";
+import { everyones, out, read, stepped, write as carried } from "../../examples/blank/carry.ts";
 import { write } from "../../examples/blank/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 
@@ -76,4 +77,16 @@ test("written into another store through its door, it is tried there, and is eve
 test("what it says of itself is said as given", async () => {
   await carried(other.door, dir, "Lists again, from the first page.");
   expect((await waiting(other.db)).says).toBe("Lists again, from the first page.");
+});
+
+test("a store whose code was made with steps isn't taken out: each ran once, on the tables as they stood (todo 112)", async () => {
+  await aisles(one.door);
+  const { id, version } = await waiting(one.db);
+  one.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version } });
+  expect(stepped(`${dir}-one.sqlite`)).toEqual(["aisles.step.sql"]);
+  const into = `${dir}-stepped`;
+  await expect(out(`${dir}-one.sqlite`, into)).rejects.toThrow(
+    "its code was made with steps (aisles.step.sql), each run once on the tables as they stood: it can't be carried as files",
+  );
+  expect(existsSync(into)).toBe(false);
 });

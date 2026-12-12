@@ -700,6 +700,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { step: "links are kept in member_link" },
     { step: "a member may be an agent, and keeps what their invitation said" },
     { step: "a link may have an end" },
+    { step: "a kept file says since when nothing holds it" },
   ]);
 });
 

@@ -656,12 +656,16 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
     [id, "notes", "a-note"],
     [id, "notes", 1],
   ]);
-  say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } });
-  expect(heard()).toMatchObject([{ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } }]);
+  // a write is answered by its mark, done or refused, as a page's is (todo 113)
+  say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" }, mark: 1 });
+  expect(heard()).toMatchObject([
+    { try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } },
+    { try: id, doc: "notes", done: 1 },
+  ]);
   expect(notes()).toEqual(before);
   // and refused there as anywhere
-  say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" } });
-  expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed" }]);
+  say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" }, mark: 2 });
+  expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed", mark: 2 }]);
   // another page of the same person's has a copy of its own, without what was written in this one's
   const other = socket("foo");
   const tried = (page: typeof ws) => {

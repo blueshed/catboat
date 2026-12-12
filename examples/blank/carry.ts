@@ -1,7 +1,8 @@
 // Code carried from one store to another, by files: what is everyone's in a store, taken out to a folder, a file
 // for each name (`bun run blank:out <store> <folder>`); and a folder written into a store through a door, as one
 // assembly, to be tried there and approved by a person, or not (`bun run blank:in <door> <folder> [says]`). So
-// what an agent wrote into one store alone is kept as files, and goes into another.
+// what an agent wrote into one store alone is kept as files, and goes into another. Code made with steps isn't:
+// each ran once, at its turn, on the tables as they stood then.
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,11 +10,20 @@ import { join } from "node:path";
 /** What an assembly holds: a migration, a web component or a style. */
 const CODE = /\.(sql|js|css)$/;
 
-/** What is everyone's in a store, by name, as it is kept: read, and nothing written. */
-export function everyones(file: string) {
+/** Ask a store, read, and nothing written. */
+function reading<T>(file: string, ask: (store: Database) => T) {
   const store = new Database(file, { readonly: true });
   try {
-    return Object.fromEntries(
+    return ask(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** What is everyone's in a store, by name, as it is kept. */
+export const everyones = (file: string) =>
+  reading(file, (store) =>
+    Object.fromEntries(
       store
         .query<{ name: string; code: string }, []>(
           `select l.name, c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name
@@ -21,14 +31,30 @@ export function everyones(file: string) {
         )
         .all()
         .map((c) => [c.name, c.code]),
-    );
-  } finally {
-    store.close();
-  }
-}
+    ),
+  );
 
-/** Take a store's code out to a folder, a file for each name. Answers the names. */
+/** The steps a store's approved assemblies ran, in their turn. */
+export const stepped = (file: string) =>
+  reading(file, (store) =>
+    store
+      .query<{ name: string }, []>(
+        `select c.name from assembly a join assembly_code c on c.assembly = a.id
+         where a.approved is not null and c.name glob '*.step.sql' and c.code <> '' order by a.turn, c.name`,
+      )
+      .all()
+      .map((c) => c.name),
+  );
+
+/** Take a store's code out to a folder, a file for each name. Answers the names. A store whose code was made with
+ * steps is refused, and nothing written: carried as one assembly, a step would run before the SQL that makes the
+ * tables it changes (todo 112). */
 export async function out(file: string, folder: string) {
+  const steps = stepped(file);
+  if (steps.length)
+    throw new Error(
+      `its code was made with steps (${steps.join(", ")}), each run once on the tables as they stood: it can't be carried as files`,
+    );
   const code = everyones(file);
   await mkdir(folder, { recursive: true });
   for (const [name, text] of Object.entries(code)) await Bun.write(join(folder, name), text);

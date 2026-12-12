@@ -2,9 +2,10 @@
 // is let out through a doc that holds it, to whoever that doc is said to. So who reads a file is
 // the view's to say, as who reads anything is. Where files are kept is a store: a folder (`folder(path)`), or
 // S3 (`Bun.s3`, or an `S3Client` of your own). Each file kept is recorded, by whom and when: one that no doc holds
-// counts against its keeper, so far and no further, and a day after it was kept it is swept away.
+// counts against its keeper, so far and no further, and a day after it was last held (or kept) it is swept away.
 import type { BunRequest } from "bun";
 
+import { forward, has } from "./forward.ts";
 import { here, type Lightsail, type Who } from "./lightsail.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -55,8 +56,8 @@ export const paths =
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
  * may be. `carried`: an app with a page whose link is in its address (`s.page(…, { carried: true })`) says
  * so, and only then is a link taken from this route's address too. `unheld` is the most bytes one person may
- * have kept that no doc holds yet, and `after` how long such a file is kept before it is swept: at a start, and
- * every hour after. */
+ * have kept that no doc holds yet, and `after` how long a file no doc holds is kept before it is swept: at a start,
+ * and every hour after. */
 export function files(
   s: Lightsail,
   store: Store,
@@ -64,10 +65,15 @@ export function files(
 ) {
   const no = (status: number, words: string) => new Response(words, { status });
   const { db } = s;
-  // each file kept: who kept it first, how big, and when (a file kept before this record was is never swept)
-  db.run(
-    `create table if not exists kept_file (name text primary key, who not null, size integer not null, at integer not null)`,
-  );
+  // a file was swept a day after it was kept, if no doc held it then: one a view stopped saying for a moment went
+  // (todo 109)
+  forward(db)("a kept file says since when nothing holds it", () => {
+    if (has(db, "kept_file")) db.run(`alter table kept_file add column unheld integer`);
+  });
+  // each file kept: who kept it first, how big, and when; and since when no doc has held it, as a sweep found
+  // (kept, none yet; null, one does). A file kept before this record was is never swept
+  db.run(`create table if not exists kept_file (name text primary key, who not null, size integer not null,
+    at integer not null, unheld integer)`);
   /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
   const held = () =>
     new Set(
@@ -86,14 +92,22 @@ export function files(
       .all(me)
       .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
   };
-  /** Take away each file no doc holds that was kept long enough ago. */
+  /** Take away each file no doc has held for long enough, as sweeps have found: one held again meanwhile stays. */
   async function sweep() {
     const holding = held();
-    const old = db
-      .query<{ name: string }, [number]>(`select name from kept_file where at <= ?`)
-      .all(Date.now() - after)
-      .filter((f) => !holding.has(f.name));
-    for (const { name } of old) {
+    const now = Date.now();
+    const old: string[] = [];
+    const since = db.query<unknown, [number | null, string]>(`update kept_file set unheld = ? where name = ?`);
+    db.transaction(() => {
+      for (const { name, unheld } of db
+        .query<{ name: string; unheld: number | null }, []>(`select name, unheld from kept_file`)
+        .all()) {
+        if (holding.has(name)) unheld != null && since.run(null, name);
+        else if (unheld == null) since.run(now, name);
+        else if (unheld <= now - after) old.push(name);
+      }
+    })();
+    for (const name of old) {
       const kept = store.file(name);
       if (await kept.exists()) await kept.delete();
       db.run(`delete from kept_file where name = ?`, [name]);
@@ -125,7 +139,12 @@ export function files(
     if (!db.query(`select 1 from kept_file where name = ?`).get(name)) {
       if (loose(me) + bytes.length > unheld)
         return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
-      db.run(`insert into kept_file values (?, ?, ?, ?)`, [name, me, bytes.length, Date.now()]);
+      db.run(`insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)`, [
+        name,
+        me,
+        bytes.length,
+        Date.now(),
+      ]);
     }
     const kept = store.file(name);
     if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(name).type });

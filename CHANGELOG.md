@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **Three of review 021's mended** (Peter named them: 109, 113, 112). A file is swept once no doc has held it for a
+  day, as sweeps have found, not a day after it was kept: one a view stopped saying for a moment was gone when it
+  said it again. A step adds when a kept file was first found held by none (109). In a frame trying an assembly, a
+  write is answered by its mark, done or refused, as on a page: it was never answered, and its refusal said on the
+  doc, not the thing that asked (113). `blank:out` refuses a store whose code was made with steps, and names them:
+  carried as one assembly, a step runs before the SQL that makes the tables it changes, so lists and aisles failed
+  their trial in the other store (112).
+
 - **Review 022** (`feedback/022-fbd5a3a.md`, an outside Gemini, of the three commits since review 021): six
   findings, todos 124 to 129, each mended (Peter: "yes"). A write reads what is kept of an open doc only where its
   delta is worked out (124). What is kept says a flat doc's things once, and no rev: a 1000-item list 54 → 35 kB, and

@@ -449,6 +449,8 @@ export function assemblies(db: Database, sql: string) {
         const opened = () => typeof m.open === "string" && tell({ doc: m.open, opened: 1 });
         if (kept && m.close != null) return;
         if (kept && m.open != null) return void opened();
+        // a write is answered by its mark, done or refused, as a page's is: its thing hears why (todo 113)
+        const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
           if (kept) throw new No("an assembly is tried without who's in, or the assemblies");
           const t = copyFor(ws, m.try);
@@ -458,8 +460,9 @@ export function assemblies(db: Database, sql: string) {
             return void opened();
           }
           for (const { who, ...thing } of t.write(me, m as Write)) if (who === me) tell(thing);
+          if (mark !== undefined) tell({ doc, done: mark });
         } catch (e) {
-          tell({ doc, no: (e as Error).message });
+          tell({ doc, no: (e as Error).message, mark });
           opened();
         }
       };

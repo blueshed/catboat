@@ -1,6 +1,7 @@
 // `lightsail/files`, against a real server: lists, whose items may hold a file. A file is kept by its content's
 // name, and let out through a doc that holds it, to whoever that doc is said to. Kept in a folder,
 // and in a bucket (a pretend one, spoken to by Bun's own S3).
+import { Database } from "bun:sqlite";
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { tmpdir } from "node:os";
 import { lightsail } from "lightsail";
 import { door } from "lightsail/door";
 import { files, folder, paths } from "lightsail/files";
+import { members } from "lightsail/members";
 
 import { lists } from "../../examples/lists/server.ts";
 
@@ -265,7 +267,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   const name = (await (await put("loose.png", loose)).text()).slice(5);
   const holding = db.query<{ file: string }, []>(`select file from item where file is not null`).all();
   // a file the store has lost is let go of too
-  db.run(`insert into kept_file values ('${"0".repeat(64)}.png', 1, 1, 0)`);
+  db.run(`insert into kept_file values ('${"0".repeat(64)}.png', 1, 1, 0, 0)`);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
   files(lightsail(db), folder(dir));
   await Bun.sleep(5);
@@ -278,10 +280,44 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   expect(kept.map((k) => `file:${k.name}`).sort()).toEqual([...new Set(holding.map((h) => h.file))].sort());
 });
 
+test("a file a view stops saying is swept only once it has been held by none for a while; held again, it stays (todo 109)", async () => {
+  const name = (await (await put("held.png", new Uint8Array([4, 4]))).text()).slice(5);
+  db.run(`insert into item (list, text, file) values (1, 'held', ?)`, [`file:${name}`]);
+  // kept long ago, and held: a sweep finds it held
+  db.run(`update kept_file set at = 0, unheld = 0 where name = ?`, [name]);
+  const sweep = async () => (files(lightsail(db), folder(dir)), await Bun.sleep(5));
+  const since = () =>
+    db.query<{ unheld: number | null }, [string]>(`select unheld from kept_file where name = ?`).get(name);
+  await sweep();
+  expect(since()).toEqual({ unheld: null });
+  // its view stops saying it: a sweep a day after it was kept finds it held by none, and keeps it a day more
+  db.run(`update item set file = null where text = 'held'`);
+  await sweep();
+  expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
+  expect(since()!.unheld).toBeGreaterThan(0);
+  // said again, it is held again, and its file is there
+  db.run(`update item set file = ? where text = 'held'`, [`file:${name}`]);
+  await sweep();
+  expect([since(), await Bun.file(`${dir}/${name}`).exists()]).toEqual([{ unheld: null }, true]);
+  db.run(`delete from item where text = 'held'`);
+});
+
+test("a store from before a kept file said since when nothing holds it is brought forward (todo 109)", () => {
+  const old = new Database(":memory:");
+  old.run(`create table kept_file (name text primary key, who not null, size integer not null, at integer not null)`);
+  old.run(`insert into kept_file values ('a.png', 1, 1, 0)`);
+  members(old, "", { root: "foo" });
+  files(lightsail(old), folder(dir), { after: 1e15 });
+  expect(old.query(`select * from kept_file`).all()).toEqual([
+    { name: "a.png", who: 1, size: 1, at: 0, unheld: expect.any(Number) },
+  ]);
+  old.close();
+});
+
 test("a sweep that fails is said, and the server goes on: tried again in an hour (review 021)", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
   const name = `${"1".repeat(64)}.png`;
-  db.run(`insert into kept_file values (?, 1, 1, 0)`, [name]);
+  db.run(`insert into kept_file values (?, 1, 1, 0, 0)`, [name]);
   const dropped = () => Promise.reject(new Error("the bucket dropped it"));
   files(
     lightsail(db),
