@@ -35,7 +35,7 @@ const FILE = tool(
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
  * do, not what someone might; then what is `said` to everyone. An app that keeps files says where an agent may
  * (`file`: `paths(s)`, of `lightsail/files`), and the door has one more tool. */
-export function door(s: Lightsail, said: string | (() => string) = "", file?: (me: Who, at: string) => object) {
+export function door(s: Lightsail, said = "", file?: (me: Who, at: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
   function call(me: Who, name: string, a: Record<string, any>, at: string): unknown {
     const tool = tools.find((t) => t.name === name);
@@ -45,12 +45,7 @@ export function door(s: Lightsail, said: string | (() => string) = "", file?: (m
     if (name === "read_skill") {
       const mine = s.open(me, "skill");
       s.close(me, ["skill"]);
-      const words = [
-        ...mine.map((t) => (t.body as { text?: string } | null)?.text),
-        typeof said === "string" ? said : said(),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      const words = [...mine.map((t) => (t.body as { text?: string } | null)?.text), said].filter(Boolean).join("\n\n");
       return words ? `${skill}\n## This app\n\n${words}\n` : skill;
     }
     if (name === "list_docs") return s.list(me);

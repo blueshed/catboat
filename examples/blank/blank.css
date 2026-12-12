@@ -11,7 +11,7 @@ body:has(#assemblies-btn:not([hidden])),
 body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   padding-block-start: calc(3.75rem + env(safe-area-inset-top, 0px));
 }
-/* the changes waiting, and who's in: small, at the top right, over that strip */
+/* the assemblies waiting, and who's in: small, at the top right, over that strip */
 .shell {
   position: fixed;
   inset: max(0.75rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) auto auto;
@@ -20,7 +20,7 @@ body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   align-items: center;
   gap: 0.5rem;
 }
-/* a view that places who's in has them where it says: the corner's are not shown twice */
+/* a page that places who's in has them where it says: the corner's are not shown twice */
 body:has(the-members:not(#shell-members)) #shell-members {
   display: none;
 }

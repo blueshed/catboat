@@ -7,9 +7,11 @@
  * out, as it does any lightsail page's), and then its script, run once it is drawn. What the script imports stays at
  * the top, as a web component's imports are. */
 export function page(tag: string, html: string, js = "") {
-  const imports = js.match(/^[ \t]*import\b[^\n]*$/gm) ?? [];
+  // an import is hoisted whole, though it is said over many lines, as \`import {\n  a,\n  b,\n} from "./c.js";\`
+  const IMPORT = /^[ \t]*import\b(?:[^;"'{]|\{[^}]*\})*(?:["'][^"']*["'])?;?[ \t]*$/gm;
+  const imports = js.match(IMPORT) ?? [];
   const body = js
-    .replace(/^[ \t]*import\b[^\n]*\n?/gm, "")
+    .replace(IMPORT, "")
     .trim()
     .replace(/^(?=.)/gm, "    ");
   const text = html.replace(/[\\`]|\$\{/g, (c) => `\\${c}`);

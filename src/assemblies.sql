@@ -23,12 +23,14 @@ create table if not exists assembly (
   approver integer references member,
   turn integer
 );
--- What an assembly holds: its migration, web components and styles, each by its name; '' takes that one away.
+-- What an assembly holds: its migration, web components and styles, each by its name; '' takes that one away. A
+-- store from before may hold a page's html (`page.html`) or an agent's words (`lists.md`): the names are let in
+-- here, so they can be taken away, and the rules refuse them anything else.
 create table if not exists assembly_code (
   assembly integer not null references assembly on delete cascade,
   name constraint "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css" check (
     name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
-    and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql')),
+    and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.html' or name glob '*?.md')),
   code text not null default '',
   primary key (assembly, name)
 );

@@ -79,7 +79,8 @@ named `./x.js`), and `write(door)` calls `add_thing`. `bun run blank:northwind <
 - A fix before approval is `edit_thing` of the `an-assembly` with all of its `code`: the same assembly, a version
   on, tried again. After approval, a fix is a new assembly.
 - `add_thing` of an `an-assembly` with `{"undo": 1}` takes back the last assembly approved. What its steps made of
-  the tables stays.
+  the tables stays; one that took away a store's leftovers (a page's html, an agent's words) isn't taken back, as that
+  would put them back.
 
 ## The first member and the corner
 

@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- **The spec is an intro to build, not a history** (Peter: "I want an intro to build not a history lesson"). The
+  film's names for the phases, the sayings quoted as justification and what was are gone from `docs/spec.md`. An
+  assembly is said by what it is chiefly for (Peter: "its primary purpose is to migrate the database, add a component
+  or several and to add a description for the skill so that agents can understand the change"): a migration, a web
+  component or several, and a description of the change in the `skill` doc; it may bring styles too. Nothing in the
+  library changed for it.
+
+- **Review 019** (Gemini, `feedback/019-07e0a80.md`, of `07e0a80`; Peter: "019 is here"), all six findings mended,
+  todos 94–99 fixed. A store brought forward keeps no constraint of before: a step, "code is named as the library
+  names it", makes the code table again as `assemblies.sql` makes it, which lets a page's html and an agent's words in
+  by name, so a store's leftovers can be taken away, while the rules refuse them anything but `""`, and only where the
+  store holds one; and taking back an assembly that would put one back is refused, in words (95). The trial reads
+  every web component as it would stand: one importing from a script taken away, or a name it doesn't export, or in a
+  circle, fails, and what was so before the assembly is not its fault (94). An approval lets every copy someone is
+  trying an assembly on go, to be made again of what is everyone's (96). A style changed is changed where it stands,
+  keeping its place among the others (97). A doc a web component puts in a carried page carries its link to files as
+  the page's socket does; blank answers 404 for an address that names no page (`/favicon.ico`); a page may be named
+  in words joined, `/my-orders` placing `<my-orders-page>` (98). The door takes its words as words; a page's import
+  over many lines is hoisted whole; a page's own `:root` is said as `&` under its element; blank.css and the spec's
+  building 6 say what is so (99). Rehearsed on a copy of live blank's store, read and let go: the step ran, `blank:forward`
+  tried with no row lost and approved, every row kept, and taking it back refused.
+
 - **Review 018's addendum** (Gemini's second pass over `docs/spec.md`; Peter: "please read gemini's addendum to
   018"), its six loose ends mended in the spec. The write is a thing added, edited or taken away, by a person or
   their agent, and the websocket's message has no key on an add and `null` fields on a removal. Code is one thing:

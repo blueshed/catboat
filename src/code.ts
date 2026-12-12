@@ -23,7 +23,7 @@ const waiting = new Map<string, () => void>();
  * frame that tries an assembly is told which page it is (`data-page`: a frame's own address is none). */
 export function page() {
   const at = (document.documentElement.dataset.page ?? location.pathname).slice(1) || "home";
-  return /^[a-z][a-z0-9]*$/.test(at) ? `${at}-page` : undefined;
+  return /^[a-z][a-z0-9-]*$/.test(at) ? `${at}-page` : undefined;
 }
 
 /** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */
@@ -58,7 +58,8 @@ export class Part extends HTMLElement {
     if (code == null || code === this.#drawn || !/\.(css|js)$/.test(name)) return;
     this.#drawn = code;
     if (name.endsWith(".js")) return this.run(name, code);
-    for (const node of this.#made.splice(0)) node.remove();
+    // a style changed where it stands, so it comes where it did among the others (review 019)
+    if (this.#made[0]) return void (this.#made[0].textContent = code);
     const made = Object.assign(document.createElement("style"), { textContent: code });
     this.#made = [made];
     this.closest("lightsail-doc")!.before(made);

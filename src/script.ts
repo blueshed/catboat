@@ -4,8 +4,14 @@
 // imports from have run; the store tries it (`lightsail/assemblies`) before an assembly is approved.
 
 /** A script, read: the scripts it imports from (by name, in order), each name it is given (`from`, the name there,
- * and its own name here), and its body: a function's, given `lightsail` and those names, answering its exports. */
-export type Script = { from: string[]; given: { from: string; name: string; as: string }[]; body: string };
+ * and its own name here), the names it exports, and its body: a function's, given `lightsail` and those names,
+ * answering its exports. */
+export type Script = {
+  from: string[];
+  given: { from: string; name: string; as: string }[];
+  exports: string[];
+  body: string;
+};
 
 const NAME = /^[A-Za-z_$][\w$]*$/;
 
@@ -46,20 +52,25 @@ export function script(code: string): Script {
     },
   );
   const exports: string[] = [];
+  const named: string[] = [];
   body = body
     .replace(
       /^([ \t]*)export\s+((?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*))/gm,
       (_, space: string, declared: string, name: string) => {
         exports.push(name);
+        named.push(name);
         return space + declared;
       },
     )
     .replace(/^[ \t]*export\s*\{([^}]*)\};?[ \t]*$/gm, (_, list: string) => {
-      exports.push(...pairs(list).map(([a, b]) => (a === b ? a : `${b}: ${a}`)));
+      for (const [a, b] of pairs(list)) {
+        exports.push(a === b ? a : `${b}: ${a}`);
+        named.push(b);
+      }
       return "";
     });
   const left = body.match(/^[ \t]*(import|export)\b.*$/m);
   if (left) throw new Error(`a web component ${left[1]}s by name, as \`${left[1]} { … }\`: not ${left[0].trim()}`);
   const head = reach.length ? `const { ${reach.join(", ")} } = lightsail;\n` : "";
-  return { from, given, body: `${head}${body}\nreturn { ${exports.join(", ")} };` };
+  return { from, given, exports: named, body: `${head}${body}\nreturn { ${exports.join(", ")} };` };
 }

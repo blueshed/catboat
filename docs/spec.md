@@ -6,15 +6,11 @@
 > — Peter, 10 December 2026
 
 lightsail is two loops. The runtime loop, twelve phases, is how a write reaches every page that has its doc open.
-The building loop, six, is how an app is grown from blank, an assembly at a time, while it runs. From the query
-on, the runtime loop's phases are named as Peter's film names its chambers
-(`lightsail-light-movie.html`, kept with his films, not in this repo), but for four: the film's "the change" is the write, its "the
-view, again" is the query, again, its "the difference" is the delta, and its "the notification" is the publish.
-The runtime loop starts at the subscribe, which the publish answers, and turns on the query; the building loop
+The building loop, six, is how an app is grown from blank, an assembly at a time, while it runs. The runtime loop
+starts at the subscribe, which the publish answers, and turns on the query; the building loop
 starts at blank, and turns on the approval. In each, a phase takes what the phase before it gives, and gives what
-the phase after it takes. This page says what each takes and gives, in the
-words below. How each is built today is [the guide](guide.md); what an app writes is
-[the skill](../.claude/skills/lightsail/SKILL.md).
+the phase after it takes. This page says what each takes and gives, in the words below. How each is built is
+[the guide](guide.md); what an app writes is [the skill](../.claude/skills/lightsail/SKILL.md).
 
 ## The rule
 
@@ -35,33 +31,33 @@ Each todo in `todo.jsonl` names its phase (`phase`). A todo's direction is held 
 > — Peter, 11 December 2026
 
 A word of SQL's, the browser's or Bun's means here only what it means there. lightsail's own words are none of
-theirs, but for one: a link, which is never `<a>` or `<link>` (Peter: "2 is fine").
+theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 **lightsail's own**
 
-| Word        | Is                                                                                                                                                 | Not                               |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| doc         | a query answered for one who and one what: its things, as JSON. Two people with one what open have two docs                                        | the browser's `document`          |
-| what        | a doc's name, `order/10248`: its query's word, then which one                                                                                      |                                   |
-| who         | the person a link says someone is                                                                                                                  |                                   |
-| thing       | one item of a doc: a kind, a key and its fields                                                                                                    |                                   |
-| kind        | what sort of thing it is, and its element's name                                                                                                   | a type                            |
-| key         | which one of its kind it is                                                                                                                        | HTML's `id`                       |
-| fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                          | `<body>`, a request's body        |
-| top         | the things of a doc that nothing in it holds                                                                                                       |                                   |
-| secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                             | a key                             |
-| rev         | the hash of a doc's JSON                                                                                                                           |                                   |
-| the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                     | `document.write()`                |
-| the delta   | what is needed to put a doc someone has open back in sync with its query                                                                           | a difference                      |
-| store       | an app's SQLite file                                                                                                                               | a database                        |
-| step        | a change to the store's tables, run once and kept with its record                                                                                  | a whole migration                 |
-| migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                            | a step                            |
-| code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                | the library                       |
-| blank       | lightsail with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                      |                                   |
-| approve     | what only a person does, to make an assembly everyone's                                                                                            | accept                            |
-| assembly    | the unit an app is grown from blank by: a migration, web components and their styles, tried on a copy of the store, approved and taken back as one | the delta; the browser's `change` |
-| link        | what lets someone in, and says who they are                                                                                                        | `<a>`, `<link>`                   |
-| the library | lightsail's own TypeScript and SQL                                                                                                                 | an app's code                     |
+| Word        | Is                                                                                                                                                            | Not                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| doc         | a query answered for one who and one what: its things, as JSON. Two people with one what open have two docs                                                   | the browser's `document`          |
+| what        | a doc's name, `order/10248`: its query's word, then which one                                                                                                 |                                   |
+| who         | the person a link says someone is                                                                                                                             |                                   |
+| thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
+| kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
+| key         | which one of its kind it is                                                                                                                                   | HTML's `id`                       |
+| fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                                     | `<body>`, a request's body        |
+| top         | the things of a doc that nothing in it holds                                                                                                                  |                                   |
+| secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                                        | a key                             |
+| rev         | the hash of a doc's JSON                                                                                                                                      |                                   |
+| the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                | `document.write()`                |
+| the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                      | a difference                      |
+| store       | an app's SQLite file                                                                                                                                          | a database                        |
+| step        | a change to the store's tables, run once and kept with its record                                                                                             | a whole migration                 |
+| migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                       | a step                            |
+| code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                           | the library                       |
+| blank       | lightsail with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                 |                                   |
+| approve     | what only a person does, to make an assembly everyone's                                                                                                       | accept                            |
+| assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one | the delta; the browser's `change` |
+| link        | what lets someone in, and says who they are                                                                                                                   | `<a>`, `<link>`                   |
+| the library | lightsail's own TypeScript and SQL                                                                                                                            | an app's code                     |
 
 **Borrowed, in their owner's sense**
 
@@ -94,8 +90,8 @@ The library still says `id` and `body`, `key` for the secret, and `document` for
 
 ### 1. The subscribe
 
-A page names the what of each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server for the who
-its link says, and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
+A page names the what of each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server
+for the who its link says, and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
 then on whatever is published to it reaches that page. A `rev` that still matches is sent nothing more. Leaving a
 doc, or closing the websocket, unsubscribes it.
 
@@ -152,8 +148,7 @@ it was shown) and refuses a stale write in words.
 
 ### 9. The delta
 
-The delta is what is needed to put a doc someone has open back in sync with its query (Peter: "the change
-necessary to put the state of the doc back in sync"). After a write, each doc someone has open that the write
+The delta is what is needed to put a doc someone has open back in sync with its query. After a write, each doc someone has open that the write
 could have changed is asked again by its query, and its JSON compared with what was last sent. Which docs a write
 could have changed is known from the queries and their JSON alone.
 
@@ -180,7 +175,7 @@ typing in keeps what they type until they leave it, and then shows what the doc 
 
 ## The building loop
 
-> an assembly is a migration, a web component and styles - it is the unit of delta to blank
+> an assembly is a migration, web component and an agent description
 >
 > — Peter, 12 December 2026
 
@@ -191,7 +186,7 @@ typing in keeps what they type until they leave it, and then shows what the doc 
 | 3   | The trial            | `trial`     | the assembly                                                                              | what it did on a copy of the store, as approving it would, and at a start after it: that it runs, or how it fails, in words; the rows each table lost or gained, and the tables new                         |
 | 4   | The frame            | `frame`     | an assembly tried, and a person who asks to see it                                        | the page as it would be with it, in a frame, from a copy of the store of their own; and whether it runs there, or what failed                                                                               |
 | 5   | The approval         | `approve`   | a person's word, naming the version they were shown, of an assembly that passed its trial | in one transaction: its migration run, its steps once each and kept, its queries, triggers and rules made again; its web components and styles everyone's; and its turn; or a refusal in words, and nothing |
-| 6   | The app, again       | `app-again` | what is everyone's now                                                                    | to every open page, the web components and styles that are everyone's now; and every assembly waiting, tried again on them                                                                                  |
+| 6   | The app, again       | `app-again` | what is everyone's now                                                                    | to every open page, the web components and styles that are everyone's now; to every agent at the door, what the migrations say of the app; and every assembly waiting, tried again on them                  |
 
 The building loop rides the runtime loop: an assembly written (2) and its approval (5) are writes to
 `assemblies` (runtime 6 to 8), and what is everyone's reaches each page by the publish of `code` (runtime 10 to
@@ -201,30 +196,39 @@ tables, web components and their styles, which the runtime loop takes of any app
 ### 1. The app as it stands
 
 On the first turn it is blank. Each turn after, it is blank and every assembly approved, in the order they were
-approved: each migration, web component and style by its name, the last approved of that name, and the store's
-tables as SQLite keeps them. It is read as `code`, by whoever would write the next assembly.
+approved: each migration, web component and style by its name, the last approved of that name, and the
+store's tables as SQLite keeps them. It is read as `code`, by whoever would write the next assembly.
 
 ### 2. The assembly
 
-An assembly is what the app grows by: its migration, its web components (each a script, which may import another
-of the app's) and their styles, each by its name, and nothing else. A page is a web component: the page at a path
-places the element named for it (`home-page` at `/`, `customer-page` at `/customer`), and the web component that
-defines it draws what the page holds. What an agent at the door is told of the app is its migration's: a doc,
-`skill`, as the one who asks reads it (runtime 2). It is written whole, in one write to `assemblies`, with what it
-does in words for the person who approves it. Written again, it is the same assembly, a version on; only whoever
-wrote it writes it again or takes it away. A name given nothing (`""`) is taken from what is everyone's when it is
-approved. It is on nobody's page until it is approved. The last assembly approved is taken back by an assembly
-that puts back what was everyone's before it, approved as any is; what its steps made of the tables stays. There
-is none to take back until one is approved, and one that had only steps is not taken back.
+An assembly is what the app grows by. Chiefly, it migrates the store, adds a web component or several, and adds a
+description of the change to the `skill` doc, so that agents understand it; it may bring styles too. Each is held
+by its name:
+
+- **its migration**, its SQL: what is said and what a write means (`lists.sql`, run at every start), and its steps
+  (`aisles.step.sql`, each run once). Its description of the change is a thing of the `skill` doc it says, which an
+  agent at the door reads as the one who asks reads it (runtime 2).
+- **a web component** (`an-item.js`), a script, which may import another of the app's. A page is a web component:
+  the page at a path places the element named for it (`home-page` at `/`, `customer-page` at `/customer`), and the
+  web component that defines it draws what the page holds.
+- **a style** (`lists.css`), for how the page looks.
+
+It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it.
+Written again, it is the same assembly, a version on; only whoever wrote it writes it again or takes it away. A name
+given nothing (`""`) is taken from what is everyone's when it is approved. It is on nobody's page until it is
+approved. The last assembly approved is taken back by an assembly that puts back what was everyone's before it,
+approved as any is; what its steps made of the tables stays. There is none to take back until one is approved,
+and one that had only steps is not taken back.
 
 ### 3. The trial
 
 Each version written is tried at once on a copy of the store, with no link that opens anything there: made
 everyone's as approving it would, then started again. What it did is said beside it (`tried`): that it runs, or
-how it fails, in words; the rows each table lost or gained, and the tables new. A script that doesn't read as one,
-an import from a web component that isn't there, a thing a doc says twice differently, a row pointing at one that isn't
-there, and an assembly after which the store answers no `members` or `code` doc, or not every assembly waiting in
-`assemblies`, all fail.
+how it fails, in words; the rows each table lost or gained, and the tables new. It fails on a web component that
+doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
+circle; on a thing a doc says twice differently; on a row pointing at one that isn't there; and where the store
+would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. What was so before it is not
+its fault.
 
 ### 4. The frame
 
@@ -239,15 +243,15 @@ or what failed.
 Only a person approves, never an agent, and which person is the app's to say, by a trigger of its own. The
 approval names the version it was shown, and one written since is refused, as is one that failed its trial. In one
 transaction, its migration is run: its steps, each once and kept with its record, and its queries, triggers and
-rules made again. Its web components and styles become everyone's, in its turn. Any of it failing is a refusal in words, and
-none of it is done.
+rules made again. Its web components and styles become everyone's, in its turn. Any of it failing is a
+refusal in words, and none of it is done.
 
 ### 6. The app, again
 
-Every open page has what is everyone's now: its styles change where they stand, and its web components by loading
-the page again. An agent at the door reads what its migration says as any doc (runtime 2). Every assembly waiting
-is tried again (3) on what is everyone's now, and the app as it stands (1) is the app the next assembly is written
-against.
+Every open page has what is everyone's now: its styles change where they stand, a new web component runs where it
+is, and a changed one by loading the page again. An agent at the door reads what its migrations say of the app as
+any doc (runtime 2). Every assembly waiting is tried again (3) on what is everyone's
+now, and the app as it stands (1) is the app the next assembly is written against.
 
 ## Beside the loops
 

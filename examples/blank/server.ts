@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 
+import type { BunRequest, Server } from "bun";
 import { lightsail } from "lightsail";
 import { assemblies } from "lightsail/assemblies";
 import { door } from "lightsail/door";
@@ -59,12 +60,21 @@ export function blank(
   const writer = said ? `/mcp/${said}` : link()!;
   s.close(1, ["members", "members", "members"]);
 
+  // a page of its own, by its path (`<customer-page>` at `/customer`): carried, its link in the address. Its name
+  // is an element's: another (`/favicon.ico`) is no page (review 019)
+  const pages = s.page("/:page", page, { fresh: dev, carried: true });
+  type Serve = (req: BunRequest<"/:page">, at: Server<any>) => Response | Promise<Response>;
+  const named = pages["/:page"] as Serve;
+  const only: Serve = (req, at) =>
+    /^[a-z][a-z0-9-]*$/.test(req.params.page)
+      ? named(req, at)
+      : new Response("There is no such page.", { status: 404 });
   const server = Bun.serve({
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
-      // a page of its own, by its path (`<customer-page>` at `/customer`): carried, its link in the address
-      ...s.page("/:page", page, { fresh: dev, carried: true }),
+      ...pages,
+      "/:page": only,
       ...s.routes,
       ...files(s, store),
       ...tries,

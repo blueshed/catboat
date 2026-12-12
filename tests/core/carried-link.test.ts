@@ -123,4 +123,10 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   const name = await lists.keep(new File(["a note"], "note.txt"));
   expect(name).toMatch(/^file:[0-9a-f]{64}\.txt$/);
   expect(lists.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);
+  // and a doc a web component puts in the page later, without saying so itself, carries it as the page does
+  const later = document.createElement("lightsail-doc") as LightsailDoc;
+  later.setAttribute("doc", "lists");
+  document.body.append(later);
+  expect(later.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);
+  later.remove();
 });

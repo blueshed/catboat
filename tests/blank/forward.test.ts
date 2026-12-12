@@ -121,6 +121,19 @@ test("there is nothing to bring forward where it is as the library has it now", 
     "customer.html": "",
     "customer.css": ":root:has(customer-page) {\np {}\n}",
   });
+  // what it said of the page itself is said of the page that holds it (review 019)
+  expect(forward({ "customer.html": "<p>", "customer.css": ":root { --page: 46rem; }" }).code["customer.css"]).toBe(
+    ":root:has(customer-page) {\n& { --page: 46rem; }\n}",
+  );
+  // and a page's imports, said over many lines, are its web component's, at the top (review 019)
+  const many = forward({
+    "page.html": "<p>",
+    "page.js": `import {\n  a,\n  b,\n} from "./c.js";\nimport "./d.js";\na(b);`,
+  });
+  expect(many.code["home-page.js"]).toStartWith(
+    `import {\n  a,\n  b,\n} from "./c.js";\nimport "./d.js";\nconst HTML = \`<p>\`;`,
+  );
+  expect(many.code["home-page.js"]).toContain(`    a(b);\n  }`);
   // what a page holds is held as it was written, whatever it says
   const said = forward({ "page.html": "<p>`a` ${b} \\</p>" }).code["home-page.js"]!;
   expect(said).toContain("const HTML = `<p>\\`a\\` \\${b} \\\\</p>`;");

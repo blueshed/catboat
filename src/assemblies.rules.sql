@@ -7,14 +7,15 @@
 
 -- An assembly written: what it says it does, and its code by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`):
 -- a migration, web components and styles, and nothing else. What a store from before holds of a page's html or an
--- agent's words is taken away by naming it `""`. It is tried on a copy of the store at once, and in a frame by
+-- agent's words is taken away by naming it `""`, and only what it holds. It is tried on a copy of the store at once, and in a frame by
 -- whoever asks. `via` is the agent that wrote it.
 create trigger write_assembly instead of insert on doc_assemblies
 when new.doc = 'assemblies' and new.kind = 'an-assembly' and new.body ->> 'undo' is null begin
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code'));
   select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the skill doc of its migration')
-    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md') and coalesce(value, '') <> '');
+    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md')
+      and (coalesce(value, '') <> '' or key not in (select name from assembly_live)));
   insert into assembly (says, by, via)
     select new.body ->> 'says', a.member, (select label from member_links where who = new.who and label is not null)
     from asks a where a.who = new.who;
@@ -32,7 +33,8 @@ when old.kind = 'an-assembly' and new.body ->> 'approved' is null
     where new.body -> 'code' is not old.body -> 'code'
       and (json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code')));
   select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the skill doc of its migration')
-    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md') and coalesce(value, '') <> '');
+    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md')
+      and (coalesce(value, '') <> '' or key not in (select name from assembly_live)));
   delete from assembly_code where assembly = old.id and new.body -> 'code' is not old.body -> 'code';
   insert into assembly_code (assembly, name, code)
     select old.id, key, coalesce(value, '') from json_each(new.body, '$.code') where new.body -> 'code' is not old.body -> 'code';
@@ -69,6 +71,12 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and new.body ->> 'undo'
   select raise(abort, 'the last assembly approved had only steps, and what they made of the tables stays')
     where not exists (select 1 from assembly_code where name not glob '*.step.sql'
       and assembly = (select id from assembly where turn = (select max(turn) from assembly)));
+  -- one that took away what a store from before held, a page's html or an agent's words, would put it back
+  select raise(abort, 'taking it back would put back a page''s html or an agent''s words, and an assembly holds neither now: write one that does what it did')
+    where exists (select 1 from (select id, turn from assembly where turn = (select max(turn) from assembly)) l
+      join assembly_code c on c.assembly = l.id and (c.name glob '*.html' or c.name glob '*.md')
+      where coalesce((select p.code from assembly_code p join assembly d on d.id = p.assembly
+        where p.name = c.name and d.turn < l.turn order by d.turn desc limit 1), '') <> '');
   insert into assembly (says, by, via)
     select 'Takes back: ' || coalesce(l.says, 'an assembly') ||
         iif(exists (select 1 from assembly_code where assembly = l.id and name glob '*.step.sql'), ' (what its steps made of the tables stays)', ''),

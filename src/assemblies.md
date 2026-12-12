@@ -24,13 +24,14 @@ column`). Run once, when the assembly is approved, in the same transaction that 
 - `an-item.js`: a web component: a module, run once. It imports from lightsail
   (`import { Thing, define, template } from "lightsail/thing"`, `import { route } from "lightsail/route"`) and
   from the scripts beside it, by name (`import { Fields } from "./fields.js"`), and runs once those have; what it
-  exports is theirs. A kind of thing is drawn by the element of its name: `define("an-item", …)`. `route` opens
+  exports is theirs. An assembly that leaves one importing from a script that isn't there, or a name it doesn't
+  export, or in a circle (where none would run), fails on the copy. A kind of thing is drawn by the element of its name: `define("an-item", …)`. `route` opens
   the doc a route names (`#/order/11074`) in the page's place for it, and a thing's own beside its list.
 - `home-page.js`: the web component the page at `/` is: the page places `<home-page>`, and the web component that
   defines it draws what the page holds just before itself, as the body's own (no shadow root: the page's
   stylesheet lays out the body's children, as any lightsail page's does), where a doc is
   `<lightsail-doc doc="…">` and a thing in it is drawn by the element of its kind. Another page is named by its
-  path: the page at `/customer` places `<customer-page>`, defined by `customer-page.js`, opened by a link in its
+  path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a link in its
   address (`/customer?link=…`) and leaving the browser's own alone, so one of the app's own links (a customer's, a
   guest's) opens it; such a bearer reads the web components and styles, and none of the migrations.
 - `lists.css`: styles, for every page: one page's own are said under its element (`customer-page …`). An
@@ -69,5 +70,5 @@ kept only in the copy. A name whose code is `""` takes that one away.
 - `remove_thing` of an an-assembly of yours takes it away.
 - Take back the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "body":
 {"undo": 1}}`. It is an assembly that puts back what was everyone's before; what its steps made of the tables
-  stays.
+  stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
 - An assembly becomes everyone's when a person approves it, at their page. You can't.

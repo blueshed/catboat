@@ -34,6 +34,11 @@ afterAll(async () => {
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
+test("a page is named as an element is: another address is no page", async () => {
+  const at = (path: string) => fetch(`http://localhost:${server.port}${path}`).then((r) => r.status);
+  expect([await at("/favicon.ico"), await at("/robots.txt"), await at("/my-orders")]).toEqual([404, 404, 200]);
+});
+
 test("Northwind is written through the door in one call, its scripts importing from each other, and tried", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   const { says, code } = await written();

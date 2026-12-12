@@ -12,8 +12,9 @@ import lists from "../lists/lists.sql" with { type: "text" };
 import { page, skill, words } from "./as-code.ts";
 import { apart, tasks } from "./tasks.ts";
 
-/** A page's own look, said where it is: under its web component, wherever that is placed. */
-export const own = (tag: string, css: string) => `:root:has(${tag}) {\n${css}\n}`;
+/** A page's own look, said where it is: under its web component, wherever that is placed. What it said of the page
+ * itself (`:root`) is said of the page that holds it (`&`): nested, `:root` would be a page within the page. */
+export const own = (tag: string, css: string) => `:root:has(${tag}) {\n${css.replace(/:root\b/g, "&")}\n}`;
 
 /** The assembly, from the code that is everyone's now (by name): or why there is nothing to bring forward. */
 export function forward(now: Record<string, string | undefined>) {

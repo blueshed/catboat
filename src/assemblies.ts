@@ -53,6 +53,47 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
     code text not null default '', primary key (draft, name));
   create table if not exists view_live (name primary key, draft integer not null references view_draft);`;
 
+/** What is wrong with the web components of some code, in words: each that doesn't read as a script, imports from one
+ * that isn't there or a name it doesn't export, or imports in a circle (none of which would ever run). */
+function faults(code: Map<string, string>) {
+  const read = new Map<string, Script>();
+  const said: string[] = [];
+  for (const [name, text] of code) {
+    if (!name.endsWith(".js")) continue;
+    try {
+      const it = script(text);
+      new Function("lightsail", ...it.given.map((g) => g.as), it.body);
+      read.set(name, it);
+    } catch (e) {
+      said.push(`${name} doesn’t read as a script: ${(e as Error).message}`);
+    }
+  }
+  for (const [name, it] of read) {
+    for (const there of it.from)
+      if (!code.has(there)) said.push(`${name} imports from ${there}, and there is no such web component`);
+    for (const g of it.given)
+      if (read.get(g.from)?.exports.includes(g.name) === false)
+        said.push(`${name} imports ${g.name} from ${g.from}, and ${g.from} exports no ${g.name}`);
+  }
+  const done = new Set<string>();
+  const circle = (name: string, path: string[]): string[] | undefined => {
+    if (path.includes(name)) return [...path.slice(path.indexOf(name)), name];
+    if (done.has(name)) return;
+    for (const there of read.get(name)?.from ?? []) {
+      const found = circle(there, [...path, name]);
+      if (found) return found;
+    }
+    done.add(name);
+  };
+  for (const name of read.keys()) {
+    const found = circle(name, []);
+    if (!found) continue;
+    said.push(`${found.join(" imports from ")}, in a circle: none of them would run`);
+    for (const there of found) done.add(there);
+  }
+  return said;
+}
+
 /** How many rows each table holds. */
 const rows = (on: Database) =>
   new Map(
@@ -105,6 +146,27 @@ export function assemblies(db: Database, sql: string) {
       alter table view_code rename to assembly_code; alter table assembly_code rename column draft to assembly;
       alter table view_live rename to assembly_live; alter table assembly_live rename column draft to assembly`);
   });
+  step("code is named as the library names it", () => {
+    if (!has(db, "assembly_code")) return;
+    // a rename keeps the constraint a table was made with: one from before says the names of then, or none. It is
+    // made again, as `assemblies.sql` makes it. Every doc's view goes first, as at every start, or a rename beneath
+    // one that reads it fails; each is made again at the start
+    for (const { name } of db
+      .query<{ name: string }, []>(`select name from sqlite_master where type = 'view' and name glob 'doc_*'`)
+      .all())
+      db.run(`drop view "${name}"`);
+    db.run(`drop view if exists document;
+      create table assembly_code_now (
+        assembly integer not null references assembly on delete cascade,
+        name constraint "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css" check (
+          name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
+          and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.html' or name glob '*?.md')),
+        code text not null default '',
+        primary key (assembly, name));
+      insert into assembly_code_now (assembly, name, code) select assembly, name, code from assembly_code;
+      drop table assembly_code;
+      alter table assembly_code_now rename to assembly_code`);
+  });
 
   /** What is everyone's of the assemblies' migrations, run at every start. */
   const live = (on: Database) =>
@@ -145,38 +207,31 @@ export function assemblies(db: Database, sql: string) {
   }
 
   /** Try an assembly on a copy of the store, as approving it would, and say what it did: whether it runs, and a
-   * start after it; what each table holds before and after; and what of its scripts doesn't read as a script, or
-   * imports from a web component that isn't there. */
+   * start after it; what each table holds before and after; and what it breaks of the web components there: one
+   * that doesn't read as a script, imports from one that isn't there or a name it doesn't export, or in a circle. */
   function tried(remake: Remake, assembly: Who) {
     const on = copy(db, remake);
     try {
-      const scripts = on
-        .query<{ name: string; code: string }, [Who]>(
-          `select name, code from assembly_code where assembly = ? and name glob '*.js' and code <> ''`,
-        )
-        .all(assembly);
-      // the code there is once it is made: its own, and what it leaves as it was
-      const there = new Set(
-        on
-          .query<{ name: string }, [Who, Who]>(
-            `select name from assembly_code where assembly = ? and code <> ''
-            union select name from assembly_live where name not in (select name from assembly_code where assembly = ?)`,
-          )
-          .all(assembly, assembly)
-          .map((v) => v.name),
-      );
-      for (const { name, code } of scripts) {
-        let it: Script;
-        try {
-          it = script(code);
-          new Function("lightsail", ...it.given.map((g) => g.as), it.body);
-        } catch (e) {
-          return `It fails on a copy of the store: ${name} doesn’t read as a script: ${(e as Error).message}`;
-        }
-        const missing = it.from.find((name) => !there.has(name));
-        if (missing)
-          return `It fails on a copy of the store: ${name} imports from ${missing}, and there is no such web component`;
-      }
+      // the code there is now, and once it is made: its own, and what it leaves as it was. What it breaks of the web
+      // components there is said; what was broken before it is not its own
+      const code = (sql: string, ...at: Who[]) =>
+        new Map(
+          on
+            .query<{ name: string; code: string }, Who[]>(sql)
+            .all(...at)
+            .map((c) => [c.name, c.code]),
+        );
+      const LIVE = `select l.name, c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name`;
+      const was = new Set(faults(code(`${LIVE} order by l.name`)));
+      const broken = faults(
+        code(
+          `select name, code from assembly_code where assembly = ? and code <> ''
+           union all ${LIVE} where l.name not in (select name from assembly_code where assembly = ?) order by 1`,
+          assembly,
+          assembly,
+        ),
+      ).find((f) => !was.has(f));
+      if (broken) return `It fails on a copy of the store: ${broken}`;
       const before = rows(on);
       apply(remake, on, assembly);
       // and a start after it, which runs its SQL again
@@ -281,6 +336,9 @@ export function assemblies(db: Database, sql: string) {
           made(remake, db, w.id, run);
           // what was tried before is tried again, on what is everyone's now
           db.run(`update assembly set tried = null where approved is null`);
+          // and each copy someone is trying one on is let go, to be made again of it (review 019)
+          for (const { on } of trying.values()) on.close();
+          trying.clear();
         } else run();
         untried();
       });

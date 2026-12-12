@@ -93,7 +93,7 @@ test("an assembly holds its code by name, each named for what it is: a migration
     expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(only);
   }
   // and in a store that never held one, there is none to take away
-  expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(named);
+  expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(only);
 });
 
 test("approving is a person's, of the version shown; then every page has it", () => {
@@ -204,6 +204,19 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     "It fails on a copy of the store: x.js imports from nowhere.js, and there is no such web component",
   );
   expect(fails({ "x.js": `import { a } from "./y.js";`, "y.js": "export const a = 1;" })).not.toContain("fails");
+  // nor a name it doesn't export, nor in a circle, where none would ever run (review 019)
+  expect(fails({ "x.js": `import { b } from "./y.js";`, "y.js": "const a = 1;\nexport { a as b, a };" })).not.toContain(
+    "fails",
+  );
+  expect(fails({ "x.js": `import { b } from "./y.js";`, "y.js": "export const a = 1;" })).toBe(
+    "It fails on a copy of the store: x.js imports b from y.js, and y.js exports no b",
+  );
+  expect(fails({ "x.js": `import "./y.js";`, "y.js": `import "./x.js";`, "z.js": `import "./x.js";` })).toBe(
+    "It fails on a copy of the store: x.js imports from y.js imports from x.js, in a circle: none of them would run",
+  );
+  expect(fails({ "x.js": `import "./x.js";` })).toBe(
+    "It fails on a copy of the store: x.js imports from x.js, in a circle: none of them would run",
+  );
   expect(fails({ "x.step.sql": "alter table nope add column y" })).toBe(
     "It fails on a copy of the store: x.step.sql: no such table: nope",
   );
@@ -382,6 +395,31 @@ test("nothing approved, there is nothing to take back", () => {
   expect(t.open(1, "skill").map((x) => x.body)).toEqual([{ text: "Words of the app." }]);
 });
 
+test("an assembly is tried for what it breaks of the web components there, not what was broken before it", () => {
+  const on = new Database(":memory:");
+  const w = assemblies(on, sql);
+  const r = members(on, w.sql, { root: "foo" });
+  const t = lightsail(on);
+  w.serve(t, r);
+  const tried = () => t.open(1, "assemblies").at(-1)!.body!.tried as string;
+  t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
+  t.write(1, edit(1, { approved: 1 }));
+  // what another imports from is taken away, or no longer exports what it imports (review 019)
+  t.write(1, assembly({ "fields.js": "" }));
+  expect(tried()).toBe(
+    "It fails on a copy of the store: use.js imports from fields.js, and there is no such web component",
+  );
+  t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
+  expect(tried()).toBe("It fails on a copy of the store: use.js imports x from fields.js, and fields.js exports no x");
+  t.write(1, edit(2, null));
+  // one broken already, as a store from before may hold, is no other assembly's fault
+  on.run(
+    `insert into assembly_code values (1, 'old.js', 'import "./gone.js";'); insert into assembly_live values ('old.js', 1)`,
+  );
+  t.write(1, assembly({ "new.css": "p{}" }));
+  expect(tried()).toStartWith(RUNS);
+});
+
 test("review 010: on a store whose links are sealed, an assembly's steps read them on the copy", () => {
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);
@@ -448,6 +486,17 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   s.write(1, edit(id, { says: "a look, again" }));
   say({ try: id, open: "notes" });
   expect(heard().length).toBe(4);
+  say({ try: id, close: "notes" });
+  // another approved, it is a new copy too, of what is everyone's now (review 019)
+  s.write(1, assembly({ "more.step.sql": "insert into note (text) values ('approved')" }));
+  s.write(1, edit(last().id, { approved: 1 }));
+  say({ try: id, open: "notes" });
+  expect(
+    heard()
+      .filter((m) => m.kind === "a-note")
+      .map((m) => m.body.text),
+  ).toContain("approved");
+  say({ try: id, close: "notes" });
   // one that fails on a copy says so in the frame
   s.write(1, assembly({ "bad.step.sql": "select * from nowhere" }));
   say({ try: last().id, open: "notes" });
@@ -515,6 +564,14 @@ test("a store from before assemblies, its document reading its code, is brought 
   t.write(1, assembly({ "page.html": "", "home-page.js": "1" }));
   t.write(1, edit(2, { approved: 1 }));
   expect(left()).toEqual([["a-component", "home-page.js"]]);
+  // and taken back, it would be put back: it is refused
+  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", body: { undo: 1 } }))).toBe(
+    "taking it back would put back a page's html or an agent's words, and an assembly holds neither now: write one that does what it did",
+  );
+  // its code is named as the library names it now, though the table it came from named nothing (review 019)
+  expect(no(() => t.write(1, assembly({ "BAD NAME.txt": "x" })))).toBe(
+    "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css",
+  );
 });
 
 test("a store as views and drafts kept it is brought forward where SQLite checks a rename: what was written is kept", async () => {
@@ -551,9 +608,12 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     ["a-style", "a.css"],
     ["a-style", "b.css"],
   ]);
-  // nothing of the old names is left
+  // nothing of the old names is left, nor what they said of a name (review 019)
   expect(old.query(`select name from sqlite_master where name glob '*view_*' or name glob '*draft*'`).all()).toEqual(
     [],
+  );
+  expect(no(() => t.write(1, assembly({ "bad.txt": "x" })))).toBe(
+    "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css",
   );
 });
 
@@ -620,6 +680,15 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.querySelector("style")).toBe(style);
   css.setAttribute("code", `nav { color: blue }`);
   expect([...document.querySelectorAll("style")].map((s) => s.textContent)).toEqual(["nav { color: blue }"]);
+  // changed, a style stays where it stood among the others, as their names order them (review 019)
+  const after = put("more.css", `nav { color: green }`);
+  css.setAttribute("code", `nav { color: red }`);
+  expect([...document.querySelectorAll("style")].map((s) => s.textContent)).toEqual([
+    "nav { color: red }",
+    "nav { color: green }",
+  ]);
+  expect(document.querySelector("style")).toBe(style);
+  after.remove();
   // the web component that defines it draws what the page holds
   const home = put(
     "home-page.js",
@@ -652,6 +721,12 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.querySelector("guest-page")).not.toBeNull();
   look.remove();
   document.querySelector("guest-page")!.remove();
+  // a page's name may be words joined, as an element's is (review 019)
+  document.documentElement.dataset.page = "/my-orders";
+  doc.append(look);
+  expect(document.querySelector("my-orders-page")).not.toBeNull();
+  look.remove();
+  document.querySelector("my-orders-page")!.remove();
   document.documentElement.dataset.page = "/a/b";
   doc.append(look);
   expect(document.body.innerHTML).toStartWith("<style>p { color: red }</style><lightsail-doc>");

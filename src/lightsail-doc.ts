@@ -142,9 +142,10 @@ export class LightsailDoc extends HTMLElement {
   async say(m: object) {
     return send(await connect(), m);
   }
-  /** Where this page's link goes in an address, when the page carries it there. */
+  /** Where this page's link goes in an address, when the page carries it there: any doc of it says so, as its
+   * socket does, and one a web component puts in the page later needn't (review 019). */
   get #link() {
-    const link = this.hasAttribute("carried") && new URLSearchParams(location.search).get("link");
+    const link = [...docs].some((d) => d.hasAttribute("carried")) && new URLSearchParams(location.search).get("link");
     return link ? `link=${encodeURIComponent(link)}` : "";
   }
   /** Keep a file, and answer its name (`file:…`) for a thing's body to hold; or nothing, and say why. */
