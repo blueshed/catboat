@@ -71,7 +71,7 @@ rest with an end (`lightsail/seal`), files (`lightsail/files`), and migrations
 (`lightsail/forward`). These are the remaining four, written down and not built. Where a todo
 already says it, the todo is named.
 
-## A. A write's cost that doesn't grow with what's open (todos 12, 14, 122)
+## A. A write's cost that doesn't grow with what's open (todos 14, 122)
 
 After a write each open doc whose view reads a table it changed is asked again (option 2 below), so one list
 open on a thousand pages is still re-read person by person.

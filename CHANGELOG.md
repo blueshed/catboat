@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Todo 12 is said only as open** (Peter: "Yes, take it out"). `docs/deferred.md`'s section A no longer lists it
+  among its deferred todos; its words still point to it, open.
+
 - **Keeping a new file reads every doc only near the limit** (todo 115; Peter: "Yes, defer it"). Which files a doc
   holds is read of every doc, so it is read only when all the keeper has kept, held or not, would be past what they
   may keep unheld: at 300 people with a list each, keeping a new file took 52 ms, and takes 0.2 ms. Each agent's
