@@ -82,6 +82,7 @@ export function files(
   // (kept, none yet; null, one does). A file kept before this record was is never swept
   db.run(`create table if not exists kept_file (name text primary key, who not null, size integer not null,
     at integer not null, unheld integer)`);
+  db.run(`create index if not exists kept_file_who on kept_file (who)`);
   /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
   const held = () =>
     new Set(
@@ -92,6 +93,8 @@ export function files(
         .all()
         .map((f) => f.name),
     );
+  /** How many bytes someone has kept, held or not: read of their own files alone. */
+  const keeps = db.query<{ n: number }, [Who]>(`select coalesce(sum(size), 0) n from kept_file where who = ?`);
   /** How many bytes someone has kept that no doc holds. */
   const loose = (me: Who) => {
     const holding = held();
@@ -143,9 +146,10 @@ export function files(
     if (!bytes.length) return no(400, "there is nothing in that file");
     const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
     const name = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
-    // a file new to the store counts against who keeps it, until a doc holds it
+    // a file new to the store counts against who keeps it, until a doc holds it. Which are held is read of every
+    // doc, so only when all they have kept would be past the limit (todo 115)
     if (!db.query(`select 1 from kept_file where name = ?`).get(name)) {
-      if (loose(me) + bytes.length > unheld)
+      if (keeps.get(me)!.n + bytes.length > unheld && loose(me) + bytes.length > unheld)
         return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
       db.run(`insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)`, [
         name,

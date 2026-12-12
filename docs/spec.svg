@@ -139,7 +139,7 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 <g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>
 <text class="s" x="602.75" y="922">files</text>
-<text class="n" x="602.75" y="944">115</text>
+<text class="n" x="602.75" y="944">none open</text>
 </g>
 <g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="834.25" y="902">Routes</text>
