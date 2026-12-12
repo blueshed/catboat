@@ -1,7 +1,8 @@
-// Northwind, written into the blank page through the door as one change, in happy-dom against the real server:
-// its rows, its SQL, two pages and its scripts, which import from each other. Approved, the page is Northwind's
-// page of routes: a list, and a thing open beside it, each live. A customer, by their own link, reads the page's
-// own views and none of its SQL; an agent is told whom it works for.
+// Northwind, written into the blank page through the door as one assembly, in happy-dom against the real server:
+// its rows, its SQL, two pages (each a web component) and its scripts, which import from each other. Approved, the
+// page is Northwind's page of routes: a list, and a thing open beside it, each live. A customer, by their own link,
+// reads the web components and styles and none of its migration; an agent is told whom it works for, and how
+// Northwind is worked, by its migration's skill doc.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,15 +37,19 @@ afterAll(async () => {
 test("Northwind is written through the door in one call, its scripts importing from each other, and tried", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   const { says, code } = await written();
-  // its rows are a step, once; two pages, each with its own script; a script imports from another by name
+  // its rows are a step, once; two pages, each a web component; a script imports from another by name
   expect(Object.keys(code)).toEqual(
-    expect.arrayContaining(["northwind.step.sql", "northwind.sql", "northwind.md", "page.html", "customer.html"]),
+    expect.arrayContaining(["northwind.step.sql", "northwind.sql", "home-page.js", "customer-page.js"]),
   );
+  expect(Object.keys(code).filter((name) => !/\.(sql|css|js)$/.test(name))).toEqual([]);
   expect(code["an-order.js"]).toContain(`import { money, to } from "./fields.js";`);
-  expect(code["page.js"]).toContain(`import { $, route, say } from "./route.js";`);
+  // a page's imports stay at the top, as a web component's are
+  expect(code["home-page.js"]).toStartWith(
+    `import"lightsail/the-members";\nimport { mark } from "lightsail/route";\nimport { $, route, say } from "./route.js";\n`,
+  );
   expect(JSON.parse(await write(door))).toMatchObject([
     {
-      kind: "a-draft",
+      kind: "an-assembly",
       body: {
         says,
         by: "Root",
@@ -57,9 +62,9 @@ test("Northwind is written through the door in one call, its scripts importing f
 });
 
 test("approved, the page is Northwind's: the orders, and an order opened beside them, each live", async () => {
-  await until(() => $("#drafts > a-draft"), "the draft");
+  await until(() => $("#assemblies > an-assembly"), "the assembly");
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  part($("#drafts > a-draft"), "approve").click();
+  part($("#assemblies > an-assembly"), "approve").click();
   await until(() => $("#list")?.children.length === 830, "the orders");
   // the first member is the VP, at the top of the tree; who's in is Northwind's own, in its nav
   expect(db.query(`select name from member where id = 1`).get()).toEqual({ name: "Andrew Fuller" });
@@ -81,16 +86,16 @@ test("written again, a fix, its step finds its tables and rows there and leaves 
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
 
-test("a customer, by their own link, reads the page's own views and none of its SQL or words", () => {
+test("a customer, by their own link, reads the web components and styles, and none of its migration", () => {
   const { token } = db
     .query<{ token: string }, []>(`select unseal(token) token from customer where id = 'VINET'`)
     .get()!;
   const vinet = s.who(token)!;
   expect(vinet).toBe("customer/VINET");
-  const views = s.open(vinet, "views").map((v) => String(v.id));
-  s.close(vinet, ["views"]);
-  expect(views).toEqual(expect.arrayContaining(["customer.html", "page.html", "customer.css", "customer.js"]));
-  expect(views.filter((v) => /\.(sql|md)$/.test(v))).toEqual([]);
+  const code = s.open(vinet, "code").map((v) => String(v.id));
+  s.close(vinet, ["code"]);
+  expect(code).toEqual(expect.arrayContaining(["customer-page.js", "home-page.js", "customer.css", "route.js"]));
+  expect(code.filter((v) => !/\.(css|js)$/.test(v))).toEqual([]);
   const [them] = s.open(vinet, "customer");
   s.close(vinet, ["customer"]);
   expect(them!.body!.name).toBe("Vins et alcools Chevalier");
@@ -107,6 +112,8 @@ test("an agent at the door is told whom it works for, then how Northwind is work
     }),
   });
   const skill = ((await res.json()) as any).result.content[0].text as string;
-  expect(skill).toContain("You work there for Andrew Fuller, Vice President, Sales (`employee/2`).");
-  expect(skill).toContain("## Doing things for your user");
+  const at = (words: string) => skill.indexOf(words);
+  expect(at("You work there for Andrew Fuller, Vice President, Sales (`employee/2`).")).toBeGreaterThan(0);
+  expect(at("## Doing things for your user")).toBeGreaterThan(at("You work there for Andrew Fuller"));
+  expect(at("## The app itself")).toBeGreaterThan(at("## Doing things for your user"));
 });

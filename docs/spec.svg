@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 828" width="100%" role="img" aria-labelledby="t d">
-<title id="t">lightsail's 12 phases (docs/spec.md), with the open todos on each</title>
-<desc id="d">From The subscribe to The web component, again, four to a row; then what sits beside the loop.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1149" width="100%" role="img" aria-labelledby="t d">
+<title id="t">lightsail's two loops (docs/spec.md), 12 phases and 6 phases, with the open todos on each</title>
+<desc id="d">The runtime loop: from The subscribe to The web component, again; The building loop: from The app as it stands to The app, again, four to a row; then what sits beside the loops.</desc>
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
 .l{text-anchor:start} .h{font-size:15px;font-weight:600} .s{font-size:12px} .n{font-size:13px}
@@ -15,116 +15,148 @@ rect{stroke-width:1} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:
 </style>
 <defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
 <text class="h l t" x="30" y="28">lightsail, phase by phase</text>
-<g class="ls"><rect x="30" y="96" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="118">The subscribe</text>
-<text class="s" x="137.5" y="138">1 · subscribe</text>
-<text class="n" x="137.5" y="160">3 26 75</text>
+<text class="s l" x="30" y="96">The runtime loop</text>
+<g class="ls"><rect x="30" y="108" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="130">The subscribe</text>
+<text class="s" x="137.5" y="150">1 · subscribe</text>
+<text class="n" x="137.5" y="172">3 26 75</text>
 </g>
-<path class="a" d="M245 144 H255" marker-end="url(#h)"/>
-<g class="app"><rect x="263" y="96" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="118">The query</text>
-<text class="s" x="370.5" y="138">2 · query</text>
-<text class="n" x="370.5" y="160">14 39 57 74 83</text>
+<path class="a" d="M245 156 H255" marker-end="url(#h)"/>
+<g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="130">The query</text>
+<text class="s" x="370.5" y="150">2 · query</text>
+<text class="n" x="370.5" y="172">14 39 57 74 83</text>
 </g>
-<path class="a" d="M478 144 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="96" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="118">Its JSON</text>
-<text class="s" x="603.5" y="138">3 · json</text>
-<text class="n" x="603.5" y="160">87 91</text>
+<path class="a" d="M478 156 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="130">Its JSON</text>
+<text class="s" x="603.5" y="150">3 · json</text>
+<text class="n" x="603.5" y="172">87 91</text>
 </g>
-<path class="a" d="M711 144 H721" marker-end="url(#h)"/>
-<g class="ls"><rect x="729" y="96" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="118">The DOM</text>
-<text class="s" x="836.5" y="138">4 · dom</text>
-<text class="n" x="836.5" y="160">76 92</text>
+<path class="a" d="M711 156 H721" marker-end="url(#h)"/>
+<g class="ls"><rect x="729" y="108" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="130">The DOM</text>
+<text class="s" x="836.5" y="150">4 · dom</text>
+<text class="n" x="836.5" y="172">76 92</text>
 </g>
-<path class="a" d="M836.5 192 V217 H137.5 V234" marker-end="url(#h)"/>
-<g class="app"><rect x="30" y="242" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="264">The web component</text>
-<text class="s" x="137.5" y="284">5 · component</text>
-<text class="n" x="137.5" y="306">37 54 55 56 60 79</text>
+<path class="a" d="M836.5 204 V229 H137.5 V246" marker-end="url(#h)"/>
+<g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="276">The web component</text>
+<text class="s" x="137.5" y="296">5 · component</text>
+<text class="n" x="137.5" y="318">37 54 55 56 60 79</text>
 </g>
-<path class="a" d="M245 290 H255" marker-end="url(#h)"/>
-<g class="ls"><rect x="263" y="242" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="264">The write</text>
-<text class="s" x="370.5" y="284">6 · write</text>
-<text class="n" x="370.5" y="306">15 24</text>
+<path class="a" d="M245 302 H255" marker-end="url(#h)"/>
+<g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="276">The write</text>
+<text class="s" x="370.5" y="296">6 · write</text>
+<text class="n" x="370.5" y="318">15 24</text>
 </g>
-<path class="a" d="M478 290 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="242" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="264">The websocket</text>
-<text class="s" x="603.5" y="284">7 · socket</text>
-<text class="n" x="603.5" y="306">17 19 20 86</text>
+<path class="a" d="M478 302 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="276">The websocket</text>
+<text class="s" x="603.5" y="296">7 · socket</text>
+<text class="n" x="603.5" y="318">17 19 20 86</text>
 </g>
-<path class="a" d="M711 290 H721" marker-end="url(#h)"/>
-<g class="app"><rect x="729" y="242" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="264">The query, again</text>
-<text class="s" x="836.5" y="284">8 · query-again</text>
-<text class="n" x="836.5" y="306">2 6 13 81</text>
+<path class="a" d="M711 302 H721" marker-end="url(#h)"/>
+<g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="276">The query, again</text>
+<text class="s" x="836.5" y="296">8 · query-again</text>
+<text class="n" x="836.5" y="318">2 6 13 81</text>
 </g>
-<path class="a" d="M836.5 338 V363 H137.5 V380" marker-end="url(#h)"/>
-<g class="ls"><rect x="30" y="388" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="410">The delta</text>
-<text class="s" x="137.5" y="430">9 · delta</text>
-<text class="n" x="137.5" y="452">12 43 78</text>
+<path class="a" d="M836.5 350 V375 H137.5 V392" marker-end="url(#h)"/>
+<g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="422">The delta</text>
+<text class="s" x="137.5" y="442">9 · delta</text>
+<text class="n" x="137.5" y="464">12 43 78</text>
 </g>
-<path class="a" d="M245 436 H255" marker-end="url(#h)"/>
-<g class="ls"><rect x="263" y="388" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="410">The publish</text>
-<text class="s" x="370.5" y="430">10 · publish</text>
-<text class="n" x="370.5" y="452">25</text>
+<path class="a" d="M245 448 H255" marker-end="url(#h)"/>
+<g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="422">The publish</text>
+<text class="s" x="370.5" y="442">10 · publish</text>
+<text class="n" x="370.5" y="464">25</text>
 </g>
-<path class="a" d="M478 436 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="388" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="410">The DOM change</text>
-<text class="s" x="603.5" y="430">11 · dom-change</text>
-<text class="n" x="603.5" y="452">11 68</text>
+<path class="a" d="M478 448 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="422">The DOM change</text>
+<text class="s" x="603.5" y="442">11 · dom-change</text>
+<text class="n" x="603.5" y="464">11 68</text>
 </g>
-<path class="a" d="M711 436 H721" marker-end="url(#h)"/>
-<g class="app"><rect x="729" y="388" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="410">The web component, again</text>
-<text class="s" x="836.5" y="430">12 · component-again</text>
-<text class="n" x="836.5" y="452">71 89</text>
+<path class="a" d="M711 448 H721" marker-end="url(#h)"/>
+<g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="422">The web component, again</text>
+<text class="s" x="836.5" y="442">12 · component-again</text>
+<text class="n" x="836.5" y="464">71 89</text>
 </g>
-<text class="s" style="text-anchor:end" x="944" y="508">↻ the component the write began at: back to 6 at the next write</text>
-<text class="s l" x="30" y="542">Beside the loop</text>
-<g class="side"><rect x="30" y="554" width="219.5" height="101" rx="8"/>
-<text class="h" x="139.75" y="576">Who and links</text>
-<text class="s" x="139.75" y="596">who</text>
-<text class="n" x="139.75" y="618">21 36 41</text>
+<text class="s" style="text-anchor:end" x="944" y="520">↻ the component the write began at: back to 6 at the next write</text>
+<text class="s l" x="30" y="556">The building loop</text>
+<g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="590">The app as it stands</text>
+<text class="s" x="137.5" y="610">1 · stands</text>
+<text class="n" x="137.5" y="632">47</text>
 </g>
-<g class="side"><rect x="261.5" y="554" width="219.5" height="101" rx="8"/>
-<text class="h" x="371.25" y="576">The door</text>
-<text class="s" x="371.25" y="596">door</text>
-<text class="n" x="371.25" y="618">10 28</text>
+<path class="a" d="M245 616 H255" marker-end="url(#h)"/>
+<g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="590">The assembly</text>
+<text class="s" x="370.5" y="610">2 · assembly</text>
+<text class="n" x="370.5" y="632">none open</text>
 </g>
-<g class="side"><rect x="493" y="554" width="219.5" height="101" rx="8"/>
-<text class="h" x="602.75" y="576">Code kept in the store</text>
-<text class="s" x="602.75" y="596">code</text>
-<text class="n" x="602.75" y="618">44 46 47 50 51 52 59</text>
-<text class="n" x="602.75" y="635">77 82 88 90</text>
+<path class="a" d="M478 616 H488" marker-end="url(#h)"/>
+<g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>
+<text class="h" x="603.5" y="590">The trial</text>
+<text class="s" x="603.5" y="610">3 · trial</text>
+<text class="n" x="603.5" y="632">77 88</text>
 </g>
-<g class="side"><rect x="724.5" y="554" width="219.5" height="101" rx="8"/>
-<text class="h" x="834.25" y="576">Files</text>
-<text class="s" x="834.25" y="596">files</text>
-<text class="n" x="834.25" y="618">33 34 40</text>
+<path class="a" d="M711 616 H721" marker-end="url(#h)"/>
+<g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
+<text class="h" x="836.5" y="590">The frame</text>
+<text class="s" x="836.5" y="610">4 · frame</text>
+<text class="n" x="836.5" y="632">44 59</text>
 </g>
-<g class="side"><rect x="30" y="671" width="219.5" height="101" rx="8"/>
-<text class="h" x="139.75" y="693">Routes</text>
-<text class="s" x="139.75" y="713">routes</text>
-<text class="n" x="139.75" y="735">none open</text>
+<path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
+<g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
+<text class="h" x="137.5" y="736">The approval</text>
+<text class="s" x="137.5" y="756">5 · approve</text>
+<text class="n" x="137.5" y="778">50</text>
 </g>
-<g class="side"><rect x="261.5" y="671" width="219.5" height="101" rx="8"/>
-<text class="h" x="371.25" y="693">Apps and process</text>
-<text class="s" x="371.25" y="713">apps, process</text>
-<text class="n" x="371.25" y="735">23 29 31 38 69 70 80</text>
-<text class="n" x="371.25" y="752">53 67 84</text>
+<path class="a" d="M245 762 H255" marker-end="url(#h)"/>
+<g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>
+<text class="h" x="370.5" y="736">The app, again</text>
+<text class="s" x="370.5" y="756">6 · app-again</text>
+<text class="n" x="370.5" y="778">46 51 52 82</text>
+</g>
+<text class="s" style="text-anchor:end" x="944" y="834">↻ back to 1, the app as it stands, for the next assembly</text>
+<text class="s l" x="30" y="868">Beside the loops</text>
+<g class="side"><rect x="30" y="880" width="219.5" height="96" rx="8"/>
+<text class="h" x="139.75" y="902">Who and links</text>
+<text class="s" x="139.75" y="922">who</text>
+<text class="n" x="139.75" y="944">21 36 41</text>
+</g>
+<g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
+<text class="h" x="371.25" y="902">The door</text>
+<text class="s" x="371.25" y="922">door</text>
+<text class="n" x="371.25" y="944">10 28</text>
+</g>
+<g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
+<text class="h" x="602.75" y="902">Files</text>
+<text class="s" x="602.75" y="922">files</text>
+<text class="n" x="602.75" y="944">33 34 40</text>
+</g>
+<g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
+<text class="h" x="834.25" y="902">Routes</text>
+<text class="s" x="834.25" y="922">routes</text>
+<text class="n" x="834.25" y="944">none open</text>
+</g>
+<g class="side"><rect x="30" y="992" width="219.5" height="101" rx="8"/>
+<text class="h" x="139.75" y="1014">Apps and process</text>
+<text class="s" x="139.75" y="1034">apps, process</text>
+<text class="n" x="139.75" y="1056">23 29 31 38 69 70 80</text>
+<text class="n" x="139.75" y="1073">53 67 84</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="58" y="60">Green: the app writes it, once (its queries, their triggers, its web components)</text>
+<text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>
 <g class="ls"><rect x="590" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="618" y="60">Purple: lightsail does it</text>
 <g class="side"><rect x="790" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="818" y="60">Grey: beside the loop</text>
-<text class="s l" x="30" y="804">The numbers on each are its open todos, from todo.jsonl.</text>
+<text class="n l t" x="818" y="60">Grey: beside the loops</text>
+<text class="s l" x="30" y="1125">The numbers on each are its open todos, from todo.jsonl.</text>
 </svg>

@@ -1,6 +1,6 @@
 ---
 name: lightsail
-description: Builds and changes apps on lightsail, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps written into the blank page at runtime. Covers the map, the view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing one into the blank page through its door.
+description: Builds and changes apps on lightsail, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, id, body)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, the view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under lightsail/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
 ---
 
 # Building an app on lightsail
@@ -10,9 +10,10 @@ what.** What someone sees is the rows the view gives for their `who`. A write go
 trigger on it says what it means, or refuses in the app's own words. A page, a customer's link and an agent at the
 door all go through the same views: write a rule once, in SQL, never again in the page.
 
-The loop an app takes part in, phase by phase, with what each takes and gives, is `docs/spec.md`. An app says
-each thing once: its queries, its triggers and the rules on its tables, and its web components. Nothing else is
-asked of it: never a second statement of what a query already says.
+The two loops an app takes part in, runtime and building, phase by phase, with what each takes and gives, are
+`docs/spec.md`. An app says each thing once: its queries, its triggers and the rules on its tables, its web
+components, and their styles. Nothing else is asked of it: never a second statement of what a query already says.
+Grown from blank, it says them in its assemblies.
 
 Northwind (`examples/northwind/`) uses nearly all of it. Lists (`examples/lists/`) is the smallest.
 
@@ -29,7 +30,9 @@ Northwind (`examples/northwind/`) uses nearly all of it. Lists (`examples/lists/
 | link | what lets a who in (`/in/<link>`, `/mcp/<link>`, `?link=`); `token` is the column it is kept in; an `<a>` is never a link |
 | member | a person (or an agent) in `member`; the first member is `member.id = 1` |
 | refusal | a write refused, in the app's own words |
-| change | files written together into the blank page, tried, then approved by a person |
+| blank | lightsail with nothing of an app's own: who's in, and a page with nothing on it |
+| assembly | what an app grows from blank by: a migration, web components and their styles, written whole, tried on a copy, approved by a person, and taken back as one |
+| migration | an assembly's SQL: its steps (`aisles.step.sql`, run once) and its queries, triggers and rules (`lists.sql`, run at every start) |
 
 ## The server, in call order
 
@@ -47,7 +50,7 @@ Bun.serve({
 });
 ```
 
-In the blank page, `views(db, sql)` comes first and `v.serve(s, remake)` comes before `Bun.serve`.
+In blank, `assemblies(db, sql)` comes first and `a.serve(s, remake)` comes before `Bun.serve`.
 
 ## The steps
 
@@ -89,6 +92,6 @@ Read the file for the task at hand. Each stands alone.
 - **[Elements: a thing drawn](reference/elements.md)**: `Thing`, `render`, fields to element, inputs, asking first.
 - **[Tests and the walk](reference/tests-and-walk.md)**: the rules in SQL, the page in happy-dom, the gate, the walk,
   an agent.
-- **[Written into the blank page](reference/blank.md)**: a change, its files, its scripts, trying and approving.
+- **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, trying and approving.
 
 The rules of working in this repo, and the gate, are `CLAUDE.md`'s.

@@ -115,7 +115,7 @@ export function lightsail(db: Database, key?: string) {
     return false;
   };
   /** Every thing a document says, at any depth, once each: what is its own, and which it holds, as one text.
-   * Said twice, the first is it (a view's fault, which a change tried on a copy says: `lightsail/views`). */
+   * Said twice, the first is it (the query's fault, which an assembly tried on a copy says: `lightsail/assemblies`). */
   const flat = (things: Thing[], into = new Map<string, string>()) => {
     for (const t of things) {
       const inside = held(t.body);

@@ -1,0 +1,103 @@
+// The code that is everyone's, drawn: `<lightsail-doc doc="code">` holds it, each a thing of its kind, and each is
+// what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-component` (`an-item.js`) is run,
+// once, with `lightsail` (all of `lightsail/thing`, and `lightsail/route`) in reach, and once the web components it
+// imports from have run, with what they export (`lightsail/script`). What the page holds is a web component's: the
+// page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
+// the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
+// (`lists.sql`) is the store's, and drawn as nothing. The store's side is `lightsail/assemblies`. A page that takes
+// this runs what its store's rules let in.
+import * as route from "./route.ts";
+import { type Script, script } from "./script.ts";
+import * as thing from "./thing.ts";
+
+/** What a web component's script has in reach, as `lightsail`. */
+const lightsail = { ...thing, ...route };
+
+/** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
+const ran = new Map<string, string>();
+/** What each script that has run exports, by its name; and those waiting for one they import from to run. */
+const made = new Map<string, Record<string, unknown>>();
+const waiting = new Map<string, () => void>();
+
+/** The element the page is drawn by: named for its path, `home-page` at `/`, `customer-page` at `/customer`. A
+ * frame that tries an assembly is told which page it is (`data-page`: a frame's own address is none). */
+export function page() {
+  const at = (document.documentElement.dataset.page ?? location.pathname).slice(1) || "home";
+  return /^[a-z][a-z0-9]*$/.test(at) ? `${at}-page` : undefined;
+}
+
+/** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */
+export class Part extends HTMLElement {
+  static observedAttributes = ["code"];
+  /** What it has put in the page, and the code that was. */
+  #made: ChildNode[] = [];
+  #drawn?: string;
+
+  connectedCallback() {
+    // the page's own element is placed once, before the doc that holds the code, for its web component to draw
+    const tag = page();
+    // (it takes no place of its own: what it draws is the page's, laid out as the body's own)
+    if (tag && !document.querySelector(tag)) {
+      const placed = document.createElement(tag);
+      placed.setAttribute("style", "display: contents");
+      this.closest("lightsail-doc")?.before(placed);
+    }
+    this.draw();
+  }
+  disconnectedCallback() {
+    for (const node of this.#made.splice(0)) node.remove();
+    this.#drawn = undefined;
+  }
+  attributeChangedCallback() {
+    if (this.isConnected) this.draw();
+  }
+  draw() {
+    const name = this.getAttribute("key") ?? "";
+    const code = this.getAttribute("code");
+    // a thing is put in its document before it is told what it holds: until then there is nothing to draw
+    if (code == null || code === this.#drawn || !/\.(css|js)$/.test(name)) return;
+    this.#drawn = code;
+    if (name.endsWith(".js")) return this.run(name, code);
+    for (const node of this.#made.splice(0)) node.remove();
+    const made = Object.assign(document.createElement("style"), { textContent: code });
+    this.#made = [made];
+    this.closest("lightsail-doc")!.before(made);
+  }
+  /** Run it. What ran before under its name can't be taken back: the page is loaded again, and runs this. */
+  run(name: string, code: string) {
+    if (ran.get(name) === code) return;
+    if (ran.has(name)) return location.reload();
+    ran.set(name, code);
+    let it: Script;
+    try {
+      it = script(code);
+    } catch (e) {
+      return this.#fault(name, e);
+    }
+    const go = () => {
+      if (!it.from.every((there) => made.has(there))) return waiting.set(name, go);
+      waiting.delete(name);
+      try {
+        const given = it.given.map(({ from, name: there }) => {
+          const theirs = made.get(from)!;
+          if (!(there in theirs)) throw new Error(`${from} exports no ${there}`);
+          return theirs[there];
+        });
+        const names = it.given.map((g) => g.as);
+        made.set(name, new Function("lightsail", ...names, `${it.body}\n//# sourceURL=${name}`)(lightsail, ...given));
+      } catch (e) {
+        // what imports from it is told so, not left waiting
+        made.set(name, {});
+        this.#fault(name, e);
+      }
+      for (const next of [...waiting.values()]) next();
+    };
+    go();
+  }
+  /** Said where a refusal is, and in the console under its name, for whoever wrote it. */
+  #fault(name: string, e: unknown) {
+    console.error(name, e);
+    this.dispatchEvent(new CustomEvent("no", { detail: `${name}: ${(e as Error).message}`, bubbles: true }));
+  }
+}
+for (const kind of ["a-style", "a-component"]) lightsail.define(kind, class extends Part {});

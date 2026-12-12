@@ -33,11 +33,11 @@ function documents(on: Database) {
   );
 }
 
-/** The app's SQL: as it is, or as a store says it (`lightsail/views`: what is everyone's of its changes). */
+/** The app's SQL: as it is, or as a store says it (`lightsail/assemblies`: what is everyone's of its migrations). */
 type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
- * again: on this store, or on a copy of it (`lightsail/views` tries a change so). */
+ * again: on this store, or on a copy of it (`lightsail/assemblies` tries an assembly so). */
 export function members(db: Database, sql: SQL, { key, root, said = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, key ?? "");
@@ -79,7 +79,7 @@ export function members(db: Database, sql: SQL, { key, root, said = {} }: Option
   const app = typeof sql === "string" ? () => sql : sql;
   const remake = Object.assign(
     (on: Database) => {
-      // every document's view is made again by the SQL that says it, so one no longer said (a change taken back)
+      // every document's view is made again by the SQL that says it, so one no longer said (an assembly taken back)
       // is gone; then `document` of them all, and the members' as the app says it or as it is (members.rules.sql).
       // Dropped, each takes its triggers with it
       const said = on.query<{ name: string }, []>(

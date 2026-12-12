@@ -1,4 +1,4 @@
-// Who's in, as one element a page places with no script of its own (`docs/members-ui-spec.md`): as an
+// Who's in, as one element a page places with no script of its own (`docs/guide.md`, the trust network): as an
 // avatar (the default), a strip of them, or a list. The members' document stays in its light DOM, filled as any
 // document is, so page.css draws its rows as it does anywhere; the element adds a way in, and where to invite.
 // What the page puts in it as `slot="mine"` (its own links: my page, my settings) heads the panel, the page's

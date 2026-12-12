@@ -1,21 +1,56 @@
-// A blank page written before each doc's query was a view of its own (`doc_…`) is brought forward by one change.
-// Its lists' and tasks' SQL made `document` themselves; lightsail now makes it of every `doc_` view, so what they
-// made is shown by nobody, though every row is kept. The change is tasks as they are written now (`tasks.ts`, from
-// the page as it stands) and lists' SQL as lists has it now (the same SQL, each doc a view of its own); nothing
-// else of the page is touched, so what was written into it since (its look, its aisles) stays as it was.
-// `write(door)` writes it through an agent's link, as an agent would; a person approves it.
+// A blank page written before is brought forward by one assembly, from the code that is everyone's now, as an agent
+// reads it. Written before each doc's query was a view of its own (`doc_…`), its lists' and tasks' SQL made
+// `document` themselves, which lightsail now makes of every `doc_` view: lists' SQL is lists' as it is now. Written
+// while the library took a page's html (`page.html`) and an agent's words (`lists.md`) as code, it holds them still
+// (`a-leftover`): a page's html and its script are made its web component (`home-page.js` at `/`,
+// `customer-page.js` at `/customer`), its own look said under it, and the words the `skill` doc; and what they
+// were is taken away. Tasks, where they are, are tasks as they are written now (`tasks.ts`), which put their own
+// places beside lists' page. Nothing else of the page is touched, so what was written
+// into it since (its look, its aisles) stays as it was. `write(door)` writes it through an agent's link, as an
+// agent would; a person approves it.
 import lists from "../lists/lists.sql" with { type: "text" };
-import { tasks } from "./tasks.ts";
+import { page, skill, words } from "./as-code.ts";
+import { apart, tasks } from "./tasks.ts";
 
-/** The change, from the code that is everyone's now (by name): or why there is nothing to bring forward. */
+/** A page's own look, said where it is: under its web component, wherever that is placed. */
+export const own = (tag: string, css: string) => `:root:has(${tag}) {\n${css}\n}`;
+
+/** The assembly, from the code that is everyone's now (by name): or why there is nothing to bring forward. */
 export function forward(now: Record<string, string | undefined>) {
-  const [sql, html] = [now["lists.sql"], now["page.html"]];
-  if (!sql || !html) throw new Error("there are no lists to bring forward");
-  if (!sql.includes("create view document")) throw new Error("its lists are a view of their own already");
-  const { code } = tasks(html, now["tasks.sql"]);
+  const code: Record<string, string> = {};
+  const old = now["lists.sql"]?.includes("create view document");
+  if (old) code["lists.sql"] = lists;
+  // a page's html, and its script, its web component; `page.html` is the page at `/`
+  for (const name of Object.keys(now).filter((n) => n.endsWith(".html"))) {
+    const stem = name.slice(0, -".html".length);
+    const tag = stem === "page" ? "home-page" : `${stem}-page`;
+    // what tasks put in lists' page is tasks' own script's to put there now
+    code[`${tag}.js`] = page(tag, apart(now[name]!), now[`${stem}.js`]);
+    code[name] = "";
+    if (now[`${stem}.js`] != null) code[`${stem}.js`] = "";
+    // its own look was drawn there alone: now everywhere, so it says where it is
+    if (now[`${stem}.css`] != null) code[`${stem}.css`] = own(tag, now[`${stem}.css`]!);
+  }
+  // an agent's words, the skill doc's
+  const md = Object.keys(now).filter((n) => n.endsWith(".md"));
+  if (md.length) {
+    const says = Object.entries(now).find(
+      ([n, c]) => n !== "skill.sql" && n.endsWith(".sql") && c?.includes("doc_skill"),
+    );
+    if (says) throw new Error(`${says[0]} says the skill doc already: write what ${md.join(", ")} say there`);
+    code["skill.sql"] = skill([
+      ...words(now["skill.sql"]),
+      ...md.map((n) => [n.slice(0, -".md".length), now[n]!] as [string, string]),
+    ]);
+    for (const n of md) code[n] = "";
+  }
+  if (!Object.keys(code).length) throw new Error("there is nothing to bring forward: it is as the library has it now");
+  // tasks, as they are written now, beside lists' page as it is now
+  if (old || now["tasks.sql"])
+    Object.assign(code, tasks(code["skill.sql"] ?? now["skill.sql"] ?? "", now["tasks.sql"]).code);
   return {
-    says: "Lists and tasks, each doc a view of its own: their SQL as lightsail now asks, and nothing else of the page changed.",
-    code: { ...code, "lists.sql": lists },
+    says: "The page as the library has it now: each doc a view of its own, the page a web component, and what an agent is told the skill doc; nothing else of the page changed.",
+    code,
   };
 }
 
@@ -28,7 +63,7 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const views = JSON.parse(await call("read_doc", { doc: "views" })) as { id: string; body: { code?: string } }[];
-  const now = Object.fromEntries(views.map((v) => [v.id, v.body.code]));
-  return call("add_thing", { doc: "drafts", kind: "a-draft", body: forward(now) });
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
+  const now = Object.fromEntries(code.map((v) => [v.id, v.body.code]));
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: forward(now) });
 }

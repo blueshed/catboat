@@ -51,7 +51,7 @@ function dial(ready: (ws: WebSocket) => void) {
   };
   ws.onmessage = (e) => {
     const said: Said = JSON.parse(e.data);
-    // what is said to a frame trying a change is its own, not this page's documents' (`lightsail/a-draft`)
+    // what is said to a frame trying an assembly is its own, not this page's docs' (`lightsail/an-assembly`)
     if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
     for (const d of docs) if (d.doc === said.doc) d.hear(said);
   };
@@ -137,8 +137,8 @@ export class LightsailDoc extends HTMLElement {
     if (state === "lost" || state === "out" || !send(await connect(), { doc, kind, id, body }))
       this.hear({ no: why || "That wasn’t sent: try again in a moment." } as Said);
   }
-  /** Say something on the page's socket beside its documents: a frame trying a change speaks so, by the page it
-   * is in (`lightsail/a-draft`). Answers whether it was said. */
+  /** Say something on the page's socket beside its documents: a frame trying an assembly speaks so, by the page
+   * it is in (`lightsail/an-assembly`). Answers whether it was said. */
   async say(m: object) {
     return send(await connect(), m);
   }

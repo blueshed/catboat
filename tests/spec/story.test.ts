@@ -1,4 +1,4 @@
-// examples/spec: the story in docs/spec-story.md, line by line. Peter at a page; Claude and Gemini each at the door,
+// examples/spec: its story (docs/spec-story.md until 12 Dec 2026; in git at 7311fb3), line by line. Peter at a page; Claude and Gemini each at the door,
 // each as itself.
 import { afterEach, expect, test } from "bun:test";
 

@@ -2,6 +2,90 @@
 
 ## [Unreleased]
 
+- **Review 018's addendum** (Gemini's second pass over `docs/spec.md`; Peter: "please read gemini's addendum to
+  018"), its six loose ends mended in the spec. The write is a thing added, edited or taken away, by a person or
+  their agent, and the websocket's message has no key on an add and `null` fields on a removal. Code is one thing:
+  migrations, web components and styles by name, what an assembly holds and, approved, what is everyone's; to approve
+  is to make an assembly everyone's, and a name given nothing is taken away. The approval takes an assembly that
+  passed its trial, and the trial gives the rows each table lost or gained, and the tables new. The query says a
+  doc's view is `doc_` and its what's first word; the delta takes a write that changed the tables, and a refusal or a
+  write that changed nothing goes no further. The trial fails an assembly after which the store answers no `members`
+  or `code` doc, or not every assembly waiting (it said "from the page"). A link of the app's own, carried in a
+  page's address, is said beside a person's and an agent's. And the query, again, says how writes meet: one at a
+  time, in the order they arrive; different fields of one thing both stand, the same field the later, unless the
+  app's trigger checks what the writer was shown, as an approval does.
+- **An assembly is a migration, web components and styles, and nothing else** (Peter: "this is really bad: Todo 93
+  is still open, so the spec and the library disagree"; todo 93 fixed). The library no longer takes a page's html
+  (`page.html`) or an agent's words (`lists.md`) as code: written with something in it, either is refused in words.
+  A page is a web component: `lightsail/code` places the element named for the page's path (`<home-page>` at `/`,
+  `<customer-page>` at `/customer`), and the web component that defines it (`home-page.js`) draws what the page
+  holds just before itself, as the body's own, so `page.css` and an app's stylesheet lay it out as they did. What an agent is told of the app is its migration's, the `skill` doc, which the door
+  read already. `code` is its migrations, then its styles, then its web components; a bearer who isn't a member reads
+  the web components and styles. A store from before shows what it held of either as `a-leftover`, until an
+  assembly takes it away with `""`. Blank's assemblies are written so (`examples/blank/as-code.ts`): lists' words are
+  its `skill.sql`, and its page `home-page.js`; tasks put their words beside lists' and their places beside lists'
+  page by a script of their own that imports it, so approving tasks reloads no page; Northwind's two pages are two
+  web components, its words its `skill` doc's after whom an agent works for, and a customer's look is said under
+  `customer-page`. `blank:forward` brings a store from before forward by one assembly, as a person approves it: a
+  page's html and script its web component, its own look said under it, its words the `skill` doc, and what they
+  were taken away. Its test starts from a store made by the library's SQL as it was at `7311fb3`, as live blank's
+  was. An assembly's row shows its code under `::part(code)`, each in `::part(lines)`. The spec, the guide,
+  CLAUDE.md, what an agent is told at the door and the skill's `reference/blank.md` say so, and the spec's note that
+  the library still took them is gone.
+- **The docs are the spec, the guide and what is deferred** (Gemini's tidy-up). `docs/architecture.md`,
+  `docs/cafe-spec.md`, `docs/members-ui-spec.md`, `docs/spec-story.md` and `docs/things-in-things.md` are gone (in git
+  at `7311fb3`); `docs/deferred.md` is held to the spec's words (`doc_` views, docs, `lightsail`, not `simple`). What
+  pointed at them points at the spec or the guide, and the café's and spec's story tests say where their stories
+  were. The open todos name the library's files as they are now (`src/assemblies.ts`, `src/code.ts`,
+  `src/an-assembly.ts`), area `assemblies`, and say an assembly where they said a draft or a change (44, 52, 59, 77,
+  78, 88), each note keeping what it said.
+- **Assemblies, everywhere** (Peter: "then use it consistently throughout the project"; todo 90 fixed). The library
+  says what the spec says: `lightsail/assemblies` (`assemblies(db, sql)`, was `lightsail/views`), the doc `code` (was
+  `views`), each a thing of its kind (was one `a-view`; what they are now is the line above), drawn by `lightsail/code`; the doc `assemblies` and its row `<an-assembly>` (`lightsail/an-assembly`, was
+  `drafts` and `<a-draft>`); and the tables `assembly`, `assembly_code` and `assembly_live` (were `view_draft`,
+  `view_code` and `view_live`). Its refusals and what an agent is told at the door (`src/assemblies.md`) say an
+  assembly, its parts and its migration; blank's corner says "1 assembly". A store is brought forward by a step,
+  "assemblies, not views and drafts", tried where SQLite checks a rename: a test starts from the library's own SQL as
+  it was at `7311fb3` (`tests/core/before/`), and a store made by blank at `7311fb3`, with lists, aisles and tasks
+  approved and one waiting, came forward whole: its 18 parts drawn by their kinds, the one waiting tried again and
+  approved, a write heard, nothing of the old names left. The steps already run keep the names they were run under.
+  The README, CLAUDE.md, the guide (its section is the building loop now), the architecture, both skills (the
+  lightsail skill's `reference/blank.md` is "Grown from blank") say it too. Todo 93 is narrowed to what is left: the library takes a page and an agent's
+  words as parts of their own. Live blank's store takes the step when `live` moves.
+- **Review 018** (Gemini, `feedback/018-7311fb3.md`, of the spec's two loops; Peter: "spec.md is not consistent -
+  please read gemini's feedback"), every finding mended in `docs/spec.md`. An assembly is a migration, web components
+  and their styles everywhere, so the app, again gives each page its web components and styles, and an agent reads
+  what a migration says as any doc; the library's page and words as parts of their own are todo 93. The building
+  loop names `code` and `assemblies`, not `views` and `drafts`. A link is said to be the one word lightsail shares
+  with the browser. A migration is its steps, and its queries, triggers and rules, in the words and at the
+  approval alike. A page names the what of each doc, and so does a route. A handler is `on` and letters, and a field
+  named `key` makes no attribute. Said now: a write refused while the page is lost or out, never kept; links asked
+  again after a write, before the publish, and a carried link by its address alone; an edit merged, a field sent as
+  `null` taken away; only an assembly's writer writes it again; a name given no code taken away; when there is none
+  to take back; the frame saying whether the page runs; which link opens a page and which the door, and that an
+  agent deals in no links; and how a file is named, kept, and passed to an agent.
+- **Nothing is left to be named** (Peter: "3 is the library - 2 is fine - 1 why are you not helping me - we have been
+  removing view since this process started"). An assembly's parts are named as Peter named them, its migration, web components and styles (Peter: "Can we
+  not use migration, web component or style?"), and nothing else: what the page holds is a web component's, and an agent's words are the migration's
+  (todo 93); what lets
+  someone in stays a link; lightsail's own TypeScript and SQL is the library. The spec's "Still to be named" is
+  gone. What the library still calls views is todo 90.
+- **The spec has two loops: runtime and building** (Peter: "first extend spec.md to cover blank and assembly - it is
+  another loop - then we have describe both runtime and building"). The runtime loop is the twelve phases as they
+  were. The building loop is six, from blank: the app as it stands, the assembly, the trial (on a copy of the
+  store), the frame (the page as it would be), the approval (a person's alone), and the app, again (every open page
+  and agent has it, and every assembly waiting is tried again), back to the app as it stands. It rides the runtime
+  loop, its writes on `drafts` and what is everyone's published on `views`, and asks it for nothing new. Blank is
+  one of the words. Code kept in the store is no longer beside the loop: its 16 todos name the building loop's
+  phases now, each note saying it was `code` (49, blank's look, is `apps`). The picture draws both loops
+  (`docs/spec.ts`), and its test holds each loop's phases in order and every phase's name to one place.
+- **An assembly, and its migration, are lightsail's words** (Peter: "an assembly is a migration, a web component and
+  styles - it is the unit of delta to blank", then "the sql change is commonly called a migration since it encapsulates
+  many statements"). An assembly is what an app is grown from blank by: a migration, a web component and its
+  styles, tried on a copy of the store, approved and taken back as one. Its migration is its SQL, many
+  statements as one: its steps, run once, and its docs' views and triggers, run at every start. It fills the first
+  of the words still to be named ("a change", proposed "a revision"); it isn't the delta, phase 9's word. The rest
+  of lightsail still says a change and a draft: todo 93.
 - **A blank page from before each doc was a view of its own is brought forward by one change** (Peter: "perhaps we
   should update live", then "Yes, copy it" and "Yes, add and commit"). Live blank's lists and tasks SQL make
   `document` themselves; on `main` lightsail makes it of every `doc_` view, so, started there, live blank shows

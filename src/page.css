@@ -395,26 +395,26 @@ a-link[ended]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
-/* a change: what it says, whose, and what may be done with it; what it did on a copy; beneath, its views' names, which open their code */
-a-draft {
+/* an assembly waiting: what it says, whose, and what may be done with it; what it did on a copy; beneath, its parts' names, which open their code */
+an-assembly {
   flex-wrap: wrap;
   gap: 0.25rem;
   font-size: 0.85rem;
 }
 /* what it says has a line of its own, however long; whose it is and what may be done stand beneath it */
-a-draft {
+an-assembly {
   align-items: center;
 }
-a-draft::part(words) {
+an-assembly::part(words) {
   flex: 1 0 100%;
   font-weight: 600;
 }
-a-draft::part(whose) {
+an-assembly::part(whose) {
   margin-inline-end: auto;
 }
 /* Try and Approve look like the buttons they are, and Approve is the one that makes it everyone's */
-a-draft::part(try),
-a-draft::part(approve) {
+an-assembly::part(try),
+an-assembly::part(approve) {
   inline-size: auto;
   min-block-size: var(--target);
   padding: 0.15rem 0.8rem;
@@ -423,20 +423,20 @@ a-draft::part(approve) {
   border: 1px solid var(--line);
   border-radius: 1rem;
 }
-a-draft::part(approve) {
+an-assembly::part(approve) {
   color: Canvas;
   background: var(--blue);
   border-color: var(--blue);
 }
-a-draft:not([mine="1"])::part(drop) {
+an-assembly:not([mine="1"])::part(drop) {
   display: none;
 }
-a-draft::part(tried) {
+an-assembly::part(tried) {
   flex: 1 0 100%;
   opacity: 0.75;
 }
 /* tried: the page with it, in a frame, over this one */
-a-draft::part(trying) {
+an-assembly::part(trying) {
   box-sizing: border-box;
   inline-size: min(64rem, 100vw - 2rem);
   block-size: min(48rem, 100dvh - 2rem);
@@ -447,10 +447,10 @@ a-draft::part(trying) {
   background: Canvas;
   color: CanvasText;
 }
-a-draft::part(trying)::backdrop {
+an-assembly::part(trying)::backdrop {
   background: color-mix(in srgb, CanvasText 25%, transparent);
 }
-a-draft::part(bar) {
+an-assembly::part(bar) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -459,7 +459,7 @@ a-draft::part(bar) {
   padding: 0 0.75rem;
   border-block-end: 1px solid var(--line);
 }
-a-draft::part(trying-words) {
+an-assembly::part(trying-words) {
   flex: 1;
   overflow: hidden;
   font-weight: 600;
@@ -467,27 +467,27 @@ a-draft::part(trying-words) {
   white-space: nowrap;
 }
 /* what the page did with it, once settled: quiet while it runs, red if it fails */
-a-draft::part(ran) {
+an-assembly::part(ran) {
   font-size: 0.8rem;
   opacity: 0.7;
 }
-a-draft::part(fails) {
+an-assembly::part(fails) {
   color: light-dark(#b3261e, #ff8a80);
   opacity: 1;
 }
-a-draft::part(page) {
+an-assembly::part(page) {
   display: block;
   inline-size: 100%;
   block-size: calc(100% - 2.75rem);
   border: 0;
 }
-a-draft::part(draft) {
+an-assembly::part(code) {
   flex: 1 0 100%;
   min-inline-size: 0;
   padding-block-end: 0.3rem;
   opacity: 0.75;
 }
-a-draft::part(code) {
+an-assembly::part(lines) {
   max-block-size: 14rem;
   overflow: auto;
   margin: 0.25rem 0 0;

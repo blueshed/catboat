@@ -1,6 +1,6 @@
-// Aisles, as one change on a blank page that has lists (`docs/things-in-things.md`): an aisle is a thing of
+// Aisles, as one assembly on a blank page that has lists (a thing in a thing, `docs/spec.md`): an aisle is a thing of
 // a list's, and it holds its items. A step makes the table and an item's key to it; lists' SQL says each aisle
-// in a list's document, holding its items, and lets an item be put in an aisle by its name; an element draws an
+// in a list's doc, holding its items, and lets an item be put in an aisle by its name; an element draws an
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
 // look. An item in no aisle stands in the list as it did.
 
@@ -10,7 +10,7 @@ const at = (what: string) => (text: string, where: string, put: string) => {
   return text.replace(where, put);
 };
 
-/** The change, from lists' SQL and its item's element, as they are everyone's now. */
+/** The assembly, from lists' SQL and its item's element, as they are everyone's now. */
 export function aisles(lists: string, item: string) {
   // an item says the name of its aisle, as a row of its own and held in its aisle alike
   const said = "json_object('text', i.text, 'done', i.done, 'file', i.file";
@@ -124,7 +124,7 @@ an-aisle::part(name) {
 }
 
 /** Write aisles in, as an agent would, through the door of an agent's link: lists' SQL read from the store as
- * it is now, and aisles proposed as one change beside it. Answers what the door says. */
+ * it is now, and aisles proposed as one assembly beside it. Answers what the door says. */
 export async function write(door: string) {
   const call = async (name: string, args: object) => {
     const res = await fetch(door, {
@@ -133,9 +133,9 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const views = JSON.parse(await call("read_doc", { doc: "views" })) as { id: string; body: { code?: string } }[];
-  const [lists, item] = ["lists.sql", "an-item.js"].map((id) => views.find((v) => v.id === id)?.body.code);
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
+  const [lists, item] = ["lists.sql", "an-item.js"].map((id) => code.find((v) => v.id === id)?.body.code);
   if (!lists || !item)
     throw new Error("there are no lists to put aisles in: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "drafts", kind: "a-draft", body: aisles(lists, item) });
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: aisles(lists, item) });
 }

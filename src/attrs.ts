@@ -1,5 +1,5 @@
-// One mapping from a thing's id and body to its element, used on the server and in the page
-// (`docs/things-in-things.md`):
+// One mapping from a thing's id and body to its element, used on the server and in the page (`docs/spec.md`,
+// runtime 3 and 4, its JSON and the DOM):
 // - a field that is words or a number is an attribute;
 // - a field that is a thing (it says its `kind` and `id`) is a child element;
 // - a field that is a list of things is children, in the list's order;
@@ -46,7 +46,7 @@ export function attrs(id: string | number, body: Record<string, unknown> | null)
 }
 
 /** A thing a document says twice, at any depth, with bodies that differ: which it is would be whichever came
- * last, so it is a fault in the view (said where a change is tried: `lightsail/views`). */
+ * last, so it is a fault in the doc's query (said where an assembly is tried: `lightsail/assemblies`). */
 export function twice(things: Held[]): Held | undefined {
   const said = new Map<string, string>();
   const walk = (list: Held[]): Held | undefined => {

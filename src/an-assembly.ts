@@ -1,39 +1,39 @@
-// A change, drawn: one row, for the page of an app whose views are in its store (`lightsail/views`). Try opens
-// the page as it would be with the change, in a frame: a frame of no origin of its own (`sandbox`), so what the
-// change runs there can't reach this page, its link, or its socket. The frame's socket is this page's
-// (`src/frame.ts`): what it says goes on this page's socket marked as the change's, and the server answers
-// from a copy of the store of this person's own, with the change made. Nothing in this page runs it.
+// An assembly waiting, drawn: one row, for the page of an app grown from blank (`lightsail/assemblies`). Try opens
+// the page as it would be with the assembly, in a frame: a frame of no origin of its own (`sandbox`), so what the
+// assembly runs there can't reach this page, its link, or its socket. The frame's socket is this page's
+// (`src/frame.ts`): what it says goes on this page's socket marked as the assembly's, and the server answers
+// from a copy of the store of this person's own, with the assembly made. Nothing in this page runs it.
 import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +
     `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Try</button>` +
     `<button part="does approve" title="Make it everyone’s: every page has it at once">Approve</button>` +
-    drop("Take this change away") +
+    drop("Take this assembly away") +
     `<small part="tried"></small>` +
-    `<details part="draft"><summary part="names"></summary><pre part="code"></pre></details>` +
-    `<dialog part="trying" aria-label="The page, with this change"><form method="dialog" part="bar">` +
+    `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
+    `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
     `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button></form>` +
-    `<iframe part="page" sandbox="allow-scripts" title="The page, with this change"></iframe></dialog>`,
+    `<iframe part="page" sandbox="allow-scripts" title="The page, with this assembly"></iframe></dialog>`,
 );
 
 /** The frame's script, from this page's server, read once: a frame of no origin can't fetch it itself. */
 let script: Promise<string> | undefined;
 const framed = () => (script ??= fetch("/_try.js").then((r) => r.text()));
 
-/** How this page looks, by its stylesheets (not what a view has put in it: the frame draws its own views). */
+/** How this page looks, by its stylesheets (not the styles an assembly has put in it: the frame draws its own). */
 const looks = () =>
   [...document.styleSheets]
     .filter((sheet) => sheet.ownerNode?.nodeName === "LINK")
     .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
     .join("\n");
 
-/** A change: what it says it does; whose it is, and the agent that wrote it; what it did on a copy of the store;
- * Try opens the page with it, in a frame; Approve makes the version shown everyone's; × takes away one of mine;
- * and beneath, the names of its views, which open their code. */
-export class ADraft extends Thing {
+/** An assembly: what it says it does; whose it is, and the agent that wrote it; what it did on a copy of the
+ * store; Try opens the page with it, in a frame; Approve makes the version shown everyone's; × takes away one of
+ * mine; and beneath, the names of its code, which open it. */
+export class AnAssembly extends Thing {
   static observedAttributes = ["says", "by", "via", "code", "tried", "version"];
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
@@ -62,13 +62,13 @@ export class ADraft extends Thing {
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
     this.$("tried").textContent = this.getAttribute("tried") ?? "";
     this.$("names").textContent = names.join(", ");
-    this.$("code").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
+    this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
   }
   disconnectedCallback() {
     this.hide();
   }
 
-  /** What the frame says, said on this page's socket as this change's; and what is said back, passed to it. */
+  /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it. */
   readonly #heard = (e: MessageEvent) => {
     if (e.source !== this.#frame.contentWindow) return;
     if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: Number(this.getAttribute("key")) });
@@ -84,14 +84,14 @@ export class ADraft extends Thing {
     if (String(id) === this.getAttribute("key")) this.#frame.contentWindow?.postMessage({ said }, "*");
   };
 
-  /** Open the page with this change, in its frame. */
+  /** Open the page with this assembly, in its frame. */
   async show() {
     addEventListener("message", this.#heard);
     addEventListener("try", this.#told);
     this.#dialog.showModal();
     await this.draw();
   }
-  /** Draw the frame anew: a page of this one's look, its views as the copy says, and the frame's script; the
+  /** Draw the frame anew: a page of this one's look, its code as the copy says, and the frame's script; the
    * page it tries is the one it was opened on (`data-page`: a frame's own address is none). */
   async draw() {
     this.$("ran").textContent = "Running it…";
@@ -99,7 +99,7 @@ export class ADraft extends Thing {
     const js = (await framed()).replaceAll("</script", "<\\/script");
     this.#frame.srcdoc =
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
-      `<lightsail-doc id="views" doc="views"></lightsail-doc><p id="no" role="status"></p>` +
+      `<lightsail-doc id="code" doc="code"></lightsail-doc><p id="no" role="status"></p>` +
       `<script type="module">${js}</script></body></html>`;
   }
   /** Closed: nothing more is said to it, or for it. */
@@ -110,4 +110,4 @@ export class ADraft extends Thing {
     if (this.#dialog.open) this.#dialog.close();
   }
 }
-define("a-draft", ADraft);
+define("an-assembly", AnAssembly);

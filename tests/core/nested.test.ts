@@ -1,4 +1,4 @@
-// A thing in a thing (`docs/things-in-things.md`): a body's field that is a thing is a child element, and
+// A thing in a thing (`docs/spec.md`, runtime 3 and 4): a body's field that is a thing is a child element, and
 // a list of things is children. On the server, with a store of its own: drawn so in the filled page, and each
 // thing told by who it is wherever it stands. On the page, in happy-dom: drawn, told, and written from inside.
 import { Database } from "bun:sqlite";

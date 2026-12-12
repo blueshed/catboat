@@ -1,33 +1,54 @@
-// A blank page written before each doc was a view of its own: its lists' and tasks' SQL made `document` (as live
-// blank's did on 12 Dec 2026, kept in `before/`). Started now, it shows nobody its lists or tasks, though every row
-// is kept; the change `blank:forward` writes, approved, shows them again, and a write is heard again.
+// A blank page written by the library as it was at 7311fb3 (12 Dec 2026, as live blank was): its lists' and tasks'
+// SQL made `document`, which lightsail now makes of every `doc_` view; and it held a page's html (`page.html`), its
+// script (`page.js`) and an agent's words (`lists.md`, `tasks.md`) as code. Started now, it shows nobody its lists
+// or tasks, though every row is kept, and what the library takes no more is left over; the assembly
+// `blank:forward` writes, approved, shows them again, the page a web component and the words the skill doc, and a
+// write is heard again.
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { folder } from "lightsail/files";
+import { members } from "lightsail/members";
 
+import { words } from "../../examples/blank/as-code.ts";
 import { forward, write } from "../../examples/blank/forward.ts";
 import { blank } from "../../examples/blank/server.ts";
 import lists from "../../examples/lists/lists.sql" with { type: "text" };
 
 const dir = `${tmpdir()}/lightsail-blank-forward-${process.pid}`;
+const before = (name: string) => Bun.file(new URL(`before/${name}`, import.meta.url)).text();
+const was = (name: string) => Bun.file(new URL(`../core/before/${name}`, import.meta.url)).text();
+
+// the store as 7311fb3's library made it, lists and tasks approved in it
+{
+  const old = new Database(`${dir}.sqlite`);
+  members(old, `${await was("views.sql")}\n;\n${await was("views.rules.sql")}`, { root: "foo" });
+  old.run(`insert into view_draft (says, by, approved, approver, turn, tried)
+    values ('Lists and tasks, as live blank had them.', 1, 'then', 1, 1, 'It runs.')`);
+  const code = {
+    "lists.sql": await before("lists.sql"),
+    "tasks.sql": await before("tasks.sql"),
+    "page.html": await before("page.html"),
+    "page.js": `const $ = (id) => document.getElementById(id);`,
+    "lists.md": "Lists, shared by their maker.",
+    "tasks.md": "Tasks, as they were told.",
+  };
+  for (const [name, text] of Object.entries(code)) {
+    old.run(`insert into view_code (draft, name, code) values (1, ?, ?)`, [name, text]);
+    old.run(`insert into view_live (name, draft) values (?, 1)`, [name]);
+  }
+  old.close();
+}
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
 const door = `http://localhost:${server.port}${writer}`;
-const before = (name: string) => Bun.file(new URL(`before/${name}`, import.meta.url)).text();
-const docs = () => s.list(1).filter((d) => d !== "drafts");
+const docs = () => s.list(1).filter((d) => d !== "assemblies");
 const mine = (doc: string) => {
   const things = s.open(1, doc);
   s.close(1, [doc]);
   return things;
 };
-/** A change written by the first member, and approved by them. */
-function approved(body: object) {
-  s.write(1, { doc: "drafts", kind: "a-draft", body } as never);
-  const d = db.query<{ id: number; version: number }, []>(`select id, version from view_draft where approved is null`);
-  const { id, version } = d.get()!;
-  s.write(1, { doc: "drafts", kind: "a-draft", id, body: { approved: version } });
-}
 
 afterAll(() => {
   server.stop(true);
@@ -36,46 +57,75 @@ afterAll(() => {
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
-test("a page from before shows nobody its lists or tasks, though their rows are kept", async () => {
-  const code = { "lists.sql": await before("lists.sql"), "tasks.sql": await before("tasks.sql") };
-  approved({
-    says: "Lists and tasks, as live blank had them.",
-    code: { ...code, "page.html": await before("page.html") },
-  });
+test("a page from before shows nobody its lists or tasks, though their rows are kept, and its html and words are left over", () => {
   db.run(`insert into list (name, maker) values ('Food', 1)`);
   db.run(`insert into item (list, text) values (1, 'cheese @dairy')`);
   db.run(`insert into task (name, maker) values ('Mowing', 1)`);
-  expect(docs()).toEqual(["members", "views"]);
+  expect(docs()).toEqual(["code", "members"]);
   expect(() => s.write(1, { doc: "lists", kind: "a-list", body: { name: "More" } } as never)).toThrow();
+  expect(
+    mine("code")
+      .filter((t) => t.kind === "a-leftover")
+      .map((t) => t.id),
+  ).toEqual(["lists.md", "page.html", "tasks.md"]);
 });
 
-test("brought forward by one change, approved: its lists and tasks are seen, and written, again", async () => {
+test("brought forward by one assembly, approved: its lists and tasks are seen, and written, again", async () => {
   expect(await write(door)).toContain("It runs on a copy of the store");
-  const d = db.query<{ id: number; version: number }, []>(`select id, version from view_draft where approved is null`);
+  const d = db.query<{ id: number; version: number }, []>(`select id, version from assembly where approved is null`);
   const { id, version } = d.get()!;
-  const names = db.query<{ name: string }, [number]>(`select name from view_code where draft = ? order by name`);
-  // tasks as written now, and lists' SQL: nothing else of the page
+  const names = db.query<{ name: string }, [number]>(`select name from assembly_code where assembly = ? order by name`);
+  // tasks as written now, lists' SQL, the page a web component and the words the skill doc; what they were taken
+  // away; nothing else of the page
   expect(names.all(id).map((n) => n.name)).toEqual([
     "a-step.js",
     "a-task.js",
+    "home-page.js",
+    "lists.md",
     "lists.sql",
     "page.html",
+    "page.js",
+    "skill.sql",
     "tasks.css",
     "tasks.js",
     "tasks.md",
     "tasks.sql",
     "the-task.js",
   ]);
-  s.write(1, { doc: "drafts", kind: "a-draft", id, body: { approved: version } });
-  expect(docs()).toEqual(["list/1", "lists", "members", "task/1", "tasks", "views", "wall"]);
+  const held = (name: string) =>
+    db
+      .query<{ code: string }, [number, string]>(`select code from assembly_code where assembly = ? and name = ?`)
+      .get(id, name)!.code;
+  expect(["page.html", "page.js", "lists.md", "tasks.md"].map(held)).toEqual(["", "", "", ""]);
+  // lists' page holds what it held but tasks' places, which tasks' own script puts beside it now
+  expect(held("home-page.js")).not.toContain("Tasks");
+  expect(held("home-page.js")).toContain(`<lightsail-doc id="lists" doc="lists">`);
+  expect(words(held("skill.sql"))).toEqual([
+    ["lists", "Lists, shared by their maker."],
+    ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
+  ]);
+  s.write(1, { doc: "assemblies", kind: "an-assembly", id, body: { approved: version } });
+  expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "wall"]);
+  expect(mine("code").filter((t) => t.kind === "a-leftover")).toEqual([]);
   expect(mine("list/1").map((t) => t.body?.text ?? t.body?.name)).toEqual(["Food", "cheese @dairy"]);
   s.write(1, { doc: "lists", kind: "a-list", body: { name: "More" } } as never);
   expect(mine("lists").map((t) => t.body?.name)).toEqual(["Food", "More"]);
 });
 
-test("there is nothing to bring forward where there are no lists, or they are views of their own already", () => {
-  expect(() => forward({})).toThrow("there are no lists to bring forward");
-  expect(() => forward({ "lists.sql": lists, "page.html": "<nav></nav>" })).toThrow(
-    "its lists are a view of their own already",
+test("there is nothing to bring forward where it is as the library has it now", () => {
+  expect(() => forward({})).toThrow("there is nothing to bring forward: it is as the library has it now");
+  expect(() => forward({ "lists.sql": lists, "home-page.js": "1" })).toThrow("there is nothing to bring forward");
+  // a page of its own is its web component, and its own look said under it
+  expect(forward({ "customer.html": "<p>", "customer.css": "p {}" }).code).toEqual({
+    "customer-page.js": expect.stringContaining(`lightsail.define("customer-page"`),
+    "customer.html": "",
+    "customer.css": ":root:has(customer-page) {\np {}\n}",
+  });
+  // what a page holds is held as it was written, whatever it says
+  const said = forward({ "page.html": "<p>`a` ${b} \\</p>" }).code["home-page.js"]!;
+  expect(said).toContain("const HTML = `<p>\\`a\\` \\${b} \\\\</p>`;");
+  // words the app's migration says in a skill doc of its own are written there, not beside it
+  expect(() => forward({ "app.sql": "create view doc_skill", "app.md": "x" })).toThrow(
+    "app.sql says the skill doc already: write what app.md say there",
   );
 });

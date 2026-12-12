@@ -1,10 +1,10 @@
-// The page inside a frame trying a change (`lightsail/a-draft`): a frame of no origin of its own, with nothing
-// of the page that holds it but what it is told. Its socket is that page: what it says is passed on, marked as
-// the change's, and what is said to it is passed back. So it is drawn from a copy of the store with the change
-// made, and its documents and their elements are lightsail's as anywhere.
+// The page inside a frame trying an assembly (`lightsail/an-assembly`): a frame of no origin of its own, with
+// nothing of the page that holds it but what it is told. Its socket is that page: what it says is passed on,
+// marked as the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the
+// assembly made, and its docs and their elements are lightsail's as anywhere.
 import "./relay.ts";
 import "./lightsail-doc.ts";
-import "./a-view.ts";
+import { Part } from "./code.ts";
 import "./the-members.ts";
 
 addEventListener("no", (e) => (document.getElementById("no")!.textContent = (e as CustomEvent).detail));
@@ -19,13 +19,13 @@ addEventListener("click", (e) => {
   location.hash = href;
 });
 
-// What fails as the page runs with the change: a script that throws, a promise refused, a view that won't run.
-// Once every document it opened is said whole, and then at the page's first idle, it is said to the draft: it
+// What fails as the page runs with the assembly: a script that throws, a promise refused, a web component that
+// won't run. Once every doc it opened is said whole, and then at the page's first idle, it is said to the assembly: it
 // runs, or what failed. Nothing said means the page never got so far.
 const failed: string[] = [];
 addEventListener("error", (e) => {
   const { message, filename } = e as ErrorEvent;
-  // named by the view it came from (each is run under its name), in the words a person reads
+  // named by the script it came from (each is run under its name), in the words a person reads
   const from = filename?.slice(filename.lastIndexOf("/") + 1);
   failed.push(`${from ? `${from}: ` : ""}${message.replace(/^Uncaught /, "")}`);
 });
@@ -33,7 +33,7 @@ addEventListener("unhandledrejection", (e) => {
   const why = (e as PromiseRejectionEvent).reason;
   failed.push(String(why?.message ?? why));
 });
-addEventListener("no", (e) => (e.target as Element).localName === "a-view" && failed.push((e as CustomEvent).detail));
+addEventListener("no", (e) => e.target instanceof Part && failed.push((e as CustomEvent).detail));
 let said = false;
 const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
 addEventListener("opened", () =>

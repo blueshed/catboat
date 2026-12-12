@@ -1,0 +1,101 @@
+-- What a write to `assemblies` means beneath it, on `doc_assemblies`: run after the app's SQL. `code` is read,
+-- never written: an assembly is written as a whole, in `assemblies`. Who may approve is the app's to say, by a
+-- trigger of its own `before update of approved on assembly` (`new.approver` is who would): with none, any person
+-- may. What an assembly's migration does to the tables is run by `lightsail/assemblies` when it is approved (SQL
+-- can't change the shape of a store from within a write), and tried on a copy of the store each time it is
+-- written.
+
+-- An assembly written: what it says it does, and its code by name (`code`: `{"an-item.js": "…", "aisles.css": "…"}`):
+-- a migration, web components and styles, and nothing else. What a store from before holds of a page's html or an
+-- agent's words is taken away by naming it `""`. It is tried on a copy of the store at once, and in a frame by
+-- whoever asks. `via` is the agent that wrote it.
+create trigger write_assembly instead of insert on doc_assemblies
+when new.doc = 'assemblies' and new.kind = 'an-assembly' and new.body ->> 'undo' is null begin
+  select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
+    where json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code'));
+  select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the skill doc of its migration')
+    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md') and coalesce(value, '') <> '');
+  insert into assembly (says, by, via)
+    select new.body ->> 'says', a.member, (select label from member_links where who = new.who and label is not null)
+    from asks a where a.who = new.who;
+  insert into assembly_code (assembly, name, code)
+    select (select max(id) from assembly), key, coalesce(value, '') from json_each(new.body, '$.code');
+end;
+
+-- Written again by whoever wrote it, it is the same assembly, a version on: its code is what it says now (a name
+-- left out is no longer in it; '' still takes one away), and it is tried again.
+create trigger write_assembly_again instead of update on doc_assemblies
+when old.kind = 'an-assembly' and new.body ->> 'approved' is null
+  and (new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says') begin
+  select raise(abort, 'an assembly is written again by whoever wrote it') where not old.body ->> 'mine';
+  select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
+    where new.body -> 'code' is not old.body -> 'code'
+      and (json_type(new.body, '$.code') is not 'object' or not exists (select 1 from json_each(new.body, '$.code')));
+  select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the skill doc of its migration')
+    where exists (select 1 from json_each(new.body, '$.code') where (key glob '*.html' or key glob '*.md') and coalesce(value, '') <> '');
+  delete from assembly_code where assembly = old.id and new.body -> 'code' is not old.body -> 'code';
+  insert into assembly_code (assembly, name, code)
+    select old.id, key, coalesce(value, '') from json_each(new.body, '$.code') where new.body -> 'code' is not old.body -> 'code';
+  update assembly set says = new.body ->> 'says', version = version + 1, tried = null,
+    via = (select label from member_links where who = old.who and label is not null),
+    at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    where id = old.id;
+end;
+
+-- Approved, an assembly is everyone's: every page has it at once, and its steps are run (by
+-- `lightsail/assemblies`, in the same transaction). Approve says the version it was shown: one written again since is refused. It is a
+-- person's to say, never an agent's.
+create trigger approve_assembly instead of update on doc_assemblies
+when old.kind = 'an-assembly' and new.body ->> 'approved' is not null begin
+  select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
+  select raise(abort, 'an assembly is approved, or written again: not both at once')
+    where new.body -> 'code' is not old.body -> 'code' or new.body ->> 'says' is not old.body ->> 'says';
+  select raise(abort, 'it has been written again since: look at it again') where new.body ->> 'approved' is not old.body ->> 'version';
+  select raise(abort, 'it failed on a copy of the store: it is written again first') where old.body ->> 'tried' is null or old.body ->> 'tried' glob 'It fails*';
+  update assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+    approver = (select member from asks where who = old.who),
+    turn = (select coalesce(max(turn), 0) + 1 from assembly)
+    where id = old.id;
+  delete from assembly_live where name in (select name from assembly_code where assembly = old.id and code = '');
+  insert or replace into assembly_live (name, assembly)
+    select name, assembly from assembly_code where assembly = old.id and code <> '' and name not glob '*.step.sql';
+end;
+
+-- Taken back: the last assembly approved, by an assembly that puts back what was everyone's before it. It is
+-- approved as any assembly is. Its steps aren't taken back: what they made of the tables stays.
+create trigger undo_assembly instead of insert on doc_assemblies
+when new.doc = 'assemblies' and new.kind = 'an-assembly' and new.body ->> 'undo' is not null begin
+  select raise(abort, 'nothing has been approved to take back') where not exists (select 1 from assembly where turn is not null);
+  select raise(abort, 'the last assembly approved had only steps, and what they made of the tables stays')
+    where not exists (select 1 from assembly_code where name not glob '*.step.sql'
+      and assembly = (select id from assembly where turn = (select max(turn) from assembly)));
+  insert into assembly (says, by, via)
+    select 'Takes back: ' || coalesce(l.says, 'an assembly') ||
+        iif(exists (select 1 from assembly_code where assembly = l.id and name glob '*.step.sql'), ' (what its steps made of the tables stays)', ''),
+      a.member, (select label from member_links where who = new.who and label is not null)
+    from asks a, (select id, says from assembly where turn = (select max(turn) from assembly)) l
+    where a.who = new.who;
+  insert into assembly_code (assembly, name, code)
+    select (select max(id) from assembly), c.name, coalesce((
+        select p.code from assembly_code p join assembly d on d.id = p.assembly
+        where p.name = c.name and d.turn < l.turn order by d.turn desc limit 1), '')
+    from (select id, turn from assembly where turn = (select max(turn) from assembly)) l
+    join assembly_code c on c.assembly = l.id and c.name not glob '*.step.sql';
+end;
+
+create trigger drop_assembly instead of delete on doc_assemblies
+when old.kind = 'an-assembly' begin
+  select raise(abort, 'an assembly is taken away by whoever wrote it') where not old.body ->> 'mine';
+  delete from assembly_code where assembly = old.id;
+  delete from assembly where id = old.id;
+end;
+
+-- A member removed: their assemblies not yet approved go. What they wrote that is everyone's
+-- stays, by nobody.
+drop trigger if exists assembly_member_leaves;
+create trigger assembly_member_leaves before delete on member begin
+  delete from assembly_code where assembly in (select id from assembly where by = old.id and approved is null);
+  delete from assembly where by = old.id and approved is null;
+  update assembly set by = null where by = old.id;
+  update assembly set approver = null where approver = old.id;
+end;

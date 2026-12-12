@@ -1,18 +1,14 @@
-// Tasks, as one change on a blank page that has lists: little projects kept to be done again, shared by
+// Tasks, as one assembly on a blank page that has lists: little projects kept to be done again, shared by
 // whoever is in, each a wall of bricks (Peter's wall, as Can You? and medwyn's thinking had it). One thing is
 // kept of order: a step waits on another. Next and while are how a step is added, from the one selected:
 // next waits on it, a course down; while waits on what it waits on, a lane beside it. A step can be made to
 // wait on one more (a join). A step is ready once what it waits on is done, and is done in any order.
 //
 // Lists and tasks share the column; the open list or task stands beside it, or, with nothing open, the wall
-// of every task and how far it has got. Its SQL is its own (`tasks.sql`), its documents views of their own; and
-// lists' page is given its column and places.
-
-/** Put in, beside what is there: and what isn't there, said. */
-const at = (what: string) => (text: string, where: string, put: string) => {
-  if (!text.includes(where)) throw new Error(`${what} has no ${JSON.stringify(where)} for tasks to go by`);
-  return text.replace(where, put);
-};
+// of every task and how far it has got. Its migration is its own (`tasks.sql`), each doc a view of its own; its
+// script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an agent is
+// told of lists (`skill.sql`) is given its words.
+import { skill, words } from "./as-code.ts";
 
 /** When it was: the time today, the day before that. */
 const WHEN = `const when = (at) => {
@@ -278,26 +274,31 @@ const PLACES = `
       <lightsail-doc id="wall-tasks" doc="wall"></lightsail-doc>
     </section>`;
 
-/** Lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the
- * open list is, or the wall. A page given tasks before has its places made again. */
-const page = (html: string) => {
-  const before = html.indexOf(`\n    <main id="task" hidden>`);
-  if (before >= 0) return html.slice(0, before) + PLACES;
-  return [
-    ["<nav>", `<nav>\n      <h2>Lists</h2>`],
-    [
-      "</nav>",
-      `  <h2>Tasks</h2>
+/** What tasks put in lists' column: its name over lists, and the tasks under them. */
+const LISTS = `<h2>Lists</h2>`;
+const TASKS = `<h2>Tasks</h2>
       <lightsail-doc id="tasks" doc="tasks"></lightsail-doc>
-      <input id="new-task" placeholder="New task" aria-label="New task" />
-    </nav>`,
-    ],
-  ]
-    .reduce((html, [where, put]) => at("lists' page")(html, where!, put!), html)
-    .concat(PLACES);
+      <input id="new-task" placeholder="New task" aria-label="New task" />`;
+
+/** What lists' page held of tasks when tasks were put in its html (a store from before, `forward.ts`), taken out:
+ * tasks' own script puts them in now. */
+export const apart = (html: string) => {
+  const at = html.indexOf(`\n    <main id="task" hidden>`);
+  return (at >= 0 ? html.slice(0, at) : html)
+    .replace(`<nav>\n      ${LISTS}`, "<nav>")
+    .replace(`  ${TASKS}\n    </nav>`, "</nav>");
 };
 
-const PAGE = `const $ = (id) => document.getElementById(id);
+const PAGE = `import "./home-page.js";
+const $ = (id) => document.getElementById(id);
+// lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
+// list is, or the wall. Where there is no lists' page, there is no wall.
+const home = document.querySelector("home-page");
+const nav = home?.parentElement.querySelector(":scope > nav");
+if (!nav) throw new Error("there is no lists' page to put tasks beside");
+nav.insertAdjacentHTML("afterbegin", ${JSON.stringify(LISTS)});
+nav.insertAdjacentHTML("beforeend", ${JSON.stringify(TASKS)});
+home.insertAdjacentHTML("beforebegin", ${JSON.stringify(PLACES)});
 const task = $("the-task");
 const main = $("task");
 const bricks = () => [...task.querySelectorAll("a-step")];
@@ -910,16 +911,15 @@ const MD = `Tasks, kept to be done again, shared by whoever is in: each a wall o
 - One thing is kept of order: a step waits on another. A step is added next of one (it waits on that one), while one (it waits on what that one waits on), or on its own (it waits on nothing): \`add_thing {"doc": "task/1", "kind": "a-step", "body": {"name": "Boil kettle", "next": 1}}\`, or \`"while": 2\`.
 - \`edit_thing\` of a step: \`{"join": 3}\`, it waits on that one too (refused if that would have it wait on itself); \`{"unwait": 3}\`, it doesn't; \`{"done": 1}\`, only once all it waits on is done. Removed, what waited on it waits on what it waited on.`;
 
-/** The change, from lists' page as it is everyone's now; and, where tasks were kept before the wall (tasks.sql),
- * each step moved onto it. */
-export function tasks(html: string, before?: string) {
+/** The assembly, from what an agent is told of lists, as it is everyone's now; and, where tasks were kept before the
+ * wall (tasks.sql), each step moved onto it. */
+export function tasks(said: string, before?: string) {
   return {
     says: "Tasks beside lists, each a wall of steps: select a step and add next of it, or while it; a step can wait on one more. What is ready is done in any order, and a wall shows how far each task has got.",
     code: {
       ...(before?.includes("create table if not exists step (") ? { "wall.step.sql": MOVED } : {}),
       "tasks.sql": SQL,
-      "tasks.md": MD,
-      "page.html": page(html),
+      "skill.sql": skill([...words(said).filter(([name]) => name !== "tasks"), ["tasks", MD]]),
       "tasks.css": CSS,
       "tasks.js": PAGE,
       "a-task.js": A_TASK,
@@ -938,11 +938,11 @@ export async function write(door: string) {
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
-  const views = JSON.parse(await call("read_doc", { doc: "views" })) as { id: string; body: { code?: string } }[];
-  const [lists, html, before] = ["lists.sql", "page.html", "tasks.sql"].map(
-    (id) => views.find((v) => v.id === id)?.body.code,
+  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { id: string; body: { code?: string } }[];
+  const [lists, home, said, before] = ["lists.sql", "home-page.js", "skill.sql", "tasks.sql"].map(
+    (id) => code.find((v) => v.id === id)?.body.code,
   );
-  if (!lists || !html)
+  if (!lists || !home)
     throw new Error("there are no lists to put tasks beside: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "drafts", kind: "a-draft", body: tasks(html, before) });
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", body: tasks(said ?? "", before) });
 }

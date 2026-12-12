@@ -1,11 +1,11 @@
-// A view's script (`an-item.js`), read as a module is: what it imports, from lightsail and from the views beside
-// it, by name (`import { Fields } from "./fields.js"`), and what it exports, for the scripts that import it. What
-// it says otherwise is run as it is. The page runs it (`lightsail/a-view`) once the views it imports from have
-// run; the store tries it (`lightsail/views`) before a change is approved.
+// A web component's script (`an-item.js`), read as a module is: what it imports, from lightsail and from the web
+// components beside it, by name (`import { Fields } from "./fields.js"`), and what it exports, for the scripts
+// that import it. What it says otherwise is run as it is. The page runs it (`lightsail/code`) once those it
+// imports from have run; the store tries it (`lightsail/assemblies`) before an assembly is approved.
 
-/** A script, read: the views it imports from (by name, in order), each name it is given (`view`, the name there,
+/** A script, read: the scripts it imports from (by name, in order), each name it is given (`from`, the name there,
  * and its own name here), and its body: a function's, given `lightsail` and those names, answering its exports. */
-export type Script = { from: string[]; given: { view: string; name: string; as: string }[]; body: string };
+export type Script = { from: string[]; given: { from: string; name: string; as: string }[]; body: string };
 
 const NAME = /^[A-Za-z_$][\w$]*$/;
 
@@ -22,8 +22,8 @@ function pairs(list: string) {
     });
 }
 
-/** Read a view's script. An import is from `lightsail/…` (what the page has in reach as `lightsail`) or from a
- * view beside it (`./fields.js`); anything else is said. An export is a declaration's name, or `export { … }`. */
+/** Read a web component's script. An import is from `lightsail/…` (what the page has in reach as `lightsail`) or
+ * from a script beside it (`./fields.js`); anything else is said. An export is a declaration's name, or `export { … }`. */
 export function script(code: string): Script {
   const from: string[] = [];
   const given: Script["given"] = [];
@@ -34,11 +34,14 @@ export function script(code: string): Script {
       const them = pairs(list ?? "");
       if (at.startsWith("lightsail/")) reach.push(...them.map(([a, b]) => (a === b ? a : `${a}: ${b}`)));
       else if (/^\.\/[\w.-]+\.js$/.test(at)) {
-        // a view imported for nothing but its having run is waited for too
-        const view = at.slice(2);
-        if (!from.includes(view)) from.push(view);
-        for (const [name, as] of them) given.push({ view, name, as });
-      } else throw new Error(`a view imports from lightsail/… or from a view, as ./fields.js: not ${at}`);
+        // a script imported for nothing but its having run is waited for too
+        const there = at.slice(2);
+        if (!from.includes(there)) from.push(there);
+        for (const [name, as] of them) given.push({ from: there, name, as });
+      } else
+        throw new Error(
+          `a web component imports from lightsail/… or from a script beside it, as ./fields.js: not ${at}`,
+        );
       return "";
     },
   );
@@ -56,7 +59,7 @@ export function script(code: string): Script {
       return "";
     });
   const left = body.match(/^[ \t]*(import|export)\b.*$/m);
-  if (left) throw new Error(`a view ${left[1]}s by name, as \`${left[1]} { … }\`: not ${left[0].trim()}`);
+  if (left) throw new Error(`a web component ${left[1]}s by name, as \`${left[1]} { … }\`: not ${left[0].trim()}`);
   const head = reach.length ? `const { ${reach.join(", ")} } = lightsail;\n` : "";
   return { from, given, body: `${head}${body}\nreturn { ${exports.join(", ")} };` };
 }

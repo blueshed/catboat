@@ -1,8 +1,8 @@
-// `bun run blank:lists <door>`: write lists into the blank page, as one change, through the door of an agent's link.
+// `bun run blank:lists <door>`: write lists into the blank page, as one assembly, through the door of an agent's link.
 // `bun run blank:aisles <door>`: then aisles, on the lists that are there, as another.
 // `bun run blank:tasks <door>`: tasks beside lists, as another.
-// `bun run blank:northwind <door>`: Northwind, a page of routes and a customer's page, as one change.
-// `bun run blank:forward <door>`: a page written before each doc was a view of its own, brought forward (forward.ts).
+// `bun run blank:northwind <door>`: Northwind, a page of routes and a customer's page, as one assembly.
+// `bun run blank:forward <door>`: a page written before, brought forward as the library has it now (forward.ts).
 import { write as aisles } from "./aisles.ts";
 import { write as forward } from "./forward.ts";
 import { write as lists } from "./lists.ts";

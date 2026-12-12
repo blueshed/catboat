@@ -1,8 +1,8 @@
 # The lightsail guide
 
 How each part of lightsail works, for someone building an app with it. What it is, and how to try it, is
-the [README](../README.md); what each phase of it takes and gives is the [specification](spec.md); working on
-lightsail's own code is [CLAUDE.md](../CLAUDE.md).
+the [README](../README.md); what each phase of its two loops, runtime and building, takes and gives is the
+[specification](spec.md); working on the library is [CLAUDE.md](../CLAUDE.md).
 
 ## A doc's query is a view
 
@@ -42,6 +42,39 @@ answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a 
 A page opens a doc with `{ "open": "list/1" }` (with `rev`, when the page arrived already
 filled) and is told what is there in the same words — or nothing, if its `rev` still holds.
 
+### Things in things
+
+A field that holds a thing (`{ kind, id, body }`) or a list of things is rendered as child elements
+inside its holder's `<slot>`, while writes stay flat by `(doc, kind, id)`. Moving a thing between a
+holder and the doc's top moves the existing DOM element in place, and editing a held thing sends
+only that thing (`held: 1`) without re-sending its parent.
+
+```mermaid
+flowchart LR
+  subgraph SQL["Doc SQL view (flat rows + nested JSON)"]
+    R1["Row: an-item 1 (milk)"]
+    R2["Row: an-item 2 (matches)"]
+    R3["Row: an-aisle 1 (dairy)\nbody.items = [ {kind:'an-item', id:1, body:...} ]"]
+  end
+
+  subgraph Diff["Server diff"]
+    Tops["Top level: exclude held things\n-> [an-aisle 1, an-item 2]"]
+    Flat["Diff each thing once\nby (kind, id) at any depth"]
+  end
+
+  subgraph DOM["Browser DOM"]
+    TopDOM["lightsail-doc"]
+    Aisle["an-aisle key=1 (slot)"]
+    Milk["an-item key=1 (child)"]
+    Matches["an-item key=2 (top)"]
+  end
+
+  SQL --> Tops --> Flat --> TopDOM
+  TopDOM --> Aisle --> Milk
+  TopDOM --> Matches
+  Milk -. "write event bubbles by own (kind, key)" .-> SQL
+```
+
 ## A link is who you are
 
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
@@ -70,7 +103,21 @@ or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
 closed at once with 4401 and the words for why: a browser can't tell a page why a socket was
-refused, so the page would only guess, and go on trying.
+refused, so the page would only guess, and go on trying. Every `<lightsail-doc>` exposes CSS Custom
+States (`:state(in)`, `:state(lost)`, `:state(out)`) so stylesheets drive connection feedback with
+no extra script:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Connecting: initial mount
+  Connecting --> In: ws.onopen -> :state(in)
+  Connecting --> Out: close 4401 -> :state(out), inert, empty docs
+  Connecting --> Lost: close/error -> :state(lost), inert, backoff 1s..30s
+  In --> Lost: socket drops -> :state(lost), inert
+  In --> Out: link revoked (4401) -> :state(out), inert, empty docs
+  Lost --> In: reconnect succeeds -> re-open docs, :state(in)
+  Lost --> Out: reconnect refused (4401) -> :state(out)
+```
 
 ## The trust network
 
@@ -159,59 +206,99 @@ routes: { ...s.routes, ...files(s, store) } // lightsail/files
 On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to write, and
 `this.doc.href(name)` is where it's read from.
 
-## Code kept in the store
+## Assemblies: the building loop
 
-What an app is made of can be kept where its things are, and written as they are: by a member, or by
-their agent at the door. Not only how its page looks and what it runs, but what is kept beneath it,
-what is said and what a write means. An app says so (`lightsail/views` in the code, todo 90), and starts
-with nothing but who's in; the rest is written, live, while it is used.
+An app can be grown from blank while it runs, an assembly at a time, written as its things are: by a member, or by
+their agent at the door. An assembly is a migration (what is kept, what is said and what a write means), web
+components (what is run) and their styles (how it looks). An app says so (`lightsail/assemblies`), and starts with
+nothing but who's in; the rest is written, live, while it is used. Each phase of this loop is in the
+[specification](spec.md), the building loop.
 
 ```ts
-const v = views(db, sql); // around the app's own SQL, as the members are
-const remake = members(db, v.sql, { root });
+const a = assemblies(db, sql); // around the app's own SQL, as the members are
+const remake = members(db, a.sql, { root });
 const s = lightsail(db);
-const tries = v.serve(s, remake); // a change written is tried; one approved is run; Bun.serve's routes: ...tries
-// and the door tells an agent of them, and of what has been written: door(s, v.words)
+const tries = a.serve(s, remake); // an assembly written is tried; one approved is run; Bun.serve's routes: ...tries
+// and the door tells an agent of them, and of what has been written: door(s, a.words)
 ```
 
-The code is the docs `views` and `drafts` (`doc_views`, `doc_drafts`).
+Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`, every assembly waiting
+(`doc_assemblies`).
 
-- Each piece of it is named as a file would be, and its name says what it is: `page.html` is what the page is
-  made of, `lists.css` how it looks, `an-item.js` what is run (once, with `lightsail` in reach: all
-  of `lightsail/thing`), `lists.sql` what is said and what a write means (made again at every start,
-  after the app's own SQL), `aisles.step.sql` a change to the tables (run once), and `lists.md` what
-  an agent is told.
-- **A change is code written together**, with one `says`, in one call: aisles is a column, what is
-  said of it and how an item shows it. It is written, tried, approved and taken back as one, never
-  half. Written again, it is the same change, a version on.
-- **A change written is tried on a copy of the store** (in memory, with no link that opens anything):
-  as approving it would, and a start after it. What it did is said beside it (`tried`): that it
-  runs, or how it fails; any rows lost; the tables it makes. One that fails isn't approved until it
-  is written again.
-- **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a
-  frame of no origin of its own (`sandbox="allow-scripts"`), over the page: what the change runs there
-  can't reach the page, its link or its socket. The frame's socket is the page holding it
-  (`src/frame.ts`): what it says goes on the page's socket marked as the change's, and the server
-  answers from a copy of the store of that person's own, with the change made, made again when the
-  change is written again and let go when the page goes. What is written in the frame is kept only in
-  the copy; who's in and the changes are not in it. Anyone may try any change.
-- **Approved, it is everyone's**: in one transaction, its steps are run (each kept, as `forward`'s
-  are), what is said and what a write means are made again, and every open page has it. Approve
-  names the version it was shown: one written since is refused. Approving is a person's, never an
-  agent's; which person is the app's to say, by a trigger of its own
-  (`before update of approved on view_draft`).
-- **Taken back**: the last change approved, by a change that puts back what was everyone's before it,
+- Each is named as a file would be, and its name says what it is: `lists.sql` its migration's SQL, its docs'
+  views, triggers and rules (made again at every start, after the app's own SQL); `aisles.step.sql` its
+  migration's step, a change to the tables (run once); `an-item.js` a web component (run once, with `lightsail` in
+  reach: all of `lightsail/thing`); `lists.css` its styles. That is all an assembly holds. In `code`, each is a
+  thing of its kind: `a-migration`, `a-component`, `a-style`; and the store's tables, as SQLite keeps them
+  (`a-table`), for whoever writes the next assembly.
+- **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
+  `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
+  the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)
+  draws what the page holds just before itself, as the body's own, where `page.css` lays it out, so
+  its docs are found by their ids and styled by the app's stylesheet. One assembly can put its own beside
+  another's page by a script that imports it (`import "./home-page.js"`), as blank's tasks do beside lists.
+- **What an agent is told is the migration's**: a doc, `skill`, each thing's `text`, as the one who asks reads
+  it, read by the door after its own words (`select a.who, 'skill', 'a-word', 'lists', json_object('text', '…')
+from asks a`). A store from before may hold what the library took then and takes no more, a page's html or an
+  agent's words (`a-leftover` in `code`), until an assembly takes it away (blank's `forward.ts` writes one).
+- **An assembly is written whole**, with one `says`, in one call: aisles is a column, what is said of it and how
+  an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the
+  same assembly, a version on; only whoever wrote it writes it again or takes it away.
+- **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything): as
+  approving it would, and a start after it. What it did is said beside it (`tried`): that it runs, or how it
+  fails; any rows lost; the tables it makes. One that fails isn't approved until it is written again.
+- **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a frame of no
+  origin of its own (`sandbox="allow-scripts"`), over the page: what the assembly runs there can't reach the page,
+  its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the
+  page's socket marked as the assembly's, and the server answers from a copy of the store of that person's own,
+  with the assembly made, made again when it is written again and let go when the page goes. What is written in
+  the frame is kept only in the copy; who's in and the assemblies are not in it. Anyone may try any assembly, and
+  the frame says whether the page runs, or what failed.
+- **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s
+  are, and its views, triggers and rules made again), and every open page has it. Approve names the version it
+  was shown: one written since is refused. Approving is a person's, never an agent's; which person is the app's
+  to say, by a trigger of its own (`before update of approved on assembly`).
+- **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it,
   approved as any is. What its steps made of the tables stays.
-- Every change is kept, with who wrote it, the agent it was written by, who approved it, and in what
-  turn (`view_draft`, `view_code`); what is everyone's is `view_live`.
-- On the page, `<lightsail-doc doc="views">` holds the code (`lightsail/a-view` draws each piece) and
-  `<lightsail-doc doc="drafts">` lists the changes (`lightsail/a-draft`: what it did on a copy, Try,
-  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). How a page looks, and
-  what it is made of, change where they stand; what it runs changes by loading the page again, which it does.
-  `views` also says the store's tables, as SQLite keeps them, for whoever writes the next change.
+- Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
+  (`assembly`, `assembly_code`); what is everyone's is `assembly_live`.
+- On the page, `<lightsail-doc doc="code">` holds the code that is everyone's (`lightsail/code` places the page's
+  element, draws an `a-style` as its look, and runs an `a-component`), and `<lightsail-doc doc="assemblies">`
+  lists the assemblies waiting (`lightsail/an-assembly`: what it did on a copy, Try, Approve, ×). `serve` answers
+  the routes the frame needs (`/_try.js`, its script). Styles change where they stand; what a web
+  component runs changes by loading the page again, which it does.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Ag as AI Agent (/mcp)
+  participant S as Server (assemblies.serve)
+  participant Mem as In-Memory Copy DB
+  participant Hu as Human (Browser Shell)
+  participant Fr as Sandboxed Frame (opaque origin)
+  participant Live as Live SQLite DB
+
+  Ag->>S: add_thing(assemblies, { says, code: { *.step.sql, *.sql, *.css, *.js, ... } })
+  S->>Live: Store assembly + its code
+  S->>Mem: Copy DB (links scrubbed) -> parse *.js, run migration, restart check, row diff
+  S->>Live: Save tried report
+  S-->>Hu: Assemblies menu updates live
+
+  Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandbox="allow-scripts" iframe)
+  Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
+  S->>Mem: Serve per-user copy (blocks members & assemblies)
+  S-->>Fr: Stream docs + { opened: 1 }
+  Fr->>Hu: Report "It runs on the page." (or runtime errors)
+
+  Hu->>S: Click "Approve" -> { approved: version }
+  Note over S,Live: Refused if agent, stale version, failed tried, or combined with edit
+  S->>Live: Single TX: approve + *.step.sql + remake SQL views & triggers + FK check
+  S->>Live: Re-run tried on remaining pending assemblies
+  S-->>Hu: Live pages update; door skill updates
+```
 
 SQL can't change a store's shape from within a write, so lightsail lets a module act around one
-(`s.around`): `views` runs a change's steps there, and refuses in words (`No`).
+(`s.around`): `assemblies` runs an assembly's steps there, and refuses in words (`No`).
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.
@@ -236,101 +323,23 @@ page's place for it: a list in `list`, a thing's own in `here` with its list bes
 marked. There is no table of routes: the doc's kinds choose the elements that draw it. A script kept in the store
 has it as `lightsail.route`. Northwind's page is the one to read.
 
-## The examples
+## App layout & examples
 
-`examples/lists/`: lists, shared by their maker, and the members. `lists.sql` is the whole app beneath
-the page, but for who's in, which is lightsail's: its view and triggers are made anew at each start.
-An item may hold a file (the paperclip): a picture is shown small, and either opens.
+Every example in `examples/` (`lists`, `blank`, `spec`, `cafe`, `northwind` — see the
+[README](../README.md#examples) for commands and ports) follows the same layout:
 
-The page is `index.html`: it links `lists.css` (which imports `lightsail/page.css`) and one script,
-`page.ts`, which imports each web component, a file of its own in `components/`. A component's
-display is its shadow DOM; it names its parts and the stylesheet reaches them with `::part()`. A
-component never writes: it dispatches `write` (some of its fields, or null to be taken away) and
-the doc's element (`<lightsail-doc>`) it is in hears it.
+- **Static app (`lists`, `spec`, `cafe`, `northwind`):** a SQL file for tables, `doc_` views, and
+  triggers; `server.ts` wiring `members`, `lightsail`, and `door` (plus `files` where used) and
+  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `lightsail/page.css`)
+  and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,
+  names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,
+  or `null` to delete) to the enclosing `<lightsail-doc>`.
+- **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
+  assemblies written through the door (including apps of two pages, each a web component, and ES-module components importing
+  each other by name, as `examples/blank/northwind.ts` does).
+- **Environment:** locally `/in/foo` signs in as the first member. In production (`NODE_ENV=production`),
+  set `ROOT_TOKEN` (required), `WRITER_TOKEN` (for `blank`'s agent door), `FILES` or `S3_BUCKET` for
+  file storage, and optionally `LINK_KEY` to seal links at rest. `.env.example` lists every setting.
 
-```bash
-bun run dev
-```
-
-(`examples/lists/main.ts` starts it; `examples/lists/server.ts` is the app, which the tests start too.)
-
-Then `/in/foo` is the first member, on your own machine. Anywhere else, set `ROOT_TOKEN`
-(`NODE_ENV=production` refuses to start without it), and say where files are kept (`FILES`, a
-folder that lasts, or `S3_BUCKET`). `LINK_KEY` is only for keeping links sealed. `.env.example` says each
-setting: copy it to `.env`.
-
-## The blank page
-
-`examples/blank/`: a store with who's in and nothing more, and a page with nothing on it. What the app
-is, its SQL included, is written into the store. (A store from before keeps lists' SQL as a change of
-its own.)
-
-```bash
-bun run blank                # says the first member's link, and the door of its agent's link
-bun run blank:lists <door>   # writes lists there, through that door, as an agent would
-bun run blank:aisles <door>  # then aisles: an aisle holds its items (a thing in a thing)
-bun run blank:tasks <door>   # then tasks: steps that wait on each other, run and edited
-bun run blank:northwind <door>  # or Northwind: a page of routes, a customer's page, and its rows
-bun run blank:forward <door>    # a page from before each doc was a view of its own: its lists and tasks seen again
-```
-
-Open the first link and the page is blank, and the store holds who's in and nothing more. Run the
-second command, and the page is lists: one change, made from lists' own files by
-`examples/blank/lists.ts` (its SQL, words, page, look, elements and script), tried on a copy and
-listed in a corner to be approved. Invite someone: their page is blank, but for the change, until
-the first member approves it. Then write another through the door, and see it on one page only.
-
-Northwind goes in the same way, whole (`examples/blank/northwind.ts`): its tables and rows as a step, two pages
-(`page.html` at `/`, `customer.html` at `/customer`, opened by a customer's own link), and its scripts as
-modules, each importing from the others by name (`import { Fields } from "./fields.js"`) and run once they have.
-How to build an app either way, in order, is the skill: `.claude/skills/lightsail/`.
-
-## Spec
-
-`examples/spec/`: something worked out by several, a point at a time, people at a page and
-agents at the door. Lists, but for whose a point is and whose a tick: an agent is a member
-itself; a point is its sayer's to change; a tick on it is somebody else's agreement, and a point
-everyone else has ticked is agreed. On the page a point is its words; beneath them who said it,
-in their colour, and its number; and a mark for each of the others, ticked or waited for.
-`spec.sql` is the whole of it beneath the page, but for who's in. It names nothing of lists: like
-lists, it imports only `lightsail/…`. Its story is `docs/spec-story.md`.
-
-```bash
-bun run spec
-```
-
-Port 3440, the same first link.
-
-## The café
-
-`examples/cafe/`: front of house, kitchen, and each customer's own order. A role is the docs
-you're given (`menu`, `orders`, `order/<id>`, `kitchen`, `members`), and roles add; a customer is
-a bearer holding their order's own link (`/order?link=…`), seeing only `order` read-only without
-touching the browser's cookie. `cafe.sql` is the whole of it beneath the page, but for who's in: a
-member's roles are what their invitation said. Its story and spec
-are `docs/cafe-spec.md`.
-
-```bash
-bun run cafe
-```
-
-Port 3450, the same first link.
-
-## Northwind
-
-`examples/northwind/`: Microsoft's sample company (its rows in `data.sql`, money in cents), as one page of
-routes. A route is `#/` and a doc's what (`#/orders`, `#/order/10248`, `#/customer/VINET`), and
-`route.ts` only names docs: a list in `#list`, and a thing's own beside it in `#here` (an order beside
-the orders), each live, so a write in one is heard in the other. The docs' kinds choose the elements
-that draw them, so there is no table of routes. A member is one of the employees, by their name, and who sees
-what is one view, `sees (who, employee)`, down the ReportsTo tree: you see the orders taken by you or by anyone
-below you. A customer follows their own orders by their link (`/customer?link=…`). An agent at its door is told
-whom it works for, the people below them and what they may do (its `skill` doc, then `northwind.md`): a rep's
-agent is never told how to keep products. Its map is
-`docs/northwind/map.svg`.
-
-```bash
-bun run northwind
-```
-
-Port 3460, the same first link.
+For a step-by-step workflow to design and build a new app (starting from a map like
+`docs/northwind/map.svg`), see `.claude/skills/lightsail/`.

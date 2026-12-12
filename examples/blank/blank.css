@@ -1,13 +1,13 @@
 /* The blank page's own: a way in at the top right, over whatever is written here, and nothing else. */
 @import "lightsail/page.css";
-/* the views themselves are not seen: what they put in the page is */
-#views {
+/* the code itself is not seen: what it puts in the page is */
+#code {
   display: none;
 }
-/* the changes waiting, and who's in: small, at the top right, in a strip of their own above what the page is;
-   the strip only while the corner holds something: a change waiting, or a member a view doesn't place itself
+/* the assemblies waiting, and who's in: small, at the top right, in a strip of their own above what the page is;
+   the strip only while the corner holds something: an assembly waiting, or a member the app doesn't place itself
    (a customer, by their own link, is no member; Northwind places who's in, in its nav) */
-body:has(#drafts-btn:not([hidden])),
+body:has(#assemblies-btn:not([hidden])),
 body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   padding-block-start: calc(3.75rem + env(safe-area-inset-top, 0px));
 }
@@ -24,7 +24,7 @@ body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
 body:has(the-members:not(#shell-members)) #shell-members {
   display: none;
 }
-#drafts-btn {
+#assemblies-btn {
   font: inherit;
   font-size: 0.85rem;
   min-block-size: var(--target);
@@ -34,16 +34,16 @@ body:has(the-members:not(#shell-members)) #shell-members {
   background: Canvas;
   color: inherit;
   cursor: pointer;
-  anchor-name: --drafts;
+  anchor-name: --assemblies;
 }
-#drafts-btn[hidden] {
+#assemblies-btn[hidden] {
   display: none;
 }
-#drafts-btn:focus-visible {
+#assemblies-btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-#drafts-panel {
+#assemblies-panel {
   box-sizing: border-box;
   inline-size: min(24rem, 100vw - 2rem);
   max-block-size: 60dvh;
@@ -58,14 +58,14 @@ body:has(the-members:not(#shell-members)) #shell-members {
   box-shadow: 0 0.25rem 1.5rem color-mix(in srgb, CanvasText 18%, transparent);
 }
 @supports (position-area: block-end) {
-  #drafts-panel {
+  #assemblies-panel {
     inset: auto;
     margin-block-start: 0.5rem;
-    position-anchor: --drafts;
+    position-anchor: --assemblies;
     position-area: block-end span-inline-start;
   }
 }
-#drafts-panel h2 {
+#assemblies-panel h2 {
   margin: 0;
   font-size: 0.8rem;
   font-weight: 600;
@@ -74,7 +74,7 @@ body:has(the-members:not(#shell-members)) #shell-members {
   opacity: 0.7;
 }
 @media (pointer: coarse) {
-  #drafts-btn {
+  #assemblies-btn {
     min-block-size: 44px;
   }
 }
