@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-13
+
 - Blank's door tells an agent how each part of an assembly is written: after `src/assemblies.md`, the `catboat`
   skill's references for the query, writes and refusals, elements, and the page, which it named and never served.
   Gemini, growing an app with only the door, found `Thing`, `define`, `template` and how a web component writes
