@@ -27,6 +27,7 @@ What each version of lightsail changes, newest first; how a line is written is [
   each view into shapes it knows, proves each shape's strategy on its copy, and says what each write will cost.
 - The prompt Gemini was given to review the design, kept beside it (`docs/12/gemini-design-prompt.md`; Peter: "can
   you add your gemini prompt to docs/12").
+- Gemini's review of the trial-classifier design, kept beside it (`docs/12/gemini-design-review.md`).
 
 ## [0.2.0] - 2026-12-12
 
