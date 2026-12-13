@@ -105,7 +105,8 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
 - A field in the page (`body > * > input`) has page.css's look; one in a thing's display starts plain, as the words
   it is, and is the app's to draw by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
-  page's own look is said as [Grown from blank](blank.md) says.
+  page's own look is said where its element is, `:root:has(customer-page) { … }`: the page draws before its element,
+  so nothing is inside it.
 - Mark a thing with an attribute of the page's own (`aria-current`), or a style rule where it may not be drawn
   yet, as the router marks the open row. A drawing takes away only the attributes it drew. Never mark it with
   a field's name: the next drawing says what the field says.

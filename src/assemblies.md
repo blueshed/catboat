@@ -35,10 +35,13 @@ A name says what it is:
   `instead of` on it, so each hears its own doc's writes alone. Every view and trigger is dropped before it runs,
   and made again by what says it: one taken back leaves none behind. Tables are never dropped.
 - `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
-column`). Run once, when the assembly is approved, in the same transaction that makes the rest everyone's.
+column`). Run once, when the assembly is approved, in the same transaction that makes the rest everyone's, and
+  before the migration's SQL: a step that fills a table the migration makes says it first itself (`create table if
+not exists`, as the migration does).
 - `an-item.js`: a web component: a module, run once. It imports from catboat
   (`import { Thing, define, template } from "catboat/thing"`, `import { route } from "catboat/route"`, `import { say, notice } from "catboat/said"`: `say` puts
-  words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds) and
+  words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds; `import { qr } from
+"catboat/qr"`; all four are in reach without an import too, as `catboat`: `catboat.define(…)`) and
   from the scripts beside it, by name (`import { Fields } from "./fields.js"`), and runs once those have; what it
   exports is theirs. An assembly that leaves one importing from a script that isn't there, or a name it doesn't
   export, or in a circle (where none would run), fails on the copy. A kind of thing is drawn by the element of its name: `define("an-item", …)`. `route` opens

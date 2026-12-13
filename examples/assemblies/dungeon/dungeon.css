@@ -19,6 +19,19 @@ main.dungeon {
     grid-template-rows: none;
     align-content: start;
   }
+  /* what to say is in its place, under the table: not kept at the screen's foot (page.css), over the pad */
+  #say {
+    position: static;
+    box-shadow: none;
+  }
+}
+/* the socket lost: nothing here can be written until it's back, so what writes steps aside, as page.css's fields do */
+body:has(catboat-doc:state(lost)) #secret {
+  visibility: hidden;
+}
+body:has(catboat-doc:state(lost)) :is(#pad, main.dungeon .table) {
+  opacity: 0.5;
+  pointer-events: none;
 }
 #hero {
   grid-area: hero;
@@ -218,6 +231,12 @@ my-hero::part(lore) {
   grid-template: ". up ." 3rem "left . right" 3rem ". down ." 3rem / 3rem 3rem 3rem;
   gap: 0.25rem;
   justify-content: center;
+}
+main.dungeon .table img {
+  inline-size: 1.25rem;
+  margin-inline-end: 0.35rem;
+  vertical-align: -0.25rem;
+  image-rendering: pixelated;
 }
 #pad button,
 main.dungeon .table button {

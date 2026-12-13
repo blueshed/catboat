@@ -10,7 +10,12 @@ const SPRITE = {
 };
 /** What a tap on a square beside me does there, said where a pointer rests on it. */
 const SAYS = {
-  door: (open) => (open ? "An open door" : "A shut door: step into it to open it"),
+  door: (open, locked) =>
+    open
+      ? "An open door"
+      : locked
+        ? "A locked door: a key opens it, or a rogue"
+        : "A shut door: step into it to open it",
   chest: (open, locked) =>
     open ? "An open chest" : locked ? "A locked chest: a key opens it, or a rogue" : "A chest: step into it to open it",
   water: () => "Deep water",

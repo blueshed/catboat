@@ -33,10 +33,12 @@ create table if not exists hand (member integer not null, at integer);
 create view calling (sprite, hp, atk, vision) as
 values ('knight', 22, 5, 3), ('ranger', 18, 4, 5), ('mage', 16, 6, 4), ('rogue', 18, 5, 4);
 
--- Where heroes stand when they step in, nearest the stairs first.
+-- Where heroes stand when they step in, nearest the stairs first: the hall, and past it as it fills; never where a
+-- piece starts, so beginning again has a place for each.
 create view hall (n, x, y) as
 select row_number() over (order by (x - 1) * (x - 1) + (y - 1) * (y - 1), y, x), x, y
-  from square where chamber = 1 and ground in ('floor', 'moss', 'stairs') and prop is null;
+  from square where ground in ('floor', 'moss', 'stairs') and prop is null
+    and not exists (select 1 from start_piece p where p.x = square.x and p.y = square.y);
 
 -- Who sees which square: as far as their hero's vision, round.
 create view sight (member, x, y) as
@@ -217,6 +219,8 @@ end;
 
 -- A person's hero helps a fallen friend beside it up, to half their strength.
 create trigger help instead of insert on doc_dungeon when new.kind = 'a-hand' begin
+  select raise(abort, 'the master heals a hero by writing their hp, not with a hand')
+    where (select agent from asks where who = new.who);
   insert into hand (member, at) select member, new.fields ->> 'at' from asks where who = new.who;
 end;
 create trigger helped after insert on hand begin
@@ -231,23 +235,33 @@ create trigger helped after insert on hand begin
 end;
 
 -- The master moves, hurts, heals or shows any piece; puts a monster, an item or a trap anywhere that is open; takes
--- one away; and changes any square.
+-- one away; and changes any square. A hero moved sees where they are put.
 create trigger master_moves instead of update on doc_dungeon
 when new.kind = 'a-piece' and (select agent from asks where who = new.who) begin
+  select raise(abort, 'a piece always has its x, y, hp and unseen: write a number, not nothing')
+    where new.fields ->> 'x' is null or new.fields ->> 'y' is null or new.fields ->> 'hp' is null
+      or new.fields ->> 'unseen' is null;
+  select raise(abort, 'that is off the board: x is 0 to 15, y 0 to 11')
+    where not exists (select 1 from square where x = new.fields ->> 'x' and y = new.fields ->> 'y');
   update piece set x = new.fields ->> 'x', y = new.fields ->> 'y',
     hp = max(0, min(max_hp, new.fields ->> 'hp')), unseen = new.fields ->> 'unseen'
     where id = old.key and (x, y, hp, unseen) is not (new.fields ->> 'x', new.fields ->> 'y',
       max(0, min(max_hp, new.fields ->> 'hp')), new.fields ->> 'unseen');
+  insert or ignore into seen select v.member, v.x, v.y from sight v join piece h on h.member = v.member
+    where h.id = old.key;
 end;
 create trigger master_adds instead of insert on doc_dungeon
 when new.kind = 'a-piece' and (select agent from asks where who = new.who) begin
   select raise(abort, 'the master puts a monster, an item or a trap')
     where coalesce(new.fields ->> 'what', '') not in ('monster', 'item', 'trap');
   select raise(abort, 'a piece has a name and a sprite')
-    where trim(coalesce(new.fields ->> 'name', '')) = '' or new.fields ->> 'sprite' is null;
-  select raise(abort, 'put it on an open square')
+    where trim(coalesce(new.fields ->> 'name', '')) = '';
+  select raise(abort, 'a sprite is goblin, skeleton, slime, dragon, ghost, spider, potion, key or trap')
+    where coalesce(new.fields ->> 'sprite', '')
+      not in ('goblin', 'skeleton', 'slime', 'dragon', 'ghost', 'spider', 'potion', 'key', 'trap');
+  select raise(abort, 'put it on an open square, where nothing stands')
     where not exists (select 1 from square where x = new.fields ->> 'x' and y = new.fields ->> 'y'
-      and ground in ('floor', 'moss', 'stairs'));
+      and ground in ('floor', 'moss', 'stairs') and prop is null);
   insert into piece (what, name, sprite, x, y, hp, max_hp, atk, unseen)
   values (new.fields ->> 'what', new.fields ->> 'name', new.fields ->> 'sprite', new.fields ->> 'x',
     new.fields ->> 'y', coalesce(new.fields ->> 'hp', 1), coalesce(new.fields ->> 'hp', 1),
@@ -264,9 +278,12 @@ when new.kind = 'a-square' and (select agent from asks where who = new.who) begi
     where coalesce(new.fields ->> 'ground', '') not in ('wall', 'floor', 'moss', 'water', 'door', 'stairs', 'chest');
   select raise(abort, 'what stands on a square is a torch, the campfire, or nothing')
     where new.fields ->> 'prop' is not null and new.fields ->> 'prop' not in ('torch', 'campfire');
+  select raise(abort, 'a square is always open or shut, locked or not: write 0 or 1, not nothing')
+    where new.fields ->> 'open' is null or new.fields ->> 'locked' is null;
   update square set ground = new.fields ->> 'ground', open = new.fields ->> 'open', locked = new.fields ->> 'locked',
     prop = new.fields ->> 'prop'
-    where x = old.fields ->> 'x' and y = old.fields ->> 'y';
+    where x = old.fields ->> 'x' and y = old.fields ->> 'y' and (ground, open, locked, prop)
+      is not (new.fields ->> 'ground', new.fields ->> 'open', new.fields ->> 'locked', new.fields ->> 'prop');
 end;
 
 -- Anyone says something to the table. The master may say it to one person alone (`to`, their member's id); a person
@@ -275,6 +292,8 @@ create trigger say instead of insert on doc_tale when new.kind = 'a-line' begin
   select raise(abort, 'say something') where trim(coalesce(new.fields ->> 'text', '')) = '';
   select raise(abort, 'only the master says something to one person alone')
     where new.fields ->> 'to' is not null and not (select agent from asks where who = new.who);
+  select raise(abort, 'nobody here has that id: `to` is a member''s id, from `members`')
+    where new.fields ->> 'to' is not null and not exists (select 1 from member where id = new.fields ->> 'to');
   select raise(abort, 'the master whispers to one person, by `to`')
     where new.fields ->> 'whisper' and (select agent from asks where who = new.who);
   insert into line (by, to_member, to_master, tone, text)

@@ -1,6 +1,6 @@
 // The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-component` (`an-item.js`) is run,
-// once, with `catboat` (all of `catboat/thing`, `catboat/route` and `catboat/said`) in reach, and once the web components it
+// once, with `catboat` (all of `catboat/thing`, `catboat/route`, `catboat/said` and `catboat/qr`) in reach, and once the web components it
 // imports from have run, with what they export (`catboat/script`). What the page holds is a web component's: the
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`

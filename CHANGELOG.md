@@ -25,6 +25,28 @@ What each version of lightsail changes, newest first; how a line is written is [
   and at 375 px. What it taught is in the reference: one step at a time, a page's own `<dialog>` given its look,
   and the part names page.css styles.
 
+- Review 026 (Gemini, of 963eb93), each finding mended, none left a todo (Peter: "please address feedback 026"):
+  - the dungeon's keys were read from the event's target, which a field in a shadow root (who's in, a name being
+    changed) reaches the page as its host: typing W, A, S, D or R there moved the hero. The page reads the event's
+    path, and the patterns reference says so;
+  - the dungeon's rules: the master helped a fallen hero up as the member it stands for (refused: it writes their
+    `hp`); a whisper to an id that is nobody, a piece or a square written with nothing, a piece put off the board, and
+    beginning again with more heroes than the hall holds, each fell to SQLite's words or put a piece nowhere: each is
+    refused in the dungeon's own, and the hall goes on past the Entry Hall as it fills; a hero the master moves sees
+    where they are put; the master puts nothing on a torch or the campfire, nor a sprite there is no picture for; a
+    square written as it is is "nothing changed";
+  - the door's words: a step runs before the migration, so it makes the tables it fills (`src/assemblies.md` and the
+    patterns reference); a view is asked for many docs together, never cut by `limit` (the query reference said one
+    who at a time); `catboat/qr`, and `catboat` in reach without an import, are said; a link to the blank reference,
+    which the door doesn't serve, is said in place; a field named as an HTML attribute acts as one and stays so, not
+    "not yet: todo 76";
+  - on a phone, what to say stays in its place under the table, not kept at the screen's foot over the pad; with the
+    socket lost, the whisper box steps aside and the pad and the table dim;
+  - the page writes each thing through its doc, not by an element's own `write`; a step that throws frees the next;
+    no `<img>` with an empty `src` before I step in; an item or a trap isn't told with strength; a locked door says
+    so; and the page has a test of its own in happy-dom (`tests/blank/dungeon.test.ts`);
+  - the art's sprites are made into addresses once, its one export `spriteUrl`; its d20 is on the Roll button.
+
 ## [0.3.1] - 2026-12-13
 
 - The rest of `docs/12/design.md`, its first two steps (Peter: "fine", to finishing the plan): a write by another

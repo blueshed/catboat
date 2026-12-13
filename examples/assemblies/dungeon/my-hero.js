@@ -37,7 +37,10 @@ define(
     }
     render() {
       const n = (k) => this.number(k) ?? 0;
-      this.$("sprite").src = spriteUrl(this.getAttribute("sprite") ?? "");
+      // before I step in I have no sprite, and an <img> with an empty src would ask for the page again
+      const sprite = spriteUrl(this.getAttribute("sprite") ?? "");
+      if (sprite) this.$("sprite").src = sprite;
+      else this.$("sprite").removeAttribute("src");
       this.$("words").textContent = this.getAttribute("name");
       this.$("stats").textContent = `♥ ${n("hp")}/${n("max_hp")} · ⚔ ${n("atk")} · ⚷ ${n("keys")} · ${n("gold")} gold`;
       this.$("chamber").textContent = this.getAttribute("chamber") ?? "Between chambers";

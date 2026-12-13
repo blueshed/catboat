@@ -38,7 +38,11 @@ dungeon an agent is the master of.
 - Never a field that isn't kept, written to make something happen (`{"attack": 1}` on a monster): an edit says
   what a thing is now, and which trigger heard it should be plain from the kind and the field.
 - A thing writes itself (`this.write(…)`); a page adds through its doc (`<catboat-doc>`'s `write(kind, null, …)`).
-  One thing's element doesn't write another thing: the page, which knows what a tap or a key means, writes each.
+  One thing's element doesn't write another thing: the page, which knows what a tap or a key means, writes each
+  through its doc (`board.write("a-piece", key, { x, y })`).
+- A key the page listens for is its own only outside a field: read the event's `composedPath()`, not its `target`,
+  for a key typed in a field in a shadow root (who's in, a name being changed) reaches the page as the element that
+  holds the field.
 - A step that way means what is there: the page reads the square it would step onto, as drawn, and writes what
   that is (a monster there, a blow; a shut door, `open`; else the step). One at a time: the next waits for the last
   one's answer (`await` the write), for it is worked out from what the last one drew.
@@ -46,7 +50,8 @@ dungeon an agent is the master of.
 ## What is said once
 
 - Rows put in once, as a starting board, are a step: `<name>.step.sql`, run once when the assembly is approved.
-  Not the migration, which runs at every start, guarded by what happens to be there.
+  Not the migration, which runs at every start, guarded by what happens to be there. The step runs before the
+  migration, so it makes the tables it fills first (`create table if not exists`, said as the migration says them).
 - A board that can begin again reads where it begins from one table (`start`), which the step fills, so the step
   and the reset say it once between them.
 - What several branches or triggers ask alike (who sees which square) is a view of its own, `sight (member, x, y)`,

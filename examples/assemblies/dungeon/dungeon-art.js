@@ -1,5 +1,5 @@
 // Zero-dependency 16x16 pixel-art dungeon sprites (SVG data URIs + raw SVG, crispEdges).
-// Drop into a CatBoat blank assembly as "dungeon-art.js" and import { SPRITE, spriteUrl } from "./dungeon-art.js".
+// Imported by the dungeon's web components as `import { spriteUrl } from "./dungeon-art.js"`.
 const PALETTE = {
   " ": "",
   ".": "",
@@ -499,8 +499,10 @@ function build(rows) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">${out}</svg>`;
 }
 
-/** Raw inline SVG markup by sprite key. */
-export const SPRITE = Object.fromEntries(Object.entries(GRIDS).map(([k, r]) => [k, build(r)]));
+/** Each sprite as an SVG data URI, made once. */
+const URLS = Object.fromEntries(
+  Object.entries(GRIDS).map(([name, rows]) => [name, `data:image/svg+xml;utf8,${encodeURIComponent(build(rows))}`]),
+);
 
-/** Ready-to-use SVG data URI for <img src> or SVG <image href>. */
-export const spriteUrl = (name) => (SPRITE[name] ? `data:image/svg+xml;utf8,${encodeURIComponent(SPRITE[name])}` : "");
+/** A sprite by name, for an <img src> or a background; "" for none. */
+export const spriteUrl = (name) => URLS[name] ?? "";

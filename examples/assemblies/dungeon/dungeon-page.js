@@ -1,5 +1,7 @@
 // The page at /dungeon: me, the board, a pad to move by, and the tale, with what to say at its foot.
-import { typed } from "catboat/thing";
+import { define, typed } from "catboat/thing";
+
+import { spriteUrl } from "./dungeon-art.js";
 const HTML = `<main class="dungeon">
   <catboat-doc id="hero" doc="hero"></catboat-doc>
   <catboat-doc id="board" doc="dungeon"></catboat-doc>
@@ -8,7 +10,7 @@ const HTML = `<main class="dungeon">
     <button data-go="0,-1" aria-label="Up">▲</button><button data-go="-1,0" aria-label="Left">◀</button>
     <button data-go="1,0" aria-label="Right">▶</button><button data-go="0,1" aria-label="Down">▼</button>
   </div>
-  <div class="table"><button id="roll" aria-keyshortcuts="R">Roll a d20</button><button id="again">Begin again</button></div>
+  <div class="table"><button id="roll" aria-keyshortcuts="R"><img alt="" src="${spriteUrl("d20")}" />Roll a d20</button><button id="again">Begin again</button></div>
   <catboat-doc id="tale" doc="tale"></catboat-doc>
   <input id="say" placeholder="Say something" aria-label="Say something" />
   <label id="secret"><input type="checkbox" id="whisper" /> Whisper it to the master</label>
@@ -26,7 +28,9 @@ const KEYS = {
   a: [-1, 0],
   d: [1, 0],
 };
-catboat.define(
+/** A thing's field as a number, read as the page reads any element's attribute. */
+const at = (el, name) => Number(el.getAttribute(name));
+define(
   "dungeon-page",
   class extends HTMLElement {
     connectedCallback() {
@@ -43,20 +47,24 @@ catboat.define(
         const me = board.querySelector('a-piece[mine="1"]');
         if (!me || busy) return;
         busy = true;
-        await act(me, dx, dy);
-        busy = false;
+        try {
+          await act(me, dx, dy);
+        } finally {
+          busy = false;
+        }
       };
+      // each written through the board's doc, by kind and key
       const act = (me, dx, dy) => {
-        const x = me.number("x") + dx;
-        const y = me.number("y") + dy;
+        const x = at(me, "x") + dx;
+        const y = at(me, "y") + dy;
         const square = board.querySelector(`a-square[key="${x},${y}"]`);
         const monster = square?.querySelector('a-piece[what="monster"]');
         const fallen = square?.querySelector('a-piece[down="1"]');
-        if (monster) return board.write("a-blow", null, { at: monster.number("key") });
-        if (fallen) return board.write("a-hand", null, { at: fallen.number("key") });
-        if (["door", "chest"].includes(square?.getAttribute("ground")) && !square.yes("open"))
-          return square.write({ open: 1 });
-        return me.write({ x, y });
+        if (monster) return board.write("a-blow", null, { at: at(monster, "key") });
+        if (fallen) return board.write("a-hand", null, { at: at(fallen, "key") });
+        if (["door", "chest"].includes(square?.getAttribute("ground")) && square.getAttribute("open") !== "1")
+          return board.write("a-square", square.getAttribute("key"), { open: 1 });
+        return board.write("a-piece", at(me, "key"), { x, y });
       };
       $("pad").addEventListener("click", (e) => {
         const to = e.target.closest("[data-go]")?.dataset.go;
@@ -67,16 +75,18 @@ catboat.define(
         const square = e.target.closest("a-square");
         const me = board.querySelector('a-piece[mine="1"]');
         if (!square || !me) return;
-        const dx = square.number("x") - me.number("x");
-        const dy = square.number("y") - me.number("y");
+        const dx = at(square, "x") - at(me, "x");
+        const dy = at(square, "y") - at(me, "y");
         if (Math.abs(dx) + Math.abs(dy) === 1) go(dx, dy);
       });
       const tale = $("tale");
+      // keys typed into a field are its own, wherever it is: in a shadow root too (who's in, a name being changed),
+      // where the event reaches here from the element that holds it, so its path is read, not its target
       addEventListener("keydown", (e) => {
         const to = KEYS[e.key];
         const roll = e.key === "r" || e.key === "R";
-        if ((!to && !roll) || e.target.closest?.("input, textarea, dialog") || e.metaKey || e.ctrlKey || e.altKey)
-          return;
+        const typing = e.composedPath().some((n) => n instanceof Element && n.matches("input, textarea, dialog"));
+        if ((!to && !roll) || typing || e.metaKey || e.ctrlKey || e.altKey) return;
         e.preventDefault();
         if (roll) tale.write("a-roll", null, {});
         else go(...to);

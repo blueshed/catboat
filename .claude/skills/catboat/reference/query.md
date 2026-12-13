@@ -88,7 +88,7 @@ union all
   Northwind's `on_order` reaches its element. The page also drops a field called `key`, because `key` is the
   thing's key.
 - Don't name a field after an HTML attribute (`title`, `hidden`, `style`, `slot`, `inert`). On the element it
-  acts as that attribute: Northwind's `title` shows as a tooltip (not yet: todo 76).
+  acts as that attribute, and stays so: Northwind's `title` shows as a tooltip.
 
 ## Things inside things
 
@@ -110,7 +110,8 @@ select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 
 ## Speed
 
-A doc is asked for one who at a time (`docs/guide.md`), so each branch must be quick for one `who` alone:
+A view is asked for every open doc of it together, or for each alone, whichever has cost less (`docs/guide.md`): so
+each branch must be quick for one `who` alone, and is never cut by `limit`, which would cut across them:
 
 - Let `who` reach the tables by joins, so each branch reads only that person's rows.
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).

@@ -325,6 +325,38 @@ test("dungeon: a hero each, who sees what is near and steps a square at a time; 
   expect(String(read(oskar, "tale", "a-line")[0]!.fields!.text)).toMatch(
     /^Oskar rolls a d20: (\d+\.|20, a natural 20!|1, a fumble!)$/,
   );
+  // what the master writes is checked as a person's is, and refused in words (review 026)
+  expect(as(master, "dungeon", "a-hand", { at: mine(oskar).key })).toBe(
+    "the master heals a hero by writing their hp, not with a hand",
+  );
+  expect(as(master, "tale", "a-line", { text: "psst", to: 999 })).toBe(
+    "nobody here has that id: `to` is a member's id, from `members`",
+  );
+  expect(place(101, 99, 99)).toBe("that is off the board: x is 0 to 15, y 0 to 11");
+  expect(as(master, "dungeon", "a-piece", { hp: null }, 101)).toBe(
+    "a piece always has its x, y, hp and unseen: write a number, not nothing",
+  );
+  expect(as(master, "dungeon", "a-square", { open: null }, "5,2" as unknown as number)).toBe(
+    "a square is always open or shut, locked or not: write 0 or 1, not nothing",
+  );
+  expect(as(master, "dungeon", "a-square", { open: 0 }, "5,2" as unknown as number)).toBe("nothing changed");
+  const spider = { what: "monster", name: "Cave Spider", sprite: "spider", hp: 6, atk: 2 };
+  expect(as(master, "dungeon", "a-piece", { ...spider, x: 4, y: 3 })).toBe(
+    "put it on an open square, where nothing stands",
+  );
+  expect(as(master, "dungeon", "a-piece", { ...spider, sprite: "wizard", x: 3, y: 3 })).toBe(
+    "a sprite is goblin, skeleton, slime, dragon, ghost, spider, potion, key or trap",
+  );
+  // a hero the master puts somewhere sees where they are
+  const seen = () => Number(read(oskar, "hero", "my-hero")[0]!.fields!.explored);
+  const before = seen();
+  expect(place(mine(oskar).key, 12, 9)).toBe("");
+  expect(seen()).toBeGreaterThan(before);
+  // as many heroes as people: beginning again has a place for each, past the hall
+  for (let i = 0; i < 14; i++) expect(as(1, "members", "a-member", { name: `Guest ${i}` })).toBe("");
+  for (const { id } of db.query<{ id: number }, []>(`select id from member where name like 'Guest %'`).all())
+    expect(as(id, "hero", "a-hero", { sprite: "ranger" })).toBe("");
+  expect(as(sam, "tale", "a-start", {})).toBe("");
 });
 
 test("chat's page: the rooms in the column; one joined opens beside them, and what is said is in it", async () => {
