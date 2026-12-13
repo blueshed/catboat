@@ -35,6 +35,12 @@ What each version of lightsail changes, newest first; how a line is written is [
   the review changed is listed at its end.
 - Gemini's zero-parser plan and measured `bun:sqlite` performance envelope (`docs/12/gemini-plan.md`; Peter: "would it
   not be good to quantify 'small' and to see where we can go?").
+- The design written a third time, to follow Gemini's plan (Peter: "ok"): no SQL read but the split at `union all`,
+  the trial says each query's health and fails nothing, and the oracle stays in the tests. Claude's review of the
+  plan, which Gemini agreed to, is in it: many people writing to separate docs is the ceiling, not one write's time;
+  one counter; the clock found through `explain`; Tier 2 only on Peter's word. One of the plan's figures measured
+  again here by `docs/12/branch-bench.ts`: 9.4 ms for 1,000 viewers of the shared list's item branch, 4.2 s for the
+  whole view.
 
 ## [0.2.0] - 2026-12-12
 
