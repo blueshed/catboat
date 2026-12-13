@@ -138,8 +138,8 @@ test("lists is written through the door in one call, and is on nobody's page unt
     { try: 1, doc: "code", kind: "a-migration" },
   ]);
   removeEventListener("try", hear);
-  expect(part($("an-assembly"), "tried").textContent).toBe(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
+  expect(part($("an-assembly"), "tried").textContent).toStartWith(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share. Its doc views",
   );
   // its SQL isn't everyone's yet: nothing of lists is kept, or said, until it is approved
   expect(db.query(`select 1 from sqlite_master where name = 'list'`).get()).toBeNull();
@@ -189,8 +189,8 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
   // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
-  expect(await tried(await aisles(door))).toBe(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.",
+  expect(await tried(await aisles(door))).toStartWith(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle. Its doc views",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
   // is loaded again to run it (a browser does; here, it is asked for)
@@ -258,8 +258,8 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
-  expect(await tried(await tasks(door))).toBe(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.",
+  expect(await tried(await tasks(door))).toStartWith(
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits. Its doc views",
   );
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => !$("#assemblies > an-assembly"), "tasks, approved");

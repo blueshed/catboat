@@ -44,6 +44,8 @@ const no = (write: () => unknown) => {
 };
 const AGENT = "agent/2";
 const RUNS = "It runs on a copy of the store, and a start after it.";
+/** What a trial says that ran: its words, then how each doc's view is asked (`health`). */
+const ran = (words: string) => expect.stringContaining(`${RUNS} ${words} Its doc views, as asked for one doc: `);
 // an assembly written is tried after its write is answered: a test waits for it
 const settled = () => Bun.sleep(2);
 
@@ -62,7 +64,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       by: "Root",
       via: "claude",
       version: 1,
-      tried: `${RUNS} No row is lost.`,
+      tried: ran("No row is lost."),
       mine: 0,
       approves: 1,
       colour: 1,
@@ -142,7 +144,7 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   s.write(AGENT, assembly({ "notes.step.sql": "create table note (id integer primary key, text)" }, "notes"));
   await settled();
   const notes = last();
-  expect(notes.tried).toBe(`${RUNS} No row is lost. New tables: note.`);
+  expect(notes.tried).toEqual(ran("No row is lost. New tables: note."));
   // tried, nothing was made in the store itself
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
   s.write(1, edit(notes.key, { approved: 1 }));
@@ -159,7 +161,7 @@ test("an assembly's migration: its steps run once when it is approved, and what 
     end;`;
   s.write(AGENT, assembly({ "notes.sql": said, "fill.step.sql": "insert into note (text) values ('one'), ('two')" }));
   await settled();
-  expect(last().tried).toBe(`${RUNS} No row is lost. Rows added: note 0 → 2.`);
+  expect(last().tried).toEqual(ran("No row is lost. Rows added: note 0 → 2."));
   s.write(1, edit(last().key, { approved: 1 }));
   await settled();
   s.write(2, { doc: "notes", kind: "a-note", fields: { text: "three" } });
@@ -172,7 +174,7 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   // one that loses rows says so, before anyone approves it
   s.write(AGENT, assembly({ "trim.step.sql": "delete from note where id > 1" }));
   await settled();
-  expect(last().tried).toBe(`${RUNS} Rows are lost: note 3 → 1.`);
+  expect(last().tried).toEqual(ran("Rows are lost: note 3 → 1."));
   s.write(AGENT, edit(last().key, null));
   await settled();
 });
@@ -258,7 +260,7 @@ test("an assembly is tried after its write is answered, and what it did is told 
       .map((t) => t.tried),
   ).toEqual([null, null]);
   await settled();
-  expect([last().tried, changed.mock.calls.length]).toEqual([`${RUNS} No row is lost.`, 1]);
+  expect([last().tried, changed.mock.calls.length]).toEqual([ran("No row is lost."), 1]);
   changed.mockRestore();
   for (const t of read(1, "assemblies").slice(-2)) s.write(1, edit(t.key, null));
   await settled();
@@ -872,7 +874,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     {
       kind: "an-assembly",
       key: 2,
-      fields: { says: "waiting", code: '{"b.css":"b{}"}', tried: `${RUNS} No row is lost.` },
+      fields: { says: "waiting", code: '{"b.css":"b{}"}', tried: ran("No row is lost.") },
     },
   ]);
   t.write(1, edit(2, { approved: 1 }));

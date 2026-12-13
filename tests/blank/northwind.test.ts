@@ -64,9 +64,10 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(await tried(await write(door))).toMatchObject({
     says,
     by: "Root",
-    tried:
+    tried: expect.stringContaining(
       "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
-      "employee, order_line, orders, product, shipper, supplier.",
+        "employee, order_line, orders, product, shipper, supplier. Its doc views",
+    ),
   });
 });
 
@@ -90,8 +91,8 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
 });
 
 test("written again, a fix, its step finds its tables and rows there and leaves them, its line included", async () => {
-  expect((await tried(await write(door))).tried).toBe(
-    "It runs on a copy of the store, and a start after it. No row is lost.",
+  expect((await tried(await write(door))).tried).toStartWith(
+    "It runs on a copy of the store, and a start after it. No row is lost. Its doc views",
   );
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });

@@ -12,7 +12,9 @@ const COLUMNS = "who, doc, kind, key, fields";
 /** A view's query after its `as`, cut at each top-level `union all`: one piece where that isn't safe (a `with`
  * before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read past
  * quoted words and comments; nothing else of the SQL is read. */
-export function split(sql: string): string[] {
+export const split = (sql: string): string[] => cut(sql).parts;
+/** A view's query cut so, and why it is one piece where it says `union` but isn't cut. */
+export function cut(sql: string): { parts: string[]; why?: string } {
   const words: { word: string; at: number }[] = [];
   let depth = 0;
   let body = -1;
@@ -42,20 +44,21 @@ export function split(sql: string): string[] {
   const cuts: [number, number][] = [];
   for (let w = 0; w < words.length; w++) {
     const { word, at } = words[w]!;
-    if (word === "with" && w === 0) return [text];
-    if (word === "intersect" || word === "except") return [text];
+    if (word === "with" && w === 0) return { parts: [text], why: "it starts with a `with`" };
+    if (word === "intersect" || word === "except") return { parts: [text], why: `it says \`${word}\`` };
     if (word === "union") {
       const all = words[w + 1];
-      if (all?.word !== "all") return [text];
+      if (all?.word !== "all") return { parts: [text], why: "it says `union`, not `union all`" };
       cuts.push([at - body, all.at + 3 - body]);
     }
-    if ((word === "order" || word === "limit") && cuts.length) return [text];
+    if ((word === "order" || word === "limit") && cuts.length)
+      return { parts: [text], why: `its last part says \`${word}\`` };
   }
   const parts: string[] = [];
   let from = 0;
   for (const [at, end] of cuts) (parts.push(text.slice(from, at)), (from = end));
   parts.push(text.slice(from));
-  return parts;
+  return { parts };
 }
 const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
@@ -64,6 +67,8 @@ export function touched(db: Database) {
   let shape = -1;
   /** The table each page of the store starts (the first is its list of what it holds), and those noted. */
   let roots = new Map<number, string>();
+  /** The pages that start a table, not an index. */
+  let pages = new Set<number>();
   let noted = new Set<string>();
   /** Whether the store holds a virtual table: one read by its own code, not as a table. */
   let virtual = false;
@@ -92,10 +97,13 @@ export function touched(db: Database) {
           when not exists (select 1 from touched where name = ${said(t)}) begin insert into touched values (${said(t)}); end`);
     // a change to the store's list of what it holds is a change of its shape
     noted = new Set(["sqlite_master", ...tables]);
-    const pages = db.query<{ rootpage: number; tbl_name: string }, []>(
-      `select rootpage, tbl_name from main.sqlite_master where rootpage > 0`,
-    );
-    roots = new Map([[1, "sqlite_master"], ...pages.all().map((t) => [t.rootpage, t.tbl_name] as const)]);
+    const rooted = db
+      .query<{ rootpage: number; tbl_name: string; type: string }, []>(
+        `select rootpage, tbl_name, type from main.sqlite_master where rootpage > 0`,
+      )
+      .all();
+    roots = new Map([[1, "sqlite_master"], ...rooted.map((t) => [t.rootpage, t.tbl_name] as const)]);
+    pages = new Set(rooted.filter((t) => t.type === "table").map((t) => t.rootpage));
     virtual = all.some((t) => t.type === "virtual");
     // and each view's parts are worked out again, by what is noted now
     at = -1;
@@ -148,6 +156,19 @@ export function touched(db: Database) {
     return views.get(view)!;
   }
 
+  /** The store's tables one query reads through, row by row, as SQLite would run it: a table's cursor rewound to its
+   * start, not sought. */
+  function scans(sql: string) {
+    const asked = db.prepare<{ opcode: string; p1: number; p2: number; p3: number }, []>(`explain ${sql}`);
+    const all = asked.all();
+    asked.finalize();
+    const open = new Map(
+      all.filter((o) => o.opcode === "OpenRead" && o.p3 === 0 && pages.has(o.p2)).map((o) => [o.p1, o.p2]),
+    );
+    const rewound = all.filter((o) => o.opcode === "Rewind" && open.has(o.p1)).map((o) => roots.get(open.get(o.p1)!)!);
+    return [...new Set(rewound)].sort();
+  }
+
   note();
   /** Whether the clock has moved on since it was last asked: a part that reads it is asked again (`tick`). */
   let ticked = false;
@@ -178,9 +199,52 @@ export function touched(db: Database) {
   const tick = () => void (ticked = true);
   /** Whether another connection has written since it was last asked. */
   const others = () => theirs() !== seen;
-  return Object.assign(since, { parts: partsOf, still, tick, others });
+  return Object.assign(since, { parts: partsOf, still, tick, others, scans });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each
  * thing's place); the tables it reads (null: it may read what no trigger notes); and whether it reads the clock. */
 export type Part = { sql: string; reads: Set<string> | null; clock: boolean; sort: boolean };
+
+/** Words for the health of a store's doc views, as catboat asks them (the trial's, building 3; it fails nothing).
+ * Each view's parts, or why it is one where it says `union`; that it may read the clock (asked again each minute
+ * while open); that it gives no `sort`, so its things come in no order it promises; and each table a part scans to
+ * be asked for one doc, by SQLite's plan with what it knows of the tables' sizes forgotten (`sqlite_stat1`, on this
+ * store: give it a copy), so a table of five rows hides no missing index. Then how many parts a write to each table
+ * asks again. */
+export function health(db: Database): string {
+  if (db.query(`select 1 from sqlite_master where name = 'sqlite_stat1'`).get())
+    db.run(`delete from sqlite_stat1; analyze sqlite_schema`);
+  const since = touched(db);
+  const views = db
+    .query<{ name: string; sql: string }, []>(
+      `select name, sql from sqlite_master where type = 'view' and name glob 'doc_[a-z]*' order by name`,
+    )
+    .all();
+  const asks = new Map<string, number>();
+  let blind = 0;
+  const said = views.map(({ name, sql }) => {
+    const parts = since.parts(name);
+    const { why } = cut(sql);
+    const scans = parts.map((p) => since.scans(`select * from (${p.sql}) where who = ? and doc = ?`));
+    for (const p of parts)
+      if (!p.reads) blind++;
+      else for (const t of p.reads) if (t !== "sqlite_master") asks.set(t, (asks.get(t) ?? 0) + 1);
+    const of = [
+      parts.length > 1 ? `${parts.length} parts` : why ? `one part (${why})` : "one part",
+      parts[0]?.sort ? "" : "no sort",
+      parts.some((p) => p.clock) ? "may read the clock" : "",
+      ...scans.map((s, i) => (s.length ? `${parts.length > 1 ? `part ${i + 1} ` : ""}scans ${s.join(", ")}` : "")),
+    ];
+    return `${name}: ${of.filter(Boolean).join(", ")}.`;
+  });
+  const writes = [...asks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, n]) => `${t} ${n}`);
+  return [
+    `Its doc views, as asked for one doc: ${said.join(" ") || "none."}`,
+    writes.length ? `Parts asked again by a write to each table: ${writes.join(", ")}.` : "",
+    blind === 1 ? "A part reads what no trigger notes, and is asked again at every write." : "",
+    blind > 1 ? `${blind} parts read what no trigger notes, and are asked again at every write.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

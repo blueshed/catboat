@@ -11,6 +11,7 @@ import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import { hash, name, rev } from "../../src/delta.ts";
+import { health } from "../../src/touched.ts";
 
 function start() {
   const db = new Database(":memory:");
@@ -218,4 +219,39 @@ test("a write finds its thing by its key's index: the number its words say plain
     .all()
     .map((p) => p.detail);
   expect(plan.join()).toMatch(/^SEARCH tag USING .*INDEX/);
+});
+
+test("the health of a store's doc views, as the trial says it: parts, places, the clock, scans, and what a write asks", () => {
+  const db = new Database(":memory:");
+  expect(health(db)).toBe("Its doc views, as asked for one doc: none.");
+  db.run(`create table thing (id integer primary key, who, doc, at);
+    create index thing_who on thing (who, doc);
+    create table loose (who, doc);
+    create virtual table words using fts5 (who, doc);
+    create view doc_a (who, doc, kind, key, fields, sort) as
+      select who, doc, 'a', id, '{}', id from thing union all select who, doc, 'b', 1, '{}', 1 from loose;
+    create view doc_b (who, doc, kind, key, fields) as
+      select who, doc, 'a', id, json_object('late', at < unixepoch()) from thing union select who, doc, 'b', 1, '{}' from loose;
+    create view doc_c (who, doc, kind, key, fields) as with t as (select * from thing) select who, doc, 'a', id, '{}' from t;
+    create view doc_d (who, doc, kind, key, fields) as
+      select who, doc, 'a', id, '{}' from thing intersect select who, doc, 'a', 1, '{}' from loose;
+    create view doc_e (who, doc, kind, key, fields) as
+      select who, doc, 'a', id, '{}' from thing union all select who, doc, 'a', 1, '{}' from loose order by 4;
+    create view doc_f (who, doc, kind, key, fields) as select who, doc, 'w', rowid, '{}' from words;
+    create view doc_g (who, doc, kind, key, fields) as select who, doc, 'w', rowid, '{}' from words;
+    analyze; insert into sqlite_stat1 values ('loose', null, '1')`);
+  expect(health(db).split(/(?<=[.:]) (?=doc_|Parts|2 parts read)/)).toEqual([
+    "Its doc views, as asked for one doc:",
+    "doc_a: 2 parts, part 2 scans loose.",
+    "doc_b: one part (it says `union`, not `union all`), no sort, may read the clock, scans loose.",
+    "doc_c: one part (it starts with a `with`), no sort.",
+    "doc_d: one part (it says `intersect`), no sort, scans loose.",
+    "doc_e: one part (its last part says `order`), no sort, scans loose.",
+    "doc_f: one part, no sort.",
+    "doc_g: one part, no sort.",
+    "Parts asked again by a write to each table: loose 4, thing 5.",
+    "2 parts read what no trigger notes, and are asked again at every write.",
+  ]);
+  db.run(`drop view doc_g`);
+  expect(health(db)).toEndWith("A part reads what no trigger notes, and is asked again at every write.");
 });

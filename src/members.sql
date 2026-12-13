@@ -26,6 +26,8 @@ create index if not exists link_who on member_link (who);
 create index if not exists member_inviter on member (inviter);
 -- a member has one link of their own
 create unique index if not exists link_own on member_link (who) where label is null;
+-- an agent's who, as `asks` says it: so a doc is asked for one who without reading every link
+create index if not exists link_agent on member_link ('agent/' || id) where label is not null;
 
 -- The views and triggers hold nothing, so they are made anew at each start.
 drop view if exists members;

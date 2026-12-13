@@ -22,6 +22,7 @@ import { type Catboat, catboat, No, type Socket, viewOf, type Who, type Write } 
 import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import { type Script, script } from "./script.ts";
+import { health } from "./touched.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
  * copy for its SQL first (its links sealed, and opened, as the store's are). */
@@ -282,6 +283,8 @@ export function assemblies(db: Database, sql: string) {
         lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
         fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
         grew.length ? `Rows added: ${grew.join(", ")}.` : "",
+        // and how each doc's view is asked, which fails nothing (`docs/12/design.md`, its fifth step)
+        health(on),
       ]
         .filter(Boolean)
         .join(" ");

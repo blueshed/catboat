@@ -24,6 +24,14 @@ What each version of lightsail changes, newest first; how a line is written is [
   function: `explain` doesn't say what one is asked of) is asked again each minute. `bun run bench`, 1,000 people
   with a list open: a write is answered in 2 ms where it was 15 to 104; every doc is told in 23 to 120 ms, where it
   was 15 to 104 (`behind()` says how many are still to be told; the bench waits for none).
+- An assembly's trial says, in `tried`, how each doc view of the store after it is asked (`docs/12/design.md`, its
+  fifth step; `health` in `touched.ts`), and fails nothing for it: each view's parts, or why it is one where it says
+  `union`; that it gives no `sort`; that it may read the clock; each table a part reads row by row to be asked for one
+  doc, by SQLite's plan with what it knew of the tables' sizes forgotten; and how many parts a write to each table
+  asks again. What a write to each table costs is said so, in parts asked, not timed. It found that every doc of
+  every app read all of `member_link` to be asked for one person (an agent's who, `'agent/' || id`, had no index):
+  `members.sql` now makes one (`link_agent`), and `bun run bench`'s 1,000 people opening one shared list take 4 s,
+  where they took 42.
 
 ## [0.3.0] - 2026-12-13
 
