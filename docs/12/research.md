@@ -60,7 +60,7 @@ is to be built is Peter's to say.
 
 Six agents worked the brief: a survey, a catalogue, a prototype of each part, and a check of each prototype by an
 agent that applied its patch afresh and tried to refute it. Both patches, and every agent's whole answer, are kept
-beside this file (`docs/research-12/12.patch`, `122.patch`, `results.json`); neither patch is applied. Times are on
+beside this file (`docs/12/12.patch`, `122.patch`, `results.json`); neither patch is applied. Times are on
 a 4-core Linux container, where one list shared on a thousand pages took 38 s a write before either patch, against
 the 23 s todo 12 recorded.
 

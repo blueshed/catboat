@@ -20,7 +20,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="130">The subscribe</text>
 <text class="s" x="137.5" y="150">1 · subscribe</text>
-<text class="n" x="137.5" y="172">none open</text>
+<text class="n" x="137.5" y="172">156 158</text>
 </g>
 <path class="a" d="M245 156 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
@@ -80,7 +80,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="422">The DOM change</text>
 <text class="s" x="603.5" y="442">11 · dom-change</text>
-<text class="n" x="603.5" y="464">none open</text>
+<text class="n" x="603.5" y="464">157</text>
 </g>
 <path class="a" d="M711 448 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>

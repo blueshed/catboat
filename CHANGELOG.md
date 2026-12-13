@@ -10,11 +10,21 @@ What each version of lightsail changes, newest first; how a line is written is [
   we do anything?").
 - The research of todo 12 and deferred 122, at Peter's asking (on whether catboat could scale on Postgres: "So
   asking a team to research effective solutions for 12 would be useless?", then "Both"): its brief and findings in
-  `docs/research-12.md`, each part prototyped and checked, the patches kept beside it and not applied, and an
+  `docs/12/research.md`, each part prototyped and checked, the patches kept beside it and not applied, and an
   addendum by Fable at Peter's asking ("Get fable to review the results and add an addendum"), which mended four of
   the findings' sentences. Found on the way: Northwind's `below` never ends on a cycle of two (todo 154); and
   `touched.ts` stops seeing another connection's writes once it has told one, after which catboat's own are refused
   (todo 155).
+- The research of todo 12 moved to `docs/12/` (Peter: "move our documents and responses to docs/12"), with what came
+  after it: Fable's view with nothing fixed (`fable-view.md`, Peter: "Ask fable for an unconstrained opinion"),
+  Gemini's reply (`gemini-reply.md`), and how people have used Firebase and what it means for catboat's examples and
+  a classifier of view shapes (`firebase.md`, its notes in `firebase-notes/`; Peter: "Can we not research how people
+  have used firebase"). Measured on the page in Chromium on the way (Peter: "make sure … our json->dom or patch->dom
+  are efficient and generic"): a doc opened without a rev is sent a message a thing, and grows with its square (todo
+  156); each message a page hears looks through the doc for its thing (todo 157); a filled page's docs are asked
+  twice (todo 158). And a design from all of it, for Gemini to review (`docs/12/design.md`; Peter: "we can build the
+  tests to see if a change affects our document at build time", and "a change response classifier"): the trial sorts
+  each view into shapes it knows, proves each shape's strategy on its copy, and says what each write will cost.
 
 ## [0.2.0] - 2026-12-12
 
