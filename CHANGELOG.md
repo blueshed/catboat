@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-13
+
 - On Linux, the dungeon's held pieces arrived as text, not things: its view put a subquery in `json_object`
   without `json(…)`, which the query reference says to do, and macOS's SQLite (3.54.0) let pass while Linux's
   didn't (3.54.1, as Homebrew's shows it too). The gate on Linux had failed since 0.3.2, and 0.3.2 and 0.3.3 were
