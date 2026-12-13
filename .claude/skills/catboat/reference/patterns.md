@@ -73,6 +73,10 @@ dungeon an agent is the master of.
   that look; name one of your own (`who`, not `ask`) for anything else.
 - A thing's question has its look from page.css (`asks(…)`); a page's own `<dialog>` has none, and its look is said in
   the assembly's stylesheet, as page.css says a thing's.
+- At a desk page.css makes `body` a grid at most `--page` wide (52rem), of two columns: `--nav` (15rem) and the
+  rest. Grown from blank, a page's `<main>` is the first of them, so it stands in the 15rem one unless it says
+  otherwise. A page of one wide thing (a board, a dashboard) says
+  `:root:has(dungeon-page) { --page: 66rem; }` and `main.dungeon { grid-column: 1 / -1; }`. On a phone it is one column.
 - Every page works on a phone, 375 px wide. A board fits the screen's width: a grid of
   `repeat(16, 1fr)` by `repeat(12, 1fr)` at `aspect-ratio: 16 / 12`, never a size in pixels, each square put in its
   place by its own `x` and `y` (`this.style.gridArea`), so one not seen is a gap and the doc's order doesn't matter.

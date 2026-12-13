@@ -10,6 +10,7 @@ import { door } from "catboat/door";
 import { files, folder } from "catboat/files";
 import { members } from "catboat/members";
 
+import skill from "../../src/door.md" with { type: "text" };
 import { drawn, enter, leave, part, until } from "../dom.ts";
 
 const db = new Database(":memory:");
@@ -469,6 +470,14 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
   const told = door(s, a.words);
   expect(assemblies.words).toContain("add_thing");
   expect(told).toBeFunction();
+});
+
+test("an agent is told the references without what it can't follow, and the door's words with them stay under 40 KB", () => {
+  expect(assemblies.words).toContain("# Patterns: a game, a board, a log");
+  expect(assemblies.words).not.toContain("## Contents");
+  expect(assemblies.words).not.toContain("](");
+  // a client may read no more of a tool's answer than about 45 KB, and the app's own words go after these
+  expect(Buffer.byteLength(skill + assemblies.words)).toBeLessThan(40_000);
 });
 
 test("a doc that says a thing twice, differently, fails on the copy, and is said at a start", async () => {

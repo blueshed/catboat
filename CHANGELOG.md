@@ -12,6 +12,16 @@ What each version of lightsail changes, newest first; how a line is written is [
   command in the CatBoat repo that tells you how to release this complex process"): the version and its tag, pushed,
   the blank template moved to it and walked as a visitor, and `live`, each on his word.
 
+- What blank's door says, from Gemini reading 0.3.2's `read_skill` cold through blank (Peter: "Yes, make all four"):
+  the door leaves out each reference's contents and gives a link as its words, for an agent there follows neither,
+  and a test holds the door's words with the references under 40 KB, for a client read no more than about 45 KB of
+  them, and the app's own go after; testing a rule through `s.write`, and `s.around` with `No`, are said as an app
+  of its own's, an assembly's rules being its SQL; page.css's desk layout is said (`body` a grid at most `--page`
+  wide, `--nav` and the rest, where a page's `<main>` stands in the narrow one), with how a page of one wide thing
+  takes the width; a code's name is said (lower-case letters, digits, dots and hyphens, ending `.sql`, `.js`,
+  `.css`, `.html` or `.md`), and that a later assembly holds only the names it adds or changes; a person's who
+  is a number, an agent's words, and neither is read apart.
+
 ## [0.3.2] - 2026-12-13
 
 - Blank's door tells an agent how each part of an assembly is written: after `src/assemblies.md`, the `catboat`

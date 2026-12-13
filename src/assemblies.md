@@ -26,7 +26,8 @@ does in words, for the person who approves it.
 - `assemblies`: every assembly not yet everyone's, whoever's (`an-assembly`: `says`, `by`, `via` the agent that
   wrote it, `version`, `tried`, `mine`, and `code`, its migration, web components and styles by name).
 
-A name says what it is:
+A name says what it is: lower-case letters, digits, dots and hyphens, starting with a letter and ending in `.sql`,
+`.js`, `.css`, `.html` or `.md`.
 
 - `lists.sql`: the migration's SQL, what is said and what a write means: tables, a view for each doc, and its
   triggers. Run at every start, after the app's own SQL and in the order of their names, so write it to be run
@@ -83,7 +84,8 @@ nobody's page: it is tried on a copy of the store a moment after you write it (y
 `tried` empty), and `tried` says whether it runs there, and a start after it, and whether any rows are lost.
 Read `assemblies` again for it before you say it is done. A person sees it with Try: the page as it would
 be, in a frame, drawn from a copy of the store of their own with the assembly made, where what they write is
-kept only in the copy. A name whose code is `""` takes that one away.
+kept only in the copy. What is everyone's is the last of each name approved, so a later assembly holds only the
+names it adds or changes, and a name whose code is `""` takes that one away.
 
 - Written again, `edit_thing` of the an-assembly with `code` (all of it, as it is now) or `says`, it is
   the same assembly, a version on, and tried again if its code changed.

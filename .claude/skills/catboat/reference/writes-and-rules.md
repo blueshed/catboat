@@ -13,8 +13,8 @@ In catboat's repository, shown working in the triggers of `examples/northwind/no
 ## A write
 
 A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its name), made by one who:
-the writer, `new.who` in an insert and `old.who` in an update or a delete. A person's who is their member's id; an
-agent's is `agent/<id>`. The member a who acts for is `asks (who, member, agent)`'s: `(select member from asks where
+the writer, `new.who` in an insert and `old.who` in an update or a delete. A person's who is their member's id, a number;
+an agent's is the words `agent/<id>`. Never read a who apart: join `asks`. The member a who acts for is `asks (who, member, agent)`'s: `(select member from asks where
 who = new.who)`, and `agent` is 1 for an agent.
 
 
@@ -27,7 +27,8 @@ who = new.who)`, and `agent` is 1 for an agent.
 An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check
 the writer itself.
 
-Test each rule in SQL, through `s.write(who, { doc, kind, key, fields })`, before there is a page.
+Test each rule before there is a page, as each writer: grown from blank, through the door (`add_thing`,
+`edit_thing`) once it is tried; in an app of its own, through `s.write(who, { doc, kind, key, fields })`.
 
 ## A trigger on its doc's view, per kind
 
@@ -77,5 +78,6 @@ so, or those fields are read, not written".
   is for what slips past.
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
   can't call `date('now')`.
-- Where SQL can't do it alone (a change to the store's shape), `s.around((me, write, run) => …)` wraps each
-  write, and `throw new No("…")` refuses in words. `No` is from `catboat`.
+- An assembly's rules are its SQL alone. In an app of its own, where SQL can't do it alone (a change to the store's
+  shape), `s.around((me, write, run) => …)` wraps each write, and `throw new No("…")` refuses in words (`No` is
+  from `catboat`).
