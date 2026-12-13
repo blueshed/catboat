@@ -28,13 +28,16 @@ function store(p: Pattern, people: number) {
   return db;
 }
 
-/** Each write, `reps` times, through today's catboat: its time, and what it told. */
-function today(p: Pattern, people: number) {
+/** Each write, `reps` times, through today's catboat: its time until it is answered, and until every open doc is
+ * told (those past the writer's own and 32 others are told after the answer), and what it told before its answer. */
+async function today(p: Pattern, people: number) {
   const db = store(p, people);
   const s = catboat(db, "bench");
   for (const [who, doc] of p.open(people)) s.open(who, doc);
-  const out = p.writes.map(({ by }) => {
+  const out: { ms: number; all: number; told: number; reps: number }[] = [];
+  for (const { by } of p.writes) {
     const ts: number[] = [];
+    const alls: number[] = [];
     let told = 0;
     const until = performance.now() + 2000;
     for (let i = 0; i < 5 && (i < 1 || performance.now() < until); i++) {
@@ -48,9 +51,11 @@ function today(p: Pattern, people: number) {
         if (!(e instanceof Unchanged)) throw e;
       }
       ts.push(performance.now() - t);
+      while (s.behind()) await Bun.sleep(0);
+      alls.push(performance.now() - t);
     }
-    return { ms: median(ts), told, reps: ts.length };
-  });
+    out.push({ ms: median(ts), all: median(alls), told, reps: ts.length });
+  }
   db.close();
   return out;
 }
@@ -87,7 +92,7 @@ for (const p of patterns) {
   const rows: string[] = [];
   for (const people of sizes) {
     const open = p.open(people).length;
-    const was = today(p, people);
+    const was = await today(p, people);
     const reps = was.map((w) => w.reps);
     const together = designed(p, people, "together", true, reps);
     const each = designed(p, people, "each", people <= 100, reps);
@@ -115,15 +120,15 @@ for (const p of patterns) {
         .filter((v) => p.open(people).some(([, doc]) => v.name === `doc_${doc.split("/")[0]}`))
         .reduce((n, v) => n + v.branches.length, 0);
       rows.push(
-        `| ${w.name} | ${people} | ${open} | ${ms(was[i]!.ms)} | ${ms(t.ms)} (${t.rows}) | ${ms(e.ms)} (${e.rows}) | ` +
+        `| ${w.name} | ${people} | ${open} | ${ms(was[i]!.ms)} | ${ms(was[i]!.all)} | ${ms(t.ms)} (${t.rows}) | ${ms(e.ms)} (${e.rows}) | ` +
           `${ms(h.ms)} (${h.rows}) | ${t.branches} of ${total} | ${was[i]!.told} / ${t.told} | ${t.wrong} / ${e.wrong} |`,
       );
     });
   }
   console.log(
-    `| write | people | open | today ms | together ms (rows) | each ms (rows) | whole ms (rows) | branches asked | told, today / design | oracle wrong |`,
+    `| write | people | open | answered ms | all told ms | together ms (rows) | each ms (rows) | whole ms (rows) | branches asked | told, today / design | oracle wrong |`,
   );
-  console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|`);
+  console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`);
   for (const r of rows) console.log(r);
   console.log();
 }

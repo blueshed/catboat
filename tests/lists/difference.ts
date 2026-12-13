@@ -1,6 +1,7 @@
 // How long a write takes, as people and docs grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
 // Each case builds the example's store in memory, opens docs as pages would, and times one
-// write through a doc: the write itself, and the delta told after it (no sockets). Then a tick as a person
+// write through a doc: the write itself and the delta told before it is answered (the writer's own docs, and 32
+// others: more are told after), and until every open doc is told (no sockets). Then a tick as a person
 // sees it, on lists' page (happy-dom) and its server: clicked, sent by the socket, written, told back and drawn
 // (todo 84).
 import { Database } from "bun:sqlite";
@@ -29,7 +30,7 @@ type Case = {
   members?: boolean;
 };
 
-function run(c: Case) {
+async function run(c: Case) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
   members(db, sql, { secret: "bench", root: "foo" });
@@ -68,18 +69,22 @@ function run(c: Case) {
   // one item of the writer's list, ticked and unticked
   const id = (db.query(`select min(id) id from item where list = 1`).get() as { id: number }).id;
   const times: number[] = [];
+  const alls: number[] = [];
   let told = 0;
   const until = performance.now() + 3000;
   for (let n = 0; n < 15 && (n < 3 || performance.now() < until); n++) {
     const t = performance.now();
     told = s.write(1, { doc: docOf(1), kind: "an-item", key: id, fields: { done: n % 2 ? 0 : 1 } }).length;
     times.push(performance.now() - t);
+    while (s.behind()) await Bun.sleep(0);
+    alls.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);
+  alls.sort((a, b) => a - b);
   // how many docs are open, each kept as a hash for each thing it says
   const { docs } = db.query(`select count(*) docs from heard`).get() as { docs: number };
   db.close();
-  return { ...c, docs, told, ms: times[times.length >> 1]!, opening };
+  return { ...c, docs, told, ms: times[times.length >> 1]!, all: alls[alls.length >> 1]!, opening };
 }
 
 const cases: Case[] = [];
@@ -114,13 +119,13 @@ cases.push({
 });
 
 const only = process.argv[2];
-console.log(`| case | people | items | docs open | told | ms a write | ms to open all |`);
+console.log(`| case | people | items | docs open | told | ms a write | ms all told | ms to open all |`);
 console.log(`|---|---:|---:|---:|---:|---:|---:|---:|`);
 for (const c of cases) {
   if (only && !c.name.includes(only)) continue;
-  const r = run(c);
+  const r = await run(c);
   console.log(
-    `| ${r.name} | ${r.people} | ${r.items} | ${r.docs} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
+    `| ${r.name} | ${r.people} | ${r.items} | ${r.docs} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.all.toFixed(r.all < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
   );
 }
 

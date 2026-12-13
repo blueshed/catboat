@@ -74,6 +74,8 @@ export function catboat(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
   // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
   db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
+  // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
+  db.run(`create temp table if not exists asking (who, doc)`);
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
@@ -90,7 +92,7 @@ export function catboat(db: Database, secret?: string) {
   const partsOf = (view: string) => (/^doc_[a-z][a-z0-9_]*$/.test(view) ? since.parts(view) : []);
   /** One open doc of one person, and what is kept of what they were told of it: each part of its view (`Had`), its
    * rev, and, where a thing in it holds another, what `delta` keeps (`Kept`). */
-  type Open = { who: Who; doc: string; view: string; parts: Had[]; rev: string; kept?: Kept };
+  type Open = { who: Who; doc: string; view: string; parts: Had[]; rev: string; kept?: Kept; gen: number };
   const opened = new Map<string, Open>();
   const at = (who: Who, doc: string) => pair(String(who), doc);
   /** A doc's rev, from what is kept of its parts. */
@@ -128,9 +130,11 @@ export function catboat(db: Database, secret?: string) {
       spent(view, "alone", since, docs.length);
       return by;
     }
-    const open = `doc in (select doc from heard where view = ?1) and who in (select who from heard where view = ?1)
-      group by who, doc`;
-    for (const r of db.query<Asked, [string]>(which.map((i) => one(i, open)).join(" union all ")).all(view)) {
+    db.run(`delete from asking`);
+    const put = db.query(`insert into asking values (?, ?)`);
+    for (const { who, doc } of docs) put.run(who, doc);
+    const open = `doc in (select doc from asking) and who in (select who from asking) group by who, doc`;
+    for (const r of db.query<Asked, []>(which.map((i) => one(i, open)).join(" union all ")).all()) {
       const doc = at(r.who, r.doc);
       (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
     }
@@ -261,18 +265,78 @@ export function catboat(db: Database, secret?: string) {
 
   /** What changed in what anyone has open: the parts of a view that read a table written are asked again, once for
    * all its open docs, and in a part that doesn't read as it did, each thing is told where its hash isn't as it was. */
-  /** How many times what changed has been asked: a doc asked before it, and not since, may be told stale. */
+  /** How many times what changed has been asked: a doc asked before it, and not since, may be told stale. Each part
+   * of a view is stamped with the gen it was last written at (`stamps`), and each open doc keeps the gen it was last
+   * asked at: one asked before a stamp of its view's is behind. */
   let gen = 0;
+  const stamps = new Map<string, number[]>();
+  const behind = (o: Open) => (stamps.get(o.view) ?? []).some((g) => g > o.gen);
+  /** How many docs, past the writer's own, are told before a write is answered; more behind than that are told after,
+   * a slice at a time (`drain`), and a doc behind on many writes is asked once. */
+  const AT_ONCE = 32;
+  const SLICE = 50;
+  const TURN = 10;
   /** Each doc a page was filled with (`page`), by whose and which, kept until its socket opens it, so it is asked
    * once, not twice (todo 158): good while nothing has been asked or written since (`gen`, `still`), and for a minute at most. */
   const filled = new Map<string, { gen: number; t: number; now: ReturnType<typeof whole> }>();
-  const changed = db.transaction(() => {
-    gen++;
-    const told: Told[] = [];
+  /** What has been written since it was last asked: each part of an open view that could read otherwise is stamped
+   * with a new gen. */
+  function mark() {
     const could = since();
-    const seen = new Map<bigint, Got>();
-    // a doc that read as another did, before and now, is told as it was: one list shared by many is worked out once
-    const worked = new Map<string, Said[]>();
+    gen++;
+    for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
+      const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
+      for (const i of partsOf(view).keys()) if (could(view, i)) stamp[i] = gen;
+    }
+  }
+  /** What changed after a write (or another's, or the clock's): the writer's own open docs asked and told first; then,
+   * if few others are behind, they too, else they follow (`drain`). */
+  function changed(writer?: Who) {
+    mark();
+    const all = [...opened.values()].filter(behind);
+    const mine = all.filter((o) => writer != null && String(o.who) === String(writer));
+    const others = all.filter((o) => !mine.includes(o));
+    if (others.length > AT_ONCE) return (drain(), again(mine));
+    return again([...mine, ...others]);
+  }
+  let draining = false;
+  /** Whether what is asked after a write, later, was asked: not when the store has been closed with docs still
+   * open (a server stopped), when nothing more is asked of it. */
+  function stored(f: () => unknown) {
+    try {
+      f();
+      return true;
+    } catch (e) {
+      if (!/closed database|database has closed/i.test(String(e))) throw e;
+      return false;
+    }
+  }
+  /** Docs behind told a slice at a time, each slice after what else is waiting, until none is behind. */
+  function drain() {
+    if (draining) return;
+    draining = true;
+    setTimeout(() => {
+      draining = false;
+      const all = [...opened.values()].filter(behind);
+      // slices, one after another, for a few ms at most: then what else is waiting goes first
+      const until = performance.now() + TURN;
+      for (let n = 0; n < all.length; n += SLICE) {
+        if (!stored(() => publish(again(all.slice(n, n + SLICE))))) return;
+        if (n + SLICE < all.length && performance.now() > until) return drain();
+      }
+    });
+  }
+  /** Some open docs that are behind, asked again: the parts of their views stamped since each was asked, once for all
+   * of a view's docs, and in a part that doesn't read as it did, each thing told where its hash isn't as it was. */
+  // what a gen's asking has read, kept for its next slice: each is known by its texts' hashes, so it is good
+  // whatever was asked since, and is let go at the next gen
+  let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
+  const again = db.transaction((late: Open[]) => {
+    const told: Told[] = [];
+    if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+    // a part's text read once, however many docs say it; and a doc that read as another did, before and now, is
+    // told as it was: one list shared by many is worked out once
+    const { seen, worked } = reading;
     // what is kept of a doc now, and what is told of it, the last saying its rev
     const tell = (o: Open, news: Said[], parts: Had[]) => {
       o.parts = parts;
@@ -282,10 +346,11 @@ export function catboat(db: Database, secret?: string) {
       db.run(`update heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
       news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
     };
-    for (const [view, docs] of Map.groupBy(opened.values(), (o) => o.view)) {
+    for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
       const parts = partsOf(view);
-      const dirty = [...parts.keys()].filter((i) => could(view, i));
-      if (!dirty.length) continue;
+      const stamp = stamps.get(view)!;
+      const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
+      for (const o of docs) o.gen = gen;
       const asked = ask(view, dirty, docs);
       // where a thing holds another, or the view's parts have changed, the doc is asked whole
       const wholly: Open[] = [];
@@ -350,16 +415,35 @@ export function catboat(db: Database, secret?: string) {
    * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:
    * a replaced link's page would hear the new one. But the page that wrote, its own link replaced by its own
    * write, stays in by the new one, and hears it. */
-  function tell(by?: Socket) {
+  function tell(by?: Socket, writer?: Who) {
     for (const ws of pages) {
       if (whose(ws.data.link) != null) continue;
       const mine = ws === by && own.get(ws.data.who);
       if (mine) ws.data.link = mine.token;
       else ws.close(...SHUT);
     }
-    const said = changed();
+    return publish(changed(writer));
+  }
+  /** What was told, sent to the pages that have its doc open. */
+  function publish(said: Told[]) {
     for (const { who, doc, ...t } of said) server?.publish(pair(who, doc), JSON.stringify({ doc, ...t }));
     return said;
+  }
+  /** While a doc is open: each second, a write by another connection is asked after (`data_version`); each minute,
+   * a part that reads the clock is asked again, so what it says of now is said again. */
+  let ticking: Timer | undefined;
+  let minute = 0;
+  function ticks() {
+    if (ticking) return;
+    minute = Date.now();
+    const stop = () => void (clearInterval(ticking), (ticking = undefined));
+    ticking = setInterval(() => {
+      if (!opened.size) return stop();
+      const clock = Date.now() - minute >= 60_000;
+      if (clock) (since.tick(), (minute = Date.now()));
+      if (!stored(() => (clock || since.others()) && tell())) stop();
+    }, 1000);
+    ticking.unref();
   }
 
   /** The docs someone can read. */
@@ -394,7 +478,9 @@ export function catboat(db: Database, secret?: string) {
       parts: now.parts,
       rev: now.rev,
       kept: top.nested ? keep(top) : undefined,
+      gen,
     });
+    ticks();
     db.run(`insert into heard values (?, ?, ?, 1, ?) on conflict do update set n = n + 1, rev = excluded.rev`, [
       me,
       doc,
@@ -466,7 +552,7 @@ export function catboat(db: Database, secret?: string) {
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (changes() === before) throw new Unchanged();
-    return tell(by);
+    return tell(by, me);
   }
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
@@ -546,6 +632,8 @@ export function catboat(db: Database, secret?: string) {
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
     changed: () => void tell(),
+    /** How many open docs are behind what has been written: told after a write was answered, a slice at a time. */
+    behind: () => [...opened.values()].filter(behind).length,
     /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
     db,
     who,

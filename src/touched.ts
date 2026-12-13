@@ -104,15 +104,23 @@ export function touched(db: Database) {
   }
 
   /** The tables one query reads (a view of the store reads only the store's own); null, it may read what no
-   * trigger notes. */
+   * trigger notes. And whether it may read the clock, through every view it reads: `current_time`, `current_date`
+   * or `current_timestamp`, or a date function, which reads it asked of `'now'` or of nothing (`explain` doesn't say
+   * what it is asked of, so any is taken to). */
   function reads(sql: string) {
     // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
-    const asked = db.prepare<{ opcode: string; p2: number; p3: number }, []>(`explain ${sql}`);
-    const plan = asked.all().filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
+    const asked = db.prepare<{ opcode: string; p2: number; p3: number; p4: string | null }, []>(`explain ${sql}`);
+    const all = asked.all();
     asked.finalize();
+    const plan = all.filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
     const opened = plan.filter((o) => o.opcode !== "VOpen" && o.p3 === 0).map((o) => roots.get(o.p2)!);
     const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
-    return blind ? null : new Set(opened);
+    const clock = all.some(
+      (o) =>
+        o.opcode === "Function" &&
+        /^(current_(time|date|timestamp)|date|time|datetime|julianday|unixepoch|strftime|timediff)\(/.test(o.p4!),
+    );
+    return { reads: blind ? null : new Set(opened), clock };
   }
 
   /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
@@ -133,7 +141,7 @@ export function touched(db: Database) {
           cut.length > 1
             ? cut.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
             : [`select ${columns} from main.${named(view)}`];
-        parts = queries.map((sql) => ({ sql, reads: reads(sql), sort }));
+        parts = queries.map((sql) => ({ sql, ...reads(sql), sort }));
       }
       views.set(view, parts);
     }
@@ -141,6 +149,8 @@ export function touched(db: Database) {
   }
 
   note();
+  /** Whether the clock has moved on since it was last asked: a part that reads it is asked again (`tick`). */
+  let ticked = false;
   /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
    * whether what it says could have changed. */
   const since = () => {
@@ -149,21 +159,28 @@ export function touched(db: Database) {
     const reshaped = version() !== shape;
     if (reshaped) note();
     const whole = reshaped || others;
+    const clock = ticked;
+    ticked = false;
     const written = new Set(db.query<{ name: string }, []>(`select name from touched`).values().flat() as string[]);
     db.run(`delete from touched`);
     return (view: string, part?: number) => {
       const parts = partsOf(view);
       if (!parts.length) return false;
-      const could = (p: Part) => whole || p.reads == null || [...p.reads].some((t) => written.has(t));
+      const could = (p: Part) =>
+        whole || p.reads == null || (clock && p.clock) || [...p.reads].some((t) => written.has(t));
       return part == null ? parts.some(could) : could(parts[part]!);
     };
   };
   /** Whether nothing has been written since it was last asked: no table here, nor by another connection, nor the
    * store's shape. */
   const still = () => !db.query(`select 1 from touched limit 1`).get() && theirs() === seen && version() === shape;
-  return Object.assign(since, { parts: partsOf, still });
+  /** The clock has moved on: each part that reads it could say otherwise, when next it is asked. */
+  const tick = () => void (ticked = true);
+  /** Whether another connection has written since it was last asked. */
+  const others = () => theirs() !== seen;
+  return Object.assign(since, { parts: partsOf, still, tick, others });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each
- * thing's place); and the tables it reads (null: it may read what no trigger notes). */
-export type Part = { sql: string; reads: Set<string> | null; sort: boolean };
+ * thing's place); the tables it reads (null: it may read what no trigger notes); and whether it reads the clock. */
+export type Part = { sql: string; reads: Set<string> | null; clock: boolean; sort: boolean };
