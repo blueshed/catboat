@@ -33,12 +33,19 @@ starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/
 import resolves through [package.json](../package.json)'s `"exports"` as TypeScript and CSS, with no build step.
 A fix to blank's page reaches an app when its tag is moved on; nothing of blank is copied into it.
 
+Blank's version is the catboat it is on (Peter: "you put no version number in blank package.json and we have to
+bump it"). A catboat version, once tagged and pushed, is taken to the template the same day: its `package.json`'s
+`version` and its pin both to the new number, `bun install` for its `bun.lock`, its README's logo read at the
+tag, the checklist below walked, and the template committed (`Blank 0.3.2, on catboat 0.3.2`), tagged the same,
+and pushed. Railway tells every deploy from the template that an update is there when the template's `main`
+changes; each takes it when its owner applies it, and keeps its store on its volume.
+
 ### Files in the template repo
 
 - `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), and on
   your own machine says the first member's link and the agent's door, as `examples/blank/main.ts` does.
-- `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), catboat at
-  its tag, and `@types/bun`.
+- `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), its
+  `version` and catboat at the same tag, and `@types/bun`.
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
   (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `PORT`, `BLANK`, `FILES`,
