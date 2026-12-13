@@ -94,6 +94,14 @@ test("a thing inside another is told by itself; what holds it, only when what it
   expect(write("an-item", 4, { text: "plum jam", aisle: 1 }).map((t) => [t.kind, t.key, t.held])).toEqual([
     ["an-aisle", 1, undefined],
   ]);
+  // an aisle new at the top goes after the last aisle, before salt, new there too and last
+  db.run(`insert into aisle values (3, 'frozen'); insert into item values (5, 'salt', null)`);
+  const told = s.write(1, { doc: "shop", kind: "an-aisle", key: 3, fields: { name: "ice" } });
+  expect(told.map(({ kind, key, after }) => [kind, key, after])).toEqual([
+    ["an-aisle", 3, ["an-aisle", 2]],
+    ["an-item", 5, undefined],
+  ]);
+  db.run(`delete from aisle where id = 3; delete from item where id = 5`);
 });
 
 test("a thing deep inside, its holder inside another: told by itself, once", () => {

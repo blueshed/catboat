@@ -10,9 +10,13 @@ export type Said = Thing & { held?: 1; after?: [string, string | number] | null;
 
 /** Two names as one, whatever is in them. */
 export const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
-const name = (t: Thing) => pair(t.kind, t.key);
-/** A doc's rev: what it says, hashed. */
-export const rev = (things: string) => Bun.hash(things).toString(36);
+export const name = (t: { kind: string; key: unknown }) => pair(t.kind, t.key);
+/** Words, hashed: what is kept of a thing in place of its text. */
+const digest = (words: string) => Bun.hash(words).toString(36);
+/** A thing as its doc's view says it (its kind and key as a name, `pair`; its fields as JSON text), hashed. */
+export const hash = (name: string, fields: string | null) => BigInt(Bun.hash(`${name}\u0000${fields}`));
+/** A doc's rev: its things' hashes, summed (`hash`), so a thing changed changes it, wherever it stands. */
+export const rev = (sum: bigint) => BigInt.asUintN(64, sum).toString(36);
 
 /** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by its kind
  * and key, with what is its own and which it holds hashed; and, where it holds any, which are at its top (where it holds none,
@@ -25,7 +29,7 @@ export function keep(top: ReturnType<typeof tops>): Kept {
   if (top.nested) return { top: top.map(name), is: flat(top) };
   // where nothing is held, a thing at the top is all there is: its fields say it whole. Said twice, the first is it
   const is: Record<string, string> = {};
-  for (const t of top) is[name(t)] ??= rev(JSON.stringify(t.fields));
+  for (const t of top) is[name(t)] ??= digest(JSON.stringify(t.fields));
   return { is };
 }
 
@@ -54,7 +58,7 @@ function holding(things: string, rows: number) {
 
 /** A thing, hashed: its fields, or, where it holds others, what is its own and which it holds. */
 const own = (t: Thing, { own, inside }: Split) =>
-  rev(JSON.stringify(inside.length ? [own, inside.map(name)] : t.fields));
+  digest(JSON.stringify(inside.length ? [own, inside.map(name)] : t.fields));
 
 /** Every thing a doc says, at any depth, once each, hashed (`own`). Said twice, the first is it (the query's
  * fault, which an assembly tried on a copy says: `catboat/assemblies`). */
@@ -65,8 +69,8 @@ function flat(things: Thing[]) {
 }
 
 /** What is to be told of a doc, kept as it was told (`before`) and read now (its rev `next`); and what is kept of it
- * now. Nothing where they read the same (which its rev says first, quicker). */
-export function delta(before: Kept, now: string, next = rev(now)): [Said[], Kept] {
+ * now. Nothing where they read the same. */
+export function delta(before: Kept, now: string, next: string): [Said[], Kept] {
   const after = tops(now);
   const kept = keep(after);
   const names = after.map(name);

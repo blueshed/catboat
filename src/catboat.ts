@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, split } from "./attrs.ts";
-import { delta, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
+import { delta, hash, keep, type Kept, name, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
@@ -16,6 +16,13 @@ export type Write = { doc: string; kind: string; key?: string | number | null; f
 export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
+/** A thing as a part of a doc's view says it (`ask`): its fields as JSON text. */
+type Row = { kind: string; key: string | number; fields: string | null };
+/** What is kept of one part of an open doc: its text, hashed; each thing in it by name (`pair`), hashed (`hash`), in
+ * the order it says them; and their sum. */
+type Had = { text: bigint; kept: Map<string, bigint>; sum: bigint };
+/** A part as it was asked: what is kept of it, and its things, read once from its text however many have it. */
+type Got = { part: Had; things: Map<string, [bigint, Row]>; rows: Row[] };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Catboat = ReturnType<typeof catboat>;
@@ -62,9 +69,8 @@ export const linkOf = (req: BunRequest, carried: boolean) =>
  * `catboat(db)` has the same. */
 export function catboat(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
-  // each doc someone has open (by how many pages), and what is kept of what they have been told is in it (`Kept`),
-  // its rev apart so a doc that reads the same is known so without the rest
-  db.run(`create temp table if not exists heard (who, doc, n, rev, kept, primary key (who, doc))`);
+  // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
+  db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
@@ -75,27 +81,79 @@ export function catboat(db: Database, secret?: string) {
       db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
     return there ? view : null;
   };
-  const things = `json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things`;
-  // one person's one doc, whole, as its view orders it: asked so, the view reads only what is theirs
-  const ask = (who: Who, doc: string) => {
-    const view = viewFor(doc);
-    if (!view) return "[]";
-    return db
-      .query<{ things: string }, [Who, string]>(`select ${things} from ${view} where who = ? and doc = ?`)
-      .get(who, doc)!.things;
-  };
-  // all one person's open docs of one view, read in one asking: the view is worked out once for them all, where
-  // asked one at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms
-  // so). A doc with nothing in it has no row here
-  const askAll = (who: Who, view: string) =>
-    db
-      .query<{ doc: string; things: string }, [Who, Who]>(
-        `select doc, ${things} from ${view} where who = ? and doc in (select doc from heard where who = ?) group by doc`,
-      )
-      .all(who, who);
-  /** How many docs of one view someone has open before they are asked together: asking one by one names each,
-   * which the view can search by, so a few are quicker so. */
+  /** Since it was last asked, whether a part of a doc's view could have changed: it reads a table written. */
+  const since = touched(db);
+  /** A doc's view's parts (`touched`): none, if it is no doc's view. */
+  const partsOf = (view: string) => (/^doc_[a-z][a-z0-9_]*$/.test(view) ? since.parts(view) : []);
+  /** One open doc of one person, and what is kept of what they were told of it: each part of its view (`Had`), its
+   * rev, and, where a thing in it holds another, what `delta` keeps (`Kept`). */
+  type Open = { who: Who; doc: string; view: string; parts: Had[]; rev: string; kept?: Kept };
+  const opened = new Map<string, Open>();
+  const at = (who: Who, doc: string) => pair(String(who), doc);
+  /** A doc's rev, from what is kept of its parts. */
+  const revOf = (parts: Had[]) => rev(parts.reduce((sum, p) => sum + p.sum, 0n));
+  /** How many docs of one view are open before they are asked together: asked one at a time, each names its who and
+   * doc, which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
+  /** Some parts of a view, asked for some open docs: each part of each doc as one text (`got`), by who and doc (`at`)
+   * and the part's place. Each doc alone, as its view orders it; or, many, in one asking for everyone, the view worked
+   * out once for them all (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so). A doc with nothing in a
+   * part may have no text for it. */
+  function ask(view: string, which: number[], docs: { who: Who; doc: string }[]) {
+    const parts = partsOf(view);
+    const by = new Map<string, Map<number, string>>();
+    type Asked = { part: number; who: Who; doc: string; things: string };
+    // each asking names its view, for whoever reads what is asked; a thing's fields are said as their text
+    const one = (i: number, where: string) =>
+      `${i === which[0] ? `/* ${view} */ ` : ""}select ${i} part, who, doc,
+        json_group_array(json_array(kind, key, json_quote('' || json(fields)))) things
+        from (${parts[i]!.sql}) where ${where}`;
+    if (docs.length < TOGETHER) {
+      const q = db.query<Asked, [Who, string]>(which.map((i) => one(i, `who = ?1 and doc = ?2`)).join(" union all "));
+      for (const { who, doc } of docs) by.set(at(who, doc), new Map(q.all(who, doc).map((r) => [r.part, r.things])));
+      return by;
+    }
+    const open = `doc in (select doc from heard where view = ?1) and who in (select who from heard where view = ?1)
+      group by who, doc`;
+    for (const r of db.query<Asked, [string]>(which.map((i) => one(i, open)).join(" union all ")).all(view)) {
+      const doc = at(r.who, r.doc);
+      (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
+    }
+    return by;
+  }
+  /** A part's text, read: once, however many docs say it (`seen`, by its hash). Said twice, a thing's first is it. */
+  function got(text: string, seen: Map<bigint, Got>) {
+    const h = BigInt(Bun.hash(text));
+    const was = seen.get(h);
+    if (was) return was;
+    const things = new Map<string, [bigint, Row]>();
+    const rows: Row[] = [];
+    let sum = 0n;
+    for (const [kind, key, fields] of JSON.parse(text) as [string, string | number, string | null][]) {
+      const row = { kind, key, fields };
+      rows.push(row);
+      const n = pair(kind, key);
+      if (things.has(n)) continue;
+      const k = hash(n, fields);
+      things.set(n, [k, row]);
+      sum += k;
+    }
+    const g = { part: { text: h, kept: new Map([...things].map(([n, [k]]) => [n, k])), sum }, things, rows };
+    seen.set(h, g);
+    return g;
+  }
+  /** One person's one doc, whole, as its view orders it (asked so, the view reads only what is theirs; or as `texts`
+   * says it): each part, its text as `delta` reads it, and its rev. */
+  function whole(who: Who, doc: string, texts?: Map<number, string>, seen = new Map<bigint, Got>()) {
+    const view = viewOf(doc);
+    const n = partsOf(view).length;
+    texts ??= n ? ask(view, [...Array(n).keys()], [{ who, doc }]).get(at(who, doc)) : undefined;
+    const gots = Array.from({ length: n }, (_, i) => got(texts?.get(i) ?? "[]", seen));
+    const rows = gots.flatMap((g) => g.rows);
+    const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
+    const parts = gots.map((g) => g.part);
+    return { gots, parts, things, rev: revOf(parts) };
+  }
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
   const tag = ({ kind, key, fields }: Thing): string => {
     if (!element(kind)) return "";
@@ -121,47 +179,112 @@ export function catboat(db: Database, secret?: string) {
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
 
-  /** Since it was last asked, whether a doc's view could have changed: it reads a table written. */
-  const since = touched(db);
-
   /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
-  /** What changed in what anyone has open: each person's open docs that a write could have changed are asked
-   * again, and only one that no longer reads as it did is looked into. */
-  const changed = db.transaction(() => {
-    const said: Told[] = [];
-    const could = since();
-    // a doc read the same, before and now, by many (one list shared) is worked out once for them all
-    const worked = new Map<string, { told: Said[]; rev: string; kept: string }>();
-    const open = Map.groupBy(
-      db.query<{ who: Who; doc: string; rev: string }, []>(`select who, doc, rev from heard`).all(),
-      (h) => h.who,
-    );
-    // what is kept of one is read only where its delta is worked out: most a write leaves as they were (todo 124)
-    const kept = db.query<{ kept: string }, [Who, string]>(`select kept from heard where who = ? and doc = ?`);
-    for (const [who, docs] of open) {
-      const reads = new Map<string, string>();
-      for (const [view, of] of Map.groupBy(docs, (d) => viewOf(d.doc))) {
-        if (!could(view)) continue;
-        if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
-        else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
+  /** What is told of a doc where nothing holds another, by each thing's hash: what it held (`was`) and holds now, in
+   * the parts asked again. Gone first, then changed or new in the doc's order; one new goes after the thing shown
+   * before it in the doc (`order`, its names now; none: first), or last, as the page puts it. */
+  function plain(was: Map<string, bigint>, now: Map<string, [bigint, Row]>, order: () => string[]) {
+    const told: Said[] = [];
+    for (const n of was.keys())
+      if (!now.has(n)) {
+        const [kind, key] = JSON.parse(n) as [string, string | number];
+        told.push({ kind, key, fields: null });
       }
-      for (const { doc, rev: was } of docs) {
-        const now = reads.get(doc) ?? "[]";
-        const is = could(viewOf(doc)) && rev(now);
-        if (!is || is === was) continue;
-        const both = `${was} ${is}`;
-        if (!worked.has(both)) {
-          const [told, next] = delta(JSON.parse(kept.get(who, doc)!.kept) as Kept, now, is);
-          worked.set(both, { told, rev: is, kept: JSON.stringify(next) });
+    let shown: Map<string, string | null> | undefined;
+    for (const [n, [h, { kind, key, fields }]] of now) {
+      if (was.get(n) === h) continue;
+      const t: Said = { kind, key, fields: fields == null ? null : JSON.parse(fields) };
+      if (!was.has(n) && element(kind)) {
+        if (!shown) {
+          const names = order().filter((m) => element((JSON.parse(m) as [string])[0]));
+          shown = new Map(names.map((m, i) => [m, i ? names[i - 1]! : null]));
+          shown.set("", names.at(-1) ?? "");
         }
-        const w = worked.get(both)!;
-        db.run(`update heard set rev = ?, kept = ? where who = ? and doc = ?`, [w.rev, w.kept, who, doc]);
-        for (const t of w.told) said.push({ who, doc, ...t });
+        if (shown.get("") !== n) {
+          const before = shown.get(n)!;
+          t.after = before == null ? null : (JSON.parse(before) as [string, string | number]);
+        }
+      }
+      told.push(t);
+    }
+    return told;
+  }
+
+  /** What changed in what anyone has open: the parts of a view that read a table written are asked again, once for
+   * all its open docs, and in a part that doesn't read as it did, each thing is told where its hash isn't as it was. */
+  const changed = db.transaction(() => {
+    const told: Told[] = [];
+    const could = since();
+    const seen = new Map<bigint, Got>();
+    // a doc that read as another did, before and now, is told as it was: one list shared by many is worked out once
+    const worked = new Map<string, Said[]>();
+    // what is kept of a doc now, and what is told of it, the last saying its rev
+    const tell = (o: Open, news: Said[], parts: Had[]) => {
+      o.parts = parts;
+      const now = revOf(parts);
+      if (now === o.rev) return;
+      o.rev = now;
+      db.run(`update heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
+      news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
+    };
+    for (const [view, docs] of Map.groupBy(opened.values(), (o) => o.view)) {
+      const parts = partsOf(view);
+      const dirty = [...parts.keys()].filter((i) => could(view, i));
+      if (!dirty.length) continue;
+      const asked = ask(view, dirty, docs);
+      // where a thing holds another, or the view's parts have changed, the doc is asked whole
+      const wholly: Open[] = [];
+      for (const o of docs) {
+        if (o.parts.length !== parts.length) {
+          wholly.push(o);
+          continue;
+        }
+        const texts = asked.get(at(o.who, o.doc));
+        const now = new Map(dirty.map((i) => [i, got(texts?.get(i) ?? "[]", seen)]));
+        const moved = dirty.filter((i) => now.get(i)!.part.text !== o.parts[i]!.text);
+        if (!moved.length) continue;
+        if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => r.fields?.includes('"kind":')))) {
+          wholly.push(o);
+          continue;
+        }
+        const next = o.parts.map((p, i) => now.get(i)?.part ?? p);
+        const both = `${o.parts.map((p) => p.text)} ${next.map((p) => p.text)}`;
+        if (!worked.has(both)) {
+          const was = new Map(moved.flatMap((i) => [...o.parts[i]!.kept]));
+          const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
+          worked.set(
+            both,
+            plain(was, is, () => next.flatMap((p) => [...p.kept.keys()])),
+          );
+        }
+        tell(o, worked.get(both)!, next);
+      }
+      if (!wholly.length) continue;
+      const all = ask(view, [...parts.keys()], wholly);
+      for (const o of wholly) {
+        const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
+        const top = tops(now.things);
+        if (o.kept || top.nested) {
+          // a doc that held another, kept as `delta` keeps it; one that didn't, kept by its names alone (each is told)
+          const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
+          const [news, kept] = delta(before, now.things, now.rev);
+          o.kept = kept.top ? kept : undefined;
+          tell(o, news, now.parts);
+          continue;
+        }
+        const is = new Map<string, [bigint, Row]>();
+        for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
+        const was = new Map(o.parts.flatMap((p) => [...p.kept]));
+        tell(
+          o,
+          plain(was, is, () => [...is.keys()]),
+          now.parts,
+        );
       }
     }
-    return said;
+    return told;
   });
 
   /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
@@ -199,26 +322,42 @@ export function catboat(db: Database, secret?: string) {
     );
   };
 
-  /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Kept`). */
+  /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
   function join(me: Who, doc: string) {
-    const things = ask(me, doc);
-    const [top, now] = [tops(things), rev(things)];
-    db.run(
-      `insert into heard values (?, ?, 1, ?, ?) on conflict do update set n = n + 1, rev = excluded.rev, kept = excluded.kept`,
-      [me, doc, now, JSON.stringify(keep(top))],
-    );
-    return { top, rev: now };
+    const now = whole(me, doc);
+    const top = tops(now.things);
+    opened.set(at(me, doc), {
+      who: me,
+      doc,
+      view: viewOf(doc),
+      parts: now.parts,
+      rev: now.rev,
+      kept: top.nested ? keep(top) : undefined,
+    });
+    db.run(`insert into heard values (?, ?, ?, 1, ?) on conflict do update set n = n + 1, rev = excluded.rev`, [
+      me,
+      doc,
+      viewOf(doc),
+      now.rev,
+    ]);
+    return { top, rev: now.rev };
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */
   const open = (me: Who, doc: string) => join(me, doc).top;
 
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
-  const read = (me: Who, doc: string) => tops(ask(me, doc));
+  const read = (me: Who, doc: string) => tops(whole(me, doc).things);
 
   function close(me: Who, docs: string[]) {
-    for (const doc of docs) db.run(`update heard set n = n - 1 where who = ? and doc = ?`, [me, doc]);
-    db.run(`delete from heard where n <= 0`);
+    const less = db.query<{ n: number }, [Who, string]>(
+      `update heard set n = n - 1 where who = ? and doc = ? returning n`,
+    );
+    for (const doc of docs) {
+      if ((less.get(me, doc)?.n ?? 0) > 0) continue;
+      opened.delete(at(me, doc));
+      db.run(`delete from heard where who = ? and doc = ?`, [me, doc]);
+    }
   }
 
   /** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named
@@ -312,9 +451,9 @@ export function catboat(db: Database, secret?: string) {
                   if (me == null) return;
                   const doc = el.getAttribute("doc");
                   if (!doc) return;
-                  const things = ask(me, doc);
-                  el.setAttribute("rev", rev(things));
-                  el.setInnerContent(tops(things).map(tag).join(""), { html: true });
+                  const now = whole(me, doc);
+                  el.setAttribute("rev", now.rev);
+                  el.setInnerContent(tops(now.things).map(tag).join(""), { html: true });
                 },
               })
               .transform(raw);

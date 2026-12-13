@@ -76,14 +76,10 @@ function run(c: Case) {
     times.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);
-  // what is kept of what each is told (todo 78): its things at the top, and its size
-  const { rows, kb } = db
-    .query(
-      `select coalesce(sum((select count(*) from json_each(kept, '$.is'))), 0) rows, coalesce(sum(length(kept)), 0) / 1024.0 kb from heard`,
-    )
-    .get() as { rows: number; kb: number };
+  // how many docs are open, each kept as a hash for each thing it says
+  const { docs } = db.query(`select count(*) docs from heard`).get() as { docs: number };
   db.close();
-  return { ...c, rows, kb, told, ms: times[times.length >> 1]!, opening };
+  return { ...c, docs, told, ms: times[times.length >> 1]!, opening };
 }
 
 const cases: Case[] = [];
@@ -118,13 +114,13 @@ cases.push({
 });
 
 const only = process.argv[2];
-console.log(`| case | people | items | rows open | kB kept | told | ms a write | ms to open all |`);
+console.log(`| case | people | items | docs open | told | ms a write | ms to open all |`);
 console.log(`|---|---:|---:|---:|---:|---:|---:|---:|`);
 for (const c of cases) {
   if (only && !c.name.includes(only)) continue;
   const r = run(c);
   console.log(
-    `| ${r.name} | ${r.people} | ${r.items} | ${r.rows} | ${r.kb.toFixed(0)} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
+    `| ${r.name} | ${r.people} | ${r.items} | ${r.docs} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
   );
 }
 

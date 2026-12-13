@@ -5,6 +5,16 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- The plan of `docs/12/design.md` built into the library, its first step (Peter: "YES"): a doc's view is cut at
+  its top-level `union all` into parts, and SQLite's `explain` says which tables each reads (`touched.ts`); after a
+  write only the parts that read a table it changed are asked again, each part as one text a doc, and with three or
+  more docs of a view open, once for everyone with one open (`catboat.ts`). A part whose text is as it was is passed
+  by; in one that isn't, each thing is told where its hash isn't as it was, and a text many docs share is read once.
+  A doc's rev is its things' hashes summed. A doc where a thing holds another is still told by `delta`. `bun run
+bench`, ms a write, before and after: one list shared by 1,000 people, 42,055 → 19 (10 items) and 38,750 → 108
+  (100); a list each, all open, 1,000 people, 529 → 26 and 592 → 189; but a list each of 1,000 items, 100 people,
+  all open, 72 → 163, slower. The bench says docs open where it said what is kept, which is kept in memory now. The
+  bench of patterns beside it (`tests/bench/`, Peter: "we could have a tests/bench folder").
 - The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
   dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
   we do anything?").

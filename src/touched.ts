@@ -1,11 +1,62 @@
-// Which docs a write could have changed, known from the queries alone: the tables each doc's view reads, as SQLite
-// plans it (`explain`), and the tables a write changed, noted by a trigger on each (temp: this connection's own,
-// never kept in the store). A doc whose view reads none of them is not asked again. When the store's shape
-// changes, any doc may read otherwise, and every one is asked; so too when another connection has written to it,
-// which no trigger here notes (`data_version`).
+// Which docs a write could have changed, known from the queries alone: the tables each part of a doc's view reads, as
+// SQLite plans it (`explain`), and the tables a write changed, noted by a trigger on each (temp: this connection's
+// own, never kept in the store). A view's parts are its top-level `union all`'s, where it is cut there safely, else
+// the view whole; a part that reads none of the tables written is not asked again. When the store's shape changes,
+// any doc may read otherwise, and every part is asked; so too when another connection has written to it, which no
+// trigger here notes (`data_version`).
 import type { Database } from "bun:sqlite";
 
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const COLUMNS = "who, doc, kind, key, fields";
+
+/** A view's query after its `as`, cut at each top-level `union all`: one piece where that isn't safe (a `with`
+ * before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read past
+ * quoted words and comments; nothing else of the SQL is read. */
+export function split(sql: string): string[] {
+  const words: { word: string; at: number }[] = [];
+  let depth = 0;
+  let body = -1;
+  for (let i = 0; i < sql.length;) {
+    const c = sql[i]!;
+    if (c === "'" || c === '"' || c === "`" || c === "[") {
+      const close = c === "[" ? "]" : c;
+      i = sql.indexOf(close, i + 1);
+      // a quote said twice is one quote inside, and the words go on
+      while (i >= 0 && close !== "]" && sql[i + 1] === close) i = sql.indexOf(close, i + 2);
+      i = i < 0 ? sql.length : i + 1;
+    } else if (sql.startsWith("--", i)) i = sql.includes("\n", i) ? sql.indexOf("\n", i) + 1 : sql.length;
+    else if (sql.startsWith("/*", i)) i = sql.includes("*/", i) ? sql.indexOf("*/", i) + 2 : sql.length;
+    else if (c === "(") (depth++, i++);
+    else if (c === ")") (depth--, i++);
+    else if (/[A-Za-z_]/.test(c)) {
+      const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
+      if (depth === 0) {
+        if (body < 0) {
+          if (word.toLowerCase() === "as") body = i + word.length;
+        } else words.push({ word: word.toLowerCase(), at: i });
+      }
+      i += word.length;
+    } else i++;
+  }
+  const text = sql.slice(body);
+  const cuts: [number, number][] = [];
+  for (let w = 0; w < words.length; w++) {
+    const { word, at } = words[w]!;
+    if (word === "with" && w === 0) return [text];
+    if (word === "intersect" || word === "except") return [text];
+    if (word === "union") {
+      const all = words[w + 1];
+      if (all?.word !== "all") return [text];
+      cuts.push([at - body, all.at + 3 - body]);
+    }
+    if ((word === "order" || word === "limit") && cuts.length) return [text];
+  }
+  const parts: string[] = [];
+  let from = 0;
+  for (const [at, end] of cuts) (parts.push(text.slice(from, at)), (from = end));
+  parts.push(text.slice(from));
+  return parts;
+}
 const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
 export function touched(db: Database) {
@@ -16,8 +67,9 @@ export function touched(db: Database) {
   let noted = new Set<string>();
   /** Whether the store holds a virtual table: one read by its own code, not as a table. */
   let virtual = false;
-  /** What each view reads, worked out once a shape: null, it may read what no trigger notes. */
-  const reads = new Map<string, Set<string> | null>();
+  /** Each view's parts, and what each reads, worked out once a shape (`at`): null, it may read what no trigger notes. */
+  const views = new Map<string, Part[]>();
+  let at = -1;
   const version = () => db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
   /** What another connection has committed: it changes when one does, never for this one's own. */
   const theirs = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
@@ -45,35 +97,50 @@ export function touched(db: Database) {
     );
     roots = new Map([[1, "sqlite_master"], ...pages.all().map((t) => [t.rootpage, t.tbl_name] as const)]);
     virtual = all.some((t) => t.type === "virtual");
-    reads.clear();
+    // and each view's parts are worked out again, by what is noted now
+    at = -1;
     db.run(`delete from touched`);
     shape = version();
   }
 
-  /** The tables a view reads (a view of the store reads only the store's own); null if there's no such view. */
-  function of(view: string) {
-    if (!reads.has(view)) {
-      const plan = db
-        .query<{ opcode: string; p2: number }, []>(`explain select * from main.${named(view)}`)
-        .all()
-        .filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
-      const opened = plan.filter((o) => o.opcode !== "VOpen").map((o) => roots.get(o.p2)!);
-      const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
-      reads.set(view, blind ? null : new Set(opened));
-    }
-    return reads.get(view)!;
+  /** The tables one query reads (a view of the store reads only the store's own); null, it may read what no
+   * trigger notes. */
+  function reads(sql: string) {
+    // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
+    const asked = db.prepare<{ opcode: string; p2: number; p3: number }, []>(`explain ${sql}`);
+    const plan = asked.all().filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
+    asked.finalize();
+    const opened = plan.filter((o) => o.opcode !== "VOpen" && o.p3 === 0).map((o) => roots.get(o.p2)!);
+    const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
+    return blind ? null : new Set(opened);
   }
-  const tried = (view: string) => {
-    try {
-      return of(view);
-    } catch {
-      return null;
+
+  /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
+  function partsOf(view: string): Part[] {
+    // a view made since the shape was last noted is worked out now, and again once it is noted
+    if (version() !== at) (views.clear(), (at = version()));
+    if (!views.has(view)) {
+      const made = db
+        .query<{ sql: string }, [string]>(`select sql from main.sqlite_master where type = 'view' and name = ?`)
+        .get(view);
+      let parts: Part[] = [];
+      if (made) {
+        const cut = split(made.sql);
+        const queries =
+          cut.length > 1
+            ? cut.map((p) => `select * from (with catboat_part (${COLUMNS}) as (${p}) select * from catboat_part)`)
+            : [`select ${COLUMNS} from main.${named(view)}`];
+        parts = queries.map((sql) => ({ sql, reads: reads(sql) }));
+      }
+      views.set(view, parts);
     }
-  };
+    return views.get(view)!;
+  }
 
   note();
-  /** What was written since it was last asked, as a test of a doc's view: whether the doc could have changed. */
-  return () => {
+  /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
+   * whether what it says could have changed. */
+  const since = () => {
     const others = theirs() !== seen;
     seen = theirs();
     const reshaped = version() !== shape;
@@ -81,9 +148,16 @@ export function touched(db: Database) {
     const whole = reshaped || others;
     const written = new Set(db.query<{ name: string }, []>(`select name from touched`).values().flat() as string[]);
     db.run(`delete from touched`);
-    return (view: string) => {
-      const tables = whole ? null : tried(view);
-      return tables == null || [...tables].some((t) => written.has(t));
+    return (view: string, part?: number) => {
+      const parts = partsOf(view);
+      if (!parts.length) return false;
+      const could = (p: Part) => whole || p.reads == null || [...p.reads].some((t) => written.has(t));
+      return part == null ? parts.some(could) : could(parts[part]!);
     };
   };
+  return Object.assign(since, { parts: partsOf });
 }
+
+/** A part of a doc's view: its query, giving who, doc, kind, key and fields; and the tables it reads (null: it may
+ * read what no trigger notes). */
+export type Part = { sql: string; reads: Set<string> | null };

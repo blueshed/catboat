@@ -10,7 +10,7 @@ import { catboat } from "catboat";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import { rev } from "../../src/delta.ts";
+import { hash, name, rev } from "../../src/delta.ts";
 
 function start() {
   const db = new Database(":memory:");
@@ -39,15 +39,14 @@ function behind(db: Database) {
   return heard.filter(({ who, doc, rev: was }) => {
     const view = `doc_${doc.split("/")[0]}`;
     const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
-    const now = there
+    const rows = there
       ? db
-          .query<{ things: string }, [number, string]>(
-            `select json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
-             from ${view} where who = ? and doc = ?`,
+          .query<{ kind: string; key: number; fields: string }, [number, string]>(
+            `select kind, key, json(fields) fields from ${view} where who = ? and doc = ?`,
           )
-          .get(who, doc)!.things
-      : "[]";
-    return rev(now) !== was;
+          .all(who, doc)
+      : [];
+    return rev(rows.reduce((sum, r) => sum + hash(name(r), r.fields), 0n)) !== was;
   });
 }
 
@@ -56,11 +55,7 @@ function asked(db: Database, f: () => void) {
   const spy = spyOn(db, "query");
   try {
     f();
-    return [
-      ...new Set(
-        spy.mock.calls.flatMap(([q]) => (/json_group_array/.test(q) ? (/from (doc_\w+)/.exec(q)?.[1] ?? []) : [])),
-      ),
-    ].sort();
+    return [...new Set(spy.mock.calls.flatMap(([q]) => /^\/\* (doc_\w+) \*\//.exec(q)?.[1] ?? []))].sort();
   } finally {
     spy.mockRestore();
   }
@@ -154,4 +149,33 @@ test("a write by another connection to the store asks every open doc again, as n
   } finally {
     for (const end of ["", "-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
   }
+});
+
+test("a view made again while its doc is open: each thing is told by what it says now, one new where it stands", () => {
+  const db = new Database(":memory:");
+  const rule = `create trigger note_text instead of update on doc_notes begin
+    update note set text = new.fields ->> 'text' where id = new.key; end`;
+  members(
+    db,
+    `create table note (id integer primary key, text);
+     create view doc_notes (who, doc, kind, key, fields) as
+       select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n; ${rule}`,
+    { root: "foo" },
+  );
+  db.run(`insert into note (text) values ('one'), ('two')`);
+  const s = catboat(db);
+  s.open(1, "notes");
+  // made again in two parts: a heading, then the notes
+  db.run(`drop view doc_notes`);
+  db.run(`create view doc_notes (who, doc, kind, key, fields) as
+    select m.id, 'notes', 'a-heading', 0, json_object('text', 'Notes') from member m
+    union all
+    select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n`);
+  db.run(rule);
+  const told = s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { text: "one!" } });
+  expect(told.map(({ kind, key, fields, after }) => ({ kind, key, fields, after }))).toEqual([
+    { kind: "a-heading", key: 0, fields: { text: "Notes" }, after: null },
+    { kind: "a-note", key: 1, fields: { text: "one!" }, after: undefined },
+  ]);
+  expect(behind(db)).toEqual([]);
 });
