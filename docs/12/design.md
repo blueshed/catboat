@@ -43,7 +43,11 @@ said beside it.
    the same way by `page()`, the socket's first message and every delta.
 2. **Kept per thing.** What is kept of each open doc is a hash per thing, held in a `Map` in the process (Gemini's
    note: a temp table would cost a write a thing), not `heard`'s one JSON text. A view that holds things inside
-   others' `fields` (`doc_products`, aisles) is kept whole, as today.
+   others' `fields` (`doc_products`, aisles) is kept whole, as today. Each thing's `fields` is hashed as the text
+   SQLite gives, never parsed, and a changed thing is told with that text put into its message as it is
+   ([gemini-transforms.md](gemini-transforms.md), its 1): a thing unchanged is never parsed, and a thing changed
+   is parsed only by the page. A thing that holds others is still parsed, until `inside` (below, For Peter to
+   decide).
 3. **Branches by `explain`.** A view is split at its top-level `union all` only when that is safe (no plain `union`,
    no outer `order by` or `limit`, no held things); otherwise it is one branch. Each branch's `main` tables come from
    its `explain`, through every subquery and view it reads. A write asks only the branches whose tables it changed.
@@ -117,7 +121,9 @@ docs.
 - **Runtime 9, the delta**: asks by branch, once for everyone, kept per thing. "Known from the queries and their JSON
   alone" holds; nothing is asked of an app; "never less, never different" is held by the tests' oracle.
 - **Building 3, the trial**, says each view's health. It fails on nothing new.
-- **Words**: `who` is text; `sort`; `asking`. Each is checked against the spec's Words before it is added.
+- **Runtime 2, 9 and 11**, if `inside` is taken: a thing held by another names it, and is said once.
+- **Words**: `who` is text; `sort`; `asking`; `inside`, if taken. Each is checked against the spec's Words before it is
+  added.
 
 What it doesn't change: who is said inside the view; the app's views, triggers and rules; Bun and SQLite only; one
 process holds the store; the rule (an app never says what a write invalidates).
@@ -134,10 +140,17 @@ Gemini and Claude agree on each.
   `data_version` has not moved, one open doc of a view that reads no clock is asked whole and compared, and a
   difference is logged loudly as a fault in catboat, never mended quietly.
 - Tier 2, which changes the spec: not now.
+- **`inside`, an optional column** ([gemini-transforms.md](gemini-transforms.md), its 3): a thing held by another
+  names its holder (`'a-category/' || p.category`), and is said once, as its own row, never again inside its
+  holder's `fields`. `tops()`, `held` and the whole doc kept for such a view leave `delta.ts`; the trial's check of
+  a thing said twice is no longer needed; a thing moved to another holder is one row changed; and a holder's
+  branch stops reading its things' table, where its own fields say nothing worked out from them (a count). It asks
+  more than the note says: a column in the spec, as `sort` is, and `sort` for a thing's place in its holder; the
+  page puts each element inside its holder's, and `page()` builds that tree. After `sort`.
 
 ## In order
 
-1. Todo 155.
+1. Todos 155 and 159 (a write finds its thing by the key's index).
 2. Todos 156, 157 and 158.
 3. Who as text, `sort`, and rev from the things.
 4. Kept per thing, `asking`, branches by `explain`, the writer first with one counter, the clock's timer: measured

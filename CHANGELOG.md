@@ -46,6 +46,10 @@ What each version of lightsail changes, newest first; how a line is written is [
   keeping the DOM as the sole boundary between `<catboat-doc>` and web components, hashing SQLite's `fields` string
   directly on the server, fixing `cast(key as text)` on writes via native keys kept in `heard`, and an optional
   `inside` column for nested things.
+- Gemini's note taken into the design (Peter: "yes"): `fields` hashed and told as the text SQLite gives, never parsed
+  on the server; `inside` among the decisions for Peter, with what it asks of the spec and the page; and a write
+  finds its thing with its key cast to text, so no index on the key is used (todo 159: 0.241 ms on 5,000 items,
+  against 0.007 ms by `key in (?, ?)`).
 
 ## [0.2.0] - 2026-12-12
 
