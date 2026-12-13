@@ -51,6 +51,11 @@ What each version of lightsail changes, newest first; how a line is written is [
   it, and a write so changed nothing (todo 165, the plan's "who is text"). catboat asks a who both ways, `who in (?,
 ?)`, as it asks a key (todo 159), and keeps one open doc for both; the views say who as they did.
 
+- The patterns bench has search over SQLite's full-text index (FTS5): each person's words asked of notes everyone
+  reads. At 1,000 people a write is answered in 2 ms and told to all in 300; its part that reads the index is
+  asked at every write, as no trigger notes a virtual table. The bench's model of the delta skips virtual tables.
+  Todo 166 says what is left: each pattern grown in blank through its door.
+
 ## [0.3.0] - 2026-12-13
 
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing

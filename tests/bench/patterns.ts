@@ -448,6 +448,53 @@ end;`,
   ],
 };
 
+const search: Pattern = {
+  name: "search, each their own words",
+  is: "notes everyone reads, found by SQLite's full-text index (FTS5) for the words each person last asked; ask again, add a note",
+  sql: `
+create table if not exists note (id integer primary key, text text not null);
+create virtual table if not exists note_words using fts5 (text, content = 'note', content_rowid = 'id');
+create trigger if not exists note_in after insert on note begin
+  insert into note_words (rowid, text) values (new.id, new.text);
+end;
+create table if not exists asked (member integer primary key references member, words text not null);
+
+create view doc_search (who, doc, kind, key, fields) as
+select a.who, 'search', 'a-search', 1, json_object('words', q.words) from asks a join asked q on q.member = a.member
+union all
+select a.who, 'search', 'a-note', n.id, json_object('text', n.text)
+  from asks a join asked q on q.member = a.member join note_words w on note_words match q.words join note n on n.id = w.rowid;
+
+create trigger ask instead of update on doc_search when new.kind = 'a-search' begin
+  update asked set words = new.fields ->> 'words' where member = (select member from asks where who = new.who);
+end;
+create trigger jot instead of insert on doc_search when new.kind = 'a-note' begin
+  insert into note (text) values (trim(new.fields ->> 'text'));
+end;`,
+  seed(db, n) {
+    people(db, n);
+    const words = ["kyoto", "osaka", "train", "temple", "noodle", "garden", "market", "river"];
+    const note = db.query(`insert into note (text) values (?)`);
+    for (let i = 0; i < 2000; i++) note.run(`${words[i % 8]} ${words[(i * 3) % 8]} ${i}`);
+    const ask = db.query(`insert into asked (member, words) values (?, ?)`);
+    for (let p = 1; p <= n; p++) ask.run(p, words[p % 8]!);
+  },
+  open: (n) => all(n, () => "search"),
+  writes: [
+    {
+      name: "ask other words",
+      by: (_, __, i) => [
+        1,
+        { doc: "search", kind: "a-search", key: 1, fields: { words: i % 2 ? "garden" : "temple" } },
+      ],
+    },
+    {
+      name: "add a note",
+      by: (_, __, i) => [1, { doc: "search", kind: "a-note", fields: { text: `temple garden ${i}` } }],
+    },
+  ],
+};
+
 export const patterns: Pattern[] = [
   sharedList,
   ownLists("all"),
@@ -459,5 +506,6 @@ export const patterns: Pattern[] = [
   leaderboard,
   bookings,
   reminders,
+  search,
   team,
 ];

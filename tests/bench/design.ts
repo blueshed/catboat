@@ -91,7 +91,9 @@ export function design(db: Database, mode: "together" | "each" | "whole") {
   // what a write changed: a temp trigger on each main table notes its name
   db.run(`create temp table if not exists dirty (name text primary key) without rowid`);
   for (const { name } of db
-    .query<{ name: string }, []>(`select name from sqlite_master where type = 'table' and name not like 'sqlite_%'`)
+    .query<{ name: string }, []>(
+      `select name from pragma_table_list where schema = 'main' and type = 'table' and name not like 'sqlite_%'`,
+    )
     .all())
     for (const op of ["insert", "update", "delete"])
       db.run(
