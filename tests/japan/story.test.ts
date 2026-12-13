@@ -1,0 +1,182 @@
+// Japan SQL rules, views, triggers, pocket links, file uploads, and MCP door.
+import { afterAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { folder } from "catboat/files";
+
+import { japan } from "../../examples/japan/server.ts";
+
+const dir = `${tmpdir()}/catboat-japan-story-${process.pid}`;
+const { db, s, server } = japan(":memory:", 0, "foo", undefined, folder(dir));
+const write = (who: string | number, doc: string, kind: string, key: number | null, fields: object | null) =>
+  s.write(who, { doc, kind, key: key ?? undefined, fields });
+const read = (who: string | number, doc: string) => s.read(who, doc);
+
+afterAll(() => {
+  server.stop(true);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("fresh store is seeded with Kyoto, Osaka and Osaka Harbour Ferry Loop decks, with live stats and route km", () => {
+  const decks = read(1, "decks");
+  expect(decks.map((d) => d.fields!.name)).toEqual(["Day in Kyoto", "Day in Osaka", "Osaka Harbour Ferry Loop"]);
+  const kyoto = decks[0]!.fields!;
+  expect(kyoto.stops).toBe(4);
+  expect(kyoto.options).toBe(3);
+  expect(Number(kyoto.km)).toBeGreaterThan(5);
+  expect(kyoto.cover).toContain("Fushimi_Inari");
+
+  const deck1 = read(1, "deck/1");
+  const head = deck1.find((t) => t.kind === "the-deck")!;
+  expect(head.fields!.edit).toBe(1);
+  expect(String(head.fields!.path)).toStartWith("/deck?link=");
+  const cards = deck1.filter((t) => t.kind === "a-card");
+  expect(cards.filter((c) => c.fields!.opt === 0).map((c) => c.fields!.seq)).toEqual([1, 2, 3, 4]);
+  expect(cards[0]!.fields!.start).toBe("07:30");
+  expect(cards[0]!.fields!.end).toBe("09:00");
+  expect(cards.find((c) => c.fields!.opt === 1)!.fields!.seq).toBeNull();
+});
+
+test("calendar lists planned stops across all decks chronologically, excluding options", () => {
+  const cal = read(1, "calendar");
+  expect(cal.length).toBe(4 + 5 + 9);
+  expect(cal[0]!.fields!.day).toBe("2026-11-14");
+  expect(cal.at(-1)!.fields!.day).toBe("2026-11-18");
+});
+
+test("adding, editing, swapping options, ticking visited, and deleting cards and decks", () => {
+  write(1, "decks", "a-deck", null, { name: "Day in Nara", place: "Nara", day: "2026-11-15", summary: "Deer park" });
+  const nara = read(1, "decks").find((d) => d.fields!.name === "Day in Nara")!;
+  const naraId = Number(nara.key);
+
+  write(1, `deck/${naraId}`, "a-card", null, {
+    name: "Todai-ji",
+    mode: "see",
+    start: "09:00",
+    mins: 90,
+    lat: 34.689,
+    lng: 135.8398,
+    area: "Nara Park",
+    notes: "Great Buddha Hall",
+  });
+  const card = read(1, `deck/${naraId}`).find((t) => t.kind === "a-card")!;
+  expect(card.fields!.end).toBe("10:30");
+  expect(card.fields!.day).toBe("2026-11-15");
+
+  // Edit card, swap to option, tick visited, restore
+  write(1, `deck/${naraId}`, "a-card", Number(card.key), { mins: 120, opt: 1, done: 1 });
+  const updated = read(1, `deck/${naraId}`).find((t) => t.kind === "a-card")!;
+  expect([updated.fields!.end, updated.fields!.opt, updated.fields!.done, updated.fields!.seq]).toEqual([
+    "11:00",
+    1,
+    1,
+    null,
+  ]);
+  // No-op edit throws nothing changed
+  expect(() => write(1, `deck/${naraId}`, "a-card", Number(card.key), { mins: 120 })).toThrow("nothing changed");
+
+  // Edit deck header
+  write(1, `deck/${naraId}`, "the-deck", naraId, { name: "Nara Day Trip", summary: "Deer and temples" });
+  expect(read(1, `deck/${naraId}`).find((t) => t.kind === "the-deck")!.fields!.name).toBe("Nara Day Trip");
+  expect(() => write(1, `deck/${naraId}`, "the-deck", naraId, { name: "Nara Day Trip" })).toThrow("nothing changed");
+
+  // Delete card and deck
+  write(1, `deck/${naraId}`, "a-card", Number(card.key), null);
+  expect(read(1, `deck/${naraId}`).filter((t) => t.kind === "a-card")).toEqual([]);
+  write(1, `deck/${naraId}`, "the-deck", naraId, null);
+  expect(read(1, "decks").find((d) => d.key === naraId)).toBeUndefined();
+});
+
+test("validation refusals in the app's own words", () => {
+  expect(() => write(1, "decks", "a-deck", null, { name: "   " })).toThrow("a deck needs a name");
+  expect(() => write(1, "decks", "a-deck", null, { name: "Bad day", day: "tomorrow" })).toThrow("a day is YYYY-MM-DD");
+  expect(() => write(1, "deck/1", "a-card", null, { name: "" })).toThrow("a card needs a name");
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Fly", mode: "plane" })).toThrow(
+    "mode is see, bike, walk, ferry, train, eat or stay",
+  );
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Late", start: "25:00" })).toThrow("a time is HH:MM");
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Blink", mins: 2 })).toThrow(
+    "duration is a whole number of minutes, at least 5",
+  );
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Pole", lat: 95, lng: 135 })).toThrow(
+    "latitude is between -90 and 90",
+  );
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Far", lat: 35, lng: 190 })).toThrow(
+    "longitude is between -180 and 180",
+  );
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Http", photo: "http://example.com/a.jpg" })).toThrow(
+    "a photo link starts with https://",
+  );
+  expect(() => write(1, "deck/1", "a-card", null, { name: "Link", url: "javascript:alert(1)" })).toThrow(
+    "a link starts with https://",
+  );
+});
+
+test("pocket link reads its deck read-only with no path, and writes change nothing", () => {
+  const { token } = db.query<{ token: string }, []>(`select unseal(token) token from deck where id = 1`).get()!;
+  const pocket = s.who(token)!;
+  expect(pocket).toBe("deck/1");
+  const doc = read(pocket, "deck");
+  const head = doc.find((t) => t.kind === "the-deck")!;
+  expect([head.fields!.name, head.fields!.edit, head.fields!.path]).toEqual(["Day in Kyoto", 0, null]);
+  expect(() => write(pocket, "deck", "the-deck", 1, { name: "Hacked" })).toThrow("nothing changed");
+  expect(() => write(pocket, "deck", "a-card", null, { name: "Intruder" })).toThrow("nothing changed");
+  expect(() => write(pocket, "deck", "a-card", 1, { done: 1 })).toThrow("nothing changed");
+  expect(() => write(pocket, "deck", "a-card", 1, null)).toThrow("nothing changed");
+});
+
+test("member removal passes their decks to their inviter", () => {
+  write(1, "members", "a-member", null, { name: "Sam" });
+  const sam = read(1, "members").find((m) => m.fields!.name === "Sam")!;
+  write(Number(sam.key), "decks", "a-deck", null, { name: "Sam's Hakone" });
+  const hakone = read(1, "decks").find((d) => d.fields!.name === "Sam's Hakone")!;
+  write(1, "members", "a-member", Number(sam.key), null);
+  expect(
+    db.query<{ maker: number }, [number]>(`select maker from deck where id = ?`).get(Number(hakone.key))!.maker,
+  ).toBe(1);
+  write(1, `deck/${hakone.key}`, "the-deck", Number(hakone.key), null);
+});
+
+test("agent at the MCP door reads skill, adds a card live, and sees no pocket link path", async () => {
+  write(1, "members", "a-link", null, { name: "claude" });
+  const link = read(1, "members").find((t) => t.kind === "a-link")!;
+  const url = `http://localhost:${server.port}${link.fields!.path}`;
+  const call = async (name: string, args: object) => {
+    const res = await fetch(url, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    return ((await res.json()) as any).result.content[0].text as string;
+  };
+  const skill = await call("read_skill", {});
+  expect(skill).toContain("Day in Kyoto");
+  expect(skill).toContain("Osaka Harbour Ferry Loop");
+  expect(skill).toContain("mode` is one of `see`, `bike`");
+
+  const deck = JSON.parse(await call("read_doc", { doc: "deck/1" })) as {
+    kind: string;
+    fields: Record<string, unknown>;
+  }[];
+  expect(deck.find((t) => t.kind === "the-deck")!.fields.path).toBeNull();
+
+  const added = JSON.parse(
+    await call("add_thing", {
+      doc: "deck/1",
+      kind: "a-card",
+      fields: { name: "Kiyomizu-dera", mode: "see", start: "09:30", mins: 75, lat: 34.9949, lng: 135.785 },
+    }),
+  );
+  expect(added.some((t: any) => t.kind === "a-card" && t.fields.name === "Kiyomizu-dera")).toBe(true);
+});
+
+test("both main page and carried pocket page bundle and serve HTTP 200 with SSR content", async () => {
+  const mainRes = await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } });
+  expect(mainRes.status).toBe(200);
+  expect(await mainRes.text()).toContain("Day in Kyoto");
+  const { token } = db.query<{ token: string }, []>(`select unseal(token) token from deck where id = 1`).get()!;
+  const pocketRes = await fetch(`http://localhost:${server.port}/deck?link=${token}`);
+  expect(pocketRes.status).toBe(200);
+  expect(await pocketRes.text()).toContain("Fushimi Inari at dawn");
+});

@@ -69,6 +69,18 @@ bench`, ms a write, before and after: one list shared by 1,000 people, 42,055 �
   `code` doc the page already holds, wanting a way to reach an agent; a component changed in place, which needs an
   element taken down and made again (52), with View Transitions only for a page's own writes; who's here as a doc,
   through the same loop; and a write shown before it's answered, and a doc kept offline, each a promise changed.
+- A QR code drawn as SVG, by catboat itself (`src/qr.ts`, as `catboat/qr`, and in reach of a blank assembly's
+  components), and in the café: front of house opens a customer's carried order link as a QR code in a `<dialog>`
+  (Peter: "your qr code idea should be implemented in our cafe example!"). By Gemini.
+- `examples/japan/`, a trip as decks of cards (`bun run japan`, port 3470; its map is `docs/japan/map.svg`, and `bun
+run blank:japan` writes it into blank as an assembly): one `<catboat-doc>` for each deck, shown as cards, as a
+  timeline or on an OpenStreetMap map; a calendar of the week and the month (`<japan-calendar>`); photos uploaded; a
+  deck's pocket link (`/deck?link=…`) as a QR code; and its words for an agent at the door. By Gemini.
+- A QR code of 135 to 271 bytes (versions 7 to 10) now scans: `src/qr.ts` drew the timing lines before the
+  alignment patterns, so the three of those that stand on a timing line were taken for a finder's and left out.
+  Codes up to 134 bytes were right. Found by drawing each size in Chromium and reading it back with OpenCV, beside a
+  reference encoder's; a test now holds version 7's alignment patterns. The pocket page's map may be refused its
+  tiles, sending no Referer (todo 164).
 
 ## [0.2.0] - 2026-12-12
 

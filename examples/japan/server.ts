@@ -1,0 +1,33 @@
+import { app, database, dev } from "catboat/app";
+import { door } from "catboat/door";
+import { files, folder, paths, type Store } from "catboat/files";
+
+import data from "./data.sql" with { type: "text" };
+import deckPage from "./deck.html";
+import page from "./index.html";
+import words from "./japan.md" with { type: "text" };
+import sql from "./japan.sql" with { type: "text" };
+
+export function japan(
+  file = process.env.JAPAN ?? `${import.meta.dir}/japan.sqlite`,
+  port = Number(process.env.PORT ?? 3470),
+  root?: string,
+  secret?: string,
+  kept: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
+) {
+  const db = database(file);
+  const { s } = app(db, sql, { root, secret });
+  if (!db.query(`select 1 from deck`).get()) db.run(data);
+  const server = Bun.serve({
+    port,
+    routes: {
+      ...s.page("/", page, { fresh: dev }),
+      ...s.page("/deck", deckPage, { fresh: dev, carried: true }),
+      ...files(s, kept),
+      ...s.routes,
+      "/mcp/:link": door(s, words, paths(s)),
+    },
+    websocket: s.websocket,
+  });
+  return { db, s, server };
+}

@@ -152,6 +152,14 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   await until(() => said() === "Patio’s link couldn’t be copied here", "copy refused");
   clipboard.mockRestore();
 
+  // QR dialog renders a scannable SVG QR code for the customer's carried link
+  part(theOrder, "qr").click();
+  const qrDialog = part<HTMLDialogElement>(theOrder, "qr-dialog");
+  expect(qrDialog.open).toBe(true);
+  expect(part(theOrder, "qr-title").textContent).toBe("Patio — scan to follow live");
+  expect(part(theOrder, "qr-code").innerHTML).toContain("<svg ");
+  qrDialog.close("");
+
   // Ring in -> ticket appears in kitchen with its line ordered beneath it; fire -> bump -> run -> take money
   part(theOrder, "action").click();
   await until(() => $("#kitchen > a-ticket") && $("#kitchen > a-ticket-line"), "ticket in kitchen");

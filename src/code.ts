@@ -7,13 +7,14 @@
 // (`lists.sql`) is the store's, and drawn as nothing. The last assembly approved, for a day after (`a-change`), is
 // said: what it says it does, as a notice (`said`), once in a browser. The store's side is `catboat/assemblies`. A page that takes
 // this runs what its store's rules let in.
+import * as qr from "./qr.ts";
 import * as route from "./route.ts";
 import * as said from "./said.ts";
 import { renamed, type Script, script } from "./script.ts";
 import * as thing from "./thing.ts";
 
 /** What a web component's script has in reach, as `catboat`. */
-const catboat = { ...thing, ...route, ...said };
+const catboat = { ...thing, ...route, ...said, ...qr };
 
 /** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
 const ran = new Map<string, string>();
