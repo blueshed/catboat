@@ -50,6 +50,10 @@ What each version of lightsail changes, newest first; how a line is written is [
   on the server; `inside` among the decisions for Peter, with what it asks of the spec and the page; and a write
   finds its thing with its key cast to text, so no index on the key is used (todo 159: 0.241 ms on 5,000 items,
   against 0.007 ms by `key in (?, ?)`).
+- A browser-side wish list from Gemini for Claude to review (`docs/12/wish-list.md`; Peter: "but that is just
+  tinkering - surely we can wow with a better web somehow?", "I personally think 4 is good"): hot-swappable web
+  components (todo 52) with View Transitions, ephemeral human and agent presence from `heard`, optimistic DOM writes
+  and offline `rev` snapshots, and pointing at any element on screen to inspect or change the app behind it.
 
 ## [0.2.0] - 2026-12-12
 
