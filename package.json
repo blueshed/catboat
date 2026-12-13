@@ -18,6 +18,7 @@
     "blank:tasks": "bun examples/assemblies/write.ts tasks",
     "blank:northwind": "bun examples/assemblies/write.ts northwind",
     "blank:japan": "bun examples/assemblies/write.ts japan",
+    "blank:pattern": "bun examples/assemblies/write.ts pattern",
     "blank:forward": "bun examples/assemblies/write.ts forward",
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:in": "bun examples/assemblies/write.ts in",

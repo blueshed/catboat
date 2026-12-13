@@ -1,0 +1,1 @@
+An inbox each, at /inbox. `inbox` is `the-inbox` (`unread`) and the letters sent to you (`a-letter`: `from`, `text`, `at`, `read`). Send one by adding an `a-letter` with `to` (a member's name, as `members` says it) and `text`; mark one read or not by writing its `read` (1 or 0); take one away by removing it.

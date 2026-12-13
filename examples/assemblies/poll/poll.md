@@ -1,0 +1,1 @@
+Polls, at /poll. `polls` is every poll (`a-poll`: `question`, `votes`, `mine` if you asked it): add one with its `question`; take away one you asked. A poll is `poll/<id>`: `the-poll` (`question`, `votes`, `voted`) and its choices (`a-choice`: `text`, `votes`, `mine`). Add a choice with its `text`; vote by writing a choice's `mine` 1 (your vote moves to it), and 0 to have none.

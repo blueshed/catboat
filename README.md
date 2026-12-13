@@ -72,6 +72,11 @@ assemblies, each a migration, web components and a description of the change for
   bun run blank:northwind <door>
   bun run blank:japan <door>
   ```
+  Or any of seven patterns, each its own page beside the rest (`/chat`, `/inbox`…): chat, inbox, poll, board,
+  bookings, reminders, search:
+  ```bash
+  bun run blank:pattern chat <door>
+  ```
   A blank page written before each doc was a view of its own shows its lists and tasks again after one assembly:
   ```bash
   bun run blank:forward <door>

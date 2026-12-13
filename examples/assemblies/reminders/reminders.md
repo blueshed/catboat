@@ -1,0 +1,1 @@
+Reminders, at /reminders. `reminders` is your own, in the order they are due (`a-reminder`: `text`, `due`, `now` once it is due). `due` is a moment, UTC: `2027-01-04T09:00:00Z`. Add one with `text` and `due`; change either; take one away once it is done. Nobody sees another's.

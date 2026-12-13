@@ -56,6 +56,12 @@ What each version of lightsail changes, newest first; how a line is written is [
   asked at every write, as no trigger notes a virtual table. The bench's model of the delta skips virtual tables.
   Todo 166 says what is left: each pattern grown in blank through its door.
 
+- Seven patterns grown in blank, each an assembly of its own beside the others, a page at its own path (todo 166):
+  chat (rooms, the last 50 messages), an inbox each, polls, a leaderboard, bookings (a clash said, not refused),
+  reminders (due by the clock) and search (SQLite's full-text index, whatever is typed taken as words). Each is a
+  folder in `examples/assemblies/`, written through the door by `bun run blank:pattern <name> <door>`, adding its
+  words to what an agent is told. The bench measures their SQL as it is grown.
+
 ## [0.3.0] - 2026-12-13
 
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing

@@ -1,0 +1,38 @@
+/* polls: a choice's bar under its words, mine in blue */
+a-poll::part(votes),
+the-poll::part(votes),
+a-choice::part(votes) {
+  font-weight: 400;
+  opacity: 0.6;
+  font-size: 0.85rem;
+}
+a-poll:not([mine="1"])::part(drop) {
+  display: none;
+}
+the-poll {
+  flex-direction: column;
+  align-items: start !important;
+}
+the-poll::part(words) {
+  margin: 0;
+  font-size: 1.25rem;
+}
+a-choice::part(toggle) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+a-choice::part(bar) {
+  display: block;
+  block-size: 0.35rem;
+  border-radius: 0.2rem;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+  transition: inline-size 0.3s;
+}
+a-choice[mine="1"]::part(text) {
+  font-weight: 600;
+  color: var(--blue);
+}
+a-choice[mine="1"]::part(bar) {
+  background: var(--blue);
+}

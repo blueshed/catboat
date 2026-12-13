@@ -19,6 +19,13 @@ export type Pattern = {
 };
 
 const lists = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
+/** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/`), so what is measured is what
+ * is grown. */
+const grown = (name: string) =>
+  Bun.file(new URL(`../../examples/assemblies/${name}/${name}.sql`, import.meta.url)).text();
+const [CHAT, INBOX, POLL, BOARD, BOOKINGS, REMINDERS, SEARCH] = (await Promise.all(
+  ["chat", "inbox", "poll", "board", "bookings", "reminders", "search"].map(grown),
+)) as [string, string, string, string, string, string, string];
 
 /** Members 1 to `n`, each invited by the first. */
 function people(db: Database, n: number) {
@@ -108,36 +115,7 @@ const ownLists = (open: "all" | number): Pattern => ({
 const chat = (size: number | "all"): Pattern => ({
   name: size === "all" ? "chat, one room for everyone" : `chat, rooms of ${size}`,
   is: "a room's last 50 messages (a correlated limit), and how many are in it; post, and leave and come back",
-  sql: `
-create table if not exists room (id integer primary key, name text not null);
-create table if not exists joined (room integer references room, member integer references member, primary key (room, member));
-create index if not exists joined_member on joined (member);
-create table if not exists message (id integer primary key, room integer references room, by integer references member,
-  text text not null);
-create index if not exists message_room on message (room, id);
-
-create view in_room (who, member, room) as select a.who, a.member, j.room from asks a join joined j on j.member = a.member;
-
-create view doc_room (who, doc, kind, key, fields) as
-select r.who, 'room/' || o.id, 'the-room', o.id, json_object('name', o.name, 'people', (select count(*) from joined where room = o.id))
-  from in_room r join room o on o.id = r.room
-union all
-select r.who, 'room/' || m.room, 'a-message', m.id, json_object('by', p.name, 'text', m.text, 'mine', m.by = r.member)
-  from in_room r join message m on m.room = r.room join member p on p.id = m.by
-  where m.id >= coalesce((select id from message where room = m.room order by id desc limit 1 offset 49), 0);
-
-create trigger post instead of insert on doc_room when new.kind = 'a-message' begin
-  select raise(abort, 'only who is in a room posts in it')
-    where not exists (select 1 from in_room where who = new.who and room = cast(substr(new.doc, 6) as integer));
-  insert into message (room, by, text)
-    select room, member, trim(new.fields ->> 'text') from in_room where who = new.who and room = cast(substr(new.doc, 6) as integer);
-end;
-create trigger come_in instead of insert on doc_room when new.kind = 'the-room' begin
-  insert into joined (room, member) select cast(substr(new.doc, 6) as integer), member from asks where who = new.who;
-end;
-create trigger go_out instead of delete on doc_room when old.kind = 'the-room' begin
-  delete from joined where room = old.key and member = (select member from asks where who = old.who);
-end;`,
+  sql: CHAT,
   seed(db, n) {
     people(db, n);
     const per = size === "all" ? n : size;
@@ -159,10 +137,7 @@ end;`,
     },
     {
       name: "leave the room, come back",
-      by: (_, __, i) =>
-        i % 2
-          ? [2, { doc: "room/1", kind: "the-room", fields: {} }]
-          : [2, { doc: "room/1", kind: "the-room", key: 1, fields: null }],
+      by: (_, __, i) => [2, { doc: "rooms", kind: "a-room", key: 1, fields: { in: i % 2 } }],
     },
   ],
 });
@@ -170,36 +145,17 @@ end;`,
 const inbox: Pattern = {
   name: "an inbox each",
   is: "notes to me, and how many are unread; send one to someone, read one",
-  sql: `
-create table if not exists note (id integer primary key, to_member integer references member,
-  from_member integer references member, text text not null, read integer not null default 0);
-create index if not exists note_to on note (to_member, id);
-
-create view doc_inbox (who, doc, kind, key, fields) as
-select a.who, 'inbox', 'the-inbox', a.member,
-  json_object('unread', (select count(*) from note where to_member = a.member and not read)) from asks a
-union all
-select a.who, 'inbox', 'a-note', n.id, json_object('from', f.name, 'text', n.text, 'read', n.read)
-  from asks a join note n on n.to_member = a.member join member f on f.id = n.from_member;
-
-create trigger send instead of insert on doc_inbox when new.kind = 'a-note' begin
-  select raise(abort, 'nobody of that name') where not exists (select 1 from member where name = new.fields ->> 'to');
-  insert into note (to_member, from_member, text)
-    select m.id, a.member, trim(new.fields ->> 'text') from asks a, member m where a.who = new.who and m.name = new.fields ->> 'to';
-end;
-create trigger read_note instead of update on doc_inbox when new.kind = 'a-note' begin
-  update note set read = new.fields ->> 'read' where id = old.key and read is not new.fields ->> 'read';
-end;`,
+  sql: INBOX,
   seed(db, n) {
     people(db, n);
-    const note = db.query(`insert into note (to_member, from_member, text) values (?, ?, ?)`);
-    for (let p = 1; p <= n; p++) for (let i = 0; i < 20; i++) note.run(p, ((p + i) % n) + 1, `note ${i}`);
+    const letter = db.query(`insert into letter (to_member, from_member, text) values (?, ?, ?)`);
+    for (let p = 1; p <= n; p++) for (let i = 0; i < 20; i++) letter.run(p, ((p + i) % n) + 1, `letter ${i}`);
   },
   open: (n) => all(n, () => "inbox"),
   writes: [
     {
       name: "send a note",
-      by: (_, __, i) => [1, { doc: "inbox", kind: "a-note", fields: { to: "p2", text: `note ${i}` } }],
+      by: (_, __, i) => [1, { doc: "inbox", kind: "a-letter", fields: { to: "p2", text: `letter ${i}` } }],
     },
     {
       name: "read a note, and unread it",
@@ -207,8 +163,8 @@ end;`,
         2,
         {
           doc: "inbox",
-          kind: "a-note",
-          key: one(db, `select min(id) v from note where to_member = 2`),
+          kind: "a-letter",
+          key: one(db, `select min(id) v from letter where to_member = 2`),
           fields: { read: i % 2 ? 0 : 1 },
         },
       ],
@@ -219,28 +175,7 @@ end;`,
 const poll: Pattern = {
   name: "a poll everyone sees",
   is: "a question and five choices, each with its count of votes (a sum by group), and mine; vote, change a vote",
-  sql: `
-create table if not exists poll (id integer primary key, question text not null);
-create table if not exists choice (id integer primary key, poll integer references poll, text text not null);
-create index if not exists choice_poll on choice (poll);
-create table if not exists vote (poll integer references poll, member integer references member,
-  choice integer references choice, primary key (poll, member));
-create index if not exists vote_choice on vote (choice);
-
-create view doc_poll (who, doc, kind, key, fields) as
-select a.who, 'poll/' || p.id, 'the-poll', p.id,
-  json_object('question', p.question, 'votes', (select count(*) from vote where poll = p.id)) from asks a join poll p
-union all
-select a.who, 'poll/' || c.poll, 'a-choice', c.id, json_object('text', c.text,
-    'votes', (select count(*) from vote v where v.choice = c.id),
-    'mine', exists (select 1 from vote v where v.poll = c.poll and v.member = a.member and v.choice = c.id))
-  from asks a join choice c;
-
-create trigger choose instead of update on doc_poll when new.kind = 'a-choice' and new.fields ->> 'mine' begin
-  insert into vote (poll, member, choice) select c.poll, a.member, c.id from choice c, asks a
-    where c.id = old.key and a.who = new.who and true
-    on conflict (poll, member) do update set choice = excluded.choice where choice is not excluded.choice;
-end;`,
+  sql: POLL,
   seed(db, n) {
     people(db, n);
     db.run(`insert into poll (id, question) values (1, 'which?')`);
@@ -259,24 +194,7 @@ end;`,
 const leaderboard: Pattern = {
   name: "a leaderboard everyone sees",
   is: "the top 50 by points (a window, rank()), and my own place; score a little, and into the top and out",
-  sql: `
-create table if not exists score (member integer primary key references member, points integer not null default 0);
-create index if not exists score_points on score (points desc);
-
-create view ranked (member, points, place) as select member, points, rank() over (order by points desc) from score;
-
-create view doc_board (who, doc, kind, key, fields) as
-select * from (
-  select a.who, 'board', 'a-player', r.member, json_object('name', m.name, 'points', r.points, 'place', r.place)
-  from asks a join ranked r join member m on m.id = r.member where r.place <= 50 order by r.place)
-union all
-select a.who, 'board', 'me', a.member, json_object('points', r.points, 'place', r.place)
-  from asks a join ranked r on r.member = a.member;
-
-create trigger scored instead of update on doc_board when new.kind = 'me' begin
-  update score set points = new.fields ->> 'points'
-    where member = (select member from asks where who = new.who) and points is not new.fields ->> 'points';
-end;`,
+  sql: BOARD,
   seed(db, n) {
     people(db, n);
     for (let p = 1; p <= n; p++) db.run(`insert into score values (?, ?)`, [p, (p * 7919) % 10000]);
@@ -288,12 +206,12 @@ end;`,
       by: (db, n, i) => {
         const p = one<number>(db, `select member v from score order by points limit 1 offset ?`, Math.floor(n / 4));
         const at = one<number>(db, `select points v from score where member = ?`, p);
-        return [p, { doc: "board", kind: "me", key: p, fields: { points: at + (i % 2 ? -1 : 1) } }];
+        return [p, { doc: "board", kind: "my-score", key: p, fields: { points: at + (i % 2 ? -1 : 1) } }];
       },
     },
     {
       name: "score into the top, and out",
-      by: (_, n, i) => [n, { doc: "board", kind: "me", key: n, fields: { points: i % 2 ? 0 : 1_000_000 } }],
+      by: (_, n, i) => [n, { doc: "board", kind: "my-score", key: n, fields: { points: i % 2 ? 0 : 1_000_000 } }],
     },
   ],
 };
@@ -301,29 +219,7 @@ end;`,
 const bookings: Pattern = {
   name: "bookings, a space each open",
   is: "ten spaces of 200 bookings, each saying if it clashes with another (a row against its siblings); book, move one",
-  sql: `
-create table if not exists space (id integer primary key, name text not null);
-create table if not exists booking (id integer primary key, space integer references space, by integer references member,
-  starts text not null, ends text not null);
-create index if not exists booking_space on booking (space, starts);
-
-create view doc_space (who, doc, kind, key, fields) as
-select a.who, 'space/' || s.id, 'the-space', s.id,
-  json_object('name', s.name, 'bookings', (select count(*) from booking where space = s.id)) from asks a join space s
-union all
-select a.who, 'space/' || b.space, 'a-booking', b.id, json_object('by', m.name, 'starts', b.starts, 'ends', b.ends,
-    'mine', b.by = a.member,
-    'clash', exists (select 1 from booking o where o.space = b.space and o.id <> b.id and o.starts < b.ends and b.starts < o.ends))
-  from asks a join booking b join member m on m.id = b.by;
-
-create trigger book instead of insert on doc_space when new.kind = 'a-booking' begin
-  insert into booking (space, by, starts, ends)
-    select cast(substr(new.doc, 7) as integer), member, new.fields ->> 'starts', new.fields ->> 'ends' from asks where who = new.who;
-end;
-create trigger move instead of update on doc_space when new.kind = 'a-booking' begin
-  update booking set starts = new.fields ->> 'starts', ends = new.fields ->> 'ends'
-    where id = old.key and (starts is not new.fields ->> 'starts' or ends is not new.fields ->> 'ends');
-end;`,
+  sql: BOOKINGS,
   seed(db, n) {
     people(db, n);
     const book = db.query(`insert into booking (space, by, starts, ends) values (?, ?, ?, ?)`);
@@ -342,7 +238,11 @@ end;`,
       name: "book a slot (a clash)",
       by: (_, __, i) => [
         1,
-        { doc: "space/1", kind: "a-booking", fields: { starts: `2027-01-01T09:${10 + i}`, ends: "2027-01-01T09:40" } },
+        {
+          doc: "space/1",
+          kind: "a-booking",
+          fields: { starts: `2027-01-01T09:${10 + (i % 20)}`, ends: "2027-01-01T09:40" },
+        },
       ],
     },
     {
@@ -366,22 +266,7 @@ end;`,
 const reminders: Pattern = {
   name: "reminders, each their own",
   is: "my reminders, each saying if it is due (it reads the clock); add one, and take it away",
-  sql: `
-create table if not exists reminder (id integer primary key, member integer references member, due text not null,
-  text text not null);
-create index if not exists reminder_member on reminder (member, due);
-
-create view doc_reminders (who, doc, kind, key, fields) as
-select a.who, 'reminders', 'a-reminder', r.id,
-  json_object('text', r.text, 'due', r.due, 'now', r.due <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-  from asks a join reminder r on r.member = a.member;
-
-create trigger remind instead of insert on doc_reminders when new.kind = 'a-reminder' begin
-  insert into reminder (member, due, text) select member, new.fields ->> 'due', trim(new.fields ->> 'text') from asks where who = new.who;
-end;
-create trigger forget instead of delete on doc_reminders when old.kind = 'a-reminder' begin
-  delete from reminder where id = old.key;
-end;`,
+  sql: REMINDERS,
   seed(db, n) {
     people(db, n);
     const add = db.query(`insert into reminder (member, due, text) values (?, ?, ?)`);
@@ -451,26 +336,7 @@ end;`,
 const search: Pattern = {
   name: "search, each their own words",
   is: "notes everyone reads, found by SQLite's full-text index (FTS5) for the words each person last asked; ask again, add a note",
-  sql: `
-create table if not exists note (id integer primary key, text text not null);
-create virtual table if not exists note_words using fts5 (text, content = 'note', content_rowid = 'id');
-create trigger if not exists note_in after insert on note begin
-  insert into note_words (rowid, text) values (new.id, new.text);
-end;
-create table if not exists asked (member integer primary key references member, words text not null);
-
-create view doc_search (who, doc, kind, key, fields) as
-select a.who, 'search', 'a-search', 1, json_object('words', q.words) from asks a join asked q on q.member = a.member
-union all
-select a.who, 'search', 'a-note', n.id, json_object('text', n.text)
-  from asks a join asked q on q.member = a.member join note_words w on note_words match q.words join note n on n.id = w.rowid;
-
-create trigger ask instead of update on doc_search when new.kind = 'a-search' begin
-  update asked set words = new.fields ->> 'words' where member = (select member from asks where who = new.who);
-end;
-create trigger jot instead of insert on doc_search when new.kind = 'a-note' begin
-  insert into note (text) values (trim(new.fields ->> 'text'));
-end;`,
+  sql: SEARCH,
   seed(db, n) {
     people(db, n);
     const words = ["kyoto", "osaka", "train", "temple", "noodle", "garden", "market", "river"];
@@ -485,7 +351,7 @@ end;`,
       name: "ask other words",
       by: (_, __, i) => [
         1,
-        { doc: "search", kind: "a-search", key: 1, fields: { words: i % 2 ? "garden" : "temple" } },
+        { doc: "search", kind: "the-search", key: 1, fields: { words: i % 2 ? "garden" : "temple" } },
       ],
     },
     {

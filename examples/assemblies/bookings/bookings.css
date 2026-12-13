@@ -1,0 +1,40 @@
+/* bookings: each its hours and who; a clash in red; only mine can be taken away */
+a-space::part(bookings),
+a-booking::part(by) {
+  font-weight: 400;
+  opacity: 0.6;
+  font-size: 0.85rem;
+}
+a-booking::part(when) {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+a-booking:not([clash="1"])::part(clash) {
+  display: none;
+}
+a-booking::part(clash) {
+  font-size: 0.8rem;
+  padding: 0 0.4rem;
+  border-radius: 0.5rem;
+  color: light-dark(#b3261e, #ff8a80);
+  border: 1px solid currentColor;
+}
+a-booking:not([mine="1"])::part(drop) {
+  visibility: hidden;
+}
+the-space::part(words) {
+  margin: 0;
+  font-size: 1.25rem;
+}
+#book {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+#book input,
+#book button {
+  font: inherit;
+  min-block-size: var(--target);
+}

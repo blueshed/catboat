@@ -1,0 +1,43 @@
+-- Bookings: spaces anyone may book, each booking from one wall clock to another, saying if it clashes with another.
+create table if not exists space (id integer primary key,
+  name text not null constraint "a space has a name" check (trim(name) <> ''));
+create table if not exists booking (id integer primary key, space integer not null references space on delete cascade,
+  by integer references member on delete set null,
+  starts text not null constraint "a booking starts at a day and a time" check (starts glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]'),
+  ends text not null constraint "a booking ends at a day and a time" check (ends glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]'),
+  constraint "a booking ends after it starts" check (ends > starts));
+create index if not exists booking_space on booking (space, starts);
+
+create view doc_spaces (who, doc, kind, key, fields) as
+select a.who, 'spaces', 'a-space', s.id, json_object('name', s.name,
+    'bookings', (select count(*) from booking where space = s.id))
+  from asks a join space s;
+
+-- a space's bookings, in the order they start
+create view doc_space (who, doc, kind, key, fields, sort) as
+select a.who, 'space/' || s.id, 'the-space', s.id, json_object('name', s.name), ''
+  from asks a join space s
+union all
+select a.who, 'space/' || b.space, 'a-booking', b.id, json_object('by', coalesce(m.name, 'someone who left'),
+    'starts', b.starts, 'ends', b.ends, 'mine', b.by is a.member,
+    'clash', exists (select 1 from booking o where o.space = b.space and o.id <> b.id
+      and o.starts < b.ends and b.starts < o.ends)), b.starts || ' ' || b.id
+  from asks a join booking b left join member m on m.id = b.by;
+
+create trigger space_made instead of insert on doc_spaces when new.kind = 'a-space' begin
+  insert into space (name) values (trim(new.fields ->> 'name'));
+end;
+create trigger booked instead of insert on doc_space when new.kind = 'a-booking' begin
+  insert into booking (space, by, starts, ends)
+    select cast(substr(new.doc, 7) as integer), member, new.fields ->> 'starts', new.fields ->> 'ends'
+      from asks where who = new.who;
+end;
+create trigger booking_moved instead of update on doc_space when new.kind = 'a-booking' begin
+  select raise(abort, 'only who booked it moves it') where not (old.fields ->> 'mine');
+  update booking set starts = new.fields ->> 'starts', ends = new.fields ->> 'ends'
+    where id = old.key and (starts is not new.fields ->> 'starts' or ends is not new.fields ->> 'ends');
+end;
+create trigger booking_gone instead of delete on doc_space when old.kind = 'a-booking' begin
+  select raise(abort, 'only who booked it takes it away') where not (old.fields ->> 'mine');
+  delete from booking where id = old.key;
+end;

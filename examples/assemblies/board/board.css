@@ -1,0 +1,30 @@
+/* a leaderboard: one column; places and points in columns of figures; me in blue */
+main.board {
+  grid-column: 1 / -1;
+  max-inline-size: 32rem;
+}
+a-player::part(place) {
+  min-inline-size: 2.5ch;
+  text-align: end;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+a-player::part(points) {
+  font-variant-numeric: tabular-nums;
+}
+a-player[me="1"] {
+  color: var(--blue);
+  font-weight: 600;
+}
+my-score {
+  margin-block-end: 0.75rem;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+my-score::part(place) {
+  flex: 1;
+}
+my-score::part(name) {
+  inline-size: 6ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

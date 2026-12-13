@@ -1,0 +1,1 @@
+A leaderboard, at /board. `board` is `my-score` (your `points`, and your `place` once you have any) and the top 50 (`a-player`: `name`, `points`, `place`, `me`), in order. Write your own `points` (a whole number) on `my-score`; nobody writes another's.

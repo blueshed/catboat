@@ -1,0 +1,33 @@
+/* chat: a room's head over its messages; mine to the right, in blue */
+a-room::part(people),
+the-room::part(people) {
+  font-weight: 400;
+  opacity: 0.6;
+  font-size: 0.85rem;
+}
+a-room:not([in="1"])::part(open) {
+  cursor: default;
+}
+the-room::part(words) {
+  margin: 0;
+  font-size: 1.25rem;
+}
+a-message {
+  flex-direction: column;
+  align-items: start !important;
+  gap: 0 !important;
+  align-self: start;
+  max-inline-size: 80%;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+a-message[mine="1"] {
+  align-self: end;
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+a-message::part(by) {
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
+a-message[mine="1"]::part(by) {
+  display: none;
+}

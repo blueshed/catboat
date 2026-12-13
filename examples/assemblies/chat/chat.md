@@ -1,0 +1,1 @@
+Chat, at /chat. `rooms` is every room (`a-room`: `name`, `people`, `in`, whether you are in it): add one with its `name` (you are in it), and join or leave one by writing its `in` (1 or 0). A room you are in is `room/<id>`: `the-room` (`name`, `people`) and its last 50 messages (`a-message`: `by`, `text`, `at`, `mine`); say something by adding an `a-message` with its `text`.

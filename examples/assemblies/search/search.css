@@ -1,0 +1,23 @@
+/* search: the words asked at the head, the notes found under them */
+main.search {
+  grid-column: 1 / -1;
+  max-inline-size: 36rem;
+}
+the-search {
+  margin-block-end: 0.5rem;
+}
+the-search::part(name) {
+  flex: 1;
+  field-sizing: fixed;
+  min-block-size: var(--target);
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+the-search::part(notes) {
+  font-size: 0.85rem;
+  opacity: 0.6;
+}
+a-note:not([mine="1"])::part(drop) {
+  visibility: hidden;
+}

@@ -3,6 +3,8 @@
 // `bun run blank:tasks <door>`: tasks beside lists, as another.
 // `bun run blank:northwind <door>`: Northwind, a page of routes and a customer's page, as one assembly.
 // `bun run blank:japan <door>`: Japan travel card decks, timeline and map, as one assembly.
+// `bun run blank:pattern <name> <door>`: one of the patterns (chat, inbox, poll, board, bookings, reminders, search),
+// as another, its page at its own path (patterns.ts).
 // `bun run blank:forward <door>`: a page written before, brought forward as the library has it now (forward.ts).
 // `bun run blank:out <store> <folder>`: what is everyone's in a store, taken out to a folder (carry.ts).
 // `bun run blank:in <door> <folder> [says]`: a folder written in through a door, as one assembly (carry.ts).
@@ -12,6 +14,7 @@ import { write as forward } from "./forward.ts";
 import { write as japan } from "./japan.ts";
 import { write as lists } from "./lists.ts";
 import { write as northwind } from "./northwind.ts";
+import { write as pattern } from "./patterns.ts";
 import { write as tasks } from "./tasks.ts";
 
 const [first, ...rest] = process.argv.slice(2);
@@ -23,6 +26,10 @@ if (first === "out") {
   const [door, folder, says] = rest;
   if (!door || !folder) throw new Error("say the door and the folder: bun run blank:in http://…/mcp/<link> <folder>");
   console.log(await carried(door, folder, says));
+} else if (first === "pattern") {
+  const [name, door] = rest;
+  if (!name || !door) throw new Error("say the pattern and the door: bun run blank:pattern chat http://…/mcp/<link>");
+  console.log(await pattern(door, name));
 } else {
   const writers = { lists, aisles, tasks, northwind, japan, forward };
   type Named = "aisles" | "tasks" | "northwind" | "japan" | "forward";
