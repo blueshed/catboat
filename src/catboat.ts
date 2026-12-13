@@ -359,7 +359,10 @@ export function catboat(db: Database, secret?: string) {
       // a view at a time, its docs asked once together (a view's asking costs much the same however many it is
       // asked for), for a few ms at most: then what else is waiting goes first
       const until = performance.now() + TURN;
-      for (const docs of Map.groupBy([...opened.values()].filter(behind), (o) => o.view).values()) {
+      // which are behind is asked of the store too (a view's parts), so not once it is closed
+      let late: Open[] = [];
+      if (!stored(() => (late = [...opened.values()].filter(behind)))) return;
+      for (const docs of Map.groupBy(late, (o) => o.view).values()) {
         if (!stored(() => publish(again(docs)))) return;
         if (performance.now() > until) return drain();
       }

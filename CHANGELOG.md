@@ -78,6 +78,10 @@ cannot be empty`): such a doc is behind, and is told what it reads now; a view w
   - `name`'s import and `split` in `touched.ts` went unused (the bench cuts a view as catboat does now), `viewOf`'s
     words stood above `both`, and a line of this file said the trial's cost wasn't timed. Todo 12 says what is left.
 - The bench's model of the delta leaves a view's `sort` aside: the leaderboard had stopped it.
+- A store closed while many docs were still to be told threw from the timer that tells them (`drain`, asking which
+  are behind of the closed store, since review 025's first mend): it is let be, as the rest of what was to follow is.
+  The bench found it.
+- `tests/bench/results.md` is run again, the seven patterns measured as they are grown in blank, search with them.
 
 ## [0.3.0] - 2026-12-13
 

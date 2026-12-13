@@ -109,6 +109,16 @@ test("the store closed with a doc still open, the timers stop", () => {
   expect(jest.getTimerCount()).toBe(0);
 });
 
+test("the store closed with many docs still behind, what was to tell them later is let be", () => {
+  jest.useFakeTimers();
+  const { db, s } = start(":memory:", 40);
+  for (let who = 1; who <= 40; who++) s.open(who, "list");
+  s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  db.close();
+  expect(() => jest.advanceTimersByTime(2_000)).not.toThrow();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
 // review 025: a view remade with fewer parts, or taken away, while docs of it are behind
 test("a view remade smaller, or taken away, while many docs of it are behind: each is told what it reads now", async () => {
   const { db, s } = start(":memory:", 40);
