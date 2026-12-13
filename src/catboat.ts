@@ -412,7 +412,8 @@ export function catboat(db: Database, secret?: string) {
         if (o.kept || top.nested) {
           // a doc that held another, kept as `delta` keeps it; one that didn't, kept by its names alone (each is told)
           const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
-          const [news, kept] = delta(before, now.things, now.rev);
+          const p = places(o.view, o.parts, now.parts);
+          const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)));
           o.kept = kept.top ? kept : undefined;
           tell(o, news, now.parts);
           continue;

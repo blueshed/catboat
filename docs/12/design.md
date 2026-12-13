@@ -166,17 +166,18 @@ Gemini and Claude agree on each.
 On the branch `claude/fervent-turing-dq2wvd`, 13 Dec 2026 (Peter: "YES", then "fine", to finishing the plan),
 each step under its CHANGELOG line:
 
-1. Todos 155 and 159; 2. todos 156, 157 and 158.
-2. `sort`, and rev from the things' hashes and places. Not who as text: todo 165.
-3. Kept per thing, branches (parts) by `explain`, `asking` for the docs asked together, the writer first with one
-   counter (`gen`), the clock's and others' timers. Others behind are told a view at a time, not in slices of 50:
-   a view's asking costs much the same however many docs it is asked for, so slices asked it again for each (all
-   told at 1,000 people took 2 to 4 times as long). Asked together, a view is joined to `asking`, or so and by who
-   first, whichever has been seen to be quicker for it. A doc asked by what it shows (a week, a search) is not
-   built: `docs/deferred.md` §2. A thing held in another doesn't move when its place changes: todo 167.
-4. The trial's health, in `tried`. What a write to each table costs is said in parts asked, not timed.
-5. Not built: todo 166.
-6. Narrowing by key: todo 12, weighed after 6.
+- **1 and 2.** Todos 155 and 159; todos 156, 157 and 158.
+- **3.** `sort`, and rev from the things' hashes and places. Not who as text: todo 165.
+- **4.** Kept per thing, branches (parts) by `explain`, `asking` for the docs asked together, the writer first with
+  one counter (`gen`), the clock's and others' timers. Others behind are told a view at a time, not in slices of
+  50: a view's asking costs much the same however many docs it is asked for, so slices asked it again for each
+  (all told at 1,000 people took 2 to 4 times as long). Asked together, a view is joined to `asking`, or so and by
+  who first, whichever has been seen to be quicker for it. A doc asked by what it shows (a week, a search) is not
+  built: `docs/deferred.md` §2. Where things hold others, a thing at the top moves when its place changes too
+  (todo 167).
+- **5.** The trial's health, in `tried`, with what a write to each table costs, timed on the copy.
+- **6.** Not built: todo 166.
+- **7.** Narrowing by key: todo 12, weighed after 6.
 
 What it measures is `tests/bench/results.md` and `bun run bench`.
 

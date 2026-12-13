@@ -245,8 +245,8 @@ fail it. The copy seals by a secret of its own, so nothing sealed in the store o
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
 twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105). It
 says too how each doc's query is asked (9), and fails on none of it: its parts, or why it is one; that it gives no
-place; that it may read the clock; each table a part reads row by row to be asked for one doc; and how many parts
-a write to each table asks again.
+place; that it may read the clock; each table a part reads row by row to be asked for one doc; and what a write to each table costs on the
+copy, timed: the write, and asking again for one doc each part it reaches.
 
 ### 4. The frame
 

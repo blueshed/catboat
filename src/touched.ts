@@ -221,7 +221,7 @@ export function health(db: Database): string {
       `select name, sql from sqlite_master where type = 'view' and name glob 'doc_[a-z]*' order by name`,
     )
     .all();
-  const asks = new Map<string, number>();
+  const asks = new Map<string, Part[]>();
   let blind = 0;
   const said = views.map(({ name, sql }) => {
     const parts = since.parts(name);
@@ -229,7 +229,7 @@ export function health(db: Database): string {
     const scans = parts.map((p) => since.scans(`select * from (${p.sql}) where who = ? and doc = ?`));
     for (const p of parts)
       if (!p.reads) blind++;
-      else for (const t of p.reads) if (t !== "sqlite_master") asks.set(t, (asks.get(t) ?? 0) + 1);
+      else for (const t of p.reads) if (t !== "sqlite_master") (asks.get(t) ?? asks.set(t, []).get(t)!).push(p);
     const of = [
       parts.length > 1 ? `${parts.length} parts` : why ? `one part (${why})` : "one part",
       parts[0]?.sort ? "" : "no sort",
@@ -238,13 +238,65 @@ export function health(db: Database): string {
     ];
     return `${name}: ${of.filter(Boolean).join(", ")}.`;
   });
-  const writes = [...asks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, n]) => `${t} ${n}`);
+  const writes = [...asks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, parts]) => `${t} ${cost(db, t, parts)}`);
   return [
     `Its doc views, as asked for one doc: ${said.join(" ") || "none."}`,
-    writes.length ? `Parts asked again by a write to each table: ${writes.join(", ")}.` : "",
+    writes.length
+      ? `A write to each table, on this copy: the write itself, and the parts it asks again, asked for one doc each: ${writes.join("; ")}.`
+      : "",
     blind === 1 ? "A part reads what no trigger notes, and is asked again at every write." : "",
     blind > 1 ? `${blind} parts read what no trigger notes, and are asked again at every write.` : "",
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/** What a write to a table costs, on a copy of the store: one of its rows written as it is (with what its triggers
+ * do, then undone), and each part that reads it asked for one doc it says, each the quickest of three. */
+function cost(db: Database, table: string, parts: Part[]) {
+  const ms = (f: () => unknown) =>
+    Math.min(
+      ...[0, 1, 2].map(() => {
+        const t = performance.now();
+        f();
+        return performance.now() - t;
+      }),
+    );
+  const said = (n: number) => `${n < 10 ? n.toFixed(2) : n.toFixed(0)} ms`;
+  const t = named(table);
+  const column = db.query<{ name: string }, [string]>(`select name from pragma_table_info(?) limit 1`).get(table)!.name;
+  let write = "holds no row";
+  if (db.query(`select 1 from main.${t} limit 1`).get()) {
+    // written in a savepoint and undone: what its triggers do is timed, and nothing is kept
+    const once = () => {
+      db.run(`savepoint catboat_health`);
+      try {
+        db.run(
+          `update main.${t} set ${named(column)} = ${named(column)} where rowid = (select min(rowid) from main.${t})`,
+        );
+      } finally {
+        db.run(`rollback to catboat_health`);
+        db.run(`release catboat_health`);
+      }
+    };
+    try {
+      write = said(ms(once));
+    } catch {
+      // a table with no rowid, or a trigger that refuses a row written as it is
+      write = "can't be written so";
+    }
+  }
+  const one = parts.map((p) =>
+    db.query<{ who: unknown; doc: string }, []>(`select who, doc from (${p.sql}) limit 1`).get(),
+  );
+  const asked = ms(() =>
+    parts.forEach((p, i) => {
+      if (one[i])
+        db.query(
+          `select json_group_array(json_array(kind, key, fields)) from (${p.sql}) where who = ? and doc = ?`,
+        ).get(one[i]!.who as string, one[i]!.doc);
+    }),
+  );
+  const n = `${parts.length} part${parts.length > 1 ? "s" : ""}`;
+  return `${write}, ${n} ${one.some(Boolean) ? said(asked) : "(no doc says them)"}`;
 }

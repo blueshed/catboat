@@ -288,7 +288,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   inside the write), and again only when its code changes or another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
   fails; any rows lost; the tables it makes; and how each doc view is asked (`health` in `src/touched.ts`): its parts,
   `sort`, the clock, each table a part reads row by row for one doc (by SQLite's plan, its tables' sizes
-  forgotten), and the parts a write to each table asks again. One that fails isn't approved until it is written again. A draft's SQL
+  forgotten), and what a write to each table costs, timed on the copy: one
+  of its rows written as it is and undone, and each part that reads it asked for one doc. One that fails isn't approved until it is written again. A draft's SQL
   runs over every member's rows there, so the copy seals by a throwaway secret, and the words say only what the
   SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
   doesn't say".

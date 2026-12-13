@@ -62,6 +62,41 @@ test("a new thing in the middle is told after the one before it", () => {
   expect(keys()).toEqual([3, 1, 4, 2]);
 });
 
+test("where a thing holds another, one at the top whose place changes is told where it goes, though nothing else changed", () => {
+  // aisles in their places, each holding its items (todo 167)
+  const shop = new Database(":memory:");
+  members(
+    shop,
+    `create table if not exists aisle (id integer primary key, name, place real);
+    create table if not exists item (id integer primary key, text, aisle integer);
+    drop view if exists doc_shop;
+    create view doc_shop (who, doc, kind, key, fields, sort) as
+      select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', json((select
+        json_group_array(json_object('kind', 'an-item', 'key', i.id, 'fields', json_object('text', i.text)))
+        from item i where i.aisle = a.id))), a.place from member m, aisle a
+      union all
+      select m.id, 'shop', 'an-item', i.id, json_object('text', i.text), 0 from member m, item i;
+    create trigger if not exists shop_aisle instead of update on doc_shop when new.kind = 'an-aisle'
+    begin
+      update aisle set place = coalesce(new.fields ->> 'place', place), name = coalesce(new.fields ->> 'name', name)
+      where id = new.key;
+    end;`,
+    { root: "foo" },
+  );
+  shop.run(`insert into aisle values (1, 'dairy', 1), (2, 'bakery', 2), (3, 'fruit', 3);
+    insert into item values (1, 'milk', 1)`);
+  const t = catboat(shop);
+  expect(t.open(1, "shop").map((x) => x.key)).toEqual([1, 2, 3]);
+  const told = (key: number, fields: object) =>
+    t.write(1, { doc: "shop", kind: "an-aisle", key, fields }).map(({ key, after }) => ({ key, after }));
+  // fruit first, and dairy, with what it holds, last
+  expect(told(3, { place: 0 })).toEqual([{ key: 3, after: null }]);
+  expect(told(1, { place: 9 })).toEqual([{ key: 1, after: ["an-aisle", 2] }]);
+  expect(t.open(1, "shop").map((x) => x.key)).toEqual([3, 2, 1]);
+  // renamed where it stands: told without a place
+  expect(told(2, { name: "bread" })).toEqual([{ key: 2, after: undefined }]);
+});
+
 let doc: CatboatDoc;
 beforeAll(async () => {
   enter("http://localhost/");

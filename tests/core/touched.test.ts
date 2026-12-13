@@ -239,8 +239,13 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
       select who, doc, 'a', id, '{}' from thing union all select who, doc, 'a', 1, '{}' from loose order by 4;
     create view doc_f (who, doc, kind, key, fields) as select who, doc, 'w', rowid, '{}' from words;
     create view doc_g (who, doc, kind, key, fields) as select who, doc, 'w', rowid, '{}' from words;
+    create table keyed (k primary key, who, doc) without rowid;
+    create view doc_h (who, doc, kind, key, fields) as select who, doc, 'k', k, '{}' from keyed;
+    create table empty (who, doc);
+    create view doc_i (who, doc, kind, key, fields) as select who, doc, 'e', rowid, '{}' from empty;
+    insert into thing (who, doc, at) values (1, 'a', 0); insert into keyed values (1, 1, 'h');
     analyze; insert into sqlite_stat1 values ('loose', null, '1')`);
-  expect(health(db).split(/(?<=[.:]) (?=doc_|Parts|2 parts read)/)).toEqual([
+  expect(health(db).split(/(?<=[.:]) (?=doc_|A write|2 parts read)/)).toEqual([
     "Its doc views, as asked for one doc:",
     "doc_a: 2 parts, part 2 scans loose.",
     "doc_b: one part (it says `union`, not `union all`), no sort, may read the clock, scans loose.",
@@ -249,7 +254,16 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
     "doc_e: one part (its last part says `order`), no sort, scans loose.",
     "doc_f: one part, no sort.",
     "doc_g: one part, no sort.",
-    "Parts asked again by a write to each table: loose 4, thing 5.",
+    "doc_h: one part, no sort, scans keyed.",
+    "doc_i: one part, no sort, scans empty.",
+    // the cost of a write is timed: how long, as it runs here
+    expect.stringMatching(
+      new RegExp(
+        "^A write to each table, on this copy: the write itself, and the parts it asks again, asked for one doc " +
+          "each: empty holds no row, 1 part \\(no doc says them\\); keyed can't be written so, 1 part \\d+\\.\\d\\d ms; loose holds no row, 4 parts \\d+\\.\\d\\d ms; " +
+          "thing \\d+\\.\\d\\d ms, 5 parts \\d+\\.\\d\\d ms\\.$",
+      ),
+    ),
     "2 parts read what no trigger notes, and are asked again at every write.",
   ]);
   db.run(`drop view doc_g`);

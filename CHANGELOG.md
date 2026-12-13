@@ -39,6 +39,14 @@ What each version of lightsail changes, newest first; how a line is written is [
   `docs/12/design.md` says what was built of it, and what wasn't: who as text (todo 165), the examples grown in
   blank and measured (166), and a thing held in another moved when its place changes (167).
 
+- Where things hold others, a thing at the doc's top whose place changes is told with the thing it now follows,
+  and moved, though nothing else of it changed (todo 167, left before and now done: Peter, "why have you not
+  completed your work?").
+- The trial times what a write to each table costs on the copy (`tried`): one of its rows written as it is, with
+  what its triggers do, and undone; and each part that reads it asked for one doc it says. Before, it said only
+  how many parts it asks. And `docs/12/design.md`'s list of what was built, which the formatter had numbered
+  wrong, is put right.
+
 ## [0.3.0] - 2026-12-13
 
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing

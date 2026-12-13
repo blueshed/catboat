@@ -72,7 +72,7 @@ function flat(things: Thing[]) {
 
 /** What is to be told of a doc, kept as it was told (`before`) and read now (its rev `next`); and what is kept of it
  * now. Nothing where they read the same. */
-export function delta(before: Kept, now: string, next: string): [Said[], Kept] {
+export function delta(before: Kept, now: string, next: string, moved?: (name: string) => boolean): [Said[], Kept] {
   const after = tops(now);
   const kept = keep(after);
   const names = after.map(name);
@@ -82,7 +82,7 @@ export function delta(before: Kept, now: string, next: string): [Said[], Kept] {
   const had = new Set(before.top ?? Object.keys(before.is));
   const top = new Set(had);
   const [was, is] = [before.is, kept.is];
-  const put = after.filter((t, n) => !top.delete(names[n]!) || was[names[n]!] !== is[names[n]!]);
+  const put = after.filter((t, n) => !top.delete(names[n]!) || was[names[n]!] !== is[names[n]!] || moved?.(names[n]!));
   // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
   const inside: Thing[] = [];
   if (after.nested) {
@@ -118,9 +118,17 @@ export function delta(before: Kept, now: string, next: string): [Said[], Kept] {
     const before = shown[n - 1];
     return { after: before ? ([before.kind, before.key] as [string, string | number]) : null };
   };
+  // and one at the top whose place changed (its view says each thing's place, `moved`) is told where it goes now,
+  // after the thing before it, last too
+  const there = (t: Thing) => {
+    const n = at.get(t);
+    if (n == null) return {};
+    const before = shown[n - 1];
+    return { after: before ? ([before.kind, before.key] as [string, string | number]) : null };
+  };
   const said: Said[] = [
     ...gone,
-    ...put.map((t) => ({ ...t, ...(had.has(name(t)) ? {} : where(t)) })),
+    ...put.map((t) => ({ ...t, ...(!had.has(name(t)) ? where(t) : moved?.(name(t)) ? there(t) : {}) })),
     ...inside.map((t) => ({ ...t, held: 1 as const })),
   ];
   // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it
