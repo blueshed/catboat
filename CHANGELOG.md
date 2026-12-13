@@ -25,6 +25,8 @@ What each version of lightsail changes, newest first; how a line is written is [
   twice (todo 158). And a design from all of it, for Gemini to review (`docs/12/design.md`; Peter: "we can build the
   tests to see if a change affects our document at build time", and "a change response classifier"): the trial sorts
   each view into shapes it knows, proves each shape's strategy on its copy, and says what each write will cost.
+- The prompt Gemini was given to review the design, kept beside it (`docs/12/gemini-design-prompt.md`; Peter: "can
+  you add your gemini prompt to docs/12").
 
 ## [0.2.0] - 2026-12-12
 
