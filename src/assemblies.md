@@ -27,7 +27,7 @@ does in words, for the person who approves it.
   wrote it, `version`, `tried`, `mine`, and `code`, its migration, web components and styles by name).
 
 A name says what it is: lower-case letters, digits, dots and hyphens, starting with a letter and ending in `.sql`,
-`.js`, `.css`, `.html` or `.md`.
+`.js` or `.css`.
 
 - `lists.sql`: the migration's SQL, what is said and what a write means: tables, a view for each doc, and its
   triggers. Run at every start, after the app's own SQL and in the order of their names, so write it to be run

@@ -22,6 +22,9 @@ What each version of lightsail changes, newest first; how a line is written is [
   `.css`, `.html` or `.md`), and that a later assembly holds only the names it adds or changes; a person's who
   is a number, an agent's words, and neither is read apart.
 
+- Review 027 (Gemini, of 02cc54f), its one finding mended, none left a todo: the name rule said a code may end in
+  `.html` or `.md`, which a new assembly is refused; it says `.sql`, `.js` or `.css`.
+
 ## [0.3.2] - 2026-12-13
 
 - Blank's door tells an agent how each part of an assembly is written: after `src/assemblies.md`, the `catboat`
