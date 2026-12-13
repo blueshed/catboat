@@ -11,6 +11,10 @@ What each version of lightsail changes, newest first; how a line is written is [
   message (156); a page finds each thing told by an index of its doc's things, not by looking through them (157);
   and a page filled by the server is asked once, its socket's open using what the fill asked where nothing has been
   asked or written since (158).
+- A doc's view may say each thing's place, as a sixth column `sort` (`docs/12/design.md`, its third step). The doc is
+  opened and filled in that order, whichever part of the view says a thing; a thing whose place changes is told
+  with the thing it now comes after, and the page moves it there; one whose place is kept isn't moved, though it
+  moves from one part to another (`tests/core/sort.test.ts`).
 
 ## [0.3.0] - 2026-12-13
 

@@ -17,10 +17,13 @@ export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; n
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
 /** A thing as a part of a doc's view says it (`ask`): its fields as JSON text. */
-type Row = { kind: string; key: string | number; fields: string | null };
+type Row = { kind: string; key: string | number; fields: string | null; sort?: unknown };
 /** What is kept of one part of an open doc: its text, hashed; each thing in it by name (`pair`), hashed (`hash`), in
  * the order it says them; and their sum. */
-type Had = { text: bigint; kept: Map<string, bigint>; sum: bigint };
+type Had = { text: bigint; kept: Map<string, bigint>; sum: bigint; places?: Map<string, unknown> };
+/** Which of two places comes first, as SQLite orders them: none, then numbers, then words. */
+const rank = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
+const first = (a: unknown, b: unknown) => rank(a) - rank(b) || (a! < b! ? -1 : a! > b! ? 1 : 0);
 /** A part as it was asked: what is kept of it, and its things, read once from its text however many have it. */
 type Got = { part: Had; things: Map<string, [bigint, Row]>; rows: Row[] };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
@@ -115,7 +118,7 @@ export function catboat(db: Database, secret?: string) {
     // each asking names its view, for whoever reads what is asked; a thing's fields are said as their text
     const one = (i: number, where: string) =>
       `${i === which[0] ? `/* ${view} */ ` : ""}select ${i} part, who, doc,
-        json_group_array(json_array(kind, key, json_quote('' || json(fields)))) things
+        json_group_array(json_array(kind, key, json_quote('' || json(fields))${parts[i]!.sort ? ", sort" : ""})) things
         from (${parts[i]!.sql}) where ${where}`;
     const cost = costs.get(view);
     const since = performance.now();
@@ -141,16 +144,20 @@ export function catboat(db: Database, secret?: string) {
     const things = new Map<string, [bigint, Row]>();
     const rows: Row[] = [];
     let sum = 0n;
-    for (const [kind, key, fields] of JSON.parse(text) as [string, string | number, string | null][]) {
-      const row = { kind, key, fields };
+    let places: Map<string, unknown> | undefined;
+    for (const said of JSON.parse(text) as [string, string | number, string | null, unknown?][]) {
+      const [kind, key, fields] = said;
+      const row: Row = said.length > 3 ? { kind, key, fields, sort: said[3] } : { kind, key, fields };
       rows.push(row);
       const n = pair(kind, key);
       if (things.has(n)) continue;
-      const k = hash(n, fields);
+      const k = hash(n, fields, row.sort);
       things.set(n, [k, row]);
       sum += k;
+      if (said.length > 3) (places ??= new Map()).set(n, row.sort);
     }
-    const g = { part: { text: h, kept: new Map([...things].map(([n, [k]]) => [n, k])), sum }, things, rows };
+    const kept = new Map([...things].map(([n, [k]]) => [n, k]));
+    const g = { part: { text: h, kept, sum, ...(places && { places }) }, things, rows };
     seen.set(h, g);
     return g;
   }
@@ -161,7 +168,9 @@ export function catboat(db: Database, secret?: string) {
     const n = partsOf(view).length;
     texts ??= n ? ask(view, [...Array(n).keys()], [{ who, doc }]).get(at(who, doc)) : undefined;
     const gots = Array.from({ length: n }, (_, i) => got(texts?.get(i) ?? "[]", seen));
+    // where the view says each thing's place, the doc is in that order
     const rows = gots.flatMap((g) => g.rows);
+    if (sorted(view)) rows.sort((a, b) => first(a.sort, b.sort));
     const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
     const parts = gots.map((g) => g.part);
     return { gots, parts, things, rev: revOf(parts) };
@@ -194,10 +203,30 @@ export function catboat(db: Database, secret?: string) {
   /** A person's own link, as it's kept now. */
   const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
 
+  /** Each thing's place in a doc, then and now, where its view says them. */
+  const sorted = (view: string) => !!partsOf(view)[0]?.sort;
+  const placesOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...(p.places ?? [])]));
+  const places = (view: string, then: Had[], now: Had[]) =>
+    sorted(view) ? ([placesOf(then), placesOf(now)] as const) : undefined;
+  /** A doc's things by name, in its order: as its parts say them, or, where its view says each thing's place, by
+   * that (each part's order kept among things in one place). */
+  const placed = (view: string, parts: Had[]) => {
+    const names = parts.flatMap((p) => [...p.kept.keys()]);
+    if (!sorted(view)) return names;
+    const there = placesOf(parts);
+    return names.sort((a, b) => first(there.get(a), there.get(b)));
+  };
+
   /** What is told of a doc where nothing holds another, by each thing's hash: what it held (`was`) and holds now, in
-   * the parts asked again. Gone first, then changed or new in the doc's order; one new goes after the thing shown
-   * before it in the doc (`order`, its names now; none: first), or last, as the page puts it. */
-  function plain(was: Map<string, bigint>, now: Map<string, [bigint, Row]>, order: () => string[]) {
+   * the parts asked again. Gone first, then changed or new in the doc's order (`order`, its names now). One new goes
+   * after the thing shown before it (none: first), or last, as the page puts it; and, where the view says each thing's
+   * place, one whose place changed (`places`, then and now) is moved so, after the thing before it. */
+  function plain(
+    was: Map<string, bigint>,
+    now: Map<string, [bigint, Row]>,
+    order: () => string[],
+    places?: readonly [Map<string, unknown>, Map<string, unknown>],
+  ) {
     const told: Said[] = [];
     for (const n of was.keys())
       if (!now.has(n)) {
@@ -205,20 +234,26 @@ export function catboat(db: Database, secret?: string) {
         told.push({ kind, key, fields: null });
       }
     let shown: Map<string, string | null> | undefined;
-    for (const [n, [h, { kind, key, fields }]] of now) {
+    const before = (n: string) => {
+      if (!shown) {
+        const names = order().filter((m) => element((JSON.parse(m) as [string])[0]));
+        shown = new Map(names.map((m, i) => [m, i ? names[i - 1]! : null]));
+        shown.set("", names.at(-1) ?? "");
+      }
+      const b = shown.get(n)!;
+      return b == null ? null : (JSON.parse(b) as [string, string | number]);
+    };
+    // in the doc's order, so each is put after one already where it stands
+    for (const n of places ? order().filter((m) => now.has(m)) : now.keys()) {
+      const [h, { kind, key, fields }] = now.get(n)!;
       if (was.get(n) === h) continue;
       const t: Said = { kind, key, fields: fields == null ? null : JSON.parse(fields) };
-      if (!was.has(n) && element(kind)) {
-        if (!shown) {
-          const names = order().filter((m) => element((JSON.parse(m) as [string])[0]));
-          shown = new Map(names.map((m, i) => [m, i ? names[i - 1]! : null]));
-          shown.set("", names.at(-1) ?? "");
-        }
-        if (shown.get("") !== n) {
-          const before = shown.get(n)!;
-          t.after = before == null ? null : (JSON.parse(before) as [string, string | number]);
-        }
-      }
+      if (!element(kind)) {
+        // a kind not drawn has no place among those shown
+      } else if (!was.has(n)) {
+        const b = before(n);
+        if (shown!.get("") !== n) t.after = b;
+      } else if (places && places[0].get(n) !== places[1].get(n)) t.after = before(n);
       told.push(t);
     }
     return told;
@@ -280,7 +315,7 @@ export function catboat(db: Database, secret?: string) {
           const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
           worked.set(
             both,
-            plain(was, is, () => next.flatMap((p) => [...p.kept.keys()])),
+            plain(was, is, () => placed(o.view, next), places(o.view, o.parts, next)),
           );
         }
         tell(o, worked.get(both)!, next);
@@ -303,7 +338,7 @@ export function catboat(db: Database, secret?: string) {
         const was = new Map(o.parts.flatMap((p) => [...p.kept]));
         tell(
           o,
-          plain(was, is, () => [...is.keys()]),
+          plain(was, is, () => placed(o.view, now.parts), places(o.view, o.parts, now.parts)),
           now.parts,
         );
       }

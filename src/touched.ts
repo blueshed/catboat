@@ -125,12 +125,15 @@ export function touched(db: Database) {
         .get(view);
       let parts: Part[] = [];
       if (made) {
+        // a view may say each thing's place, its sixth column
+        const sort = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(view);
+        const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
         const cut = split(made.sql);
         const queries =
           cut.length > 1
-            ? cut.map((p) => `select * from (with catboat_part (${COLUMNS}) as (${p}) select * from catboat_part)`)
-            : [`select ${COLUMNS} from main.${named(view)}`];
-        parts = queries.map((sql) => ({ sql, reads: reads(sql) }));
+            ? cut.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
+            : [`select ${columns} from main.${named(view)}`];
+        parts = queries.map((sql) => ({ sql, reads: reads(sql), sort }));
       }
       views.set(view, parts);
     }
@@ -161,6 +164,6 @@ export function touched(db: Database) {
   return Object.assign(since, { parts: partsOf, still });
 }
 
-/** A part of a doc's view: its query, giving who, doc, kind, key and fields; and the tables it reads (null: it may
- * read what no trigger notes). */
-export type Part = { sql: string; reads: Set<string> | null };
+/** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each
+ * thing's place); and the tables it reads (null: it may read what no trigger notes). */
+export type Part = { sql: string; reads: Set<string> | null; sort: boolean };

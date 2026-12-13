@@ -13,8 +13,10 @@ export const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
 export const name = (t: { kind: string; key: unknown }) => pair(t.kind, t.key);
 /** Words, hashed: what is kept of a thing in place of its text. */
 const digest = (words: string) => Bun.hash(words).toString(36);
-/** A thing as its doc's view says it (its kind and key as a name, `pair`; its fields as JSON text), hashed. */
-export const hash = (name: string, fields: string | null) => BigInt(Bun.hash(`${name}\u0000${fields}`));
+/** A thing as its doc's view says it (its kind and key as a name, `pair`; its fields as JSON text; and its place,
+ * where the view says one: `sort`), hashed. */
+export const hash = (name: string, fields: string | null, sort?: unknown) =>
+  BigInt(Bun.hash(`${name}\u0000${fields}${sort === undefined ? "" : `\u0000${JSON.stringify(sort)}`}`));
 /** A doc's rev: its things' hashes, summed (`hash`), so a thing changed changes it, wherever it stands. */
 export const rev = (sum: bigint) => BigInt.asUintN(64, sum).toString(36);
 

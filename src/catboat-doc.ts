@@ -14,7 +14,8 @@ type Said = {
   rev?: string;
   /** Held inside another: told where it stands, never put at the top (`catboat`'s delta). */
   held?: 1;
-  /** New at the doc's top: the thing it goes after there, or null, first (none said: last). */
+  /** New at the doc's top, or moved there (its place changed): the thing it goes after, or null, first (none said:
+   * last, or, for one already there, where it is). */
   after?: [string, string | number] | null;
   no?: string;
   /** A write of this page's, by its mark: done, or (with `no`) refused. */
@@ -220,6 +221,8 @@ export class CatboatDoc extends HTMLElement {
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
     if (!within && !top) all.push(this.#put(made(kind, key), after));
+    // one already here, told where it goes now (its place changed), is moved there
+    else if (top && after !== undefined) this.#put(top, after);
     for (const el of all) draw(el, key, fields);
   }
   /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
@@ -234,13 +237,13 @@ export class CatboatDoc extends HTMLElement {
       if (!this.contains(c))
         this.dispatchEvent(new CustomEvent("gone", { detail: { kind: c.localName, key: c.getAttribute("key") } }));
   }
-  /** Put a thing new at its top where the doc says: after the thing it names, first of its things (null), or,
+  /** Put a thing at its top, new or moved, where the doc says: after the thing it names, first of its things (null), or,
    * where it says nothing or names one that isn't here, last. */
   #put(el: Element, after: Said["after"]) {
     const before = after && found(this, ...after).find((t) => t.parentElement === this);
     const first = after === null && this.querySelector(":scope > [key]");
     if (before) before.after(el);
-    else if (first) first.before(el);
+    else if (first) first === el || first.before(el);
     else this.append(el);
     noted(this, [el]);
     return el;
