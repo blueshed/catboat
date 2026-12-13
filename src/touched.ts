@@ -155,7 +155,10 @@ export function touched(db: Database) {
       return part == null ? parts.some(could) : could(parts[part]!);
     };
   };
-  return Object.assign(since, { parts: partsOf });
+  /** Whether nothing has been written since it was last asked: no table here, nor by another connection, nor the
+   * store's shape. */
+  const still = () => !db.query(`select 1 from touched limit 1`).get() && theirs() === seen && version() === shape;
+  return Object.assign(since, { parts: partsOf, still });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields; and the tables it reads (null: it may

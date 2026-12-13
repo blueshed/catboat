@@ -226,7 +226,13 @@ export function catboat(db: Database, secret?: string) {
 
   /** What changed in what anyone has open: the parts of a view that read a table written are asked again, once for
    * all its open docs, and in a part that doesn't read as it did, each thing is told where its hash isn't as it was. */
+  /** How many times what changed has been asked: a doc asked before it, and not since, may be told stale. */
+  let gen = 0;
+  /** Each doc a page was filled with (`page`), by whose and which, kept until its socket opens it, so it is asked
+   * once, not twice (todo 158): good while nothing has been asked or written since (`gen`, `still`), and for a minute at most. */
+  const filled = new Map<string, { gen: number; t: number; now: ReturnType<typeof whole> }>();
   const changed = db.transaction(() => {
+    gen++;
     const told: Told[] = [];
     const could = since();
     const seen = new Map<bigint, Got>();
@@ -342,7 +348,9 @@ export function catboat(db: Database, secret?: string) {
 
   /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
   function join(me: Who, doc: string) {
-    const now = whole(me, doc);
+    const fill = filled.get(at(me, doc));
+    filled.delete(at(me, doc));
+    const now = fill?.gen === gen && since.still() ? fill.now : whole(me, doc);
     const top = tops(now.things);
     opened.set(at(me, doc), {
       who: me,
@@ -396,8 +404,11 @@ export function catboat(db: Database, secret?: string) {
     if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
     if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
       throw new Error("fields are a set of named values");
-    // a key comes back from a page as an attribute: words, whatever it was
-    const at = `who = ? and doc = ? and kind = ? and cast(key as text) = cast(? as text)`;
+    // a key comes back from a page as an attribute: words, whatever it was. It is asked as the number its words say,
+    // where they say one plainly ("5", not "007"), and as words, so the key's index is searched (todo 159)
+    const plain = typeof key === "string" && /^(0|-?[1-9][0-9]*)$/.test(key) && Number.isSafeInteger(Number(key));
+    const keys = [plain ? Number(key) : typeof key === "number" ? key : String(key), String(key)];
+    const at = `who = ? and doc = ? and kind = ? and key in (?, ?)`;
     const json = JSON.stringify(fields ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
@@ -407,8 +418,8 @@ export function catboat(db: Database, secret?: string) {
       if (!view) return;
       if (key == null)
         db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [me, doc, kind, json]);
-      else if (fields == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, key]);
-      else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, me, doc, kind, key]);
+      else if (fields == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, ...keys]);
+      else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, me, doc, kind, ...keys]);
     };
     try {
       // what is done around a write wraps it, the last said outermost
@@ -470,6 +481,9 @@ export function catboat(db: Database, secret?: string) {
                   const doc = el.getAttribute("doc");
                   if (!doc) return;
                   const now = whole(me, doc);
+                  const t = performance.now();
+                  for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
+                  filled.set(at(me, doc), { gen, t, now });
                   el.setAttribute("rev", now.rev);
                   el.setInnerContent(tops(now.things).map(tag).join(""), { html: true });
                 },
@@ -564,15 +578,9 @@ export function catboat(db: Database, secret?: string) {
           ws.subscribe(pair(me, m.open));
           const { top, rev: now } = join(me, m.open);
           // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
-          // told nothing; else it is told its top whole, in one, and puts it right where it stands
-          if (typeof m.rev === "string") {
-            if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: top }));
-            return;
-          }
-          // its top, as the filled page has it: a thing held comes inside what holds it; the last says its rev
-          top.forEach((t, n) =>
-            ws.send(JSON.stringify({ doc: m.open, ...t, ...(n === top.length - 1 && { rev: now }) })),
-          );
+          // told nothing; else it is told its top whole, in one, and puts it right where it stands (a page that
+          // has none, too: told a thing at a time, it looked through the doc for each, todo 156)
+          if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: top }));
           return;
         }
         // a page loaded before the library said key and fields (todo 91) would add where it means to change

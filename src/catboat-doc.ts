@@ -210,17 +210,15 @@ export class CatboatDoc extends HTMLElement {
     if (things) return this.#whole(things);
     // a kind that isn't an element's makes none, at the top as held (`attrs`)
     if (!element(kind)) return;
-    const top = [...this.children].find(is(kind, key));
+    // it is told by its kind and key: wherever it stands in this doc, it is that, found by the doc's index (todo 157)
+    const all = found(this, kind, key);
+    const top = all.find((el) => el.parentElement === this);
     // a thing the doc says has gone from its top is taken away, and the page is told: `gone`, its kind and
     // key (one held inside another goes when what holds it is told it doesn't)
     if (!fields) {
       top?.remove();
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
-    // it is told by its kind and key: wherever it stands in this doc, it is that
-    const all = [...this.getElementsByTagName(kind)].filter(
-      (el) => is(kind, key)(el) && el.closest("catboat-doc") === this,
-    );
     if (!within && !top) all.push(this.#put(made(kind, key), after));
     for (const el of all) draw(el, key, fields);
   }
@@ -239,11 +237,12 @@ export class CatboatDoc extends HTMLElement {
   /** Put a thing new at its top where the doc says: after the thing it names, first of its things (null), or,
    * where it says nothing or names one that isn't here, last. */
   #put(el: Element, after: Said["after"]) {
-    const things = keyed(this);
-    const before = after === null ? undefined : after && things.find(is(...after));
+    const before = after && found(this, ...after).find((t) => t.parentElement === this);
+    const first = after === null && this.querySelector(":scope > [key]");
     if (before) before.after(el);
-    else if (after === null && things[0]) things[0].before(el);
+    else if (first) first.before(el);
     else this.append(el);
+    noted(this, [el]);
     return el;
   }
 }
@@ -275,6 +274,39 @@ function draw(el: Element, key: string | number, fields: Fields) {
   hold(el, inside);
 }
 
+/** Each doc's things by kind and key, at any depth: made from what it holds at the first asking, and kept as the
+ * doc puts and holds them; one gone from it since (taken away, or moved out by another hand) is passed by as it is
+ * read. So a message finds its thing without looking through the doc (todo 157). */
+const indexes = new WeakMap<Element, Map<string, Set<Element>>>();
+function index(doc: Element) {
+  let at = indexes.get(doc);
+  if (!at) {
+    indexes.set(doc, (at = new Map()));
+    noted(
+      doc,
+      [...doc.querySelectorAll("[key]")].filter((el) => el.closest("catboat-doc") === doc),
+    );
+  }
+  return at;
+}
+/** Note things put in a doc, where it keeps an index. */
+function noted(doc: Element | null, els: Element[]) {
+  const at = doc && indexes.get(doc);
+  if (!at) return;
+  for (const el of els) {
+    const n = id(el.localName, el.getAttribute("key")!);
+    (at.get(n) ?? at.set(n, new Set()).get(n)!).add(el);
+  }
+}
+/** Every element in a doc that is this thing, wherever it stands. */
+function found(doc: Element, kind: string, key: string | number) {
+  const all = index(doc).get(id(kind, key));
+  if (!all) return [];
+  for (const el of all)
+    if (!doc.contains(el) || el.closest("catboat-doc") !== doc || !is(kind, key)(el)) all.delete(el);
+  return [...all];
+}
+
 /** An element's things: its children with a key. */
 const keyed = (el: Element | null) => [...(el?.children ?? [])].filter((c) => c.hasAttribute("key"));
 const id = (kind: string, key: string | number) => `${kind} ${key}`;
@@ -302,6 +334,7 @@ function hold(el: Element, things: Held[]) {
     return at.get(id(kind, key)) ?? made(kind, key);
   };
   const kids = things.map(find);
+  noted(el.closest("catboat-doc"), kids);
   const kept = new Set(kids);
   for (const c of was) if (!kept.has(c)) c.remove();
   kids.forEach(

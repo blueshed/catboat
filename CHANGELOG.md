@@ -5,6 +5,13 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- The rest of `docs/12/design.md`, its first two steps (Peter: "fine", to finishing the plan): a write by another
+  connection is seen after a write is told, and catboat's own writes still taken (todo 155); a write finds its thing
+  by the key's index, asked as the number its words say and as the words (159); a doc opened is told whole, in one
+  message (156); a page finds each thing told by an index of its doc's things, not by looking through them (157);
+  and a page filled by the server is asked once, its socket's open using what the fill asked where nothing has been
+  asked or written since (158).
+
 ## [0.3.0] - 2026-12-13
 
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing

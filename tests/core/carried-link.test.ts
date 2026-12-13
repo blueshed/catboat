@@ -90,7 +90,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
     normalWs.onmessage = (e) => done(String(e.data));
   });
   normalWs.close();
-  expect(JSON.parse(firstMsg).fields.name).toBe("Root list");
+  expect(JSON.parse(firstMsg).things[0].fields.name).toBe("Root list");
 
   // Carried page (`/carry`): fills for ?link= alone, stamps `carried`, sends no-referrer, ignores cookie
   const res = await fetch(`${at}/carry?link=sam-token`, { headers: { cookie: "link=foo" } });
@@ -133,7 +133,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
     plainWs.onmessage = (e) => done(String(e.data));
   });
   plainWs.close();
-  expect(JSON.parse(plainFirst).fields.name).toBe("Root list");
+  expect(JSON.parse(plainFirst).things[0].fields.name).toBe("Root list");
 
   // Carried root route (`/` with carried: true) mounts `/_live` alongside `/live`
   const rootRes = await fetch(`http://localhost:${rootCarried.port}/?link=sam-token`, {

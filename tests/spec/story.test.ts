@@ -33,7 +33,9 @@ function start() {
     ws.onmessage = (e) => {
       const { rev, ...said } = JSON.parse(e.data);
       if (rev) revs.set(said.doc, rev);
-      heard.push(said);
+      // a doc opened is told whole, in one: heard here a thing at a time, as a delta is
+      if (said.things) for (const t of said.things) heard.push({ doc: said.doc, ...t });
+      else heard.push(said);
       waiting?.();
     };
     const closed = new Promise<number>((done) => (ws.onclose = (e) => done(e.code)));

@@ -45,7 +45,9 @@ function start(key = "") {
     ws.onmessage = (e) => {
       const { rev, ...said } = JSON.parse(e.data);
       if (rev) revs.set(said.doc, rev);
-      heard.push(said);
+      // a doc opened is told whole, in one: heard here a thing at a time, as a delta is
+      if (said.things) for (const t of said.things) heard.push({ doc: said.doc, ...t });
+      else heard.push(said);
       waiting?.();
     };
     /** The code its socket is closed with, when the server closes it; and the words it's closed with. */
@@ -1069,10 +1071,15 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(s.html).not.toContain("claude");
   expect(s.html).toContain(`name="Sam"`);
 
-  // matching rev: registers open and sends nothing, yet hears what changes after
+  // matching rev: registers open and sends nothing, yet hears what changes after; filled, then opened by its
+  // socket, the doc was asked once (todo 158)
+  const asks = spyOn(db, "query");
+  const filled = await get("foo");
   const fresh = await page("foo");
-  fresh.send({ open: "lists", rev: pRevs.lists });
+  fresh.send({ open: "lists", rev: revs(filled.html).lists });
   await fresh.quiet();
+  expect(asks.mock.calls.filter(([q]) => q.startsWith("/* doc_lists */")).length).toBe(1);
+  asks.mockRestore();
   const third = await peter.say({ doc: "lists", kind: "a-list", fields: { name: "Later" } });
   expect(await fresh.next()).toEqual([third]);
 
@@ -1081,11 +1088,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(now).not.toBe(pRevs.lists);
   // stale rev: the doc's top, whole, in one, with its rev, for the page to put right where it stands
   const stale = await page("foo");
-  const bare = ({ doc: _, ...thing }: Said) => thing;
-  expect(await stale.say({ open: "lists", rev: "stale" })).toEqual({
-    doc: "lists",
-    things: [made, second, third].map(bare),
-  });
+  expect(await stale.says({ open: "lists", rev: "stale" }, 3)).toEqual([made, second, third]);
   expect(stale.revs.get("lists")).toBe(now);
   // asked with the rev a change ended with, as a page whose socket came back is, it is told nothing
   const back = await page("foo");

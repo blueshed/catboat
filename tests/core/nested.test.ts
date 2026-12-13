@@ -147,13 +147,14 @@ test("the filled page draws what a thing holds inside it", async () => {
     websocket: s.websocket,
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
-  // opened by socket, a doc is sent its top, as the filled page has it: a held thing only in its holder
+  // opened by socket, a doc is sent its top whole, as the filled page has it: a held thing only in its holder
   const ws = new Socket(`ws://localhost:${server.port}/live`, {
     // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
     headers: { cookie: "link=foo" },
   });
   const heard: { kind?: string; key?: number }[] = [];
-  ws.onmessage = (e) => heard.push(JSON.parse(e.data));
+  // told whole, in one
+  ws.onmessage = (e) => heard.push(...JSON.parse(e.data).things);
   await new Promise((open) => (ws.onopen = open));
   ws.send(JSON.stringify({ open: "shop" }));
   for (let n = 0; n < 100 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);

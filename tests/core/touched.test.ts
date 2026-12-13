@@ -145,6 +145,15 @@ test("a write by another connection to the store asks every open doc again, as n
     expect(behind(db)).toEqual([]);
     // and then only what this connection writes
     expect(asked(db, () => s.changed())).toEqual([]);
+    // once a write is told, another hand's write is still seen, and a write here still taken (todo 155)
+    s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: "Food" } });
+    const again = new Database(file);
+    again.run(`update list set name = 'Food again' where id = 1`);
+    again.close();
+    expect(asked(db, () => s.changed())).toEqual(["doc_lists", "doc_members"]);
+    expect(behind(db)).toEqual([]);
+    expect(s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: "Food" } }).length).toBe(1);
+    expect(db.query(`select name from list where id = 1`).get()).toEqual({ name: "Food" });
     db.close();
   } finally {
     for (const end of ["", "-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
@@ -178,4 +187,35 @@ test("a view made again while its doc is open: each thing is told by what it say
     { kind: "a-note", key: 1, fields: { text: "one!" }, after: undefined },
   ]);
   expect(behind(db)).toEqual([]);
+});
+
+test("a write finds its thing by its key's index: the number its words say plainly, or the words (todo 159)", () => {
+  const db = new Database(":memory:");
+  const rule = `create trigger tag_text instead of update on doc_tags begin
+    update tag set text = new.fields ->> 'text' where id = old.key; end`;
+  members(
+    db,
+    `create table tag (id primary key, text);
+     create view doc_tags (who, doc, kind, key, fields) as
+       select m.id, 'tags', 'a-tag', t.id, json_object('text', t.text) from member m, tag t; ${rule}`,
+    { root: "foo" },
+  );
+  db.run(`insert into tag values (7, 'seven'), ('007', 'agent'), (2.5, 'half')`);
+  const s = catboat(db);
+  const write = (key: string | number, text: string) =>
+    s.write(1, { doc: "tags", kind: "a-tag", key, fields: { text } });
+  write("7", "SEVEN");
+  write("007", "AGENT");
+  write(2.5, "HALF");
+  expect(db.query(`select id, text from tag order by text`).all()).toEqual([
+    { id: "007", text: "AGENT" },
+    { id: 2.5, text: "HALF" },
+    { id: 7, text: "SEVEN" },
+  ]);
+  // the plan searches the key, where words cast to text could only be looked through
+  const plan = db
+    .query<{ detail: string }, []>(`explain query plan select 1 from tag where id in (7, '7')`)
+    .all()
+    .map((p) => p.detail);
+  expect(plan.join()).toMatch(/^SEARCH tag USING .*INDEX/);
 });
