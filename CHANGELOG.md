@@ -41,6 +41,11 @@ What each version of lightsail changes, newest first; how a line is written is [
   one counter; the clock found through `explain`; Tier 2 only on Peter's word. One of the plan's figures measured
   again here by `docs/12/branch-bench.ts`: 9.4 ms for 1,000 viewers of the shared list's item branch, 4.2 s for the
   whole view.
+- Gemini's note on the transforms from SQL row to DOM and back (`docs/12/gemini-transforms.md`; Peter: "our steps in
+  spec.md prove that there are a lot of transforms from sql row to display dom and back - are we missing a trick>"):
+  keeping the DOM as the sole boundary between `<catboat-doc>` and web components, hashing SQLite's `fields` string
+  directly on the server, fixing `cast(key as text)` on writes via native keys kept in `heard`, and an optional
+  `inside` column for nested things.
 
 ## [0.2.0] - 2026-12-12
 
