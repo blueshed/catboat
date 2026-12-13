@@ -33,6 +33,8 @@ What each version of lightsail changes, newest first; how a line is written is [
   failing on a difference; shapes come last, given to a table as a branch reads it, sound by how they are built, and
   only for what the examples show is slow; docs asked by what they show (a week, a search) have `asking`; and what
   the review changed is listed at its end.
+- Gemini's zero-parser plan and measured `bun:sqlite` performance envelope (`docs/12/gemini-plan.md`; Peter: "would it
+  not be good to quantify 'small' and to see where we can go?").
 
 ## [0.2.0] - 2026-12-12
 
