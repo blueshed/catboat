@@ -14,7 +14,12 @@
 // store, as the app.
 import { Database } from "bun:sqlite";
 
-import words from "./assemblies.md" with { type: "text" };
+import elements from "../.claude/skills/catboat/reference/elements.md" with { type: "text" };
+import page from "../.claude/skills/catboat/reference/page-and-routes.md" with { type: "text" };
+import patterns from "../.claude/skills/catboat/reference/patterns.md" with { type: "text" };
+import query from "../.claude/skills/catboat/reference/query.md" with { type: "text" };
+import writes from "../.claude/skills/catboat/reference/writes-and-rules.md" with { type: "text" };
+import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
@@ -503,5 +508,7 @@ export function assemblies(db: Database, sql: string) {
   };
 }
 
-/** What an agent is told of assemblies. */
+/** What an agent is told of assemblies: what one is, then how each part of it is written, from the `catboat` skill's
+ * references, the same words an app built in a repo reads. */
+const words = [assembly, query, writes, elements, page, patterns].join("\n\n");
 assemblies.words = words;

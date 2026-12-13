@@ -1,11 +1,11 @@
 // The patterns, each grown in blank as an assembly of its own, from its folder beside this (`chat/`, `inbox/`…): chat, an inbox,
 // a poll, a leaderboard, bookings, reminders and search (docs/12/firebase.md ranks them; tests/bench/patterns.ts
-// measures their SQL). Each is a page at its own path (`/chat`…), so any of them, or all, stand in one blank; each
+// measures their SQL), and a dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them, or all, stand in one blank; each
 // adds its words to what an agent is told (`skill.sql`), beside those already there, as tasks does beside lists.
 import { skill, words } from "./as-code.ts";
 import { read } from "./carry.ts";
 
-export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search"] as const;
+export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
 /** What each says, for the person who approves it. */
@@ -18,6 +18,8 @@ const SAYS: Record<Pattern, string> = {
     "Bookings at /bookings: spaces anyone may book, from one time to another, each booking saying if it clashes.",
   reminders: "Reminders at /reminders: each their own, the soonest first, marked once due (the page's clock).",
   search: "Search at /search: notes everyone keeps, found by the words each person asks (SQLite's full-text index).",
+  dungeon:
+    "A dungeon at /dungeon: each person a hero who sees as far as their light, on a board of squares holding what stands on them; an agent its master.",
 };
 
 const folder = (name: Pattern) => new URL(name, import.meta.url).pathname;

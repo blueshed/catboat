@@ -60,3 +60,8 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
   first.
 - **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, trying
   and approving.
+- **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): things holding things, a move and an
+  event, what is said once, a phone.
+
+Blank's door serves the query, writes, elements, page and patterns references to an agent writing an assembly,
+after `src/assemblies.md`: write them for a reader who has only the door.

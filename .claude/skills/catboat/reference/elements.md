@@ -8,23 +8,24 @@
 - [Writing, and asking first](#writing-and-asking-first)
 - [What the person may do](#what-the-person-may-do)
 
-Shown working in `examples/northwind/components/`. The smallest is `a-sum.ts`; fields are `fields.ts`.
+In catboat's repository, shown working in `examples/northwind/components/`. The smallest is `a-sum.ts`; fields
+are `fields.ts`. The examples here are JavaScript, as an assembly's web components are.
 
 ## A kind's element
 
 Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts, and its
 fields are its attributes:
 
-```ts
+```js
 import { define, template, Thing } from "catboat/thing";
-import { money, to } from "./fields.ts";
+import { money, to } from "./fields.js";
 
 const display = template(`<a part="open"><span part="words"></span><span part="figure"></span></a>`);
 export class ASum extends Thing {
   static observedAttributes = ["employee", "name", "total"];
   constructor() { super(display); }
   render() {
-    this.$<HTMLAnchorElement>("open").href = to(`employee/${this.getAttribute("employee")}`);
+    this.$("open").href = to(`employee/${this.getAttribute("employee")}`);
     this.$("words").textContent = this.getAttribute("name");
     this.$("figure").textContent = money(this.getAttribute("total"));
   }
@@ -93,6 +94,8 @@ define("a-sum", ASum);
   `this.doc.href(name)` is where to read it.
 - `icon(PERSON, part, label)` and `icon(AGENT, …)` draw a person and an agent. `CLIP` is a paperclip for giving a
   file.
+- `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
+  to be scanned from the screen or printed.
 
 ## What the person may do
 

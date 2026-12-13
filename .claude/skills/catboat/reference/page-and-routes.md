@@ -7,10 +7,14 @@
 - [Writing, and the line of words](#writing-and-the-line-of-words)
 - [The look](#the-look)
 
-Shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`, `examples/northwind/route.ts`,
-`examples/northwind/northwind.css`, `src/route.ts` and `src/page.css`.
+In catboat's repository, shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`,
+`examples/northwind/route.ts`, `examples/northwind/northwind.css`, `src/route.ts` and `src/page.css`.
 
 ## The page
+
+Grown from blank, the page is what `home-page.js` draws just before `<home-page>`, as the body's own, and
+`<catboat-doc>`, `<the-members>`, `#no` and `page.css` are there already: no `index.html`, no script of its own, and
+no `@import`. What follows is that page's body.
 
 The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
 
@@ -26,22 +30,22 @@ The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
 <p id="no" role="status"></p>
 ```
 
-Its script imports what the page draws:
+In an app of its own, its script imports what the page draws (grown from blank, it has them):
 
-```ts
+```js
 import "catboat/doc";
 import "catboat/the-members";
-import "./components/an-order.ts";
+import "./components/an-order.js";
 ```
 
-`<the-members>` is who's in, as `docs/guide.md` says (The trust network): an avatar, a strip or a list.
+`<the-members>` is who's in: an avatar, a strip or a list.
 
 ## Routes
 
 A route is `#/` and a doc's name. `route` opens it in the page's place for it, so there is no table of
 routes:
 
-```ts
+```js
 import { route } from "catboat/route";
 const beside = { order: { list: "orders", row: "an-order" }, customer: { list: "customers", row: "a-customer" } };
 route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });

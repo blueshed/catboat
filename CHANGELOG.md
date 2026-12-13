@@ -5,6 +5,26 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Blank's door tells an agent how each part of an assembly is written: after `src/assemblies.md`, the `catboat`
+  skill's references for the query, writes and refusals, elements, and the page, which it named and never served.
+  Gemini, growing an app with only the door, found `Thing`, `define`, `template` and how a web component writes
+  named but not said (Peter: "At runtime the agent only has the documentation provided by the mcp server"). The
+  references are written for that reader too: their examples JavaScript, what is the repository's said as its; a
+  view's `sort` and `catboat/qr` said, which they hadn't. And a new one, patterns (a game, a board, a log), from
+  what the dungeon Gemini grew had to work around: a board of things holding things, a move and an event, what is
+  said once, and every page on a phone (Peter: "your game should work on the phone too").
+- An eighth pattern, a dungeon (`examples/assemblies/dungeon/`, `bun run blank:pattern dungeon <door>`), written
+  from what the door serves and nothing else, as the patterns reference says (Peter: "Would you like to write a
+  dungeon assembly that would be perfect?", and "In examples"): each person a hero who sees as far as their light,
+  on a board of squares holding what stands on them, the chamber they are in its heading; an agent its master, who
+  sees all, and whom a person may whisper to. From Gemini's dungeon, read again for what it did well (Peter: "Don't tell me
+  gemini did clever things and you ignored them"): the chamber as the board's heading, a whisper to the master, a rogue
+  who picks locks, torches and the campfire on the board, a refusal that says where the key is, a fight that says what
+  is left, a chest's draught, a natural 20 and a fumble, the tale's lines by what they tell, each square saying what a
+  tap does there, R to roll, and a legend. Tried in blank at a desk
+  and at 375 px. What it taught is in the reference: one step at a time, a page's own `<dialog>` given its look,
+  and the part names page.css styles.
+
 ## [0.3.1] - 2026-12-13
 
 - The rest of `docs/12/design.md`, its first two steps (Peter: "fine", to finishing the plan): a write by another

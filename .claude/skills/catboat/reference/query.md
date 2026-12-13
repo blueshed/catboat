@@ -9,7 +9,8 @@
 - [Things inside things](#things-inside-things)
 - [Speed](#speed)
 
-Shown working in `examples/northwind/northwind.sql`. The smallest is `examples/lists/lists.sql`.
+In catboat's repository, shown working in `examples/northwind/northwind.sql`. The smallest is
+`examples/lists/lists.sql`.
 
 ## An app's SQL file
 
@@ -68,7 +69,10 @@ union all
 - A doc's name is its route: `order/10248` opens at `#/order/10248`.
 - A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
-- A list in order is a subquery with its own `order by`, as `orders` is above.
+- A list in order is a subquery with its own `order by`, as `orders` is above. Or the view gives a sixth column,
+  `sort`, each thing's place: the doc is opened and filled in that order, whichever branch says a thing, and a
+  thing whose place changes is moved there on the page. Without it, a doc is in the order its branches give, and
+  promises no other.
 - Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.

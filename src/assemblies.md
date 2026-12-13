@@ -89,3 +89,7 @@ kept only in the copy. A name whose code is `""` takes that one away.
 {"undo": 1}}`. It is an assembly that puts back what was everyone's before; what its steps made of the tables
   stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
 - An assembly becomes everyone's when a person approves it, at their page. You can't.
+
+How each part of an assembly is written follows: its SQL (the query, then what a write means and how one is
+refused), its web components, the page and its look, and the patterns a game or a board is made of. Read them before
+you write; each is what an app built on catboat anywhere is built by.

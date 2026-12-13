@@ -1,0 +1,320 @@
+/* the dungeon, at /dungeon: the board as wide as the page lets it be, at a desk me and the tale beside it, and on a
+   phone one under the other; what a person moves by is a pad of buttons as big as a thumb */
+:root:has(dungeon-page) {
+  --page: 66rem;
+}
+main.dungeon {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  grid-template-areas: "hero pad" "board pad" "board table" "board say" "board secret" "board tale" "legend tale";
+  grid-template-rows: auto auto auto auto auto 1fr auto;
+  gap: 0.75rem 1.5rem;
+  align-items: start;
+}
+@media (max-width: 42rem) {
+  main.dungeon {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "hero" "board" "legend" "pad" "table" "say" "secret" "tale";
+    grid-template-rows: none;
+    align-content: start;
+  }
+}
+#hero {
+  grid-area: hero;
+}
+#board {
+  grid-area: board;
+}
+#pad {
+  grid-area: pad;
+}
+/* what lit, dim and dark mean, under the board */
+main.dungeon .legend {
+  grid-area: legend;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+main.dungeon .legend span::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.7rem;
+  block-size: 0.7rem;
+  margin-inline-end: 0.35rem;
+  vertical-align: -0.05rem;
+  border-radius: 0.15rem;
+  background: #8a8aa0;
+}
+main.dungeon .legend .dim::before {
+  filter: brightness(0.35) grayscale(0.7);
+}
+main.dungeon .legend .dark::before {
+  background: #0b0b10;
+  outline: 1px solid var(--line);
+}
+main.dungeon .table {
+  grid-area: table;
+}
+#tale {
+  grid-area: tale;
+}
+#say {
+  grid-area: say;
+  margin: 0;
+}
+/* a whisper to the master: a box beside its words, tapped where they are */
+#secret {
+  grid-area: secret;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+#secret input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+}
+/* the board: 16 squares by 12, each square; what isn't seen is dark */
+#board {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  grid-template-rows: repeat(12, 1fr);
+  aspect-ratio: 16 / 12;
+  gap: 0;
+  background: #0b0b10;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+#board a-square {
+  display: grid;
+  padding: 0;
+  border-radius: 0;
+  min-inline-size: 0;
+  background-size: cover;
+  image-rendering: pixelated;
+}
+#board a-square:not([lit="1"]) {
+  filter: brightness(0.35) grayscale(0.7);
+}
+#board a-piece {
+  grid-area: 1 / 1;
+  display: grid;
+  padding: 0;
+  border-radius: 0;
+}
+a-piece::part(sprite) {
+  grid-area: 1 / 1;
+  inline-size: 100%;
+  block-size: 100%;
+  image-rendering: pixelated;
+}
+a-piece::part(hp) {
+  grid-area: 1 / 1;
+  align-self: end;
+  block-size: 10%;
+  background: #d33;
+}
+a-piece:not([what="hero"]):not([what="monster"])::part(hp) {
+  display: none;
+}
+a-piece[mine="1"] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+a-piece[mine="1"]::part(hp) {
+  background: #3b3;
+}
+a-piece[down="1"]::part(sprite) {
+  rotate: 90deg;
+  opacity: 0.6;
+}
+a-piece[unseen="1"]::part(sprite) {
+  opacity: 0.4;
+}
+/* me: before I'm in, the callings; once in, who I am and where */
+#hero my-hero {
+  display: block;
+  padding: 0;
+}
+my-hero[in="1"]::part(choose),
+my-hero:not([in="1"])::part(me),
+my-hero:not([in="1"])::part(here),
+my-hero:not([in="1"])::part(lore) {
+  display: none;
+}
+my-hero::part(choose) {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+my-hero::part(who) {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-weight: 600;
+}
+my-hero::part(calling) {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0.4rem;
+  min-block-size: 44px;
+  opacity: 1;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  text-transform: capitalize;
+}
+my-hero::part(me) {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  column-gap: 0.5rem;
+  align-items: center;
+}
+my-hero::part(sprite) {
+  grid-row: span 2;
+  inline-size: 2.5rem;
+  image-rendering: pixelated;
+}
+my-hero::part(words) {
+  font-weight: 600;
+}
+my-hero::part(stats) {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+/* the chamber I am in, a heading over the board, and how much I have seen */
+my-hero::part(here) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  margin-block-start: 0.75rem;
+}
+my-hero::part(chamber) {
+  margin: 0;
+  font-size: 1.2rem;
+}
+my-hero::part(seen) {
+  font-size: 0.85rem;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+my-hero::part(lore) {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+/* the pad: a cross of four buttons, each as big as a thumb, and what's done at the table */
+#pad {
+  display: grid;
+  grid-template: ". up ." 3rem "left . right" 3rem ". down ." 3rem / 3rem 3rem 3rem;
+  gap: 0.25rem;
+  justify-content: center;
+}
+#pad button,
+main.dungeon .table button {
+  font: inherit;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+#pad [aria-label="Up"] {
+  grid-area: up;
+}
+#pad [aria-label="Left"] {
+  grid-area: left;
+}
+#pad [aria-label="Right"] {
+  grid-area: right;
+}
+#pad [aria-label="Down"] {
+  grid-area: down;
+}
+main.dungeon .table {
+  display: flex;
+  gap: 0.5rem;
+}
+main.dungeon .table button {
+  flex: 1;
+  padding-inline: 0.75rem;
+}
+:root:has(my-hero:not([in="1"])) :is(#pad, main.dungeon .table, #say, #secret) {
+  display: none;
+}
+/* the tale, newest first */
+#tale {
+  gap: 0;
+  max-block-size: 24rem;
+  overflow-y: auto;
+  font-size: 0.9rem;
+}
+a-line::part(at) {
+  flex: none;
+  opacity: 0.5;
+  font-variant-numeric: tabular-nums;
+}
+/* each line by what it tells: a fight, a find, a roll */
+a-line {
+  border-inline-start: 3px solid transparent;
+  border-radius: 0;
+}
+a-line[tone="combat"] {
+  border-color: light-dark(#b3261e, #ff8a80);
+}
+a-line[tone="loot"] {
+  border-color: light-dark(#a06a00, #f2c14e);
+}
+a-line[tone="roll"] {
+  border-color: var(--blue);
+}
+a-line[whisper="1"] {
+  font-style: italic;
+  color: var(--blue);
+}
+/* beginning again is asked first, in the page's own dialog, as a thing's question is asked (page.css) */
+#sure {
+  box-sizing: border-box;
+  max-width: min(22rem, calc(100% - 2rem));
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+#sure::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+#sure p {
+  margin: 0 0 1rem;
+}
+#sure .answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin: 0;
+}
+#sure button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  padding: 0.3rem 0.85rem;
+  min-block-size: 44px;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+#sure .sure {
+  color: Canvas;
+  background: light-dark(#b3261e, #ff8a80);
+  border-color: transparent;
+}

@@ -7,7 +7,8 @@
 - [Nothing changed](#nothing-changed)
 - [Refusals in words](#refusals-in-words)
 
-Shown working in the triggers of `examples/northwind/northwind.sql`, tested in `tests/northwind/story.test.ts`.
+In catboat's repository, shown working in the triggers of `examples/northwind/northwind.sql`, tested in
+`tests/northwind/story.test.ts`.
 
 ## A write
 

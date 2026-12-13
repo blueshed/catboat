@@ -1,4 +1,4 @@
-// The seven patterns (`examples/assemblies/patterns/`), each written into one blank page through its door as an
+// The eight patterns (`examples/assemblies/patterns/`), each written into one blank page through its door as an
 // assembly of its own, tried, and approved by the first member, as a person approves one on their page; then each
 // one's rules, written as Peter and Sam, and what each is told; and chat's page in happy-dom, a room joined and
 // something said in it.
@@ -51,7 +51,7 @@ afterAll(async () => {
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
-test("each stands beside the others, and what an agent is told has the words of all seven", async () => {
+test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
   const live = db.query<{ name: string }, []>(`select name from assembly_live`).all();
   for (const name of PATTERNS) expect(live.map((l) => l.name)).toContain(`${name}.sql`);
   const told = s.read(1, "skill").map((t) => t.key);
@@ -66,9 +66,9 @@ test("each stands beside the others, and what an agent is told has the words of 
       )
       .get()!.code,
   );
-  expect(again.code["skill.sql"]!.match(/'a-word'/g)).toHaveLength(7);
+  expect(again.code["skill.sql"]!.match(/'a-word'/g)).toHaveLength(8);
   expect(await write(`${at}${writer}`, "calendar").catch((e: Error) => e.message)).toBe(
-    "say one of chat, inbox, poll, board, bookings, reminders, search",
+    "say one of chat, inbox, poll, board, bookings, reminders, search, dungeon",
   );
 });
 
@@ -223,6 +223,108 @@ test("search: each their own words; whatever is typed is words, never the index'
   expect(read(sam, "search", "a-note")[0]!.fields).toEqual({ text: "Osaka noodles", mine: 1 });
   expect(as(sam, "search", "a-note", null, osaka.key as number)).toBe("");
   expect(read(1, "search", "a-note")).toEqual([]);
+});
+
+test("dungeon: a hero each, who sees what is near and steps a square at a time; an agent is its master, and sees all", () => {
+  type Piece = { kind: string; key: number; fields: Record<string, number | string> };
+  /** What stands on the board, as who sees it: each piece in the square that holds it. */
+  const pieces = (who: number | string) =>
+    s.read(who as number, "dungeon").flatMap((t) => (t.fields as { here?: Piece[] }).here ?? []);
+  const mine = (who: number) => pieces(who).find((p) => p.fields.mine)!;
+  const step = (who: number, dx: number, dy: number) => {
+    const { key, fields } = mine(who);
+    return as(who, "dungeon", "a-piece", { x: Number(fields.x) + dx, y: Number(fields.y) + dy }, key);
+  };
+  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ in: 0 });
+  expect(as(1, "hero", "a-hero", { sprite: "wizard" })).toBe("a hero is a knight, a ranger, a mage or a rogue");
+  expect(as(1, "hero", "a-hero", { sprite: "knight" })).toBe("");
+  expect(as(sam, "hero", "a-hero", { sprite: "mage" })).toBe("");
+  expect(as(1, "hero", "a-hero", { sprite: "rogue" })).toBe("you are in already");
+  expect(mine(1).fields).toMatchObject({ name: "Peter the Knight", x: 1, y: 1, hp: 22 });
+  // what's near is lit; the goblin in the next chamber isn't said
+  expect(read(1, "dungeon", "a-square").length).toBeLessThan(192);
+  expect(pieces(1).some((p) => p.key === 101)).toBe(false);
+  expect(step(1, 1, 1)).toBe("one step at a time, and not on the slant");
+  expect(step(1, -1, 0)).toBe("a wall is in the way");
+  expect(step(1, 1, 0)).toBe("someone stands there");
+  expect(as(sam, "dungeon", "a-piece", { x: 1, y: 2 }, mine(1).key)).toBe("only your own hero moves at your word");
+  for (const [dx, dy] of [
+    [0, 1],
+    [1, 0],
+    [1, 0],
+    [1, 0],
+  ])
+    expect(step(1, dx!, dy!)).toBe("");
+  expect(step(1, 0, -1)).toBe("a torch stands there");
+  expect(step(1, 1, 0)).toBe("the door is shut");
+  expect(as(sam, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe("stand beside it to open it");
+  expect(as(1, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe("");
+  expect(step(1, 1, 0) + step(1, 1, 0)).toBe("");
+  expect(pieces(1).find((p) => p.key === 101)?.fields).toMatchObject({ name: "Mossjaw Goblin", x: 7, y: 2 });
+  expect(pieces(sam).some((p) => p.key === 101)).toBe(false);
+  for (let i = 0; i < 5 && pieces(1).some((p) => p.key === 101); i++)
+    expect(as(1, "dungeon", "a-blow", { at: 101 })).toBe("");
+  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ gold: 25, chamber: "Mossy Cistern" });
+  expect(as(1, "dungeon", "a-blow", { at: 101 })).toBe("strike a monster beside you");
+  // the master: every square and piece, the unseen traps too; no hero; says a word to one person alone
+  const agent = `agent/${db.query<{ id: number }, []>(`select id from member_link where label is not null`).get()!.id}`;
+  expect(pieces(agent).filter((p) => p.fields.what === "trap")).toHaveLength(2);
+  expect(as(agent as unknown as number, "hero", "a-hero", { sprite: "knight" })).toBe(
+    "an agent is the game's master, with no hero of its own",
+  );
+  expect(as(agent as unknown as number, "tale", "a-line", { text: "footsteps behind you", to: sam })).toBe("");
+  expect(as(sam, "tale", "a-line", { text: "who's there?", to: 1 })).toBe(
+    "only the master says something to one person alone",
+  );
+  expect(as(sam, "tale", "a-line", { text: "I hide behind the pillar", whisper: 1 })).toBe("");
+  expect(as(agent as unknown as number, "tale", "a-line", { text: "boo", whisper: 1 })).toBe(
+    "the master whispers to one person, by `to`",
+  );
+  const heard = (who: number) => read(who, "tale", "a-line").map((l) => l.fields!.text);
+  expect(heard(sam).slice(0, 2)).toEqual([
+    "Sam, to the master: I hide behind the pillar",
+    "The master: footsteps behind you",
+  ]);
+  expect(read(agent as unknown as number, "tale", "a-line")[0]!.fields).toMatchObject({
+    text: "Sam, to the master: I hide behind the pillar",
+    whisper: 1,
+  });
+  expect(heard(1)).not.toContain("The master: footsteps behind you");
+  expect(heard(1)).not.toContain("Sam, to the master: I hide behind the pillar");
+  // begun again: as it started, each hero at the stairs, the goblin back
+  expect(as(sam, "tale", "a-start", {})).toBe("");
+  expect(mine(1).fields).toMatchObject({ x: 1, y: 1, hp: 22 });
+  expect(pieces(agent).some((p) => p.key === 101)).toBe(true);
+  expect(heard(1)).toEqual(["The dungeon begins again."]);
+  // the vault's chest is locked: where the key is, is said; with it, it opens; a rogue picks the lock
+  const master = agent as unknown as number;
+  const place = (key: number, x: number, y: number) => {
+    const { fields } = pieces(agent).find((p) => p.key === key)!;
+    return as(master, "dungeon", "a-piece", { ...fields, x, y }, key);
+  };
+  const chest = "14,1" as unknown as number;
+  expect(place(mine(1).key, 13, 1)).toBe("");
+  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe(
+    "it is locked: the Brass Vault Key lies somewhere in the Sunken Crypt, or a rogue can pick the lock",
+  );
+  expect(place(109, 13, 2) + step(1, 0, 1) + step(1, 0, -1)).toBe("");
+  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
+  expect(heard(1)[0]).toBe("Peter the Knight unlocks the chest: 100 gold, and a restorative draught (+5).");
+  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ keys: 0, gold: 100 });
+  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("it is open already");
+  expect(as(sam, "tale", "a-start", {}) + as(1, "members", "a-member", { name: "Oskar" })).toBe("");
+  const oskar = db.query<{ id: number }, []>(`select id from member where name = 'Oskar'`).get()!.id;
+  expect(as(oskar, "hero", "a-hero", { sprite: "rogue" }) + place(mine(oskar).key, 13, 1)).toBe("");
+  expect(as(oskar, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
+  expect(heard(oskar)[0]).toBe(
+    "Oskar the Rogue picks the lock of the chest: 100 gold, and a restorative draught (+5).",
+  );
+  // a roll says what it rolled, a 20 and a 1 as what they are
+  expect(as(oskar, "tale", "a-roll", {})).toBe("");
+  expect(read(oskar, "tale", "a-line")[0]!.fields).toMatchObject({ tone: "roll" });
+  expect(String(read(oskar, "tale", "a-line")[0]!.fields!.text)).toMatch(
+    /^Oskar rolls a d20: (\d+\.|20, a natural 20!|1, a fumble!)$/,
+  );
 });
 
 test("chat's page: the rooms in the column; one joined opens beside them, and what is said is in it", async () => {
