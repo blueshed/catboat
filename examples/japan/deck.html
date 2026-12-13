@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="A live pocket travel deck on catboat." />
+    <title>Japan · Pocket Deck</title>
+    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/catboat-icon.svg" />
+    <link rel="stylesheet" href="./japan.css" />
+  </head>
+  <body class="pocket">
+    <main>
+      <section id="open" data-view="deck">
+        <div class="toolbar">
+          <p class="brand">Pocket Deck</p>
+          <div class="views" role="tablist" aria-label="Deck view">
+            <button type="button" role="tab" data-view="deck" aria-selected="true">Deck</button>
+            <button type="button" role="tab" data-view="timeline" aria-selected="false">Timeline</button>
+            <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+          </div>
+        </div>
+        <japan-map id="map" for="here"></japan-map>
+        <div class="stage">
+          <div class="hours" aria-hidden="true">
+            <span>06:00</span><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span
+            ><span>18:00</span><span>20:00</span><span>22:00</span>
+          </div>
+          <catboat-doc id="here" doc="deck"></catboat-doc>
+        </div>
+      </section>
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./deck.ts"></script>
+  </body>
+</html>

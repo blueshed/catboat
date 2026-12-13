@@ -1,0 +1,1021 @@
+/* Japan: live travel card decks, day timeline and interactive map over one <catboat-doc>. */
+@import "catboat/page.css";
+
+body {
+  --page: 78rem;
+  --surface: light-dark(#fff, #171a21);
+  --wash: light-dark(#f4f6f9, #1f2430);
+  display: block;
+  max-inline-size: var(--page);
+  margin: 0 auto;
+  padding: 0 1rem 3rem;
+}
+
+body.pocket {
+  --page: 56rem;
+}
+
+/* Top bar */
+nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+.brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0.5rem 0 0;
+}
+nav > a {
+  text-decoration: none;
+  color: inherit;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.5rem;
+  opacity: 0.72;
+}
+nav > a[aria-current="page"] {
+  opacity: 1;
+  background: var(--wash);
+  font-weight: 600;
+}
+nav > the-members {
+  margin-inline-start: auto;
+}
+
+/* Two-pane workspace: decks/calendar on the left, open deck on the right */
+main {
+  display: grid;
+  grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+body.pocket main {
+  grid-template-columns: minmax(0, 1fr);
+}
+body[data-route="calendar"] main {
+  grid-template-columns: minmax(0, 1fr);
+}
+body[data-route="calendar"] #open,
+body:not(.pocket)[data-route="decks"] #open {
+  display: none;
+}
+body:not([data-route="calendar"]) #calendar,
+body[data-route="calendar"] #list {
+  display: none;
+}
+body:not([data-route="decks"]) #add-deck {
+  display: none;
+}
+@media (max-width: 56rem) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-route="deck"] #lists {
+    display: none;
+  }
+}
+
+/* Forms */
+#add-deck,
+#add-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  padding: 0.65rem;
+  background: var(--wash);
+  border-radius: 0.75rem;
+}
+#add-card {
+  margin-top: 1.25rem;
+}
+#add-deck input,
+#add-card input,
+#add-card select {
+  font: inherit;
+  font-size: 0.9rem;
+  min-block-size: var(--target);
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  min-inline-size: 0;
+}
+#add-deck input[name="name"],
+#add-card input[name="name"] {
+  flex: 1 1 13rem;
+}
+#add-deck input[name="place"],
+#add-deck input[name="day"],
+#add-card input[name="area"] {
+  flex: 1 1 7rem;
+}
+#add-card input[name="start"],
+#add-card input[name="mins"],
+#add-card input[name="lat"],
+#add-card input[name="lng"] {
+  inline-size: 5.5rem;
+}
+.opt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  padding-inline: 0.25rem;
+}
+#add-deck button,
+#add-card button {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-block-size: var(--target);
+  padding: 0.35rem 0.85rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--blue);
+  color: #fff;
+  cursor: pointer;
+  margin-inline-start: auto;
+}
+
+/* Deck list cards */
+#list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+a-deck::part(open) {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  text-decoration: none;
+  color: inherit;
+  align-items: center;
+}
+a-deck::part(thumb) {
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+}
+a-deck::part(pic) {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+a-deck::part(head) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+a-deck::part(words) {
+  font-weight: 600;
+}
+a-deck::part(day),
+a-deck::part(meta) {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+a-deck::part(summary) {
+  margin: 0.2rem 0 0.3rem;
+  font-size: 0.85rem;
+  opacity: 0.85;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Whole-trip calendar rows */
+a-plan::part(open) {
+  display: grid;
+  grid-template-columns: 6.5rem 7.5rem 4rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  text-decoration: none;
+  color: inherit;
+}
+a-plan[done="1"]::part(words) {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+a-plan::part(day) {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+a-plan::part(time) {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+a-plan::part(mode) {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--mode, #4f46e5);
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  text-align: center;
+}
+a-plan::part(whose) {
+  font-size: 0.8rem;
+  opacity: 0.68;
+}
+@media (max-width: 44rem) {
+  a-plan::part(open) {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* Open deck toolbar & Deck / Timeline / Map switcher */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+body.pocket .toolbar {
+  padding-top: 0.85rem;
+}
+.back {
+  text-decoration: none;
+  color: inherit;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+.views {
+  display: inline-flex;
+  padding: 0.2rem;
+  background: var(--wash);
+  border-radius: 0.6rem;
+  border: 1px solid var(--line);
+}
+.views button {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0.35rem 0.85rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.views button[aria-selected="true"] {
+  background: var(--surface);
+  opacity: 1;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+/* Deck header (`the-deck`) */
+the-deck {
+  display: block;
+  margin-bottom: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+the-deck::part(top) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+the-deck::part(name) {
+  font: inherit;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  padding: 0.15rem 0.3rem;
+  border-radius: 0.4rem;
+}
+the-deck::part(name):focus {
+  border-color: var(--line);
+  background: var(--surface);
+}
+the-deck::part(actions) {
+  display: flex;
+  gap: 0.4rem;
+}
+the-deck::part(link),
+the-deck::part(qr),
+the-deck::part(drop) {
+  font: inherit;
+  font-size: 0.8rem;
+  min-block-size: var(--target);
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+the-deck::part(sub) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+the-deck::part(place),
+the-deck::part(day),
+the-deck::part(summary) {
+  font: inherit;
+  font-size: 0.88rem;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  padding: 0.15rem 0.3rem;
+  border-radius: 0.4rem;
+}
+the-deck::part(place) {
+  inline-size: 9rem;
+}
+the-deck::part(day) {
+  inline-size: 7.5rem;
+}
+the-deck::part(summary) {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin-top: 0.25rem;
+  opacity: 0.82;
+}
+the-deck::part(stats) {
+  font-size: 0.82rem;
+  opacity: 0.72;
+  margin-inline-start: auto;
+}
+the-deck::part(qr-dialog) {
+  max-inline-size: 21rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--surface);
+  color: inherit;
+  text-align: center;
+}
+the-deck::part(qr-title) {
+  margin: 0;
+  font-weight: 700;
+}
+the-deck::part(qr-code) {
+  inline-size: min(14rem, 70vw);
+  margin: 0.8rem auto;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+the-deck::part(qr-hint) {
+  margin: 0 0 0.8rem;
+  font-size: 0.82rem;
+  opacity: 0.75;
+}
+
+/* --- VIEW 1: DECK (responsive photo card grid) --- */
+#open[data-view="deck"] #map,
+#open[data-view="deck"] .hours,
+#open[data-view="timeline"] #map,
+#open[data-view="map"] .hours {
+  display: none;
+}
+
+#open[data-view="deck"] #here {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+#open[data-view="deck"] #here > the-deck,
+#open[data-view="map"] #here > the-deck {
+  grid-column: 1 / -1;
+}
+
+/* Card styling (`a-card`) */
+a-card {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  overflow: hidden;
+  transition:
+    box-shadow 140ms ease,
+    border-color 140ms ease;
+}
+a-card[opt="1"] {
+  border-style: dashed;
+  opacity: 0.88;
+}
+a-card[done="1"] {
+  opacity: 0.65;
+}
+a-card[data-picked="1"] {
+  border-color: var(--mode, var(--blue));
+  box-shadow: 0 0 0 2px var(--mode, var(--blue));
+}
+a-card::part(hero) {
+  position: relative;
+  min-block-size: 4.5rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--mode, #4f46e5) 85%, #000), var(--mode, #4f46e5));
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+a-card:is([photo], [file])::part(hero) {
+  aspect-ratio: 16 / 10;
+}
+a-card::part(pic) {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+a-card::part(badges) {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.55rem;
+}
+a-card::part(seq),
+a-card::part(mode),
+a-card::part(time) {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.72);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+a-card::part(mode) {
+  background: var(--mode, #4f46e5);
+}
+a-card::part(credit) {
+  position: relative;
+  font-size: 0.65rem;
+  padding: 0.2rem 0.5rem;
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
+  align-self: flex-end;
+}
+a-card::part(body) {
+  padding: 0.75rem 0.85rem;
+}
+a-card::part(head) {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+a-card::part(tick) {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: 999px;
+  border: 2px solid var(--mode, var(--blue));
+  background: none;
+  cursor: pointer;
+  flex: none;
+}
+a-card[done="1"]::part(tick) {
+  background: var(--mode, var(--blue));
+}
+a-card::part(words) {
+  font-weight: 650;
+  font-size: 0.98rem;
+  flex: 1;
+}
+a-card[done="1"]::part(words) {
+  text-decoration: line-through;
+}
+a-card::part(ext) {
+  text-decoration: none;
+  color: inherit;
+  opacity: 0.65;
+  font-size: 0.95rem;
+}
+a-card::part(meta) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  font-size: 0.76rem;
+  opacity: 0.7;
+  margin-top: 0.25rem;
+}
+a-card::part(notes) {
+  margin: 0.45rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.42;
+  opacity: 0.88;
+}
+a-card::part(bar) {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+a-card::part(swap),
+a-card::part(toggle-edit),
+a-card::part(attach),
+a-card::part(drop),
+a-card::part(save),
+a-card::part(unphoto),
+a-card::part(cancel) {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+a-card::part(save) {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+a-card::part(drop) {
+  margin-inline-start: auto;
+}
+a-card::part(editor) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.76rem;
+}
+a-card::part(field) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+a-card::part(wide) {
+  grid-column: 1 / -1;
+}
+a-card::part(editor-actions) {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.4rem;
+}
+
+/* --- VIEW 2: TIMELINE (chronological itinerary rail over the exact same `<a-card>` DOM elements) --- */
+#open[data-view="timeline"] .hours {
+  display: none;
+}
+#open[data-view="timeline"] #here {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+#open[data-view="timeline"] #here > a-card[opt="0"] {
+  position: relative;
+  margin-inline-start: 1.5rem;
+  border-inline-start: 4px solid var(--mode, var(--blue));
+  overflow: visible;
+}
+#open[data-view="timeline"] #here > a-card[opt="0"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1.35rem;
+  top: 1.05rem;
+  inline-size: 0.7rem;
+  block-size: 0.7rem;
+  border-radius: 999px;
+  background: var(--mode, var(--blue));
+  box-shadow: 0 0 0 3px var(--bg);
+}
+#open[data-view="timeline"] #here > a-card[opt="0"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1.03rem;
+  top: 1.75rem;
+  bottom: -1.4rem;
+  inline-size: 2px;
+  background: var(--line);
+}
+#open[data-view="timeline"] #here > a-card[opt="0"]::part(hero) {
+  min-block-size: 0;
+  aspect-ratio: auto;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+#open[data-view="timeline"] #here > a-card[opt="0"]::part(pic),
+#open[data-view="timeline"] #here > a-card[opt="0"]::part(credit) {
+  display: none;
+}
+#open[data-view="timeline"] #here > a-card[opt="0"]::part(body) {
+  padding: 0.55rem 0.85rem 0.65rem;
+}
+#open[data-view="timeline"] #here > a-card[opt="1"] {
+  margin-inline-start: 1.5rem;
+  border-style: dashed;
+}
+#open[data-view="timeline"] #here > a-card[opt="1"]::part(hero) {
+  min-block-size: 0;
+  aspect-ratio: auto;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+#open[data-view="timeline"] #here > a-card[opt="1"]::part(pic),
+#open[data-view="timeline"] #here > a-card[opt="1"]::part(credit) {
+  display: none;
+}
+
+/* --- VIEW 3: MAP (interactive Web Mercator map + live cards below) --- */
+#open[data-view="map"] #here {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+japan-map {
+  display: block;
+  margin-bottom: 0.85rem;
+}
+japan-map::part(frame) {
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.85rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--wash);
+}
+japan-map::part(tiles),
+japan-map::part(route),
+japan-map::part(pins) {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+japan-map::part(tile) {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+japan-map::part(route) {
+  pointer-events: none;
+}
+japan-map::part(line) {
+  stroke: #0f172a;
+  stroke-width: 3.5;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+japan-map::part(pin) {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  inline-size: 1.8rem;
+  block-size: 1.8rem;
+  border-radius: 999px;
+  border: 2.5px solid #fff;
+  background: var(--mode, #4f46e5);
+  color: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  display: grid;
+  place-items: center;
+}
+japan-map::part(opt) {
+  background: #fff;
+  color: var(--mode, #4f46e5);
+  border: 2.5px dashed var(--mode, #4f46e5);
+}
+japan-map::part(done) {
+  opacity: 0.6;
+}
+japan-map::part(active) {
+  transform: translate(-50%, -50%) scale(1.25);
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 5px var(--mode, #4f46e5);
+  z-index: 2;
+}
+japan-map::part(controls) {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+japan-map::part(zoom-in),
+japan-map::part(zoom-out),
+japan-map::part(fit) {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+japan-map::part(empty) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+japan-map::part(caption) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  margin-top: 0.4rem;
+  padding-inline: 0.25rem;
+}
+japan-map::part(attrib) {
+  opacity: 0.6;
+}
+
+/* --- SPATIAL FULLCALENDAR-STYLE WEEK & MONTH CALENDAR (`japan-calendar`) --- */
+japan-calendar {
+  display: block;
+}
+japan-calendar::part(bar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+japan-calendar::part(nav) {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+japan-calendar::part(prev),
+japan-calendar::part(next),
+japan-calendar::part(jump) {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-block-size: var(--target);
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+japan-calendar::part(heading) {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-inline-start: 0.5rem;
+}
+japan-calendar::part(modes) {
+  display: inline-flex;
+  padding: 0.2rem;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+japan-calendar::part(tab) {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0.35rem 0.85rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  opacity: 0.7;
+}
+japan-calendar::part(active) {
+  background: var(--surface);
+  opacity: 1;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+japan-calendar::part(week) {
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  overflow-x: auto;
+  background: var(--surface);
+}
+japan-calendar::part(week-head) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--wash);
+}
+japan-calendar::part(day-head) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem 0.25rem;
+  border-inline-start: 1px solid var(--line);
+}
+japan-calendar::part(busy) {
+  color: var(--blue);
+}
+japan-calendar::part(dow) {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+japan-calendar::part(dom) {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+japan-calendar::part(week-body) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  position: relative;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 41px,
+    color-mix(in srgb, var(--line) 45%, transparent) 41px,
+    color-mix(in srgb, var(--line) 45%, transparent) 42px,
+    transparent 42px,
+    transparent 83px,
+    var(--line) 83px,
+    var(--line) 84px
+  );
+}
+japan-calendar::part(rail) {
+  position: relative;
+  background: var(--wash);
+}
+japan-calendar::part(hour) {
+  position: absolute;
+  inset-inline: 0.35rem;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+  transform: translateY(-0.45em);
+}
+japan-calendar::part(col) {
+  position: relative;
+  border-inline-start: 1px solid var(--line);
+}
+japan-calendar::part(event) {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.22rem 0.38rem;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--mode, #4f46e5) 16%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--mode, #4f46e5) 45%, transparent);
+  border-inline-start: 3.5px solid var(--mode, #4f46e5);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  font-size: 0.74rem;
+  line-height: 1.2;
+}
+japan-calendar::part(event):hover {
+  z-index: 3;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.14);
+}
+japan-calendar::part(short) {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.35rem;
+}
+japan-calendar::part(ev-time) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--mode, #4f46e5);
+  font-size: 0.68rem;
+  flex: none;
+}
+japan-calendar::part(ev-name) {
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+japan-calendar::part(single) {
+  display: block;
+  min-inline-size: 0;
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+japan-calendar::part(done) {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+/* Month grid */
+japan-calendar::part(month) {
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  overflow-x: auto;
+  background: var(--surface);
+}
+japan-calendar::part(month-head) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+japan-calendar::part(m-dow) {
+  text-align: center;
+  padding: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+japan-calendar::part(month-grid) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+}
+japan-calendar::part(m-cell) {
+  min-block-size: 6.5rem;
+  padding: 0.35rem;
+  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-inline-size: 0;
+}
+japan-calendar::part(out) {
+  opacity: 0.4;
+  background: var(--wash);
+}
+japan-calendar::part(m-num) {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+japan-calendar::part(m-pill) {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.14rem 0.35rem;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--mode, #4f46e5) 16%, var(--surface));
+  border-inline-start: 3px solid var(--mode, #4f46e5);
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

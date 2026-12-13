@@ -8,6 +8,14 @@ What each version of lightsail changes, newest first; how a line is written is [
 - The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
   dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
   we do anything?").
+- Zero-dependency inline SVG QR code encoder (`src/qr.ts`, exported as `catboat/qr` and available to blank assemblies),
+  wired into `examples/cafe/` so front of house can open a scannable QR code `<dialog>` for any customer's live
+  carried order link (Peter: "your qr code idea should be implemented in our cafe example!").
+- New `examples/japan/` example (`bun run japan`, port 3470, map in `docs/japan/map.svg`, and `bun run blank:japan`
+  assembly) modelled on Peter's November Japan card decks (Kyoto, Osaka, and the Osaka Harbour Ferry Cycle Loop):
+  one `<catboat-doc>` per deck switches live between photo card Deck, chronological Timeline, and zero-dependency
+  OpenStreetMap Map views, alongside a spatial Week & Month Calendar (`<japan-calendar>`), photo uploads, QR pocket
+  links (`/deck?link=…`), and an MCP agent skill.
 
 ## [0.2.0] - 2026-12-12
 

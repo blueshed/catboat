@@ -1,3 +1,4 @@
+import { qr } from "catboat/qr";
 import { asks, define, template, Thing } from "catboat/thing";
 
 import { money } from "./money.ts";
@@ -18,10 +19,14 @@ const NEXT: Record<string, [string, string]> = {
 };
 
 const display = template(
-  `<div part="head"><span part="title"></span><input part="name" aria-label="Order label" />` +
+  `<style>[hidden]{display:none!important}</style>` +
+    `<div part="head"><span part="title"></span><input part="name" aria-label="Order label" />` +
     `<span part="status"></span><span part="total"></span></div>` +
     `<div part="actions"><button part="action"></button><button part="link">Customer link</button>` +
-    `<button part="void">Void</button></div>${asks("Void {name}?", "Void")}`,
+    `<button part="qr">QR</button><button part="void">Void</button></div>` +
+    `<dialog part="qr-dialog" aria-labelledby="qr-title"><p id="qr-title" part="qr-title"></p>` +
+    `<div part="qr-code"></div><form method="dialog" part="answers"><button part="keep" value="" autofocus>Close</button></form></dialog>` +
+    `${asks("Void {name}?", "Void")}`,
 );
 
 /** The order itself: editable and actionable for front of house (when it carries `path`), read-only for the customer. */
@@ -38,6 +43,13 @@ export class TheOrder extends Thing {
     this.$("link").addEventListener("click", () =>
       this.copy(this.getAttribute("label") || `Order #${this.getAttribute("key")}`),
     );
+    this.$("qr").addEventListener("click", () => {
+      const name = this.getAttribute("label") || `Order #${this.getAttribute("key")}`;
+      const href = new URL(this.getAttribute("path")!, location.origin).href;
+      this.$("qr-title").textContent = `${name} — scan to follow live`;
+      this.$("qr-code").innerHTML = qr(href, `QR code for ${name}`);
+      this.$<HTMLDialogElement>("qr-dialog").showModal();
+    });
     this.ask(
       this.$("void"),
       { status: "void" },
@@ -61,6 +73,7 @@ export class TheOrder extends Thing {
     this.$("total").textContent = money(this.getAttribute("total"));
     this.$("actions").hidden = !staff;
     this.$("link").hidden = !staff;
+    this.$("qr").hidden = !staff;
     const next = NEXT[status];
     const action = this.$("action");
     action.hidden = !next;

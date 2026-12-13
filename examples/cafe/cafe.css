@@ -93,6 +93,7 @@ nav form label {
 nav form button,
 the-order::part(action),
 the-order::part(link),
+the-order::part(qr),
 the-order::part(void),
 a-ticket::part(action) {
   font: inherit;
@@ -105,6 +106,7 @@ a-ticket::part(action) {
 }
 nav form button,
 the-order::part(link),
+the-order::part(qr),
 the-order::part(void) {
   color: inherit;
   background: none;
@@ -113,11 +115,31 @@ the-order::part(void) {
 nav form button:focus-visible,
 the-order::part(action):focus-visible,
 the-order::part(link):focus-visible,
+the-order::part(qr):focus-visible,
 the-order::part(void):focus-visible,
 a-ticket::part(action):focus-visible,
 a-dish::part(price):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+the-order::part(qr-dialog) {
+  max-inline-size: 20rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  background: var(--bg);
+  color: inherit;
+}
+the-order::part(qr-title) {
+  margin: 0;
+  font-weight: 500;
+}
+the-order::part(qr-code) {
+  inline-size: min(14rem, 70vw);
+  margin: 0.75rem auto;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
 }
 
 /* Menu dishes */

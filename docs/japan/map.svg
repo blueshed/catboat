@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 640" width="1180" height="640">
+<style>
+  text { font-family: system-ui, -apple-system, sans-serif; fill: #1d2129; }
+  .title { font-size: 18px; font-weight: 600; }
+  .sub { font-size: 13px; fill: #5f6670; }
+  .box { fill: #fff; stroke: #c9cfd8; stroke-width: 1.5; }
+  .head { fill: #eef2f7; }
+  .route { font-size: 13px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, monospace; }
+  .is { font-size: 12px; fill: #333; }
+  .kinds { font-size: 11px; font-family: ui-monospace, SFMono-Regular, monospace; fill: #5f6670; }
+  .chip { font-size: 11px; font-weight: 500; }
+  .rule { font-size: 11px; fill: #444; }
+  .link { stroke: #6e7781; stroke-width: 1.5; }
+  .linkhead { fill: #6e7781; }
+  .linklabel { font-size: 11px; fill: #5f6670; }
+</style>
+<rect width="1180" height="640" fill="#f8fafc"/>
+<text x="30" y="38" class="title" text-anchor="start">Japan — travel card decks, day timeline &amp; live map on catboat</text>
+<text x="30" y="58" class="sub" text-anchor="start">One &lt;catboat-doc&gt; per deck switches live between Deck, Timeline and Map views; QR opens a pocket link.</text>
+<rect x="30" y="95" width="270" height="195" rx="8" class="box"/>
+<path d="M30 103 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="42" y="115" class="route" text-anchor="start">decks</text>
+<text x="42" y="143" class="is" text-anchor="start">Every deck in the trip, with live stops, time &amp; km</text>
+<text x="42" y="163" class="kinds" text-anchor="start">a-deck</text>
+<rect x="42" y="177" width="54.400000000000006" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="69.2" y="190" class="chip" style="fill: #fff" text-anchor="middle">member</text>
+<rect x="102.4" y="177" width="48" height="18" rx="9" fill="#5f6670" stroke="#5f6670" stroke-width="1.5"/>
+<text x="126.4" y="190" class="chip" style="fill: #fff" text-anchor="middle">agent</text>
+<text x="42" y="217" class="rule" text-anchor="start">• everyone in sees and adds decks</text>
+<text x="42" y="233" class="rule" text-anchor="start">• stops, visited, mins &amp; route km computed in SQL</text>
+<text x="42" y="249" class="rule" text-anchor="start">• cover picks first card photo or uploaded file</text>
+<text x="42" y="265" class="rule" text-anchor="start">• delete a deck removes all its cards</text>
+<rect x="430" y="95" width="270" height="195" rx="8" class="box"/>
+<path d="M430 103 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="442" y="115" class="route" text-anchor="start">deck/&lt;id&gt;</text>
+<text x="442" y="143" class="is" text-anchor="start">One deck: Deck · Timeline · Map over one doc</text>
+<text x="442" y="163" class="kinds" text-anchor="start">the-deck, a-card</text>
+<rect x="442" y="177" width="54.400000000000006" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="469.2" y="190" class="chip" style="fill: #fff" text-anchor="middle">member</text>
+<rect x="502.4" y="177" width="48" height="18" rx="9" fill="#5f6670" stroke="#5f6670" stroke-width="1.5"/>
+<text x="526.4" y="190" class="chip" style="fill: #fff" text-anchor="middle">agent</text>
+<text x="442" y="217" class="rule" text-anchor="start">• cards ordered chronologically, numbered seq 1..N</text>
+<text x="442" y="233" class="rule" text-anchor="start">• end time computed from start + mins</text>
+<text x="442" y="249" class="rule" text-anchor="start">• opt=1 marks a backup option (off the route line)</text>
+<text x="442" y="265" class="rule" text-anchor="start">• QR opens read-only pocket link /deck?link=…</text>
+<rect x="840" y="95" width="270" height="195" rx="8" class="box"/>
+<path d="M840 103 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="852" y="115" class="route" text-anchor="start">/deck?link=…</text>
+<text x="852" y="143" class="is" text-anchor="start">Pocket deck on a phone (carried link, no login)</text>
+<text x="852" y="163" class="kinds" text-anchor="start">the-deck, a-card</text>
+<rect x="852" y="177" width="86.4" height="18" rx="9" fill="#fff" stroke="#7b3fc4" stroke-width="1.5"/>
+<text x="895.2" y="190" class="chip" style="fill: #7b3fc4" text-anchor="middle">pocket link</text>
+<text x="852" y="217" class="rule" text-anchor="start">• same Deck · Timeline · Map views, read-only</text>
+<text x="852" y="233" class="rule" text-anchor="start">• never sees path or member links</text>
+<text x="852" y="249" class="rule" text-anchor="start">• updates live while people or Claude edit</text>
+<text x="852" y="265" class="rule" text-anchor="start">• writes refused cleanly (nothing changed)</text>
+<rect x="30" y="365" width="270" height="195" rx="8" class="box"/>
+<path d="M30 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="42" y="385" class="route" text-anchor="start">calendar</text>
+<text x="42" y="413" class="is" text-anchor="start">Whole-trip schedule across all decks, by day &amp; time</text>
+<text x="42" y="433" class="kinds" text-anchor="start">a-plan</text>
+<rect x="42" y="447" width="54.400000000000006" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="69.2" y="460" class="chip" style="fill: #2e7d32" text-anchor="middle">member</text>
+<rect x="102.4" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
+<text x="126.4" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
+<text x="42" y="487" class="rule" text-anchor="start">• planned cards (opt=0) across every deck</text>
+<text x="42" y="503" class="rule" text-anchor="start">• ordered by day, start time, deck</text>
+<text x="42" y="519" class="rule" text-anchor="start">• clicking any stop opens its deck</text>
+<text x="42" y="535" class="rule" text-anchor="start">• read-only overview</text>
+<rect x="430" y="365" width="270" height="195" rx="8" class="box"/>
+<path d="M430 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="442" y="385" class="route" text-anchor="start">members</text>
+<text x="442" y="413" class="is" text-anchor="start">Who's in &amp; links for AI agents</text>
+<text x="442" y="433" class="kinds" text-anchor="start">a-member, a-link</text>
+<rect x="442" y="447" width="54.400000000000006" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="469.2" y="460" class="chip" style="fill: #fff" text-anchor="middle">member</text>
+<rect x="502.4" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
+<text x="526.4" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
+<text x="442" y="487" class="rule" text-anchor="start">• catboat's trust network</text>
+<text x="442" y="503" class="rule" text-anchor="start">• invite travel companions or create agent links</text>
+<text x="442" y="519" class="rule" text-anchor="start">• agents never see links or invite members</text>
+<text x="442" y="535" class="rule" text-anchor="start">• member removal hands decks to inviter</text>
+<rect x="840" y="365" width="270" height="195" rx="8" class="box"/>
+<path d="M840 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
+<text x="852" y="385" class="route" text-anchor="start">skill</text>
+<text x="852" y="413" class="is" text-anchor="start">Instructions served to AI agents at /mcp/&lt;token&gt;</text>
+<text x="852" y="433" class="kinds" text-anchor="start">a-word</text>
+<rect x="852" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
+<text x="876" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
+<text x="852" y="487" class="rule" text-anchor="start">• live list of decks so Claude knows what exists</text>
+<text x="852" y="503" class="rule" text-anchor="start">• how to add decks &amp; cards with lat, lng, timings</text>
+<text x="852" y="519" class="rule" text-anchor="start">• photo URLs (https://) or uploaded files</text>
+<text x="852" y="535" class="rule" text-anchor="start">• swap options in/out of a day's plan</text>
+<line x1="300" y1="192" x2="420" y2="192" class="link"/>
+<path d="M430 192 L420 197 L420 187 z" class="linkhead"/>
+<text x="365" y="184" class="linklabel" text-anchor="middle">open #/deck/&lt;id&gt;</text>
+<line x1="700" y1="192" x2="830" y2="192" class="link"/>
+<path d="M840 192 L830 197 L830 187 z" class="linkhead"/>
+<text x="770" y="184" class="linklabel" text-anchor="middle">QR / pocket link</text>
+<line x1="165" y1="365" x2="420" y2="270" class="link"/>
+<path d="M430 260 L425 275 L415 265 z" class="linkhead"/>
+<text x="297.5" y="304.5" class="linklabel" text-anchor="middle">jump to deck</text>
+</svg>
