@@ -28,6 +28,11 @@ What each version of lightsail changes, newest first; how a line is written is [
 - The prompt Gemini was given to review the design, kept beside it (`docs/12/gemini-design-prompt.md`; Peter: "can
   you add your gemini prompt to docs/12").
 - Gemini's review of the trial-classifier design, kept beside it (`docs/12/gemini-design-review.md`).
+- The design written again from Gemini's review (Peter: "yes"): runtime first asks by branch and by thing with no
+  reader of SQL; the trial says each view's plan, clock and cost and checks runtime against asking every doc again,
+  failing on a difference; shapes come last, given to a table as a branch reads it, sound by how they are built, and
+  only for what the examples show is slow; docs asked by what they show (a week, a search) have `asking`; and what
+  the review changed is listed at its end.
 
 ## [0.2.0] - 2026-12-12
 

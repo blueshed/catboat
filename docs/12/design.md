@@ -1,12 +1,13 @@
 # A design: the trial knows its queries
 
-Written 13 Dec 2026, at Peter's asking ("yes - write it up"), for Gemini to review. Not built. It joins what the
-research in this folder found into one change to the building loop and the delta: [research.md](research.md) (todo
-12 and deferred 122, with Fable's addendum), [fable-view.md](fable-view.md), [gemini-reply.md](gemini-reply.md) (its
-5, the trial) and [firebase.md](firebase.md) (the likely uses, and the shapes to pre-bake). Peter's words that set it:
-"we can build the tests to see if a change affects our document at build time", and "it also must be possible to
-characterise the documents that will likely be built and have pre-baked strategies for them - a change response
-classifier".
+Written 13 Dec 2026, at Peter's asking ("yes - write it up"), and written again the same day after Gemini's review of
+it ([gemini-design-review.md](gemini-design-review.md); the first version is in git, at 0e84e79). Not built. It joins
+what the research in this folder found into one change to the delta and the building loop:
+[research.md](research.md) (todo 12 and deferred 122, with Fable's addendum), [fable-view.md](fable-view.md),
+[gemini-reply.md](gemini-reply.md) (its 5, the trial) and [firebase.md](firebase.md) (the likely uses). Peter's words
+that set it: "we can build the tests to see if a change affects our document at build time", and "it also must be
+possible to characterise the documents that will likely be built and have pre-baked strategies for them - a change
+response classifier".
 
 ## The idea
 
@@ -15,121 +16,193 @@ for each person who has it open, and compares the whole doc's JSON (`changed()` 
 Working out more finely which docs or things a write reaches, from the views alone, took an 865-line reader of SQL in
 the research, and the checks still found shapes it got wrong.
 
-This design moves that work to where a view arrives: the trial (building 3), where an agent is waiting for its words
-and a copy of the store holds real data. There catboat sorts each view into shapes it knows, gives each a strategy
-written and tested once in the library, proves the strategy on the copy against asking every open doc again, and
-says what it found. A view, or part of one, that it can't sort or prove keeps today's answer. At runtime a write only
-fires what was proven.
+The design has three parts, built in this order:
 
-## At the trial
+1. **A runtime that needs no reader of SQL.** A view is asked once for everyone who has one of its docs open, and kept
+   as a row per thing; each branch of its top-level `union all` is asked only when a table it reads changed, as
+   SQLite's own `explain` of that branch says. Nothing in it can miss a change that today's answer catches.
+2. **A trial that knows its queries** (building 3), where an agent is waiting for its words and a copy of the store
+   holds real data: it says each view's plan, cost and clock, and checks runtime's answer against asking every open
+   doc again.
+3. **Shapes, later**, once the examples have shown which views are slow: a classifier that names, for each table a
+   branch reads, the things a changed row reaches. It is sound by how it is built (each clause of the branch, and of
+   every view it reads, is one it has a rule for, or the table is unknown), and the trial's check is a tripwire on it,
+   not its proof.
 
-For each `doc_` view an assembly adds or changes, on the copy it is already tried on:
+## 1. The runtime, with no reader of SQL
 
-1. **Sort.** Each branch of the view's top-level `union all` is sorted into one of the shapes below, by the view's
-   SQL (`sqlite_master`) and SQLite's plan of it (`explain`, as `touched.ts` reads it now). A branch that matches no
-   shape, or has a clause no shape has a rule for, is **unknown**.
-2. **Strategy.** For each branch and each table it reads, the shape's strategy says what a changed row (its old and
-   new values) reaches: things by kind and key, docs by name, or the whole view. A table that decides who may see
-   (a visibility relation) always reaches the whole doc for the people its row touches.
-3. **Proof.** Random writes, aimed at every table each branch reads (visibility tables, deletes, writes that change
-   nothing and writes to two tables at once included), on the copy, with the docs opened for several of its members.
-   After each, what the strategies would tell each page is compared with asking every open doc again. A strategy
-   that misses one change is not kept: that branch and table keep today's answer.
-4. **Health.** For each view: a table its plan scans where an index would serve, and the index; that it reads the
-   clock (`'now'`), and so changes with no write; that it says no order; and what it costs on this store, asked whole
-   and asked by thing, for each person who has a doc of it open.
-5. **Words.** All of it is said in `tried`, to the agent at the door and to the person who would approve: each view's
-   branches and their shapes, what a write to each table will cost, and what keeps today's answer, and why. For
-   example: "`doc_list`: `the-list` a doc's own row, `an-item` children by `list`, `a-share` a visibility relation;
-   a write to `item` asks one thing for whoever has its list open (1.5 ms for 1,000 people here); a write to `share` asks each list
-   it touches whole (38 ms a person here, for 999 shares)".
+- **Who is text.** A view gives `who` as text, as `key` already is on a write. `122.patch` failed partly on `1`
+  against `'1'` (SQLite's affinity in `in (select …)`); one form removes that.
+- **An order column.** A view may give a sixth column, `sort`, a thing's place. Today `src/delta.ts` sends `after`
+  only for a new thing, and `src/catboat-doc.ts` never moves a thing whose place changed; with `sort` it does. A view
+  without one says no order, and the trial says so.
+- **The thing as the unit.** What is kept of each open doc is a row per thing, its hash and its place, not one JSON
+  text (`heard`'s `kept`). A view is asked once for everyone who has one of its docs open, joined to what is open; a
+  thing asked and not answered is gone, one answered and not kept is new. This is deferred 122, mended by the two
+  above.
+- **Branches by `explain`.** A view whose top level is `union all` (with no outer `order by` or `limit`, and no plain
+  `union`) is split there, and `explain` is run on each branch, as `touched.ts` runs it on the view now. A write asks
+  only the branches that read a table it changed; the others' things are kept as they are. Ticking an item on the
+  1,000-person shared list then never asks the 999-share branch. No SQL expression is read: the split finds
+  `union all` outside brackets and quotes, and SQLite's plan names the tables, through every subquery and view.
+- **The writer's doc first.** Above a number of open docs (about 32), the writer's own open docs are asked and told
+  first, and `done` answers then; the rest follow in slices, and writes that come while they do are asked together.
+  Below it, nothing changes.
+- **rev** is made from the things: each thing's hash of `(kind, key, sort, fields)`, added together modulo 2^64 (not
+  XOR, where two equal hashes cancel). The page's fill (`page()`), the socket's first message and every delta make it
+  the same way.
 
-What the trial fails on stays as it is; health is said, not failed on.
+Gemini's estimate, not yet measured: the ticked item on the 1,000-person list from 38 s to about 15 ms, and a write to
+one of 1,000 separate lists to 10 to 15 ms. The prototype running now (the thing as the unit, built on Fable's
+design) will measure the third point; its results come into this folder.
 
-## At the approval, a start, and after
+## 2. At the trial
 
-The strategies an approval made are kept with it, as `tried` is, and made again at every start from the same views
-(building 6): what runtime takes is still the views, and what catboat made of them. An app whose SQL is not grown by
-assemblies (the examples, run from their own `.sql`) has its strategies made and proven at its start, on a copy, and
-said in its log.
+For every `doc_` view of the store after the assembly (not only those it adds or changes: a changed helper view, such
+as `sees`, changes every view that reads it), on the copy it is already tried on:
 
-## After a write
+1. **Health.** `explain query plan` of each branch, asked as runtime asks it: a table it scans where an index would
+   serve, and the index. The copy's `sqlite_stat1` is cleared first, so a table of five rows doesn't hide a missing
+   index. That it reads the clock (`'now'`), and so changes with no write. That it gives no `sort`. And what a write to
+   each table it reads costs here, asked by branch, for the docs open on the copy.
+2. **The check.** Writes aimed at every table each branch reads, through the view's `instead of` triggers and to the
+   tables themselves: inserts, an update of each column (keys, the columns a join or a group reads, and to and from
+   `null`), deletes, writes of many rows, and writes that change nothing, with docs open for several members. After
+   each, what runtime would tell each page is compared with asking every open doc again. A difference fails the
+   trial: it is a fault in catboat, not in the assembly, and is said as one.
+3. **What wasn't checked.** A table with no rows on the copy (every table a new assembly adds) is checked only as far
+   as the writes the check can make it hold, and the words say which tables those were.
+4. **Words.** All of it is said in `tried`, to the agent at the door and to the person who would approve. For example:
+   "`doc_list`: three branches. A write to `item` asks the `an-item` branch (n ms here, for the docs open on the copy). A write
+   to `share` asks all three. `item` is scanned for `list = ?`: an index on `item(list)` would serve. No `sort`: its
+   items keep the order they were first sent in."
 
-A write's rows are noted by temp triggers, as `touched.ts` notes its tables now. Each proven strategy gives the
-things or docs the rows reach; everything else is today's table-level answer. The things reached are asked of their
-view once for everyone who has one of its docs open (`where kind = ? and key = ?`, joined to what is open: Fable
-measured 1.5 ms for one item for 1,000 people, where asking that list whole is 38 ms a person). What is kept of each
-open doc is a row per thing with its hash, not one JSON text; a thing asked and not answered is gone, and one
-answered and not kept is new. Who and doc are worked out by the view, never by catboat: a strategy only names
-candidates.
+What the trial failed on before stays as it is; health is said, not failed on.
 
-## The shapes
+## 3. Shapes, later
 
-From the 28 `doc_` views catalogued in the research ([results.json](results.json)), and the likely uses in
-[firebase.md](firebase.md). Each is written and tested once, in the library.
+When the examples (In order, 5) show a view whose branches are still slow, a shape is written for it. A shape belongs
+to one table as one branch reads it, not to the branch: the first branch of Northwind's `doc_order` reads `orders`
+for its own row, `a_line` as a sum, `customer`, `employee` and `shipper` as lookups, `shipper` again with no row bound
+(every shipper), and `order_reader` for who may see. A table a branch reads twice takes both strategies. A strategy
+names things by kind and key, or a doc, or the whole branch; SQLite answers who and doc.
 
-| Shape                                                       | Seen in                          | A changed row reaches                                                   |
-| ----------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------- |
-| a named doc's rows (`lists`, `menu`, `kitchen`)             | lists, cafe, Northwind           | its own thing                                                           |
-| a doc named by the row's own column (`'list/' \|\| i.list`) | lists, cafe, Northwind, tasks    | its own thing, in the docs its old and new values name                  |
-| a field that sums or counts children (`the-order`'s total)  | cafe, Northwind, spec, tasks     | the parent thing, by the child's column                                 |
-| a field looked up from another row (a boss's name)          | Northwind, aisles                | the things whose column names that row                                  |
-| a visibility relation (`sees`, `share`, `asks`, `staff`)    | every app                        | the whole doc, for each person the row touches                          |
-| a cross join with who (every member sees every spec)        | spec, cafe, Northwind, tasks     | its own thing, for everyone who has the doc open                        |
-| a subquery bound to no row (every shipper)                  | Northwind, assemblies            | every open doc of the view, as today                                    |
-| a recursive tree (`below`, `before_brick`)                  | Northwind, tasks                 | the whole view, for each person the row touches                         |
-| a window, or the top N of a doc's rows (`rank() over`)      | none yet (a leaderboard)         | the whole doc                                                           |
-| the clock (`until`, a day after approval)                   | catboat's members and assemblies | an asking at the next time a comparison with `now` turns, from its rows |
-| unknown                                                     | any                              | today's answer                                                          |
+| A table, as a branch reads it                              | Seen in                          | A changed row reaches                                          |
+| ---------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------- |
+| the row's own thing (whatever names its doc, or its who)   | every app                        | its own thing, by its old and new key                          |
+| a field that sums or counts children (`the-order`'s total) | cafe, Northwind, spec, tasks     | the parent thing, by the child's old and new column            |
+| a field looked up from another row (a boss's name)         | Northwind, aisles                | the things whose column names that row                         |
+| a `group by` on a made key (`doc_sales`, a poll's counts)  | Northwind; a poll, a leaderboard | the groups of its old and new values                           |
+| a thing held in another's `fields` (`doc_products`)        | Northwind, aisles                | the thing, and its old and new holders                         |
+| who may see (`sees`, `share`, `asks`, `staff`)             | every app                        | the branch, for everyone who has one of its docs open          |
+| `not exists`, or any row of the table (a point's `waits`)  | spec, tasks                      | the branch                                                     |
+| one row of a table against another of it (a booking clash) | a booking calendar               | the branch                                                     |
+| a subquery bound to no row (every shipper)                 | Northwind, assemblies            | the branch                                                     |
+| a recursive tree (`below`, `before_brick`)                 | Northwind, tasks                 | the branch                                                     |
+| a window, or the top N (`rank() over`, `limit`)            | a leaderboard, a chat's last 50  | the branch                                                     |
+| a virtual table (FTS5)                                     | search                           | the branch (`touched.ts` marks it blind today: the whole view) |
+| unknown                                                    | any                              | the branch                                                     |
 
-A shape is added when an app meets one that isn't here, with its tests and its oracle, as a deferred thing is built
-when an app meets it.
+Who may see is asked again for everyone who has a doc of the view open, in one batch: naming only the people a row
+touches would be catboat working out who, which is what broke `12.patch` on Northwind's `below`.
+
+**The clock** isn't a shape. A view that reads `'now'` (catboat's own `members` and `assemblies` do) is asked again on
+a tick, once a minute, while one of its docs is open; or what expires is drawn by the page's element, as
+`docs/deferred.md` §J says. Working out when a comparison with `now` next turns would mean solving the SQL, and a
+reminder not yet due isn't in the view's rows at all.
+
+**Sound by construction.** The classifier reads each clause of a branch, and of every view it reads, recursively; a
+clause it has no rule for makes that table unknown. That is a reader of SQLite's syntax, smaller than the research's
+(it writes no SQL) but not small. It may instead read SQLite's own `explain` of the branch, where every clause is
+already resolved; no one has tried that, and it is the first thing to try.
+
+**Runtime stops trusting a strategy** when the schema changes (`schema_version`: the strategies are made again),
+when another connection wrote (`pragma data_version`, which `touched.ts` already reads: every view is asked as today),
+and when a write changed more than about 100 rows of a table (its branches are asked whole, once, which is cheaper
+than following each row).
+
+## 4. Docs asked by what they show
+
+A calendar's week (`week/2026-12-14`) and a search (`search/oat`) are docs a `main` view can't list: it can't see
+the doc it is asked for (`docs/deferred.md` §2). Gemini's answer, tried in SQLite: catboat keeps a temp table
+`asking (who, doc)`, filled with what is being asked, and such a doc's view is a temp view that joins it. `explain`
+shows `asking` in `temp` and the event table in `main`, so `touched.ts` still finds the tables a write reaches. Three
+places assume every doc is in `main.docs`: `list()` in `src/catboat.ts`, `twice()` in `src/assemblies.ts`, and
+`held()` in `src/files.ts`, which would sweep a file shown only in such a doc. This comes before the calendar and the
+search examples, and asks a new word of the spec.
 
 ## What it changes in the spec
 
-- **Building 3, the trial**, gives more: each view's branches and their shapes, the strategies proven, and the health
-  and costs, in words. It fails on nothing new.
-- **Building 5, the approval**, keeps the strategies with the assembly; **building 6** makes them again at a start.
-- **Runtime 9, the delta**, takes the strategies, which catboat made from the queries: "known from the queries and
-  their JSON alone" holds, and nothing is asked of an app. The rule's "never less, never different" is what the proof
-  checks, on the copy.
-- **Words**: two new ones, `shape` (what a branch of a doc's view is, of those catboat knows) and `strategy` (what a
-  changed row of a table reaches, for a shape). Neither is SQL's, the browser's or Bun's.
+- **Runtime 2, 10 and 11**: a view may give `sort`; an unordered view promises no order; a thing whose place changed
+  moves.
+- **Runtime 3 and Words (`rev`)**: rev is made from the things' hashes and places.
+- **Runtime 6**: "done, once what it changed has been published" becomes done once committed and published to the
+  writer's own open docs, the others following (above the threshold).
+- **Runtime 9, the delta**: asks by branch, once for everyone, kept per thing; later, by strategy. "Known from the
+  queries and their JSON alone" holds, and nothing is asked of an app. "Never less, never different" is what the
+  trial's check and the tests hold it to.
+- **Building 3, the trial**, gives more: each view's plans, clock, order and costs, and the check. It fails on a
+  difference the check finds.
+- **Words**: `who` is text; `sort`; later `shape` and `strategy`; and `asking`, if §4 is built. Each is checked against
+  the spec's Words before it is added.
 
 What it doesn't change: who is said inside the view; the app's views, triggers and rules; Bun and SQLite only; one
-process holds the store.
+process holds the store; the rule (an app never says what a write invalidates).
 
-## Decided elsewhere, for Peter
+## For Peter to decide
 
-These come with it but are separate choices, each said in [fable-view.md](fable-view.md) or
-[gemini-reply.md](gemini-reply.md):
+Gemini's recommendation is given with each; Claude agrees with each.
 
-- **Order.** An optional sixth column a view gives for a thing's place, so a renamed item in a sorted list moves on
-  open pages (today it stays where it was).
-- **rev** as a combination of the things' hashes (and their places), kept without reading the doc.
-- **The writer's own doc first**: done once it is told, other docs following in slices that later writes share.
-- **Checking in the app as well as at the trial.** Fable would ask one open doc whole when idle and compare; Gemini
-  would keep the check at the trial and in the tests, where a difference fails loudly. This design is Gemini's: the
-  trial proves, and runtime trusts what was proven.
+- **`sort`, an optional sixth column.** Yes: it mends a bug on `main` and 122's order.
+- **rev from the things' hashes and places**, added modulo 2^64. Yes.
+- **The writer's doc first, the rest in slices**, above about 32 open docs. Yes, with runtime 6's words changed.
+- **Checking in the app.** Not as a repair (Fable's idle recompute), which hides a fault as a delay and never reaches
+  an agent at the door, which opens, writes and closes. As a tripwire: now and then, when idle and `data_version` has
+  not moved, one open doc of a view that reads no clock is asked whole and compared. A difference is a fault in
+  catboat: it is logged loudly, that view's strategies are turned off until a start, and it is said where the next
+  person or agent sees it.
+- **`asking`**, for docs asked by what they show (§4): before the calendar and the search.
 
 ## Limits
 
-- The proof is a sample of writes, not a proof: data the copy doesn't have (an empty table, a case not yet met) can
-  pass and miss later. The writes are aimed at every branch and table to narrow that; catboat's own views (members,
-  assemblies) never go through a trial, and their tests keep the oracle.
-- A view quick at its trial can slow as the store grows: its costs could be said again from time to time, not only
-  at the trial.
-- Sorting a view needs a reader of its SQL, smaller than the research's (shapes, not every clause), and wrong only
-  towards unknown.
+- The trial's check finds faults; it proves nothing. An empty table, or a case the copy doesn't hold, passes and can
+  fail later. Soundness is the classifier's, by construction; the check, the tests and the tripwire catch what it got
+  wrong.
+- A view quick at its trial can slow as the store grows: its costs are said again from time to time, not only at the
+  trial.
+- Apps change catboat's own views too (cafe has its own `doc_members`), so the trial checks them as it checks the
+  app's.
 
 ## In order
 
 1. Todo 155, on main: `touched.ts`'s `explain` holds a read open (the research's patch mends it).
-2. Todos 156 and 157, on the page: a doc opened is sent whole, in one message; a page finds a thing by an index it
-   keeps (each todo says what was measured in Chromium).
-3. The thing as the unit at runtime, with only the unknown strategy: each view asked once for everyone who has one
-   of its docs open, as rows, compared per thing. This is deferred 122, mended.
-4. The sorting, the first shapes and the proof, in the trial; the health and costs said.
-5. The examples [firebase.md](firebase.md) ranks: a chat with history and an inbox, a poll and leaderboard, a room
-   booking calendar, search over SQLite's full-text index (FTS5, in Bun's SQLite here), and reminders, each grown in
-   blank through the door, so each is tried, sorted and proven as an agent's would be.
+2. Todos 156, 157 and 158, on the page: a doc opened is sent whole, in one message; a page finds a thing by an index
+   it keeps; a filled page's docs are asked once.
+3. Who as text, and `sort`.
+4. The thing as the unit, and branches by `explain` (§1): deferred 122, mended. The writer's doc first.
+5. The trial's health and check (§2).
+6. `asking` (§4), then the examples [firebase.md](firebase.md) ranks: a chat with history and an inbox, a poll and a
+   leaderboard, a room booking calendar, search over SQLite's full-text index (FTS5, in Bun's SQLite here), and
+   reminders, each grown in blank through the door, so each is tried as an agent's would be.
+7. Shapes (§3), for what the examples show is still slow, each with its tests.
+
+## What Gemini's review changed
+
+From [gemini-design-review.md](gemini-design-review.md), each checked against the code:
+
+- The first version said a visibility write reaches "the people its row touches", and also that catboat never works
+  out who. It now asks the branch for everyone who has a doc of it open.
+- "Proof" was the wrong word for random writes on a copy whose new tables are empty. Soundness is now the
+  classifier's; the trial's check is a tripwire, and fails the trial.
+- A shape was given to a branch; it is now given to a table as a branch reads it. Three shapes (a named doc, a doc
+  named by the row, a cross join with who) were one, once asking is by kind and key. Added: a `group by` on a made
+  key, held things, `not exists`, one row against another of its table, virtual tables. The window and the top N are
+  split by what they reach.
+- The clock as a shape (the next time a comparison turns) needed algebra on the SQL; it is now a tick.
+- The trial re-checked only the views an assembly changed; it now checks them all.
+- Strategies were to be kept with the approval and also made at a start, and proven on a copy at every start of an
+  example; they are now made from the views at a start, and checked in the trial and the tests.
+- The example `tried` words gave figures from Fable's benchmark as if measured on the copy.
+- Docs asked by what they show (calendar, search) had no place; they are §4.
+- The order of work: who as text, `sort` and 158 before the thing as the unit; branches by `explain` and the
+  trial's health before any shape; the examples before the classifier.
