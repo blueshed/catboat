@@ -54,6 +54,11 @@ What each version of lightsail changes, newest first; how a line is written is [
   tinkering - surely we can wow with a better web somehow?", "I personally think 4 is good"): hot-swappable web
   components (todo 52) with View Transitions, ephemeral human and agent presence from `heard`, optimistic DOM writes
   and offline `rev` snapshots, and pointing at any element on screen to inspect or change the app behind it.
+- The wish list, reviewed, said in `docs/deferred.md` (K, 160 to 163) and taken away from `docs/12` (Peter: "i think
+  they can all go into deferred.md?", "then remove the wish list"): pointing at a thing to change the app, from the
+  `code` doc the page already holds, wanting a way to reach an agent; a component changed in place, which needs an
+  element taken down and made again (52), with View Transitions only for a page's own writes; who's here as a doc,
+  through the same loop; and a write shown before it's answered, and a doc kept offline, each a promise changed.
 
 ## [0.2.0] - 2026-12-12
 

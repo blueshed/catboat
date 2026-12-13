@@ -277,3 +277,42 @@ page's, and nothing of it crosses the socket.
 
 **When:** a computed field SQL can't say readably (130, 131), or people who aren't developers want to write one
 (131).
+
+# Addendum (13 Dec 2026): the page, alive
+
+Gemini's wish list (`docs/12/wish-list.md`, taken away once said here: in git at f17b21f), at Peter's asking ("surely we can wow with a better web somehow?"), reviewed by Claude, and put
+here by Peter's word ("i think they can all go into deferred.md?"). Each keeps the DOM the only thing between
+`<catboat-doc>` and an element. Each is said here alone, under the number it was given, and isn't in `todo.jsonl`.
+
+## K. What a page could do (todos 160, 161, 162, 163)
+
+- **Point at a thing to change the app (160).** Peter: "I personally think 4 is good". An element on the page is
+  in a `<catboat-doc>`, whose doc names its view; the page already holds the `code` doc (`src/code.ts`), each
+  `a-migration`, `a-component` and `a-style` the store's rules let in. So a click can say, with no new server
+  work, the migration that makes the element's view, the component that draws its kind, and its style, and give
+  them with a person's words to their agent; the frame tries what the agent makes, and a person approves it. What
+  isn't there: a way for a page to reach an agent. Agents come in at the door, and nothing carries a page's ask
+  to one, so the first step is words copied for the person to give.
+- **A component changed in place, without a reload (161, with 52 in G).** A custom element is defined once. Its
+  display is made in its constructor (`Thing`'s template, and its parts' listeners), which a new class put under
+  an element already made doesn't run; and `observedAttributes` is read once, at its definition, so a new
+  version that draws a new field never hears it change. Changing one in place needs a way for an element to be
+  taken down and made again that keeps what is typed in it. Beside it, View Transitions
+  (`document.startViewTransition`): a thing that moves glides there. Only for the page's own writes and its
+  routes, with `prefers-reduced-motion` kept: a transition draws the page from pictures of itself while it runs,
+  so others' writes arriving every second would keep it moving while someone types (to be seen in a browser
+  first).
+- **Who's here (162).** Who has which doc open is `heard`'s, on the server already. Said as a doc, through the
+  same loop as every other: a temp table of catboat's, `here (who, doc, at)`, read by a view the app writes, so
+  who may see who's here is said in SQL; a focus in a thing is a write to it, told as any write is. An agent is here only while it is at the door: each of its asks is one request. Focus moves
+  often: it waits on the writer's doc first (docs/12/design.md, 5).
+- **A write shown before the store answers it, and a doc kept for when there's no network (163).** A page that
+  shows what it wrote at once guesses what the trigger makes of it (trimmed, or refused); taken back on a
+  refusal, put right by the delta on a trim, but for a moment it shows what the store never said, where the spec's
+  page shows what the store says. A doc kept in the browser (IndexedDB, by its `rev`) is shown with no network,
+  and is still on the device after its link is taken away.
+
+**When:** an agent a person would point at the page for (160); long forms on a page that changes, or 160 built
+(161); two people in one doc at once who want to see each other, or an agent's work that should be seen (162); a
+page used where the network is slow or gone, on Peter's word, since it changes what the page promises and what a
+device keeps (163).
