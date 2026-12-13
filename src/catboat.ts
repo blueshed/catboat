@@ -92,13 +92,22 @@ export function catboat(db: Database, secret?: string) {
   const at = (who: Who, doc: string) => pair(String(who), doc);
   /** A doc's rev, from what is kept of its parts. */
   const revOf = (parts: Had[]) => rev(parts.reduce((sum, p) => sum + p.sum, 0n));
-  /** How many docs of one view are open before they are asked together: asked one at a time, each names its who and
-   * doc, which the view can search by, so a few are quicker so. */
+  /** How many docs of one view are open before they may be asked together: asked one at a time, each names its who
+   * and doc, which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
+  /** What asking a view has cost a doc, in ms: asked alone, and asked together; each the last times', weighted to the
+   * latest. Which is quicker is the view's: one list shared by a thousand people is worked out once together (19 ms
+   * where alone it was 42 s), where a list each of a thousand items, a hundred open, is quicker alone (37 ms, 69 together). */
+  const costs = new Map<string, { alone?: number; together?: number }>();
+  function spent(view: string, how: "alone" | "together", since: number, docs: number) {
+    const cost = costs.get(view) ?? costs.set(view, {}).get(view)!;
+    const now = (performance.now() - since) / docs;
+    cost[how] = cost[how] == null ? now : (cost[how] * 2 + now) / 3;
+  }
   /** Some parts of a view, asked for some open docs: each part of each doc as one text (`got`), by who and doc (`at`)
    * and the part's place. Each doc alone, as its view orders it; or, many, in one asking for everyone, the view worked
-   * out once for them all (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so). A doc with nothing in a
-   * part may have no text for it. */
+   * out once for them all (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so), until asking alone has
+   * been seen to cost a doc less (`costs`). A doc with nothing in a part may have no text for it. */
   function ask(view: string, which: number[], docs: { who: Who; doc: string }[]) {
     const parts = partsOf(view);
     const by = new Map<string, Map<number, string>>();
@@ -108,9 +117,12 @@ export function catboat(db: Database, secret?: string) {
       `${i === which[0] ? `/* ${view} */ ` : ""}select ${i} part, who, doc,
         json_group_array(json_array(kind, key, json_quote('' || json(fields)))) things
         from (${parts[i]!.sql}) where ${where}`;
-    if (docs.length < TOGETHER) {
+    const cost = costs.get(view);
+    const since = performance.now();
+    if (docs.length < TOGETHER || (cost?.together != null && cost.alone! < cost.together)) {
       const q = db.query<Asked, [Who, string]>(which.map((i) => one(i, `who = ?1 and doc = ?2`)).join(" union all "));
       for (const { who, doc } of docs) by.set(at(who, doc), new Map(q.all(who, doc).map((r) => [r.part, r.things])));
+      spent(view, "alone", since, docs.length);
       return by;
     }
     const open = `doc in (select doc from heard where view = ?1) and who in (select who from heard where view = ?1)
@@ -119,11 +131,11 @@ export function catboat(db: Database, secret?: string) {
       const doc = at(r.who, r.doc);
       (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
     }
+    spent(view, "together", since, docs.length);
     return by;
   }
   /** A part's text, read: once, however many docs say it (`seen`, by its hash). Said twice, a thing's first is it. */
-  function got(text: string, seen: Map<bigint, Got>) {
-    const h = BigInt(Bun.hash(text));
+  function got(text: string, seen: Map<bigint, Got>, h = BigInt(Bun.hash(text))) {
     const was = seen.get(h);
     if (was) return was;
     const things = new Map<string, [bigint, Row]>();
@@ -242,8 +254,14 @@ export function catboat(db: Database, secret?: string) {
           continue;
         }
         const texts = asked.get(at(o.who, o.doc));
-        const now = new Map(dirty.map((i) => [i, got(texts?.get(i) ?? "[]", seen)]));
-        const moved = dirty.filter((i) => now.get(i)!.part.text !== o.parts[i]!.text);
+        // a part that reads as it did is known so by its text's hash, and read no further
+        const now = new Map<number, Got>();
+        for (const i of dirty) {
+          const text = texts?.get(i) ?? "[]";
+          const h = BigInt(Bun.hash(text));
+          if (h !== o.parts[i]!.text) now.set(i, got(text, seen, h));
+        }
+        const moved = [...now.keys()];
         if (!moved.length) continue;
         if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => r.fields?.includes('"kind":')))) {
           wholly.push(o);

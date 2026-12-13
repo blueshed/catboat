@@ -5,6 +5,11 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing
+  by thing, before its hash was looked at. And a view's docs are asked alone or together by what each has been seen
+  to cost a doc (asking alone is timed as each is opened), where three or more were always asked together: one list
+  shared by many is quicker together, a list each of many items quicker alone. `bun run bench`, a list each of 1,000
+  items, 100 open: 163 ms a write, now 63 (72 before the plan); every case is now as quick as before it, or quicker.
 - The plan of `docs/12/design.md` built into the library, its first step (Peter: "YES"): a doc's view is cut at
   its top-level `union all` into parts, and SQLite's `explain` says which tables each reads (`touched.ts`); after a
   write only the parts that read a table it changed are asked again, each part as one text a doc, and with three or
