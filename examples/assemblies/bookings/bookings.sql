@@ -27,10 +27,12 @@ select a.who, 'space/' || b.space, 'a-booking', b.id, json_object('by', coalesce
 create trigger space_made instead of insert on doc_spaces when new.kind = 'a-space' begin
   insert into space (name) values (trim(new.fields ->> 'name'));
 end;
+-- a booking is of the space the doc names, whole: `space/999`, or `space/1foo`, names none (review 025)
 create trigger booked instead of insert on doc_space when new.kind = 'a-booking' begin
+  select raise(abort, 'there is no such space') where not exists (select 1 from space where 'space/' || id = new.doc);
   insert into booking (space, by, starts, ends)
-    select cast(substr(new.doc, 7) as integer), member, new.fields ->> 'starts', new.fields ->> 'ends'
-      from asks where who = new.who;
+    select s.id, a.member, new.fields ->> 'starts', new.fields ->> 'ends' from asks a, space s
+      where a.who = new.who and 'space/' || s.id = new.doc;
 end;
 create trigger booking_moved instead of update on doc_space when new.kind = 'a-booking' begin
   select raise(abort, 'only who booked it moves it') where not (old.fields ->> 'mine');

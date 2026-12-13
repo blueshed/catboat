@@ -30,7 +30,7 @@ What each version of lightsail changes, newest first; how a line is written is [
   fifth step; `health` in `touched.ts`), and fails nothing for it: each view's parts, or why it is one where it says
   `union`; that it gives no `sort`; that it may read the clock; each table a part reads row by row to be asked for one
   doc, by SQLite's plan with what it knew of the tables' sizes forgotten; and how many parts a write to each table
-  asks again. What a write to each table costs is said so, in parts asked, not timed. It found that every doc of
+  asks again, and what that costs, timed on the copy (below). It found that every doc of
   every app read all of `member_link` to be asked for one person (an agent's who, `'agent/' || id`, had no index):
   `members.sql` now makes one (`link_agent`), and `bun run bench`'s 1,000 people opening one shared list take 3 s,
   where they took 40 to 48.
@@ -61,6 +61,23 @@ What each version of lightsail changes, newest first; how a line is written is [
   reminders (due by the clock) and search (SQLite's full-text index, whatever is typed taken as words). Each is a
   folder in `examples/assemblies/`, written through the door by `bun run blank:pattern <name> <door>`, adding its
   words to what an agent is told. The bench measures their SQL as it is grown.
+
+- Review 025 (Gemini, of 3ea27e3), each finding mended, none left a todo:
+  - a view remade with fewer parts, or taken away, while many docs of it were behind, crashed the server (`SQL query
+cannot be empty`): such a doc is behind, and is told what it reads now; a view with no part is asked nothing;
+  - many docs asked together of a view whose who is a number found each row twice (a who is put in `asking` both
+    ways): each now matches a who of its own type, and a nested doc is told the thing that moved, not its holder whole;
+  - a doc opened on a second page while its first was behind left the first untold: it is told first;
+  - `<catboat-doc>` kept every thing it took away in its index, and what it held: it lets them go;
+  - the poll's bars went stale when another choice was voted for (each choice now says the votes in all, `of`); a
+    poll, a space or a room named that isn't there (`poll/999`, `room/1foo`) is refused in words, not a key error;
+  - a date of a column alone (`date(at)`) was taken to read the clock, and asked each minute: now only a date asked
+    of nothing, or where the query says `'now'`; the trial times a write to a table with no rowid by its key; and
+    each way's cost is kept by a view's parts as they are, so a view remade, or a table given an index, is worked
+    out again;
+  - `name`'s import and `split` in `touched.ts` went unused (the bench cuts a view as catboat does now), `viewOf`'s
+    words stood above `both`, and a line of this file said the trial's cost wasn't timed. Todo 12 says what is left.
+- The bench's model of the delta leaves a view's `sort` aside: the leaderboard had stopped it.
 
 ## [0.3.0] - 2026-12-13
 

@@ -9,11 +9,9 @@ import type { Database } from "bun:sqlite";
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const COLUMNS = "who, doc, kind, key, fields";
 
-/** A view's query after its `as`, cut at each top-level `union all`: one piece where that isn't safe (a `with`
- * before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read past
- * quoted words and comments; nothing else of the SQL is read. */
-export const split = (sql: string): string[] => cut(sql).parts;
-/** A view's query cut so, and why it is one piece where it says `union` but isn't cut. */
+/** A view's query after its `as`, cut at each top-level `union all`: one piece, and why, where that isn't safe (a
+ * `with` before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read
+ * past quoted words and comments; nothing else of the SQL is read. */
 export function cut(sql: string): { parts: string[]; why?: string } {
   const words: { word: string; at: number }[] = [];
   let depth = 0;
@@ -113,8 +111,8 @@ export function touched(db: Database) {
 
   /** The tables one query reads (a view of the store reads only the store's own); null, it may read what no
    * trigger notes. And whether it may read the clock, through every view it reads: `current_time`, `current_date`
-   * or `current_timestamp`, or a date function, which reads it asked of `'now'` or of nothing (`explain` doesn't say
-   * what it is asked of, so any is taken to). */
+   * or `current_timestamp`; a date function asked of nothing; or one asked of something where the query says `'now'`
+   * (`explain` doesn't say what each is asked of). A date function of a column alone reads no clock (review 025). */
   function reads(sql: string) {
     // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
     const asked = db.prepare<{ opcode: string; p2: number; p3: number; p4: string | null }, []>(`explain ${sql}`);
@@ -123,10 +121,13 @@ export function touched(db: Database) {
     const plan = all.filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
     const opened = plan.filter((o) => o.opcode !== "VOpen" && o.p3 === 0).map((o) => roots.get(o.p2)!);
     const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
+    // a date function's arguments are in the registers from p2: asked of nothing, it has none (p2 is 0)
+    const now = all.some((o) => o.opcode === "String8" && o.p4?.toLowerCase() === "now");
     const clock = all.some(
       (o) =>
         o.opcode === "Function" &&
-        /^(current_(time|date|timestamp)|date|time|datetime|julianday|unixepoch|strftime|timediff)\(/.test(o.p4!),
+        (/^current_(time|date|timestamp)\(/.test(o.p4!) ||
+          (/^(date|time|datetime|julianday|unixepoch|strftime|timediff)\(/.test(o.p4!) && (now || o.p2 === 0))),
     );
     return { reads: blind ? null : new Set(opened), clock };
   }
@@ -144,10 +145,10 @@ export function touched(db: Database) {
         // a view may say each thing's place, its sixth column
         const sort = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(view);
         const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
-        const cut = split(made.sql);
+        const said = cut(made.sql).parts;
         const queries =
-          cut.length > 1
-            ? cut.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
+          said.length > 1
+            ? said.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
             : [`select ${columns} from main.${named(view)}`];
         parts = queries.map((sql) => ({ sql, ...reads(sql), sort }));
       }
@@ -265,6 +266,15 @@ function cost(db: Database, table: string, parts: Part[]) {
   const said = (n: number) => `${n < 10 ? n.toFixed(2) : n.toFixed(0)} ms`;
   const t = named(table);
   const column = db.query<{ name: string }, [string]>(`select name from pragma_table_info(?) limit 1`).get(table)!.name;
+  // a row of it, found by its rowid, or by its key where it has none (`without rowid`, review 025)
+  const rowless = !!db.query(`select 1 from pragma_table_list where schema = 'main' and name = ? and wr`).get(table);
+  const key = rowless
+    ? db
+        .query<{ name: string }, [string]>(`select name from pragma_table_info(?) where pk order by pk`)
+        .all(table)
+        .map((c) => named(c.name))
+        .join(", ")
+    : "rowid";
   let write = "holds no row";
   if (db.query(`select 1 from main.${t} limit 1`).get()) {
     // written in a savepoint and undone: what its triggers do is timed, and nothing is kept
@@ -272,7 +282,7 @@ function cost(db: Database, table: string, parts: Part[]) {
       db.run(`savepoint catboat_health`);
       try {
         db.run(
-          `update main.${t} set ${named(column)} = ${named(column)} where rowid = (select min(rowid) from main.${t})`,
+          `update main.${t} set ${named(column)} = ${named(column)} where (${key}) = (select ${key} from main.${t} limit 1)`,
         );
       } finally {
         db.run(`rollback to catboat_health`);
@@ -282,7 +292,7 @@ function cost(db: Database, table: string, parts: Part[]) {
     try {
       write = said(ms(once));
     } catch {
-      // a table with no rowid, or a trigger that refuses a row written as it is
+      // a trigger that refuses a row written as it is
       write = "can't be written so";
     }
   }

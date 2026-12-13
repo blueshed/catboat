@@ -81,7 +81,10 @@ function dial(ready: (ws: WebSocket) => void) {
     if (e.code === 4401) {
       why = e.reason || "That link opens nothing.";
       stand("out");
-      for (const d of docs) d.replaceChildren();
+      for (const d of docs) {
+        d.replaceChildren();
+        indexes.delete(d);
+      }
       unanswered(why);
       return void [...docs][0]?.hear({ no: why } as Said);
     }
@@ -142,7 +145,10 @@ export class CatboatDoc extends HTMLElement {
     const next = this.isConnected ? this.doc : "";
     if (!next) this.removeAttribute("rev");
     // named anew, what it shows is another doc's: that goes at once, not when the socket comes
-    if (next !== this.#open && !this.hasAttribute("rev")) this.replaceChildren();
+    if (next !== this.#open && !this.hasAttribute("rev")) {
+      this.replaceChildren();
+      indexes.delete(this);
+    }
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
     const was = this.#on === ws ? this.#open : "";
@@ -217,6 +223,7 @@ export class CatboatDoc extends HTMLElement {
     // a thing the doc says has gone from its top is taken away, and the page is told: `gone`, its kind and
     // key (one held inside another goes when what holds it is told it doesn't)
     if (!fields) {
+      if (top) forget(this, top);
       top?.remove();
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
@@ -301,6 +308,18 @@ function noted(doc: Element | null, els: Element[]) {
     (at.get(n) ?? at.set(n, new Set()).get(n)!).add(el);
   }
 }
+/** Take a thing out of a doc's index as it leaves the doc, and what it held: kept, each would be kept for as long as
+ * the doc is, however many came and went (review 025). */
+function forget(doc: Element | null, el: Element) {
+  const at = doc && indexes.get(doc);
+  if (!at) return;
+  for (const t of [el, ...el.querySelectorAll("[key]")]) {
+    const n = id(t.localName, t.getAttribute("key")!);
+    const all = at.get(n);
+    all?.delete(t);
+    if (all?.size === 0) at.delete(n);
+  }
+}
 /** Every element in a doc that is this thing, wherever it stands. */
 function found(doc: Element, kind: string, key: string | number) {
   const all = index(doc).get(id(kind, key));
@@ -339,7 +358,11 @@ function hold(el: Element, things: Held[]) {
   const kids = things.map(find);
   noted(el.closest("catboat-doc"), kids);
   const kept = new Set(kids);
-  for (const c of was) if (!kept.has(c)) c.remove();
+  for (const c of was)
+    if (!kept.has(c)) {
+      forget(el.closest("catboat-doc"), c);
+      c.remove();
+    }
   kids.forEach(
     (kid, n) =>
       (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&

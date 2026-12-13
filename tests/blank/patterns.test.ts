@@ -80,6 +80,8 @@ test("chat: a room is made by naming it; who is in it says something, who isn't 
   expect(as(sam, "room/1", "a-message", { text: "hello" })).toBe("only who is in a room says something in it");
   expect(read(sam, "room/1", "a-message")).toEqual([]);
   expect(as(sam, "rooms", "a-room", { in: 1 }, 1)).toBe("");
+  // a room is named whole: `room/1foo` is no room of theirs (review 025)
+  expect(as(sam, "room/1foo", "a-message", { text: "hi" })).toBe("only who is in a room says something in it");
   expect(as(sam, "room/1", "a-message", { text: "Me, curry" })).toBe("");
   expect(read(1, "room/1", "a-message").map((m) => m.fields)).toEqual([
     expect.objectContaining({ by: "Sam", text: "Me, curry", mine: 0 }),
@@ -108,6 +110,9 @@ test("inbox: a letter goes to someone by name, unread until they read it; to nob
 test("poll: a vote each, moved by choosing another, none by choosing it again; only who asked takes it away", () => {
   expect(as(1, "polls", "a-poll", { question: "Where for dinner?" })).toBe("");
   for (const text of ["Curry", "Noodles"]) expect(as(1, "poll/1", "a-choice", { text })).toBe("");
+  // a poll named that isn't there is said so, in words (review 025)
+  expect(as(1, "poll/999", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
+  expect(as(1, "poll/1foo", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
   expect(as(1, "poll/1", "a-choice", { mine: 1 }, 1)).toBe("");
   expect(as(sam, "poll/1", "a-choice", { mine: 1 }, 1)).toBe("");
   expect(as(sam, "poll/1", "a-choice", { mine: 1 }, 2)).toBe("");
@@ -116,6 +121,8 @@ test("poll: a vote each, moved by choosing another, none by choosing it again; o
     ["Curry", 1, 1],
     ["Noodles", 1, 0],
   ]);
+  // each choice says the votes in all, so its bar is drawn again when another choice is voted for (review 025)
+  expect(read(1, "poll/1", "a-choice").map((c) => c.fields!.of)).toEqual([2, 2]);
   expect(read(sam, "poll/1", "the-poll")[0]!.fields).toMatchObject({ votes: 2, voted: 1 });
   expect(as(1, "poll/1", "a-choice", { mine: 0 }, 1)).toBe("");
   expect(votes()).toEqual([
@@ -145,6 +152,12 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(as(sam, "space/1", "a-booking", { starts: "2027-01-04T09:30", ends: "2027-01-04T11:00" })).toBe("");
   expect(as(sam, "space/1", "a-booking", { starts: "2027-01-04T14:00", ends: "2027-01-04T13:00" })).toBe(
     "a booking ends after it starts",
+  );
+  expect(as(sam, "space/999", "a-booking", { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" })).toBe(
+    "there is no such space",
+  );
+  expect(as(sam, "space/monday", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
+    "there is no such space",
   );
   expect(as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "a booking starts at a day and a time",

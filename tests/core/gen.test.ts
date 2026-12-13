@@ -108,3 +108,52 @@ test("the store closed with a doc still open, the timers stop", () => {
   jest.advanceTimersByTime(2_000);
   expect(jest.getTimerCount()).toBe(0);
 });
+
+// review 025: a view remade with fewer parts, or taken away, while docs of it are behind
+test("a view remade smaller, or taken away, while many docs of it are behind: each is told what it reads now", async () => {
+  const { db, s } = start(":memory:", 40);
+  db.run(`create view doc_two (who, doc, kind, key, fields) as
+    select m.id, 'two', 'the-name', 0, json_object('name', m.name) from member m
+    union all
+    select m.id, 'two', 'an-item', i.id, json_object('text', i.text) from member m, item i`);
+  for (let who = 1; who <= 40; who++) s.open(who, "two");
+  s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  expect(s.behind()).toBe(39);
+  db.run(`drop view doc_two`);
+  db.run(`create view doc_two (who, doc, kind, key, fields) as
+    select m.id, 'two', 'an-item', i.id, json_object('text', i.text) from member m, item i`);
+  while (s.behind()) await Bun.sleep(0);
+  expect(s.read(40, "two")).toEqual([{ kind: "an-item", key: 1, fields: { text: "oat milk" } }]);
+  // taken away: each open doc of it is behind, and told it holds nothing
+  db.run(`drop view doc_two`);
+  s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "rice milk" } });
+  while (s.behind()) await Bun.sleep(0);
+  expect(db.query(`select count(*) n from heard where doc = 'two' and rev = '0'`).get()).toEqual({ n: 40 });
+});
+
+test("a doc opened again on another page, while its first page is behind: the first is told first", () => {
+  const { db, s } = start(":memory:", 40);
+  for (let who = 1; who <= 40; who++) s.open(who, "list");
+  s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  expect(s.behind()).toBe(39);
+  const runs = spyOn(db, "run");
+  s.open(2, "list");
+  // what the first page is kept as is told it, before the second's is made anew
+  expect(
+    runs.mock.calls.some(([sql, args]) => /update heard set rev/.test(String(sql)) && (args as unknown[])[1] === 2),
+  ).toBe(true);
+  runs.mockRestore();
+  expect(s.behind()).toBe(38);
+});
+
+test("many docs asked together of a view whose who is a number: each row is found once, and only what moved told", () => {
+  const { db, s } = start(":memory:", 6);
+  db.run(`create view doc_box (who, doc, kind, key, fields) as
+    select m.id, 'box', 'a-box', m.id, json_object('name', m.name, 'items', json((select json_group_array(
+      json_object('kind', 'an-item', 'key', i.id, 'fields', json_object('text', i.text))) from item i)))
+    from member m`);
+  for (let who = 1; who <= 6; who++) s.open(who, "box");
+  const told = s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  // found twice, as it was, the box read otherwise than it did, and was told whole
+  expect(told.filter((t) => t.who === 2).map((t) => `${t.kind} ${t.key}`)).toEqual(["an-item 1"]);
+});

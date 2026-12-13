@@ -7,49 +7,13 @@ import type { Database } from "bun:sqlite";
 
 import type { Who, Write } from "catboat";
 
-/** A view's SQL after its `as`, cut at each top-level `union all`; one piece (and why) where that isn't safe. */
+import { cut } from "../../src/touched.ts";
+
+/** A view's SQL after its `as`, cut at each top-level `union all`, as catboat cuts it (`touched.ts`); one piece, and
+ * why, where that isn't safe. */
 export function split(sql: string): { branches: string[]; whole?: string } {
-  const words: { word: string; at: number; end: number }[] = [];
-  let depth = 0;
-  let body = -1;
-  for (let i = 0; i < sql.length;) {
-    const c = sql[i]!;
-    if (c === "'" || c === '"' || c === "`" || c === "[") {
-      const close = c === "[" ? "]" : c;
-      i = sql.indexOf(close, i + 1);
-      // a quote doubled is one quote inside, and the string goes on
-      while (i >= 0 && close !== "]" && sql[i + 1] === close) i = sql.indexOf(close, i + 2);
-      i = i < 0 ? sql.length : i + 1;
-    } else if (sql.startsWith("--", i)) i = (sql.indexOf("\n", i) + 1 || sql.length + 1) - 1;
-    else if (sql.startsWith("/*", i)) i = sql.indexOf("*/", i) < 0 ? sql.length : sql.indexOf("*/", i) + 2;
-    else if (c === "(") (depth++, i++);
-    else if (c === ")") (depth--, i++);
-    else if (/[A-Za-z_]/.test(c)) {
-      const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
-      if (depth === 0) {
-        if (body < 0 && word.toLowerCase() === "as") body = i + word.length;
-        else if (body >= 0) words.push({ word: word.toLowerCase(), at: i, end: i + word.length });
-      }
-      i += word.length;
-    } else i++;
-  }
-  const text = sql.slice(body);
-  const cuts: [number, number][] = [];
-  for (let w = 0; w < words.length; w++) {
-    const { word, at } = words[w]!;
-    if (word === "with" && w === 0) return { branches: [text], whole: "a with before it" };
-    if (word === "intersect" || word === "except") return { branches: [text], whole: word };
-    if (word === "union") {
-      if (words[w + 1]?.word !== "all") return { branches: [text], whole: "a union, not union all" };
-      cuts.push([at - body, words[w + 1]!.end - body]);
-    }
-    if ((word === "order" || word === "limit") && cuts.length) return { branches: [text], whole: `an outer ${word}` };
-  }
-  const branches: string[] = [];
-  let from = 0;
-  for (const [at, end] of cuts) (branches.push(text.slice(from, at)), (from = end));
-  branches.push(text.slice(from));
-  return { branches };
+  const { parts, why } = cut(sql);
+  return why ? { branches: parts, whole: why } : { branches: parts };
 }
 
 /** The `main` tables one query reads, by SQLite's plan of it, and whether it reads the clock; null tables if it
@@ -78,7 +42,8 @@ export function reads(db: Database, sql: string) {
 }
 
 const COLUMNS = "who, doc, kind, key, fields";
-const asBranch = (branch: string) => `with b (${COLUMNS}) as (${branch}) select ${COLUMNS} from b`;
+const asBranch = (branch: string, sorted: boolean) =>
+  `with b (${COLUMNS}${sorted ? ", sort" : ""}) as (${branch}) select ${COLUMNS} from b`;
 const pair = (who: Who, doc: string) => `${typeof who}:${who}\u0000${doc}`;
 const thing = (kind: string, key: unknown) => `${kind}\u0000${key}`;
 const hash = (fields: string | null) => BigInt(Bun.hash(fields ?? "null"));
@@ -108,8 +73,10 @@ export function design(db: Database, mode: "together" | "each" | "whole") {
     )
     .all()) {
     const cut = mode === "whole" ? { branches: [`select * from ${name}`], whole: "asked whole" } : split(sql);
+    // a view that says each thing's place has a column more (`sort`), which the model leaves aside
+    const sorted = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(name);
     const branches = cut.branches.map((b) => {
-      const sql = mode === "whole" ? b : asBranch(b);
+      const sql = mode === "whole" ? b : asBranch(b, sorted);
       const r = reads(db, sql);
       const plan = db
         .query<{ detail: string }, []>(`explain query plan ${sql}`)

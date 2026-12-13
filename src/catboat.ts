@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, split } from "./attrs.ts";
-import { delta, hash, keep, type Kept, name, pair, rev, type Said, type Thing, tops } from "./delta.ts";
+import { delta, hash, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
@@ -48,8 +48,6 @@ export type Around = (me: Who, write: Write, run: () => void) => void;
  * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
 export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
 
-/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
- * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
 /** A who or a key as SQLite is asked for it: as the number its words say, where they say one plainly ("5", not
  * "007"), and as words. A page sends a key as words, and a who may come as either; a view says each as it is, a
  * number or words, and SQLite finds neither by the other (todos 159, 165). Asked `in (?, ?)`, an index still serves. */
@@ -57,6 +55,8 @@ export const both = (v: string | number): [string | number, string] => [
   typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
   String(v),
 ];
+/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
+ * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
 export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
 /** How many docs one page may have open: each is asked again after a write to a table it reads. */
@@ -110,20 +110,25 @@ export function catboat(db: Database, secret?: string) {
   /** The ways many docs of a view are asked together: joined to `asking`; or so and by who first, which SQLite may
    * use to read each one's alone. Neither is the quicker for every view (`bun tests/bench/run.ts`, 1,000 people: a
    * chat room, 67 ms joined, 303 by who; 30 lists of 1,000 each, 80 joined, 22 by who). */
+  // a who is put in `asking` both ways (`both`): each matches a view's who of its own type alone, or a view whose who
+  // is a number would find each of its rows twice (review 025)
+  const ON = `a.who = d.who and typeof(a.who) = typeof(d.who) and a.doc = d.doc`;
   const WAYS = {
-    joined: `join asking a on a.who = d.who and a.doc = d.doc group by d.who, d.doc`,
-    "by who": `join asking a on a.who = d.who and a.doc = d.doc where d.who in (select who from asking)
-      group by d.who, d.doc`,
+    joined: `join asking a on ${ON} group by d.who, d.doc`,
+    "by who": `join asking a on ${ON} where d.who in (select who from asking) group by d.who, d.doc`,
   };
   type Way = "alone" | keyof typeof WAYS;
   /** What asking some parts of a view has cost a doc, in ms, each way (by the view and the parts: a part may cost far
    * more than another); each the last times', weighted to the latest. The writer's own doc is asked alone, so what
    * that costs is known after a write; each way together is tried once, and then the quickest is taken. Which is
    * quicker is the view's: one list shared by a thousand people is worked out once together (19 ms where alone it
-   * was 42 s), where a list each of a thousand items, a hundred open, is quicker alone (37 ms, 69 together). */
-  const costs = new Map<string, Partial<Record<Way, number>>>();
-  function spent(asked: string, how: Way, since: number, docs: number) {
-    const cost = costs.get(asked) ?? costs.set(asked, {}).get(asked)!;
+   * was 42 s), where a list each of a thousand items, a hundred open, is quicker alone (37 ms, 69 together). Kept by
+   * the view's parts as they are now: a view remade, or a table given an index, is worked out again (review 025). */
+  const costs = new WeakMap<object, Map<string, Partial<Record<Way, number>>>>();
+  const costed = (parts: object) => costs.get(parts) ?? costs.set(parts, new Map()).get(parts)!;
+  function spent(parts: object, asked: string, how: Way, since: number, docs: number) {
+    const by = costed(parts);
+    const cost = by.get(asked) ?? by.set(asked, {}).get(asked)!;
     const now = (performance.now() - since) / docs;
     cost[how] = cost[how] == null ? now : (cost[how] * 2 + now) / 3;
   }
@@ -134,6 +139,8 @@ export function catboat(db: Database, secret?: string) {
   function ask(view: string, which: number[], docs: { who: Who; doc: string }[]) {
     const parts = partsOf(view);
     const by = new Map<string, Map<number, string>>();
+    // a view with no part to ask (taken away, or remade smaller) is asked nothing (review 025)
+    if (!which.length) return by;
     type Asked = { part: number; who: Who; doc: string; things: string };
     // each asking names its view, for whoever reads what is asked; a thing's fields are said as their text
     const one = (i: number, which: string) =>
@@ -141,8 +148,8 @@ export function catboat(db: Database, secret?: string) {
         json_group_array(json_array(d.kind, d.key, json_quote('' || json(d.fields))${parts[i]!.sort ? ", d.sort" : ""}))
         things from (${parts[i]!.sql}) d ${which}`;
     const first = which[0];
-    const asked = `${view} ${which}`;
-    const cost = costs.get(asked) ?? {};
+    const asked = `${which}`;
+    const cost = costed(parts).get(asked) ?? {};
     const tried = (Object.keys(WAYS) as Way[]).find((w) => cost[w] == null);
     const how: Way =
       docs.length < TOGETHER
@@ -164,7 +171,7 @@ export function catboat(db: Database, secret?: string) {
         (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
       }
     }
-    spent(asked, how, since, docs.length);
+    spent(parts, asked, how, since, docs.length);
     return by;
   }
   /** A part's text, read: once, however many docs say it (`seen`, by its hash). Said twice, a thing's first is it. */
@@ -296,7 +303,9 @@ export function catboat(db: Database, secret?: string) {
    * asked at: one asked before a stamp of its view's is behind. */
   let gen = 0;
   const stamps = new Map<string, number[]>();
-  const behind = (o: Open) => (stamps.get(o.view) ?? []).some((g) => g > o.gen);
+  // and one whose view has been remade with more parts or fewer, or none (review 025)
+  const behind = (o: Open) =>
+    (stamps.get(o.view) ?? []).some((g) => g > o.gen) || o.parts.length !== partsOf(o.view).length;
   /** How many docs, past the writer's own, are told before a write is answered; more behind than that are told after,
    * a view at a time (`drain`), and a doc behind on many writes is asked once. */
   const AT_ONCE = 32;
@@ -311,7 +320,10 @@ export function catboat(db: Database, secret?: string) {
     gen++;
     for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
       const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
-      for (const i of partsOf(view).keys()) if (could(view, i)) stamp[i] = gen;
+      const parts = partsOf(view);
+      // a view remade with fewer parts keeps no stamp for a part it no longer has
+      stamp.length = Math.min(stamp.length, parts.length);
+      for (const i of parts.keys()) if (could(view, i)) stamp[i] = gen;
     }
   }
   /** What changed after a write (or another's, or the clock's): the writer's own open docs asked and told first; then,
@@ -497,6 +509,10 @@ export function catboat(db: Database, secret?: string) {
   function join(as: Who, doc: string) {
     // one who, whether said as a number or as its words: kept as the view says it (todo 165)
     const me = both(as)[0];
+    // the same doc open on another page, and behind: told what it is behind on first, as what is kept of it is
+    // made anew here (review 025)
+    const was = opened.get(at(me, doc));
+    if (was && behind(was)) publish(again([was]));
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && since.still() ? fill.now : whole(me, doc);

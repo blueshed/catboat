@@ -243,7 +243,14 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
     create view doc_h (who, doc, kind, key, fields) as select who, doc, 'k', k, '{}' from keyed;
     create table empty (who, doc);
     create view doc_i (who, doc, kind, key, fields) as select who, doc, 'e', rowid, '{}' from empty;
+    create view doc_j (who, doc, kind, key, fields) as select who, doc, 'a', id, json_object('on', date(at)) from thing;
+    create view doc_k (who, doc, kind, key, fields) as
+      select who, doc, 'a', id, json_object('late', at < strftime('%s', 'now')) from thing;
+    create table firm (who, doc);
+    create trigger firm_kept before update on firm begin select raise(abort, 'kept as it is'); end;
+    create view doc_l (who, doc, kind, key, fields) as select who, doc, 'f', rowid, '{}' from firm;
     insert into thing (who, doc, at) values (1, 'a', 0); insert into keyed values (1, 1, 'h');
+    insert into firm values (1, 'l');
     analyze; insert into sqlite_stat1 values ('loose', null, '1')`);
   expect(health(db).split(/(?<=[.:]) (?=doc_|A write|2 parts read)/)).toEqual([
     "Its doc views, as asked for one doc:",
@@ -256,12 +263,16 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
     "doc_g: one part, no sort.",
     "doc_h: one part, no sort, scans keyed.",
     "doc_i: one part, no sort, scans empty.",
+    // a date of a column alone reads no clock; one asked of 'now' does (review 025)
+    "doc_j: one part, no sort.",
+    "doc_k: one part, no sort, may read the clock.",
+    "doc_l: one part, no sort, scans firm.",
     // the cost of a write is timed: how long, as it runs here
     expect.stringMatching(
       new RegExp(
         "^A write to each table, on this copy: the write itself, and the parts it asks again, asked for one doc " +
-          "each: empty holds no row, 1 part \\(no doc says them\\); keyed can't be written so, 1 part \\d+\\.\\d\\d ms; loose holds no row, 4 parts \\d+\\.\\d\\d ms; " +
-          "thing \\d+\\.\\d\\d ms, 5 parts \\d+\\.\\d\\d ms\\.$",
+          "each: empty holds no row, 1 part \\(no doc says them\\); firm can't be written so, 1 part \\d+\\.\\d\\d ms; keyed \\d+\\.\\d\\d ms, 1 part \\d+\\.\\d\\d ms; loose holds no row, 4 parts \\d+\\.\\d\\d ms; " +
+          "thing \\d+\\.\\d\\d ms, 7 parts \\d+\\.\\d\\d ms\\.$",
       ),
     ),
     "2 parts read what no trigger notes, and are asked again at every write.",

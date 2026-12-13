@@ -127,3 +127,16 @@ test("on the page, a thing told where it goes now is moved there", () => {
   doc.hear({ doc: "list", kind: "an-item", key: 1, fields: { text: "one" } });
   expect(order()).toEqual(["1", "2", "3"]);
 });
+
+test("a thing taken away is let go: the doc keeps no hold on it, nor on what it held (review 025)", async () => {
+  const gone: WeakRef<Element>[] = [];
+  for (let key = 100; key < 400; key++) {
+    doc.hear({ doc: "list", kind: "an-item", key, fields: { text: String(key) } });
+    gone.push(new WeakRef(doc.querySelector(`an-item[key="${key}"]`)!));
+    doc.hear({ doc: "list", kind: "an-item", key, fields: null });
+  }
+  expect(order()).toEqual(["1", "2", "3"]);
+  await Bun.sleep(0);
+  Bun.gc(true);
+  expect(gone.filter((r) => r.deref()).length).toBeLessThan(30);
+});

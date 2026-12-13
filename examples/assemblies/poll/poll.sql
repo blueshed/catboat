@@ -22,7 +22,7 @@ select a.who, 'poll/' || p.id, 'the-poll', p.id, json_object('question', p.quest
   from asks a join poll p
 union all
 select a.who, 'poll/' || c.poll, 'a-choice', c.id, json_object('text', c.text,
-    'votes', (select count(*) from vote v where v.choice = c.id),
+    'votes', (select count(*) from vote v where v.choice = c.id), 'of', (select count(*) from vote where poll = c.poll),
     'mine', exists (select 1 from vote v where v.choice = c.id and v.member = a.member))
   from asks a join choice c;
 
@@ -34,8 +34,10 @@ create trigger poll_gone instead of delete on doc_polls when old.kind = 'a-poll'
     where not exists (select 1 from poll p join asks a on a.member = p.by where p.id = old.key and a.who = old.who);
   delete from poll where id = old.key;
 end;
+-- a choice goes in the poll the doc names, whole: `poll/999`, or `poll/1foo`, names none (review 025)
 create trigger choice_added instead of insert on doc_poll when new.kind = 'a-choice' begin
-  insert into choice (poll, text) values (cast(substr(new.doc, 6) as integer), trim(new.fields ->> 'text'));
+  select raise(abort, 'there is no such poll') where not exists (select 1 from poll where 'poll/' || id = new.doc);
+  insert into choice (poll, text) select id, trim(new.fields ->> 'text') from poll where 'poll/' || id = new.doc;
 end;
 -- my vote: a choice chosen is mine, and the one before isn't; chosen again, I have none
 create trigger choice_chosen instead of update on doc_poll when new.kind = 'a-choice' begin
