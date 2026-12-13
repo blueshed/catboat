@@ -26,7 +26,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="130">The query</text>
 <text class="s" x="370.5" y="150">2 · query</text>
-<text class="n" x="370.5" y="172">154</text>
+<text class="n" x="370.5" y="172">154 165</text>
 </g>
 <path class="a" d="M478 156 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
@@ -74,7 +74,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="422">The publish</text>
 <text class="s" x="370.5" y="442">10 · publish</text>
-<text class="n" x="370.5" y="464">none open</text>
+<text class="n" x="370.5" y="464">167</text>
 </g>
 <path class="a" d="M478 448 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
@@ -99,7 +99,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="590">The assembly</text>
 <text class="s" x="370.5" y="610">2 · assembly</text>
-<text class="n" x="370.5" y="632">none open</text>
+<text class="n" x="370.5" y="632">166</text>
 </g>
 <path class="a" d="M478 616 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>

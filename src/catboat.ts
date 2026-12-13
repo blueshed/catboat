@@ -75,7 +75,7 @@ export function catboat(db: Database, secret?: string) {
   // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
   db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
   // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
-  db.run(`create temp table if not exists asking (who, doc)`);
+  db.run(`create temp table if not exists asking (who, doc, primary key (who, doc)) without rowid`);
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
@@ -100,45 +100,63 @@ export function catboat(db: Database, secret?: string) {
   /** How many docs of one view are open before they may be asked together: asked one at a time, each names its who
    * and doc, which the view can search by, so a few are quicker so. */
   const TOGETHER = 3;
-  /** What asking a view has cost a doc, in ms: asked alone, and asked together; each the last times', weighted to the
-   * latest. Which is quicker is the view's: one list shared by a thousand people is worked out once together (19 ms
-   * where alone it was 42 s), where a list each of a thousand items, a hundred open, is quicker alone (37 ms, 69 together). */
-  const costs = new Map<string, { alone?: number; together?: number }>();
-  function spent(view: string, how: "alone" | "together", since: number, docs: number) {
-    const cost = costs.get(view) ?? costs.set(view, {}).get(view)!;
+  /** The ways many docs of a view are asked together: joined to `asking`; or so and by who first, which SQLite may
+   * use to read each one's alone. Neither is the quicker for every view (`bun tests/bench/run.ts`, 1,000 people: a
+   * chat room, 67 ms joined, 303 by who; 30 lists of 1,000 each, 80 joined, 22 by who). */
+  const WAYS = {
+    joined: `join asking a on a.who = d.who and a.doc = d.doc group by d.who, d.doc`,
+    "by who": `join asking a on a.who = d.who and a.doc = d.doc where d.who in (select who from asking)
+      group by d.who, d.doc`,
+  };
+  type Way = "alone" | keyof typeof WAYS;
+  /** What asking some parts of a view has cost a doc, in ms, each way (by the view and the parts: a part may cost far
+   * more than another); each the last times', weighted to the latest. The writer's own doc is asked alone, so what
+   * that costs is known after a write; each way together is tried once, and then the quickest is taken. Which is
+   * quicker is the view's: one list shared by a thousand people is worked out once together (19 ms where alone it
+   * was 42 s), where a list each of a thousand items, a hundred open, is quicker alone (37 ms, 69 together). */
+  const costs = new Map<string, Partial<Record<Way, number>>>();
+  function spent(asked: string, how: Way, since: number, docs: number) {
+    const cost = costs.get(asked) ?? costs.set(asked, {}).get(asked)!;
     const now = (performance.now() - since) / docs;
     cost[how] = cost[how] == null ? now : (cost[how] * 2 + now) / 3;
   }
   /** Some parts of a view, asked for some open docs: each part of each doc as one text (`got`), by who and doc (`at`)
    * and the part's place. Each doc alone, as its view orders it; or, many, in one asking for everyone, the view worked
-   * out once for them all (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so), until asking alone has
-   * been seen to cost a doc less (`costs`). A doc with nothing in a part may have no text for it. */
+   * out once for them all (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms so), the way that has been
+   * seen to cost a doc least (`costs`). A doc with nothing in a part may have no text for it. */
   function ask(view: string, which: number[], docs: { who: Who; doc: string }[]) {
     const parts = partsOf(view);
     const by = new Map<string, Map<number, string>>();
     type Asked = { part: number; who: Who; doc: string; things: string };
     // each asking names its view, for whoever reads what is asked; a thing's fields are said as their text
-    const one = (i: number, where: string) =>
-      `${i === which[0] ? `/* ${view} */ ` : ""}select ${i} part, who, doc,
-        json_group_array(json_array(kind, key, json_quote('' || json(fields))${parts[i]!.sort ? ", sort" : ""})) things
-        from (${parts[i]!.sql}) where ${where}`;
-    const cost = costs.get(view);
+    const one = (i: number, which: string) =>
+      `${i === first ? `/* ${view} */ ` : ""}select ${i} part, d.who, d.doc,
+        json_group_array(json_array(d.kind, d.key, json_quote('' || json(d.fields))${parts[i]!.sort ? ", d.sort" : ""}))
+        things from (${parts[i]!.sql}) d ${which}`;
+    const first = which[0];
+    const asked = `${view} ${which}`;
+    const cost = costs.get(asked) ?? {};
+    const tried = (Object.keys(WAYS) as Way[]).find((w) => cost[w] == null);
+    const how: Way =
+      docs.length < TOGETHER
+        ? "alone"
+        : (tried ?? (Object.keys(cost) as Way[]).reduce((a, b) => (cost[b]! < cost[a]! ? b : a)));
     const since = performance.now();
-    if (docs.length < TOGETHER || (cost?.together != null && cost.alone! < cost.together)) {
-      const q = db.query<Asked, [Who, string]>(which.map((i) => one(i, `who = ?1 and doc = ?2`)).join(" union all "));
+    if (how === "alone") {
+      const q = db.query<Asked, [Who, string]>(
+        which.map((i) => one(i, `where d.who = ?1 and d.doc = ?2`)).join(" union all "),
+      );
       for (const { who, doc } of docs) by.set(at(who, doc), new Map(q.all(who, doc).map((r) => [r.part, r.things])));
-      spent(view, "alone", since, docs.length);
-      return by;
+    } else {
+      db.run(`delete from asking`);
+      const put = db.query(`insert into asking values (?, ?)`);
+      for (const { who, doc } of docs) put.run(who, doc);
+      for (const r of db.query<Asked, []>(which.map((i) => one(i, WAYS[how])).join(" union all ")).all()) {
+        const doc = at(r.who, r.doc);
+        (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
+      }
     }
-    db.run(`delete from asking`);
-    const put = db.query(`insert into asking values (?, ?)`);
-    for (const { who, doc } of docs) put.run(who, doc);
-    const open = `doc in (select doc from asking) and who in (select who from asking) group by who, doc`;
-    for (const r of db.query<Asked, []>(which.map((i) => one(i, open)).join(" union all ")).all()) {
-      const doc = at(r.who, r.doc);
-      (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
-    }
-    spent(view, "together", since, docs.length);
+    spent(asked, how, since, docs.length);
     return by;
   }
   /** A part's text, read: once, however many docs say it (`seen`, by its hash). Said twice, a thing's first is it. */
@@ -272,9 +290,8 @@ export function catboat(db: Database, secret?: string) {
   const stamps = new Map<string, number[]>();
   const behind = (o: Open) => (stamps.get(o.view) ?? []).some((g) => g > o.gen);
   /** How many docs, past the writer's own, are told before a write is answered; more behind than that are told after,
-   * a slice at a time (`drain`), and a doc behind on many writes is asked once. */
+   * a view at a time (`drain`), and a doc behind on many writes is asked once. */
   const AT_ONCE = 32;
-  const SLICE = 50;
   const TURN = 10;
   /** Each doc a page was filled with (`page`), by whose and which, kept until its socket opens it, so it is asked
    * once, not twice (todo 158): good while nothing has been asked or written since (`gen`, `still`), and for a minute at most. */
@@ -296,8 +313,10 @@ export function catboat(db: Database, secret?: string) {
     const all = [...opened.values()].filter(behind);
     const mine = all.filter((o) => writer != null && String(o.who) === String(writer));
     const others = all.filter((o) => !mine.includes(o));
-    if (others.length > AT_ONCE) return (drain(), again(mine));
-    return again([...mine, ...others]);
+    const told = again(mine);
+    if (others.length > AT_ONCE) drain();
+    else told.push(...again(others));
+    return told;
   }
   let draining = false;
   /** Whether what is asked after a write, later, was asked: not when the store has been closed with docs still
@@ -311,24 +330,24 @@ export function catboat(db: Database, secret?: string) {
       return false;
     }
   }
-  /** Docs behind told a slice at a time, each slice after what else is waiting, until none is behind. */
+  /** Docs behind told a view at a time, after what else is waiting, until none is behind. */
   function drain() {
     if (draining) return;
     draining = true;
     setTimeout(() => {
       draining = false;
-      const all = [...opened.values()].filter(behind);
-      // slices, one after another, for a few ms at most: then what else is waiting goes first
+      // a view at a time, its docs asked once together (a view's asking costs much the same however many it is
+      // asked for), for a few ms at most: then what else is waiting goes first
       const until = performance.now() + TURN;
-      for (let n = 0; n < all.length; n += SLICE) {
-        if (!stored(() => publish(again(all.slice(n, n + SLICE))))) return;
-        if (n + SLICE < all.length && performance.now() > until) return drain();
+      for (const docs of Map.groupBy([...opened.values()].filter(behind), (o) => o.view).values()) {
+        if (!stored(() => publish(again(docs)))) return;
+        if (performance.now() > until) return drain();
       }
     });
   }
   /** Some open docs that are behind, asked again: the parts of their views stamped since each was asked, once for all
    * of a view's docs, and in a part that doesn't read as it did, each thing told where its hash isn't as it was. */
-  // what a gen's asking has read, kept for its next slice: each is known by its texts' hashes, so it is good
+  // what a gen's asking has read, kept for its next turn: each is known by its texts' hashes, so it is good
   // whatever was asked since, and is let go at the next gen
   let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
   const again = db.transaction((late: Open[]) => {
@@ -632,7 +651,7 @@ export function catboat(db: Database, secret?: string) {
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
     changed: () => void tell(),
-    /** How many open docs are behind what has been written: told after a write was answered, a slice at a time. */
+    /** How many open docs are behind what has been written: told after a write was answered, a view at a time. */
     behind: () => [...opened.values()].filter(behind).length,
     /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
     db,

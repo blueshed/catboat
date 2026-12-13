@@ -42,10 +42,11 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
 | kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
 | key         | which one of its kind it is                                                                                                                                   | HTML's `id`                       |
+| place       | where a thing stands in its doc: its query's sixth column, `sort`, where the query gives one                                                                  | SQL's `order by`                  |
 | fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                                     | `<body>`, a request's body        |
 | top         | the things of a doc that nothing in it holds                                                                                                                  |                                   |
 | secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                                        | a key                             |
-| rev         | the hash of a doc's JSON                                                                                                                                      |                                   |
+| rev         | what a doc is, said short: each thing's hash (its kind, key, place and fields) added together                                                                 |                                   |
 | the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                | `document.write()`                |
 | the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                      | a difference                      |
 | store       | an app's SQLite file                                                                                                                                          | a database                        |
@@ -97,7 +98,9 @@ websocket, unsubscribes it.
 
 The query is the only place an app says what is in a doc, who may see it, and in what order. Each doc's query is
 a view of its own, named `doc_` and the first word of the doc's name (`doc_order` answers `order/10248`,
-`order/10249`…). Asked for one who and one doc, it answers that doc's things, as that who may see them, as JSON.
+`order/10249`…). Asked for one who and one doc, it answers that doc's things, as that who may see them, as JSON. A query may give
+each thing's place, a sixth column `sort`: the doc's things are in that order. One that gives none promises no
+order.
 
 ### 3. Its JSON
 
@@ -125,7 +128,8 @@ element it is in hears the event, and makes the message from the thing's kind, i
 add is asked of the doc's element itself, with no key. While the doc's websocket is lost or its link opens nothing
 (7), its element can't be used, and a write is refused in words, never kept to be sent later. A write carries a
 mark of the page's own, and is answered with it, to that page alone: done, once what it changed has been
-published (10), or refused in words, which the doc's element says on the component that asked. What changed is
+published (10) to the writer's own open docs, and to others' where 32 or fewer are behind (more are published to
+after, a view at a time), or refused in words, which the doc's element says on the component that asked. What changed is
 never the answer: it is published, to every page alike.
 
 ### 7. The websocket
@@ -151,7 +155,10 @@ it was shown) and refuses a stale write in words.
 
 The delta is what is needed to put a doc someone has open back in sync with its query. After a write, each doc someone has open that the write
 could have changed is asked again by its query, and its JSON compared with what was last sent. Which docs a write
-could have changed is known from the queries and their JSON alone.
+could have changed is known from the queries and their JSON alone: a query is cut at its top-level `union all` into
+parts, and only the parts that read a table the write changed are asked, once for every doc of the query that is
+open, each thing kept as a hash. A part that may read the clock is asked again each minute while a doc of it is
+open, and every part after a write by another connection to the store.
 
 ### 10. The publish
 
@@ -159,7 +166,8 @@ A doc's delta is published to the doc, the topic each page that subscribed to it
 thing whole, or gone. The topic is the doc and its who, because the query answers each who as
 they may see it. A thing held inside another is published where it stands. A thing new at the doc's top says where it stands
 among the others, as its query orders them (2): after the thing before it, or first (`after`), and nothing where
-it is last. The last message of a delta carries the doc's `rev` after it. Each is known from the query, and none
+it is last; and, where the query gives each thing's place (2), so does a thing whose place changed. The last
+message of a delta carries the doc's `rev` after it. Each is known from the query, and none
 is asked of the app.
 
 ### 11. The DOM change
@@ -168,7 +176,7 @@ A message changes the elements of its thing wherever they stand in the doc: a ne
 has its attributes and children set as the mapping (4) says, and one gone is removed. An attribute that says what
 it said is not touched; one drawn from a field no longer said is taken away, and any other (the page's, the
 element's own) is left. A new thing at the doc's top is put where the publish says it stands, and
-last where it says nothing. A doc sent whole is put right by key, in place: each thing kept where it can be and
+last where it says nothing; one already there that it says stands elsewhere now is moved there. A doc sent whole is put right by key, in place: each thing kept where it can be and
 drawn, in the order it says, and one no longer there removed. Nothing is emptied, so what someone is typing, a
 dialog and where the page is scrolled stay.
 
@@ -235,7 +243,10 @@ circle; on a thing a doc says twice differently; on a row pointing at one that i
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
 fail it. The copy seals by a secret of its own, so nothing sealed in the store opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
-twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105).
+twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105). It
+says too how each doc's query is asked (9), and fails on none of it: its parts, or why it is one; that it gives no
+place; that it may read the clock; each table a part reads row by row to be asked for one doc; and how many parts
+a write to each table asks again.
 
 ### 4. The frame
 

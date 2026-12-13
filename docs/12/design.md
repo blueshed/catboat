@@ -161,6 +161,25 @@ Gemini and Claude agree on each.
    full-text index (FTS5, in Bun's SQLite here), and reminders (the clock's timer).
 7. Narrowing by key, if 6 measures the ceiling.
 
+## Built
+
+On the branch `claude/fervent-turing-dq2wvd`, 13 Dec 2026 (Peter: "YES", then "fine", to finishing the plan),
+each step under its CHANGELOG line:
+
+1. Todos 155 and 159; 2. todos 156, 157 and 158.
+2. `sort`, and rev from the things' hashes and places. Not who as text: todo 165.
+3. Kept per thing, branches (parts) by `explain`, `asking` for the docs asked together, the writer first with one
+   counter (`gen`), the clock's and others' timers. Others behind are told a view at a time, not in slices of 50:
+   a view's asking costs much the same however many docs it is asked for, so slices asked it again for each (all
+   told at 1,000 people took 2 to 4 times as long). Asked together, a view is joined to `asking`, or so and by who
+   first, whichever has been seen to be quicker for it. A doc asked by what it shows (a week, a search) is not
+   built: `docs/deferred.md` §2. A thing held in another doesn't move when its place changes: todo 167.
+4. The trial's health, in `tried`. What a write to each table costs is said in parts asked, not timed.
+5. Not built: todo 166.
+6. Narrowing by key: todo 12, weighed after 6.
+
+What it measures is `tests/bench/results.md` and `bun run bench`.
+
 ## What the plan's review added
 
 Claude's review of [gemini-plan.md](gemini-plan.md), each point agreed by Gemini:

@@ -1,5 +1,5 @@
 // One counter, the writer first, and the timers (`docs/12/design.md`, its fourth step): a write is answered once the
-// writer's own open docs are told, and the others, when many are behind, follow a slice at a time; while a doc is
+// writer's own open docs are told, and the others, when many are behind, follow a view at a time; while a doc is
 // open, a part that reads the clock is asked again each minute, and a write by another connection is seen within a
 // second. Each with a store of its own.
 import { Database } from "bun:sqlite";
@@ -36,7 +36,7 @@ const caught = (db: Database) => {
 };
 afterEach(() => void jest.useRealTimers());
 
-test("the writer is told first; with many others behind, they follow a slice at a time", async () => {
+test("the writer is told first; with many others behind, they follow, a view at a time", async () => {
   const { db, s } = start(":memory:", 80);
   for (let who = 1; who <= 80; who++) s.open(who, "list");
   // the writer's own doc alone is told before the write is answered: 79 others are behind

@@ -16,22 +16,28 @@ What each version of lightsail changes, newest first; how a line is written is [
   with the thing it now comes after, and the page moves it there; one whose place is kept isn't moved, though it
   moves from one part to another (`tests/core/sort.test.ts`).
 - A write is answered once the writer's own open docs are told (`docs/12/design.md`, its fourth step). If 32 or
-  fewer others are behind, they are told before it too; more, and they follow a slice of 50 at a time, for 10 ms a
-  turn, a doc behind on many writes asked once (`gen`, one counter: each part of a view is stamped with the one it
+  fewer others are behind, they are told before it too; more, and they follow a view at a time, for 10 ms a turn,
+  a doc behind on many writes asked once (`gen`, one counter: each part of a view is stamped with the one it
   was last written at, each open doc keeps the one it was last asked at). Asked together, a view's part is joined
-  to the docs being asked (`asking`, a temp table), not to every one open. While a doc is open, a write by another
+  to the docs being asked (`asking`, a temp table), not to every one open; and of the ways to ask (alone, joined,
+  joined and by who first) the quickest each has been seen to be, for the view and the parts asked, is taken, each
+  way tried once (bookings at 1,000 people asked together took 22 s as it was asked before, and takes 2). While a doc is open, a write by another
   connection is seen within a second, and a part that may read the clock (`current_time` and the like, or a date
   function: `explain` doesn't say what one is asked of) is asked again each minute. `bun run bench`, 1,000 people
-  with a list open: a write is answered in 2 ms where it was 15 to 104; every doc is told in 23 to 120 ms, where it
-  was 15 to 104 (`behind()` says how many are still to be told; the bench waits for none).
+  with a list open: a write is answered in 1 to 2 ms where it was 15 to 104; every doc is told in 12 to 106 ms (the
+  bench waits for `behind()`, how many are still to be told, to be none). `tests/bench/results.md` is run again.
 - An assembly's trial says, in `tried`, how each doc view of the store after it is asked (`docs/12/design.md`, its
   fifth step; `health` in `touched.ts`), and fails nothing for it: each view's parts, or why it is one where it says
   `union`; that it gives no `sort`; that it may read the clock; each table a part reads row by row to be asked for one
   doc, by SQLite's plan with what it knew of the tables' sizes forgotten; and how many parts a write to each table
   asks again. What a write to each table costs is said so, in parts asked, not timed. It found that every doc of
   every app read all of `member_link` to be asked for one person (an agent's who, `'agent/' || id`, had no index):
-  `members.sql` now makes one (`link_agent`), and `bun run bench`'s 1,000 people opening one shared list take 4 s,
-  where they took 42.
+  `members.sql` now makes one (`link_agent`), and `bun run bench`'s 1,000 people opening one shared list take 3 s,
+  where they took 40 to 48.
+- `docs/spec.md` and `docs/guide.md` say what the plan built: a thing's place (`sort`, a word: place), the write
+  answered once the writer's own docs are told, the delta asked by parts, and the trial's health.
+  `docs/12/design.md` says what was built of it, and what wasn't: who as text (todo 165), the examples grown in
+  blank and measured (166), and a thing held in another moved when its place changes (167).
 
 ## [0.3.0] - 2026-12-13
 

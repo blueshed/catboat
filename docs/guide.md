@@ -40,7 +40,8 @@ fields, or `"fields": null` when it has gone. A message from a page loaded befor
 be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
-published, or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
+published to the writer's own open docs (and others', where 32 or fewer are behind; more are told after it, a
+view at a time for 10 ms a turn, and `s.behind()` says how many are still to be told), or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
 in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
 in `#said`, for a few seconds, and then it fades and goes.
@@ -49,11 +50,22 @@ with the doc's `rev`; the last message of every change carries it too. A page th
 arrived filled, or its socket came back) opens it with its `rev`, and is told nothing if it still holds, or
 `{ "doc", "rev", "things": […] }`, its top whole, which the page puts right by key where it stands.
 
-After a write, a doc someone has open is asked again only if its view reads a table the write changed
-(`src/touched.ts`): SQLite's own plan of the view (`explain`) says which tables it reads, and a temp trigger on
-each table notes the write. The app says nothing of it. When the store's shape changes, or another connection
-has written to it (`pragma data_version`), every open doc is asked. What it saved is in the [history](history.md); which docs a
-changed row can reach, not only its table, is todo 12.
+After a write, a doc someone has open is asked again only where its view reads a table the write changed
+(`src/touched.ts`). A view is cut at its top-level `union all` into parts (not where it starts with `with`, says
+plain `union`, `intersect` or `except`, or ends with `order by` or `limit`), and SQLite's own plan of each part
+(`explain`) says which tables it reads; a temp trigger on each table notes the write. Each part that reads one is
+asked as one text a doc (`json_group_array`), for every open doc of the view together (joined to the temp table
+`asking`, or so and by who first) or each alone, whichever has been seen to cost a doc least for those parts. A part whose text hashes as it did is passed
+over unread; in one that doesn't, each thing whose hash isn't as it was is told. What is kept of an open doc is a
+hash for each thing, in the process; its `rev` is those added, modulo 2^64. A doc where a thing holds another is
+kept whole (`src/delta.ts`). The app says nothing of it. When the store's shape changes, or another connection
+has written to it (`pragma data_version`, also looked at each second while a doc is open), every part is asked; a
+part whose plan calls a date function or `current_time` and the like is asked again each minute while open.
+
+A view may give a sixth column, `sort`, each thing's place: the doc is opened and filled in that order, whichever
+part says a thing, and a thing whose place changed is told with the thing it now comes `after`, and moved there.
+Without it, a doc is in the order its parts give, and promises no other. Which docs a changed row can reach, not
+only its table, is todo 12.
 
 ### Things in things
 
@@ -274,7 +286,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything): as
   approving it would, and a start after it. It is tried once its write is answered (the server's next turn, never
   inside the write), and again only when its code changes or another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
-  fails; any rows lost; the tables it makes. One that fails isn't approved until it is written again. A draft's SQL
+  fails; any rows lost; the tables it makes; and how each doc view is asked (`health` in `src/touched.ts`): its parts,
+  `sort`, the clock, each table a part reads row by row for one doc (by SQLite's plan, its tables' sizes
+  forgotten), and the parts a write to each table asks again. One that fails isn't approved until it is written again. A draft's SQL
   runs over every member's rows there, so the copy seals by a throwaway secret, and the words say only what the
   SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
   doesn't say".
