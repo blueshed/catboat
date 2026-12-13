@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing
   by thing, before its hash was looked at. And a view's docs are asked alone or together by what each has been seen
   to cost a doc (asking alone is timed as each is opened), where three or more were always asked together: one list
