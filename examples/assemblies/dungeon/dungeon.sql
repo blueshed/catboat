@@ -61,8 +61,8 @@ create view doc_dungeon (who, doc, kind, key, fields) as
 select a.who, 'dungeon', 'a-square', s.x || ',' || s.y,
     json_object('x', s.x, 'y', s.y, 'ground', s.ground, 'open', s.open, 'locked', s.locked, 'prop', s.prop,
       'lit', a.agent or v.x is not null,
-      'here', (select json_group_array(json_object('kind', 'a-piece', 'key', p.id, 'fields', json(p.fields)))
-        from shown_piece p where p.who = a.who and p.x = s.x and p.y = s.y))
+      'here', json((select json_group_array(json_object('kind', 'a-piece', 'key', p.id, 'fields', json(p.fields)))
+        from shown_piece p where p.who = a.who and p.x = s.x and p.y = s.y)))
   from asks a join square s left join sight v on v.member = a.member and v.x = s.x and v.y = s.y
   where a.agent or v.x is not null or exists (select 1 from seen e where e.member = a.member and e.x = s.x and e.y = s.y)
 union all

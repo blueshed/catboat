@@ -18,6 +18,9 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
 
 ## Before
 
+- The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
+  macOS's, and a test can pass on one alone: 0.3.2 and 0.3.3 were tagged while Linux failed (the dungeon's held
+  pieces arrived as text there), seen only after.
 - `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` is mended or made a todo, and the
   CHANGELOG says which.
 - What goes live (step 4) has been reviewed (`reviewing-catboat`): the last review's commit, and the mends after it.
