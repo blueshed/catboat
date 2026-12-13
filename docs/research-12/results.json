@@ -1,0 +1,950 @@
+{
+  "survey": {
+    "systems": [
+      {
+        "name": "DBSP theory (Budiu, Chajed, McSherry, Ryzhyk, Tannen; PVLDB 16(7) 1601-1614, VLDB 2023 best paper)",
+        "covers": "Any query built from operators over Z-sets (rows with integer weights): selection, projection, map, union all, difference, joins and cartesian products, distinct, group by with aggregates, and recursion (nested fixpoints). Correlated subqueries get no rule of their own: they are decorrelated into joins, aggregates and antijoins first, and then the ordinary rules apply.",
+        "how": "The incremental form is Q^\u0394 = D \u2218 \u2191Q \u2218 I (integrate the input changes, run Q, differentiate). There is a chain rule, (Q1\u2218Q2)^\u0394 = Q1^\u0394 \u2218 Q2^\u0394, so a query is made incremental one operator at a time. A linear operator is its own incremental form (Q^\u0394 = Q): selection, projection, json-building maps, union all and flatmap/unnest. A join is bilinear: \u0394(a\u22c8b) = \u0394a\u22c8\u0394b + a_before\u22c8\u0394b + \u0394a\u22c8b_before. Work is proportional to the change, but each join input's integral (an indexed copy of the relation, a 'trace') has to be stored. Distinct is not linear. Its incremental operator (H) reads the integral of its input and emits a row only where that row's multiplicity crosses zero. Group by recomputes only the groups whose key appears in the change, reading the integral for those keys. Recursion becomes a nested circuit that reaches a fixpoint at every outer step.",
+        "outside": "Nothing in the algebra is left out. The limits are the compiler front end (Feldera) and memory: every join and every aggregate keeps its integrated input.",
+        "fits_catboat": "This is the algebra catboat needs, applied to one projection. catboat does not need \u0394view, only the (who, doc) pairs of the rows in it with nonzero weight. That projection is linear, so it distributes over a doc_ view's union all branches. For each branch that joins tables T1..Tn, the reach of a changed row in Ti is the branch with Ti replaced by that row (old and new), run against the other tables. DBSP's stored integrals, a_before and b_before, are catboat's own tables and indexes as SQLite holds them, so catboat keeps no state. The \u0394a\u22c8\u0394b term matters only when two tables a branch reads (or one table read twice) change in the same write. SQLite row triggers already split a write into one-row steps, and the step deltas telescope to the whole, so evaluating each step against the state at that step is exact. Signs do not matter for reach, so distinct, aggregates and antijoins (NOT EXISTS, EXCEPT) reach the same (who, doc) as their input: the rows, groups or outer rows that share the changed row's key. A doc's own ORDER BY or LIMIT, or a window over its rows, does not move a row to another (who, doc), so the reach is unchanged.",
+        "sources": [
+          "https://www.vldb.org/pvldb/vol16/p1601-budiu.pdf (fetch refused: host not in the session's allowed network)",
+          "https://arxiv.org/abs/2203.16684 (fetch refused: arxiv.org not in the session's allowed network)",
+          "https://www.feldera.com/assets/files/dbsp-linkedin24-f3efb627cca0fd154752d330766a3991.pdf (search snippet only)",
+          "https://arxiv.org/pdf/2411.08274 (Flo; search snippet on bilinearity only)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Counting and DRed (Gupta, Mumick, Subrahmanian, 'Maintaining Views Incrementally', SIGMOD 1993, pp. 157-166)",
+        "covers": "Counting covers non-recursive views under set or bag semantics: select, project, join, union, negation and aggregation. DRed (delete and rederive) covers recursive views, with negation and aggregation allowed.",
+        "how": "Counting stores, for each view tuple, the number of its derivations. The delta rule for a join has one term per occurrence of a changed relation: \u0394(P\u22c8Q) = \u0394P\u22c8Q_old + P_new\u22c8\u0394Q. One side is read in its old state and the other in its new state, so the cross term is counted once. The signed counts are added, and a tuple whose count reaches 0 is deleted. The same rule covers self-joins, because each occurrence of the relation gets its own term. Negation and aggregation are maintained through counts on the subquery and on each affected group (the group detail is from memory). DRed first overdeletes everything derivable from the deleted facts, seminaively, from the changed tuples. It then rederives the overdeleted facts that still have another derivation, and then adds the new derivations.",
+        "outside": "Counting does not handle recursive rules (counts can grow without bound), which is why DRed exists. There is no other fallback.",
+        "fits_catboat": "The per-occurrence rule is the one catboat needs where a branch reads the same table twice, or reads two tables changed in the same write. Evaluated after the write, substitute \u0394Ti in one occurrence at a time, and read every other occurrence as 'T \u222a old rows of T'. That state contains both T_old and T_new, so the result is a sound superset that covers the cross term. catboat needs no counts: a 'could read differently' set has no sign, so negation and aggregation reach the same keys as the positive form. DRed's overdelete phase is in effect a reach computation for a recursive CTE: the fixpoint seeded from the changed row. That is sound, but it can be as large as the whole closure. For recursive views, the table-level fallback is the realistic choice.",
+        "sources": [
+          "https://researchr.org/publication/GuptaMS93 (search snippet)",
+          "https://www.springerprofessional.de/doi/10.1145/170036.170066 (search snippet)",
+          "https://arxiv.org/pdf/1711.03987 (search snippet: counting cannot handle recursive rules)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Feldera SQL-to-DBSP compiler",
+        "covers": "Almost all of the SQL it accepts is maintained with no hint from the user: SELECT/WHERE/projection, UNION (ALL), INTERSECT, EXCEPT, every join type, GROUP BY/HAVING with aggregates, DISTINCT, UNNEST, VALUES, PIVOT, window/time functions (HOP, TUMBLE), subqueries (correlated ones are decorrelated by Calcite), and recursive and mutually recursive views declared with DECLARE RECURSIVE VIEW (marked as subject to change). An older intro page still says recursion is unsupported; it looks out of date.",
+        "how": "Apache Calcite parses, validates and decorrelates the SQL into relational algebra. Feldera's engineers have contributed to Calcite's decorrelator. Each operator is lowered to a DBSP circuit, and the incremental circuit is derived with the chain rule, linearity and the bilinear join rule. Optimizations then remove or merge distincts and integrals. The pipeline keeps indexed integrals (traces) for every join and aggregate input, and emits each view's change stream as weighted rows (+1/-1).",
+        "outside": "It does not re-run queries. A construct outside the supported set is refused at compile time (the docs keep a page of unsupported operations). Non-deterministic functions are handled specially (from memory: NOW is modelled as an input stream).",
+        "fits_catboat": "As a system it does not fit: it is a separate Rust runtime that keeps its own copy of the state, and catboat runs on Bun and bun:sqlite only. Its shape is the one deferred 122 asks for. A view such as doc_list is maintained once for every value of who, and one evaluation of a change yields the changed rows for all (who, doc) pairs together, routed afterwards by column. It also shows how much decorrelation reaches: correlated subqueries in doc_ views (for example a json_group_array of items in fields) become a join and a group by on the correlation key. Their reach is then the outer rows whose correlation column equals the changed row's.",
+        "sources": [
+          "https://docs.feldera.com/sql/recursion/ (search snippet)",
+          "https://feldera.com/blog/recursive-sql-queries-in-feldera (search snippet)",
+          "https://docs.feldera.com/sql/unsupported-operations/ (listed in search, not fetched)",
+          "https://apache.googlesource.com/calcite/+/c49792f9c72159571f898c5fca1e26cba9870b07 (Calcite decorrelator fix by a Feldera committer; search snippet)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Rocicorp Zero (ZQL over a SQLite replica in zero-cache)",
+        "covers": "Only ZQL, not SQL: one table's rows filtered by where (comparisons, and/or, and whereExists over declared relationships, which can be nested), related() hierarchical joins over relationships declared in the schema, orderBy, limit and start. From memory: no group by or aggregates, no union, no arbitrary SQL joins.",
+        "how": "Postgres is replicated by logical replication into a SQLite replica that the view-syncers read. Each query compiles to a pipeline of operators (filter, join, exists, take, fan-out/fan-in for OR), and hydration runs it once against the replica. Each replicated change after that is pushed through every pipeline that reads its table. A join or exists operator fetches the related rows from the SQLite replica by index, so it learns which parent rows a changed child row reaches; it emits a 'child' change under an unchanged parent. Take keeps its bound and fetches again when a row is removed. A planner chooses between a regular join and a flipped one, iterating the more selective side (automatic since 2026-06-27, per its bug tracker).",
+        "outside": "Other query shapes are not accepted. Permissions are applied per user: a named query and its arguments are resolved to ZQL by the app's own server endpoint, with the user's context. Pipelines are shared only within a client group (one browser profile). Its status page says many users running the same query duplicate all that work on the server. That is deferred 122's problem, left unsolved there.",
+        "fits_catboat": "Closest in architecture: live queries over SQLite for many clients, with each row change pushed through each query's operators and the other side of each join read from SQLite by index. Its join and exists operators are, in practice, 'a doc_ branch with one table replaced by the changed row, the rest looked up by index'. The join keys Zero is told in its schema are in catboat's views already (ON and WHERE equalities such as item.list = sees.list), so catboat can take them from the SQL. Its pipeline per query per client group is not a model for 122: it is the cost 122 measures (23 s a write).",
+        "sources": [
+          "https://zero.rocicorp.dev/docs/deployment (search snippet)",
+          "https://zero.rocicorp.dev/docs/zql (search snippet)",
+          "https://bugs.rocicorp.dev/p/zero/issue/3475 (search snippet)",
+          "https://zero-docs-dgp86h464.preview.rocicorp.dev/docs/status (search snippet: queries shared within a client group, not across)",
+          "https://www.mintlify.com/rocicorp/mono/advanced/zql-engine (unofficial mirror; search snippet)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Materialize",
+        "covers": "Nearly all of the PostgreSQL-dialect SELECT: inner, outer and lateral joins, union and union all, group by with aggregates, distinct, top-k, every correlated subquery (each must be decorrelated, because there is no fallback), and, from memory, WITH MUTUALLY RECURSIVE.",
+        "how": "SQL is lowered to HIR, decorrelated (Exists and Select are rewritten; there is no explicit apply operator), then lowered to MIR and LIR and run on Differential Dataflow over Timely, with updates as (data, time, diff) triples. Arrangements are indexed, multiversioned collections that queries can share. An n-way join runs either as binary joins, which keep intermediate arrangements, or as a delta join: one dataflow path per input, in which that input's changes are joined in turn against the other inputs' existing arrangements, with no state kept between them. Logical times order the paths, so a change in two inputs at once is counted once. Group by and distinct are reduce operators that keep state per key.",
+        "outside": "A query it cannot plan is refused (for example temporal functions outside mz_now() filters). A one-off SELECT runs as a transient dataflow. A view is maintained once, and clients SUBSCRIBE to it and filter what they get.",
+        "fits_catboat": "A delta join is the recipe for a doc_ branch. For a changed row in table T, take a path that starts at T's change and joins it in turn against the other tables through their indexes; SQLite's indexes are the arrangements, and nothing is kept. It needs a usable index on each join key the path follows, which catboat's foreign-key columns usually have; where one is missing, the path scans. Materialize decorrelates everything because it has no fallback. catboat does have one (today's table-level answer), so it can stop at the shapes it can decorrelate safely: equality-correlated subqueries.",
+        "sources": [
+          "https://materialize.com/blog/delta-joins/ (search snippet)",
+          "https://materialize.com/docs/overview/arrangements (search snippet)",
+          "https://scattered-thoughts.net/writing/materialize-decorrelation (search snippet: must decorrelate everything, no nested-loop fallback)",
+          "https://people.csail.mit.edu/malte/pub/drafts/2019-kpg.pdf (shared arrangements; search snippet)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Noria (OSDI 2018), its multiverse extension (HotOS 2019), and ReadySet",
+        "covers": "Noria covers parameterized SQL: selects with inner and left joins, filters, group by with aggregates, top-k and union, with parameters in WHERE used as lookup keys. ReadySet supports a narrower subset: inner and left joins, some aggregates (restricted with a parameterized IN), equality parameters in CNF WHERE (inequality is experimental), and correlated subqueries only as LATERAL on the right side of a join. It supports no scalar subqueries in SELECT and no UNION, INTERSECT or EXCEPT.",
+        "how": "All queries compile into one shared dataflow graph, with common subexpressions merged. Base-table writes flow down as deltas, and each join looks up the other side's state by key. Leaf readers are keyed by the query's parameters. State is partial: only keys that someone has read are materialized. A miss sends an upquery up the graph, recursively to the base tables if need be. Eviction drops keys, and later updates for an evicted key are dropped. Multiverse databases add per-user universes: the base universe is shared, policy operators sit where dataflow crosses into a user's universe, and universes are made on demand (5,000 were tested).",
+        "outside": "ReadySet proxies any query it cannot cache to the upstream database, so it is answered fresh, uncached. Noria refuses unsupported SQL.",
+        "fits_catboat": "Three ideas fit. (1) Readers keyed by parameter: who and doc are the parameters of a doc_ view, and catboat's heard table is the reader's set of keys that are present. A computed reach intersected with heard is Noria's rule that an update for a key nobody holds is dropped. (2) One dataflow for all parameter values: one write's change is worked out once and routed to every holder of the key, which is deferred 122's shape. (3) Multiverse sharing: in doc_list, a row's json_object for an item does not depend on who; only the asks/sees joins do. So the reach query can return every (who, doc) an item change reaches in one indexed query, and the fields need not be computed per person. ReadySet's lack of UNION is a limit catboat cannot accept, since every multi-kind doc_ view is a union all. Its proxy fallback is the same as catboat's table-level fallback.",
+        "sources": [
+          "https://www.usenix.org/conference/osdi18/presentation/gjengset (search snippet)",
+          "https://pdos.csail.mit.edu/papers/jfrg:thesis.pdf (search snippet)",
+          "https://par.nsf.gov/servlets/purl/10129007 (Towards Multiverse Databases; search snippet)",
+          "https://blog.acolyer.org/2019/06/17/towards-multiverse-databases/ (search snippet)",
+          "https://docs.readyset.io/reference/features/queries (search snippet)",
+          "https://docs.readyset.io/concepts/efficiency (search snippet)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "pg_ivm (PostgreSQL extension, immediate IVM)",
+        "covers": "Select-project; inner joins, self-joins included; outer joins since 1.13 (October 2025: simple equijoins only, join columns in the target list, no aggregates or subqueries); DISTINCT; count, sum, avg, min and max with group by; simple subqueries in FROM; simple CTEs; EXISTS subqueries in WHERE only, with the outer columns they use in the target list. Not supported: UNION, INTERSECT, EXCEPT; CTEs or subqueries containing aggregates or DISTINCT; non-immutable functions; system columns; from memory also window functions, ORDER BY/LIMIT, HAVING and recursive CTEs.",
+        "how": "create_immv builds a table with a hidden __ivm_count__ column (the counting algorithm's multiplicity) and puts AFTER statement triggers on each base table, which receive the old and new rows as transition tables. The view's query is rewritten with the changed table replaced by its transition rows and run against the live tables. Where the table is read twice, or several tables changed, the pre-statement state is rebuilt as the table minus the new rows plus the old ones. The result is merged into the view: counts go up or down, and rows at zero are deleted. Aggregates are kept with counts and sums, and min/max are recomputed for an affected group after a deletion.",
+        "outside": "create_immv refuses the view. There is no fallback.",
+        "fits_catboat": "Closest in method: SQL to SQL, and it is what catboat would do. Substitute the changed rows for one table in the view's own query, run the rest against the live tables and their indexes, and project to (who, doc). catboat keeps no IMMV table and no counts, because it asks only for reach. pg_ivm's lack of UNION does not apply to reach: union all is linear, so each branch's reach is computed and the results unioned. Its pre-state rebuild (T_old = T_new - new + old) is the batch form of the \u0394a\u22c8\u0394b term. Tried here in bun:sqlite 3.53.4 on :memory:: a CTE named like a table shadows it in a query whose CTE body says main.<table> (`with item as (select * from main.item union all select * from temp.old_item) select * from item` returned the live rows plus the old one), and WITH works inside a temp trigger body. An outer CTE does not reach into a view's body, though: `with item(id, list) as (select 99, 0) select * from v` still read the table. So substitution has to be done on the view's SQL text from sqlite_master, branch by branch, which needs at least a tokenizer that splits top-level union all and finds each table reference. A branch that reads the changed table twice needs substitution per alias, not a CTE, and falls back until then. Nothing was built or measured beyond these checks.",
+        "sources": [
+          "https://docs.byteplus.com/id/docs/RDS_for_PG/pg_ivm (mirror of pg_ivm docs; search snippet)",
+          "https://www.postgresql.org/about/news/pg_ivm-113-released-3159 (search snippet)",
+          "https://www.postgresql.eu/events/pgconfeu2024/sessions/session/5748/slides/588/PGConf.EU.2024_pg_ivm.pdf (search snippet)",
+          "https://wiki.postgresql.org/wiki/Incremental_View_Maintenance (listed in search)"
+        ],
+        "from_memory": true
+      },
+      {
+        "name": "Convex read sets",
+        "covers": "Every query function, in TypeScript, not SQL. Its reads are db.get(id) and db.query(table).withIndex(range).filter(...). Coverage is complete; its precision is only as fine as the index ranges the query actually read.",
+        "how": "While a query runs, Convex records its read set: each document read by id, and for each index it used, the key interval it scanned. A bare query on a table, or a .filter() with no index, reads the whole table, because filter runs after the read. When a mutation commits, the index keys of each written document (old and new) are checked against every subscription's read set through an interval index; a 'treap-based subscription engine' optimization is noted in its changelog for November 2025. Every subscription whose ranges overlap is re-run in full, and the new result is sent. The same read sets give serializable optimistic concurrency control: a transaction aborts if a concurrent write falls in its read set. From memory: results are cached by function, arguments and auth identity.",
+        "outside": "No query is left out. An unindexed read is invalidated by any write to its table, which is table level, like catboat today. Results are never maintained incrementally, only re-run. A query that reads the caller's identity is subscribed and re-run per user, so there is no asking once for many.",
+        "fits_catboat": "It answers the same question catboat asks ('could this doc now read differently?') without delta algebra, from the index ranges a run walked. SQLite does not expose the keys a statement sought (scanstatus gives counts, not keys), so catboat cannot record a read set at run time without rewriting the view. Static derivation gives the same intervals: each equality in a branch's ON/WHERE (item.list = sees.list, sees.who = asks.member) names the index key a (who, doc) reads, and the delta-substitution query computes that membership from the changed row's side. Convex's precision lesson carries over: a branch that reaches a table with no equality join to the who/doc side reads the whole table, and its reach is every open doc of that view, as now.",
+        "sources": [
+          "https://discord-questions.convex.dev/m/1181762550971515020 (Convex engineer on read ranges; search snippet)",
+          "https://stack.convex.dev/how-convex-works (search returned the introduction only)",
+          "https://docs.convex.dev/database/advanced/occ (search snippet: read set, serializability)",
+          "https://ship.convex.dev/changelog/treap-subscription-engine-optimization (title only)",
+          "https://stack.convex.dev/queries-that-scale (search snippet)"
+        ],
+        "from_memory": true
+      }
+    ],
+    "recommendation": "What was and was not done. WebSearch worked; WebFetch was refused. arxiv.org and www.vldb.org do not resolve in this session (outside its allowed network), so the DBSP and Gupta-Mumick-Subrahmanian papers were not read, and after those two failures no further fetches were tried. Every entry therefore rests on search-result snippets and memory, and all are marked from_memory. To read the papers, arxiv.org and www.vldb.org have to be allowed in the session's network settings. No GitHub repository was read. No file in the repo was changed. The only commands run were three bun -e checks on :memory: in bun:sqlite 3.53.4.\n\nHow the theory applies to catboat's question. catboat needs only the (who, doc) pairs that one changed row could reach, which is the projection \u03c0_{who,doc} of \u0394view, and that projection is linear. A doc_ view is a union all of branches, so its reach is the union of the branches' reaches. Each shape in turn:\n- Selection, projection and json_object are linear, so the reach of a branch with no join is the changed row itself, projected through the branch's who and doc expressions (which may be computed, as in 'list/' || i.list).\n- A join is bilinear (DBSP; counting before it). For one changed row in table T, the reach is the branch with T replaced by that row's old and new values, the other tables read live by index. A row trigger makes each write a run of one-row steps, and the per-step differences telescope to the whole, so evaluating each step against the state at that step is exact.\n- Several changed tables in one write, evaluated after it, need the cross term \u0394a\u22c8\u0394b. Replace one changed table at a time with its \u0394, and read the others as 'T \u222a old rows of T'. That is a sound superset: it is pg_ivm's pre-state rebuild and the counting algorithm's term per occurrence.\n- A self-join (one table read twice) needs that substitution per alias.\n- The cross join with who (asks) is just another join input. The reach query yields every who at once.\n- Group by and aggregates: reach has no sign, so a change reaches only its group. If who and doc come from the grouping columns, the reach is the substituted input projected to those columns. Distinct is the same.\n- Correlated subqueries, once decorrelated, are a join or antijoin plus a group by on the correlation key, as Feldera and Materialize do it. With an equality correlation, the reach is the outer rows whose correlation column equals the changed row's. EXISTS and NOT EXISTS reach the same rows. Otherwise, fall back.\n- json_each is a lateral function over the row it reads, so it is linear in that row. Note that touched.ts treats a virtual-table open (VOpen) as blind; whether json_each shows one was not checked.\n- ORDER BY, LIMIT, or a window within a doc does not move a row to another doc, so reach is unchanged.\n- Recursive CTEs need a fixpoint seeded from the changed row (DRed's overdelete step). That is sound but unbounded, so keep the table-level fallback.\n\nWhat to take from the systems. pg_ivm's method fits best: SQL to SQL, with the changed rows substituted for one table in the view's own query and the rest run against live tables. catboat drops its counts and materialized table, since reach needs neither. Materialize's delta joins confirm the plan for a branch with no kept state: SQLite's indexes stand in as the arrangements. Zero confirms the architecture: SQLite, many clients, operators that look rows up by index. Zero's docs also say its pipelines are not shared across users, which is the cost deferred 122 measures. Noria, ReadySet and Feldera show the shape 122 asks for: one evaluation for every value of the parameter, routed to whoever holds the key. heard is that key set, and a reach intersected with heard is Noria's 'drop updates to keys nobody holds'. Convex shows the run-time alternative (read sets of index ranges, re-run on overlap). SQLite does not expose the keys a statement sought, so the static equalities in ON/WHERE are catboat's way to the same intervals.\n\nMeasured here (bun:sqlite 3.53.4, :memory:). A CTE named like a table shadows it, and its body can still say main.<table>. WITH works inside a temp trigger body. An outer CTE does not reach into a view's body. So the reach query must be built from the view's SQL text in sqlite_master, one union all branch at a time. That needs at least a tokenizer that splits the top-level union all and finds the table references, with substitution per alias where a table is read twice. A branch it cannot handle (recursion, non-equality correlation, a table read twice before alias substitution exists) falls back to today's table-level answer.\n\nNone of this has been checked against the oracle or the bench; that is part 3's to do."
+  },
+  "catalogue": {
+    "views": [
+      {
+        "file": "src/members.sql + src/members.rules.sql (doc_members = members; in lists, aisles, spec, tasks, blank)",
+        "view": "doc_members",
+        "tables": ["member", "member_link"],
+        "shapes": [
+          "union all",
+          "cross join with who",
+          "who relation (asks, me)",
+          "left join",
+          "selection",
+          "strftime('now')"
+        ],
+        "derivable": "partly",
+        "how": "r = the changed row (old row before the write, new row after); who(m) = select who from asks where member = m. member, columns id/agent/inviter as asks and me: select who, 'members' from asks where member = r.id. member, any column, as m or i (cross join): ('*','members'). member_link as asks: ('agent/'||r.id,'members') where r.label is not null. member_link as l, own link, path: ('*','members') where r.label is null. a-link branch: (r.who,'members') where r.label is not null. Cannot be had from any write: an a-link's 'ended' turns at its until through strftime('now'), with no write. Today's table-level answer misses this too. Oracle, 1,000 writes: 0 missed (lists: 4,735 docs changed; reach asked 8,234; table-level 20,064)."
+      },
+      {
+        "file": "examples/lists/lists.sql",
+        "view": "doc_lists",
+        "tables": ["list", "member", "member_link", "share"],
+        "shapes": ["join (asks, a_list, sees)", "union (sees)", "who relation", "json_object"],
+        "derivable": "yes",
+        "how": "member as asks (id): select who, 'lists' from asks where member = r.id. member_link: ('agent/'||r.id,'lists') where r.label is not null. member as maker m (id, name): select a.who,'lists' from list l join sees s on s.list=l.id join asks a on a.member=s.who where l.maker=r.id. list as sees (id, maker): select who,'lists' from asks where member=r.maker. list as l (id, name, maker): select a.who,'lists' from sees s join asks a on a.member=s.who where s.list=r.id. share as sees (list, member): select who,'lists' from asks where member=r.member. Oracle: 0 missed; changed 1,839, reach 2,028, table-level 44,605."
+      },
+      {
+        "file": "examples/lists/lists.sql",
+        "view": "doc_list",
+        "tables": ["item", "list", "member", "member_link", "share"],
+        "shapes": ["union all (3 branches)", "join", "who relation", "doc name from the row's key", "json_object"],
+        "derivable": "yes",
+        "how": "member as asks (id): (who(r.id), '*'). member_link: ('agent/'||r.id,'*') where r.label is not null. member as maker (id, name): select a.who,'list/'||l.id from list l join sees s on s.list=l.id join asks a on a.member=s.who where l.maker=r.id. member as sharer (id, name): select a.who,'list/'||h.list from share h join sees s on s.list=h.list join asks a on a.member=s.who where h.member=r.id. list as sees: select who,'list/'||r.id from asks where member=r.maker. list as l: ('*','list/'||r.id). share as sees: select who,'list/'||r.list from asks where member=r.member. share as h: ('*','list/'||r.list). item (any column): ('*','list/'||r.list). Oracle: 0 missed; changed 6,871, reach 6,969, table-level 557,940."
+      },
+      {
+        "file": "examples/assemblies/aisles.ts (lists.sql as the aisles assembly rewrites it)",
+        "view": "doc_list (aisles)",
+        "tables": ["aisle", "item", "list", "member", "member_link", "share"],
+        "shapes": [
+          "union all (4 branches)",
+          "nested: correlated json_group_array of items in an aisle",
+          "exists",
+          "correlated scalar subquery (an item's aisle name)"
+        ],
+        "derivable": "yes",
+        "how": "As lists' doc_list, plus: item (aisle, id, text, done, file) inside its aisle: select '*','list/'||x.list from aisle x where x.id=r.aisle. aisle (id, name) named in an item's field: select '*','list/'||i.list from item i where i.aisle=r.id. aisle (any column): ('*','list/'||r.list). Oracle: 0 missed; changed 7,841, reach 8,859, table-level 563,152."
+      },
+      {
+        "file": "examples/cafe/cafe.sql",
+        "view": "doc_menu",
+        "tables": ["dish", "member", "member_link"],
+        "shapes": ["cross join with who", "who relation (asks, staff)", "selection (front or kitchen)"],
+        "derivable": "yes",
+        "how": "member (id, said) as asks and staff: select who,'menu' from asks where member=r.id. member_link: ('agent/'||r.id,'menu') where r.label is not null. dish (id, name, price, count): ('*','menu'). Oracle: 0 missed; changed 8,125, reach 8,184, table-level 26,565."
+      },
+      {
+        "file": "examples/cafe/cafe.sql",
+        "view": "doc_orders",
+        "tables": ["member", "member_link", "order_line", "orders"],
+        "shapes": [
+          "cross join with who",
+          "selection on the row (status)",
+          "correlated aggregate (sum)",
+          "who relation"
+        ],
+        "derivable": "yes",
+        "how": "member (id, said) and member_link as in doc_menu, doc 'orders'. orders (id, label, status, token): ('*','orders') where r.status not in ('paid','void'). order_line (ord, qty, price): ('*','orders') where exists (select 1 from orders where id=r.ord and status not in ('paid','void')). Oracle: 0 missed; changed 13,113, reach 13,150, table-level 36,799."
+      },
+      {
+        "file": "examples/cafe/cafe.sql",
+        "view": "doc_order",
+        "tables": ["member", "member_link", "order_line", "orders"],
+        "shapes": [
+          "union all (4 branches)",
+          "doc name from the row's key",
+          "who from the row (the customer's 'order/<id>')",
+          "correlated aggregate",
+          "cross join with who"
+        ],
+        "derivable": "yes",
+        "how": "member (id, said): (who(r.id),'*'). member_link: ('agent/'||r.id,'*'). orders (id, label, status, token): ('*','order/'||r.id) and ('order/'||r.id,'order'). order_line (any column): ('*','order/'||r.ord) and ('order/'||r.ord,'order'). Oracle: 0 missed; changed 38,728, reach 41,763, table-level 3,420,368."
+      },
+      {
+        "file": "examples/cafe/cafe.sql",
+        "view": "doc_kitchen",
+        "tables": ["member", "member_link", "order_line", "orders"],
+        "shapes": ["union all", "cross join with who", "selection on a joined table (status)", "join"],
+        "derivable": "yes",
+        "how": "member and member_link as in doc_menu, doc 'kitchen'. orders (id, label, status): ('*','kitchen') where r.status in ('in','fired','up'). order_line (id, ord, name, qty): ('*','kitchen') where exists (select 1 from orders where id=r.ord and status in ('in','fired','up')). Oracle: 0 missed; changed 4,090, reach 4,111, table-level 18,828."
+      },
+      {
+        "file": "examples/cafe/cafe.sql",
+        "view": "doc_members (cafe)",
+        "tables": ["member", "member_link"],
+        "shapes": ["members' shapes", "left join (staff on the member's key)"],
+        "derivable": "partly",
+        "how": "As src doc_members. member's said, read through staff, is already covered by member as m: ('*','members'). Partly derivable for the same reason as src doc_members: an a-link's 'ended' depends on now. Oracle: 0 missed; changed 6,688, reach 10,332, table-level 22,054."
+      },
+      {
+        "file": "examples/spec/spec.sql",
+        "view": "doc_specs",
+        "tables": ["member", "point", "spec", "tick"],
+        "shapes": ["cross join (member \u00d7 spec)", "correlated count", "correlated not exists bound to who"],
+        "derivable": "yes",
+        "how": "who here is member.id (not asks). member (id): (r.id,'specs'). spec (id, name): ('*','specs'). point (id, spec, by): ('*','specs'). tick (point, by): (r.by,'specs'), because the not exists binds t.by = m.id, so only the ticker's count can change. Oracle: 0 missed; changed 4,806, reach 5,220, table-level 10,448."
+      },
+      {
+        "file": "examples/spec/spec.sql",
+        "view": "doc_spec",
+        "tables": ["agreed", "member", "point", "spec", "tick"],
+        "shapes": [
+          "union all",
+          "cross join (member \u00d7 spec / a_point)",
+          "join (member b)",
+          "correlated group_concat (ticks)",
+          "correlated not exists (waits)",
+          "correlated exists / scalar bound to who (ticked, agreed)"
+        ],
+        "derivable": "yes",
+        "how": "member as m (id): (r.id,'*'). member as b, the sayer (id, name): select '*','spec/'||spec from point where by=r.id. member as a ticker o (id, name): select '*','spec/'||p.spec from tick t join point p on p.id=t.point where t.by=r.id. member as waited for o (id, name): select '*','spec/'||spec from point where by is not r.id (a new member waits on every point). spec (id, name, maker): ('*','spec/'||r.id). point (any column): ('*','spec/'||r.spec). tick (point, by): select '*','spec/'||spec from point where id=r.point. agreed (point, by, text): select r.by,'spec/'||spec from point where id=r.point. Oracle: 0 missed; changed 31,113, reach 32,027, table-level 979,439."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_orders",
+        "tables": ["customer", "employee", "member", "member_link", "order_line", "orders", "product"],
+        "shapes": [
+          "join (sees, an_order)",
+          "who relation (asks, staff, below, sees)",
+          "recursive CTE (below)",
+          "left join (customer, employee)",
+          "correlated aggregate (sum a_line)",
+          "join with no column read (product)",
+          "order by in a subquery"
+        ],
+        "derivable": "yes",
+        "how": "seers(e) = select who from sees where employee = e. ABOVE = select a.who from below b join staff s on s.employee=b.boss join asks a on a.member=s.member where b.employee=r.id (asked before and after). member (id, name): (who(r.id),'orders'). member_link: ('agent/'||r.id,'orders'). employee (id, first, last, reports_to) as staff/below: (ABOVE,'orders'). employee as taken_by: (seers(r.id),'orders'). orders (id, customer, employee, ordered, shipped): (seers(r.employee),'orders'). customer (id, name): select s.who,'orders' from orders o join sees s on s.employee=o.employee where o.customer=r.id. order_line (ord, product, price, qty, discount): the same with o.id=r.ord. product, id only: through order_line l where l.product=r.id (a change to its price or name reaches nothing here). Oracle: 0 missed; changed 1,112, reach 1,869, table-level 9,804."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_order",
+        "tables": ["customer", "employee", "member", "member_link", "order_line", "orders", "product", "shipper"],
+        "shapes": [
+          "union all",
+          "join (order_reader: sees \u22c8 orders \u222a customer's who)",
+          "left join (customer, employee, shipper)",
+          "correlated aggregate",
+          "uncorrelated subquery (every shipper)",
+          "doc name from the row's key"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link, employee as staff/below: (who\u2026,'*') as in doc_orders. employee (id, first, last) as by: select '*','order/'||id from orders where employee=r.id. orders (any column): ('*','order/'||r.id). order_line (any column): ('*','order/'||r.ord). product (id, name): select '*','order/'||ord from order_line where product=r.id. customer (id, name): select '*','order/'||id from orders where customer=r.id. shipper (id, name): ('*','*'), because every open order of ours lists every shipper. Oracle: 0 missed; changed 34,594, reach 66,742, table-level 303,878."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_customers",
+        "tables": ["customer", "employee", "member", "member_link"],
+        "shapes": ["cross join with who (us \u00d7 customer)", "who relation (asks, staff)"],
+        "derivable": "yes",
+        "how": "member (id, name): (who(r.id),'customers'). member_link: ('agent/'||r.id,'customers'). employee, first and last only (staff by name): (ABOVE,'customers'). customer (id, name, contact, city, country): ('*','customers'). Oracle: 0 missed; changed 996, reach 1,664, table-level 6,083."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_customer",
+        "tables": ["customer", "employee", "member", "member_link", "order_line", "orders", "product"],
+        "shapes": [
+          "union all (4)",
+          "cross join with who",
+          "who from the row ('customer/'||id)",
+          "join (sees, an_order)",
+          "correlated aggregate",
+          "order by in a subquery"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link, employee as staff/below: (who\u2026,'*'). employee (id, first, last) as taken_by: select '*','customer/'||customer from orders where employee=r.id, and ('customer/'||customer,'customer') for the same orders. customer (any column): ('*','customer/'||r.id) and ('customer/'||r.id,'customer'). orders (id, customer, employee, ordered, shipped): ('*','customer/'||r.customer) and ('customer/'||r.customer,'customer'). order_line: the same through orders where id=r.ord. product (id): the same through order_line where product=r.id. Oracle: 0 missed; changed 11,284, reach 79,602 (who-wide employee reach is broad), table-level 996,212."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_products",
+        "tables": ["category", "employee", "member", "member_link", "product"],
+        "shapes": [
+          "union all",
+          "cross join with who (us \u00d7 category, us \u00d7 a_product)",
+          "correlated json_group_array (a thing in a thing)",
+          "who relation (us.boss)"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link: (who\u2026,'products'). employee (id, first, last, reports_to): (ABOVE,'products'), which also covers us.boss. category (any column): ('*','products'). product (id, category, name, per_unit, price, stock, discontinued): ('*','products'). product.supplier is not read here. Oracle: 0 missed; changed 2,069, reach 2,759, table-level 7,142."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_product",
+        "tables": ["category", "employee", "member", "member_link", "product", "supplier"],
+        "shapes": [
+          "cross join with who",
+          "left join (category, supplier)",
+          "uncorrelated subquery (every supplier)",
+          "doc name from the row's key"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link, employee: (who\u2026,'*'). product (any column): ('*','product/'||r.id). category (id, name): select '*','product/'||id from product where category=r.id. supplier, id and name only: ('*','*'), because every boss's product doc lists every supplier. A supplier's contact reaches nothing here. Oracle: 0 missed; changed 92,422, reach 180,427, table-level 767,572."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_suppliers",
+        "tables": ["employee", "member", "member_link", "product", "supplier"],
+        "shapes": ["cross join with who", "correlated count"],
+        "derivable": "yes",
+        "how": "member, member_link: (who\u2026,'suppliers'). employee, first and last: (ABOVE,'suppliers'). supplier (id, name, city, country): ('*','suppliers'). product, supplier only: ('*','suppliers'). Oracle: 0 missed; changed 1,803, reach 2,485, table-level 7,432."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_supplier",
+        "tables": ["employee", "member", "member_link", "product", "supplier"],
+        "shapes": [
+          "union all",
+          "cross join with who",
+          "selection (supplier is not null)",
+          "doc name from the row's key"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link, employee: (who\u2026,'*'). supplier (any column): ('*','supplier/'||r.id). product (any column): ('*','supplier/'||r.supplier) where r.supplier is not null. Oracle: 0 missed; changed 7,320, reach 46,192, table-level 407,049."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_employee",
+        "tables": ["employee", "member", "member_link"],
+        "shapes": [
+          "union all",
+          "join (sees \u22c8 us \u22c8 employee)",
+          "recursive CTE (below)",
+          "correlated scalar (boss name), exists (up, member)",
+          "uncorrelated subquery (bosses: every employee)"
+        ],
+        "derivable": "yes",
+        "how": "member (id, name): (who(r.id),'*'). member as staff in 'member' (name): select '*','employee/'||id from employee where first||' '||last=r.name. member_link: ('agent/'||r.id,'*'). employee (id, first, last) as bosses list: ('*','*'). employee (any column): ('*','employee/'||r.id), ('*','employee/'||r.reports_to), select '*','employee/'||id from employee where reports_to=r.id, and (ABOVE,'*'). Oracle: 0 missed; changed 23,833, reach 31,234, table-level 90,738."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_sales",
+        "tables": ["customer", "employee", "member", "member_link", "order_line", "orders", "product"],
+        "shapes": [
+          "group by + aggregates (count, sum, min)",
+          "join (sees, an_order)",
+          "left join on a primary key, no column read (customer)"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link, employee as staff/below: (who\u2026,'sales'). employee (id, first, last) as name: (seers(r.id),'sales'). orders (id, employee, ordered): (seers(r.employee),'sales'). order_line: select s.who,'sales' from orders o join sees s on s.employee=o.employee where o.id=r.ord. product (id): the same through order_line. customer: nothing, because a left join on its primary key with none of its columns read cannot change a row. explain still lists it, so today it is asked. Oracle: 0 missed with 85 customer writes; changed 1,081, reach 1,838, table-level 9,804."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_skill (northwind)",
+        "tables": ["employee", "member", "member_link", "orders"],
+        "shapes": [
+          "union all",
+          "join (us \u22c8 employee, left join boss)",
+          "correlated count and group_concat over below (recursive)",
+          "selection on who (u.boss, u.top)"
+        ],
+        "derivable": "yes",
+        "how": "member, member_link: (who\u2026,'skill'). employee as staff/below: (ABOVE,'skill'). employee (id, first, last, title, reports_to) in the words: select who,'skill' from sees where employee=r.id or employee in (select id from employee where reports_to=r.id). orders, employee only: (seers(r.employee),'skill'). Oracle: 0 missed; changed 906, reach 911, table-level 5,475."
+      },
+      {
+        "file": "examples/northwind/northwind.sql",
+        "view": "doc_members (northwind)",
+        "tables": ["employee", "member", "member_link"],
+        "shapes": ["members' shapes", "left join (staff by name)", "correlated exists (boss)"],
+        "derivable": "partly",
+        "how": "As src doc_members, plus employee (id, first, last, reports_to): ('*','members'). Partly, for the same now-dependence. Oracle: 0 missed; changed 553, reach 3,010, table-level 6,194."
+      },
+      {
+        "file": "examples/assemblies/tasks/tasks.sql",
+        "view": "doc_tasks, doc_wall",
+        "tables": ["brick", "member", "member_link", "task", "waits"],
+        "shapes": [
+          "cross join with who (asks \u00d7 task, through a_task)",
+          "correlated json_group_array, max, order by \u2026 limit 1",
+          "not exists (a_brick.ready)",
+          "one doc for all"
+        ],
+        "derivable": "yes",
+        "how": "D = 'tasks' or 'wall'. member as asks (id): (who(r.id), D). member_link: ('agent/'||r.id, D). member (id, name) as done_by: ('*', D) where exists (select 1 from brick where done_by=r.id and done). task, brick (any column), waits: ('*', D). Every write that reaches it reaches it for everyone: todo 12 saves nothing here, and only deferred 122 (one asking for many) does. Oracle: 0 missed; changed 9,755, reach 18,246, table-level 29,622 (each)."
+      },
+      {
+        "file": "examples/assemblies/tasks/tasks.sql",
+        "view": "doc_task",
+        "tables": ["brick", "member", "member_link", "task", "waits"],
+        "shapes": [
+          "union all",
+          "cross join with who",
+          "left join (member done_by)",
+          "correlated json_group_array / group_concat / exists / not exists",
+          "recursive CTE (before_brick)",
+          "doc name from the row's key"
+        ],
+        "derivable": "yes",
+        "how": "member as asks: (who(r.id),'*'). member_link: ('agent/'||r.id,'*'). member (id, name): select '*','task/'||task from brick where done_by=r.id. task (id, name): ('*','task/'||r.id). brick (any column): ('*','task/'||r.task). brick (id, name, done) in another's waits and ready: select '*','task/'||b.task from waits w join brick b on b.id=w.brick where w.on_brick=r.id. brick (id, name) in another's then: the same with w.brick=r.id and b.id=w.on_brick. waits (brick, on_brick), through the closure: select '*','task/'||task from brick where id in (r.brick, r.on_brick) or id in (select brick from before_brick where before=r.brick) or id in (select before from before_brick where brick=r.on_brick). Oracle: 0 missed; changed 43,673, reach 177,031, table-level 2,509,797. Without the closure, only the two bricks' tasks: 491 missed in 400 writes (random waits cross tasks)."
+      },
+      {
+        "file": "examples/assemblies/as-code.ts (skill(); in tasks' and lists' assemblies)",
+        "view": "doc_skill (as-code)",
+        "tables": ["member", "member_link"],
+        "shapes": ["constants per who (asks \u00d7 literal), union all"],
+        "derivable": "yes",
+        "how": "member as asks (id): (who(r.id),'skill'). member_link: ('agent/'||r.id,'skill') where r.label is not null. Nothing else can change it but a change of shape. Oracle (tasks store): 0 missed; changed 114, reach 125, table-level 10,553."
+      },
+      {
+        "file": "src/assemblies.sql",
+        "view": "doc_code",
+        "tables": ["assembly", "assembly_code", "assembly_live", "member", "member_link", "sqlite_master"],
+        "shapes": [
+          "union all (4)",
+          "cross join with who",
+          "join + selection (live code)",
+          "bearers from the link view (not in asks)",
+          "reads sqlite_master",
+          "uncorrelated order by \u2026 limit 1 (last approved)",
+          "strftime('now') (a day after approval; link's until)"
+        ],
+        "derivable": "partly",
+        "how": "member (id): (who(r.id),'code'). member_link: ('agent/'||r.id,'code') where r.label is not null, and (r.who,'code') as a bearer. assembly_live (any column): ('*','code'). assembly_code (assembly, name, code): ('*','code') where exists (select 1 from assembly_live where assembly=r.assembly and name=r.name). assembly (id, turn, says, approved): ('*','code'). Two parts no row gives. sqlite_master, the a-table rows: a change of shape asks every doc, as today. The a-change row leaves a day after approval (strftime('now')) with no write: no reach gives it, and today's table-level misses it too. Oracle: 0 missed; changed 181, reach 21,041 (assembly reaches every 'code' even when its approval is over a day old), table-level 63,378."
+      },
+      {
+        "file": "src/assemblies.sql",
+        "view": "doc_assemblies",
+        "tables": ["assembly", "assembly_code", "member", "member_link"],
+        "shapes": [
+          "cross join with who + selection (approved is null)",
+          "join (member by)",
+          "correlated json_group_object",
+          "in (approvers)"
+        ],
+        "derivable": "yes",
+        "how": "member (id, agent) as asks: select who,'assemblies' from asks where member=r.id. member (id, name) as m: ('*','assemblies') where exists (select 1 from assembly where by=r.id and approved is null). member_link: ('agent/'||r.id,'assemblies'). assembly (any column): ('*','assemblies') where r.approved is null. assembly_code (any column): ('*','assemblies') where exists (select 1 from assembly where id=r.assembly and approved is null). approvers is 'select 1' in blank and reads no table. Where the rules' default holds (id from member where not agent), member (id, agent) is (who(r.id),'assemblies'). Oracle: 0 missed; changed 15,277, reach 18,185, table-level 54,037."
+      }
+    ],
+    "shapes": [
+      {
+        "shape": "selection and projection (json_object)",
+        "derivable": "yes",
+        "rule": "Put the changed row in place of its table. The doc name, and the who where it is a column, are expressions of the row: ('*','list/'||r.list). A where on the row's own columns is tested on the row itself, the old row before the write and the new row after (cafe kitchen: r.status in ('in','fired','up')). An update that changes no column this occurrence reads reaches nothing through it (old.c is not new.c over the columns read). So a supplier's contact reaches doc_supplier alone, and a product's price never reaches doc_orders.",
+        "seen_in": ["every doc_ view"]
+      },
+      {
+        "shape": "union all / union",
+        "derivable": "yes",
+        "rule": "The union of each branch's reach. For union (distinct, as in lists' sees), treat it as union all: this asks a little too much and misses nothing.",
+        "seen_in": [
+          "doc_list",
+          "doc_order (cafe, northwind)",
+          "doc_kitchen",
+          "doc_spec",
+          "doc_customer",
+          "doc_products",
+          "doc_supplier",
+          "doc_employee",
+          "doc_skill",
+          "doc_task",
+          "doc_code",
+          "doc_members"
+        ]
+      },
+      {
+        "shape": "inner join, also through helper views (sees, a_list, staff, a_line, an_order, order_reader, a_brick, a_point)",
+        "derivable": "yes",
+        "rule": "Bilinear: for each occurrence of the table, the branch with that occurrence replaced by the one row, and the others joined by their indexes. It returns (who, doc) and none of the fields. A self-joined table (member as asks, as maker, as sharer; employee as staff and as taken_by) gets one reach for each occurrence. Old row against the store before, new row against the store after.",
+        "seen_in": [
+          "doc_lists",
+          "doc_list",
+          "doc_orders (northwind)",
+          "doc_order",
+          "doc_customer",
+          "doc_sales",
+          "doc_employee",
+          "doc_assemblies",
+          "doc_code"
+        ]
+      },
+      {
+        "shape": "cross join with who (asks \u00d7 X, us \u00d7 X, member \u00d7 spec)",
+        "derivable": "yes",
+        "rule": "The row does not bind who, so it reaches ('*', doc): the doc for whoever has it open. Here the doc is known exactly and is asked once per person. That is deferred 122's case, and todo 12 alone saves nothing on it (doc_tasks, doc_wall, doc_menu, doc_customers, one shared list).",
+        "seen_in": [
+          "doc_menu",
+          "doc_orders (cafe)",
+          "doc_kitchen",
+          "doc_specs",
+          "doc_spec",
+          "doc_customers",
+          "doc_products",
+          "doc_suppliers",
+          "doc_tasks",
+          "doc_wall",
+          "doc_task",
+          "doc_code",
+          "doc_assemblies",
+          "doc_members"
+        ]
+      },
+      {
+        "shape": "who relation (asks, staff, us, sees, members' me)",
+        "derivable": "yes",
+        "rule": "A row that changes a who's rows reaches (who, '*'), every doc of the view that who has open. member gives select who from asks where member = r.id; member_link gives 'agent/'||r.id where label is not null. In Northwind, an employee row reaches whoever is at or above it in below, before and after (ABOVE). This is sound but broad: it is most of Northwind's over-asking (doc_customer: 11,284 changed, 79,602 asked).",
+        "seen_in": ["all asks-based views", "northwind's sees/us/staff views"]
+      },
+      {
+        "shape": "left join",
+        "derivable": "yes",
+        "rule": "Reached as an inner join on the join key: the outer rows that match the row's key, before and after. A left join on the right table's primary key with none of its columns read cannot change a row, so it reaches nothing. That needs the key's uniqueness from the schema (pragma table_info pk). doc_sales \u27d5 customer is such a join, and explain still counts it as read.",
+        "seen_in": [
+          "doc_members",
+          "doc_members (cafe, northwind)",
+          "doc_order (northwind)",
+          "doc_orders (northwind)",
+          "doc_product",
+          "doc_task",
+          "doc_sales"
+        ]
+      },
+      {
+        "shape": "correlated subquery in a field: sum, count, group_concat, json_group_array, json_group_object, max, exists, not exists, order by \u2026 limit 1",
+        "derivable": "yes",
+        "rule": "The row reaches the outer rows that the subquery's correlation binds to it. Keep the subquery's own where with the row in its table's place, turned into an exists filter on the outer rows, and drop the aggregate and the (not) exists result, since only (who, doc) is asked. Where the correlation binds who (spec: tick.by = m.id, agreed.by = m.id), the reach is that who alone: (r.by,'specs').",
+        "seen_in": [
+          "doc_orders (cafe)",
+          "doc_order",
+          "doc_specs",
+          "doc_spec",
+          "doc_tasks",
+          "doc_wall",
+          "doc_task",
+          "doc_products",
+          "doc_suppliers",
+          "doc_employee",
+          "doc_skill (northwind)",
+          "doc_assemblies",
+          "doc_list (aisles)"
+        ]
+      },
+      {
+        "shape": "uncorrelated subquery in a field (every shipper, every supplier, every boss; the last assembly approved)",
+        "derivable": "yes",
+        "rule": "Every outer row holds it, so a row reaches ('*','*'): every open doc of that view, which is today's table-level answer for that view. It could be narrowed by the outer condition the field sits under (iif(u.boss\u2026), iif(u.top\u2026)) to the whos it holds for.",
+        "seen_in": [
+          "doc_order (northwind): shipper",
+          "doc_product: supplier",
+          "doc_employee: employee name",
+          "doc_code: assembly"
+        ]
+      },
+      {
+        "shape": "group by and aggregates in the select",
+        "derivable": "yes",
+        "rule": "The group the row falls into, from its group-key columns. Its who comes from the join (seers of the order's employee). Here the doc is the constant 'sales'.",
+        "seen_in": ["doc_sales"]
+      },
+      {
+        "shape": "recursive CTE (below, before_brick)",
+        "derivable": "yes",
+        "rule": "Reached through the closure itself. An edge a\u2192b, or an employee's reports_to, reaches whatever reaches a and whatever b reaches. It is asked twice: with the old row before the write and the new row after. For waits: bricks in (r.brick, r.on_brick), bricks in before_brick where before = r.brick, and befores where brick = r.on_brick, and their tasks. For below: every boss b with below(b, r.id). Measured: leaving the closure out missed 491 docs in 400 random tasks writes.",
+        "seen_in": ["doc_task (before_brick)", "northwind: below under sees and us, so every staff view and doc_skill"]
+      },
+      {
+        "shape": "order by inside a subquery (select * from (\u2026 order by \u2026))",
+        "derivable": "yes",
+        "rule": "Order does not change which (who, doc) a row is in, so it can be ignored.",
+        "seen_in": ["doc_orders (northwind)", "doc_customer", "doc_sales", "doc_code", "doc_assemblies"]
+      },
+      {
+        "shape": "constant rows per who (asks \u00d7 literal)",
+        "derivable": "yes",
+        "rule": "Only the asks row reaches it: (who(r.id), doc) and ('agent/'||r.id, doc).",
+        "seen_in": ["doc_skill (as-code)"]
+      },
+      {
+        "shape": "strftime('now') (members' a-link 'ended', member_links' until behind link, doc_code's a-change for a day)",
+        "derivable": "no",
+        "rule": "The answer changes with no write, so no reach from a row can give it, and today's table-level answer misses it the same way. It would take a time each such doc is asked again at (the until, the approval plus a day). Not measured.",
+        "seen_in": ["doc_members (all)", "doc_code"]
+      },
+      {
+        "shape": "reads sqlite_master",
+        "derivable": "no",
+        "rule": "No row trigger notes a change to it. A change of the store's shape asks every doc, as touched.ts does now.",
+        "seen_in": ["doc_code (a-table)"]
+      },
+      {
+        "shape": "json_each / json_tree",
+        "derivable": "yes",
+        "rule": "Not in any doc_ view: json_each is used only in triggers (assemblies.rules.sql), and json_tree only in catboat's holds(). If one appeared it would be a join over the row's own column, reached as selection. Not measured, as there was none.",
+        "seen_in": []
+      },
+      {
+        "shape": "check: the reach above against the oracle (every doc of every who asked again and compared)",
+        "derivable": "yes",
+        "rule": "Each view's reach was written by hand in reach.ts, as temp triggers (old row before, new row after). Each store was checked over 1,000 successful random one-statement writes to every table: lists, aisles, cafe, spec, northwind (orders up to 10300), tasks and blank. Missed 0 on every store. Docs asked, summed over the writes, with every doc open, as oracle-changed / reach / table-level: lists 13,445/17,231/622,609; aisles 14,059/19,016/617,413; cafe 70,744/77,540/3,524,614; spec 37,404/40,143/993,488; northwind 177,973/418,733/2,617,383; tasks 70,074/223,190/2,819,412; blank 21,125/49,290/140,102. Leaving one reach out (doc_list:item, doc_specs:tick, doc_task:waits) gave misses, so the oracle can catch one. Two limits on deriving it: explain gives the tables (as today), but not the join predicates, so the derivation needs the view's SQL (a parse of the subset used); SQLite's plan alone does not give it. And the writes were random over tables and do not follow the apps' triggers, which is broader than real use.",
+        "seen_in": [
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/reach.ts",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/oracle.ts",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/stores.ts",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/catalogue.ts",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/catalogue.json",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/oracle-all.txt",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/oracle-northwind.txt",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/oracle-tasks.txt",
+          "/tmp/claude-0/s/880100728094/scratchpad/research12/oracle-blank.txt"
+        ]
+      }
+    ]
+  },
+  "todo12": {
+    "report": {
+      "patch": "/tmp/claude-0/s/880100728094/scratchpad/research12/12.patch",
+      "approach": "New file src/reach.ts reads each doc_ view's SQL (and the views it names) into a tree. The reader handles with/recursive, union, except and intersect, joins written as `,`, inner, left, right, full, natural or cross, `using`, joins in brackets, subqueries in a column, a where or an on, table functions, indexed by / not indexed, and order or limit at the end. For one written table, the view is turned into one delta query per place the table is read (the DBSP and counting delta rules). The changed rows stand in that table's place, and only (who, doc) is projected: every other column becomes null. A subquery that reads the table becomes `exists(...)`, so the changed rows are bound to the outer rows. Rules that keep it sound when several tables change at once: a predicate whose subquery reads a changing table is dropped; every other source that reads a changing table must only grow (no sum, no limit, no left join, no subquery over it); a left join on the path becomes an inner join and its where conjuncts are dropped; a summed part may be asked only for its group keys. Each place gives a new-side query, run on the store as it is now, and an old-side query, run against the store as it was. To get the old store, `Reach.before` rebuilds each written table as `(table minus the kept rowids) union all the old rows`, and inlines any view that reads one. src/touched.ts keeps today's table-level check from `explain` and adds temp triggers that only log. They copy rows by rowid into `temp.\"\u0394 <table>\"(side, rid, columns any doc view mentions)`: the new row after an insert or an update; the old row before a delete or an update; and, before an insert or an update, any row it could replace (by rowid or a unique key, because `or replace` fires no delete trigger). The triggers name columns by bare double-quoted names. SQLite reads a dropped column's name as a string, so the app's DROP COLUMN is not refused. Rows the view doesn't see change are skipped. A rowid counts as unchanged when its first kept old row equals the row now in every column the view mentions. On the old side, the test is only the columns the delta query itself uses to work out (who, doc); this saves the old-side query for an update of a field-only column (Northwind's line qty). The compiled queries are cached per (view, set of written tables) and cleared when the shape changes. After a write, since() runs them once per view and answers could(view, who, doc). catboat.changed() asks only the docs for which could() is true. askAll now passes its docs as a JSON list. Also fixed: touched.ts's cached `explain` held a read snapshot, so `pragma data_version` stopped moving; it now uses prepare and finalize. The patch adds a CHANGELOG line and updates the guide's paragraph, and nothing is committed.",
+      "covered": [
+        "joins of any number of tables, written `,`, inner or cross, with `on` or `using`",
+        "views named inside views (inlined in the delta), with or without a column list, including a view of a `union` (later parts renamed by the first part's names)",
+        "union / union all, with any part reading the table",
+        "a left join: on the path it becomes an inner join; as another source, allowed when none of its columns is asked or filtered on",
+        "subqueries that read the table in a column (fields, pruned to an exists), in where, or in an inner join's on, when bound to an outer row by =, ==, is or in",
+        "group by and aggregates (count, max(x), json_group_array\u2026) when (who, doc) are group keys; min/max of 2+ arguments are not aggregates",
+        "window functions in fields (row_number() over \u2026)",
+        "common tables that don't read the written table (including `as materialized`), a common table inside a subquery",
+        "derived tables (select * from (\u2026)), `select *`, indexed by / not indexed, main.table",
+        "multi-statement writes; insert or replace and update or replace (replaced rows logged); upserts; updates that change a row and change it back",
+        "lists: every doc view and table it reads; cafe: all but doc_members from member; Northwind: all but the 9 below"
+      ],
+      "fallback": "If a view-table pair can't be worked out, a `Fall` (with its reason) is cached for that pair and the view goes back to today's table-level answer: every open doc of the view is asked again after a write to the table. The reasons: a common table that reads the table (recursive or not), a `limit` where rows are asked, the order by reads it, except or intersect, a right, full or natural join or a joined group in brackets around it, a table function reading it, a group by/having/window subquery reading it, a summed column asked, a left join's columns asked, another source reading a changing table that isn't only-more (e.g. recursive `below`, a not-exists), a subquery bound to no outer row, a column asked that is a subquery, a table without a rowid (not kept), a view whose SQL the reader can't read, or SQLite refusing the compiled query. Measured falls: cafe doc_members/member; Northwind doc_orders, doc_order, doc_customer, doc_employee, doc_sales and doc_skill from employee (recursive `below`), doc_order/shipper and doc_product/supplier (subquery bound to nothing), doc_members/member. A change of shape (schema_version) or a write by another connection (data_version) still asks every open doc.",
+      "oracle_script": "/tmp/claude-0/s/880100728094/scratchpad/research12/12-oracle.ts. Run it from its directory with `bun 12-oracle.ts [lists|cafe|northwind \u2026] [--writes N] [--seed S]` (defaults: all three stores, 1000 writes, seed 12). SABOTAGE=<table> empties that table's kept rows to show a miss is caught; DEBUG=1 prints the first miss. Each store is built three times in memory: patched, HEAD table-level, and HEAD asking all. Output is in 12-oracle-out4.txt (seed 12) and 12-oracle-out-seed7.txt (seed 7), with JSON in 12-oracle-*.json.",
+      "oracle": [
+        {
+          "example": "lists (seed 12; 246 docs open by 41 people; 308 writes of 2-4 statements)",
+          "writes": 1000,
+          "missed": 0,
+          "extra_asked": "1546 docs asked whose content didn't change (5967 asked against 4421 changed per the full recompute). Table-level asked 209316, asking all asked 239000. Seed 7: 0 missed."
+        },
+        {
+          "example": "cafe (seed 12; 354 docs open by 52 people)",
+          "writes": 1000,
+          "missed": 0,
+          "extra_asked": "21325 (40658 asked against 19333 changed). Table-level 280108, all 347000. Seed 7: 0 missed."
+        },
+        {
+          "example": "northwind (seed 12; 309 docs open by 23 people)",
+          "writes": 1000,
+          "missed": 0,
+          "extra_asked": "49405 (54844 asked against 5439 changed); most come from the employee falls. Table-level 187677, all 300000. Seed 7: 0 missed."
+        }
+      ],
+      "measures": [
+        {
+          "case": "a list each, all open, 1000 people, 10 items",
+          "before_ms": 504,
+          "after_ms": 2.79
+        },
+        {
+          "case": "a list each, all open, 1000 people, 100 items",
+          "before_ms": 549,
+          "after_ms": 3.49
+        },
+        {
+          "case": "20 lists each, 30 people at one of theirs + members, 100 people, 100 items",
+          "before_ms": 36,
+          "after_ms": 2.99
+        },
+        {
+          "case": "20 lists each, 30 people at one of theirs + members, 1000 people, 50 items",
+          "before_ms": 340,
+          "after_ms": 24
+        },
+        {
+          "case": "a list each + members, all open, 300 people, 10 items",
+          "before_ms": 44,
+          "after_ms": 1.3
+        },
+        {
+          "case": "Northwind, VP, 200 orders open: a line's qty",
+          "before_ms": 4.54,
+          "after_ms": 3.78
+        },
+        {
+          "case": "Northwind, VP, 200 orders open: a supplier's contact",
+          "before_ms": 0.38,
+          "after_ms": 0.44
+        },
+        {
+          "case": "one list shared, all open, 1000 people, 10 items (3 runs; earlier patch state)",
+          "before_ms": 37725,
+          "after_ms": 38084
+        }
+      ],
+      "verify": "passed: `bun run verify` exited 0. The format and types are clean; 218 tests pass and 0 fail; src/reach.ts, src/touched.ts and src/catboat.ts are at 100% lines and functions. Run alone, tests/core also covers those three files at 100%.",
+      "spec_rule": "It asks nothing of an app. The reach is read from each doc_ view's own SQL, and the views it names, in sqlite_master; the tables a view reads still come from SQLite's plan (`explain`). No app-written reach view, table or trigger exists (the 11 Dec design isn't rebuilt). Everything catboat adds is temp, on this connection: the log triggers and \u0394 tables. The phase keeps what it gives (the same messages to every page, checked against asking every open doc again), and a view it can't read falls back to the table-level answer.",
+      "open": [
+        "The supplier-contact write is a little slower: 0.38 \u2192 0.44 ms. The cause is that the kept triggers log every write to a table any doc view reads, and since()/done() add a little to each write.",
+        "The one-list-shared case is unchanged (about 38 s a write either way). It was measured before the last two optimisations. Each of the 1000 people's docs is still asked one by one (deferred 122); the reach only says which docs to ask.",
+        "Northwind still falls back for employee (the recursive `below`/`sees` sources aren't only-more), and for shipper and supplier (field subqueries bound to nothing). This is most of its 49405 extra docs asked.",
+        "Until the next changed() notes a new shape, a dropped kept column is copied as its own name, a string. Those rows are never asked, because a change of shape asks every open doc. This leans on SQLite's double-quoted-string fallback (DQS), which bun:sqlite has on. A build with DQS off would refuse a DROP COLUMN of a column a doc view said, until catboat notes the shape.",
+        "SQLite's own check of views on DROP COLUMN fails on a join in brackets that names an inner alias (`p join (b join t on \u2026) on b.owner = \u2026`). This is SQLite's behaviour, not the patch's; the test works around it.",
+        "Tables without a rowid aren't kept, so writes to them are answered table-level. Time-dependent views (strftime('now')) are handled as they are today.",
+        "The oracle's writes are random table writes plus 2\u20134-statement batches, not writes made through pages. The page and story tests cover page writes.",
+        "tests/spec/page.test.ts 'its maker deletes a spec' was flaky with the patch (5/8 failing; 1/8 when every doc is asked; 0/12 on HEAD). It waited for the hash and then read main.hidden at once, and the quicker write showed the hashchange race. It now waits for both.",
+        "The patch adds a CHANGELOG line and updates docs/guide.md's paragraph. todo.jsonl's todo 12 is left open: closing it is Peter's word.",
+        "Not committed. Worktree: /home/user/catboat/.claude/worktrees/wf_5bad160d-66d-4. Scratch scripts are in /tmp/claude-0/s/880100728094/scratchpad/research12/ (12-bench.ts, 12-bench-before2.txt, 12-bench-after3.txt, w12/compile2.ts for each view's falls)."
+      ]
+    },
+    "check": {
+      "holds": false,
+      "checks": [
+        {
+          "claim": "Oracle: lists, cafe and Northwind each run 1,000 writes with 0 missed (seeds 12 and 7)",
+          "verdict": "confirmed",
+          "evidence": "I ran their 12-oracle.ts as it is with seed 12 and got the same numbers exactly: lists missed 0 (reach asked 5967, table-level 209316, all 239000); cafe missed 0 (40658 / 280108 / 347000); Northwind missed 0 (54844 / 187677 / 300000). Outputs are in /tmp/claude-0/s/880100728094/scratchpad/r12-v6/theirs-*-12.txt. My copy (/tmp/claude-0/s/880100728094/scratchpad/r12-v6/oracle6.ts) runs against this worktree's patched src, a HEAD worktree and w12/base. I checked w12/base: it is HEAD with touched() asking every doc. Seed 99 with their write mix also missed 0 on all three stores (out-*-99-plain.txt)."
+        },
+        {
+          "claim": "No missed change under a harder mix: deletes, no-op writes, writes to tables its reach doesn't cover, and a change of shape mid-run",
+          "verdict": "confirmed",
+          "evidence": "In oracle6.ts, MIX sends 35-50% of writes to new kinds: update c = c (one row and the whole table), delete where 0, updates and deletes of many rows by a shared value, insert or replace keeping the keys, upserts, and moving a rowid. SHAPE=1 makes four shape changes, each in the same write as data. (a) It adds a rowid table, a WITHOUT ROWID table and three new doc views (an `or` in an on, a left join, a group by, a view over the WITHOUT ROWID table), and opens them for everyone. (b) It adds a column to member, makes an index and redefines a view. (c) It drops a view and then a column the kept triggers name (xrw.body and member.zz). Both DROP COLUMNs succeeded in the patched store. (d) It renames a column and a table. Results: seed 2027 with MIX=0.35 and SHAPE missed 0 on lists, cafe and Northwind. Seed 31 with MIX=0.5 missed 0 on lists and cafe, and 0 on Northwind over 915 writes. A SABOTAGE=item run missed 10, so the harness does catch misses. Northwind's 1000-write run hung at write 920. That write made a two-employee reports_to cycle, and HEAD's own `below` (a recursive `union all`) never ends on that data either: cycle.ts on HEAD gives 100000+ rows. This is an app bug, not the patch's."
+        },
+        {
+          "claim": "The covered shapes, including 'window functions in fields (row_number() over \u2026)', are sound",
+          "verdict": "refuted",
+          "evidence": "A window whose partition spans several docs is missed. Example: doc_rn (who, 'rn/' || i.id, \u2026, json_object('n', row_number() over (partition by a.who order by i.id))). Member 1 has rn/2 and rn/3 open; `delete from item where id = 1` then changed(). Both docs now read n-1. Patched catboat told neither (kept hashes unchanged); HEAD told both. lag(i.text) over (order by i.id) misses the same way. In probe.ts, random writes over 3 seeds gave doc_lag 156, 183 and 238 misses. 15 other new shapes gave none: count(*) over, a limit inside a field subquery, a filter on a changed column, having, not exists, in (select), distinct, order by/limit, except, case exists, a common table, a left join. No example app has such a view. Details are in /tmp/claude-0/s/880100728094/scratchpad/r12-v6/misses.txt."
+        },
+        {
+          "claim": "A rowid counts as unchanged when its first kept old row equals the row now in every column the view mentions (safe skip)",
+          "verdict": "refuted",
+          "evidence": "The comparison is `f.col is m.col`, and `1 is 1.0` is true, but JSON writes the two differently. lists' list.name has no declared type, so it stores 1.0 as a real. With a list named 1 and `lists` open, `update list set name = 1.0` changes doc_lists to \"name\":1.0. The patched catboat left the rev at 2xxmqib2cjxcf, so the change was not told. HEAD set it to 2roz2245nb6ya, which is what the doc reads now (real.ts). Only a direct SQL write can do this: a page's or the door's JSON can't make 1.0. It is still a change the full recompute sees."
+        },
+        {
+          "claim": "Measures: a list each, all open, 1000 people, 10 items 504 \u2192 2.79 ms; Northwind VP line qty 4.54 \u2192 3.78; supplier contact 0.38 \u2192 0.44",
+          "verdict": "confirmed",
+          "evidence": "I reran their 12-bench.ts, with HEAD in a separate git worktree outside the repo and then with this patched worktree. A list each, 1000 people: 495 \u2192 3.15 ms. Northwind line qty: 4.42 \u2192 3.90 ms. Supplier contact: 0.36 \u2192 0.37 ms. All are close to what they reported."
+        },
+        {
+          "claim": "The kept triggers cost little on each write",
+          "verdict": "confirmed",
+          "evidence": "This was my own test, /tmp/claude-0/s/880100728094/scratchpad/r12-v6/bulk.ts: lists in memory, 1000 lists each open, timing the write and the tell after it, HEAD then patched. 10,000 items into one list: write 14.9 \u2192 25.9 ms, tell 477 \u2192 46 ms. Ticking all 10,000: write 3.8 \u2192 22.5 ms, tell 468 \u2192 53 ms. 10,000 items across 1000 lists: write 16.2 \u2192 26.2 ms, tell 520 \u2192 523 ms. Deleting all: write 9.2 \u2192 19.9 ms, tell 263 \u2192 272 ms. A bulk write itself is 1.7-6x slower; write plus tell is quicker or about the same."
+        },
+        {
+          "claim": "bun run verify passes with the patch (218 tests, 100% lines and functions)",
+          "verdict": "confirmed",
+          "evidence": "I ran `bun run verify` in this worktree with 12.patch applied: exit 0, 218 pass, 0 fail, 3784 expect() calls. src/reach.ts, src/touched.ts and src/catboat.ts are at 100.00 / 100.00. Output: /tmp/claude-0/s/880100728094/scratchpad/r12-v6/verify.txt."
+        },
+        {
+          "claim": "The views that fall back: cafe doc_members/member; Northwind employee \u00d76, doc_order/shipper, doc_product/supplier, doc_members/member; none in lists",
+          "verdict": "confirmed",
+          "evidence": "Their w12/compile2.ts runs on src that is byte-identical to this worktree's patched src (I checked with diff -r). It lists exactly those falls, with each table written alone, and none for lists."
+        },
+        {
+          "claim": "Spec rule: asks nothing new of an app or of an earlier phase; no app-written reach (11 Dec design not rebuilt)",
+          "verdict": "confirmed",
+          "evidence": "I read the diff. Reach is read from sqlite_master's view SQL (reach.ts views()). Tables still come from explain. Everything added is temp on catboat's connection: the 'kept <t> <op>' triggers and the temp.\"\u0394 <t>\" tables. No app SQL, view, table or option is asked for, and the examples are unchanged. The app's DROP COLUMN and RENAME COLUMN/TABLE still worked under the kept triggers in my shape steps. One caveat: DROP COLUMN only works while SQLite's double-quoted-string fallback is on, as the report says. bun:sqlite has it on."
+        },
+        {
+          "claim": "The phase keeps what it gives (the same messages to every page as asking every open doc)",
+          "verdict": "refuted",
+          "evidence": "The two misses above are changes that HEAD tells and the patch does not. That makes the delta give less than it gave, which docs/spec.md's rule ('never less, never different') forbids. Neither shape is in lists, cafe or Northwind, where the oracle found no miss."
+        },
+        {
+          "claim": "touched.ts's cached explain held a read snapshot so data_version stopped moving; prepare/finalize fixes it",
+          "verdict": "unverified",
+          "evidence": "Not tried. It needs a second connection to the same store, and I built stores only as private :memory: databases."
+        },
+        {
+          "claim": "tests/spec/page.test.ts 'its maker deletes a spec' was flaky with the patch and now waits for both",
+          "verdict": "unverified",
+          "evidence": "I saw the test change in the diff, and it passed in my single verify run. I didn't repeat runs to measure flakiness."
+        }
+      ],
+      "problems": [
+        "A window function whose partition spans docs (row_number()/lag() over items, each item its own doc) is missed. The report lists 'window functions in fields' as covered. Repro: window.ts / misses.txt in /tmp/claude-0/s/880100728094/scratchpad/r12-v6/. Fix: fall back (Fall) when a window in the view reads the written table, unless the partition is by (who, doc).",
+        "touched.ts `same` uses `is`, which holds for 1 and 1.0 (and 0.0 and -0.0), but JSON writes them differently. A write changing only a number's type in a no-affinity column is not told (real.ts). Fix: compare with typeof() as well, or compare the JSON text.",
+        "The brief asks for every doc_ view in src/ and examples/, but the oracle covers only lists, cafe and Northwind. spec, tasks, blank and assemblies' views were not run against the oracle, by the patch's author or by me.",
+        "Not the patch: Northwind's `below` (a recursive `union all`) never ends if reports_to forms a two-person cycle. A self-cycle is refused by a check, but a two-person cycle is not. One random multi-row update made one and hung HEAD and the patch alike (cycle.ts).",
+        "window.ts, real.ts and bulk.ts imported HEAD from a second worktree at /tmp/claude-0/s/880100728094/scratchpad/r12-v6/before, which I have removed. Recreate it with `git worktree add --detach <path> HEAD` before running them again. The patched worktree /home/user/catboat/.claude/worktrees/wf_5bad160d-66d-6 still has 12.patch applied, uncommitted."
+      ]
+    }
+  },
+  "deferred122": {
+    "report": {
+      "patch": "/tmp/claude-0/s/880100728094/scratchpad/research12/122.patch",
+      "approach": "In changed() (src/catboat.ts), the per-person loop is gone. Every open (who, doc) pair is read once from heard and grouped by view. A view that could have changed (touched.ts, unchanged) and has 3 or more open pairs (TOGETHER, now counted across everyone) is asked again in ONE query for every who that has one of its docs open: `select who, doc, json_group_array(...) from doc_X where who in (select who from heard where doc = 'X' or doc glob 'X/*') and (who, doc) in (select who, doc from heard) group by who, doc`. The `who in` lets the view search by who, and the pair filter keeps each who to the docs they really have open, so no cross product of whos and docs is built. When only one who has the view's docs open, today's query is kept (`who = ?1 and doc in (select doc from heard where who = ?1) group by doc`): the many-who form measured 3.6 ms against 3.0 ms for Northwind's VP at 200 orders. A view with fewer than 3 open pairs is still asked pair by pair. The delta is still worked out once per rev pair (was, is) and shared, as before. Answers are keyed by pair(who, doc), so 1 and \"1\" stay apart. I measured why it helps: asked per who, lists' doc_list rebuilds the `sees` view (MATERIALIZE sees) and an automatic index on every asking, about 37 ms each; asked once, that is done once. What I found on whether some views answer the same for every who: (1) Some are who-blind among those who can read them: cafe's doc_menu, doc_orders, doc_kitchen and the staff branches of doc_order; Northwind's doc_customers and doc_suppliers; tasks' doc_tasks, doc_wall and doc_task; assemblies' doc_code among members. (2) Some split whos into a few classes by one who-derived value: lists' doc_list (`mine` = l.maker = s.who, so the maker and everyone else); Northwind's doc_product, doc_products and doc_supplier (u.boss), doc_customer (agent or not), doc_order (r.us, rows gated by sees); doc_assemblies (mine, approves). (3) The rest differ for each who: members, lists' doc_lists, spec's doc_specs and doc_spec, Northwind's doc_orders, doc_sales, doc_employee and doc_skill. Can it be known from the view alone? In principle yes, for a branch whose who comes from a relation joined to the rest only by a cross join, with no output but `who` taken from it (and one row per who). In practice it needs the view, and the views it names (asks, sees, us, a_task\u2026), as relational algebra. SQLite gives no parse tree, and explain's bytecode (coroutines, subroutines, registers) would mean a data-flow analysis. I did not build it. It would also not help the shared-list bench: doc_list is not who-blind (`mine` compares who with a column), so its classes come from a predicate's value, which is harder still. Breakdown of the shared-list write after the change (1000 pages, 10 items, run while two other jobs used the CPU): the one asking 1462 ms of 1530 ms; hashing 1000 answers 11 ms; updating heard 48 ms. The answers are 1000 \u00d7 about 1,010 things, 74.6 MB of JSON. So about 1.5 s is the cost of producing every who's answer, and only working out once per class of whos (or todo 12's row-level reach) would cut it further. Docs in the patch: guide.md's sentence on asking together, deferred.md \u00a7A 122 marked built with its numbers and what stays open, and a CHANGELOG line. One new test in tests/core/catboat.test.ts: a list open on three people's pages is asked once (counted with spyOn(db.query)), and each is told it as they see it (mine 1 for the maker, 0 for the others).",
+      "covered": [
+        "Many whos with one doc open (one list shared on 1000 pages): one query in place of 1000",
+        "Many whos each with their own doc of the same view (a list each, all open): one query in place of 1000",
+        "One who with many docs of one view (Northwind VP at 200 orders): today's who = ? query, kept on purpose",
+        "Mixed: several whos with overlapping and different docs of one view, including the same doc open twice by one who (n > 1), agents (agent/<id>) and customer whos (customer/<id>, string whos)",
+        "Docs whose name has no view (nowhere/1): not asked, read as [] as before",
+        "Views with fewer than 3 open pairs: asked pair by pair as before",
+        "Pages opening and closing between writes, and refused writes (tell nothing)"
+      ],
+      "fallback": "Which views are asked again is unchanged: touched.ts's table-level answer still decides it, and a change of the store's shape or a write by another connection still asks every open doc. Only how they are asked changes. Fewer than 3 open pairs of a view: one query per pair, as today. All open pairs of a view held by one who: today's `who = ?` query. Otherwise one query for all whos. No knowledge of whos who read alike is assumed: each who's answer is still worked out, and the delta is shared only where the revs match, as before.",
+      "oracle_script": "/tmp/claude-0/s/880100728094/scratchpad/research12/122-oracle.ts. Run: `cd /tmp/claude-0/s/880100728094/scratchpad/research12 && bun 122-oracle.ts <catboat root> [writes=1000] [seed=122]`. Root defaults to the worktree /home/user/catboat/.claude/worktrees/wf_5bad160d-66d-1; an unpatched copy of src and examples is at /tmp/claude-0/s/880100728094/scratchpad/research12/122-base. It builds lists (40 members, 15 lists, one shared with everyone, one with a few) and Northwind (all employees invited, 3 agent links, 12 customer whos), both in memory, with many docs open (the VP at 200 orders; many whos at the same few docs). It makes random writes: field changes, deletes and adds, mostly to open docs, by the person who has them open; pages open and close between writes. After each write it compares, as a multiset, what s.write told each page (including `after` and the closing `rev`) with today's full recompute: every open doc asked again per who (`where who = ? and doc = ?`) and its delta worked out from what that page was last told. It also checks heard's rev for every open pair. After a refused write it recomputes one time in 25. The Northwind run takes about 3.5 min. Results are in 122-oracle-after.txt and 122-oracle-base.txt in the same folder.",
+      "oracle": [
+        {
+          "example": "lists (patched): 1000 writes plus 2710 refused; 77 whos and 12 docs at the end, 79 open pairs; 12315 things told",
+          "writes": 1000,
+          "missed": 0,
+          "extra_asked": "0 told that the oracle did not want. catboat asked a view 0.5 times a write (averaged over writes and refusals), against 12.3 for the unpatched copy in the same run. Which docs are asked again is unchanged (table-level, todo 12)."
+        },
+        {
+          "example": "Northwind (patched): 1000 writes plus 12838 refused; 24 whos and 175 docs at the end, 190 open pairs; 3025 things told",
+          "writes": 1000,
+          "missed": 0,
+          "extra_asked": "0 told that the oracle did not want. 0.3 askings of a view a write, against 3.9 for the unpatched copy. Which docs are asked again is unchanged (table-level)."
+        },
+        {
+          "example": "Control: the unpatched copy (122-base) on the same seed, lists and Northwind",
+          "writes": 2000,
+          "missed": 0,
+          "extra_asked": "0 on both: the oracle agrees with today's code, as it should"
+        }
+      ],
+      "measures": [
+        {
+          "case": "one list shared, all open, 1000 people, 10 items (median of 3)",
+          "before_ms": 38061,
+          "after_ms": 1538
+        },
+        {
+          "case": "one list shared, all open, 1000 people, 100 items (median of 3)",
+          "before_ms": 38203,
+          "after_ms": 1625
+        },
+        {
+          "case": "a list each, all open, 1000 people, 10 items",
+          "before_ms": 520,
+          "after_ms": 18
+        },
+        {
+          "case": "a list each, all open, 1000 people, 100 items",
+          "before_ms": 574,
+          "after_ms": 143
+        },
+        {
+          "case": "Northwind, VP, 200 orders open: a line's qty (same query as before; base measured 4.39, 4.22 and 4.86 across runs)",
+          "before_ms": 4.39,
+          "after_ms": 4.85
+        },
+        {
+          "case": "Northwind, VP, 200 orders open: a supplier's contact (no doc reading supplier open, so nothing is asked)",
+          "before_ms": 0.38,
+          "after_ms": 0.44
+        }
+      ],
+      "verify": "passed: bun run verify, 216 tests pass and 0 fail (215 existing plus the new one); format and types clean; src/catboat.ts at 100% lines and functions.",
+      "spec_rule": "Asks nothing new of an app or of an earlier phase. Only the queries catboat already makes of each doc_ view change shape: `who in (\u2026)` and `(who, doc) in (\u2026)` over its own temp heard table, then group by who, doc. Nothing like reach is said by the app; the 11 Dec reach views were not built again. Which docs a write could have changed is still known from the queries alone (touched.ts reading SQLite's plan). Bun and bun:sqlite only.",
+      "open": [
+        "Each who's answer is still worked out. On the shared list, 95% of the 1.5 s is the one asking producing 1000 answers of about 1,010 things each (74.6 MB of JSON), though only 2 distinct answers exist (the maker's, and everyone else's). To go further needs knowing which whos a view answers alike, which I could not derive soundly from the view alone: it needs the view as relational algebra, and SQLite exposes only bytecode. Or it needs todo 12's row-level reach. Not built.",
+        "Order within a doc: json_group_array under `group by who, doc` takes rows in the multi-who plan's scan order. The oracle found no difference from the per-who order on 2000 writes, but SQL does not promise it. Today's single-who askAll already relied on the same thing.",
+        "heard still keeps the same `kept` JSON (35 kB here) once per who: 48 ms a write on the shared list. Keeping it once per rev would save that; not done.",
+        "Bench timings are on this Linux container (4 cores), not Peter's Mac: the shared-list baseline here is 38 s, against the 23 s in the todo. The Northwind line-qty case moves between 4.2 and 5.1 ms from run to run on both trees; the query is the same as before.",
+        "Rule slips: I appended the new test to tests/core/catboat.test.ts with a shell heredoc, and edited the scratch oracle with a python one-off, where CLAUDE.md says files are written with file tools. The content is as intended and formatted, but those two writes broke the rule.",
+        "Nothing committed, as asked. The CHANGELOG line and deferred.md \u00a7A say 122 is built; that is Peter's to say."
+      ]
+    },
+    "check": {
+      "holds": false,
+      "checks": [
+        {
+          "claim": "Its oracle (122-oracle.ts, seed 122, 1000 writes on each example) finds no missed and no extra change on the patched tree",
+          "verdict": "confirmed",
+          "evidence": "I ran it against my worktree with the patch applied. lists: 1000 writes (2710 refused), told 12315, missed 0, extra 0. northwind: 1000 writes (12838 refused), told 3025, missed 0, extra 0. These match its report exactly. Output: /tmp/claude-0/s/880100728094/scratchpad/research12/v5-oracle-122.txt"
+        },
+        {
+          "claim": "Checked against the full recompute, the patch tells what today's code tells (missed 0), and only how docs are asked changes",
+          "verdict": "refuted",
+          "evidence": "My own oracle (/tmp/claude-0/s/880100728094/scratchpad/research12/v5-oracle.ts, seed 7) adds changes of the store's shape mid-run, writes by plain SQL, writes to a table no view reads, rows rewritten as they were, fields written as they are, writes by a second connection, and more deletes. On lists the patched tree had missed 18575 and told-but-not-wanted 3127, the first at write 301. That is the first write after the shape change `create index item_text on item (list, text desc)` (v5-oracle2-after-7.txt). The unpatched tree on the same seed had 0 and 0 (v5-oracle2-base-7-lists.txt). With that index left out (NOINDEX=1), the patched tree had 0 and 0 on seed 7 and on seed 2026, with every other event included. The cause is isolated in v5-order.ts: five people at list/1, then the index is made. Today's code keeps all five revs equal to the doc asked alone; the patched code gets all 5 of 5 wrong after that write and the next. The many-who query reads the rows in another order than `where who = ? and doc = ?` does, so the rev and each new thing's `after` differ from what a page opening the doc now is given. Northwind's shape changes (an index on order_line, a_line made again and back, a column added) gave 0 and 0 on both seeds, patched and base."
+        },
+        {
+          "claim": "Answers are keyed by pair(who, doc), so 1 and \"1\" stay apart (correct for every who type)",
+          "verdict": "refuted",
+          "evidence": "v5-affinity.ts: the doc view's who comes from a column declared `who text` (values '1','2','3'), and the links' whos are integers. SQL counts them equal, so `who = ?` and `who in (...)` both match. Today's code (keyed by doc within one who) tells each of 3 pages only the ticked item. The patched code keys by the view's own who ('1'), which never equals the heard key (1). Every page is then told that every item was removed (fields null), and heard's revs become those of an empty doc. This happens in the many-who form (3 people at room/1: 6 removals told instead of 3 ticks). It also happens in the one-who form (1 person at 3 rooms: rooms 2 and 3 emptied though the write never touched them). No example has such a view today (v5-whotypes.ts found no numeric who kept as text), but it is a shape an app may write."
+        },
+        {
+          "claim": "One list shared on 1000 pages, 10 items: 38 s to 1.5 s a write",
+          "verdict": "confirmed",
+          "evidence": "My bench (v5-bench.ts, same build as tests/lists/difference.ts, median of 3, quiet CPU): base 37874 ms, after 1557 ms (/tmp/claude-0/s/880100728094/scratchpad/research12/v5-bench.txt)."
+        },
+        {
+          "claim": "A list each on 1000 pages, 10 items: 520 to 18 ms",
+          "verdict": "confirmed",
+          "evidence": "Base 513.9 ms (6 runs), after 18.6 ms (15 runs)."
+        },
+        {
+          "claim": "Northwind VP at 200 orders, a line's qty: as before (same query)",
+          "verdict": "confirmed",
+          "evidence": "Base 4.39 ms, after 4.50 ms, medians of 15 runs with ranges that overlap (4.21-8.9 against 4.18-8.86)."
+        },
+        {
+          "claim": "Cases it did not report: no slowdown elsewhere",
+          "verdict": "refuted",
+          "evidence": "I added two cases. First, the brief's own 'twenty lists each, thirty people at one of theirs + members' (100 people, 100 items): base 38.8 ms, after 41.6 ms, about 7% slower, with interquartile ranges apart (base 38.1-39.3, after 40.4-42.7). The prototype did not measure this case. Second, Northwind with each employee at orders, sales, members and two orders, plus the VP at 200 orders (240 open pairs, 9 whos), a line's qty: base 22.0 ms, after 15.6 ms, which is quicker."
+        },
+        {
+          "claim": "bun run verify passes with the patch (216 pass, 0 fail, format and types clean, 100% coverage)",
+          "verdict": "confirmed",
+          "evidence": "In my worktree with the patch applied: all 160 files formatted, no type errors, 216 pass and 0 fail, src/catboat.ts at 100% functions and lines. Output: /tmp/claude-0/s/880100728094/scratchpad/research12/v5-verify.txt"
+        },
+        {
+          "claim": "Which docs are asked again is unchanged (touched.ts table-level; a shape change or another connection's write asks all)",
+          "verdict": "confirmed",
+          "evidence": "The patch does not touch touched.ts or `could`. My oracle without the index ran on lists with sees made again (answers changing with no row written), a column added, 131 to 144 successful writes by a second connection on a shared in-memory store, plain-SQL writes, a table no view reads, and no-op writes: 0 missed and 0 extra on seeds 7 and 2026. Northwind: 0 and 0 on seeds 7 and 2026."
+        },
+        {
+          "claim": "Lists with aisles (an assembly that changes lists' shape) agree too",
+          "verdict": "confirmed",
+          "evidence": "v5-aisles.ts, 10 people at list/1, 300 random writes (adds, aisles, deletes, ticks): 0 missed, 0 extra and 0 revs off on both base and patched. This is my own check, not claimed by the prototype."
+        },
+        {
+          "claim": "Spec rule: asks nothing new of an app or an earlier phase; reach is not said by the app",
+          "verdict": "refuted",
+          "evidence": "Read in full, the patch only changes catboat's own queries over the temp heard table, and builds no reach views. But in two ways the delta phase now gives something different, against spec.md's 'What it gives stays what it gave, or more: never less, never different'. (a) A view whose who is stored as another type than the link's who is now told every thing gone. In effect this asks something new of the app: its view's who must have the same storage type as link.who. (b) A view's row order now depends on which form of asking is used, so the rev and `after` differ from what a page opening the doc is given whenever the plans differ (shown after one index). The 11 Dec reach is not rebuilt."
+        },
+        {
+          "claim": "Docs and CHANGELOG lines match the code",
+          "verdict": "confirmed",
+          "evidence": "guide.md's sentence (three or more open pairs of a view asked at once, whoever has them; one person's alone by who) and the CHANGELOG numbers match the code and my measurements. deferred.md \u00a7A calls 122 'Built', which is Peter's to say, as the prototype itself notes."
+        }
+      ],
+      "problems": [
+        "Order: the many-who query (`group by who, doc` with `who in (...) and (who, doc) in heard`) can read a doc's rows in another order than `ask` (`where who = ? and doc = ?`), which is what open and read use. After `create index item_text on item (list, text desc)`, every rev kept is off and new items' `after` differ: 18575 missed and 3127 extra over 1000 lists writes, against 0 for base (v5-oracle2-after-7.txt, v5-order.ts). Before the patch, only the one-who askAll took this risk; now every shared doc does.",
+        "Type: reads are keyed by pair(d.who, d.doc) with the view's own who. A view whose who is stored as text ('1') while the link's who is 1 matches in SQL, but the key misses, so every page is told every thing removed. This happens in the many-who form and in the one-who form (v5-affinity.ts). A fix: key by the heard row's who, for instance by selecting h.who from a join with heard, or by `one` in the one-who path.",
+        "The brief's 'twenty lists each, thirty people at one of theirs + members' case (100 people, 100 items) is about 7% slower (38.8 to 41.6 ms). The prototype did not measure it.",
+        "The patched worktree carries the patch uncommitted at /home/user/catboat/.claude/worktrees/wf_5bad160d-66d-5. Nothing was committed or pushed. The unpatched copy for 'before' timings is a `git archive HEAD` export at /tmp/claude-0/s/880100728094/scratchpad/research12/v5-base, not a git worktree.",
+        "The second connection's writes in lists were often refused with 'database is locked' on the shared in-memory store (115 of 116 in the base seed-7 run, 14 to 18 in the patched runs). Those were skipped and counted, so this path had fewer trials on base."
+      ]
+    }
+  }
+}

@@ -8,6 +8,13 @@ What each version of lightsail changes, newest first; how a line is written is [
 - The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
   dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
   we do anything?").
+- The research of todo 12 and deferred 122, at Peter's asking (on whether catboat could scale on Postgres: "So
+  asking a team to research effective solutions for 12 would be useless?", then "Both"): its brief and findings in
+  `docs/research-12.md`, each part prototyped and checked, the patches kept beside it and not applied, and an
+  addendum by Fable at Peter's asking ("Get fable to review the results and add an addendum"), which mended four of
+  the findings' sentences. Found on the way: Northwind's `below` never ends on a cycle of two (todo 154); and
+  `touched.ts` stops seeing another connection's writes once it has told one, after which catboat's own are refused
+  (todo 155).
 
 ## [0.2.0] - 2026-12-12
 

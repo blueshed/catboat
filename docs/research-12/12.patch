@@ -1,0 +1,1535 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index bbd25c3..e3761c5 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -5,6 +5,10 @@ What each version of lightsail changes, newest first; how a line is written is [
+ 
+ ## [Unreleased]
+ 
++- A write asks again only the open docs its changed rows reach, worked out from each doc view's own SQL
++  (`src/reach.ts`, todo 12): a list each, a thousand people all open, 504 → 2.8 ms a write; Northwind's VP at 200
++  orders, a line's qty 4.5 → 3.8 ms. A view of a shape it can't work out is asked as before, by its table. A page
++  test that waited for the hash, and not for the page to hear of it, waits for both.
+ - The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
+   dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
+   we do anything?").
+diff --git a/docs/guide.md b/docs/guide.md
+index c640da7..4691917 100644
+--- a/docs/guide.md
++++ b/docs/guide.md
+@@ -51,9 +51,13 @@ arrived filled, or its socket came back) opens it with its `rev`, and is told no
+ 
+ After a write, a doc someone has open is asked again only if its view reads a table the write changed
+ (`src/touched.ts`): SQLite's own plan of the view (`explain`) says which tables it reads, and a temp trigger on
+-each table notes the write. The app says nothing of it. When the store's shape changes, or another connection
+-has written to it (`pragma data_version`), every open doc is asked. What it saved is in the [history](history.md); which docs a
+-changed row can reach, not only its table, is todo 12.
++each table notes the write. Of those, only the docs its changed rows reach are asked (`src/reach.ts`): a temp
++trigger keeps each row a write changes, as it was and as it is, and after the write the view's own SQL, read, is
++asked which `(who, doc)` they reach, with those rows in their table's place and the rows as they were against the
++store as it was. A view of a shape that can't be worked out so (a common table that reads the table, a `limit`, a
++right join, a subquery bound to no outer row) is asked as before, every open doc of it. The app says nothing of
++it. When the store's shape changes, or another connection has written to it (`pragma data_version`), every open
++doc is asked. What it saved is in the [history](history.md).
+ 
+ ### Things in things
+ 
+diff --git a/src/catboat.ts b/src/catboat.ts
+index 315ce0f..57d985a 100644
+--- a/src/catboat.ts
++++ b/src/catboat.ts
+@@ -87,12 +87,12 @@ export function catboat(db: Database, secret?: string) {
+   // all one person's open docs of one view, read in one asking: the view is worked out once for them all, where
+   // asked one at a time it is worked out again for each (Northwind, two hundred orders open: 99 ms one by one, 2.5 ms
+   // so). A doc with nothing in it has no row here
+-  const askAll = (who: Who, view: string) =>
++  const askAll = (who: Who, view: string, docs: { doc: string }[]) =>
+     db
+-      .query<{ doc: string; things: string }, [Who, Who]>(
+-        `select doc, ${things} from ${view} where who = ? and doc in (select doc from heard where who = ?) group by doc`,
++      .query<{ doc: string; things: string }, [Who, string]>(
++        `select doc, ${things} from ${view} where who = ? and doc in (select value from json_each(?)) group by doc`,
+       )
+-      .all(who, who);
++      .all(who, JSON.stringify(docs.map((d) => d.doc)));
+   /** How many docs of one view someone has open before they are asked together: asking one by one names each,
+    * which the view can search by, so a few are quicker so. */
+   const TOGETHER = 3;
+@@ -121,7 +121,8 @@ export function catboat(db: Database, secret?: string) {
+   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
+   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
+ 
+-  /** Since it was last asked, whether a doc's view could have changed: it reads a table written. */
++  /** Since it was last asked, whether someone's doc could have changed: a row written reaches it, or its view reads a
++   * table written whose reach isn't worked out. */
+   const since = touched(db);
+ 
+   /** A person's own link, as it's kept now. */
+@@ -142,15 +143,15 @@ export function catboat(db: Database, secret?: string) {
+     const kept = db.query<{ kept: string }, [Who, string]>(`select kept from heard where who = ? and doc = ?`);
+     for (const [who, docs] of open) {
+       const reads = new Map<string, string>();
+-      for (const [view, of] of Map.groupBy(docs, (d) => viewOf(d.doc))) {
+-        if (!could(view)) continue;
++      const asked = docs.filter((d) => could(viewOf(d.doc), who, d.doc));
++      for (const [view, of] of Map.groupBy(asked, (d) => viewOf(d.doc))) {
+         if (of.length < TOGETHER) for (const { doc } of of) reads.set(doc, ask(who, doc));
+-        else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view)) reads.set(d.doc, d.things);
++        else if (viewFor(of[0]!.doc)) for (const d of askAll(who, view, of)) reads.set(d.doc, d.things);
+       }
+-      for (const { doc, rev: was } of docs) {
++      for (const { doc, rev: was } of asked) {
+         const now = reads.get(doc) ?? "[]";
+-        const is = could(viewOf(doc)) && rev(now);
+-        if (!is || is === was) continue;
++        const is = rev(now);
++        if (is === was) continue;
+         const both = `${was} ${is}`;
+         if (!worked.has(both)) {
+           const [told, next] = delta(JSON.parse(kept.get(who, doc)!.kept) as Kept, now, is);
+@@ -161,6 +162,7 @@ export function catboat(db: Database, secret?: string) {
+         for (const t of w.told) said.push({ who, doc, ...t });
+       }
+     }
++    could.done();
+     return said;
+   });
+ 
+diff --git a/src/reach.ts b/src/reach.ts
+new file mode 100644
+index 0000000..8833b7e
+--- /dev/null
++++ b/src/reach.ts
+@@ -0,0 +1,865 @@
++// The docs a changed row reaches, worked out from each doc's view alone (todo 12): its SQL, read here, and nothing
++// the app says. A row trigger makes a write a run of one-row changes, and from one changed row the docs it reaches are
++// the view asked with that row in its table's place (DBSP's delta rules; Gupta, Mumick and Subrahmanian, 1993), the
++// rest read as the store has it: the old row before the change, the new row after it. Only `(who, doc)` is asked, so
++// a field's subquery narrows the rows to those it binds, and its sum or its `not` is no matter. What can't be worked
++// out so (a recursive or other common table, a `limit`, a join it can't turn, a subquery bound to nothing) is left to
++// the table (`src/touched.ts`): every open doc of that view is asked again after a write to that table, as before.
++import type { Database } from "bun:sqlite";
++
++/** A word, a quoted name, a string, a number, a mark (`( ) , ; .`) or an operator. */
++type Tok = { k: "w" | "q" | "s" | "n" | "p" | "o"; v: string; l: string };
++type Sub = { sub: Stmt };
++type Expr = (Tok | Sub)[];
++type Cte = { name: Tok; head: Tok[]; as: Tok[]; body: Stmt };
++type Stmt = { rec: boolean; ctes: Cte[]; cores: Core[]; ops: string[]; tail: Expr };
++type Core = {
++  distinct: string;
++  cols: { expr: Expr; alias?: Tok }[];
++  from: Item[];
++  where: Expr[];
++  group?: Expr;
++  having?: Expr;
++  window?: Expr;
++};
++type Item = { join: string; src: Src; alias?: Tok; extra: Tok[]; on: Expr[]; using?: Tok[] };
++type Src =
++  { table: Tok; schema?: Tok } | { stmt: Stmt } | { func: Tok[]; args: Expr } | { group: Item[] } | { sql: string };
++/** Which of a statement's columns are asked of it: none (only whether a row is there), all, or these. */
++type Need = "none" | "all" | number[];
++
++/** Why a view's reach for a table is left to the table. */
++export class Fall extends Error {}
++
++const sub = (x: Tok | Sub): x is Sub => "sub" in x;
++const tok = (v: string, k: Tok["k"] = "w"): Tok => ({ k, v, l: v.toLowerCase() });
++const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
++
++// ---- words
++
++const LEX =
++  /\s+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|([xX]'[^']*'|'(?:[^']|'')*')|("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])|(\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|0[xX][0-9a-fA-F]+)|([A-Za-z_\u0080-￿][\w$\u0080-￿]*)|([(),;.])|(\|\||->>|->|<=|>=|<>|!=|==|<<|>>|[?:@$][\w]*|[-+*/%<>=&|~])/y;
++
++export function words(sql: string): Tok[] {
++  const out: Tok[] = [];
++  LEX.lastIndex = 0;
++  while (LEX.lastIndex < sql.length) {
++    const at = LEX.lastIndex;
++    const m = LEX.exec(sql);
++    if (!m) throw new Fall(`can't read ${JSON.stringify(sql.slice(at, at + 20))}`);
++    const [, s, q, n, w, p, o] = m;
++    if (s) out.push({ k: "s", v: s, l: s });
++    else if (q)
++      out.push({
++        k: "q",
++        v: q,
++        l: q
++          .slice(1, -1)
++          .replaceAll(q[0]! + q[0]!, q[0]!)
++          .toLowerCase(),
++      });
++    else if (n) out.push({ k: "n", v: n, l: n });
++    else if (w) out.push(tok(w));
++    else if (p) out.push({ k: "p", v: p, l: p });
++    else if (o) out.push({ k: "o", v: o, l: o });
++  }
++  return out;
++}
++
++// ---- a statement, read
++
++const ENDS = ["union", "except", "intersect", "order", "limit", "window", "group", "having", "where", "from"];
++const JOINS = ["join", "left", "right", "full", "inner", "cross", "natural", "outer", "on", "using"];
++/** Words that are never a name an item or a column is given without `as`. */
++const NOT_ALIAS = new Set([
++  ...ENDS,
++  ...JOINS,
++  "as",
++  "indexed",
++  "not",
++  "null",
++  "end",
++  "true",
++  "false",
++  "and",
++  "or",
++  "is",
++  "in",
++  "like",
++  "glob",
++  "regexp",
++  "match",
++  "between",
++  "escape",
++  "collate",
++  "then",
++  "else",
++  "when",
++  "case",
++  "distinct",
++  "exists",
++  "current_date",
++  "current_time",
++  "current_timestamp",
++  "returning",
++]);
++
++class Reader {
++  i = 0;
++  constructor(readonly t: Tok[]) {}
++  get at() {
++    return this.t[this.i];
++  }
++  is(...ws: string[]) {
++    const t = this.at;
++    return t != null && t.k !== "s" && t.k !== "q" && ws.includes(t.l);
++  }
++  take(...ws: string[]) {
++    if (!this.is(...ws)) throw new Fall(`expected ${ws.join(" or ")} at ${this.at?.v ?? "the end"}`);
++    return this.t[this.i++]!;
++  }
++  maybe(...ws: string[]) {
++    return this.is(...ws) ? this.t[this.i++]! : undefined;
++  }
++
++  stmt(): Stmt {
++    const s: Stmt = { rec: false, ctes: [], cores: [], ops: [], tail: [] };
++    if (this.maybe("with")) {
++      s.rec = !!this.maybe("recursive");
++      do {
++        const name = this.t[this.i++]!;
++        const head: Tok[] = [];
++        const as: Tok[] = [];
++        while (!this.is("as")) head.push(this.t[this.i++]!);
++        this.take("as");
++        while (!this.is("(")) as.push(this.t[this.i++]!);
++        this.take("(");
++        s.ctes.push({ name, head, as, body: this.stmt() });
++        this.take(")");
++      } while (this.maybe(","));
++    }
++    s.cores.push(this.core());
++    while (this.is("union", "except", "intersect")) {
++      const op = this.t[this.i++]!.l;
++      s.ops.push(this.maybe("all") ? `${op} all` : op);
++      s.cores.push(this.core());
++    }
++    s.tail = this.expr([]);
++    return s;
++  }
++
++  core(): Core {
++    if (this.is("values")) throw new Fall("values");
++    this.take("select");
++    const c: Core = { distinct: this.maybe("distinct", "all")?.l ?? "", cols: [], from: [], where: [] };
++    do {
++      const expr = this.expr([",", ...ENDS]);
++      const n = expr.length;
++      const last = expr[n - 1] as Tok;
++      const before = expr[n - 2];
++      if (n > 1 && before && !sub(before) && before.l === "as") c.cols.push({ expr: expr.slice(0, -2), alias: last });
++      else if (n > 1 && aliasLike(last) && before && (sub(before) || endsTerm(before)))
++        c.cols.push({ expr: expr.slice(0, -1), alias: last });
++      else c.cols.push({ expr });
++    } while (this.maybe(","));
++    if (this.maybe("from")) c.from = this.items();
++    if (this.maybe("where")) c.where = conjuncts(this.expr(ENDS));
++    if (this.maybe("group")) {
++      this.take("by");
++      c.group = this.expr(ENDS);
++    }
++    if (this.maybe("having")) c.having = this.expr(ENDS);
++    if (this.maybe("window")) c.window = this.expr(ENDS);
++    return c;
++  }
++
++  items(): Item[] {
++    const out: Item[] = [];
++    let join = "";
++    for (;;) {
++      let src: Src;
++      if (this.maybe("(")) {
++        if (this.is("select", "with", "values")) src = { stmt: this.stmt() };
++        else src = { group: this.items() };
++        this.take(")");
++      } else {
++        let name = this.t[this.i++]!;
++        let schema: Tok | undefined;
++        if (this.maybe(".")) [schema, name] = [name, this.t[this.i++]!];
++        if (this.maybe("(")) {
++          src = { func: schema ? [schema, tok(".", "p"), name] : [name], args: this.expr([]) };
++          this.take(")");
++        } else src = { table: name, ...(schema && { schema }) };
++      }
++      const item: Item = { join, src, extra: [], on: [] };
++      if (this.maybe("as") || aliasLike(this.at)) item.alias = this.t[this.i++]!;
++      if (this.maybe("indexed")) item.extra.push(tok("indexed"), this.take("by"), this.t[this.i++]!);
++      else if (this.is("not") && this.t[this.i + 1]?.l === "indexed")
++        item.extra.push(this.t[this.i++]!, this.t[this.i++]!);
++      if (this.maybe("on")) item.on = conjuncts(this.expr([...JOINS, ",", ...ENDS]));
++      else if (this.maybe("using")) {
++        this.take("(");
++        item.using = [];
++        while (!this.is(")")) item.using.push(this.t[this.i++]!);
++        this.take(")");
++      }
++      out.push(item);
++      if (this.maybe(",")) join = ",";
++      else if (this.is(...JOINS)) {
++        const ws: string[] = [];
++        while (!this.is("join")) ws.push(this.t[this.i++]!.l);
++        this.take("join");
++        join = [...ws, "join"].join(" ");
++      } else return out;
++    }
++  }
++
++  /** An expression, to the first of `stops` (or a closing bracket) outside its brackets; a subquery read whole. */
++  expr(stops: string[]): Expr {
++    const out: Expr = [];
++    let depth = 0;
++    for (let t = this.at; t; t = this.at) {
++      if (depth === 0 && t.k !== "s" && t.k !== "q" && (t.v === ")" || t.v === ";" || stops.includes(t.l))) break;
++      if (t.v === "(" && t.k === "p") {
++        const next = this.t[this.i + 1];
++        if (next && next.k === "w" && ["select", "with", "values"].includes(next.l)) {
++          this.i++;
++          out.push({ sub: this.stmt() });
++          this.take(")");
++          continue;
++        }
++        depth++;
++      } else if (t.v === ")" && t.k === "p") depth--;
++      out.push(t);
++      this.i++;
++    }
++    return out;
++  }
++}
++
++/** Whether a column is every column of its sources (`*`), or of one (`a.*`). */
++const starred = (e: Expr) =>
++  (e.length === 1 || (e.length === 3 && (e[1] as Tok).v === ".")) && (e[e.length - 1] as Tok).v === "*";
++const aliasLike = (t: Tok | undefined) => !!t && (t.k === "q" || (t.k === "w" && !NOT_ALIAS.has(t.l)));
++const endsTerm = (t: Tok) => t.k === "s" || t.k === "n" || t.k === "q" || t.v === ")" || aliasLike(t);
++
++/** An expression split at each `and` outside brackets, `case` and `between`. */
++function conjuncts(e: Expr): Expr[] {
++  const out: Expr[] = [[]];
++  let depth = 0;
++  let between = 0;
++  for (const x of e) {
++    if (!sub(x)) {
++      if (x.v === "(" || x.l === "case") depth++;
++      else if (x.v === ")" || x.l === "end") depth--;
++      else if (depth === 0 && x.l === "between") between++;
++      else if (depth === 0 && x.l === "and" && x.k === "w") {
++        if (between) between--;
++        else {
++          out.push([]);
++          continue;
++        }
++      }
++    }
++    out[out.length - 1]!.push(x);
++  }
++  return out;
++}
++
++/** A view's statement from its `create view`, and the names it gives its columns, if it does. */
++export function viewOf(sql: string) {
++  const r = new Reader(words(sql));
++  r.take("create");
++  r.maybe("temp", "temporary");
++  r.take("view");
++  if (r.maybe("if")) r.take("not") && r.take("exists");
++  r.i++;
++  if (r.maybe(".")) r.i++;
++  let cols: string[] | undefined;
++  if (r.maybe("(")) {
++    cols = [];
++    while (!r.is(")")) {
++      const t = r.t[r.i++]!;
++      if (t.v !== ",") cols.push(t.l);
++    }
++    r.take(")");
++  }
++  r.take("as");
++  const stmt = r.stmt();
++  if (r.at && r.at.v !== ";") throw new Fall(`read no further than ${r.at.v}`);
++  return { cols, stmt };
++}
++
++// ---- a statement, said again
++
++const said = (e: Expr): string => e.map((x) => (sub(x) ? `(${show(x.sub)})` : x.v)).join(" ");
++const source = (s: Src): string =>
++  "sql" in s
++    ? s.sql
++    : "table" in s
++      ? (s.schema ? `${s.schema.v}.` : "") + s.table.v
++      : "stmt" in s
++        ? `(${show(s.stmt)})`
++        : "func" in s
++          ? `${s.func.map((t) => t.v).join("")}(${said(s.args)})`
++          : `(${items(s.group)})`;
++const items = (from: Item[]) =>
++  from
++    .map(
++      (it) =>
++        `${it.join ? `${it.join === "," ? "," : ` ${it.join}`} ` : ""}${source(it.src)}` +
++        (it.alias ? ` ${it.alias.v}` : "") +
++        (it.extra.length ? ` ${it.extra.map((t) => t.v).join(" ")}` : "") +
++        (it.on.length ? ` on ${it.on.map((e) => `(${said(e)})`).join(" and ")}` : "") +
++        (it.using ? ` using (${it.using.map((t) => t.v).join(" ")})` : ""),
++    )
++    .join("");
++function core(c: Core) {
++  let s = `select ${c.distinct ? `${c.distinct} ` : ""}${c.cols.map((x) => said(x.expr) + (x.alias ? ` as ${x.alias.v}` : "")).join(", ")}`;
++  if (c.from.length) s += ` from ${items(c.from)}`;
++  if (c.where.length) s += ` where ${c.where.map((e) => `(${said(e)})`).join(" and ")}`;
++  if (c.group) s += ` group by ${said(c.group)}`;
++  if (c.having) s += ` having ${said(c.having)}`;
++  if (c.window) s += ` window ${said(c.window)}`;
++  return s;
++}
++export function show(s: Stmt): string {
++  let out = "";
++  if (s.ctes.length)
++    out += `with ${s.rec ? "recursive " : ""}${s.ctes.map((c) => `${[c.name, ...c.head].map((t) => t.v).join(" ")} as ${c.as.map((t) => `${t.v} `).join("")}(${show(c.body)})`).join(", ")} `;
++  out += s.cores.map((c, i) => (i ? ` ${s.ops[i - 1]} ` : "") + core(c)).join("");
++  if (s.tail.length) out += ` ${said(s.tail)}`;
++  return out;
++}
++
++// ---- what a view reads, and how
++
++const AGGREGATES = new Set([
++  "count",
++  "sum",
++  "total",
++  "avg",
++  "group_concat",
++  "string_agg",
++  "json_group_array",
++  "json_group_object",
++  "jsonb_group_array",
++  "jsonb_group_object",
++]);
++/** Whether an expression sums over rows (an aggregate, `min` and `max` of one), outside its subqueries. */
++function sums(e: Expr) {
++  return e.some((x, i) => {
++    if (sub(x) || x.k !== "w" || (e[i + 1] as Tok | undefined)?.v !== "(") return false;
++    if (AGGREGATES.has(x.l)) return true;
++    if (x.l !== "min" && x.l !== "max") return false;
++    // of one argument; of more, it is the row's own
++    let depth = 0;
++    const close = e.findIndex(
++      (y, j) => j > i && !sub(y) && (y.v === "(" ? (depth++, false) : y.v === ")" && --depth === 0),
++    );
++    return commas(e.slice(i + 2, close)).length === 1;
++  });
++}
++const flat = (e: Expr): Tok[] => e.filter((x): x is Tok => !sub(x));
++/** The `q.c` and lone names an expression says (not a function's name), outside its subqueries. */
++function names(e: Expr) {
++  const t = flat(e);
++  const out: string[] = [];
++  for (let i = 0; i < t.length; i++) {
++    const x = t[i]!;
++    if (x.k !== "w" && x.k !== "q") continue;
++    if (t[i + 1]?.v === ".") {
++      out.push(`${x.l}.${t[i + 2]?.l}`);
++      i += 2;
++    } else if (t[i + 1]?.v !== "(" && t[i - 1]?.v !== "." && (x.k === "q" || !NOT_ALIAS.has(x.l))) out.push(x.l);
++  }
++  return out;
++}
++/** Every expression of a statement, its subqueries' too, for names said anywhere in it. */
++function* exprs(s: Stmt): Generator<Expr> {
++  for (const c of s.ctes) yield* exprs(c.body);
++  for (const c of s.cores) {
++    for (const x of c.cols) yield x.expr;
++    yield* c.where;
++    for (const e of [c.group, c.having, c.window]) if (e) yield e;
++    for (const it of c.from) yield* itemExprs(it);
++  }
++  yield s.tail;
++}
++function* itemExprs(it: Item): Generator<Expr> {
++  yield* it.on;
++  if ("stmt" in it.src) yield* exprs(it.src.stmt);
++  if ("func" in it.src) yield it.src.args;
++  if ("group" in it.src) for (const i of it.src.group) yield* itemExprs(i);
++}
++/** The names said in an expression, its subqueries' too. */
++const deep = (e: Expr): string[] => [...names(e), ...e.flatMap((x) => (sub(x) ? [...exprs(x.sub)].flatMap(deep) : []))];
++
++/** The store's views, each read (or why it can't be), by name. */
++export type Views = Map<string, ReturnType<typeof viewOf> | Error>;
++
++/** Every view of the store, read. */
++export function views(db: Database): Views {
++  const out: Views = new Map();
++  const all = db.query<{ name: string; sql: string }, []>(
++    `select name, sql from main.sqlite_master where type = 'view'`,
++  );
++  for (const { name, sql } of all.all())
++    try {
++      out.set(name.toLowerCase(), viewOf(sql));
++    } catch (e) {
++      out.set(name.toLowerCase(), e as Error);
++    }
++  return out;
++}
++
++/** Whether a statement, a part, an expression or a source reads any of some tables: by name, through a view, a
++ * subquery or a common table. */
++class Reads {
++  private memo = new Map<object, boolean>();
++  constructor(
++    readonly views: Views,
++    readonly tables: Set<string>,
++  ) {}
++  stmt(s: Stmt, scope: Set<string>): boolean {
++    if (!this.memo.has(s)) {
++      const inner = within(scope, s);
++      this.memo.set(
++        s,
++        s.ctes.some((c) => this.stmt(c.body, inner)) ||
++          s.cores.some((c) => this.core(c, inner)) ||
++          this.expr(s.tail, inner),
++      );
++    }
++    return this.memo.get(s)!;
++  }
++  core(c: Core, scope: Set<string>) {
++    return c.from.some((it) => this.item(it, scope)) || exprsOf(c).some((e) => this.expr(e, scope));
++  }
++  expr(e: Expr | undefined, scope: Set<string>) {
++    return !!e?.some((x) => sub(x) && this.stmt(x.sub, scope));
++  }
++  /** A source, its join's `on` too. */
++  item(it: Item, scope: Set<string>): boolean {
++    return it.on.some((e) => this.expr(e, scope)) || this.src(it, scope);
++  }
++  /** A source alone. */
++  src(it: Item, scope: Set<string>): boolean {
++    const s = it.src;
++    if ("stmt" in s) return this.stmt(s.stmt, scope);
++    if ("func" in s) return this.expr(s.args, scope);
++    if ("group" in s) return s.group.some((i) => this.item(i, scope));
++    if (!("table" in s) || !mine(s, scope)) return false;
++    if (this.tables.has(s.table.l)) return true;
++    const v = this.views.get(s.table.l);
++    // a view that can't be read here may read anything
++    if (v instanceof Error) return true;
++    if (!v) return false;
++    if (!this.memo.has(v)) {
++      this.memo.set(v, true);
++      this.memo.set(v, this.stmt(v.stmt, new Set()));
++    }
++    return this.memo.get(v)!;
++  }
++
++  /** Whether more rows in the tables only ever add rows to a statement, never take one away or change one: no sum,
++   * no subquery, no left join reads them, and no limit (a monotone read). */
++  grows(s: Stmt, scope: Set<string>): boolean {
++    const inner = within(scope, s);
++    if (!this.stmt(s, scope)) return true;
++    if (limited(s) || s.ctes.some((c) => this.stmt(c.body, inner)) || this.expr(s.tail, inner)) return false;
++    return s.cores.every(
++      (c, i) => !this.core(c, inner) || ((i === 0 || s.ops[i - 1]!.startsWith("union")) && this.coreGrows(c, inner)),
++    );
++  }
++  coreGrows(c: Core, scope: Set<string>) {
++    if (summed(c) || exprsOf(c).some((e) => this.expr(e, scope))) return false;
++    return c.from.every(
++      (it) => !this.item(it, scope) || (!/left|right|full|natural/.test(it.join) && this.itemGrows(it, scope)),
++    );
++  }
++  /** A source alone: a subquery in an inner join's `on` is a predicate, and is checked as one. */
++  itemGrows(it: Item, scope: Set<string>): boolean {
++    if (/left/.test(it.join) && it.on.some((e) => this.expr(e, scope))) return false;
++    const s = it.src;
++    if ("stmt" in s) return this.grows(s.stmt, scope);
++    if ("table" in s && mine(s, scope) && !this.tables.has(s.table.l)) {
++      const v = this.views.get(s.table.l);
++      return !v || (!(v instanceof Error) && this.grows(v.stmt, new Set()));
++    }
++    return !("func" in s || "group" in s) || !this.src(it, scope);
++  }
++}
++
++const within = (scope: Set<string>, s: Stmt) => new Set([...scope, ...s.ctes.map((c) => c.name.l)]);
++/** A part's own expressions (its sources' subqueries are theirs). */
++const exprsOf = (c: Core) =>
++  [...c.cols.map((x) => x.expr), ...c.where, c.group, c.having, c.window].filter((e): e is Expr => !!e);
++/** Whether a table's name is the store's own: not another schema's, nor a common table's. */
++const mine = (s: { table: Tok; schema?: Tok }, scope: Set<string>) =>
++  s.schema ? s.schema.l === "main" : !scope.has(s.table.l);
++const summed = (c: Core) => !!(c.group || c.having || c.cols.some((x) => sums(x.expr)));
++const limited = (s: Stmt) => flat(s.tail).some((t) => t.l === "limit");
++const is = (join: string, how: string) => join.split(" ").includes(how);
++
++/** Where the changed rows stand in a statement, said again as the rows they are. */
++export const ROWS = 'temp."Δ rows"';
++
++/** One table's place in a view, worked out: for each place it's read, the view with the changed rows (`ROWS`) in
++ * its place, asked only for `need`'s columns. Any of `changing` that it reads elsewhere is read as the store has it
++ * (and its predicates that read them are left out, its other sources checked to only grow as they grow): what a
++ * write changing all of them at once could change, a row at a time or together. */
++export class Reach {
++  /** Reads of the table, and of any written with it. */
++  readonly t: Reads;
++  readonly c: Reads;
++  constructor(
++    readonly views: Views,
++    readonly table: string,
++    changing: Set<string>,
++  ) {
++    this.t = new Reads(views, new Set([table]));
++    this.c = new Reads(views, new Set([table, ...changing]));
++  }
++
++  view(name: string) {
++    const v = this.views.get(name);
++    if (v instanceof Error) throw new Fall(`${name}: ${v.message}`);
++    return v!;
++  }
++
++  /** A statement with the changed rows in the table's place, once for each place the table is read: each answers the
++   * rows that could have changed, as they are, with `need`'s columns as the statement says them (`byName`: by the
++   * names its first part gives them). */
++  stmt(s: Stmt, need: Need, scope: Set<string>, byName = false): Stmt[] {
++    const inner = within(scope, s);
++    if (s.ctes.some((c) => this.t.stmt(c.body, inner))) throw new Fall("a common table reads it");
++    if (need !== "none" && limited(s)) throw new Fall("a limit");
++    if (this.t.expr(s.tail, inner)) throw new Fall("its order reads it");
++    const reading = s.cores.map((c) => this.t.core(c, inner));
++    if (s.ops.some((op, i) => !op.startsWith("union") && (reading[i] || reading[i + 1])))
++      throw new Fall("except or intersect");
++    const first = need === "none" ? [] : columns(s.cores[0]!);
++    const out: Stmt[] = [];
++    s.cores.forEach((c, i) => {
++      if (!reading[i]) return;
++      for (const d of this.core(c, need, inner)) {
++        // a later part takes its names from the first, where they are its only names
++        if (i && byName && need !== "none" && first.some((n) => n != null)) {
++          if (d.cols.some((x) => starred(x.expr))) throw new Fall("a part's columns");
++          d.cols = d.cols.map((x, n) => (first[n] == null ? x : { expr: x.expr, alias: tok(named(first[n]!), "q") }));
++        }
++        out.push({ rec: s.rec, ctes: s.ctes, cores: [d], ops: [], tail: [] });
++      }
++    });
++    return out;
++  }
++
++  core(c: Core, need: Need, scope: Set<string>): Core[] {
++    if (c.from.some((it) => "group" in it.src || /right|full|natural/.test(it.join)) && this.t.core(c, scope))
++      throw new Fall("a join it can't turn");
++    const star = c.cols.some((x) => starred(x.expr));
++    // what is asked of this part's rows: its columns asked for, and what it is filtered and joined by
++    const asked: Expr[] =
++      need === "none" ? [] : need === "all" || star ? c.cols.map((x) => x.expr) : need.map((n) => c.cols[n]!.expr);
++    const by = [...c.where, ...c.from.flatMap((it) => it.on), ...[c.group, c.having].filter((e): e is Expr => !!e)];
++    if (summed(c) && need !== "none") {
++      // a sum's rows are its groups: what is asked of them is said by what groups them, or by nothing
++      const keys = new Set(c.group ? commas(c.group).map((e) => said(e).replaceAll(" ", "")) : []);
++      for (const e of asked)
++        if (sums(e) || e.some(sub) || flat(e).some((t) => t.l === "over") || !names(e).every((n) => keys.has(n)))
++          throw new Fall("a column summed over rows is asked");
++    }
++    const out: Core[] = [];
++    const done = (d: Core) => {
++      if (need === "none") {
++        d.cols = [{ expr: [tok("1", "n")] }];
++        d.distinct = "";
++        delete d.group;
++        delete d.window;
++      } else if (Array.isArray(need) && !star)
++        d.cols = d.cols.map((x, n) => (need.includes(n) ? x : { expr: [tok("null")] }));
++      delete d.having;
++      out.push(d);
++    };
++    /** This part again, each predicate that reads what changes left out, and every other source checked: one that
++     * reads it may only grow as it grows, or a row lost by two at once would be missed. A left join's never takes a
++     * row away, if nothing filters by it (what does is left out) and nothing asked is its. */
++    const copy = (path: number): Core => {
++      const lefts: string[] = [];
++      for (const [j, it] of c.from.entries()) {
++        if (j === path || !this.c.item(it, scope)) continue;
++        if (!this.c.itemGrows(it, scope)) throw new Fall("another source reads what changes, not only more of it");
++        if (is(it.join, "left")) lefts.push(`${aliasOf(it)?.l}.`);
++      }
++      const its = (e: Expr) => deep(e).some((n) => lefts.some((l) => n.startsWith(l)));
++      if (
++        asked.some(its) ||
++        (lefts.length && star) ||
++        c.from.some((it, j) => j !== path && it.on.some(its) && !is(it.join, "left"))
++      )
++        throw new Fall("a left join's columns are asked");
++      return {
++        ...c,
++        cols: [...c.cols],
++        where: c.where.filter((e) => !this.c.expr(e, scope) && !its(e)),
++        from: c.from.map((it) => ({
++          ...it,
++          on: is(it.join, "left") ? it.on : it.on.filter((e) => !this.c.expr(e, scope)),
++        })),
++      };
++    };
++    // the table, or a view or subquery that reads it, as a source
++    for (const [j, it] of c.from.entries()) {
++      if (!this.t.src(it, scope)) continue;
++      const alias = aliasOf(it);
++      const left = is(it.join, "left");
++      const its = (e: Expr) => deep(e).some((n) => n.startsWith(`${alias?.l}.`));
++      if (left && (star || asked.some(its))) throw new Fall("a left join's columns are asked");
++      for (const src of this.src(it, this.needOf(c, j, need, star, asked, by), scope)) {
++        const d = copy(j);
++        d.from[j] = { ...d.from[j]!, src, alias, join: left ? "join" : it.join, extra: [] };
++        if (left) d.where = d.where.filter((e) => !its(e));
++        done(d);
++      }
++    }
++    // a subquery that reads it, in a column, a filter or a join: the rows it binds the changed rows to
++    const ask = (e: Expr, put: (d: Core, exists: Expr) => void) => {
++      for (const x of e)
++        if (sub(x) && this.t.stmt(x.sub, scope))
++          for (const s of this.stmt(x.sub, "none", scope)) {
++            if (!bound(s)) throw new Fall("a subquery bound to nothing");
++            const d = copy(-1);
++            put(d, [tok("exists"), { sub: s }]);
++            done(d);
++          }
++    };
++    c.cols.forEach((x, n) =>
++      ask(x.expr, (d, e) => {
++        if (need === "all" || star || (Array.isArray(need) && need.includes(n)))
++          throw new Fall("a column asked is a subquery");
++        d.where.push(e);
++      }),
++    );
++    c.where.forEach((w) => ask(w, (d, e) => d.where.push(e)));
++    c.from.forEach((it, j) =>
++      it.on.forEach((on) =>
++        // a left join's is left to the table before here: it isn't only more as what it reads is more
++        ask(on, (d, e) => (d.from[j] = { ...d.from[j]!, on: [...d.from[j]!.on, e] })),
++      ),
++    );
++    for (const e of [c.group, c.having, c.window, ...c.from.map((it) => ("func" in it.src ? it.src.args : undefined))])
++      if (this.t.expr(e, scope)) throw new Fall("a subquery it can't turn");
++    return out;
++  }
++
++  /** Which of a source's columns a part asks: by name, or each as it stands (`select *`). */
++  needOf(c: Core, j: number, need: Need, star: boolean, asked: Expr[], by: Expr[]): Need {
++    const it = c.from[j]!;
++    const cols = this.colsOf(it);
++    if (!cols?.length || (star && (need === "all" || c.from.length > 1))) return "all";
++    const alias = aliasOf(it)?.l;
++    const said = new Set([...(star ? [] : asked), ...by].flatMap(deep));
++    const out = new Set(star && Array.isArray(need) ? need : []);
++    cols.forEach((n, i) => {
++      if (n != null && (said.has(n) || said.has(`${alias}.${n}`))) out.add(i);
++    });
++    return [...out].sort((a, b) => a - b);
++  }
++  colsOf(it: Item): (string | null)[] | undefined {
++    const s = it.src;
++    if ("stmt" in s) return columns(s.stmt.cores[0]!);
++    const v = "table" in s && s.table.l !== this.table ? this.view(s.table.l) : undefined;
++    return v && (v.cols ?? columns(v.stmt.cores[0]!));
++  }
++
++  /** A source with the changed rows in the table's place, once for each place it reads it. */
++  src(it: Item, need: Need, scope: Set<string>): Src[] {
++    const s = it.src;
++    if ("stmt" in s) return this.stmt(s.stmt, need, scope, true).map((stmt) => ({ stmt }));
++    if (!("table" in s)) throw new Fall("a function reads it");
++    if (s.table.l === this.table) return [{ sql: ROWS }];
++    const v = this.view(s.table.l);
++    return this.stmt(v.stmt, need, new Set(), !v.cols).map((d) => ({ stmt: named$(s.table.l, v.cols, d) }));
++  }
++
++  /** A statement as it read before the write: each table written read as it was (`was`), and each view or subquery
++   * that reads one so too. */
++  before(s: Stmt, was: (table: string) => string, scope = new Set<string>()): Stmt {
++    const inner = within(scope, s);
++    const expr = (e: Expr): Expr =>
++      e.map((x) => (sub(x) && this.c.stmt(x.sub, inner) ? { sub: this.before(x.sub, was, inner) } : x));
++    const item = (it: Item): Item => {
++      const src = it.src;
++      const on = it.on.map(expr);
++      if ("stmt" in src) return { ...it, on, src: { stmt: this.before(src.stmt, was, inner) } };
++      if ("group" in src) return { ...it, on, src: { group: src.group.map(item) } };
++      if ("func" in src) return { ...it, on, src: { func: src.func, args: expr(src.args) } };
++      if (!("table" in src) || !this.c.src(it, inner)) return { ...it, on };
++      const alias = aliasOf(it);
++      if (this.c.tables.has(src.table.l)) return { ...it, on, alias, extra: [], src: { sql: was(src.table.l) } };
++      const v = this.view(src.table.l);
++      return { ...it, on, alias, extra: [], src: { stmt: named$(src.table.l, v.cols, this.before(v.stmt, was)) } };
++    };
++    return {
++      ...s,
++      ctes: s.ctes.map((c) => ({ ...c, body: this.before(c.body, was, inner) })),
++      cores: s.cores.map((c) => ({
++        ...c,
++        cols: c.cols.map((x) => ({ ...x, expr: expr(x.expr) })),
++        where: c.where.map(expr),
++        ...(c.group && { group: expr(c.group) }),
++        ...(c.having && { having: expr(c.having) }),
++        ...(c.window && { window: expr(c.window) }),
++        from: c.from.map(item),
++      })),
++      tail: expr(s.tail),
++    };
++  }
++}
++
++/** A view's statement as a subquery: named as the view names its columns, if it does. */
++function named$(view: string, cols: string[] | undefined, d: Stmt): Stmt {
++  if (!cols) return d;
++  const as = tok(named(`Δ ${view}`), "q");
++  const head = [
++    tok("(", "p"),
++    ...cols.flatMap((c, i) => [...(i ? [tok(",", "p")] : []), tok(named(c), "q")]),
++    tok(")", "p"),
++  ];
++  return {
++    rec: false,
++    ctes: [{ name: as, head, as: [], body: d }],
++    cores: [
++      {
++        distinct: "",
++        cols: [{ expr: [tok("*", "o")] }],
++        from: [{ join: "", src: { table: as }, extra: [], on: [] }],
++        where: [],
++      },
++    ],
++    ops: [],
++    tail: [],
++  };
++}
++
++/** The name a source is known by in its part. */
++const aliasOf = (it: Item) => it.alias ?? ("table" in it.src ? it.src.table : undefined);
++
++/** The names a part gives its columns (null where it gives none), or none at all where it says `*`. */
++function columns(c: Core): (string | null)[] {
++  if (c.cols.some((x) => starred(x.expr))) return [];
++  return c.cols.map((x) => {
++    if (x.alias) return x.alias.l;
++    const t = flat(x.expr);
++    if (x.expr.length === 1 && t.length === 1 && (t[0]!.k === "w" || t[0]!.k === "q")) return t[0]!.l;
++    if (x.expr.length === 3 && t[1]?.v === ".") return t[2]!.l;
++    return null;
++  });
++}
++/** An expression split at each comma outside its brackets. */
++function commas(e: Expr): Expr[] {
++  const out: Expr[] = [[]];
++  let depth = 0;
++  for (const x of e) {
++    if (!sub(x)) {
++      if (x.v === "(") depth++;
++      else if (x.v === ")") depth--;
++      else if (x.v === "," && depth === 0) {
++        out.push([]);
++        continue;
++      }
++    }
++    out[out.length - 1]!.push(x);
++  }
++  return out;
++}
++/** Whether a subquery's rows are bound by an equality to a row outside it, in its filters or joins (its sources' too):
++ * else it is every outer row's, and asking which is no quicker than asking them all. */
++function bound(s: Stmt, outer = new Set<string>()): boolean {
++  return (
++    s.ctes.some((c) => bound(c.body, outer)) ||
++    s.cores.some((c) => {
++      const own = new Set([...outer, ...c.from.flatMap((it) => aliasOf(it)?.l ?? [])]);
++      const ties = (e: Expr) =>
++        flat(e).some((t) => ["=", "==", "is", "in"].includes(t.l)) &&
++        names(e).some((n) => n.includes(".") && !own.has(n.split(".")[0]!));
++      return (
++        [...c.where, ...c.from.flatMap((it) => it.on)].some(ties) ||
++        c.from.some((it) => "stmt" in it.src && bound(it.src.stmt, own))
++      );
++    })
++  );
++}
++
++/** Every statement in a statement, its own first: its common tables', its sources' and its subqueries'. */
++function* statements(s: Stmt): Generator<Stmt> {
++  yield s;
++  for (const c of s.ctes) yield* statements(c.body);
++  for (const e of exprs(s)) for (const x of e) if (sub(x)) yield* statements(x.sub);
++  for (const c of s.cores) for (const it of c.from) yield* sources(it);
++}
++function* sources(it: Item): Generator<Stmt> {
++  if ("stmt" in it.src) yield* statements(it.src.stmt);
++  if ("group" in it.src) for (const i of it.src.group) yield* sources(i);
++}
++
++/** The columns of a table a view could read, by the names its SQL (and its views') says: an update of none of them
++ * changes nothing it says. All of them, where it says `*` beside the table, or joins it by `natural`. */
++export function mentioned(all: Views, view: string, table: string, cols: string[]) {
++  const v = all.get(view);
++  return !v || v instanceof Error ? cols : says(all, v.stmt, table, cols, new Set([view]));
++}
++/** The columns of a table a statement could read, by the names it says, its views' too (`mentioned`); the changed
++ * rows standing in the table's place (`ROWS`) are the table. */
++function says(all: Views, top: Stmt, table: string, cols: string[], seen = new Set<string>()) {
++  const said = new Set<string>();
++  const walk = (top: Stmt): boolean => {
++    for (const s of statements(top)) {
++      for (const e of exprs(s)) for (const t of flat(e)) said.add(t.l);
++      for (const c of s.cores) {
++        const its = (it: Item) =>
++          ("table" in it.src && it.src.table.l === table) || ("sql" in it.src && it.src.sql === ROWS);
++        if (c.cols.some((x) => starred(x.expr)) && c.from.some(its)) return false;
++        for (const it of c.from) {
++          if (is(it.join, "natural")) return false;
++          for (const t of it.using ?? []) said.add(t.l);
++          if (!("table" in it.src) || seen.has(it.src.table.l)) continue;
++          seen.add(it.src.table.l);
++          const v = all.get(it.src.table.l);
++          if (v instanceof Error || (v && !walk(v.stmt))) return false;
++        }
++      }
++    }
++    return true;
++  };
++  if (!walk(top) || ["rowid", "oid", "_rowid_"].some((r) => said.has(r))) return cols;
++  return cols.filter((c) => said.has(c.toLowerCase()));
++}
++
++/** A doc view's reach from one table, a write changing `changing` (the table among them): for each place the
++ * table is read, a query of `(who, doc)` for the rows written, and one for the rows as they were. `was` says what a
++ * table read as it was before the write (`Reach.before`); `rows(side, by)`, the rows written, new or old: `by` says
++ * which of the table's columns that place's `(who, doc)` is worked out from, so a row as it was that is the same in
++ * all of them as it is now reaches what it does now, and need not be asked. */
++export function reach(
++  all: Views,
++  view: string,
++  table: string,
++  changing: Set<string>,
++  was: (table: string) => string,
++  rows: (side: "new" | "old", by: (cols: string[]) => string[]) => string,
++) {
++  const v = all.get(view);
++  if (!v || v instanceof Error) throw new Fall(`${view} can't be read: ${v?.message}`);
++  const r = new Reach(all, table, changing);
++  const ds = r.stmt(v.stmt, [0, 1], new Set());
++  if (!ds.length) throw new Fall("read where it can't be seen");
++  const width = v.cols?.length ?? columns(v.stmt.cores[0]!).length;
++  const cols = Array.from({ length: width }, (_, i) => `c${i}`).join(", ");
++  const ask = (d: Stmt) => `select c0, c1 from (with "Δ doc"(${cols}) as (${show(d)}) select c0, c1 from "Δ doc")`;
++  return ds.flatMap((d) => {
++    const by = (cols: string[]) => says(all, d, table, cols);
++    return [ask(d).replaceAll(ROWS, rows("new", by)), ask(r.before(d, was)).replaceAll(ROWS, rows("old", by))];
++  });
++}
+diff --git a/src/touched.ts b/src/touched.ts
+index 7cd57a9..cf13ab8 100644
+--- a/src/touched.ts
++++ b/src/touched.ts
+@@ -1,10 +1,16 @@
+ // Which docs a write could have changed, known from the queries alone: the tables each doc's view reads, as SQLite
+ // plans it (`explain`), and the tables a write changed, noted by a trigger on each (temp: this connection's own,
+-// never kept in the store). A doc whose view reads none of them is not asked again. When the store's shape
+-// changes, any doc may read otherwise, and every one is asked; so too when another connection has written to it,
+-// which no trigger here notes (`data_version`).
++// never kept in the store). A doc whose view reads none of them is not asked again. Of one whose view reads one, only
++// those its changed rows reach are asked, where that is worked out from the view's SQL (`src/reach.ts`): a trigger
++// keeps each row written, new and old, and after the write the view is asked which `(who, doc)` they reach, the old
++// rows against the store as it was. Where it isn't, every doc of the view is asked. When the store's shape changes,
++// any doc may read otherwise, and every one is asked; so too when another connection has written to it, which no
++// trigger here notes (`data_version`). A trigger here names only its own table and its columns, so the store's shape
++// can change under it (a view dropped, a column added or dropped).
+ import type { Database } from "bun:sqlite";
+ 
++import { Fall, mentioned, reach, type Views, views as read } from "./reach.ts";
++
+ const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
+ const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
+ 
+@@ -18,6 +24,11 @@ export function touched(db: Database) {
+   let virtual = false;
+   /** What each view reads, worked out once a shape: null, it may read what no trigger notes. */
+   const reads = new Map<string, Set<string> | null>();
++  /** The store's views, read; each table whose rows are kept as they're written, by the columns kept; and each
++   * view's reach from what a write changed, worked out once a shape (null: it isn't). */
++  let views: Views = new Map();
++  let kept = new Map<string, string[]>();
++  const worked = new Map<string, string[] | null>();
+   const version = () => db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
+   /** What another connection has committed: it changes when one does, never for this one's own. */
+   const theirs = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
+@@ -25,54 +36,159 @@ export function touched(db: Database) {
+ 
+   /** Note each table's writes again, as the store is shaped now. */
+   function note() {
+-    const old = db.query<{ name: string }, []>(`select name from temp.sqlite_master where name glob 'touched *'`);
++    const old = db.query<{ name: string }, []>(
++      `select name from temp.sqlite_master where type = 'trigger' and (name glob 'touched *' or name glob 'kept *')`,
++    );
+     for (const { name } of old.all()) db.run(`drop trigger temp.${named(name)}`);
+     // the store's own tables: not a virtual table's (shadow), which take no trigger, nor SQLite's own
+     const all = db
+-      .query<{ name: string; type: string }, []>(`select name, type from pragma_table_list where schema = 'main'`)
++      .query<{ name: string; type: string; wr: number }, []>(
++        `select name, type, wr from pragma_table_list where schema = 'main'`,
++      )
+       .all();
+-    const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_")).map((t) => t.name);
+-    for (const t of tables)
++    const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_"));
++    for (const { name: t } of tables)
+       for (const op of ["insert", "update", "delete"])
+         // noted once: asked first in `when`, the trigger runs no more for its table's other rows (ten times quicker
+         // than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
+         db.run(`create temp trigger ${named(`touched ${t} ${op}`)} after ${op} on main.${named(t)}
+           when not exists (select 1 from touched where name = ${said(t)}) begin insert into touched values (${said(t)}); end`);
+     // a change to the store's list of what it holds is a change of its shape
+-    noted = new Set(["sqlite_master", ...tables]);
++    noted = new Set(["sqlite_master", ...tables.map((t) => t.name)]);
+     const pages = db.query<{ rootpage: number; tbl_name: string }, []>(
+       `select rootpage, tbl_name from main.sqlite_master where rootpage > 0`,
+     );
+     roots = new Map([[1, "sqlite_master"], ...pages.all().map((t) => [t.rootpage, t.tbl_name] as const)]);
+     virtual = all.some((t) => t.type === "virtual");
+     reads.clear();
++    worked.clear();
++    views = read(db);
++    // each table a doc's view reads keeps its rows as written, by the columns any of them says (one without a rowid
++    // keeps none, and is asked as a table)
++    const rowid = new Set(tables.filter((t) => !t.wr).map((t) => t.name));
++    const cols = new Map<string, Set<string>>();
++    for (const view of views.keys())
++      if (view.startsWith("doc_"))
++        for (const t of tried(view) ?? [])
++          if (rowid.has(t))
++            for (const c of mentioned(views, view, t.toLowerCase(), columns(t)))
++              cols.set(t, (cols.get(t) ?? new Set()).add(c));
++    kept = new Map([...cols].map(([t, c]) => [t, keep(t, [...c])]));
+     db.run(`delete from touched`);
+     shape = version();
+   }
++  const columns = (t: string) =>
++    db
++      .query<{ name: string }, [string]>(`select name from pragma_table_xinfo(?) where hidden <> 1`)
++      .all(t)
++      .map((c) => c.name);
++
++  /** Keep a table's rows as they're written (`Δ <table>`): new after an insert or an update, old before an update or
++   * a delete, and before an insert or an update any row it may replace. The table stays from one shape to the next
++   * while it keeps the same columns: a statement of the write that changed the shape may still hold it, and it can't
++   * be dropped then. */
++  function keep(table: string, cols: string[]) {
++    const delta = `temp.${named(`Δ ${table}`)}`;
++    const all = ["side", "rid", ...cols].map(named);
++    const was = db
++      .query<{ name: string }, [string]>(`select name from pragma_table_xinfo(?, 'temp')`)
++      .all(`Δ ${table}`)
++      .map((c) => named(c.name));
++    if (was.join() !== all.join()) {
++      if (was.length) db.run(`drop table ${delta}`);
++      db.run(`create temp table ${named(`Δ ${table}`)} (${all.join(", ")})`);
++      db.run(`create index temp.${named(`Δ ${table} rid`)} on ${named(`Δ ${table}`)} (rid)`);
++    }
++    db.run(`delete from ${delta}`);
++    // a row is read from the table by its rowid, its columns by their names alone: a name that is no longer the
++    // table's is read as its words (SQLite's double-quoted string), so dropping a column the trigger names isn't
++    // refused for it, and the rows kept until the shape is noted again are never asked (`whole`)
++    const rows = (side: string, where: string) =>
++      `insert into ${delta} select '${side}', rowid${cols.map((c) => `, ${named(c)}`).join("")} from main.${named(table)} where ${where};`;
++    const on = `on main.${named(table)}`;
++    const name = (op: string) => named(`kept ${table} ${op}`);
++    // the rows an insert or an update could replace: by its rowid, or by any unique key it has (`or replace`
++    // deletes one, and fires no trigger for it)
++    const keys = db
++      .query<{ name: string }, [string]>(`select name from pragma_index_list(?) where "unique"`)
++      .all(table)
++      .map(({ name }) => db.query<{ name: string | null }, [string]>(`select name from pragma_index_info(?)`).all(name))
++      .filter((k) => k.every((c) => c.name != null))
++      .map((k) => k.map((c) => `${named(c.name!)} = new.${named(c.name!)}`).join(" and "));
++    const by = ["rowid = new.rowid", ...keys].map((k) => `(${k})`).join(" or ");
++    db.run(`create temp trigger ${name("replaced")} before insert ${on} begin ${rows("old", by)} end`);
++    db.run(`create temp trigger ${name("insert")} after insert ${on} begin ${rows("new", "rowid = new.rowid")} end`);
++    db.run(`create temp trigger ${name("delete")} before delete ${on} begin ${rows("old", "rowid = old.rowid")} end`);
++    db.run(
++      `create temp trigger ${name("update")} before update ${on} begin ${rows("old", `rowid = old.rowid or ${by}`)} end`,
++    );
++    db.run(`create temp trigger ${name("updated")} after update ${on} begin ${rows("new", "rowid = new.rowid")} end`);
++    return cols;
++  }
+ 
+   /** The tables a view reads (a view of the store reads only the store's own); null if there's no such view. */
+   function of(view: string) {
+     if (!reads.has(view)) {
+-      const plan = db
+-        .query<{ opcode: string; p2: number }, []>(`explain select * from main.${named(view)}`)
+-        .all()
+-        .filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
++      // prepared and let go: an explain kept (`query`) holds the store as it was read, and what another connection
++      // writes after it would never be seen (`data_version`)
++      const explain = db.prepare<{ opcode: string; p2: number }, []>(`explain select * from main.${named(view)}`);
++      const plan = explain.all().filter((o) => ["OpenRead", "ReopenIdx", "VOpen"].includes(o.opcode));
++      explain.finalize();
+       const opened = plan.filter((o) => o.opcode !== "VOpen").map((o) => roots.get(o.p2)!);
+       const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
+       reads.set(view, blind ? null : new Set(opened));
+     }
+     return reads.get(view)!;
+   }
+-  const tried = (view: string) => {
++  function tried(view: string) {
+     try {
+       return of(view);
+     } catch {
+       return null;
+     }
+-  };
++  }
++
++  /** A view's queries of what a write that changed these tables reaches; null where it isn't worked out. */
++  function reaching(view: string, written: string[]) {
++    const key = `${view} ${written.join(" ")}`;
++    if (!worked.has(key)) {
++      const changing = new Set(written.map((t) => t.toLowerCase()));
++      const name = (t: string) => [...kept.keys()].find((k) => k.toLowerCase() === t)!;
++      // a table written, as it was before the write: without the rows it kept, with those it had
++      const was = (t: string) => {
++        const cols = kept.get(name(t))!.map(named).join(", ");
++        const delta = `temp.${named(`Δ ${name(t)}`)}`;
++        return `(select ${cols} from main.${named(name(t))} where rowid not in (select rid from ${delta}) union all select ${cols} from ${delta} where side = 'old')`;
++      };
++      try {
++        for (const t of written) if (!kept.has(t)) throw new Fall(`${t}'s rows aren't kept`);
++        const queries = written.flatMap((t) => {
++          const delta = `temp.${named(`Δ ${t}`)}`;
++          const cols = kept.get(t)!;
++          // a row that is now as it was before the write, in these columns: kept first as it was (old), and so in
++          // the store now
++          const first = `(select min(rowid) from ${delta} g where g.rid = d.rid)`;
++          const same = (by: string[]) =>
++            `exists (select 1 from ${delta} f join main.${named(t)} m on m.rowid = f.rid where f.rowid = ${first} and f.side = 'old'${by.map((c) => ` and f.${named(c)} is m.${named(c)}`).join("")})`;
++          // one the same in all the view says is no change to it; one as it was, the same in all its (who, doc) is
++          // worked out from, reaches what it does now
++          const all = mentioned(views, view, t.toLowerCase(), cols);
++          const rows = (side: "new" | "old", by: (cols: string[]) => string[]) =>
++            `(select ${cols.map((c) => `d.${named(c)}`).join(", ")} from ${delta} d where d.side = '${side}' and not ${same(side === "new" ? all : by(all))})`;
++          return reach(views, view, t.toLowerCase(), changing, was, rows);
++        });
++        for (const q of queries) db.prepare(q).finalize();
++        worked.set(key, queries);
++      } catch (e) {
++        if (!(e instanceof Fall) && !(e as { code?: string }).code?.startsWith("SQLITE")) throw e;
++        worked.set(key, null);
++      }
++    }
++    return worked.get(key)!;
++  }
+ 
+   note();
+-  /** What was written since it was last asked, as a test of a doc's view: whether the doc could have changed. */
++  /** What was written since it was last asked, as a test of someone's doc: whether it could have changed. */
+   return () => {
+     const others = theirs() !== seen;
+     seen = theirs();
+@@ -81,9 +197,30 @@ export function touched(db: Database) {
+     const whole = reshaped || others;
+     const written = new Set(db.query<{ name: string }, []>(`select name from touched`).values().flat() as string[]);
+     db.run(`delete from touched`);
+-    return (view: string) => {
+-      const tables = whole ? null : tried(view);
+-      return tables == null || [...tables].some((t) => written.has(t));
++    /** Each view's docs a write reached, as `who\tdoc`: every one (null), or these. */
++    const docs = new Map<string, Set<string> | null>();
++    const reached = (view: string) => {
++      if (!docs.has(view)) {
++        const read = whole ? null : tried(view);
++        const hit = read && [...read].filter((t) => written.has(t)).sort();
++        const queries = hit?.length ? reaching(view, hit) : null;
++        const pairs = (q: string) =>
++          db
++            .query<{ c0: unknown; c1: unknown }, []>(q)
++            .all()
++            .map((r) => `${r.c0}\t${r.c1}`);
++        docs.set(view, hit && !hit.length ? new Set() : queries && new Set(queries.flatMap(pairs)));
++      }
++      return docs.get(view)!;
++    };
++    const could = (view: string, who: unknown, doc: string) => {
++      const d = reached(view);
++      return d == null || d.has(`${who}\t${doc}`);
++    };
++    /** Let go of the rows kept of this write, once asked. */
++    const done = () => {
++      for (const t of written) if (kept.has(t)) db.run(`delete from temp.${named(`Δ ${t}`)}`);
+     };
++    return Object.assign(could, { done });
+   };
+ }
+diff --git a/tests/core/reach.test.ts b/tests/core/reach.test.ts
+new file mode 100644
+index 0000000..3e91399
+--- /dev/null
++++ b/tests/core/reach.test.ts
+@@ -0,0 +1,291 @@
++// The docs a changed row reaches (`src/reach.ts`), worked out from each doc view's SQL, on a store of boxes and
++// their things, seen by their owners and those they're shared with, in views of every shape the reader meets. The
++// oracle is each view asked whole before and after a write: every (who, doc) whose rows changed is one the write
++// reaches, and a shape that can't be worked out says so, and is asked as its table.
++import { Database } from "bun:sqlite";
++import { expect, test } from "bun:test";
++
++import { Fall, reach, viewOf, views } from "../../src/reach.ts";
++import { touched } from "../../src/touched.ts";
++
++const SHAPE = `
++create table person (id integer primary key, name text, boss integer);
++create table box (id integer primary key, name text, owner integer, shut integer not null default 0);
++create table thing (id integer primary key, box integer, text text, n integer);
++create table share (box integer, person integer, unique (box, person));
++create table note (id integer primary key, thing integer, words text);
++create table pair (a, b, primary key (a, b)) without rowid;
++create index thing_box on thing (box);
++
++-- who sees a box, by no names of its own
++create view sees as select owner as who, id as box from box union select person, box from share;
++create view doc_box (who, doc, kind, key, fields) as
++  select s.who, 'box/' || b.id, 'a-thing', t.id,
++    json_object('text', t.text, 'notes', (select count(*) from note n where n.thing = t.id), 'by', p.name)
++  from sees s join box b on b.id = s.box join thing t on t.box = b.id left join person p on p.id = b.owner
++  where b.shut = 0 and p.name is not null;
++create view doc_boxes (who, doc, kind, key, fields) as
++  select s.who, 'boxes', 'a-box', b.id, json_object('name', b.name, 'things', count(t.id), 'most', max(t.n))
++  from sees s join box b on b.id = s.box left join thing t on t.box = b.id group by s.who, b.id;
++create view doc_people (who, doc, kind, key, fields) as
++  select p.id, 'people', 'a-person', q.id, json_object('name', q.name, 'big', max(q.id, 3))
++  from person p, person q
++  where p.id = q.id or exists (select 1 from share x join share y on x.box = y.box where x.person = p.id and y.person = q.id);
++create view doc_noted (who, doc, kind, key, fields) as
++  select b.owner, 'noted/' || b.id, 'a-note', n.id, json_object('words', n.words)
++  from box b join thing t using (id) join note n on n.thing = t.id and exists (select 1 from person p where p.id = b.owner and p.boss is not null)
++  where t.box = b.id;
++create view doc_shared (who, doc, kind, key, fields) as
++  select sh.person, 'shared', 'a-box', b.id, json_object('name', b.name, 'things', count(t.id))
++  from main.share sh not indexed join box b on b.id = sh.box left join thing t indexed by thing_box on t.box = b.id
++  group by sh.person, b.id;
++create view doc_any (who, doc, kind, key, fields) as
++  select owner, 'any', 'a-box', id, json_object('things', (select count(*) from thing)) from box;
++create view doc_sums (who, doc, kind, key, fields) as
++  select owner, 'sums', 'a-box', id, '{}' from box b
++  join (select box, count(*) n from thing group by box) c on c.box = b.id where c.n > 1;
++create view doc_top (who, doc, kind, key, fields) as
++  select owner, 'top', 'a-box', id, '{}' from (select * from box order by id limit 2);
++create view doc_chain (who, doc, kind, key, fields) as
++  with recursive up (id, top) as (select id, id from person union select p.id, up.top from person p join up on p.boss = up.id)
++  select top, 'chain', 'a-person', id, '{}' from up;
++create view doc_but (who, doc, kind, key, fields) as
++  select owner, 'but', 'a-box', id, '{}' from box except select person, 'but', 'a-box', box, '{}' from share;
++create view doc_right (who, doc, kind, key, fields) as
++  select b.owner, 'right', 'a-thing', t.id, '{}' from thing t right join box b on b.id = t.box;
++create view doc_nest (who, doc, kind, key, fields) as
++  select p.id, 'nest', 'a-thing', t.id, '{}' from person p join (box b join thing t on t.box = b.id) on b.owner = p.id;
++create view doc_within (who, doc, kind, key, fields) as
++  select owner, 'within', 'a-box', id, '{}' from box
++  where id in (select s.box from (share s join person p on p.id = s.person) where p.name is not null);
++create view doc_named (who, doc, kind, key, fields) as
++  with named as materialized (select id, name from person)
++  select b.owner, 'named', 'a-box', b.id, json_object('by', n.name) from box b join named n on n.id = b.owner;
++create view doc_whose (who, doc, kind, key, fields) as
++  select (select owner from box where box.id = t.box), 'whose', 'a-thing', t.id, '{}' from thing t;
++create view owns (who, box) as select owner, id from box;
++create view doc_owns (who, doc, kind, key, fields) as select o.who, 'owns', 'a-box', o.box, '{}' from owns o;
++create view doc_ctesub (who, doc, kind, key, fields) as
++  select b.owner, 'ctesub', 'a-box', b.id, '{}' from box b
++  where exists (with p as (select id from person) select 1 from thing t join p on p.id = t.n where t.box = b.id);
++create view doc_ctesrc (who, doc, kind, key, fields) as
++  select b.owner, 'ctesrc', 'a-box', b.id, '{}' from box b
++  join (with x as (select box from share) select box from x) s on s.box = b.id;
++create view doc_rank (who, doc, kind, key, fields) as
++  select owner, 'rank', 'a-box', id, json_object('at', row_number() over (order by id)) from box;
++create view doc_each (who, doc, kind, key, fields) as
++  select b.owner, 'each', 'a-thing', j.value, '{}' from box b, json_each((select json_group_array(id) from thing where box = b.id)) j;
++create view doc_having (who, doc, kind, key, fields) as
++  select owner, 'having', 'a-box', id, '{}' from box group by owner, id
++  having (select count(*) from thing where thing.box = box.id) > 0;
++create view doc_sorted (who, doc, kind, key, fields) as
++  select owner, 'sorted', 'a-box', id, '{}' from box order by (select count(*) from thing where thing.box = box.id);
++create view doc_lone (who, doc, kind, key, fields) as
++  select owner, 'lone', 'a-box', id, '{}' from box where exists (select 1 from thing where n = 7);
++create view doc_star (who, doc, kind, key, fields) as select * from (select owner, 'star', 'a-box', id, '{}' from box);
++create view doc_bosses (who, doc, kind, key, fields) as
++  select p.id, 'bosses', 'a-person', p.id, '{}' from person p left join person b on b.id = p.boss where b.id > 0;
++create view doc_lefty (who, doc, kind, key, fields) as
++  select coalesce(p.id, 0), 'lefty', 'a-box', b.id, '{}' from box b left join person p on p.id = b.owner;
++create view doc_lefton (who, doc, kind, key, fields) as
++  select b.owner, 'lefton', 'a-box', b.id, '{}' from box b
++  left join person p on p.id = b.owner and exists (select 1 from thing t where t.box = b.id);
++create view doc_pairs (who, doc, kind, key, fields) as select a, 'pairs', 'a-pair', b, '{}' from pair;
++create view doc_tail (who, doc, kind, key, fields) as
++  select who, 'tail', 'a-box', box, '{}' from (select owner as who, id as box from box union select * from share);
++create view doc_values (who, doc, kind, key, fields) as values (1, 'values', 'a-value', 1, '{}');
++`;
++
++function start() {
++  const db = new Database(":memory:");
++  db.run(SHAPE);
++  for (let i = 1; i <= 5; i++)
++    db.run(`insert into person (id, name, boss) values (?, ?, ?)`, [i, `p${i}`, i > 1 ? i - 1 : null]);
++  for (let i = 1; i <= 6; i++) db.run(`insert into box (id, name, owner) values (?, ?, ?)`, [i, `b${i}`, 1 + (i % 5)]);
++  for (let i = 1; i <= 12; i++)
++    db.run(`insert into thing (id, box, text, n) values (?, ?, ?, ?)`, [i, 1 + (i % 6), `t${i}`, i % 4]);
++  db.run(`insert into share (box, person) values (1, 2), (1, 3), (2, 4), (5, 1)`);
++  db.run(`insert into note (thing, words) values (1, 'hi'), (2, 'ho')`);
++  return db;
++}
++const docs = (db: Database) =>
++  db
++    .query<{ name: string }, []>(`select name from sqlite_master where type = 'view' and name glob 'doc_*'`)
++    .all()
++    .map((v) => v.name);
++
++/** Each (who, doc) of a view, and what it reads. */
++function read(db: Database, view: string) {
++  const out = new Map<string, string>();
++  for (const r of db
++    .query<{ who: unknown; doc: string; things: string }, []>(
++      `select who, doc, json_group_array(json_array(kind, key, fields)) things from (select * from ${view} order by kind, key, fields) group by who, doc`,
++    )
++    .all())
++    out.set(`${r.who}\t${r.doc}`, r.things);
++  return out;
++}
++
++/** What a view's reach from a table is: worked out (how many queries), or why not. */
++function shape(db: Database, view: string, table: string, also: string[] = []) {
++  try {
++    const all = views(db);
++    const qs = reach(
++      all,
++      view,
++      table,
++      new Set([table, ...also]),
++      (t) => `(select * from main.${t})`,
++      () => `(select * from main.${table})`,
++    );
++    for (const q of qs) db.prepare(q).finalize();
++    return qs.length;
++  } catch (e) {
++    if (!(e instanceof Fall)) throw e;
++    return e.message;
++  }
++}
++
++test("each shape of view is worked out, or left to its table with the reason", () => {
++  const db = start();
++  const said = {
++    // a join, a left join, a view of a union, and a field's subquery: once for each place the table is read
++    "doc_box thing": 2,
++    "doc_box note": 2,
++    "doc_box share": 2,
++    "doc_box box person": 4,
++    "doc_boxes thing": 2,
++    "doc_people share": 4,
++    "doc_noted thing": 2,
++    "doc_noted person": 2,
++    "doc_shared share": 2,
++    "doc_shared thing": 2,
++    "doc_rank box": 2,
++    "doc_within box": 2,
++    "doc_owns box": 2,
++    "doc_ctesub thing": 2,
++    "doc_named box": 2,
++    "doc_each box": 2,
++    "doc_star box": 2,
++    "doc_bosses person": 4,
++    // and what is left to the table
++    "doc_any thing": "a subquery bound to nothing",
++    "doc_lone thing": "a subquery bound to nothing",
++    "doc_sums thing": "a column summed over rows is asked",
++    "doc_top box": "a limit",
++    "doc_chain person": "a common table reads it",
++    "doc_but share": "except or intersect",
++    "doc_right thing": "a join it can't turn",
++    "doc_nest thing": "a join it can't turn",
++    "doc_each thing": "a function reads it",
++    "doc_named person": "a common table reads it",
++    "doc_whose box": "a column asked is a subquery",
++    "doc_having thing": "a subquery it can't turn",
++    "doc_sorted thing": "its order reads it",
++    "doc_lefty box person": "a left join's columns are asked",
++    "doc_lefty person": "a left join's columns are asked",
++    "doc_lefton thing": "another source reads what changes, not only more of it",
++    "doc_tail share": "a part's columns",
++    "doc_ctesrc box share": "another source reads what changes, not only more of it",
++    "doc_values box": "doc_values can't be read: values",
++    "doc_none box": "doc_none can't be read: undefined",
++    "doc_box pair": "read where it can't be seen",
++  };
++  for (const [asked, is] of Object.entries(said)) {
++    const [view, table, ...also] = asked.split(" ") as [string, string, ...string[]];
++    expect([asked, shape(db, view, table, also)]).toEqual([asked, is]);
++  }
++  // a view's own SQL, read to its end
++  expect(() => viewOf(`create view v as select 1 x ) y`)).toThrow("read no further than )");
++  expect(() => viewOf(`create view v as select 1 # 2`)).toThrow("can't read");
++});
++
++test("after many writes to every table, each doc whose rows changed is one the write reached", () => {
++  const db = start();
++  const since = touched(db);
++  let seed = 11;
++  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
++  const writes = [
++    () => db.run(`insert into thing (box, text, n) values (?, ?, ?)`, [1 + random(7), `x${random(9)}`, random(4)]),
++    () => db.run(`update thing set n = ? where id = ?`, [random(9), 1 + random(14)]),
++    () => db.run(`update thing set box = ? where id = ?`, [1 + random(7), 1 + random(14)]),
++    () => db.run(`update thing set text = text where id = ?`, [1 + random(14)]),
++    () => db.run(`delete from thing where id = ?`, [1 + random(14)]),
++    () => db.run(`update box set shut = 1 - shut where id = ?`, [1 + random(7)]),
++    () => db.run(`update box set owner = ? where id = ?`, [1 + random(6), 1 + random(7)]),
++    () => db.run(`insert into box (name, owner) values ('new', ?)`, [1 + random(5)]),
++    () => db.run(`insert or replace into share (box, person) values (?, ?)`, [1 + random(7), 1 + random(5)]),
++    () => db.run(`delete from share where person = ?`, [1 + random(5)]),
++    () => db.run(`update or replace share set person = ? where box = ?`, [1 + random(5), 1 + random(7)]),
++    () =>
++      db.run(`update person set name = ?, boss = ? where id = ?`, [
++        random(2) ? null : `q${random(9)}`,
++        random(5),
++        1 + random(5),
++      ]),
++    () => db.run(`insert into note (thing, words) values (?, 'w')`, [1 + random(14)]),
++    () => db.run(`insert or ignore into pair values (?, ?)`, [random(4), random(4)]),
++    () => (
++      db.run(`update thing set box = ? where id = ?`, [1 + random(7), 1 + random(14)]),
++      db.run(`delete from share where box = ?`, [1 + random(7)])
++    ),
++  ];
++  const all = docs(db);
++  let before = new Map(all.map((v) => [v, read(db, v)]));
++  let asked = 0;
++  let changed = 0;
++  let open = 0;
++  for (let n = 0; n < 400; n++) {
++    writes[random(writes.length)]!();
++    const could = since();
++    const after = new Map(all.map((v) => [v, read(db, v)]));
++    for (const v of all) {
++      const was = before.get(v)!;
++      const is = after.get(v)!;
++      for (const pair of new Set([...was.keys(), ...is.keys()])) {
++        const [who, doc] = pair.split("\t") as [string, string];
++        open++;
++        const yes = could(v, who, doc);
++        if (yes) asked++;
++        if (was.get(pair) !== is.get(pair)) {
++          changed++;
++          expect({ v, pair, yes }).toEqual({ v, pair, yes: true });
++        }
++      }
++    }
++    could.done();
++    before = after;
++  }
++  // and it asks far fewer than every doc of a view each write reads
++  expect(changed).toBeGreaterThan(100);
++  expect(asked).toBeLessThan(open / 3);
++});
++
++test("a write after the store's shape changes is worked out as it is shaped then", () => {
++  const db = start();
++  const since = touched(db);
++  db.run(`alter table thing add column more text`);
++  db.run(`insert into thing (box, text) values (1, 'after')`);
++  // the shape changed: every doc is asked
++  const whole = since();
++  expect(whole("doc_box", 3, "box/2")).toBe(true);
++  whole.done();
++  db.run(`insert into thing (box, text) values (1, 'and again')`);
++  const could = since();
++  expect([could("doc_box", 1, "box/1"), could("doc_box", 3, "box/2"), could("doc_shared", 4, "shared")]).toEqual([
++    false,
++    false,
++    false,
++  ]);
++  expect(could("doc_box", 2, "box/1")).toBe(true);
++  could.done();
++  // a column a view says, dropped with the view: the rows kept are kept by the columns said now
++  // (and one SQLite's own check of views can't read once its store's shape changes: a join in brackets)
++  db.run(`drop view doc_noted`);
++  db.run(`drop view doc_nest`);
++  db.run(`alter table note drop column words`);
++  db.run(`insert into note (thing) values (1)`);
++  const now = since();
++  expect(now("doc_box", 2, "box/1")).toBe(true);
++  now.done();
++});
+diff --git a/tests/core/touched.test.ts b/tests/core/touched.test.ts
+index b4ff070..ba6093a 100644
+--- a/tests/core/touched.test.ts
++++ b/tests/core/touched.test.ts
+@@ -87,6 +87,10 @@ test("a write asks again only the docs whose view reads a table it changed", ()
+ 
+ test("when the store's shape changes, every doc is asked again, as it may read otherwise", () => {
+   const { db, s } = start();
++  // Sam has three lists open: asked together
++  db.run(`insert into list (id, name, maker) values (3, 'Books', 2)`);
++  s.changed();
++  s.open(2, "list/3");
+   db.run(`create table aside (x)`);
+   expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_lists", "doc_members"]);
+   // and a table made since is noted as any other
+diff --git a/tests/spec/page.test.ts b/tests/spec/page.test.ts
+index 386630e..a44c997 100644
+--- a/tests/spec/page.test.ts
++++ b/tests/spec/page.test.ts
+@@ -191,6 +191,6 @@ test("its maker deletes a spec, asked first, and then none is open", async () =>
+   expect(part(spec, "asks").textContent).toBe("Delete “The café” and every point in it?");
+   ask.close("sure");
+   await until(() => !$("#specs > a-spec"), "the spec gone");
+-  await until(() => location.hash === "", "none open");
+-  expect($("main").hidden).toBe(true);
++  // the hash is set at once, and the page hears of it after (hashchange): a write told quickly is here before that
++  await until(() => location.hash === "" && $("main").hidden, "none open");
+ });
