@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
 - The rest of `docs/12/design.md`, its first two steps (Peter: "fine", to finishing the plan): a write by another
   connection is seen after a write is told, and catboat's own writes still taken (todo 155); a write finds its thing
   by the key's index, asked as the number its words say and as the words (159); a doc opened is told whole, in one
