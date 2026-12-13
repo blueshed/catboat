@@ -21,7 +21,8 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
   It passes before a commit, and runs again on Linux for `main` and `live` (`.github/workflows/verify.yml`).
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
   where it was his. A version, on Peter's word, puts them under its number and date, with `package.json`'s
-  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. What isn't done is a
+  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
+  to the blank template and to `live`, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). What is
   deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in

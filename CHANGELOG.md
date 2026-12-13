@@ -8,6 +8,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 - Blank's template has a version, the catboat it is on, and both move together (Peter: "you put no version
   number in blank package.json and we have to bump it"): `docs/create.md` says each release takes it to the template,
   which Railway tells every deploy from it.
+- How a version is released, in order, is a skill of its own, `releasing-catboat` (Peter: "we obviously need a release
+  command in the CatBoat repo that tells you how to release this complex process"): the version and its tag, pushed,
+  the blank template moved to it and walked as a visitor, and `live`, each on his word.
 
 ## [0.3.2] - 2026-12-13
 
