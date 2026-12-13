@@ -269,3 +269,26 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
   db.run(`drop view doc_g`);
   expect(health(db)).toEndWith("A part reads what no trigger notes, and is asked again at every write.");
 });
+
+test("a who said as a number or as its words is one who: opened, read, listed and written alike (todo 165)", () => {
+  const { db, s } = start();
+  const id = (db.query(`select id from item where text = 'milk'`).get() as { id: number }).id;
+  // Sam, 2 in the view, said as words: one doc open, told as Root's write is
+  expect(s.open("2", "list/1")).toEqual(s.read(2, "list/1"));
+  expect(db.query(`select n from heard where who = 2 and doc = 'list/1'`).get()).toEqual({ n: 2 });
+  expect(s.list("2")).toEqual(s.list(2));
+  expect(s.holds("2", "list/1", "milk")).toBe(true);
+  expect(
+    s.write("1", { doc: "list/1", kind: "an-item", key: String(id), fields: { text: "oat milk" } }),
+  ).toContainEqual(
+    expect.objectContaining({ who: 2, doc: "list/1", fields: expect.objectContaining({ text: "oat milk" }) }),
+  );
+  // closed as a number, it is closed once; as words, again, and no longer open
+  s.close(2, ["list/1"]);
+  s.close("2", ["list/1"]);
+  expect(db.query(`select 1 from heard where who = 2 and doc = 'list/1'`).get()).toBeNull();
+  // an agent's who is words, and stays so
+  db.run(`insert into member_link (token, who, label) values (seal('a-token'), 1, 'claude')`);
+  const agent = s.who("a-token", true)!;
+  expect([typeof agent, s.read(agent, "list/1")]).toEqual(["string", s.read(1, "list/1")]);
+});

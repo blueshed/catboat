@@ -47,6 +47,10 @@ What each version of lightsail changes, newest first; how a line is written is [
   how many parts it asks. And `docs/12/design.md`'s list of what was built, which the formatter had numbered
   wrong, is put right.
 
+- A who said as words (`'1'`) is the who the view says as a number (`1`): before, a doc opened so had nothing in
+  it, and a write so changed nothing (todo 165, the plan's "who is text"). catboat asks a who both ways, `who in (?,
+?)`, as it asks a key (todo 159), and keeps one open doc for both; the views say who as they did.
+
 ## [0.3.0] - 2026-12-13
 
 - A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing

@@ -50,6 +50,13 @@ export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) =>
 
 /** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
  * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
+/** A who or a key as SQLite is asked for it: as the number its words say, where they say one plainly ("5", not
+ * "007"), and as words. A page sends a key as words, and a who may come as either; a view says each as it is, a
+ * number or words, and SQLite finds neither by the other (todos 159, 165). Asked `in (?, ?)`, an index still serves. */
+export const both = (v: string | number): [string | number, string] => [
+  typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
+  String(v),
+];
 export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
 /** How many docs one page may have open: each is asked again after a write to a table it reads. */
@@ -143,14 +150,15 @@ export function catboat(db: Database, secret?: string) {
         : (tried ?? (Object.keys(cost) as Way[]).reduce((a, b) => (cost[b]! < cost[a]! ? b : a)));
     const since = performance.now();
     if (how === "alone") {
-      const q = db.query<Asked, [Who, string]>(
-        which.map((i) => one(i, `where d.who = ?1 and d.doc = ?2`)).join(" union all "),
+      const q = db.query<Asked, [Who, string, string]>(
+        which.map((i) => one(i, `where d.who in (?1, ?2) and d.doc = ?3`)).join(" union all "),
       );
-      for (const { who, doc } of docs) by.set(at(who, doc), new Map(q.all(who, doc).map((r) => [r.part, r.things])));
+      for (const { who, doc } of docs)
+        by.set(at(who, doc), new Map(q.all(...both(who), doc).map((r) => [r.part, r.things])));
     } else {
       db.run(`delete from asking`);
-      const put = db.query(`insert into asking values (?, ?)`);
-      for (const { who, doc } of docs) put.run(who, doc);
+      const put = db.query(`insert or ignore into asking values (?, ?)`);
+      for (const { who, doc } of docs) for (const w of both(who)) put.run(w, doc);
       for (const r of db.query<Asked, []>(which.map((i) => one(i, WAYS[how])).join(" union all ")).all()) {
         const doc = at(r.who, r.doc);
         (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
@@ -223,7 +231,7 @@ export function catboat(db: Database, secret?: string) {
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
 
   /** A person's own link, as it's kept now. */
-  const own = db.query<{ token: string }, [Who]>(`select token from link where who = ? and label is null`);
+  const own = db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and label is null`);
 
   /** Each thing's place in a doc, then and now, where its view says them. */
   const sorted = (view: string) => !!partsOf(view)[0]?.sort;
@@ -438,7 +446,7 @@ export function catboat(db: Database, secret?: string) {
   function tell(by?: Socket, writer?: Who) {
     for (const ws of pages) {
       if (whose(ws.data.link) != null) continue;
-      const mine = ws === by && own.get(ws.data.who);
+      const mine = ws === by && own.get(...both(ws.data.who));
       if (mine) ws.data.link = mine.token;
       else ws.close(...SHUT);
     }
@@ -446,7 +454,7 @@ export function catboat(db: Database, secret?: string) {
   }
   /** What was told, sent to the pages that have its doc open. */
   function publish(said: Told[]) {
-    for (const { who, doc, ...t } of said) server?.publish(pair(who, doc), JSON.stringify({ doc, ...t }));
+    for (const { who, doc, ...t } of said) server?.publish(at(who, doc), JSON.stringify({ doc, ...t }));
     return said;
   }
   /** While a doc is open: each second, a write by another connection is asked after (`data_version`); each minute,
@@ -469,8 +477,8 @@ export function catboat(db: Database, secret?: string) {
   /** The docs someone can read. */
   const list = (me: Who) =>
     db
-      .query<{ doc: string }, [Who]>(`select distinct doc from docs where who = ?`)
-      .all(me)
+      .query<{ doc: string }, [Who, Who]>(`select distinct doc from docs where who in (?, ?)`)
+      .all(...both(me))
       .map((d) => d.doc);
 
   /** Whether a doc, as someone sees it, holds a thing one of whose fields is just this (a file's name,
@@ -480,13 +488,15 @@ export function catboat(db: Database, secret?: string) {
     return (
       view != null &&
       db
-        .query(`select 1 from ${view} d, json_tree(d.fields) f where d.who = ? and d.doc = ? and f.atom = ?`)
-        .get(me, doc, value) != null
+        .query(`select 1 from ${view} d, json_tree(d.fields) f where d.who in (?, ?) and d.doc = ? and f.atom = ?`)
+        .get(...both(me), doc, value) != null
     );
   };
 
   /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
-  function join(me: Who, doc: string) {
+  function join(as: Who, doc: string) {
+    // one who, whether said as a number or as its words: kept as the view says it (todo 165)
+    const me = both(as)[0];
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && since.still() ? fill.now : whole(me, doc);
@@ -516,7 +526,8 @@ export function catboat(db: Database, secret?: string) {
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
   const read = (me: Who, doc: string) => tops(whole(me, doc).things);
 
-  function close(me: Who, docs: string[]) {
+  function close(as: Who, docs: string[]) {
+    const me = both(as)[0];
     const less = db.query<{ n: number }, [Who, string]>(
       `update heard set n = n - 1 where who = ? and doc = ? returning n`,
     );
@@ -545,11 +556,9 @@ export function catboat(db: Database, secret?: string) {
     if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
     if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
       throw new Error("fields are a set of named values");
-    // a key comes back from a page as an attribute: words, whatever it was. It is asked as the number its words say,
-    // where they say one plainly ("5", not "007"), and as words, so the key's index is searched (todo 159)
-    const plain = typeof key === "string" && /^(0|-?[1-9][0-9]*)$/.test(key) && Number.isSafeInteger(Number(key));
-    const keys = [plain ? Number(key) : typeof key === "number" ? key : String(key), String(key)];
-    const at = `who = ? and doc = ? and kind = ? and key in (?, ?)`;
+    // a key comes back from a page as an attribute: words, whatever it was: asked both ways (todo 159); none, an add
+    const keys = both(key ?? "");
+    const at = `who in (?, ?) and doc = ? and kind = ? and key in (?, ?)`;
     const json = JSON.stringify(fields ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
     const before = changes();
@@ -558,9 +567,16 @@ export function catboat(db: Database, secret?: string) {
     const run = () => {
       if (!view) return;
       if (key == null)
-        db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [me, doc, kind, json]);
-      else if (fields == null) db.run(`delete from ${view} where ${at}`, [me, doc, kind, ...keys]);
-      else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, me, doc, kind, ...keys]);
+        db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
+      else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
+      else
+        db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [
+          json,
+          ...both(me),
+          doc,
+          kind,
+          ...keys,
+        ]);
     };
     try {
       // what is done around a write wraps it, the last said outermost
@@ -711,14 +727,14 @@ export function catboat(db: Database, secret?: string) {
           const i = ws.data.docs.indexOf(m.close);
           if (i < 0) return;
           ws.data.docs.splice(i, 1);
-          if (!ws.data.docs.includes(m.close)) ws.unsubscribe(pair(me, m.close));
+          if (!ws.data.docs.includes(m.close)) ws.unsubscribe(at(me, m.close));
           return close(me, [m.close]);
         }
         if (typeof m.open === "string") {
           if (ws.data.docs.length >= OPEN)
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
           ws.data.docs.push(m.open);
-          ws.subscribe(pair(me, m.open));
+          ws.subscribe(at(me, m.open));
           const { top, rev: now } = join(me, m.open);
           // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
           // told nothing; else it is told its top whole, in one, and puts it right where it stands (a page that

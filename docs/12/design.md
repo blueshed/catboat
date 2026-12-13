@@ -167,7 +167,8 @@ On the branch `claude/fervent-turing-dq2wvd`, 13 Dec 2026 (Peter: "YES", then "f
 each step under its CHANGELOG line:
 
 - **1 and 2.** Todos 155 and 159; todos 156, 157 and 158.
-- **3.** `sort`, and rev from the things' hashes and places. Not who as text: todo 165.
+- **3.** `sort`, and rev from the things' hashes and places. Who as text, as catboat asks it: a who said as a number
+  or as its words finds the same docs (todo 165); the views still say who as they did.
 - **4.** Kept per thing, branches (parts) by `explain`, `asking` for the docs asked together, the writer first with
   one counter (`gen`), the clock's and others' timers. Others behind are told a view at a time, not in slices of
   50: a view's asking costs much the same however many docs it is asked for, so slices asked it again for each
