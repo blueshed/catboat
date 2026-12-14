@@ -5,6 +5,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Fixed the flaky `tests/blank/clock.test.ts` socket race on Linux by waiting in `beforeAll` for the initial `members`
+  presence update (`present="1"`) to arrive after the socket opens (todo 174).
+
 ## [0.3.8] - 2026-12-14
 
 - Review 030 (of `2d0c90c`), all four findings mended (todos 180–183): removed `redial()`, `live`, `onCarried` from

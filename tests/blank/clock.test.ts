@@ -34,8 +34,9 @@ beforeAll(async () => {
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
   await import("../../examples/blank/page.ts");
   await until(() => clock()?.shadowRoot?.querySelector("svg title"), "the clock");
-  // and the page's docs are in: what it sends as it opens them is sent
+  // and the page's docs are in, including the `members` presence update from opening the socket (todo 174)
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
+  await until(() => document.querySelector('#members > a-member[present="1"]'), "present");
 });
 afterAll(async () => {
   await leave();
