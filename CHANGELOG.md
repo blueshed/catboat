@@ -5,6 +5,15 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- `Thing.edits()` holds the submitted value in its input while the write is in flight instead of snapping back to the
+  previous attribute value over network latency, restoring the doc's value once the write settles (todo 177).
+- Assembly trials report a non-failing advisory (`wide()` in `src/attrs.ts`) when an app doc view serializes a
+  non-thing JSON object or array over 4 KB into an HTML attribute, with held-thing guidance in `docs/guide.md` and
+  `.claude/skills/catboat/reference/elements.md` (todo 178).
+- Carried pages stamp `carried` onto every `<catboat-doc>` (including route-filled docs without an initial `doc`
+  attribute) and `catboat-doc` redials onto `/_live/…` if a `carried` doc connects after a plain `/live` socket was
+  opened (todo 179).
+
 ## [0.3.7] - 2026-12-14
 
 - `blank`'s audit trail is off by default and enabled only when `TRAIL=1` (keeping default `blank` free of

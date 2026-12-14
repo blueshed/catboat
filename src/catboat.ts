@@ -677,7 +677,7 @@ export function catboat(db: Database, secret?: string) {
         me == null && !carried
           ? raw
           : new HTMLRewriter()
-              .on("catboat-doc[doc]", {
+              .on("catboat-doc", {
                 element(el) {
                   if (carried) el.setAttribute("carried", "");
                   if (me == null) return;

@@ -58,7 +58,7 @@ define("a-sum", ASum);
 - Its key is its `key` attribute.
 - A field that is null or absent has no attribute: read `this.getAttribute(k) ?? …`. Each drawing takes away an
   attribute it drew that its fields no longer say, and leaves any other: the page's, or the element's own.
-- An object or a list that isn't things is JSON text: `JSON.parse(this.getAttribute("shippers") ?? "[]")`.
+- An object or non-thing list is JSON text (`JSON.parse(…)`); keep large lists as held things.
 - A thing it holds is a child element, drawn by its own element. Show held things with a `<slot>` in the display.
   Without one, they are there but not seen.
 

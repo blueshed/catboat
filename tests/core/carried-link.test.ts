@@ -23,7 +23,7 @@ db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam 
 const s = catboat(db, "a key");
 const dir = `${tmpdir()}/catboat-carried-${process.pid}`;
 const shell = () =>
-  new Response(`<catboat-doc id="lists" doc="lists"></catboat-doc>`, {
+  new Response(`<catboat-doc id="lists" doc="lists"></catboat-doc><catboat-doc id="later"></catboat-doc>`, {
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 const server = Bun.serve({
@@ -100,6 +100,8 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   expect(html).toContain(`name="Sam list"`);
   expect(html).not.toContain(`name="Root list"`);
   expect(html).toContain(`carried=""`);
+  // even a <catboat-doc> without an initial `doc` attribute gets `carried` on a carried page (todo 179)
+  expect(html).toContain(`<catboat-doc id="later" carried="">`);
 
   // A link in the address that opens nothing opens nothing, whatever the cookie
   const badRes = await fetch(`${at}/carry?link=nope`, { headers: { cookie: "link=foo" } });

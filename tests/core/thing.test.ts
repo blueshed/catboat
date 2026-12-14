@@ -126,8 +126,10 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   expect([field.value, asked]).toEqual(["$& Sam", []]);
   type(field, " Sam ");
   field.dispatchEvent(new Event("change"));
-  // it says what the doc says until the doc says otherwise
-  expect([field.value, asked.splice(0)]).toEqual(["$& Sam", [{ name: "Sam" }]]);
+  // holds what was submitted while the write is in flight, and restores what the doc says once settled (todo 177)
+  expect([field.value, asked.splice(0)]).toEqual(["Sam", [{ name: "Sam" }]]);
+  await drawn();
+  expect(field.value).toBe("$& Sam");
   named.setAttribute("mine", "0");
   await drawn();
   expect(field.readOnly).toBe(true);
@@ -138,6 +140,8 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   label.value = "  ";
   label.dispatchEvent(new Event("change"));
   expect(asked.splice(0)).toEqual([{ label: "" }]);
+  await drawn();
+  expect(label.value).toBe("Window");
 });
 
 test("its link is copied, and said; a browser that refuses is said too", async () => {
@@ -267,12 +271,13 @@ test("it is drawn once for all that changes together, and a field someone is in 
   await drawn();
 });
 
-test("a whole number is written; anything else, or the same, writes nothing", () => {
+test("a whole number is written; anything else, or the same, writes nothing", async () => {
   const qty = part<HTMLInputElement>(counted, "qty");
   for (const words of ["9", " 9 ", "8", "nine", "", "9.5"]) {
     qty.value = words;
     qty.dispatchEvent(new Event("change"));
   }
+  await drawn();
   expect([asked.splice(0), qty.value]).toEqual([[{ qty: 9 }, { qty: 9 }], "8"]);
   // a number is read from its field as one, and a field saying nothing is none
   expect(counted.cost).toBe(8 * 2400);
@@ -280,4 +285,66 @@ test("a whole number is written; anything else, or the same, writes nothing", ()
   expect(counted.cost).toBeNull();
   counted.removeAttribute("price");
   expect(counted.cost).toBeNull();
+});
+
+test("todo 177: an inline edit holds its value while the write is in flight, across blur, refusal and overlap", async () => {
+  const { define, template, Thing } = await import("catboat/thing");
+  class Nullable extends Thing {
+    static observedAttributes = ["note"];
+    constructor() {
+      super(template(`<input part="note" />`));
+      this.edits(this.$("note"), "note", (w) => (w ? w : null));
+    }
+    render() {
+      this.fillIn(this.$<HTMLInputElement>("note"), this.getAttribute("note") ?? "");
+    }
+  }
+  define("a-nullable", Nullable);
+  const el = document.body.appendChild(document.createElement("a-nullable"));
+  el.setAttribute("note", "old");
+  await drawn();
+  const field = part<HTMLInputElement>(el, "note");
+
+  // Intercept writes on `el` with manually resolved promises
+  const resolvers: ((no: string) => void)[] = [];
+  el.addEventListener("write", (e) => {
+    e.stopImmediatePropagation();
+    (e as CustomEvent & { answered?: Promise<string> }).answered = new Promise((r) => resolvers.push(r));
+  });
+
+  // 1. Valid edit stays visible even after focusout + render while write is pending
+  field.value = "fresh";
+  field.dispatchEvent(new Event("change"));
+  field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await drawn();
+  expect(field.value).toBe("fresh");
+  // Server accepts and updates attribute before resolving
+  el.setAttribute("note", "fresh");
+  resolvers.shift()!("");
+  await drawn();
+  expect(field.value).toBe("fresh");
+
+  // 2. Clearing to null displays "" while in flight, and reverts on refusal
+  field.value = "";
+  field.dispatchEvent(new Event("change"));
+  expect(field.value).toBe("");
+  resolvers.shift()!("refused");
+  await drawn();
+  expect(field.value).toBe("fresh");
+
+  // 3. Overlapping second edit: stale first promise settling does not overwrite second pending value
+  field.value = "first";
+  field.dispatchEvent(new Event("change"));
+  field.value = "second";
+  field.dispatchEvent(new Event("change"));
+  expect(field.value).toBe("second");
+  resolvers.shift()!(""); // first settles while second is still pending
+  await drawn();
+  expect(field.value).toBe("second");
+  el.setAttribute("note", "second");
+  resolvers.shift()!("");
+  await drawn();
+  expect(field.value).toBe("second");
+
+  el.remove();
 });

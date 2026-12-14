@@ -200,3 +200,7 @@ Run the full verification gate (formatting, typechecking, and tests at 100% line
 ```bash
 bun run verify
 ```
+
+---
+
+> An AI can already build you a web app in five minutes — and leave you with a repo, a deploy pipeline, and a cloud stack to babysit forever. CatBoat gives AI a small, safe, live canvas where a group can grow an app while using it, try every change on real data before approving it, let agents use the app under the same SQL rules, and keep the entire thing — code and data — in one SQLite file they own.

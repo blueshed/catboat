@@ -60,6 +60,8 @@ export abstract class Thing extends HTMLElement {
   #due = false;
   // told something while off the page: drawn when it is put on one
   #owed = false;
+  // inputs with a write in flight: keep what was submitted until the write settles (todo 177)
+  #pending = new WeakMap<Element, number>();
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
@@ -102,10 +104,10 @@ export abstract class Thing extends HTMLElement {
   /** Draw it from its attributes, as they are now. */
   protected render() {}
 
-  /** Show a value in a field, unless someone is in it: what they are typing is theirs until they leave it, and
-   * then the field shows what the doc says. */
+  /** Show a value in a field, unless someone is in it or its own write is in flight: what they are typing stays until
+   * they leave it, and what they wrote stays until the write settles. */
   protected fillIn(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
-    if (this.root.activeElement !== field) field.value = value;
+    if (this.root.activeElement !== field && !this.#pending.has(field)) field.value = value;
   }
 
   /** Whether a field says yes: `1`, as a doc says a yes (`true` in SQL is 1). */
@@ -203,8 +205,8 @@ export abstract class Thing extends HTMLElement {
   }
 
   /** An input the field `name` is written in: what it says is `read` (nothing: not written; null: emptied), and
-   * what the doc says is `shown` in it. A change of it asks for one write; until the doc says so, the input says
-   * what the doc says. */
+   * what the doc says is `shown` in it. A change of it asks for one write and holds what was submitted while the
+   * write is in flight, restoring what the doc says once it settles (todo 177). */
   protected edits(
     field: HTMLInputElement,
     name: string,
@@ -217,8 +219,16 @@ export abstract class Thing extends HTMLElement {
     };
     field.addEventListener("change", () => {
       const value = read(field.value.trim());
-      field.value = says();
-      if (value !== undefined && String(value ?? "") !== (this.getAttribute(name) ?? "")) this.write({ [name]: value });
+      if (value === undefined || String(value ?? "") === (this.getAttribute(name) ?? ""))
+        return void (field.value = says());
+      const turn = (this.#pending.get(field) ?? 0) + 1;
+      this.#pending.set(field, turn);
+      field.value = value == null ? "" : shown(String(value));
+      void this.write({ [name]: value }).then(() => {
+        if (this.#pending.get(field) !== turn) return;
+        this.#pending.delete(field);
+        if (this.root.activeElement !== field) field.value = says();
+      });
     });
     // Return writes it; Escape leaves it as it was; either, while a word is still being composed, is the word's
     field.addEventListener("keydown", (e) => {

@@ -79,3 +79,21 @@ export function twice(things: Held[]): Held | undefined {
     said.set(name, fields);
   }
 }
+
+/** Non-thing JSON fields serialized into an attribute over `limit` characters: each `(kind, field, size)` once,
+ * keeping the largest size seen. Surfaced as advisory guidance in a trial so large mutable lists become held child
+ * things instead of one big attribute (todo 178). */
+export function wide(things: Held[], limit = 4096): [string, string, number][] {
+  const big = new Map<string, [string, string, number]>();
+  for (const [t, { own }] of every(things)) {
+    for (const [name, value] of Object.entries(own)) {
+      if (name === "key" || value == null || typeof value !== "object" || !named(name)) continue;
+      const size = JSON.stringify(value).length;
+      if (size <= limit) continue;
+      const id = `${t.kind}.${name}`;
+      const had = big.get(id);
+      if (!had || size > had[2]) big.set(id, [t.kind, name, size]);
+    }
+  }
+  return [...big.values()];
+}
