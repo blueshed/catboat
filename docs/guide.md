@@ -377,9 +377,11 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
   `assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
   `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
 - **On the page:** `catboat/a-write` draws one entry with a person or agent icon, who and via badge, operation,
-  target doc/kind/key, local timestamp, and expandable fields. `blank` wires it with `keep: { rows: 1000, days: 90 }`
-  into a **Trail** popover at the top right, shown only once writes exist and only to auditors; assembly trial copies
-  start with an empty `trail_entry`.
+  target doc/kind/key, local timestamp, and expandable fields. `blank` enables it only when `TRAIL=1` (off by
+  default; `keep: { rows: 1000, days: 90 }`), behind a **Trail** popover at the top right shown only once writes
+  exist and only to auditors; assembly trial copies start with an empty `trail_entry`. Starting an existing store
+  without `TRAIL=1` drops the `trail` views and stops recording while keeping existing `trail_entry` rows intact
+  (unswept while off, and visible again if `TRAIL=1` is turned back on).
 
 ## The door
 

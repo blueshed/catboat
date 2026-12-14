@@ -111,7 +111,7 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
     ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
   ]);
   s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version } });
-  expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "trail", "wall"]);
+  expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "wall"]);
   expect(mine("code").filter((t) => t.kind === "a-leftover")).toEqual([]);
   expect(mine("list/1").map((t) => t.fields?.text ?? t.fields?.name)).toEqual(["Food", "cheese @dairy"]);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "More" } } as never);

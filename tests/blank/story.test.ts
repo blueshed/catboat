@@ -125,35 +125,21 @@ test("lists is written through the door in one call, and is on nobody's page unt
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
-  await until(() => all("an-assembly").length === 1 && all("#trail > a-write").length === 1, "the assembly and trail");
+  await until(() => all("an-assembly").length === 1, "the assembly, shown");
+  // trail is off by default in blank: no trail_entry table and the Trail button stays hidden
   expect([$("#assemblies-btn").hidden, $("#assemblies-btn").textContent, $("#trail-btn").hidden]).toEqual([
     false,
     "1 assembly",
-    false,
+    true,
   ]);
-  expect([
-    part($("#trail > a-write"), "who").textContent,
-    part($("#trail > a-write"), "via").textContent,
-    $("#trail > a-write").getAttribute("target"),
-  ]).toEqual(["Root", "via Writer", "1"]);
+  expect(db.query(`select 1 from sqlite_master where name = 'trail_entry'`).get()).toBeNull();
   expect($("#new-list")).toBeNull();
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
-  const trailBefore = db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n;
   expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
   await until(() => tried.length > 1, "the copy's code");
-  // the trial copy starts with an empty trail even though the live store holds writes
-  expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "trail" })).toBe(true);
-  await until(() => tried.some((m) => m.doc === "trail" && m.opened === 1), "the copy's trail");
-  expect(tried.filter((m) => m.doc === "trail" && m.kind === "a-write")).toEqual([]);
-  // a write inside the trial frame runs on the copy and never touches the live trail
-  expect(
-    await $<CatboatDoc>("#assemblies").say({ try: 1, doc: "lists", kind: "a-list", fields: { name: "Try" }, mark: 9 }),
-  ).toBe(true);
-  await until(() => tried.some((m) => m.done === 9), "the trial write");
-  expect(db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n).toBe(trailBefore);
   // first the pass its frame reads a file by, then the copy's code
   expect(tried.slice(0, 2)).toMatchObject([
     { try: 1, pass: expect.any(String) },

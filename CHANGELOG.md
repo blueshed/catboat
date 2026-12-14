@@ -5,6 +5,14 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- `blank`'s audit trail is off by default and enabled only when `TRAIL=1` (keeping default `blank` free of
+  `trail_entry` and the Trail button).
+- Review 029 (of `21715df`'s uncommitted `TRAIL` flag), all four findings mended (todos 175–176): `blank` enables
+  the trail only for `TRAIL=1` so `false`/`off` stay off (175); `docs/guide.md` documents that turning `TRAIL` off
+  drops the views while preserving existing `trail_entry` rows unswept (176); `blueshed/blank`'s `.env.example` and
+  `railway.md` updated for `TRAIL`; CHANGELOG line kept free of conversation quotes.
+- The clock's test, that its page hears nothing as it ticks, failed once on Linux and passed again: todo 174.
+
 ## [0.3.6] - 2026-12-14
 
 - The README says who builds catboat (Peter: "we should be honest that half the time you code and gemini reviews and

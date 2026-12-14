@@ -20,15 +20,16 @@ export function blank(
   root?: string,
   store: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
   said = process.env.WRITER_TOKEN,
+  audited = process.env.TRAIL === "1",
 ) {
   const db = database(file);
   const a = assemblies(db, sql);
-  const t = trail(db, a.sql, { keep: { rows: 1000, days: 90 } });
+  const t = audited ? trail(db, a.sql, { keep: { rows: 1000, days: 90 } }) : null;
   // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
   // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
   // isn't run again
   forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake } = app(db, t.sql, { root });
+  const { s, remake } = app(db, t ? t.sql : a.sql, { root });
   const tries = a.serve(s, remake);
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,
@@ -44,7 +45,7 @@ export function blank(
   }
   if (!said && !link()) s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
   const writer = said ? `/mcp/${said}` : link()!;
-  t.serve(s);
+  t?.serve(s);
 
   // a page of its own, by its path (`<customer-page>` at `/customer`): carried, its link in the address, or the
   // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page (review 019)

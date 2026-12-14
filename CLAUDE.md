@@ -19,8 +19,8 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
   It passes before a commit, and runs again on Linux for `main` and `live` (`.github/workflows/verify.yml`).
-- **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words, quoting Peter
-  where it was his. A version, on Peter's word, puts them under its number and date, with `package.json`'s
+- **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
+  why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
   to the blank template and to `live`, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
@@ -32,6 +32,12 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
   and the CHANGELOG says which. How to review is the `reviewing-catboat` skill
   (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
+- **What is written down is about the code, not the conversation.** Commit messages, the CHANGELOG, docs, todos
+  and reviews say what changed and why. They don't quote Peter or anyone else, say whose word a change was made
+  on, or record how a conversation went: praise, frustration, a mistake owned up to, a disagreement. A commit
+  carries no `Co-Authored-By` or other attribution line, and a pull request no "Generated with" line: who made
+  catboat is the README's to say. A review's findings are named by its number (review 026, finding 2), not by
+  what its reviewer said.
 - **`live` is what Railway runs.** Both apps deploy from it (`blank` and `lists`, each with its own
   store on its own volume); a push to `live` moves both. It moves to `main` on Peter's word.
 - **A store is brought forward by steps** (`src/forward.ts`), run once each, on stores that exist.
@@ -52,8 +58,8 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
 - **Every sentence about catboat is checked against the code** before anyone reads it, and a "try it" is
   walked on a fresh clone, as a visitor, before a push is asked for. A test holds the README's `bun run`
   commands to the scripts.
-- **Docs describe Peter's idea, not only today's code.** His sentences are quoted as he wrote them, with
-  nothing added. Prose names a part and what it does: no simile, no selling. A new name is checked against
+- **Docs describe Peter's idea, not only today's code.** His ideas are said as he means them, in the doc's own
+  words. He is quoted only where he asks to be. Prose names a part and what it does: no simile, no selling. A new name is checked against
   `docs/spec.md`'s Words first.
 - **An agent's change is helped, not fenced** (Peter, 9 Dec 2026: "we need to facilitate the realtime agent
   not constrain them - give them tools not to make mistakes"). It gets ways to try, look, read and undo; a

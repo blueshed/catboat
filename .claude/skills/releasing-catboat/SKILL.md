@@ -19,8 +19,7 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
 ## Before
 
 - The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
-  macOS's, and a test can pass on one alone: 0.3.2 and 0.3.3 were tagged while Linux failed (the dungeon's held
-  pieces arrived as text there), seen only after.
+  macOS's, and a test can pass on one alone.
 - `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` is mended or made a todo, and the
   CHANGELOG says which.
 - What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
@@ -44,8 +43,8 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
 - `package.json`: `"version": "<n>"`.
 - `docs/create.md`: every `v<old>` becomes `v<n>` (three: the pin `catboat#v<n>`, and the checklist's tag and pin).
 - `bun run verify` passes.
-- Commit those three files: `<n>: <what it brings, short>`, then `On Peter's word: "<his words>".` and the
-  co-author line. Tag it annotated, as the others are: `git tag -a v<n> -m "<n>"`.
+- Commit those three files: `<n>: <what it brings, short>`, and nothing more. Tag it annotated, as the others are:
+  `git tag -a v<n> -m "<n>"`.
 
 ## 2. Pushed
 
@@ -75,7 +74,7 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
   the door's `read_skill` saying what this version changed, and an assembly written through it
   (`bun run blank:pattern <name> <door>` from this repo) that is tried and waits for a person. Stop the server you
   started.
-- Commit `Blank <n>, on catboat <n>` with Peter's words, tag it `git tag -a v<n> -m "Blank <n>, on catboat <n>"`,
+- Commit `Blank <n>, on catboat <n>` and nothing more (Railway shows it on every deploy made from the template), tag it `git tag -a v<n> -m "Blank <n>, on catboat <n>"`,
   and push `main` and the tag.
 - Walk it again from GitHub: `bun create blueshed/blank try-blank` in a fresh folder gives `"version": "<n>"`,
   catboat `<n>`, and `bun check` passes.
