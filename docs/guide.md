@@ -73,10 +73,10 @@ A field that holds a thing (`{ kind, key, fields }`) or a list of things is rend
 inside its holder's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a thing between a
 holder and the doc's top moves the existing DOM element in place, and editing a held thing sends
 only that thing (`held: 1`) without re-sending its parent. A thing new at the top says what it comes `after`
-there (`null`: first), as the doc's JSON orders them, unless it is last. Keep non-thing JSON objects and
-arrays small (read-only lookup lists or metadata): they are serialized whole into a single HTML attribute
-and re-parsed on render, whereas large or mutable collections belong as held child things (a trial notes
-any app view field over 4 KB).
+there (`null`: first), as the doc's JSON orders them, unless it is last. Keep non-thing JSON objects
+and arrays small (read-only lookup lists or metadata): they are serialized whole into a single HTML
+attribute and re-parsed on render, whereas a list that grows or is written one item at a time belongs
+as held child things.
 
 ```mermaid
 flowchart LR

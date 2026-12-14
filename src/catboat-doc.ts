@@ -29,8 +29,6 @@ const LONGEST = 30000;
 
 const docs = new Set<CatboatDoc>();
 let socket: Promise<WebSocket> | undefined;
-let live: WebSocket | undefined;
-let onCarried = false;
 let wait = WAIT;
 /** How the page stands with the server: not yet (""), `in` (its socket is open), `lost` (its socket dropped: it
  * tries again), or `out` (not let in, with no link or one that opens nothing: it tries no more, and `why` is the
@@ -54,22 +52,11 @@ const stand = (now: typeof state) => ((state = now), docs.forEach(says));
 
 const connect = () => (socket ??= new Promise(dial));
 
-/** Drop a plain `/live` socket so a `carried` doc added after first dial can reconnect on `/_live/…` (todo 179). */
-function redial() {
-  const old = live;
-  live = undefined;
-  socket = undefined;
-  if (old) {
-    old.onopen = old.onmessage = old.onclose = null;
-    old.close();
-  }
-}
-
 /** Try for a socket, and when it opens give it to whoever waits for one (`ready`). */
 function dial(ready: (ws: WebSocket) => void) {
-  const carried = (onCarried = [...docs].some((d) => d.hasAttribute("carried")));
+  const carried = [...docs].some((d) => d.hasAttribute("carried"));
   const at = carried ? `/_live${location.pathname === "/" ? "" : location.pathname}${location.search}` : "/live";
-  const ws = (live = new WebSocket(`${location.origin.replace("http", "ws")}${at}`));
+  const ws = new WebSocket(`${location.origin.replace("http", "ws")}${at}`);
   let opened = false;
   ws.onopen = () => {
     opened = true;
@@ -162,8 +149,6 @@ export class CatboatDoc extends HTMLElement {
       this.replaceChildren();
       indexes.delete(this);
     }
-    // if a carried doc arrives after a plain `/live` socket was dialed, switch cleanly to `/_live/…` (todo 179)
-    if (this.isConnected && this.hasAttribute("carried") && socket && !onCarried && state !== "out") redial();
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
     const was = this.#on === ws ? this.#open : "";

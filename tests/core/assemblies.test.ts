@@ -1330,33 +1330,3 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   fetched.mockRestore();
 });
-
-test("todo 178: a trial notes large non-thing JSON attributes without failing", async () => {
-  const { wide } = await import("../../src/attrs.ts");
-  const pad = "x".repeat(5000);
-  // wide() reports only large non-thing JSON objects/arrays and keeps the largest size per kind.field
-  expect(
-    wide([
-      { kind: "a-blob", key: 1, fields: { ok: "short", small: [1, 2], payload: { a: pad }, onclick: { a: pad } } },
-      { kind: "a-blob", key: 2, fields: { payload: { a: pad + "extra" } } },
-    ]),
-  ).toEqual([["a-blob", "payload", JSON.stringify({ a: pad + "extra" }).length]]);
-
-  // An assembly whose doc view emits a >4 KB JSON array gets an advisory note in tried (still passes)
-  s.write(
-    1,
-    assembly({
-      "big.sql": `
-        create view if not exists doc_big (who, doc, kind, key, fields) as
-          select m.id, 'big', 'a-blob', 1, json_object('payload', json_array('${pad}')) from member m
-          union all
-          select m.id, 'big', 'a-blob', 2, json_object('payload', json_array('${pad}')) from member m;`,
-    }),
-  );
-  await settled();
-  const row = last();
-  expect(row.tried).toStartWith("It runs on a copy of the store, and a start after it.");
-  expect(row.tried).toContain("Large JSON attributes (consider held things): doc_big a-blob.payload (");
-  s.write(1, edit(row.key, null));
-  await settled();
-});

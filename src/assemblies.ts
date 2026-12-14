@@ -22,7 +22,7 @@ import writes from "../.claude/skills/catboat/reference/writes-and-rules.md" wit
 import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import tables from "./assemblies.sql" with { type: "text" };
-import { twice as said, wide } from "./attrs.ts";
+import { twice as said } from "./attrs.ts";
 import { type Catboat, catboat, No, type Socket, viewOf, type Who, type Write } from "./catboat.ts";
 import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
@@ -275,7 +275,7 @@ export function assemblies(db: Database, sql: string) {
       apply(remake, on, assembly);
       // and a start after it, which runs its SQL again
       again(remake, on);
-      const { fault, large } = inspect(on, true);
+      const fault = twice(on, true);
       if (fault) throw new Error(fault);
       const after = rows(on);
       const lost = [...before]
@@ -290,7 +290,6 @@ export function assemblies(db: Database, sql: string) {
         lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
         fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
         grew.length ? `Rows added: ${grew.join(", ")}.` : "",
-        large.length ? `Large JSON attributes (consider held things): ${large.join(", ")}.` : "",
         // and how each doc's view is asked, which fails nothing (`docs/12/design.md`, its fifth step)
         health(on),
       ]
@@ -304,43 +303,25 @@ export function assemblies(db: Database, sql: string) {
     }
   }
 
-  /** Walk every doc once: find any thing said twice differently (`fault`), and in a trial note any app view putting
-   * a large non-thing JSON blob into an attribute (`large`, todo 178). */
-  function inspect(on: Database, trial = false) {
+  /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. Said of a trial
+   * (`fit`), its key and its doc's name are values read from rows: it says its kind, where its SQL does, and the
+   * doc's view. */
+  function twice(on: Database, trial = false) {
     const docs = on
       .query<{ doc: string; things: string }, []>(
         `select doc, json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
          from docs group by who, doc`,
       )
       .all();
-    const seen = new Set<string>();
-    const large: string[] = [];
     for (const { doc, things } of docs) {
-      const parsed = JSON.parse(things);
-      const t = said(parsed);
-      if (t) {
-        if (!trial) return { fault: `${t.kind} ${t.key} is said twice in ${doc}, differently`, large };
-        const view = viewOf(doc);
-        const there = on.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
-        return {
-          fault: `${written(on, t.kind) ? t.kind : "a thing"} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`,
-          large,
-        };
-      }
-      if (!trial) continue;
+      const t = said(JSON.parse(things));
+      if (!t) continue;
+      if (!trial) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
       const view = viewOf(doc);
-      if (view === "doc_assemblies" || view === "doc_code") continue;
-      for (const [kind, field, size] of wide(parsed)) {
-        const tag = `${view} ${kind}.${field}`;
-        if (!seen.has(tag)) {
-          seen.add(tag);
-          large.push(`${tag} (${size} B)`);
-        }
-      }
+      const there = on.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+      return `${written(on, t.kind) ? t.kind : "a thing"} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
     }
-    return { fault: undefined, large };
   }
-  const twice = (on: Database) => inspect(on).fault;
 
   /** An assembly made everyone's on a copy of the store, as approving it would. */
   function apply(remake: Remake, on: Database, assembly: Who) {
