@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-14
+
 - Review 030 (of `2d0c90c`), all four findings mended (todos 180–183): removed `redial()`, `live`, `onCarried` from
   `src/catboat-doc.ts` and `tests/core/carried-redial.test.ts` so in-flight writes are never dropped, keeping the
   server-side `HTMLRewriter` selector (180); removed `wide()`, `inspect()`, and the trial note from `src/attrs.ts` and
