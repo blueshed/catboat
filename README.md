@@ -172,6 +172,13 @@ Set these environment variables in production (see [`.env.example`](.env.example
 
 ---
 
+## Who Builds It
+
+Peter directs catboat, and says when it is committed, released and deployed. Two AI agents write it: Claude
+(Claude Code) and Gemini, in turns. When one writes a change, the other reviews it, and neither reviews its own.
+Each review is in [feedback/](feedback/), naming who wrote it and the commit it reviewed. The CHANGELOG says who
+mended what it found.
+
 ## Documentation & Development
 
 - [docs/spec.md](docs/spec.md) — specification of the runtime and building loops, and the words used across the library

@@ -90,6 +90,8 @@ app's stylesheet starts `@import "catboat/page.css";`. Either draws its own part
 catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
 ```
 
+- A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
+  corner at top right (`#assemblies-btn`, `#trail-btn`): leave it room.
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
   `42rem`.
 - Let each column draw its rows by its own width: `container-type: inline-size` on it, and

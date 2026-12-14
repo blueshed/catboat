@@ -5,6 +5,15 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- The README says who builds catboat (Peter: "we should be honest that half the time you code and gemini reviews and
+  then gemini codes and you review"), and 0.3.5's line for review 028 says Gemini mended it.
+- blank's corner on an app's own dark page: the Trail and Assemblies buttons, and Copy, drew the page's light text
+  on a white pill, unreadable; each now says its own words in `CanvasText` on `Canvas`, as its panel does. On a phone
+  a panel spans the screen under the corner, where hung from its button it ran off the left edge.
+- What blank's door says of the look: a dark page says `:root { color-scheme: dark; }`, so page.css and blank's
+  corner (`#assemblies-btn`, `#trail-btn`) draw on a dark `Canvas` too, and the page leaves the corner room. An app
+  grown from blank on 0.3.5 mends its own corner so, by an assembly.
+
 ## [0.3.5] - 2026-12-14
 
 - Presence in `members` (Peter: "can we have presence in members too in this commit?"): `catboat` tracks each
@@ -26,8 +35,8 @@ What each version of lightsail changes, newest first; how a line is written is [
   `releasing-catboat` makes a version only once its review is mended, and once the door's words, if they changed,
   are read as served and checked against the code.
 - Review 028 (Claude, of 497428c: the audit trail, presence, and the door's words; Peter: "do a review 028", then
-  "let's fix 2 - 6"): all six findings mended (todos 168–173): an add keeps the key of the thing it added when
-  exactly one newly appears to its writer, else `null` (168); `blank` caps `trail_entry`
+  "let's fix 2 - 6"): all six findings mended by Gemini (todos 168–173): an add keeps the key of the thing it added
+  when exactly one newly appears to its writer, else `null` (168); `blank` caps `trail_entry`
   (`keep: { rows: 1000, days: 90 }`) and `copy()` clears it on assembly trial copies (169); presence renamed from
   `here` to `present` (table, `members` field, parts) and documented in `docs/spec.md` runtime 7 (170); `present`
   created only in `src/members.sql` (171); `a-write` formats timestamps in the reader's local clock via

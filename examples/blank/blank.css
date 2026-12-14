@@ -38,7 +38,8 @@ body:has(the-members:not(#shell-members)) #shell-members {
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: Canvas;
-  color: inherit;
+  /* its own words in its own colours: an app's page may set its text light on a dark page of its own */
+  color: CanvasText;
   cursor: pointer;
 }
 #assemblies-btn {
@@ -83,6 +84,16 @@ body:has(the-members:not(#shell-members)) #shell-members {
   }
   #trail-panel {
     position-anchor: --trail;
+  }
+}
+/* on a phone, a panel is as wide as the screen leaves, under the corner: from its button it would run off the left */
+@media (max-width: 30rem) {
+  #assemblies-panel,
+  #trail-panel {
+    position-area: none;
+    inset: calc(3.5rem + env(safe-area-inset-top, 0px)) 1rem auto 1rem;
+    inline-size: auto;
+    margin: 0;
   }
 }
 #assemblies-panel h2,
@@ -135,7 +146,7 @@ body:has(the-members:not(#shell-members)) #shell-members {
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: Canvas;
-  color: inherit;
+  color: CanvasText;
   cursor: pointer;
 }
 #start-copy:focus-visible {
