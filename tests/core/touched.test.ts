@@ -6,7 +6,7 @@ import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { catboat } from "catboat";
+import { catboat, Unchanged } from "catboat";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
@@ -302,4 +302,162 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   db.run(`insert into member_link (token, who, label) values (seal('a-token'), 1, 'claude')`);
   const agent = s.who("a-token", true)!;
   expect([typeof agent, s.read(agent, "list/1")]).toEqual(["string", s.read(1, "list/1")]);
+});
+
+test("staged no-op writes throw Unchanged without firing recorders; staged real writes and deleting the last row succeed (todo 184)", () => {
+  const db = new Database(":memory:");
+  members(
+    db,
+    `create table piece (id integer primary key, x integer not null);
+     create table stride (piece integer not null, x integer);
+     create view doc_board (who, doc, kind, key, fields) as
+       select 1, 'board', 'a-piece', p.id, json_object('x', p.x) from piece p;
+     create trigger ask_move instead of update on doc_board
+     when old.kind = 'a-piece' begin
+       insert into stride (piece, x) values (old.key, new.fields ->> 'x');
+     end;
+     create trigger do_move after insert on stride begin
+       select raise(abort, 'off the board') where new.x < 0;
+       update piece set x = new.x where id = new.piece and x is not new.x;
+       delete from stride;
+     end;
+     create trigger drop_piece instead of delete on doc_board
+     when old.kind = 'a-piece' begin
+       delete from piece where id = old.key;
+     end;`,
+    { root: "foo" },
+  );
+  db.run(`insert into piece (id, x) values (1, 0)`);
+  const s = catboat(db);
+  s.open(1, "board");
+  s.open(1, "members");
+
+  // staged no-op without recorders: throws Unchanged
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 0 } })).toThrow(Unchanged);
+
+  const recorded: unknown[] = [];
+  s.recorded((_me, w) => () => recorded.push(w));
+
+  // staged no-op with recorder: throws Unchanged and does not fire recorder
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 0 } })).toThrow(Unchanged);
+  expect(recorded).toEqual([]);
+  expect(db.query(`select 1 from stride`).get()).toBeNull();
+
+  // staged real write (x 0 -> 3): succeeds, tells open doc, and fires recorder
+  const moved = s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } });
+  expect(moved).toContainEqual(expect.objectContaining({ doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } }));
+  expect(recorded).toHaveLength(1);
+
+  // staged no-op again (x already 3): throws Unchanged and recorder stays at 1
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } })).toThrow(Unchanged);
+  expect(recorded).toHaveLength(1);
+
+  // direct db.run touch before a staged no-op and before a rollback is not lost, and doesn't mask Unchanged
+  db.run(`update member set name = 'Rooted' where id = 1`);
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } })).toThrow(Unchanged);
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: -1 } })).toThrow("off the board");
+  expect(asked(db, () => s.changed())).toEqual(["doc_members"]);
+  expect(behind(db)).toEqual([]);
+
+  // deleting the last row of a real table leaves it empty, yet is a real change and fires recorder
+  const gone = s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: null });
+  expect(gone).toContainEqual(expect.objectContaining({ doc: "board", kind: "a-piece", key: 1, fields: null }));
+  expect(db.query(`select 1 from piece`).get()).toBeNull();
+  expect(recorded).toHaveLength(2);
+  expect(behind(db)).toEqual([]);
+
+  // schema change before a write: drain refreshes triggers for a newly created staging table and marks reshaped
+  db.run(`create table scratch (v);
+    create table item2 (id integer primary key, v);
+    create view doc_scratch (who, doc, kind, key, fields) as
+      select m.id, 'scratch', 'an-item', i.id, json_object('v', i.v) from member m, item2 i;
+    create trigger ask_s instead of update on doc_scratch begin
+      insert into scratch (v) values (new.fields ->> 'v');
+    end;
+    create trigger do_s after insert on scratch begin
+      update item2 set v = new.v where id = 1 and v is not new.v;
+      delete from scratch;
+    end;
+    insert into item2 (id, v) values (1, 'a')`);
+  expect(() => s.write(1, { doc: "scratch", kind: "an-item", key: 1, fields: { v: "a" } })).toThrow(Unchanged);
+  expect(asked(db, () => s.changed())).toEqual(["doc_board", "doc_members"]);
+
+  // writing to an FTS5 virtual table (no temp trigger fires, changes() > 0) counts as real, both directly and staged (todo 188)
+  db.run(`create virtual table fts using fts5 (text);
+    create table ask_fts (text);
+    create view doc_fts (who, doc, kind, key, fields) as
+      select m.id, 'fts', 'a-word', f.rowid, json_object('text', f.text) from member m, fts f;
+    create trigger add_fts instead of insert on doc_fts
+    when new.fields ->> 'staged' is null begin
+      insert into fts (text) values (new.fields ->> 'text');
+    end;
+    create trigger add_fts_staged instead of insert on doc_fts
+    when new.fields ->> 'staged' is not null begin
+      insert into ask_fts (text) values (new.fields ->> 'text');
+    end;
+    create trigger do_fts_staged after insert on ask_fts begin
+      insert into fts (text) values (new.text);
+      delete from ask_fts;
+    end`);
+  s.open(1, "fts");
+  const added = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "hello" } });
+  expect(added).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "hello" } }));
+  const staged = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "world", staged: 1 } });
+  expect(staged).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "world" } }));
+  expect(db.query(`select 1 from ask_fts`).get()).toBeNull();
+  // a staged no-op on a regular table still throws Unchanged even when the store has an FTS5 virtual table
+  expect(() => s.write(1, { doc: "scratch", kind: "an-item", key: 1, fields: { v: "a" } })).toThrow(Unchanged);
+  expect(behind(db)).toEqual([]);
+});
+
+test("a staging table of several rows, in a store with an FTS5 table: a no-op is unchanged, a move and a note are told", () => {
+  const db = new Database(":memory:");
+  members(
+    db,
+    `create virtual table if not exists note using fts5 (text);
+     create table if not exists ask (text);
+     create table if not exists piece (id integer primary key, x integer not null);
+     create table if not exists stride (piece integer not null, x integer);
+     create view doc_board (who, doc, kind, key, fields) as
+       select m.id, 'board', 'a-note', n.rowid, json_object('text', n.text) from member m, note n
+       union all
+       select m.id, 'board', 'a-piece', p.id, json_object('x', p.x) from member m, piece p;
+     create trigger add_note instead of insert on doc_board when new.kind = 'a-note' begin
+       insert into ask (text) values (new.fields ->> 'text');
+     end;
+     create trigger do_ask after insert on ask begin
+       insert into note (text) values (new.text);
+       delete from ask;
+     end;
+     -- a move is asked in two rows (a step and its echo), each done and taken away
+     create trigger move instead of update on doc_board when new.kind = 'a-piece' begin
+       insert into stride (piece, x) values (old.key, new.fields ->> 'x'), (old.key, new.fields ->> 'x');
+     end;
+     create trigger do_stride after insert on stride begin
+       update piece set x = new.x where id = new.piece and x is not new.x;
+       delete from stride where rowid = new.rowid;
+     end;`,
+    { root: "foo" },
+  );
+  db.run(`insert into piece (id, x) values (1, 0)`);
+  const s = catboat(db);
+  s.open(1, "board");
+  const recorded: unknown[] = [];
+  s.recorded((_me, w) => () => recorded.push(w));
+
+  // two rows staged and taken away, nothing else changed: nothing changed, and nothing recorded
+  expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 0 } })).toThrow(Unchanged);
+  expect(recorded).toEqual([]);
+  expect(db.query(`select 1 from stride`).get()).toBeNull();
+
+  // the same, moving the piece: told, and recorded
+  const moved = s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } });
+  expect(moved).toContainEqual(expect.objectContaining({ kind: "a-piece", key: 1, fields: { x: 3 } }));
+  expect(recorded).toHaveLength(1);
+
+  // a note staged into the FTS5 table: told, and recorded
+  const noted = s.write(1, { doc: "board", kind: "a-note", fields: { text: "hello" } });
+  expect(noted).toContainEqual(expect.objectContaining({ kind: "a-note", fields: { text: "hello" } }));
+  expect(recorded).toHaveLength(2);
+  expect(behind(db)).toEqual([]);
 });

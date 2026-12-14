@@ -234,8 +234,7 @@ catboat-doc {
   flex-direction: column;
   gap: 0.25rem;
 }
-catboat-doc > *,
-catboat-doc [key] [key] {
+:where(catboat-doc > *, catboat-doc [key] [key]) {
   display: flex;
   align-items: center;
   gap: 0.5rem;

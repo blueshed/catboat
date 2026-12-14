@@ -12,11 +12,10 @@ In catboat's repository, shown working in the triggers of `examples/northwind/no
 
 ## A write
 
-A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's own view (`doc_` and the first word of its name), made by one who:
-the writer, `new.who` in an insert and `old.who` in an update or a delete. A person's who is their member's id, a number;
-an agent's is the words `agent/<id>`. Never read a who apart: join `asks`. The member a who acts for is `asks (who, member, agent)`'s: `(select member from asks where
-who = new.who)`, and `agent` is 1 for an agent.
-
+A write is an `insert` (add), `update` (edit) or `delete` (remove) on the doc's view (`doc_` + first word), by
+`new.who` (insert) or `old.who` (update/delete). A person's who is their member id; an agent's is `agent/<id>`.
+Never parse a who: join `asks (who, member, agent)` (`(select member from asks where who = new.who)`, `agent = 1`
+for an agent).
 
 - **Add**: no key. `new.fields` is the fields given.
 - **Edit**: a key and some fields. `new.fields` is the thing's old fields with those merged in (`json_patch`).
@@ -73,8 +72,9 @@ so, or those fields are read, not written".
 
 ## Refusals in words
 
-- Refuse with `select raise(abort, '…') where …`, in the words the business would say. The page and the agent are
-  told them as they are, so write them for both.
+- Refuse with `select raise(abort, …) where …`, in the words the business would say; the second argument can be any
+  SQL expression (`select raise(abort, name || ' is discontinued') from product where …`). The page and agent see it
+  as written, so write for both.
 - What a person may do is decided here, never in the page. The page hides what the fields say can't be. A refusal
   is for what slips past.
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check

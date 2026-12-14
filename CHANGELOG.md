@@ -5,6 +5,15 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Review 031 (of `b455a01`, an app grown from blank) and its addendum, all five findings mended (todos 184–188):
+  `touched` tracks `(name, op)` with its O(1) trigger guard and drains prior touches before `write()` so staged no-op
+  writes (insert into a staging table, zero real rows changed, delete from staging table leaving it empty) throw
+  `Unchanged` without firing recorders, while deleting the last row of a real table (184) and staged writes into
+  unwatched virtual tables such as FTS5 (188) still count as real changes and tell open docs; `src/page.css` wraps
+  `catboat-doc > *, catboat-doc [key] [key]` in `:where(...)` so app element rules override it cleanly (185);
+  `.claude/skills/catboat/reference/query.md` notes that `not null` must be left off a column guarded by a named
+  check (186); `.claude/skills/catboat/reference/writes-and-rules.md` notes that `raise(abort, …)` accepts any SQL
+  expression with a row-naming example (187).
 - Fixed the flaky `tests/blank/clock.test.ts` socket race on Linux by waiting in `beforeAll` for the initial `members`
   presence update (`present="1"`) to arrive after the socket opens (todo 174).
 

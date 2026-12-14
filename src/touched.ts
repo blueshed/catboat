@@ -61,7 +61,7 @@ export function cut(sql: string): { parts: string[]; why?: string } {
 const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
 export function touched(db: Database) {
-  db.run(`create temp table if not exists touched (name)`);
+  db.run(`create temp table if not exists touched (name, op)`);
   let shape = -1;
   /** The table each page of the store starts (the first is its list of what it holds), and those noted. */
   let roots = new Map<number, string>();
@@ -70,6 +70,10 @@ export function touched(db: Database) {
   let noted = new Set<string>();
   /** Whether the store holds a virtual table: one read by its own code, not as a table. */
   let virtual = false;
+  /** Watched-table rows changed during the current write (counted only when `virtual`, so excess `total_changes()`
+   * proves an unwatched virtual table changed, todo 188). */
+  let watched = 0;
+  db.function("catboat_tick", () => (++watched, 1));
   /** Each view's parts, and what each reads, worked out once a shape (`at`): null, it may read what no trigger notes. */
   const views = new Map<string, Part[]>();
   let at = -1;
@@ -87,12 +91,15 @@ export function touched(db: Database) {
       .query<{ name: string; type: string }, []>(`select name, type from pragma_table_list where schema = 'main'`)
       .all();
     const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_")).map((t) => t.name);
+    virtual = all.some((t) => t.type === "virtual");
+    const count = virtual ? "catboat_tick() and " : "";
     for (const t of tables)
       for (const op of ["insert", "update", "delete"])
-        // noted once: asked first in `when`, the trigger runs no more for its table's other rows (ten times quicker
-        // than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
+        // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
+        // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
         db.run(`create temp trigger ${named(`touched ${t} ${op}`)} after ${op} on main.${named(t)}
-          when not exists (select 1 from touched where name = ${said(t)}) begin insert into touched values (${said(t)}); end`);
+          when ${count}not exists (select 1 from touched where name = ${said(t)} and op = ${said(op)})
+          begin insert into touched values (${said(t)}, ${said(op)}); end`);
     // a change to the store's list of what it holds is a change of its shape
     noted = new Set(["sqlite_master", ...tables]);
     const rooted = db
@@ -102,7 +109,6 @@ export function touched(db: Database) {
       .all();
     roots = new Map([[1, "sqlite_master"], ...rooted.map((t) => [t.rootpage, t.tbl_name] as const)]);
     pages = new Set(rooted.filter((t) => t.type === "table").map((t) => t.rootpage));
-    virtual = all.some((t) => t.type === "virtual");
     // and each view's parts are worked out again, by what is noted now
     at = -1;
     db.run(`delete from touched`);
@@ -173,6 +179,42 @@ export function touched(db: Database) {
   note();
   /** Whether the clock has moved on since it was last asked: a part that reads it is asked again (`tick`). */
   let ticked = false;
+  /** Tables touched before a write drained `touched`, kept until `since()` asks so direct `db.run` writes aren't lost. */
+  const prior = new Set<string>();
+  /** Whether the store's shape changed and was noted during `drain()` before `since()` asked. */
+  let reshapedBefore = false;
+  /** Drain prior touches into `prior` before a write so `real()` sees only that write's tables and rollbacks stay clean. */
+  const drain = () => {
+    if (version() !== shape) {
+      note();
+      reshapedBefore = true;
+    }
+    watched = 0;
+    const rows = db.query<{ name: string }, []>(`select distinct name from touched`).all();
+    if (!rows.length) return;
+    for (const { name } of rows) prior.add(name);
+    db.run(`delete from touched`);
+  };
+  /** Whether a write that changed `delta` rows touched anything real, not solely staging tables (each inserted into
+   * and deleted from in the same write and left empty). When the store holds a virtual table (which no temp trigger
+   * watches, e.g. FTS5), `watched` counts every watched-table row changed in `apply()` so any excess in `delta`
+   * beyond `watched + rows.length` proves an unwatched table changed (todo 188). Clears `touched` when unchanged. */
+  const real = (delta: number) => {
+    const rows = db.query<{ name: string; op: string }, []>(`select name, op from touched`).all();
+    const ops = new Map<string, Set<string>>();
+    for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
+    if (
+      !ops.size ||
+      (virtual && delta > watched + rows.length) ||
+      [...ops].some(
+        ([name, done]) =>
+          !done.has("insert") || !done.has("delete") || db.query(`select 1 from main.${named(name)} limit 1`).get(),
+      )
+    )
+      return true;
+    db.run(`delete from touched`);
+    return false;
+  };
   /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
    * whether what it says could have changed. */
   const since = () => {
@@ -180,10 +222,15 @@ export function touched(db: Database) {
     seen = theirs();
     const reshaped = version() !== shape;
     if (reshaped) note();
-    const whole = reshaped || others;
+    const whole = reshaped || reshapedBefore || others;
+    reshapedBefore = false;
     const clock = ticked;
     ticked = false;
-    const written = new Set(db.query<{ name: string }, []>(`select name from touched`).values().flat() as string[]);
+    const written = new Set<string>([
+      ...prior,
+      ...(db.query<{ name: string }, []>(`select distinct name from touched`).values().flat() as string[]),
+    ]);
+    prior.clear();
     db.run(`delete from touched`);
     return (view: string, part?: number) => {
       const parts = partsOf(view);
@@ -195,12 +242,17 @@ export function touched(db: Database) {
   };
   /** Whether nothing has been written since it was last asked: no table here, nor by another connection, nor the
    * store's shape. */
-  const still = () => !db.query(`select 1 from touched limit 1`).get() && theirs() === seen && version() === shape;
+  const still = () =>
+    !prior.size &&
+    !reshapedBefore &&
+    !db.query(`select 1 from touched limit 1`).get() &&
+    theirs() === seen &&
+    version() === shape;
   /** The clock has moved on: each part that reads it could say otherwise, when next it is asked. */
   const tick = () => void (ticked = true);
   /** Whether another connection has written since it was last asked. */
   const others = () => theirs() !== seen;
-  return Object.assign(since, { parts: partsOf, still, tick, others, scans });
+  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, real });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each

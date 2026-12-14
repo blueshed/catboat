@@ -17,8 +17,8 @@ In catboat's repository, shown working in `examples/northwind/northwind.sql`. Th
 `members()` runs it at every start, so everything in it must be able to run twice:
 
 - Tables and indexes are `create … if not exists`.
-- Every view and every trigger is dropped by catboat before this file runs, so say each again here: what an
-  assembly taken back made goes with it. Tables are never dropped, and what they hold stays.
+- catboat drops every view and trigger before this file runs, so define each again here (an undone assembly's go
+  with it). Tables and their rows stay.
 - A change to a table that already holds rows is a step, run once by the server, never this file.
 
 A rule a row must keep is a named check on its table. Its name is the refusal's words:
@@ -27,9 +27,10 @@ A rule a row must keep is a named check on its table. Its name is the refusal's 
 price integer not null default 0 constraint "a price can't be negative" check (price >= 0),
 ```
 
-Only a check's name and a trigger's `raise` reach the person. A `not null`, `unique` or foreign key that fails
-says only "that couldn't be written". So say "needs a name" as a check
-(`check (name is not null and trim(name) <> '')`), and "already here" in the trigger.
+Only a check's name and a trigger's `raise` reach the person; a failing `not null`, `unique` or foreign key says
+only "that couldn't be written". So guard a missing name with a named check alone — leave `not null` off the
+column, as SQLite checks it first (`name text constraint "needs a name" check (name is not null and trim(name) <> '')`)
+— and "already here" in the trigger.
 
 Keep money as whole cents and a discount as a whole percent. The page turns them into dollars.
 
@@ -48,9 +49,9 @@ Join `asks`, never `member`, so an agent sees what its member sees.
 ## A doc's view
 
 Each doc's query is a view of its own, named `doc_` and the first word of its name: `orders` is
-`doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are a who, the doc's name, the
-kind, the `key`, and the `fields` as JSON; several kinds are branches, `union all`. catboat joins every `doc_`
-view into one, `docs`, at each start: never make `docs` yourself.
+`doc_orders`, and `order/10248`, `order/10249`… are all `doc_order`. Its columns are `who`, `doc`, `kind`, `key`
+and JSON `fields`; several kinds are `union all` branches. catboat joins every `doc_` view into `docs` at each
+start: never make `docs` yourself.
 
 ```sql
 create view doc_orders (who, doc, kind, key, fields) as
@@ -69,10 +70,8 @@ union all
 - A doc's name is its route: `order/10248` opens at `#/order/10248`.
 - A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
-- A list in order is a subquery with its own `order by`, as `orders` is above. Or the view gives a sixth column,
-  `sort`, each thing's place: the doc is opened and filled in that order, whichever branch says a thing, and a
-  thing whose place changes is moved there on the page. Without it, a doc is in the order its branches give, and
-  promises no other.
+- Order a list in a subquery (`orders` above), or add a sixth column `sort`: the doc opens and fills in `sort` order
+  across branches, and a thing whose `sort` changes moves on the page. Without `sort`, order is whatever the branches give.
 - Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.

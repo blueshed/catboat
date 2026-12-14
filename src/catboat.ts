@@ -596,10 +596,12 @@ export function catboat(db: Database, secret?: string) {
     const at = `who in (?, ?) and doc = ? and kind = ? and key in (?, ?)`;
     const json = JSON.stringify(fields ?? {});
     const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
-    const before = changes();
     // a doc no view says takes no write: nothing is written, as nothing is
     const view = viewFor(doc);
+    if (view) since.drain();
+    let wrote = false;
     const apply = () => {
+      const n = changes();
       if (key == null)
         db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
       else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
@@ -611,15 +613,15 @@ export function catboat(db: Database, secret?: string) {
           kind,
           ...keys,
         ]);
+      const delta = changes() - n;
+      return (wrote = delta > 0 && since.real(delta));
     };
     const run = () => {
       if (!view) return;
-      if (!recorders.length) return apply();
+      if (!recorders.length) return void apply();
       const step = () => {
         const done = recorders.map((f) => f(me, { doc, kind, key, fields }));
-        const n = changes();
-        apply();
-        if (changes() > n) for (const f of done) f?.();
+        if (apply()) for (const f of done) f?.();
       };
       if (db.inTransaction) step();
       else db.transaction(step)();
@@ -633,7 +635,7 @@ export function catboat(db: Database, secret?: string) {
       throw new Error(refusal(e));
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
-    if (changes() === before) throw new Unchanged();
+    if (!wrote) throw new Unchanged();
     return tell(by, me);
   }
 
