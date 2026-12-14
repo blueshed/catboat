@@ -1,0 +1,248 @@
+// `catboat/trail`: who changed what, and by which hand, kept in the same transaction as each write.
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+
+import { catboat, Unchanged } from "catboat";
+import { app } from "catboat/app";
+import { assemblies } from "catboat/assemblies";
+import { trail } from "catboat/trail";
+
+import { health } from "../../src/touched.ts";
+
+const APP_SQL = `
+create table if not exists note (
+  id integer primary key,
+  owner integer references member,
+  text text not null constraint "a note needs text" check (trim(text) <> '')
+);
+create view doc_notes (who, doc, kind, key, fields) as
+  select a.who, 'notes', 'a-note', n.id, json_object('text', n.text)
+    from asks a join note n on n.owner = a.member
+  union all
+  select 'guest/1', 'notes', 'a-note', n.id, json_object('text', n.text)
+    from note n;
+drop view if exists link;
+create view link (token, who, label) as
+  select token, who, label from member_links
+  union all
+  select 'guest-tok', 'guest/1', null;
+create trigger add_note instead of insert on doc_notes
+when new.doc = 'notes' and new.kind = 'a-note' begin
+  insert into note (owner, text)
+    values (coalesce((select member from asks where who = new.who), 1), new.fields ->> 'text');
+end;
+create trigger edit_note instead of update on doc_notes
+when old.kind = 'a-note' and new.fields ->> 'text' is not old.fields ->> 'text' begin
+  select raise(abort, 'no shouting') where new.fields ->> 'text' = 'SHOUT';
+  update note set text = new.fields ->> 'text' where id = old.key;
+end;
+create trigger drop_note instead of delete on doc_notes
+when old.kind = 'a-note' begin
+  delete from note where id = old.key;
+end;
+`;
+
+type Entry = {
+  id: number;
+  at: string;
+  who: string;
+  by: number | null;
+  by_name: string | null;
+  via: string | null;
+  op: string;
+  doc: string;
+  kind: string;
+  key: string | number | null;
+  fields: string | null;
+};
+
+const entries = (db: Database) => db.query<Entry, []>(`select * from trail_entry order by id`).all();
+
+test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", () => {
+  const db = new Database(":memory:");
+  const t = trail(db, APP_SQL);
+  const { s } = app(db, t.sql, { root: "foo" });
+  t.serve(s);
+
+  // invite Alice (human), Bot (agent member), and make an agent link for Root
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Alice" } });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
+  const linkId = db.query<{ id: number }, []>(`select id from member_link where label = 'Writer'`).get()!.id;
+  const alice = db.query<{ id: number }, []>(`select id from member where name = 'Alice'`).get()!.id;
+  const bot = db.query<{ id: number }, []>(`select id from member where name = 'Bot'`).get()!.id;
+  const agentWho = `agent/${linkId}`;
+
+  // writes by human, agent link, agent member, and guest
+  s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  const noteId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
+  s.write(agentWho, { doc: "notes", kind: "a-note", fields: { text: "bread" } });
+  const breadId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
+  s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } });
+  s.write(bot, { doc: "notes", kind: "a-note", fields: { text: "auto" } });
+  s.write("guest/1", { doc: "notes", kind: "a-note", key: noteId, fields: { text: "oat milk" } });
+  s.write(alice, { doc: "notes", kind: "a-note", key: noteId, fields: null });
+
+  // refused write and no-op write record nothing
+  const before = entries(db).length;
+  expect(() => s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "SHOUT" } })).toThrow(
+    "no shouting",
+  );
+  expect(() =>
+    s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } }),
+  ).toThrow(Unchanged);
+  expect(() => s.write(1, { doc: "trail", kind: "a-write", fields: { op: "add" } })).toThrow(Unchanged);
+  expect(entries(db).length).toBe(before);
+
+  // rotate the agent link and remove Alice: snapshots stay intact
+  s.write(1, { doc: "members", kind: "a-link", key: linkId, fields: { path: "" } });
+  s.write(1, { doc: "members", kind: "a-member", key: alice, fields: null });
+
+  const all = entries(db).slice(3, 9);
+  expect(all.map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.doc, e.kind, e.key, e.fields])).toEqual([
+    [String(alice), alice, "Alice", null, "add", "notes", "a-note", null, '{"text":"milk"}'],
+    [agentWho, 1, "Root", "Writer", "add", "notes", "a-note", null, '{"text":"bread"}'],
+    [agentWho, 1, "Root", "Writer", "edit", "notes", "a-note", breadId, '{"text":"sourdough"}'],
+    [String(bot), bot, "Bot", "Bot", "add", "notes", "a-note", null, '{"text":"auto"}'],
+    ["guest/1", null, null, null, "edit", "notes", "a-note", noteId, '{"text":"oat milk"}'],
+    [String(alice), alice, "Alice", null, "remove", "notes", "a-note", noteId, null],
+  ]);
+
+  // default doc_trail: visible to Root (newest first), hidden from agents and non-auditors
+  const rootTrail = s.read(1, "trail");
+  expect(rootTrail.length).toBe(entries(db).length);
+  expect(Number(rootTrail[0]!.key)).toBeGreaterThan(Number(rootTrail.at(-1)!.key));
+  expect(s.read(bot, "trail")).toEqual([]);
+  expect(s.read(agentWho, "trail")).toEqual([]);
+  expect(s.read("guest/1", "trail")).toEqual([]);
+
+  // query plan health is clean
+  expect(health(db)).toContain("doc_trail: one part.");
+  db.close();
+});
+
+test("works without members (bare catboat with its own link view)", () => {
+  const db = new Database(":memory:");
+  db.run(`
+    create table item (id integer primary key, name);
+    drop view if exists link;
+create view link (token, who, label) as select 't', 'a1', 'Helper';
+    create view doc_items (who, doc, kind, key, fields) as
+      select 'a1', 'items', 'an-item', id, json_object('name', name) from item;
+    create trigger add_item instead of insert on doc_items begin
+      insert into item (name) values (new.fields ->> 'name');
+    end;
+  `);
+  const t = trail(db);
+  const s = catboat(db);
+  t.serve(s);
+  s.write("a1", { doc: "items", kind: "an-item", fields: { name: "tea" } });
+  expect(entries(db).map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.fields])).toEqual([
+    ["a1", null, null, "Helper", "add", '{"name":"tea"}'],
+  ]);
+  expect(t.sweep()).toBe(0);
+  db.close();
+});
+
+test("atomic with assemblies approval and rollback; summarizes assembly code blobs", async () => {
+  const db = new Database(":memory:");
+  const a = assemblies(db, `create view approvers (member) as select 1;`);
+  const t = trail(db, a.sql);
+  const { s, remake } = app(db, t.sql, { root: "foo" });
+  a.serve(s, remake);
+  t.serve(s);
+
+  // write an assembly with a large code object
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: {
+      says: "Add jots",
+      code: {
+        "jots.sql": `create table if not exists jot (id integer primary key, body);`,
+        "a-jot.js": `export const x = 1;`,
+      },
+    },
+  });
+  const written = entries(db).at(-1)!;
+  expect(JSON.parse(written.fields!)).toEqual({ says: "Add jots", code: ["jots.sql", "a-jot.js"] });
+
+  // mark it tried and approve it: approval is logged inside made()'s transaction
+  const id = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
+  db.run(`update assembly set tried = 'It runs.' where id = ?`, [id]);
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
+  expect(entries(db).at(-1)!.fields).toBe('{"approved":1}');
+
+  // an approval whose step fails rolls back both the approval and the trail entry
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: {
+      says: "Bad step",
+      code: { "bad.step.sql": `insert into nonexistent_table values (1);` },
+    },
+  });
+  const badId = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
+  db.run(`update assembly set tried = 'It runs.', fails = null where id = ?`, [badId]);
+  const countBefore = entries(db).length;
+  expect(() => s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approved: 1 } })).toThrow();
+  expect(entries(db).length).toBe(countBefore);
+  await Bun.sleep(5);
+  db.close();
+});
+
+test("maxFields truncation, custom redact, limit, custom auditors, and retention sweep", () => {
+  expect(() => trail(new Database(":memory:"), "", { limit: 0 })).toThrow("trail limit is a whole number above zero");
+
+  const db = new Database(":memory:");
+  const t = trail(
+    db,
+    `${APP_SQL}
+     create view auditors (member) as select id from member where not agent;`,
+    {
+      maxFields: 30,
+      limit: 2,
+      keep: { rows: 3, days: 30 },
+      redact: (w) => {
+        const f = w.fields as { text?: string } | undefined;
+        if (f?.text === "secret") return { text: "[redacted]" };
+        if (f?.text === "drop-fields") return null;
+        return undefined;
+      },
+    },
+  );
+  const { s } = app(db, t.sql, { root: "foo" });
+  t.serve(s);
+
+  // second human member is now an auditor too
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+  const bob = db.query<{ id: number }, []>(`select id from member where name = 'Bob'`).get()!.id;
+  s.open(bob, "trail");
+
+  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "secret" } });
+  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "drop-fields" } });
+  s.write(1, {
+    doc: "notes",
+    kind: "a-note",
+    fields: { text: "a very long string that definitely exceeds thirty bytes" },
+  });
+
+  const all = entries(db);
+  expect(all[1]!.fields).toBe('{"text":"[redacted]"}');
+  expect(all[2]!.fields).toBeNull();
+  expect(JSON.parse(all[3]!.fields!)).toEqual({
+    _truncated: true,
+    bytes: expect.any(Number),
+    keys: ["text"],
+  });
+
+  // limit: 2 bounds doc_trail to the 2 newest rows
+  expect(s.read(bob, "trail").length).toBe(2);
+
+  // age one row beyond 30 days, then sweep: removes old row + trims to 3 rows
+  db.run(`update trail_entry set at = '2020-01-01T00:00:00Z' where id = ?`, [all[0]!.id]);
+  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
+  expect(t.sweep()).toBe(2);
+  expect(entries(db).length).toBe(3);
+  db.close();
+});

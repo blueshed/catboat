@@ -44,6 +44,11 @@ export class Unchanged extends Error {
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
 export type Around = (me: Who, write: Write, run: () => void) => void;
 
+/** What is done inside a write's transaction: called before the view is written, and if it answers a function, that
+ * runs right after once rows were written (never on a refusal or a no-op). Runs inside any `around` transaction, or
+ * in one of its own, so a refusal rolls both back. */
+export type Recorded = (me: Who, write: Write) => void | (() => void);
+
 /** A part that hears a page's messages (`hear`): each, read, and whose page it is, before catboat does anything
  * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
 export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
@@ -79,6 +84,10 @@ export const linkOf = (req: BunRequest, carried: boolean) =>
  * `catboat(db)` has the same. */
 export function catboat(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
+  // who has a live page open right now: cleared on start, kept in main so SQL views (`members`, or an app's own)
+  // can read it directly and `touched` notes transitions automatically
+  db.run(`create table if not exists here (who not null primary key) without rowid`);
+  db.run(`delete from here`);
   // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
   db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
   // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
@@ -222,9 +231,16 @@ export function catboat(db: Database, secret?: string) {
   let server: Server<Socket["data"]> | undefined;
   /** Every page's socket that is open. */
   const pages = new Set<Socket>();
+  const hasPage = (w: Who) => {
+    const key = String(w);
+    for (const ws of pages) if (String(ws.data.who) === key) return true;
+    return false;
+  };
   const SHUT = [4401, "That link opens nothing."] as const;
   /** What is done around each write (`around`). */
   const arounds: Around[] = [];
+  /** What is done inside each write's transaction (`recorded`). */
+  const recorders: Recorded[] = [];
   /** What hears a page's messages before catboat does (`hear`). */
   const hearers: Hearer[] = [];
 
@@ -583,8 +599,7 @@ export function catboat(db: Database, secret?: string) {
     const before = changes();
     // a doc no view says takes no write: nothing is written, as nothing is
     const view = viewFor(doc);
-    const run = () => {
-      if (!view) return;
+    const apply = () => {
       if (key == null)
         db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
       else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
@@ -596,6 +611,18 @@ export function catboat(db: Database, secret?: string) {
           kind,
           ...keys,
         ]);
+    };
+    const run = () => {
+      if (!view) return;
+      if (!recorders.length) return apply();
+      const step = () => {
+        const done = recorders.map((f) => f(me, { doc, kind, key, fields }));
+        const n = changes();
+        apply();
+        if (changes() > n) for (const f of done) f?.();
+      };
+      if (db.inTransaction) step();
+      else db.transaction(step)();
     };
     try {
       // what is done around a write wraps it, the last said outermost
@@ -683,6 +710,8 @@ export function catboat(db: Database, secret?: string) {
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
     around: (f: Around) => void arounds.push(f),
+    /** Do something inside each write's transaction once rows are written (`catboat/trail`). */
+    recorded: (f: Recorded) => void recorders.push(f),
     /** Hear each page's messages before catboat does, and each page go: an assembly tried is so. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
@@ -729,7 +758,12 @@ export function catboat(db: Database, secret?: string) {
     websocket: {
       open(ws: Socket) {
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
+        const first = !hasPage(ws.data.who);
         pages.add(ws);
+        if (first) {
+          db.run(`insert or ignore into here (who) values (?)`, [both(ws.data.who)[0]!]);
+          tell();
+        }
       },
       message(ws: Socket, text: string | Buffer) {
         let m: Record<string, any> | undefined;
@@ -776,8 +810,13 @@ export function catboat(db: Database, secret?: string) {
       },
       close(ws: Socket) {
         for (const h of hearers) h.close(ws);
-        pages.delete(ws);
+        const had = pages.delete(ws);
         close(ws.data.who, ws.data.docs);
+        if (had && !hasPage(ws.data.who))
+          stored(() => {
+            db.run(`delete from here where who = ?`, [both(ws.data.who)[0]!]);
+            tell();
+          });
       },
     },
   };

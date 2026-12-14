@@ -7,6 +7,7 @@ import "catboat/doc";
 import { notice, say } from "catboat/said";
 import "catboat/code";
 import "catboat/an-assembly";
+import "catboat/a-write";
 // who's in, and the rows an app's page has of them, as lists' are
 import "catboat/the-members";
 
@@ -21,6 +22,13 @@ const count = () => {
 };
 new MutationObserver(count).observe($("assemblies"), { childList: true });
 count();
+
+// the trail button appears once there is a write to show (hidden for non-auditors and guests)
+const trail = () => {
+  $("trail-btn").hidden = $("trail").querySelector(":scope > a-write") === null;
+};
+new MutationObserver(trail).observe($("trail"), { childList: true });
+trail();
 
 // with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
 // be made here (`catboat/assemblies`' words)

@@ -85,6 +85,10 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   await until(() => part(them, "trigger").textContent === "SR", "everyone");
   expect(part(them, "trigger").getAttribute("part")).toBe("trigger strip");
   expect([...part(them, "trigger").children].map((c) => c.getAttribute("part"))).toEqual(["avatar", "avatar more"]);
+  // online presence marks the member's chip as `here`
+  doc.querySelector(`[key="1"]`)!.setAttribute("here", "1");
+  await until(() => part(them, "trigger").children[1]?.getAttribute("part") === "avatar more here", "online chip");
+  expect(part(doc.querySelector(`[key="1"]`)!, "here").getAttribute("aria-label")).toBe("Here");
 
   const write = mock(async () => "");
   doc.write = write;

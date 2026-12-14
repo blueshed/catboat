@@ -8,6 +8,7 @@
    the strip only while the corner holds something: an assembly waiting, or a member the app doesn't place itself
    (a customer, by their own link, is no member; Northwind places who's in, in its nav) */
 body:has(#assemblies-btn:not([hidden])),
+body:has(#trail-btn:not([hidden])),
 body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
   padding-block-start: calc(3.75rem + env(safe-area-inset-top, 0px));
 }
@@ -28,7 +29,8 @@ body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
 body:has(the-members:not(#shell-members)) #shell-members {
   display: none;
 }
-#assemblies-btn {
+#assemblies-btn,
+#trail-btn {
   font: inherit;
   font-size: 0.85rem;
   min-block-size: var(--target);
@@ -38,16 +40,24 @@ body:has(the-members:not(#shell-members)) #shell-members {
   background: Canvas;
   color: inherit;
   cursor: pointer;
+}
+#assemblies-btn {
   anchor-name: --assemblies;
 }
-#assemblies-btn[hidden] {
+#trail-btn {
+  anchor-name: --trail;
+}
+#assemblies-btn[hidden],
+#trail-btn[hidden] {
   display: none;
 }
-#assemblies-btn:focus-visible {
+#assemblies-btn:focus-visible,
+#trail-btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-#assemblies-panel {
+#assemblies-panel,
+#trail-panel {
   box-sizing: border-box;
   inline-size: min(24rem, 100vw - 2rem);
   max-block-size: 60dvh;
@@ -62,14 +72,21 @@ body:has(the-members:not(#shell-members)) #shell-members {
   box-shadow: 0 0.25rem 1.5rem color-mix(in srgb, CanvasText 18%, transparent);
 }
 @supports (position-area: block-end) {
-  #assemblies-panel {
+  #assemblies-panel,
+  #trail-panel {
     inset: auto;
     margin-block-start: 0.5rem;
-    position-anchor: --assemblies;
     position-area: block-end span-inline-start;
   }
+  #assemblies-panel {
+    position-anchor: --assemblies;
+  }
+  #trail-panel {
+    position-anchor: --trail;
+  }
 }
-#assemblies-panel h2 {
+#assemblies-panel h2,
+#trail-panel h2 {
   margin: 0;
   font-size: 0.8rem;
   font-weight: 600;
@@ -79,6 +96,7 @@ body:has(the-members:not(#shell-members)) #shell-members {
 }
 @media (pointer: coarse) {
   #assemblies-btn,
+  #trail-btn,
   #start-copy {
     min-block-size: 44px;
   }

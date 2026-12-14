@@ -126,7 +126,7 @@ const rows = (on: Database) =>
     on
       .query<{ name: string }, []>(
         `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*'
-         and name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward') order by name`,
+         and name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'here') order by name`,
       )
       .all()
       .map(({ name }) => [name, on.query<{ n: number }, []>(`select count(*) n from "${name}"`).get()!.n]),

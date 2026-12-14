@@ -124,6 +124,7 @@ async function shopping() {
   const invited = await peter.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } });
   const samId = invited.key!;
   const sam = await app.page(invited.fields!.path.slice(4));
+  await peter.next(); // Sam is here
   peter.send({ open: "lists" });
   sam.send({ open: "lists" });
   const made = await peter.say({ doc: "lists", kind: "a-list", fields: { name: "Shopping" } });
@@ -181,12 +182,12 @@ test("the trust network is a document: inviting, links, and removing", async () 
     doc: "members",
     kind: "a-member",
     key: id,
-    fields: body && { ...body, agent: null, colour: ((id - 1) % 6) + 1 },
+    fields: body && { here: null, ...body, agent: null, colour: ((id - 1) % 6) + 1 },
   });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
   expect(await root.say({ open: "members" })).toEqual(
-    member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo" }),
+    member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo", here: 1 }),
   );
 
   // you name yourself
@@ -209,11 +210,30 @@ test("the trust network is a document: inviting, links, and removing", async () 
     no("a link for an agent needs a name"),
   );
 
-  // Sam comes in by it and sees her own link, not Peter's; she invites Luke and sees his; Peter doesn't
-  const sam = await page(sams.fields!.path.slice(4));
+  // Sam comes in by it and sees her own link, not Peter's; Peter hears she is here; a second tab stays silent,
+  // closing one keeps her here, closing both says she left
+  let sam = await page(sams.fields!.path.slice(4));
+  expect(await root.next()).toEqual([
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: 1 }),
+  ]);
+  const sam2 = await page(sams.fields!.path.slice(4));
+  await root.quiet();
+  sam2.close();
+  await sam2.closed;
+  await root.quiet();
+  sam.close();
+  await sam.closed;
+  expect(await root.next()).toEqual([
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: null }),
+  ]);
+  // Sam comes back; she invites Luke and sees his; Peter doesn't
+  sam = await page(sams.fields!.path.slice(4));
+  expect(await root.next()).toEqual([
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: 1 }),
+  ]);
   expect(await sam.says({ open: "members" }, 2)).toEqual([
-    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null }),
-    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path }),
+    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null, here: 1 }),
+    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path, here: 1 }),
   ]);
   const lukes = await sam.say({ doc: "members", kind: "a-member", fields: { name: "Luke" } });
   expect(lukes).toEqual(member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: link }));
@@ -240,7 +260,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   const other = await page(sams.fields!.path.slice(4));
   await other.says({ open: "members" }, 3); // the same doc, as the same person: it would hear the same
   const mine = await sam.say(member(2, { path: "" }));
-  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link });
+  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link, here: 1 });
   expect(mine.fields!.path).not.toBe(sams.fields!.path);
   expect(await other.closed).toBe(4401);
   expect(other.heard.length).toBe(3); // and was told nothing of it
@@ -653,6 +673,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   // a link replaced: the page it opened is closed before it can hear the new one, though it sends nothing
   const lukes = await invite("Luke");
   const luke = await page(lukes.fields!.path.slice(4));
+  await peter.next(); // Luke is here
   await luke.says({ open: "members" }, 2);
   const replaced = await peter.say({ doc: "members", kind: "a-member", key: lukes.key, fields: { path: "" } });
   expect(await luke.closed).toBe(4401);

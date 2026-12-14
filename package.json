@@ -52,6 +52,8 @@
     "./code": "./src/code.ts",
     "./script": "./src/script.ts",
     "./an-assembly": "./src/an-assembly.ts",
+    "./trail": "./src/trail.ts",
+    "./a-write": "./src/a-write.ts",
     "./page.css": "./src/page.css",
     "./blank": "./examples/blank/server.ts"
   }

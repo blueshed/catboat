@@ -5,6 +5,16 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Presence in `members` (Peter: "can we have presence in members too in this commit?"): `catboat` tracks each
+  connected `who` in `here (who)` on first socket open and last socket close (cleared at start), exposed as `here: 1`
+  on `a-member` in `members` and drawn as a green dot on `a-member` rows and online avatars in `the-members` strips.
+- An audit trail (`catboat/trail`, `catboat/a-write`, deferred todo 6; Peter: "Let's plan audit trail"): an opt-in
+  module that records every committed write in the same transaction (`s.recorded`), with a snapshot of who wrote and
+  by which hand (person or agent, surviving link rotation and member removal), assembly `code` summarized by file
+  name, configurable `maxFields`, `redact`, `limit` and `keep` retention, and a read-only `trail` doc visible to
+  `auditors` (Root by default). Wired into `blank` behind a **Trail** popover at the top right, shown only to
+  auditors once writes exist.
+
 ## [0.3.4] - 2026-12-13
 
 - On Linux, the dungeon's held pieces arrived as text, not things: its view put a subquery in `json_object`

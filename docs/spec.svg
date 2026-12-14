@@ -143,14 +143,19 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <text class="n" x="602.75" y="944">none open</text>
 </g>
 <g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
-<text class="h" x="834.25" y="902">Routes</text>
-<text class="s" x="834.25" y="922">routes</text>
+<text class="h" x="834.25" y="902">The trail</text>
+<text class="s" x="834.25" y="922">trail</text>
 <text class="n" x="834.25" y="944">none open</text>
 </g>
 <g class="side"><rect x="30" y="992" width="219.5" height="96" rx="8"/>
-<text class="h" x="139.75" y="1014">Apps and process</text>
-<text class="s" x="139.75" y="1034">apps, process</text>
+<text class="h" x="139.75" y="1014">Routes</text>
+<text class="s" x="139.75" y="1034">routes</text>
 <text class="n" x="139.75" y="1056">none open</text>
+</g>
+<g class="side"><rect x="261.5" y="992" width="219.5" height="96" rx="8"/>
+<text class="h" x="371.25" y="1014">Apps and process</text>
+<text class="s" x="371.25" y="1034">apps, process</text>
+<text class="n" x="371.25" y="1056">none open</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>

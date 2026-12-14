@@ -287,6 +287,9 @@ These take part in the loops at the phases named, and give no phase anything it 
   someone with a link, no larger than the app allows, and let out to whoever's doc holds it (runtime 2). One no
   doc holds counts against who kept it, and is swept a while after. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
+- **The trail** (`trail`): an optional record of every write that changed the store, kept in the same transaction
+  (runtime 8) with a snapshot of who wrote and by which hand (person or agent), read as a doc (`trail`, runtime 2)
+  by whoever the app's `auditors` view allows (the first member by default).
 - **Routes** (`routes`): a route names the doc the page opens (runtime 1).
 - **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and
   deploying.

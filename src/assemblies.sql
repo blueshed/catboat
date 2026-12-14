@@ -73,7 +73,7 @@ union all
 select * from (
   select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql)
     from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*'
-      and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward')
+      and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'here')
     order by t.name)
 union all
 select a.who, 'code', 'a-change', d.turn, json_object('says', d.says)

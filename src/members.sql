@@ -28,6 +28,8 @@ create index if not exists member_inviter on member (inviter);
 create unique index if not exists link_own on member_link (who) where label is null;
 -- an agent's who, as `asks` says it: so a doc is asked for one who without reading every link
 create index if not exists link_agent on member_link ('agent/' || id) where label is not null;
+-- who has a live page open right now: updated by catboat on socket open and close
+create table if not exists here (who not null primary key) without rowid;
 
 -- The views and triggers hold nothing, so they are made anew at each start.
 drop view if exists members;
@@ -66,10 +68,12 @@ select 'agent/' || id, who, 1 from member_link where label is not null;
 create view members (who, doc, kind, key, fields) as
 select a.who, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
     'agent', iif(m.agent, 1, null), 'colour', (m.id - 1) % 6 + 1,
+    'here', iif(h.who is not null, 1, null),
     'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
     'path', iif(not a.agent and me.id in (m.id, m.inviter), iif(m.agent, '/mcp/', '/in/') || unseal(l.token), null))
   from asks a join member me on me.id = a.member join member m left join member i on i.id = m.inviter
   left join member_link l on l.who = m.id and l.label is null
+  left join here h on h.who = m.id
 union all
 -- a link a member made for an agent is seen by that member alone; `ended` once it is past its end
 select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || unseal(l.token),

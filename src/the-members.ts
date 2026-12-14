@@ -85,7 +85,8 @@ export class TheMembers extends HTMLElement {
     const me = members.find((m) => m.getAttribute("me") === "1");
     const chip = (m: Element | undefined, n: number) => {
       const span = Object.assign(this.ownerDocument.createElement("span"), { title: m?.getAttribute("name") ?? "" });
-      span.setAttribute("part", n ? "avatar more" : "avatar");
+      const here = m?.getAttribute("here") === "1";
+      span.setAttribute("part", [n ? "avatar more" : "avatar", here && "here"].filter(Boolean).join(" "));
       const colour = m?.getAttribute("colour");
       // in their colour: page.css's colours are the page's, and reach in by name
       if (colour) span.style.setProperty("--hue", `var(--m${colour})`);

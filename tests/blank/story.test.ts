@@ -69,8 +69,10 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   // what it has of its own: who's in, as an avatar in the corner, and no assembly waiting
   const corner = $("#shell-members");
   await until(() => part(corner, "avatar").outerHTML.includes("--hue"), "who's in, in their colour");
-  expect(part(corner, "avatar").outerHTML).toBe(`<span title="Root" part="avatar" style="--hue: var(--m1);">R</span>`);
-  expect($("#assemblies-btn").hidden).toBe(true);
+  expect(part(corner, "avatar").outerHTML).toBe(
+    `<span title="Root" part="avatar here" style="--hue: var(--m1);">R</span>`,
+  );
+  expect([$("#assemblies-btn").hidden, $("#trail-btn").hidden]).toEqual([true, true]);
   expect(s.list(1)).toEqual(["code", "members"]);
   $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
@@ -123,15 +125,30 @@ test("lists is written through the door in one call, and is on nobody's page unt
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
-  await until(() => all("an-assembly").length === 1, "the assembly, shown");
-  expect([$("#assemblies-btn").hidden, $("#assemblies-btn").textContent]).toEqual([false, "1 assembly"]);
+  await until(() => all("an-assembly").length === 1 && all("#trail > a-write").length === 1, "the assembly and trail");
+  expect([$("#assemblies-btn").hidden, $("#assemblies-btn").textContent, $("#trail-btn").hidden]).toEqual([
+    false,
+    "1 assembly",
+    false,
+  ]);
+  expect([part($("#trail > a-write"), "who").textContent, part($("#trail > a-write"), "via").textContent]).toEqual([
+    "Root",
+    "via Writer",
+  ]);
   expect($("#new-list")).toBeNull();
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
+  const trailBefore = db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n;
   expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
   await until(() => tried.length > 1, "the copy's code");
+  // a write inside the trial frame runs on the copy and never touches the live trail
+  expect(
+    await $<CatboatDoc>("#assemblies").say({ try: 1, doc: "lists", kind: "a-list", fields: { name: "Try" }, mark: 9 }),
+  ).toBe(true);
+  await until(() => tried.some((m) => m.done === 9), "the trial write");
+  expect(db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n).toBe(trailBefore);
   // first the pass its frame reads a file by, then the copy's code
   expect(tried.slice(0, 2)).toMatchObject([
     { try: 1, pass: expect.any(String) },
@@ -151,7 +168,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
   const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table" && v.kind !== "a-change");
-  expect([theirs(2), mine(2, "assemblies").length]).toEqual([[], 1]);
+  expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
   // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
   expect($("#assemblies > an-assembly").getAttribute("approves")).toBe("1");

@@ -167,7 +167,8 @@ store in memory has none. In a store it opens, a rename checks every view, on a 
 
 Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
-`by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, and `path`
+`by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, `here`
+(1 while they have a live page open), and `path`
 (their link, said to them and to whoever invited them). The app asks for whom a who asks with
 `asks (who, member, agent)`. The rules:
 
@@ -353,6 +354,30 @@ its copy of the store, leaving the rest to catboat.
 
 Taking this is saying that what the store's rules let in is run in each member's page, as them, and
 in the store, as the app. It is for people who trust each other, as the rest is.
+
+## The audit trail
+
+`catboat/trail` keeps a record of every write that changed the store, in the same transaction as the write, with a
+snapshot of who wrote and by which hand (a person's own, or the agent link that acted for them), so history stays
+legible if a member leaves or an agent link is rotated.
+
+```ts
+const t = trail(db, sql); // or trail(db, a.sql) with assemblies
+const { s, remake } = app(db, t.sql, { root });
+t.serve(s); // records writes on s, and starts the retention sweep if `keep` is set
+```
+
+- **Table:** `trail_entry (id, at, who, by, by_name, via, op, doc, kind, key, fields)` is made before the app's SQL
+  so apps and assemblies can query it directly (for per-doc history views, as it might be).
+- **Read-only doc:** `trail` (and `doc_trail`, which an app may override) shows the last `limit` writes (200 by
+  default), newest first (`sort = -id`), as `a-write` things to human members named by `auditors (member)` (the
+  first member by default, never agents).
+- **Size and retention:** an assembly's `code` object is stored by its file names (the source is already in
+  `assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
+  `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
+- **On the page:** `catboat/a-write` draws one entry with a person or agent icon, who and via badge, operation,
+  target doc/kind/key, timestamp, and expandable fields. `blank` wires it into a **Trail** popover at the top right,
+  shown only once writes exist and only to auditors.
 
 ## The door
 

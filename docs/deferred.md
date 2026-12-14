@@ -103,22 +103,10 @@ Ruled out by `docs/spec.md`'s rule: a `may` column on the SQL view repeating tri
 
 ## C. A record of who changed what, and by which hand (todo 6)
 
-A write keeps no trace. An agent has a `who` of its own (`agent/<id>`), so the SQL view knows the
-hand, and nothing writes it down. PocketBase doesn't have this either, so it would be a lead, not a
-catching up.
-
-1. **`catboat` keeps a log.** One row a write: when, who, the doc, the kind, the id, and what was
-   told. Kept after the write, in the same transaction.
-   - **Pro:** every app has it, and nothing can write around it.
-   - **Con:** it grows for ever unless something trims it; and a body may hold what shouldn't be
-     kept twice.
-2. **The app keeps its own**, in its triggers, where it matters (an order's status, say).
-   - **Pro:** only what's wanted, in the app's words.
-   - **Con:** forgotten once, it isn't there; and the trust network's own writes would want it too.
-
-A log is also a doc: who may read it is the SQL view's to say, as with anything.
-
-**When:** agents write to something that matters after the fact (money, an order, a decision).
+Built as `catboat/trail` (`src/trail.ts`, `src/trail.sql`, `src/trail.rules.sql`, `src/a-write.ts`), wired into
+`blank`: an opt-in module that records every committed write in the same transaction with a snapshot of who wrote
+and by which hand (`by`, `by_name`, `via`), configurable `maxFields` / `redact` and `keep` retention, and a
+read-only `trail` doc visible to `auditors` (the first member by default).
 
 ## D. Something to start from
 
@@ -302,10 +290,9 @@ here by Peter's word ("i think they can all go into deferred.md?"). Each keeps t
   routes, with `prefers-reduced-motion` kept: a transition draws the page from pictures of itself while it runs,
   so others' writes arriving every second would keep it moving while someone types (to be seen in a browser
   first).
-- **Who's here (162).** Who has which doc open is `heard`'s, on the server already. Said as a doc, through the
-  same loop as every other: a temp table of catboat's, `here (who, doc, at)`, read by a view the app writes, so
-  who may see who's here is said in SQL; a focus in a thing is a write to it, told as any write is. An agent is here only while it is at the door: each of its asks is one request. Focus moves
-  often: it waits on the writer's doc first (docs/12/design.md, 5).
+- **Who's here (162).** Member-level online presence (`here (who)` kept by catboat on socket open/close and
+  exposed as `here` on `members`) is built. Still deferred: per-doc presence and focus (`here (who, doc, at)`), so
+  two people in one doc see which thing the other is in, and an agent's live work while it is at the door.
 - **A write shown before the store answers it, and a doc kept for when there's no network (163).** A page that
   shows what it wrote at once guesses what the trigger makes of it (trimmed, or refused); taken back on a
   refusal, put right by the delta on a trim, but for a moment it shows what the store never said, where the spec's

@@ -389,8 +389,30 @@ a-member:not([yours="1"])::part(drop),
 a-member:not([me="1"])::part(rename),
 a-member:not([me="1"])::part(out),
 a-member:not([path])::part(replace),
-a-member:not([by])::part(replace) {
+a-member:not([by])::part(replace),
+a-member:not([here="1"])::part(here) {
   display: none;
+}
+/* online presence: green dot in the open space at the top-right of the member's icon */
+a-member::part(mark) {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.45rem;
+}
+a-member::part(kind) {
+  margin-inline-start: 0;
+}
+a-member::part(here) {
+  position: absolute;
+  inset-block-start: -0.1rem;
+  inset-inline-end: -0.15rem;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px Canvas;
+  background: light-dark(#1e8e3e, #5bd17a);
 }
 /* an item's tick and a link's copy reach their row's edges too: no dead rim where the row lights */
 a-member {
@@ -641,7 +663,24 @@ the-members::part(avatar) {
   color: Canvas;
   background: var(--hue, color-mix(in srgb, CanvasText 45%, Canvas));
 }
-/* a strip: each after the first a little over the last, a ring of the page between */
+/* a strip: each after the first a little over the last, a ring of the page between; each online member wears their own dot */
+the-members[as="strip"]::part(avatar) {
+  position: relative;
+}
+the-members[as="strip"]:has(catboat-doc:state(in))::part(trigger)::after {
+  display: none;
+}
+the-members[as="strip"]::part(here)::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px Canvas;
+  background: light-dark(#1e8e3e, #5bd17a);
+}
 the-members::part(more) {
   margin-inline-start: -0.35rem;
   box-shadow: 0 0 0 2px Canvas;
@@ -764,4 +803,66 @@ the-members:has(catboat-doc:state(lost))::part(agent-link) {
 }
 the-members:has(catboat-doc:state(out)) {
   display: none;
+}
+
+/* One entry of the audit trail (`catboat/a-write`): actor and hand on top, target beneath, fields expandable. */
+a-write {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+  padding: 0.4rem 0.5rem;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 0.85rem;
+}
+a-write::part(head) {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+a-write::part(kind) {
+  margin-inline-start: 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+a-write::part(who) {
+  font-weight: 600;
+}
+a-write::part(via) {
+  font-size: 0.75rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  opacity: 0.85;
+}
+a-write::part(at) {
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+a-write::part(what) {
+  overflow-wrap: anywhere;
+}
+a-write::part(op) {
+  opacity: 0.75;
+}
+a-write::part(target) {
+  font-size: 0.8rem;
+}
+a-write::part(fields) {
+  min-inline-size: 0;
+  opacity: 0.8;
+}
+a-write::part(preview) {
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+a-write::part(lines) {
+  max-block-size: 12rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
 }
