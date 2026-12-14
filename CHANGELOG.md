@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-14
+
 - Presence in `members` (Peter: "can we have presence in members too in this commit?"): `catboat` tracks each
   connected `who` in `present (who)` on first socket open and last socket close (cleared at start), exposed as
   `present: 1` on `a-member` in `members` and drawn as a green dot on `a-member` rows and online avatars in
