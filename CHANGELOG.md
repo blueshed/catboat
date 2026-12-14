@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-14
+
 - The README says who builds catboat (Peter: "we should be honest that half the time you code and gemini reviews and
   then gemini codes and you review"), and 0.3.5's line for review 028 says Gemini mended it.
 - blank's corner on an app's own dark page: the Trail and Assemblies buttons, and Copy, drew the page's light text
