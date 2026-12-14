@@ -27,8 +27,9 @@ who = new.who)`, and `agent` is 1 for an agent.
 An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check
 the writer itself.
 
-Test each rule before there is a page, as each writer: grown from blank, through the door (`add_thing`,
-`edit_thing`) once it is tried; in an app of its own, through `s.write(who, { doc, kind, key, fields })`.
+Test each rule as each writer. In an app of its own, through `s.write(who, { doc, kind, key, fields })`, before
+there is a page. Grown from blank, an assembly's docs are only on the trial's copy and in Try's frame until a
+person approves it: then through the door (`add_thing`, `edit_thing`), as each writer would.
 
 ## A trigger on its doc's view, per kind
 
@@ -55,7 +56,7 @@ end;
 - A thing is removed only through the docs its delete trigger allows. Northwind's lines are removed only through
   `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
 - In a subquery, name each column's table: `where l.ord = old.key`, never a bare `id`. SQLite reads a bare `id` as
-  the nearest table's. The café's "void the order instead" counted the wrong rows that way (todo 72, mended).
+  the nearest table's. The café's "void the order instead" counted the wrong rows that way.
 
 ## Nothing changed
 

@@ -14,6 +14,14 @@ What each version of lightsail changes, newest first; how a line is written is [
   name, configurable `maxFields`, `redact`, `limit` and `keep` retention, and a read-only `trail` doc visible to
   `auditors` (Root by default). Wired into `blank` behind a **Trail** popover at the top right, shown only to
   auditors once writes exist.
+- What blank's door says, read whole as it is served (Peter: "Are we being sloppy?", then "Yes, make all three"):
+  a rule is tested through the door only once a person has approved its assembly, for until then its docs are only
+  on the trial's copy and in Try's frame (it said "once it is tried"); the desk-layout example is `home-page`'s, not
+  the dungeon's; `@import "catboat/page.css"` is said as an app of its own's; the repository's files, commands and a
+  todo are left out or said in words. The door cut each reference's first paragraph with its contents, the
+  JavaScript note among them: it cuts the contents and the repository's own paragraphs alone, and a test holds both.
+  `releasing-catboat` makes a version only once its review is mended, and once the door's words, if they changed,
+  are read as served and checked against the code.
 
 ## [0.3.4] - 2026-12-13
 

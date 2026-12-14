@@ -476,6 +476,9 @@ test("an agent is told the references without what it can't follow, and the door
   expect(assemblies.words).toContain("# Patterns: a game, a board, a log");
   expect(assemblies.words).not.toContain("## Contents");
   expect(assemblies.words).not.toContain("](");
+  // the repository's own paragraphs go, and only they: what follows a contents list is the reference's
+  expect(assemblies.words).not.toContain("In catboat's repository");
+  expect(assemblies.words).toContain("The examples here are JavaScript, as an assembly's web components are.");
   // a client may read no more of a tool's answer than about 45 KB, and the app's own words go after these
   expect(Buffer.byteLength(skill + assemblies.words)).toBeLessThan(40_000);
 });

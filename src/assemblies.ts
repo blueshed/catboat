@@ -509,9 +509,12 @@ export function assemblies(db: Database, sql: string) {
 }
 
 /** A reference as the door says it: an agent there has no file to follow and no page to scroll, so its contents are
- * left out and each link is its words alone. */
+ * left out, and a paragraph that says where it is shown in catboat's repository, and each link is its words alone. */
 const served = (reference: string) =>
-  reference.replace(/^## Contents\n[\s\S]*?(?=^## )/m, "").replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1");
+  reference
+    .replace(/^## Contents\n\n(?:- \[.*\n)+\n?/m, "")
+    .replace(/^In catboat's repository, [\s\S]*?(?:\n\n|(?![\s\S]))/gm, "")
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1");
 /** What an agent is told of assemblies: what one is, then how each part of it is written, from the `catboat` skill's
  * references, the same words an app built in a repo reads. */
 const words = [assembly, query, writes, elements, page, patterns].map(served).join("\n\n");

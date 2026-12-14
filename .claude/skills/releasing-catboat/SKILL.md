@@ -23,8 +23,16 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
   pieces arrived as text there), seen only after.
 - `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` is mended or made a todo, and the
   CHANGELOG says which.
-- What goes live (step 4) has been reviewed (`reviewing-catboat`): the last review's commit, and the mends after it.
-  If not, say so before step 4.
+- What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
+  its review, not patched after it. Mends since the review are small and said in the CHANGELOG; anything larger
+  waits for another review. If a review is still to come, say so, and wait.
+- What blank's door says has been read as it is served. If `src/door.md`, `src/assemblies.md` or the references it
+  serves (`query`, `writes-and-rules`, `elements`, `page-and-routes`, `patterns`) changed since the last tag
+  (`git diff v<last> -- …`), start blank on a store of its own in the scratchpad, ask its door for `read_skill`,
+  and read it whole as an agent with nothing else would. Check each changed sentence against the code: what it
+  says can be done, can be, at that point (a doc an assembly makes is written through the door only once it is
+  approved); what it names, the door serves (no file of the repository, no command); and an example that is a
+  pattern's (`dungeon-page`) says which part is its own.
 - `git status` holds only your own changes. Others work in this tree: add files by name, and give `bun fmt` its
   files by name.
 - A patch (`0.3.1` → `0.3.2`) unless Peter says otherwise.

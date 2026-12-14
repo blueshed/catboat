@@ -8,8 +8,10 @@
 - [Writing, and asking first](#writing-and-asking-first)
 - [What the person may do](#what-the-person-may-do)
 
+The examples here are JavaScript, as an assembly's web components are.
+
 In catboat's repository, shown working in `examples/northwind/components/`. The smallest is `a-sum.ts`; fields
-are `fields.ts`. The examples here are JavaScript, as an assembly's web components are.
+are `fields.ts`.
 
 ## A kind's element
 
@@ -38,15 +40,15 @@ define("a-sum", ASum);
 - `render()` draws it from its attributes, once after all that change together: a line told its qty and its
   subtotal draws once. Override `render`, not `attributeChangedCallback`.
 - An element that needs the change itself (which attribute, what it was) overrides
-  `attributeChangedCallback(name, was, now)` and calls `super.attributeChangedCallback()` first
-  (`src/a-member.ts`).
+  `attributeChangedCallback(name, was, now)` and calls `super.attributeChangedCallback()` first, as
+  `<a-member>` does.
 - Off the page, it doesn't draw: it is in no doc. It draws when it is put on the page. An element with its
-  own `connectedCallback` calls `super.connectedCallback()` first (`src/a-member.ts`).
+  own `connectedCallback` calls `super.connectedCallback()` first, as `<a-member>` does.
 - `this.$("words")` is a part of its display, by name: one name among the part's (`part="does drop"` is
   `this.$("drop")` too).
 - `render()` draws nothing unless it is overridden: an element that draws nothing of its fields needs none.
 - A row in a list is an `<a part="open">` to its own doc (`#/order/11074`). The router marks the open one.
-- Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` (`fields.ts`) leaves
+- Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` leaves
   the words alone where `doc` is null.
 
 ## From fields to element
@@ -69,7 +71,7 @@ define("a-sum", ASum);
   shown)`: what the input says is `read` (`undefined` writes nothing, `null` empties the field), and what the doc says
   is `shown` in it.
 - `this.named(input, mine, name)` shows a name, read-only unless `mine`.
-- Northwind's `Fields` (`fields.ts`) does this for a form of inputs: `field(key, label, as)` in the display, and
+- Northwind's `Fields` does this for a form of inputs: `field(key, label, as)` in the display, and
   `this.fill(mine)` in `render`, each input by `this.edits`. Money is typed in dollars and written in cents.
 - `typed(input, write)` (`catboat/thing`) adds what's typed, on Return: `write` is given the words and answers the
   write, and the input is emptied once it is done (`sent`). `typed($("new-list"), (name) => lists.write("a-list", null,
@@ -107,6 +109,6 @@ by the element's attribute, in the stylesheet:
 an-order-line:not([open="1"])::part(drop) { display: none; }
 ```
 
-(`northwind.css`). Not by `hidden`: page.css gives each `does` part its `display`, which `hidden` doesn't
+Not by `hidden`: page.css gives each `does` part its `display`, which `hidden` doesn't
 override. Grey a field in the element, `input.readOnly = !this.yes("open")`. A refusal is for what slips past,
 never for what the page offered.

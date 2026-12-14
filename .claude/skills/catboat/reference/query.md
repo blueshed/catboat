@@ -110,11 +110,12 @@ select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 
 ## Speed
 
-A view is asked for every open doc of it together, or for each alone, whichever has cost less (`docs/guide.md`): so
+A view is asked for every open doc of it together, or for each alone, whichever has cost less: so
 each branch must be quick for one `who` alone, and is never cut by `limit`, which would cut across them:
 
 - Let `who` reach the tables by joins, so each branch reads only that person's rows.
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
 - Make what the view reads twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
-- `bun run bench` shows what a write costs.
+- An assembly's `tried` says what a write to each of its tables costs, on the copy; in catboat's repository,
+  `bun run bench` does.

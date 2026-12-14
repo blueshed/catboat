@@ -8,8 +8,9 @@
 - [The look, and a phone](#the-look-and-a-phone)
 
 Learnt from a dungeon grown in blank (13 Dec 2026), and from what it had to work around. Each is how catboat is
-meant to be used, not a new part of it. In catboat's repository, shown working in `examples/assemblies/dungeon/`, a
-dungeon an agent is the master of.
+meant to be used, not a new part of it.
+
+In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dungeon an agent is the master of.
 
 ## A board is things holding things
 
@@ -76,7 +77,8 @@ dungeon an agent is the master of.
 - At a desk page.css makes `body` a grid at most `--page` wide (52rem), of two columns: `--nav` (15rem) and the
   rest. Grown from blank, a page's `<main>` is the first of them, so it stands in the 15rem one unless it says
   otherwise. A page of one wide thing (a board, a dashboard) says
-  `:root:has(dungeon-page) { --page: 66rem; }` and `main.dungeon { grid-column: 1 / -1; }`. On a phone it is one column.
+  `:root:has(home-page) { --page: 66rem; }` and `main.board { grid-column: 1 / -1; }`, naming its own element
+  (`home-page` at `/`, `x-page` at `/x`) and its own `<main>`. On a phone it is one column.
 - Every page works on a phone, 375 px wide. A board fits the screen's width: a grid of
   `repeat(16, 1fr)` by `repeat(12, 1fr)` at `aspect-ratio: 16 / 12`, never a size in pixels, each square put in its
   place by its own `x` and `y` (`this.style.gridArea`), so one not seen is a gap and the doc's order doesn't matter.

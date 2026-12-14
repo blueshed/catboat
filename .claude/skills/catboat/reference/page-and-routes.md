@@ -56,7 +56,7 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
   the other.
 - A doc with no `/` in its name (`sales`) opens in `list`. Name it in the nav, and leave it out of `beside`.
 - A thing whose first word isn't in `beside` (`employee/2`) has the page to itself. A page of one place gives
-  `here` alone (`examples/northwind/customer.ts`).
+  `here` alone (Northwind's page for a customer).
 - `a.back` is the way back to the list on a phone, named as the nav names it.
 - The nav's `<a>` to where you are gets `aria-current`. `data-to` names the routes it stands for.
   `body[data-doc]` and `body[data-route]` (its name's first word) say where the page is.
@@ -73,7 +73,7 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 - A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
   `catboat/said` says a refusal in `#no`, and clears it once something is written, and a notice at the page's top
   (`#said`), gone a few seconds after; `say(words)` and `notice(words)` say something there itself (Northwind
-  clears `#no` on a new route, in `route.ts`).
+  clears `#no` on a new route).
 - A thing taken away sends `gone` (its kind and key) from its doc.
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
 - While the websocket is lost, every doc's element is `:state(lost)`. When it isn't let in, every doc's element
@@ -82,12 +82,11 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 
 ## The look
 
-The app's stylesheet imports `catboat/page.css` (the page, its line of words, a doc's things by their
-parts, a thing's main action, the dialog, a member's row, each member's colour), and draws its own parts with
-`::part()`:
+`catboat/page.css` is the page, its line of words, a doc's things by their parts, a thing's main action, the
+dialog, a member's row and each member's colour. Grown from blank it is there already; in an app of its own, the
+app's stylesheet starts `@import "catboat/page.css";`. Either draws its own parts with `::part()`:
 
 ```css
-@import "catboat/page.css";
 catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
 ```
 
