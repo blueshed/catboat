@@ -29,7 +29,7 @@ bun run dev
 ```
 
 `bun create` downloads the template, sets `"name"` in its `package.json` to `my-app`, runs `bun install`, and
-starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/catboat#v0.3.6"`, and an
+starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/catboat#v0.3.7"`, and an
 import resolves through [package.json](../package.json)'s `"exports"` as TypeScript and CSS, with no build step.
 A fix to blank's page reaches an app when its tag is moved on; nothing of blank is copied into it.
 
@@ -126,10 +126,10 @@ From Railway's pricing pages (December 2026):
 
 ## Checklist before sharing
 
-Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.3.6`) is pushed:
+Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.3.7`) is pushed:
 
 1. Run `bun create blueshed/blank try-blank && cd try-blank`.
-2. Confirm `bun install` fetches `github:blueshed/catboat#v0.3.6`, and not catboat's `devDependencies`
+2. Confirm `bun install` fetches `github:blueshed/catboat#v0.3.7`, and not catboat's `devDependencies`
    (`@happy-dom/global-registrator`), which a folder install (`file:`) does bring.
 3. Run `bun run dev` and open the printed link; `bun check` finds no type errors.
 4. Give an MCP client the printed door (`claude mcp add --transport http blank <door>`), ask it to write an

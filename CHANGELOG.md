@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-14
+
 - `blank`'s audit trail is off by default and enabled only when `TRAIL=1` (keeping default `blank` free of
   `trail_entry` and the Trail button).
 - Review 029 (of `21715df`'s uncommitted `TRAIL` flag), all four findings mended (todos 175–176): `blank` enables
