@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-14
+
 - Review 031 (of `b455a01`, an app grown from blank) and its addendum, all five findings mended (todos 184–188):
   `touched` tracks `(name, op)` with its O(1) trigger guard and drains prior touches before `write()` so staged no-op
   writes (insert into a staging table, zero real rows changed, delete from staging table leaving it empty) throw
