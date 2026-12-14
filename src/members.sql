@@ -28,11 +28,12 @@ create index if not exists member_inviter on member (inviter);
 create unique index if not exists link_own on member_link (who) where label is null;
 -- an agent's who, as `asks` says it: so a doc is asked for one who without reading every link
 create index if not exists link_agent on member_link ('agent/' || id) where label is not null;
--- who has a live page open right now: updated by catboat on socket open and close
-create table if not exists here (who not null primary key) without rowid;
+-- who has a live page open right now: updated by catboat on first socket open and last close
+create table if not exists present (who not null primary key) without rowid;
 
 -- The views and triggers hold nothing, so they are made anew at each start.
 drop view if exists members;
+drop view if exists member_colour;
 drop view if exists asks;
 drop view if exists link;
 drop view if exists member_links;
@@ -62,22 +63,27 @@ select id, id, agent from member
 union all
 select 'agent/' || id, who, 1 from member_link where label is not null;
 
--- The `members` doc. Everyone sees who's in, and who invited them, each with a colour (one of six, by
--- the order they joined); `yours` are those I may remove (an agent, none); `path` is their link, said to whose it
--- is and to whoever invited them, and never to an agent.
+-- Each member's colour (one of six, by the order they joined): said once, read by members, assemblies and trail.
+create view member_colour (member, colour) as
+select id, (id - 1) % 6 + 1 from member;
+
+-- The `members` doc. Everyone sees who's in, and who invited them, each with their colour; `yours` are those I may
+-- remove (an agent, none); `present` is 1 while they have a live page open (`present` is kept by catboat); `path`
+-- is their link, said to whose it is and to whoever invited them, and never to an agent.
 create view members (who, doc, kind, key, fields) as
 select a.who, 'members', 'a-member', m.id, json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
-    'agent', iif(m.agent, 1, null), 'colour', (m.id - 1) % 6 + 1,
-    'here', iif(h.who is not null, 1, null),
+    'agent', iif(m.agent, 1, null), 'colour', c.colour,
+    'present', iif(p.who is not null, 1, null),
     'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
     'path', iif(not a.agent and me.id in (m.id, m.inviter), iif(m.agent, '/mcp/', '/in/') || unseal(l.token), null))
-  from asks a join member me on me.id = a.member join member m left join member i on i.id = m.inviter
+  from asks a join member me on me.id = a.member join member m join member_colour c on c.member = m.id
+  left join member i on i.id = m.inviter
   left join member_link l on l.who = m.id and l.label is null
-  left join here h on h.who = m.id
+  left join present p on p.who = m.id
 union all
 -- a link a member made for an agent is seen by that member alone; `ended` once it is past its end
 select l.who, 'members', 'a-link', l.id, json_object('name', l.label, 'path', '/mcp/' || unseal(l.token),
-    'colour', (l.who - 1) % 6 + 1, 'until', l.until,
+    'colour', c.colour, 'until', l.until,
     'ended', iif(l.until <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1, null))
-  from member_link l where l.label is not null;
+  from member_link l join member_colour c on c.member = l.who where l.label is not null;
 

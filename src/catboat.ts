@@ -84,10 +84,10 @@ export const linkOf = (req: BunRequest, carried: boolean) =>
  * `catboat(db)` has the same. */
 export function catboat(db: Database, secret?: string) {
   const { seal } = seals(db, secret);
-  // who has a live page open right now: cleared on start, kept in main so SQL views (`members`, or an app's own)
-  // can read it directly and `touched` notes transitions automatically
-  db.run(`create table if not exists here (who not null primary key) without rowid`);
-  db.run(`delete from here`);
+  // who has a live page open right now: `members.sql` (or an app) creates `present`, and catboat clears it at start
+  // and updates it on first socket open and last close so `touched` notes transitions automatically
+  const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'present'`).get();
+  if (presence) db.run(`delete from present`);
   // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
   db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
   // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
@@ -760,8 +760,8 @@ export function catboat(db: Database, secret?: string) {
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
         const first = !hasPage(ws.data.who);
         pages.add(ws);
-        if (first) {
-          db.run(`insert or ignore into here (who) values (?)`, [both(ws.data.who)[0]!]);
+        if (presence && first) {
+          db.run(`insert or ignore into present (who) values (?)`, [both(ws.data.who)[0]!]);
           tell();
         }
       },
@@ -812,9 +812,9 @@ export function catboat(db: Database, secret?: string) {
         for (const h of hearers) h.close(ws);
         const had = pages.delete(ws);
         close(ws.data.who, ws.data.docs);
-        if (had && !hasPage(ws.data.who))
+        if (presence && had && !hasPage(ws.data.who))
           stored(() => {
-            db.run(`delete from here where who = ?`, [both(ws.data.who)[0]!]);
+            db.run(`delete from present where who = ?`, [both(ws.data.who)[0]!]);
             tell();
           });
       },

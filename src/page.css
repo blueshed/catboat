@@ -390,7 +390,7 @@ a-member:not([me="1"])::part(rename),
 a-member:not([me="1"])::part(out),
 a-member:not([path])::part(replace),
 a-member:not([by])::part(replace),
-a-member:not([here="1"])::part(here) {
+a-member:not([present="1"])::part(present) {
   display: none;
 }
 /* online presence: green dot in the open space at the top-right of the member's icon */
@@ -404,7 +404,7 @@ a-member::part(mark) {
 a-member::part(kind) {
   margin-inline-start: 0;
 }
-a-member::part(here) {
+a-member::part(present) {
   position: absolute;
   inset-block-start: -0.1rem;
   inset-inline-end: -0.15rem;
@@ -670,7 +670,7 @@ the-members[as="strip"]::part(avatar) {
 the-members[as="strip"]:has(catboat-doc:state(in))::part(trigger)::after {
   display: none;
 }
-the-members[as="strip"]::part(here)::after {
+the-members[as="strip"]::part(present)::after {
   content: "";
   position: absolute;
   inset-block-end: 0;

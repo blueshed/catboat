@@ -13,18 +13,20 @@ test("renders human, agent link, agent member, guest, remove, and fields edge ca
   document.body.innerHTML = `
     <a-write id="human" key="1" at="2026-12-13T23:16:05Z" who="1" by="Peter" colour="1" op="add" doc="list/1" kind="an-item" fields='{"text":"bread"}'></a-write>
     <a-write id="via" key="2" at="2026-12-13T23:17:00Z" who="agent/3" by="Peter" via="Writer" colour="1" op="edit" doc="list/1" kind="an-item" target="2" fields='{}'></a-write>
-    <a-write id="bot" key="3" at="2026-12-13T23:18:00Z" who="4" by="Bot" via="Bot" colour="4" op="remove" doc="list/1" kind="an-item" target="2"></a-write>
+    <a-write id="bot" key="3" at="not-a-date" who="4" by="Bot" via="Bot" colour="4" op="remove" doc="list/1" kind="an-item" target="2"></a-write>
     <a-write id="guest" key="4" who="customer/ALFKI" op="custom" doc="order/1" kind="a-line" fields="not-json"></a-write>
   `;
   await Promise.resolve();
   const [human, via, bot, guest] = ["human", "via", "bot", "guest"].map((id) => document.getElementById(id)!);
+  const local = new Date("2026-12-13T23:16:05Z").toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
-  // human add with fields
+  // human add with fields (formatted in reader's local clock; title & datetime keep ISO UTC)
   expect([
     part(human, "kind").getAttribute("aria-label"),
     part(human, "who").textContent,
     part(human, "via").hidden,
     part(human, "at").textContent,
+    part(human, "at").getAttribute("title"),
     part(human, "op").textContent,
     part(human, "target").textContent,
     part(human, "fields").hidden,
@@ -34,7 +36,8 @@ test("renders human, agent link, agent member, guest, remove, and fields edge ca
     "Person",
     "Peter",
     true,
-    "2026-12-13 23:16",
+    local,
+    "2026-12-13T23:16:05Z",
     "added",
     "an-item in list/1",
     false,
@@ -53,14 +56,15 @@ test("renders human, agent link, agent member, guest, remove, and fields edge ca
     part(via, "preview").textContent,
   ]).toEqual(["Agent", "Peter", false, "via Writer", "edited", "an-item #2 in list/1", "{}"]);
 
-  // agent-member remove (no fields, shows "agent" badge instead of "via Bot")
+  // agent-member remove (no fields, shows "agent" badge instead of "via Bot"; non-date at falls back raw)
   expect([
     part(bot, "kind").getAttribute("aria-label"),
     part(bot, "who").textContent,
     part(bot, "via").textContent,
+    part(bot, "at").textContent,
     part(bot, "op").textContent,
     part(bot, "fields").hidden,
-  ]).toEqual(["Agent", "Bot", "agent", "removed", true]);
+  ]).toEqual(["Agent", "Bot", "agent", "not-a-date", "removed", true]);
 
   // guest with no `by`, no `at`, custom op, and non-JSON fields fallback
   expect([

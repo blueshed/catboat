@@ -290,9 +290,9 @@ here by Peter's word ("i think they can all go into deferred.md?"). Each keeps t
   routes, with `prefers-reduced-motion` kept: a transition draws the page from pictures of itself while it runs,
   so others' writes arriving every second would keep it moving while someone types (to be seen in a browser
   first).
-- **Who's here (162).** Member-level online presence (`here (who)` kept by catboat on socket open/close and
-  exposed as `here` on `members`) is built. Still deferred: per-doc presence and focus (`here (who, doc, at)`), so
-  two people in one doc see which thing the other is in, and an agent's live work while it is at the door.
+- **Who's here (162).** Member-level online presence (`present (who)` kept by catboat on socket open/close and
+  exposed as `present` on `members`) is built. Still deferred: per-doc presence and focus (`present (who, doc, at)`),
+  so two people in one doc see which thing the other is in, and an agent's live work while it is at the door.
 - **A write shown before the store answers it, and a doc kept for when there's no network (163).** A page that
   shows what it wrote at once guesses what the trigger makes of it (trimmed, or refused); taken back on a
   refusal, put right by the delta on a trim, but for a moment it shows what the store never said, where the spec's

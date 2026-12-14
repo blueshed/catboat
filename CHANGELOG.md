@@ -6,8 +6,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 ## [Unreleased]
 
 - Presence in `members` (Peter: "can we have presence in members too in this commit?"): `catboat` tracks each
-  connected `who` in `here (who)` on first socket open and last socket close (cleared at start), exposed as `here: 1`
-  on `a-member` in `members` and drawn as a green dot on `a-member` rows and online avatars in `the-members` strips.
+  connected `who` in `present (who)` on first socket open and last socket close (cleared at start), exposed as
+  `present: 1` on `a-member` in `members` and drawn as a green dot on `a-member` rows and online avatars in
+  `the-members` strips.
 - An audit trail (`catboat/trail`, `catboat/a-write`, deferred todo 6; Peter: "Let's plan audit trail"): an opt-in
   module that records every committed write in the same transaction (`s.recorded`), with a snapshot of who wrote and
   by which hand (person or agent, surviving link rotation and member removal), assembly `code` summarized by file
@@ -22,6 +23,17 @@ What each version of lightsail changes, newest first; how a line is written is [
   JavaScript note among them: it cuts the contents and the repository's own paragraphs alone, and a test holds both.
   `releasing-catboat` makes a version only once its review is mended, and once the door's words, if they changed,
   are read as served and checked against the code.
+- Review 028 (Claude, of 497428c: the audit trail, presence, and the door's words; Peter: "do a review 028", then
+  "let's fix 2 - 6"): all six findings mended (todos 168–173): an add keeps the key of the thing it added when
+  exactly one newly appears to its writer, else `null` (168); `blank` caps `trail_entry`
+  (`keep: { rows: 1000, days: 90 }`) and `copy()` clears it on assembly trial copies (169); presence renamed from
+  `here` to `present` (table, `members` field, parts) and documented in `docs/spec.md` runtime 7 (170); `present`
+  created only in `src/members.sql` (171); `a-write` formats timestamps in the reader's local clock via
+  `toLocaleString` (172); `member_colour` in `src/members.sql` defines a member's colour once for `members`,
+  `doc_assemblies` and `trail` (173).
+- What blank's door says, read as served for this version: the query reference no longer tells blank's agent of
+  `bun run bench`, a command it can't run; that is said in a paragraph of the repository's own, which the door leaves
+  out.
 
 ## [0.3.4] - 2026-12-13
 

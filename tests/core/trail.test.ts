@@ -80,11 +80,13 @@ test("records add, edit, remove across human, agent link, agent member and guest
   const breadId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
   s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } });
   s.write(bot, { doc: "notes", kind: "a-note", fields: { text: "auto" } });
+  const autoId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
   s.write("guest/1", { doc: "notes", kind: "a-note", key: noteId, fields: { text: "oat milk" } });
   s.write(alice, { doc: "notes", kind: "a-note", key: noteId, fields: null });
 
-  // refused write and no-op write record nothing
+  // refused add, refused edit, and no-op write record nothing
   const before = entries(db).length;
+  expect(() => s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toThrow("a note needs text");
   expect(() => s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "SHOUT" } })).toThrow(
     "no shouting",
   );
@@ -100,10 +102,10 @@ test("records add, edit, remove across human, agent link, agent member and guest
 
   const all = entries(db).slice(3, 9);
   expect(all.map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.doc, e.kind, e.key, e.fields])).toEqual([
-    [String(alice), alice, "Alice", null, "add", "notes", "a-note", null, '{"text":"milk"}'],
-    [agentWho, 1, "Root", "Writer", "add", "notes", "a-note", null, '{"text":"bread"}'],
+    [String(alice), alice, "Alice", null, "add", "notes", "a-note", noteId, '{"text":"milk"}'],
+    [agentWho, 1, "Root", "Writer", "add", "notes", "a-note", breadId, '{"text":"bread"}'],
     [agentWho, 1, "Root", "Writer", "edit", "notes", "a-note", breadId, '{"text":"sourdough"}'],
-    [String(bot), bot, "Bot", "Bot", "add", "notes", "a-note", null, '{"text":"auto"}'],
+    [String(bot), bot, "Bot", "Bot", "add", "notes", "a-note", autoId, '{"text":"auto"}'],
     ["guest/1", null, null, null, "edit", "notes", "a-note", noteId, '{"text":"oat milk"}'],
     [String(alice), alice, "Alice", null, "remove", "notes", "a-note", noteId, null],
   ]);
@@ -118,6 +120,39 @@ test("records add, edit, remove across human, agent link, agent member and guest
 
   // query plan health is clean
   expect(health(db)).toContain("doc_trail: one part.");
+  db.close();
+});
+
+test("an add whose thing is hidden from the writer, or makes two things of that kind, keeps key: null", () => {
+  const db = new Database(":memory:");
+  const sql = `
+    create table dropbox (id integer primary key, text text not null, hidden integer default 0);
+    create view doc_box (who, doc, kind, key, fields) as
+      select a.who, 'box', 'a-drop', d.id, json_object('text', d.text)
+        from asks a join dropbox d on not d.hidden;
+    create trigger add_drop instead of insert on doc_box
+    when new.doc = 'box' and new.kind = 'a-drop' begin
+      insert into dropbox (text, hidden) values (new.fields ->> 'text', coalesce(new.fields ->> 'hidden', 0));
+      insert into dropbox (text, hidden)
+        select (new.fields ->> 'text') || ' (2)', 0 where coalesce(new.fields ->> 'pair', 0) = 1;
+    end;
+  `;
+  const t = trail(db, sql);
+  const { s } = app(db, t.sql, { root: "foo" });
+  t.serve(s);
+
+  // visible single add -> keeps its key
+  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "one" } });
+  // hidden from the writer's own view -> key: null
+  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "blind", hidden: 1 } });
+  // trigger adds two visible things of the same kind -> key: null
+  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "twin", pair: 1 } });
+
+  expect(entries(db).map((e) => [e.op, e.key, e.fields])).toEqual([
+    ["add", 1, '{"text":"one"}'],
+    ["add", null, '{"text":"blind","hidden":1}'],
+    ["add", null, '{"text":"twin","pair":1}'],
+  ]);
   db.close();
 });
 

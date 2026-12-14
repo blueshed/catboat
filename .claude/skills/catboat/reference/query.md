@@ -117,5 +117,6 @@ each branch must be quick for one `who` alone, and is never cut by `limit`, whic
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
 - Make what the view reads twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
-- An assembly's `tried` says what a write to each of its tables costs, on the copy; in catboat's repository,
-  `bun run bench` does.
+- An assembly's `tried` says what a write to each of its tables costs, on the copy.
+
+In catboat's repository, `bun run bench` says what a write costs.

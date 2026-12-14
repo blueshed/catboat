@@ -8,7 +8,7 @@
 //   t.serve(s);
 import type { Database } from "bun:sqlite";
 
-import { both, type Catboat, type Who, type Write } from "./catboat.ts";
+import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
 import type { SQL } from "./members.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
@@ -114,11 +114,38 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
       const put = db.query(
         `insert into trail_entry (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
+      // one prepared query per doc view to learn an add's key by what newly appears to the writer
+      type KeyQuery = ReturnType<typeof db.query<{ key: string | number }, [Who, string, string, string]>>;
+      const keyQueries = new Map<string, KeyQuery>();
+      const keysFor = (doc: string) => {
+        const view = viewOf(doc);
+        let q = keyQueries.get(view);
+        if (!q) {
+          q = db.query<{ key: string | number }, [Who, string, string, string]>(
+            `select key from "${view}" where who in (?, ?) and doc = ? and kind = ?`,
+          );
+          keyQueries.set(view, q);
+        }
+        return q;
+      };
       s.recorded((me, w) => {
         const who = hand(me);
-        const op = w.key == null ? "add" : w.fields == null ? "remove" : "edit";
+        const key = w.key;
+        const op = key == null ? "add" : w.fields == null ? "remove" : "edit";
         const fields = kept(w, maxFields, redact);
-        return () => put.run(String(me), who.by, who.by_name, who.via, op, w.doc, w.kind, w.key ?? null, fields);
+        if (key != null) return () => put.run(String(me), who.by, who.by_name, who.via, op, w.doc, w.kind, key, fields);
+        const ask = keysFor(w.doc);
+        const meBoth = both(me);
+        const before = new Set(ask.all(...meBoth, w.doc, w.kind).map((r) => String(r.key)));
+        return () => {
+          const added = new Map<string, string | number>();
+          for (const r of ask.all(...meBoth, w.doc, w.kind)) {
+            const k = String(r.key);
+            if (!before.has(k)) added.set(k, r.key);
+          }
+          const found = added.size === 1 ? added.values().next().value! : null;
+          put.run(String(me), who.by, who.by_name, who.via, op, w.doc, w.kind, found, fields);
+        };
       });
       if (keep) {
         sweep();

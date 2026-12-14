@@ -6,11 +6,12 @@ create view if not exists auditors (member) as select 1;
 create view trail (who, doc, kind, key, fields, sort) as
 select m.id, 'trail', 'a-write', e.id, json_object(
     'at', e.at, 'who', e.who, 'by', e.by_name, 'via', e.via,
-    'colour', case when e.by is not null then (e.by - 1) % 6 + 1 end,
+    'colour', c.colour,
     'op', e.op, 'doc', e.doc, 'kind', e.kind, 'target', e.key, 'fields', e.fields
   ), -e.id
   from member m
   join (select * from trail_entry order by id desc limit 200) e
+  left join member_colour c on c.member = e.by
   where not m.agent and m.id in (select member from auditors);
 
 -- The `trail` doc: as `trail` says it, unless the app says its own `doc_trail` (for per-doc rules, or to let agents read).

@@ -70,7 +70,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   const corner = $("#shell-members");
   await until(() => part(corner, "avatar").outerHTML.includes("--hue"), "who's in, in their colour");
   expect(part(corner, "avatar").outerHTML).toBe(
-    `<span title="Root" part="avatar here" style="--hue: var(--m1);">R</span>`,
+    `<span title="Root" part="avatar present" style="--hue: var(--m1);">R</span>`,
   );
   expect([$("#assemblies-btn").hidden, $("#trail-btn").hidden]).toEqual([true, true]);
   expect(s.list(1)).toEqual(["code", "members"]);
@@ -131,10 +131,11 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "1 assembly",
     false,
   ]);
-  expect([part($("#trail > a-write"), "who").textContent, part($("#trail > a-write"), "via").textContent]).toEqual([
-    "Root",
-    "via Writer",
-  ]);
+  expect([
+    part($("#trail > a-write"), "who").textContent,
+    part($("#trail > a-write"), "via").textContent,
+    $("#trail > a-write").getAttribute("target"),
+  ]).toEqual(["Root", "via Writer", "1"]);
   expect($("#new-list")).toBeNull();
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
@@ -143,6 +144,10 @@ test("lists is written through the door in one call, and is on nobody's page unt
   const trailBefore = db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n;
   expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
   await until(() => tried.length > 1, "the copy's code");
+  // the trial copy starts with an empty trail even though the live store holds writes
+  expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "trail" })).toBe(true);
+  await until(() => tried.some((m) => m.doc === "trail" && m.opened === 1), "the copy's trail");
+  expect(tried.filter((m) => m.doc === "trail" && m.kind === "a-write")).toEqual([]);
   // a write inside the trial frame runs on the copy and never touches the live trail
   expect(
     await $<CatboatDoc>("#assemblies").say({ try: 1, doc: "lists", kind: "a-list", fields: { name: "Try" }, mark: 9 }),

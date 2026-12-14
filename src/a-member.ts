@@ -6,7 +6,7 @@ import { AGENT, asks, define, drop, icon, PERSON, template, Thing } from "./thin
 
 const ASKS = "Remove {name}? Their link will open nothing, and those they invited pass to whoever invited them.";
 const display = template(
-  `<span part="mark">${icon(PERSON, "kind", "Person")}<span part="here" role="img" aria-label="Here" title="Here"></span></span>` +
+  `<span part="mark">${icon(PERSON, "kind", "Person")}<span part="present" role="img" aria-label="Present" title="Present"></span></span>` +
     `<button part="words"></button><input part="name" aria-label="My name" hidden />` +
     `<small part="role" hidden></small>` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +

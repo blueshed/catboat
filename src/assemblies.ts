@@ -48,6 +48,8 @@ function copy(db: Database, remake: Remake) {
   );
   for (const { name } of kept.all())
     it.run(`update "${name}" set token = seal('copy.' || lower(hex(randomblob(16)))) where token is not null`);
+  if (it.query(`select 1 from sqlite_master where type = 'table' and name = 'trail_entry'`).get())
+    it.run(`delete from trail_entry`);
   return it;
 }
 
@@ -126,7 +128,7 @@ const rows = (on: Database) =>
     on
       .query<{ name: string }, []>(
         `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*'
-         and name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'here') order by name`,
+         and name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'present') order by name`,
       )
       .all()
       .map(({ name }) => [name, on.query<{ n: number }, []>(`select count(*) n from "${name}"`).get()!.n]),

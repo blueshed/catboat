@@ -182,12 +182,12 @@ test("the trust network is a document: inviting, links, and removing", async () 
     doc: "members",
     kind: "a-member",
     key: id,
-    fields: body && { here: null, ...body, agent: null, colour: ((id - 1) % 6) + 1 },
+    fields: body && { present: null, ...body, agent: null, colour: ((id - 1) % 6) + 1 },
   });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
   expect(await root.say({ open: "members" })).toEqual(
-    member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo", here: 1 }),
+    member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo", present: 1 }),
   );
 
   // you name yourself
@@ -214,7 +214,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   // closing one keeps her here, closing both says she left
   let sam = await page(sams.fields!.path.slice(4));
   expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: 1 }),
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: 1 }),
   ]);
   const sam2 = await page(sams.fields!.path.slice(4));
   await root.quiet();
@@ -224,16 +224,16 @@ test("the trust network is a document: inviting, links, and removing", async () 
   sam.close();
   await sam.closed;
   expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: null }),
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: null }),
   ]);
   // Sam comes back; she invites Luke and sees his; Peter doesn't
   sam = await page(sams.fields!.path.slice(4));
   expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, here: 1 }),
+    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: 1 }),
   ]);
   expect(await sam.says({ open: "members" }, 2)).toEqual([
-    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null, here: 1 }),
-    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path, here: 1 }),
+    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null, present: 1 }),
+    member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path, present: 1 }),
   ]);
   const lukes = await sam.say({ doc: "members", kind: "a-member", fields: { name: "Luke" } });
   expect(lukes).toEqual(member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: link }));
@@ -260,7 +260,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   const other = await page(sams.fields!.path.slice(4));
   await other.says({ open: "members" }, 3); // the same doc, as the same person: it would hear the same
   const mine = await sam.say(member(2, { path: "" }));
-  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link, here: 1 });
+  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link, present: 1 });
   expect(mine.fields!.path).not.toBe(sams.fields!.path);
   expect(await other.closed).toBe(4401);
   expect(other.heard.length).toBe(3); // and was told nothing of it

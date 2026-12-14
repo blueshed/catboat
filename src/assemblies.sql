@@ -73,7 +73,7 @@ union all
 select * from (
   select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql)
     from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*'
-      and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'here')
+      and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'brought_forward', 'present')
     order by t.name)
 union all
 select a.who, 'code', 'a-change', d.turn, json_object('says', d.says)
@@ -83,8 +83,8 @@ select a.who, 'code', 'a-change', d.turn, json_object('says', d.says)
 create view doc_assemblies (who, doc, kind, key, fields) as
 select * from (
   select a.who, 'assemblies', 'an-assembly', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
-      'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', (m.id - 1) % 6 + 1,
+      'version', d.version, 'tried', d.tried, 'mine', d.by = a.member, 'colour', c.colour,
       'approves', not a.agent and a.member in (select member from approvers),
       'code', (select json_group_object(name, code) from (select name, code from assembly_code where assembly = d.id order by name)) ->> '$')
-    from asks a join assembly d on d.approved is null join member m on m.id = d.by
+    from asks a join assembly d on d.approved is null join member m on m.id = d.by join member_colour c on c.member = m.id
     order by d.id);

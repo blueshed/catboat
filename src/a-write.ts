@@ -35,7 +35,9 @@ export class AWrite extends Thing {
     const time = this.$<HTMLTimeElement>("at");
     time.dateTime = at;
     time.title = at;
-    time.textContent = at ? at.slice(0, 16).replace("T", " ") : "";
+    const d = at ? new Date(at) : null;
+    time.textContent =
+      d && !Number.isNaN(d.getTime()) ? d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : at;
     const op = this.getAttribute("op") ?? "";
     this.$("op").textContent = OPS[op] ?? op;
     const item = this.getAttribute("kind") ?? "";

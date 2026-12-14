@@ -101,7 +101,7 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
     me: 0,
     agent: 1,
     colour: 2,
-    here: null,
+    present: null,
     yours: 1,
     path: expect.stringMatching(/^\/mcp\/[0-9a-f]{32}$/),
   });
@@ -132,7 +132,7 @@ test("1: Peter makes a place, and gives Claude and Gemini each a link of their o
     me: 0,
     agent: null,
     colour: 4,
-    here: null,
+    present: null,
     yours: 1,
     path: expect.stringMatching(/^\/in\//),
   });

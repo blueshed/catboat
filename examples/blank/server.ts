@@ -23,7 +23,7 @@ export function blank(
 ) {
   const db = database(file);
   const a = assemblies(db, sql);
-  const t = trail(db, a.sql);
+  const t = trail(db, a.sql, { keep: { rows: 1000, days: 90 } });
   // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
   // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
   // isn't run again

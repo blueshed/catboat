@@ -167,7 +167,7 @@ store in memory has none. In a store it opens, a rename checks every view, on a 
 
 Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
-`by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, `here`
+`by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, `present`
 (1 while they have a live page open), and `path`
 (their link, said to them and to whoever invited them). The app asks for whom a who asks with
 `asks (who, member, agent)`. The rules:
@@ -368,7 +368,8 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 ```
 
 - **Table:** `trail_entry (id, at, who, by, by_name, via, op, doc, kind, key, fields)` is made before the app's SQL
-  so apps and assemblies can query it directly (for per-doc history views, as it might be).
+  so apps and assemblies can query it directly (for per-doc history views, as it might be). An `add` keeps the key
+  that newly appears to its writer in that doc (or `null` when none or several do).
 - **Read-only doc:** `trail` (and `doc_trail`, which an app may override) shows the last `limit` writes (200 by
   default), newest first (`sort = -id`), as `a-write` things to human members named by `auditors (member)` (the
   first member by default, never agents).
@@ -376,8 +377,9 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
   `assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
   `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
 - **On the page:** `catboat/a-write` draws one entry with a person or agent icon, who and via badge, operation,
-  target doc/kind/key, timestamp, and expandable fields. `blank` wires it into a **Trail** popover at the top right,
-  shown only once writes exist and only to auditors.
+  target doc/kind/key, local timestamp, and expandable fields. `blank` wires it with `keep: { rows: 1000, days: 90 }`
+  into a **Trail** popover at the top right, shown only once writes exist and only to auditors; assembly trial copies
+  start with an empty `trail_entry`.
 
 ## The door
 
