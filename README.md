@@ -1,3 +1,6 @@
+
+https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
+
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/artwork/catboat-logo-dark.svg" />
