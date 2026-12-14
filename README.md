@@ -1,6 +1,3 @@
-
-https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
-
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/artwork/catboat-logo-dark.svg" />
@@ -20,6 +17,8 @@ It was named lightsail until 0.2.0; what a store kept under that name still runs
 Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
 app while you use it. Every schema and UI change is tested on an in-memory copy of your store,
 previewed in a sandboxed iframe, and shipped live only when a human clicks **Approve**.
+
+https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
 
 ---
 
