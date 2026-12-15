@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-15
+
 - A file that a doc says to `anyone` is given to whoever has its address (`/file/<sha256>.<ext>?doc=…`), with no link,
   so an app can share a leaflet with someone who isn't a member, by its SQL alone. It is `no-store`, not kept
   for a year as a member's is, so it stops being given once the view stops saying it. `anyone` reads files and nothing
