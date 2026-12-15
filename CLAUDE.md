@@ -18,11 +18,11 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
-  It passes before a commit, and runs again on Linux for `main` and `live` (`.github/workflows/verify.yml`).
+  It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
-  to the blank template and to `live`, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
+  to the blank template too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). What is
   deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
@@ -38,8 +38,8 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
   carries no `Co-Authored-By` or other attribution line, and a pull request no "Generated with" line: who made
   catboat is the README's to say. A review's findings are named by its number (review 026, finding 2), not by
   what its reviewer said.
-- **`live` is what Railway runs.** Both apps deploy from it (`blank` and `lists`, each with its own
-  store on its own volume); a push to `live` moves both. It moves to `main` on Peter's word.
+- **Nothing is served from this repository.** What runs on Railway is made from the blank template
+  (`blueshed/blank`), which a release moves.
 - **A store is brought forward by steps** (`src/forward.ts`), run once each, on stores that exist.
   macOS SQLite keeps `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs
   live, checks every one. A step turns it off, and a change to a store's shape is started on a copy

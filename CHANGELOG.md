@@ -5,6 +5,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- The `live` branch is gone: nothing is served from this repository now. What runs on Railway is made from the blank
+  template. A release is three steps, not four, and the verify workflow runs for `main` alone.
+
 ## [0.3.11] - 2026-12-15
 
 - Review 033 (Claude, of `d12d9e9`): no findings.

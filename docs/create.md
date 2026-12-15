@@ -59,15 +59,13 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 The template repo is also a Railway template, published as `blank` at
 [railway.com/deploy/blank-template](https://railway.com/deploy/blank-template), with a **Deploy on Railway** button
 in the repo's README: one click makes a running blank, with a store of its own, in the visitor's own Railway
-account. It is set up as live blank runs (the `blank` service of the `simple` project), with each secret made for
-whoever deploys it.
+account, with each secret made for whoever deploys it.
 
 ### The template
 
 One service, from the template repo:
 
-- **Start command:** none set; Railway runs the repo's `start` script, `NODE_ENV=production bun main.ts` (live
-  blank, run from this repo, is `bun examples/blank/main.ts`).
+- **Start command:** none set; Railway runs the repo's `start` script, `NODE_ENV=production bun main.ts`.
 - **A volume** mounted at `/data`: the store and its files live there, and survive a redeploy.
 - **Variables:**
 

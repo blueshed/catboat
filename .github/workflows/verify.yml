@@ -1,11 +1,11 @@
 # The gate (`bun run verify`: the format, the types, and every line and function tested) on Linux, where the
-# store's SQLite checks every view on a rename as it does live, for main and for live (todo 67).
+# store's SQLite checks every view on a rename, as it does where an app is served (todo 67).
 name: verify
 on:
   push:
-    branches: [main, live]
+    branches: [main]
   pull_request:
-    branches: [main, live]
+    branches: [main]
 jobs:
   verify:
     runs-on: ubuntu-latest

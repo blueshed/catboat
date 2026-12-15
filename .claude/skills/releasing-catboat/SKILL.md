@@ -1,17 +1,16 @@
 ---
 name: releasing-catboat
-description: Releases a catboat version and carries it out: the version and its tag in this repo, the blank template (blueshed/blank) moved to it, which Railway tells every deploy from it, and live blank and lists moved by `live`. Each step is on Peter's word. Use when asked to release, make a version, bump blank, or deploy.
+description: Releases a catboat version and carries it out: the version and its tag in this repo, and the blank template (blueshed/blank) moved to it, which Railway tells every deploy from it. Each step is on Peter's word. Use when asked to release, make a version, or bump blank.
 ---
 
 # Releasing catboat
 
-A release is four steps, each on Peter's word: asked for together ("commit and release", "release and deploy"), or
-one at a time. Say which are done and which are left, and ask for the next by name. Nothing is deployed until step 4.
+A release is three steps, each on Peter's word: asked for together ("commit and release"), or one at a time. Say
+which are done and which are left, and ask for the next by name. Nothing is served from this repository.
 
 1. **The version**, in this repo.
 2. **Pushed**: `main` and its tag.
 3. **The template**, `blueshed/blank`, moved to it: every Railway deploy made from the template is told.
-4. **Live**: `live` moved to `main`, which redeploys live blank and lists.
 
 What a version is, its CHANGELOG and its tag, is [CLAUDE.md](../../../CLAUDE.md)'s; how the template is made and what a
 visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the order, and what to check at each.
@@ -82,18 +81,6 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 Railway sees the template's `main` change and tells each deploy made from it that an update is there. Each owner
 applies it when they choose, and keeps their store on its volume: no one's app changes without them.
 `railway.md` is the template's overview on Railway; if it changed, send it as the template's README says.
-
-## 4. Live
-
-`live` is what Railway runs, for live blank and lists (CLAUDE.md). On Peter's word, after the review:
-
-```bash
-git push origin main:live
-```
-
-Then watch both deploy (Railway: `list-deployments`, then `get-logs` for the new one) until each is running, and
-open each as a person would: lists' page, and live blank's page, with the assembly that changed, at a desk and on
-a phone. Peter's own lists and his live blank are his: look, don't write.
 
 ## After
 
