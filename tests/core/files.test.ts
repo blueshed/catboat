@@ -351,12 +351,14 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
 const library = new Database(":memory:");
 members(
   library,
-  `create table if not exists resource (id integer primary key, file, open default 0);
+  `create table if not exists resource (id integer primary key, file, open default 0, name, own);
    create table if not exists bearer (token unique not null, who, label);
    create view doc_resources (who, doc, kind, key, fields) as
-   select m.id, 'resources', 'a-resource', r.id, json_object('file', r.file) from resource r join member m;
+   select m.id, 'resources', 'a-resource', r.id, json_object('file', r.file, 'name', r.own) from resource r join member m;
    create view doc_public (who, doc, kind, key, fields, sort) as
-   select 'anyone', 'public', 'a-resource', id, json_object('file', file), id from resource where open;
+   select 'anyone', 'public', 'a-resource', id, json_object('file', file, 'name', name), id from resource where open;
+   create view doc_shelf (who, doc, kind, key, fields) as
+   select 'anyone', 'shelf', 'a-shelf', 1, json_object('name', 'The shelf', 'files', json_group_array(file)) from resource;
    -- an app that says a link is anyone's: a person's, and an agent's
    drop view link;
    create view link (token, who, label) as select * from member_links union all select token, who, label from bearer;`,
@@ -445,6 +447,72 @@ test("a file no doc says to `anyone` is answered as ever, and tells a stranger n
   expect(await answer(ask(name, "?doc=public"))).toEqual(shut);
   expect(await answer(ask(name, "?doc=public", root))).toEqual(none);
   library.run(`delete from resource where file = ?`, [`file:${name}`]);
+});
+
+test("a file is called what its doc says beside it, to whom it is let out; a doc that says no name is answered as ever (todo 189)", async () => {
+  const name = await leaflet("IMG_0042.PDF", [8, 8, 8], 1);
+  const called = async (asked = "?doc=public", headers = {}) =>
+    (await ask(name, asked, headers)).headers.get("content-disposition");
+  const say = (as: string | number | null, own: string | null = null) =>
+    library.run(`update resource set name = ?, own = ? where file = ?`, [as, own, `file:${name}`]);
+  // none said: not the name it was kept with, nor one in the address
+  expect([await called(), await called("?doc=public&name=mine.pdf")]).toEqual(["attachment", "attachment"]);
+  // said, it ends as the file does, once
+  const autumn = `attachment; filename="Autumn term.pdf"; filename*=UTF-8''Autumn%20term.pdf`;
+  for (const as of ["Autumn term", "Autumn term.pdf", " Autumn term.PDF "]) {
+    say(as);
+    expect([as, await called()]).toEqual([as, autumn]);
+  }
+  say("page.html");
+  expect(await called()).toStartWith(`attachment; filename="page.html.pdf"`);
+  say(2026);
+  expect(await called()).toStartWith(`attachment; filename="2026.pdf"`);
+  // each is told what their own doc calls it: a member's name for it isn't anyone's to learn
+  say("Autumn term", "Draft, not to be sent");
+  expect([await called(), await called("?doc=public", root)]).toEqual([autumn, autumn]);
+  expect(await called("?doc=resources", root)).toStartWith(`attachment; filename="Draft, not to be sent.pdf"`);
+  // a name is of what it is said beside: not of what holds that
+  expect(await called("?doc=shelf")).toBe("attachment");
+  // and a doc there isn't calls it nothing
+  expect(shelf.called(1, "nothing", `file:${name}`)).toBeNull();
+
+  // held twice, it is called by the first of its names in order, whichever was put there first; one with none is passed by
+  const twice = library.query(`insert into resource (file, open, name) values (?, 1, ?)`);
+  for (const as of ["Winter term", "All terms", null, " "]) twice.run(`file:${name}`, as);
+  expect(await called()).toStartWith(`attachment; filename="All terms.pdf"`);
+
+  // a picture is shown still, and called so where it is saved
+  const photo = await leaflet("a.png", [137, 80, 78, 71, 8], 1);
+  library.run(`update resource set name = 'The hall' where file = ?`, [`file:${photo}`]);
+  expect((await ask(photo, "?doc=public")).headers.get("content-disposition")).toStartWith(
+    `inline; filename="The hall.png"`,
+  );
+});
+
+test("a name is made fit for a header, whatever it says (todo 189)", async () => {
+  const name = await leaflet("any.pdf", [9, 9, 9], 1);
+  const said = async (as: string) => {
+    library.run(`update resource set name = ? where file = ?`, [as, `file:${name}`]);
+    return (await ask(name, "?doc=public")).headers.get("content-disposition")!;
+  };
+  // in ASCII, and whole
+  for (const [as, plain, whole] of [
+    [`The "big" one`, "The big one.pdf", "The%20big%20one.pdf"],
+    ["a\r\nset-cookie: link=x\0\x7f", "a set-cookie: link=x.pdf", "a%20set-cookie%3A%20link%3Dx.pdf"],
+    ["../../etc/passwd", ".. .. etc passwd.pdf", "..%20..%20etc%20passwd.pdf"],
+    ["C:\\notes", "C: notes.pdf", "C%3A%20notes.pdf"],
+    ["Café 日本 😀", "Caf_ __ _.pdf", "Caf%C3%A9%20%E6%97%A5%E6%9C%AC%20%F0%9F%98%80.pdf"],
+    ["50% (it's *new*)", "50_ (it's *new*).pdf", "50%25%20%28it%27s%20%2Anew%2A%29.pdf"],
+    // turned round, it would be read as ending otherwise
+    ["tax\u202Efdp.exe", "tax fdp.exe.pdf", "tax%20fdp.exe.pdf"],
+  ] as const)
+    expect([as, await said(as)]).toEqual([as, `attachment; filename="${plain}"; filename*=UTF-8''${whole}`]);
+  // nothing left of it is no name
+  for (const as of ["", " ", "//", '"', ".pdf"]) expect([as, await said(as)]).toEqual([as, "attachment"]);
+  // a long one is cut, by whole characters, and ends as it should
+  expect(await said("😀".repeat(5000))).toBe(
+    `attachment; filename="${"_".repeat(120)}.pdf"; filename*=UTF-8''${"%F0%9F%98%80".repeat(120)}.pdf`,
+  );
 });
 
 test("`anyone` reads files and nothing else, and is nobody's who: not a member's, nor a link's", async () => {

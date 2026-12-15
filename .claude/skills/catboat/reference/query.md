@@ -70,11 +70,12 @@ union all
 - A doc's name is its route: `order/10248` opens at `#/order/10248`.
 - A list and a thing's own are two docs, and a thing can be in both: an order is in `orders` and in
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
-- Order a list in a subquery (`orders` above), or add a sixth column `sort`: the doc opens and fills in `sort` order
-  across branches, and a thing whose `sort` changes moves on the page. Without `sort`, order is whatever the branches give.
-- A file a doc says to `anyone` is public: with a `doc_public` of `select 'anyone', 'public', 'a-leaflet', id,
-  json_object('file', file) from leaflet`, whoever has the address `/file/<its name, without file:>?doc=public` opens
-  it, with no link. No member sees that doc: say the address in one of theirs.
+- Order a list in a subquery (`orders` above), or add a sixth column `sort`: the doc is in `sort` order across
+  branches, and a thing whose `sort` changes moves on the page. Without `sort`, order is whatever the branches give.
+- A file is saved by the `name` beside it in its doc, or by its hash.
+- A file said to `anyone` is public: with a `doc_public` of `select 'anyone', 'public', 'a-leaflet', id,
+  json_object('file', file, 'name', name) from leaflet`, whoever has `/file/<its name, without file:>?doc=public` opens
+  it, with no link. No member sees that doc: say its address in theirs.
 - Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.
@@ -87,8 +88,7 @@ union all
 - A sum, a count, or a name beside a key is read, never written. Say it in the fields, and write what it comes
   from.
 - Name a field plainly (`ship_via`). The page drops a field named as a handler, `on` and letters only (`onclick`):
-  Northwind's `on_order` reaches its element. The page also drops a field called `key`, because `key` is the
-  thing's key.
+  Northwind's `on_order` reaches its element. It also drops one called `key`: that is the thing's.
 - Don't name a field after an HTML attribute (`title`, `hidden`, `style`, `slot`, `inert`). On the element it
   acts as that attribute, and stays so: Northwind's `title` shows as a tooltip.
 
@@ -107,8 +107,8 @@ select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 
 - Each thing held is a row of the doc too, so a write finds it.
 - Say it exactly as its own row does. Northwind uses one view, `a_product`, for both. If they differ, the page
-  shows whichever came first, and an assembly that does so fails its trial.
-- Wrap fields that come from a subquery in `json(…)`, or they arrive as text.
+  shows whichever came first, and the assembly fails its trial.
+- Wrap fields from a subquery in `json(…)`, or they arrive as text.
 
 ## Speed
 

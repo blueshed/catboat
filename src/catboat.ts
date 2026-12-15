@@ -529,6 +529,20 @@ export function catboat(db: Database, secret?: string) {
     );
   };
 
+  /** What a doc, as someone sees it, calls a value one of its things holds (a file's name): the `name` said beside it,
+   * in the same fields. Said under two names, it is the first of them as SQLite sorts words; under none, null. */
+  const called = (me: Who, doc: string, value: string) => {
+    const view = viewFor(doc);
+    if (view == null) return null;
+    return db
+      .query<{ name: string | null }, [Who, Who, string, string]>(
+        `select min((select nullif(trim(n.atom), '') from json_tree(d.fields) n
+            where n.parent = f.parent and n.key = 'name')) name
+          from ${view} d, json_tree(d.fields) f where d.who in (?, ?) and d.doc = ? and f.atom = ?`,
+      )
+      .get(...both(me), doc, value)!.name;
+  };
+
   /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
   function join(as: Who, doc: string) {
     // one who, whether said as a number or as its words: kept as the view says it (todo 165)
@@ -730,6 +744,7 @@ export function catboat(db: Database, secret?: string) {
     who,
     list,
     holds,
+    called,
     read,
     open,
     close,

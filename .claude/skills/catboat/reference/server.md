@@ -49,7 +49,9 @@ Bun.serve({
 
 - `door(s, words)`: `words` is the app's `.md` as text.
 - To keep files, spread `...files(s, store)` (the `/file/:name` route) into the routes, with `folder(path)` or a
-  bucket as the store. Give the door `paths(s)` too, so an agent can keep one: `door(s, words, paths(s))`.
+  bucket as the store. A file is at most 8 MiB, unless you say: `files(s, store, { max })`, in bytes, or, where
+  `blank()` starts the app, `blank(file, port, undefined, store, undefined, undefined, { max })`. Give the door
+  `paths(s)` too, so an agent can keep one: `door(s, words, paths(s))`.
 - A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
 
 ## A store

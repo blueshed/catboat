@@ -13,7 +13,7 @@ import page from "./index.html";
 const sql = `create view approvers (member) as select 1;`;
 
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
- * kept and what a write means, are written. */
+ * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said. */
 export function blank(
   file = process.env.BLANK ?? `${import.meta.dir}/blank.sqlite`,
   port = Number(process.env.PORT ?? 3433),
@@ -21,6 +21,7 @@ export function blank(
   store: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
   said = process.env.WRITER_TOKEN,
   audited = process.env.TRAIL === "1",
+  { max }: { max?: number } = {},
 ) {
   const db = database(file);
   const a = assemblies(db, sql);
@@ -63,7 +64,7 @@ export function blank(
       ...pages,
       "/:page": only,
       ...s.routes,
-      ...files(s, store, { carried: true }),
+      ...files(s, store, { carried: true, max }),
       ...tries,
       "/mcp/:link": door(s, a.words, paths(s)),
     },

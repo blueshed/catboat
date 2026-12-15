@@ -169,7 +169,7 @@ Each is said here alone, under the number it was given, and isn't in `todo.jsonl
 **When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone who signs out on a
 shared machine (20).
 
-## F. Files and links at rest (todos 34, 36, 39, 40, 41, 135, 189, 191, 193)
+## F. Files and links at rest (todos 34, 36, 39, 40, 41, 135, 191, 193, 195)
 
 - **A file is read whole to be kept, and given whole (34).** It is held in memory to be named by its content, so
   it is only so big (`max`); and no part of it can be asked for (a `Range`), so a film can't be moved about in.
@@ -191,23 +191,22 @@ shared machine (20).
   by who kept it, and an agent's who is its link's (`agent/<id>`), so a member with three agents may keep four
   times as much. Counted by member instead, catboat would read members' `asks`, which it doesn't ask of an app
   (it asks for `link (token, who, label)` alone), and it would fence agents where nothing has gone wrong.
-- **A file taken down is named by its hash (189).** A PDF is saved as `<sha256>.pdf`, which means nothing to whoever
-  opens it. What it is called is the view's to say, beside the file, as who reads it is; but `holds` answers only
-  that a doc holds the file, and no field of a thing is a name to the library. It needs a word for that field, which
-  name is taken where a doc holds the file twice, and the name made fit for a header, its ending the file's own. The
-  name it was kept with isn't it: the same file is kept once, whoever sends it, and that name may say what its
-  keeper wouldn't. Nor is one in the address, which anybody could change.
 - **`doc_code` has rows for `anyone`, where an app's `link` view says a link is `anyone`'s (191).** They are the web
   components and styles a guest's page is drawn with. Nothing reaches them: such a link opens nothing, and the one way
   in as `anyone`, a file's address, gives only a file a field names whole (review 032).
 - **Whoever asks for a file has a view asked, with a link or none (193).** `GET /file/…?doc=…` asks the doc it names
   whether it says the file to `anyone`, on an app with nothing public too: which views say any is in their SQL alone.
   Northwind's slowest, `orders`, takes 0.2 ms for 830 orders (review 032).
+- **A PDF is taken down, not shown (195).** The policy a file is served with (`sandbox; default-src 'none'`) isn't what
+  stops it: Chrome shows a PDF served with it, and saves it from there, as it does one with none (tried 15 Dec 2026;
+  Safari and Firefox weren't). It is taken down because whoever is sent one is sent it to keep, and has it by its name.
+  Shown, it would be so for every app at once, or need a word for an app to ask by. Nothing but `SHOWN`
+  (`src/files.ts`) decides it.
 
-**When:** films or files bigger than `max` (34), a key that has got out (36), a page where an end must show at
-its moment (39), a dropped read seen in production (40), a file that must be taken back from someone (41), a store filled by
-agents' files no doc holds (135), a person sent a file who can't tell what they saved (189), a
-way for `anyone` to read more than files (191), strangers' asking seen to slow an app (193).
+**When:** films or files too big to be held in memory (34), a key that has got out (36), a page where an end must show
+at its moment (39), a dropped read seen in production (40), a file that must be taken back from someone (41), a store
+filled by agents' files no doc holds (135), a way for `anyone` to read more than files (191), strangers' asking seen to
+slow an app (193), people who would read a PDF and not keep it (195).
 
 ## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 71, 82, 105, 106)
 

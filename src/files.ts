@@ -27,9 +27,27 @@ export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${pa
 const NAME = /^[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 /** What a browser may show where it stands: anything else is taken down to be opened. */
 const SHOWN = /^(image|audio|video)\//;
+/** What a name may not have in it, where it is a header's and then a file's: a control character, one that turns the
+ * words round (a name could be made to look as if it ended otherwise), a quote or a slash: each, with the spaces by
+ * it, is one space. */
+const UNSAFE = /[\p{Cc}\p{Bidi_Control}"/\\\s]+/gu;
+/** The most characters of a name that are sent. */
+const LONG = 120;
 /** An hour, and a day. */
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
+
+/** How a file is let out: shown or taken down, and by what name, where its doc says one (`called`). It ends as the
+ * file does, whatever the name says. Sent twice (RFC 6266): in ASCII, and whole, which a browser takes first. */
+function disposition(how: "inline" | "attachment", called: string | null, file: string) {
+  const ext = file.slice(file.indexOf("."));
+  let name = (called ?? "").replace(UNSAFE, " ").trim();
+  if (name.toLowerCase().endsWith(ext)) name = name.slice(0, -ext.length).trim();
+  if (!name) return how;
+  name = [...name].slice(0, LONG).join("") + ext;
+  const whole = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${how}; filename="${name.replace(/[^ -~]|%/gu, "_")}"; filename*=UTF-8''${whole}`;
+}
 
 /** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, and the copy of the store
  * it is for, if it is a copy's (`copy`). */
@@ -180,6 +198,9 @@ export function files(
     if (!NAME.test(name)) return none();
     const theirs = me != null && said(me);
     if (!theirs && !said(ANYONE)) return none();
+    // called what the doc says to whom it is let out: a member's own words, or anyone's. Asked before the store is, as
+    // a copy may be closed while it answers
+    const called = on.called(theirs ? me : ANYONE, doc, `file:${name}`);
     const kept = store.file(name);
     if (!(await kept.exists())) return none();
     const type = Bun.file(name).type;
@@ -194,7 +215,7 @@ export function files(
         "x-content-type-options": "nosniff",
         // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
         "referrer-policy": "no-referrer",
-        "content-disposition": SHOWN.test(type) ? "inline" : "attachment",
+        "content-disposition": disposition(SHOWN.test(type) ? "inline" : "attachment", called, name),
       },
     });
   }

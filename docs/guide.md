@@ -235,7 +235,8 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
 
 - `PUT /file/<its name>` keeps what's sent and answers `file:<sha256>.<ext>`: its name is what's in
   it, so the same file is kept once. From this site's own pages alone, by a link, and only so big
-  (`{ max }`, 8 MiB unless said).
+  (`{ max }`, 8 MiB unless said; an app that starts `blank()` says it last: `blank(…, { max })`). One bigger than
+  `unheld`, below, is refused too, whatever `max` is; and a file is held in memory while it is kept.
 - `GET /file/<sha256>.<ext>?doc=<a doc's name>` gives it, if a thing in that doc, as the asker
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
@@ -254,6 +255,20 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
   one given only because it is said to `anyone` is `no-store`: no cache keeps it, the browser's own included, so
   it is sent whole each time it is opened, and once the view stops saying it, its address gives it to nobody (a copy
   already taken down stays where it is).
+
+- A file is called what its doc says, the `name` in the same fields as the file:
+  `json_object('file', file, 'name', name)`. It is sent in `content-disposition`, so a PDF is saved as
+  `Autumn term.pdf`, and a picture, shown still, is saved so too.
+  - It ends as the file does, whatever the name says. A control character, a character that turns words round, a
+    quote or a slash is a space in it, it is cut at 120 characters, and one that isn't ASCII goes whole in `filename*`
+    (RFC 6266).
+  - Whoever is given the file is told the name their own doc says; whoever is given it because it is said to `anyone`,
+    the one said to `anyone`.
+  - A doc that holds the file twice, under two names, calls it by the first of them in order (as SQLite sorts words:
+    capitals first), so it is the same each time. One that says no name is passed by.
+  - A doc that says no name has its file saved by its hash, `<sha256>.pdf`. The name a file was kept with isn't kept.
+  - A member's browser keeps the file for a year, and what it was called with it: a name changed since is seen by
+    whoever hasn't opened it yet.
 
 - Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
   that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and once

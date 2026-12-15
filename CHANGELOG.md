@@ -5,6 +5,15 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A file is saved by the `name` its doc says beside it (`json_object('file', file, 'name', name)`), with the file's own
+  ending, where it was saved as 64 hex digits (todo 189). It is sent in `content-disposition`, made fit for a header, and
+  whole in `filename*` (RFC 6266). It is the name said to whoever is given the file: a member's own doc's, or the one
+  said to `anyone`. Under two names in one doc, it is the first in order. A doc that says no `name` is answered as it
+  was; one that already says a `name` beside its file has it used, with nothing to change. `s.called` answers it.
+- `blank()` takes `{ max }`, the most bytes one file may be, as `files(s, store, { max })` does: an app started by it
+  could keep none over 8 MiB, and had no way to say otherwise (todo 194).
+- A PDF is still taken down, not shown in the browser, and why is said: deferred, as 195 (`docs/deferred.md`, F).
+
 ## [0.3.10] - 2026-12-15
 
 - A file that a doc says to `anyone` is given to whoever has its address (`/file/<sha256>.<ext>?doc=…`), with no link,
