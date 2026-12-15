@@ -346,3 +346,151 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
   error.mockRestore();
   db.run(`delete from kept_file where name = ?`, [name]);
 });
+
+// A library: its resources are its members', and those that are `open` are said to `anyone` too
+const library = new Database(":memory:");
+members(
+  library,
+  `create table if not exists resource (id integer primary key, file, open default 0);
+   create table if not exists bearer (token unique not null, who, label);
+   create view doc_resources (who, doc, kind, key, fields) as
+   select m.id, 'resources', 'a-resource', r.id, json_object('file', r.file) from resource r join member m;
+   create view doc_public (who, doc, kind, key, fields, sort) as
+   select 'anyone', 'public', 'a-resource', id, json_object('file', file), id from resource where open;
+   -- an app that says a link is anyone's: a person's, and an agent's
+   drop view link;
+   create view link (token, who, label) as select * from member_links union all select token, who, label from bearer;`,
+  { root: "foo" },
+);
+library.run(`insert into bearer values ('theirs', 'anyone', null), ('their-agents', 'anyone', 'bot')`);
+const shelf = catboat(library);
+const reading = Bun.serve({
+  port: 0,
+  routes: {
+    ...shelf.page("/", () => new Response(`<catboat-doc doc="public"></catboat-doc>`)),
+    ...shelf.routes,
+    ...files(shelf, folder(dir), { carried: true }),
+    "/mcp/:link": door(shelf),
+  },
+  websocket: shelf.websocket,
+});
+stops.push(() => reading.stop(true));
+/** A leaflet kept and put in the library, open to anyone or not: its file's name. */
+async function leaflet(name: string, bytes: number[], open: 0 | 1) {
+  const kept = await (await put(name, new Uint8Array(bytes), undefined, reading.url.origin)).text();
+  library.run(`insert into resource (file, open) values (?, ?)`, [kept, open]);
+  return kept.slice(5);
+}
+/** A file of the library's asked for, by whoever these headers say. */
+const ask = (name: string, asked: string, headers: Record<string, string> = {}) =>
+  fetch(`${reading.url.origin}/file/${name}${asked}`, { headers });
+const root = { cookie: "link=foo" };
+
+test("a file a doc says to `anyone` is given to whoever asks: with no link, as a member, or by what opens nothing", async () => {
+  const name = await leaflet("leaflet.pdf", [37, 80, 68, 70], 1);
+  const res = await ask(name, "?doc=public");
+  expect([res.status, await res.bytes()]).toEqual([200, new Uint8Array([37, 80, 68, 70])]);
+  // it is as safe as any: no page of this site's, and taken down, not shown; and no cache keeps it, since its view
+  // may stop saying it (review 032)
+  expect(Object.fromEntries(res.headers)).toMatchObject({
+    "content-type": "application/pdf",
+    "cache-control": "no-store",
+    "content-security-policy": "sandbox; default-src 'none'",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-disposition": "attachment",
+  });
+  const photo = await ask(await leaflet("cover.png", [137, 80, 78, 71, 7], 1), "?doc=public");
+  expect([photo.status, photo.headers.get("content-disposition")]).toEqual([200, "inline"]);
+  // a member is given it, though the doc isn't said to them
+  expect(shelf.holds(1, "public", `file:${name}`)).toBe(false);
+  expect((await ask(name, "?doc=public", root)).status).toBe(200);
+  // and what is said to them is kept by their browser, as it was
+  const own = await ask(name, "?doc=resources", root);
+  expect([own.status, own.headers.get("cache-control")]).toEqual([200, "private, max-age=31536000, immutable"]);
+  // a link or a pass that opens nothing is no worse than none
+  expect((await ask(name, "?doc=public", { cookie: "link=nobodys" })).status).toBe(200);
+  expect((await ask(name, "?doc=public&link=nobodys")).status).toBe(200);
+  expect((await ask(name, `?doc=public&pass=${"0".repeat(32)}`)).status).toBe(200);
+});
+
+test("a file no doc says to `anyone` is answered as ever, and tells a stranger nothing; nor is one no longer said", async () => {
+  const name = await leaflet("minutes.pdf", [1, 2, 3, 4], 0);
+  const shut = [401, "That link opens nothing."];
+  const none = [404, "there is no such file"];
+  // there, but not said to anyone; through another doc, one that isn't there, or none; not there; and no file's name
+  const asked = [
+    [name, "?doc=public"],
+    [name, "?doc=resources"],
+    [name, "?doc=nothing"],
+    [name, ""],
+    [`${"0".repeat(64)}.pdf`, "?doc=public"],
+    ["leaflet.pdf", "?doc=public"],
+  ] as const;
+  for (const [n, q] of asked) expect([n, q, await answer(ask(n, q))]).toEqual([n, q, shut]);
+  for (const [n, q] of asked.filter(([, q]) => q !== "?doc=resources"))
+    expect([n, q, await answer(ask(n, q, root))]).toEqual([n, q, none]);
+
+  // said to anyone, it is given; no longer said, its address gives it to nobody, and to members through their own doc
+  const say = (open: 0 | 1) => library.run(`update resource set open = ? where file = ?`, [open, `file:${name}`]);
+  say(1);
+  expect((await ask(name, "?doc=public")).status).toBe(200);
+  say(0);
+  expect(await answer(ask(name, "?doc=public"))).toEqual(shut);
+  expect(await answer(ask(name, "?doc=public", root))).toEqual(none);
+  expect((await ask(name, "?doc=resources", root)).status).toBe(200);
+  // said, and lost by the store: the same answers
+  say(1);
+  rmSync(`${dir}/${name}`);
+  expect(await answer(ask(name, "?doc=public"))).toEqual(shut);
+  expect(await answer(ask(name, "?doc=public", root))).toEqual(none);
+  library.run(`delete from resource where file = ?`, [`file:${name}`]);
+});
+
+test("`anyone` reads files and nothing else, and is nobody's who: not a member's, nor a link's", async () => {
+  const at = reading.url.origin;
+  const theirs = { cookie: "link=theirs" };
+  // it keeps no file
+  for (const headers of [{}, theirs])
+    expect(await answer(put("a.png", picture, headers, at))).toEqual([401, "That link opens nothing."]);
+  // it opens no doc: its socket is shut, with no link, and by a link said to be anyone's
+  for (const [headers, words] of [
+    [{}, "You need your link to come in."],
+    [theirs, "That link opens nothing."],
+  ] as const) {
+    const ws = new WebSocket(`${at.replace("http", "ws")}/live`, { headers } as never);
+    const heard: unknown[] = [];
+    ws.onmessage = (e) => heard.push(e.data);
+    ws.onopen = () => ws.send(JSON.stringify({ open: "public" }));
+    const shut = await new Promise<CloseEvent>((done) => (ws.onclose = done));
+    expect([shut.code, shut.reason, heard]).toEqual([4401, words, []]);
+  }
+  // such a link signs nobody in, its page is filled with nothing, and its agent's opens no door
+  expect((await fetch(`${at}/in/theirs`, { redirect: "manual" })).status).toBe(401);
+  expect(await (await fetch(at, { headers: theirs })).text()).toBe(`<catboat-doc doc="public"></catboat-doc>`);
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
+  expect((await fetch(`${at}/mcp/their-agents`, { method: "POST", body })).status).toBe(401);
+  expect([shelf.who("theirs"), shelf.who("their-agents", true)]).toEqual([null, null]);
+  // and a member's who is a number
+  expect(() => library.run(`insert into member (id, name) values ('anyone', 'Anyone')`)).toThrow();
+});
+
+test("a file said only to `anyone` is held: the sweep leaves it", async () => {
+  // no doc of a member's: its members gone from the doc, only `anyone` is said it
+  const name = await leaflet("only.pdf", [5, 6, 7], 1);
+  const only = new Database(":memory:");
+  members(
+    only,
+    `create view doc_public (who, doc, kind, key, fields) as
+     select 'anyone', 'public', 'a-resource', 1, json_object('file', 'file:${name}');`,
+    { root: "foo" },
+  );
+  const s = catboat(only);
+  files(s, folder(dir), { after: 1e15 });
+  const loose = `${"2".repeat(64)}.pdf`;
+  only.run(`insert into kept_file values (?, 1, 3, 0, 0), (?, 1, 3, 0, 0)`, [name, loose]);
+  files(s, folder(dir), { after: 0 });
+  await Bun.sleep(5);
+  expect(only.query(`select name, unheld from kept_file`).all()).toEqual([{ name, unheld: null }]);
+  expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
+});

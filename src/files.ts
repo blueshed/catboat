@@ -1,11 +1,12 @@
 // Files. A thing holds one by its name, `file:<sha256>.<ext>`, one of its fields like any other; and a file
 // is let out through a doc that holds it, to whoever that doc is said to. So who reads a file is
-// the view's to say, as who reads anything is. Where files are kept is a store: a folder (`folder(path)`), or
-// S3 (`Bun.s3`, or an `S3Client` of your own). Each file kept is recorded, by whom and when: one that no doc holds
-// counts against its keeper, so far and no further, and a day after it was last held (or kept) it is swept away.
+// the view's to say, as who reads anything is: said to `anyone`, it is let out to whoever asks, with no link.
+// Where files are kept is a store: a folder (`folder(path)`), or S3 (`Bun.s3`, or an `S3Client` of your own).
+// Each file kept is recorded, by whom and when: one that no doc holds counts against its keeper, so far and no
+// further, and a day after it was last held (or kept) it is swept away.
 import type { BunRequest } from "bun";
 
-import { type Catboat, here, linkOf, type Who } from "./catboat.ts";
+import { ANYONE, type Catboat, here, linkOf, type Who } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -75,6 +76,7 @@ export function files(
   { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = DAY } = {},
 ) {
   const no = (status: number, words: string) => new Response(words, { status });
+  const shut = () => no(401, "That link opens nothing.");
   const { db } = s;
   // a file was swept a day after it was kept, if no doc held it then: one a view stopped saying for a moment went
   // (todo 109)
@@ -169,19 +171,24 @@ export function files(
     return new Response(`file:${name}`, { status: 201 });
   }
 
-  /** A file, through a doc that holds it (`?doc=…`), as the store (or its copy, `on`) says the doc: not there, or
-   * not theirs, is the one answer. */
-  async function give(req: BunRequest<"/file/:name">, me: string | number, doc: string, on = s) {
+  /** A file, through a doc that holds it (`?doc=…`), as the store (or its copy, `on`) says the doc: to them, or to
+   * anyone. Not there, or not theirs, is the one answer; and whoever has no link (`me`, null) is told that alone. */
+  async function give(req: BunRequest<"/file/:name">, me: Who | null, doc: string, on = s) {
     const { name } = req.params;
-    if (!NAME.test(name) || !on.holds(me, doc, `file:${name}`)) return no(404, "there is no such file");
+    const none = () => (me == null ? shut() : no(404, "there is no such file"));
+    const said = (who: Who) => on.holds(who, doc, `file:${name}`);
+    if (!NAME.test(name)) return none();
+    const theirs = me != null && said(me);
+    if (!theirs && !said(ANYONE)) return none();
     const kept = store.file(name);
-    if (!(await kept.exists())) return no(404, "there is no such file");
+    if (!(await kept.exists())) return none();
     const type = Bun.file(name).type;
     return new Response(kept.stream(), {
       headers: {
         "content-type": type,
-        // its name is its content: it never changes, so the browser that has it needn't ask again
-        "cache-control": "private, max-age=31536000, immutable",
+        // its name is its content: it never changes, so the browser that has it needn't ask again. One said to
+        // anyone is kept by no cache: once its view stops saying it, it is nobody's
+        "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-store",
         // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
         "content-security-policy": "sandbox; default-src 'none'",
         "x-content-type-options": "nosniff",
@@ -194,7 +201,8 @@ export function files(
 
   return {
     /** `/file/:name`: PUT keeps a file and answers its name; GET, with `?doc=…`, gives one that doc
-     * holds. Who asks is the browser's link, the page's own carried one (`?link=…`), or a pass (`?pass=…`). */
+     * holds, to them or to anyone. Who asks is the browser's link, the page's own carried one (`?link=…`), or a
+     * pass (`?pass=…`). */
     "/file/:name"(req: BunRequest<"/file/:name">) {
       const at = new URL(req.url).searchParams;
       // who asks: a pass (an agent's, or a frame's trying an assembly, for a while), or the browser's link, or
@@ -208,10 +216,11 @@ export function files(
             held && held.until > Date.now() && held.holds()
             ? held.who
             : null;
-      if (me == null) return no(401, "That link opens nothing.");
+      // a pass that opens nothing is no pass: what is said to anyone is asked of the store, not of the pass's copy
+      if (req.method === "GET") return give(req, me, at.get("doc") ?? "", me == null ? s : held?.copy);
+      if (me == null) return shut();
       if (req.method === "PUT")
         return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : keep(req, me);
-      if (req.method === "GET") return give(req, me, at.get("doc") ?? "", held?.copy);
       return new Response("a file is GET or PUT", { status: 405, headers: { allow: "GET, PUT" } });
     },
   };

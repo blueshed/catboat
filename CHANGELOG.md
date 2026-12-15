@@ -5,6 +5,18 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A file that a doc says to `anyone` is given to whoever has its address (`/file/<sha256>.<ext>?doc=…`), with no link,
+  so an app can share a leaflet with someone who isn't a member, by its SQL alone. It is `no-store`, not kept
+  for a year as a member's is, so it stops being given once the view stops saying it. `anyone` reads files and nothing
+  else: a link an app's `link` view says is `anyone`'s opens nothing. Any other file is answered as it was. A file taken
+  down is still named by its hash: deferred, as 189 (`docs/deferred.md`, F).
+- Review 032 (of the above), its four findings: a public file is `no-store`, where `private, no-cache` left a copy in
+  the browser and sent it whole each time all the same (todo 190); `anyone` is said in the `catboat` skill's
+  `reference/query.md`, which blank's door serves too, and not in `src/assemblies.md`, in
+  `reference/members-and-links.md`, and under Files in `docs/spec.md` (192). Two are limits kept, in
+  `docs/deferred.md`, F: `doc_code`'s rows for `anyone`, which nothing reaches (191), and a view asked by whoever has no
+  link (193).
+
 ## [0.3.9] - 2026-12-14
 
 - Review 031 (of `b455a01`, an app grown from blank) and its addendum, all five findings mended (todos 184–188):

@@ -52,6 +52,7 @@ select token, 'customer/' || id, null from customer;
   link (`carried: true`).
 - Say a link with `unseal(token)`: `'/customer?link=' || unseal(c.token)`.
 - Tell an agent no link: `'path', iif(u.who glob 'agent/*', null, …)`.
+- No link is `anyone`'s, the who a public file is said to ([query](query.md#a-docs-view)): one said to be opens nothing.
 - `s.who(link)` asks whose a person's or a customer's link is. `s.who(link, true)` asks for an agent's link. Each
   kind of link opens only its own way in.
 

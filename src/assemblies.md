@@ -18,7 +18,7 @@ This app is grown from blank by assemblies kept in its store, and you may write 
 (what is kept, what is said and what a write means, in SQL, with a description of the change for agents in its
 `skill` doc), web components (what is run, in js) and, if it needs them, styles (how it looks, in css), and nothing
 else. Write it whole: everything one thing needs, in one call, with what it
-does in words, for the person who approves it.
+does in words, and what it makes public, for the person who approves it.
 
 - `code`: the app as it stands, what every page is drawn with: its migrations, web components and styles that are
   everyone's, each by its name, a thing of its kind (`a-migration`, `a-component`, `a-style`: its key is its name;
@@ -95,6 +95,4 @@ names it adds or changes, and a name whose code is `""` takes that one away.
   stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
 - An assembly becomes everyone's when a person approves it, at their page. You can't.
 
-How each part of an assembly is written follows: its SQL (the query, then what a write means and how one is
-refused), its web components, the page and its look, and the patterns a game or a board is made of. Read them before
-you write; each is what an app built on catboat anywhere is built by.
+How each part of an assembly is written follows: read it before you write.

@@ -240,6 +240,21 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
   sees it, holds that name. Not there, and not yours, are the one answer. It is never this site's own
   page: it runs nothing, it is what its name says, and what isn't a picture or a sound is taken down,
   not shown.
+- A file said to `anyone` is given to whoever asks, through the doc that says it: with no link, or one that opens
+  nothing, as with one that does. The app says so in SQL, and nowhere else:
+
+  ```sql
+  create view doc_public (who, doc, kind, key, fields, sort) as
+  select 'anyone', 'public', 'a-resource', id, json_object('file', file), id from resource where file is not null;
+  ```
+
+  Its address is `/file/<sha256>.<ext>?doc=public`. `anyone` reads files and nothing else: it is no member's who,
+  and a link an app says is `anyone`'s opens nothing. A file not said to it is answered 401 to whoever has no link,
+  there or not, so a stranger is told of none. A file said to whoever asks is kept by their browser for a year;
+  one given only because it is said to `anyone` is `no-store`: no cache keeps it, the browser's own included, so
+  it is sent whole each time it is opened, and once the view stops saying it, its address gives it to nobody (a copy
+  already taken down stays where it is).
+
 - Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
   that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and once
   no doc has held it for a while (`{ after }`, a day unless said; kept again, from then) it is swept away: at a

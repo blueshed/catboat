@@ -12,6 +12,9 @@ import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
+/** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
+ * its own, whatever an app's `link` says. */
+export const ANYONE = "anyone";
 export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
 export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 /** A thing told to whoever has its doc open (`delta`). */
@@ -244,11 +247,13 @@ export function catboat(db: Database, secret?: string) {
   /** What hears a page's messages before catboat does (`hear`). */
   const hearers: Hearer[] = [];
 
-  /** Whose a link is, by how it's kept (sealed), or null. */
+  /** Whose a link is, by how it's kept (sealed), or null: never `ANYONE`'s. */
   const whose = (kept: string, agent = false) =>
     db
-      .query<{ who: Who }, [string, number]>(`select who from link where token = ? and (label is not null) = ?`)
-      .get(kept, agent ? 1 : 0)?.who ?? null;
+      .query<{ who: Who }, [string, number, string]>(
+        `select who from link where token = ? and (label is not null) = ? and who <> ?`,
+      )
+      .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null;
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);

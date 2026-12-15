@@ -72,6 +72,9 @@ union all
   `customer/VINET`. Say it alike in each, and a write to it is heard in both.
 - Order a list in a subquery (`orders` above), or add a sixth column `sort`: the doc opens and fills in `sort` order
   across branches, and a thing whose `sort` changes moves on the page. Without `sort`, order is whatever the branches give.
+- A file a doc says to `anyone` is public: with a `doc_public` of `select 'anyone', 'public', 'a-leaflet', id,
+  json_object('file', file) from leaflet`, whoever has the address `/file/<its name, without file:>?doc=public` opens
+  it, with no link. No member sees that doc: say the address in one of theirs.
 - Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.

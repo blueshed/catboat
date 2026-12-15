@@ -472,6 +472,57 @@ test("a file is kept with the page's own link in its address, as a carried page 
   expect((await fetch(`${at}/file/a.png?link=nobody`, { method: "PUT", body: new Uint8Array([1]) })).status).toBe(401);
 });
 
+test("a library: a leaflet its assembly says to `anyone` is given to whoever has its address, once it is approved", async () => {
+  const at = `http://localhost:${server.port}`;
+  const put = { method: "PUT", body: new Uint8Array([37, 80, 68, 70]) };
+  const file = await (await fetch(`${at}/file/leaflet.pdf?link=foo`, put)).text();
+  // whoever asks, with no link, or with a pass
+  const ask = async (pass = "") => (await fetch(`${at}/file/${file.slice(5)}?doc=public${pass}`)).status;
+  const code = {
+    "library.sql": `
+      create table if not exists resource (id integer primary key, file);
+      create view doc_library (who, doc, kind, key, fields) as
+      select m.id, 'library', 'a-resource', r.id, json_object('file', r.file) from resource r join member m;
+      create trigger keep_resource instead of insert on doc_library when new.kind = 'a-resource' begin
+        insert into resource (file) values (new.fields ->> 'file');
+      end;
+      create trigger drop_resource instead of delete on doc_library begin
+        delete from resource where id = old.key;
+      end;
+      create view doc_public (who, doc, kind, key, fields, sort) as
+      select 'anyone', 'public', 'a-resource', id, json_object('file', file), id from resource where file is not null;`,
+  };
+  const says = "A library, its leaflets open to anyone.";
+  const told = await agent("add_thing", { doc: "assemblies", kind: "an-assembly", fields: { says, code } });
+  expect(await tried(told)).toStartWith("It runs on a copy of the store");
+  const [{ key, fields }] = JSON.parse(told);
+
+  // tried, and a leaflet put in the copy: its frame reads it by its pass, and nobody else does
+  const heard: Record<string, any>[] = [];
+  const hear = (e: Event) => heard.push((e as CustomEvent).detail);
+  addEventListener("try", hear);
+  const say = (m: object) => $<CatboatDoc>("#assemblies").say({ try: key, ...m });
+  await say({ open: "library" });
+  await say({ doc: "library", kind: "a-resource", fields: { file }, mark: 1 });
+  await until(() => heard.some((m) => m.done === 1), "the leaflet, in the copy");
+  const pass = `&pass=${heard.find((m) => m.pass)!.pass}`;
+  expect([await ask(pass), await ask()]).toEqual([200, 401]);
+  // its frame closed, its pass opens nothing
+  await say({ shut: 1 });
+  removeEventListener("try", hear);
+  while ((await ask(pass)) !== 401) await Bun.sleep(5);
+
+  // approved, a leaflet a member puts there is anyone's, whatever they come with; taken away, it is nobody's
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: fields.version } });
+  expect(await ask()).toBe(401);
+  s.write(1, { doc: "library", kind: "a-resource", fields: { file } });
+  expect([await ask(), await ask("&link=foo"), await ask("&link=nobody"), await ask(pass)]).toEqual([
+    200, 200, 200, 200,
+  ]);
+  s.write(1, { doc: "library", kind: "a-resource", key: 1, fields: null });
+  expect([await ask(), await ask("&link=foo")]).toEqual([401, 404]);
+});
+
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
   const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
   expect(again.writer).toBe(writer);

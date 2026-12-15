@@ -39,6 +39,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | doc         | what a page opens, named `order/10248`: its query's word, then which one. Its query answers it for each who, as they may see it: its things, as JSON          | the browser's `document`          |
 | who         | the person a link says someone is                                                                                                                             |                                   |
+| anyone      | the who a doc says a file to for whoever asks, with a link or none: it reads files, and nothing else                                                          | a member; a link's who            |
 | thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
 | kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
 | key         | which one of its kind it is                                                                                                                                   | HTML's `id`                       |
@@ -287,7 +288,8 @@ These take part in the loops at the phases named, and give no phase anything it 
   message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
   writes an assembly (building 2), and never approves one (building 5).
 - **Files** (`files`): a field holds a file's name, `file:<sha256>.<ext>`, its content's hash; a file is kept by
-  someone with a link, no larger than the app allows, and let out to whoever's doc holds it (runtime 2). One no
+  someone with a link, no larger than the app allows, and let out to whoever's doc holds it, or to whoever asks, where
+  a doc says it to `anyone` (runtime 2). One no
   doc holds counts against who kept it, and is swept a while after. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
 - **The trail** (`trail`): an optional record of every write that changed the store, kept in the same transaction
