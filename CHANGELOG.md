@@ -5,6 +5,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-15
+
+- Review 033 (Claude, of `d12d9e9`): no findings.
 - A file is saved by the `name` its doc says beside it (`json_object('file', file, 'name', name)`), with the file's own
   ending, where it was saved as 64 hex digits (todo 189). It is sent in `content-disposition`, made fit for a header, and
   whole in `filename*` (RFC 6266). It is the name said to whoever is given the file: a member's own doc's, or the one
