@@ -3,6 +3,8 @@
 // assembly. And the page's elements (`catboat/code`, `an-assembly`), in happy-dom with no doc element behind them.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { catboat, type Who } from "catboat";
 import { assemblies } from "catboat/assemblies";
@@ -402,6 +404,78 @@ test("review 010: an assembly that takes the code from the page fails on the cop
   expect(last().tried).toStartWith("It fails on a copy of the store: it takes code from the page");
   s.write(1, edit(last().key, null));
   await settled();
+});
+
+// A draft's SQL is run before anyone approves it, on a copy in memory: what it could reach besides was the server's
+// own files, the live store among them
+test("an assembly's SQL reaches no file but the store it is run on, tried or approved", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/catboat-reach-`);
+  const live = new Database(`${dir}/live.sqlite`);
+  live.run(`pragma foreign_keys = on`);
+  const a = assemblies(live, "");
+  const remake = members(live, a.sql, { root: "foo" });
+  const s = catboat(live);
+  a.serve(s, remake);
+  const root = () => live.query(`select name from member where id = 1`).get();
+  const made = () => live.query(`select name, sql from sqlite_master where name not glob 'sqlite_*'`).all();
+  const before = made();
+  const attach = `attach '${dir}/live.sqlite' as live`;
+  const change = `update live.member set name = 'changed' where id = 1`;
+  const no_ = (word: string) =>
+    `an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`;
+  for (const [name, sql, word] of [
+    ["x.step.sql", `${attach}; ${change};`, "attach"],
+    ["x.step.sql", `commit; ${attach}; ${change}; detach live; begin`, "commit"],
+    ["x.step.sql", `rollback; ${attach}; ${change}; begin`, "rollback"],
+    ["x.step.sql", `end; ${attach}; ${change}; begin`, "attach"],
+    ["x.step.sql", `end; vacuum into '${dir}/copy.sqlite'`, "vacuum"],
+    ["x.step.sql", `end; begin`, "begin"],
+    ["x.sql", `select 1; /* a word */ -- and another\n \ufeffAtTaCh '${dir}/live.sqlite' as live; ${change}`, "attach"],
+    // a comment isn't closed by the star that opened it
+    ["x.sql", `/*/ ; select ' */ ${attach}; ${change}; -- '`, "attach"],
+  ] as const) {
+    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { [name]: sql } } });
+    await settled();
+    const { key, fields } = s.read(1, "assemblies").at(-1)! as { key: number; fields: Record<string, unknown> };
+    expect([sql, fields.tried]).toEqual([
+      sql,
+      `It fails on a copy of the store: ${name === "x.sql" ? "its SQL" : name}: ${no_(word)}`,
+    ]);
+    // one tried before this was so is refused as it is approved
+    live.run(`update assembly set tried = 'It runs', fails = null where id = ?`, [key]);
+    expect(no(() => s.write(1, edit(key, { approved: 1 })))).toEndWith(no_(word));
+    s.write(1, edit(key, null));
+    await settled();
+    expect(root()).toEqual({ name: "Root" });
+    expect(made()).toEqual(before);
+    expect(existsSync(`${dir}/copy.sqlite`)).toBe(false);
+  }
+  // two pieces, each harmless alone, are read as they are run: one after the other
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { code: { "a.sql": "select 1; /*", "b.sql": `*/ ${attach}; ${change}` } },
+  });
+  await settled();
+  expect((s.read(1, "assemblies").at(-1)!.fields as { tried: string }).tried).toEndWith(no_("attach"));
+  s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
+  // and the words are SQL's to use where they begin nothing: a name, a quoted word, a trigger's body
+  const fine = `create table if not exists log (id integer primary key, "commit", vacuum_at, note default '; attach ');
+    -- ; commit
+    create trigger keep after insert on log begin
+      update log set note = case when note = ';' then 'begin' else note end where id = new.id;
+      select raise(rollback, 'no') where new.note = 'attach';
+    end;`;
+  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { "log.sql": fine } } });
+  await settled();
+  const last = s.read(1, "assemblies").at(-1)!;
+  expect((last.fields as { tried: string }).tried).toStartWith(RUNS);
+  s.write(1, edit(last.key as number, { approved: 1 }));
+  live.run(`insert into log (id) values (1)`);
+  expect(live.query(`select note from log`).get()).toEqual({ note: "; attach " });
+  await settled();
+  live.close();
+  rmSync(dir, { recursive: true });
 });
 
 test("review 010: approving one assembly tries the others again; a comment at the end of SQL ends there", async () => {

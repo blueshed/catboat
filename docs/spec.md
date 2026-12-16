@@ -243,7 +243,8 @@ opens anything there: made everyone's as approving it would, then started again.
 is, and until then it isn't approved. What it did is said beside it (`tried`): that it runs, or
 how it fails, in words; the rows each table lost or gained, and the tables new. It fails on a web component that
 doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
-circle; on a thing a doc says twice differently; on a row pointing at one that isn't there; and where the store
+circle; on SQL that would reach a file beside the store, or end its transaction (an approval refuses it too); on a thing a
+doc says twice differently; on a row pointing at one that isn't there; and where the store
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
 fail it. The copy seals by a secret of its own, so nothing sealed in the store opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said

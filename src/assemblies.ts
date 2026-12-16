@@ -27,6 +27,7 @@ import { type Catboat, catboat, No, type Socket, viewOf, type Who, type Write } 
 import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import { type Script, script } from "./script.ts";
+import { begins } from "./sql.ts";
 import { health } from "./touched.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -65,6 +66,19 @@ const written = (on: Database, words: string) => {
       .get(quoted) != null
   );
 };
+
+/** How a statement begins that ends the transaction an assembly is run in, or reaches a file beside its store: a trial is
+ * of SQL nobody has approved, and the live store is one such file. `end` isn't here, as a trigger ends with it: alone it
+ * leaves a transaction that can't be committed, and the trial fails. */
+const BARRED = ["attach", "vacuum", "begin", "commit", "rollback"];
+
+/** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of those. */
+function own(code: string) {
+  const word = begins(code).find((w) => BARRED.includes(w));
+  if (word)
+    throw new Error(`an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`);
+  return code;
+}
 
 /** What SQLite said of a fault, in words a writer may read: a trial runs a draft's SQL over every member's rows,
  * and SQL can put any value it reads in a rule's words (`raise`) or in what SQLite quotes back (a JSON path), so
@@ -227,7 +241,7 @@ export function assemblies(db: Database, sql: string) {
       )
       .all(assembly)) {
       try {
-        on.run(code);
+        on.run(own(code));
       } catch (e) {
         throw new No(`${name}: ${fit(on, e)}`);
       }
@@ -238,6 +252,7 @@ export function assemblies(db: Database, sql: string) {
   /** Make what is said, and what a write means, again: an assembly's migration that fails is said by its name. */
   function again(remake: Remake, on: Database) {
     try {
+      own(live(on));
       remake(on);
     } catch (e) {
       throw new No(`its SQL: ${fit(on, e)}`);

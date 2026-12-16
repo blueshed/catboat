@@ -6,6 +6,8 @@
 // trigger here notes (`data_version`).
 import type { Database } from "bun:sqlite";
 
+import { past } from "./sql.ts";
+
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const COLUMNS = "who, doc, kind, key, fields";
 
@@ -18,14 +20,8 @@ export function cut(sql: string): { parts: string[]; why?: string } {
   let body = -1;
   for (let i = 0; i < sql.length;) {
     const c = sql[i]!;
-    if (c === "'" || c === '"' || c === "`" || c === "[") {
-      const close = c === "[" ? "]" : c;
-      i = sql.indexOf(close, i + 1);
-      // a quote said twice is one quote inside, and the words go on
-      while (i >= 0 && close !== "]" && sql[i + 1] === close) i = sql.indexOf(close, i + 2);
-      i = i < 0 ? sql.length : i + 1;
-    } else if (sql.startsWith("--", i)) i = sql.includes("\n", i) ? sql.indexOf("\n", i) + 1 : sql.length;
-    else if (sql.startsWith("/*", i)) i = sql.includes("*/", i) ? sql.indexOf("*/", i) + 2 : sql.length;
+    const end = past(sql, i);
+    if (end > i) i = end;
     else if (c === "(") (depth++, i++);
     else if (c === ")") (depth--, i++);
     else if (/[A-Za-z_]/.test(c)) {

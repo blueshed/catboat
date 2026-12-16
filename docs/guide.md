@@ -327,7 +327,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   of its rows written as it is and undone, and each part that reads it asked for one doc. One that fails isn't approved until it is written again. A draft's SQL
   runs over every member's rows there, so the copy seals by a throwaway secret, and the words say only what the
   SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
-  doesn't say".
+  doesn't say". Its SQL is read before it is run, tried or approved: a statement that begins `attach`, `vacuum`,
+  `begin`, `commit` or `rollback` is refused, as the first two reach a file beside the store (the live store is one, and a
+  draft is run before anyone approves it), and the rest end the transaction it is run in.
 - **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a frame of no
   origin of its own (`sandbox="allow-scripts allow-forms"`: its scripts run and its forms and dialogs answer), over the page: what the assembly runs there can't reach the page,
   its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the

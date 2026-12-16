@@ -5,6 +5,11 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- An assembly's SQL reaches no file but the store it is run on (todo 197). A draft is run on a copy in memory before anyone
+  approves it, and its SQL could `attach` the live store by its path, write to it, and take its views away; or end its
+  transaction and write a copy of the store to a file. A statement that begins `attach`, `vacuum`, `begin`, `commit` or
+  `rollback` is refused now, tried or approved. What was approved before is run at a start as it was. SQL is read past its
+  quoted words and comments in one place, `src/sql.ts`, where a view cut into its parts took `/*/` for a whole comment.
 - A file no doc holds is kept for good, where it was swept after a day: something uploaded and not yet used was gone
   the day after. `SWEEP_FILES` (`.env.example`) says how many days one is kept before it is swept, and what isn't a
   number of days stops the start. An app that relied on the sweep has to say it. The 64 MiB one person may keep that no
