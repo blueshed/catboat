@@ -40,7 +40,8 @@ const DAY = 24 * HOUR;
 /** How long a file no doc holds is kept before it is swept: the days SWEEP_FILES says, or for good, unsaid. */
 function wait(days = process.env.SWEEP_FILES) {
   if (!days) return Infinity;
-  if (!(Number(days) > 0)) throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
+  if (!(Number(days) > 0 && Number.isFinite(Number(days))))
+    throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
   return Number(days) * DAY;
 }
 

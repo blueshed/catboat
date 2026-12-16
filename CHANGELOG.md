@@ -5,6 +5,13 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Review 034 (Gemini, of `a068b45`) and its four findings mended. An assembly's SQL is refused, tried or approved,
+  where a statement begins `end` (a trigger's own `end` aside), `savepoint` or `release`: `end; savepoint s;` kept
+  what it had written though the approval was refused after it (todo 198). Or `pragma`: some set the server's SQLite,
+  for the live store too (todo 199). Or a comment `/*` is left open, which took in the assemblies' own rules run after
+  it (todo 200). `SWEEP_FILES=Infinity` stops the start, as any other number of days that isn't one does; and
+  `docs/create.md` speaks of live blank no more, and lists `SWEEP_FILES` among the template's settings, which a
+  release now puts in its `.env.example` (todo 201).
 - A plan for signing in with an organisation's accounts and their second factor, in place of a link (`docs/sign-in.md`,
   196 in `docs/deferred.md`). It keeps who someone is in a file of its own, as an approved assembly's SQL can open a link,
   or make one. No code is changed.

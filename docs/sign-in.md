@@ -51,7 +51,9 @@ a row can't be made up or given to someone else, though one could still be taken
 view. The calls that ask are few: the filled page, the socket as it opens, each message, each publish, and a file.
 
 Where it is given, the `link` view may still say an app's own guests (a customer's link), and nothing else: a row of it
-for a member, or a member's agent, opens nothing. What opens as a guest is still the app's SQL to say.
+for a member, or a member's agent, opens nothing. Which who is a member's is read from the `member` and `member_link` tables,
+not from a view such as `asks`, which an approved assembly could make again as it can `link`.
+What opens as a guest is still the app's SQL to say.
 
 ### 2. The sign-in file
 

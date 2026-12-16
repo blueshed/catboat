@@ -67,12 +67,13 @@ const written = (on: Database, words: string) => {
   );
 };
 
-/** How a statement begins that ends the transaction an assembly is run in, or reaches a file beside its store: a trial is
- * of SQL nobody has approved, and the live store is one such file. `end` isn't here, as a trigger ends with it: alone it
- * leaves a transaction that can't be committed, and the trial fails. */
-const BARRED = ["attach", "vacuum", "begin", "commit", "rollback"];
+/** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
+ * its store: a file beside it (the live store is one), or the server's SQLite, which a pragma may set for every store
+ * it holds. A trial is of SQL nobody has approved. The `end` a trigger closes with isn't a statement (`begins`). */
+const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savepoint", "release", "pragma"];
 
-/** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of those. */
+/** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of those, or a
+ * comment is left open, which would take in what is run after it. */
 function own(code: string) {
   const word = begins(code).find((w) => BARRED.includes(w));
   if (word)

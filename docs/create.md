@@ -48,7 +48,7 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
   (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `TRAIL`, `PORT`, `BLANK`, `FILES`,
-  `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
+  `SWEEP_FILES`, `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
 - `README.md`: starting it, giving an agent the door, and getting in on Railway.
 
@@ -78,8 +78,7 @@ One service, from the template repo:
   | `WRITER_TOKEN` | `${{secret(32)}}`    | the agent's door, `/mcp/<WRITER_TOKEN>`, that writes assemblies        |
   | `LINK_KEY`     | `${{secret(32)}}`    | links sealed in the store (unsaid, they are kept as they are)          |
 
-  `${{secret(32)}}` is a Railway template function: each deploy gets its own random value. Live blank sets no
-  `LINK_KEY`; a template should.
+  `${{secret(32)}}` is a Railway template function: each deploy gets its own random value.
 
 ### How it was made
 

@@ -21,14 +21,20 @@ export function past(sql: string, i: number) {
   return i;
 }
 
-/** The word each statement begins with, as a trigger's own do inside it. */
+/** The word each statement begins with, as a trigger's own do inside it; the `end` that closes a trigger begins
+ * none. A comment left open is refused: SQLite reads it to the end, and what is put after it would be read as one. */
 export function begins(sql: string) {
   const words: string[] = [];
   let fresh = true;
+  // the first words of this statement, and whether it makes a trigger, whose body holds no `end` but its own
+  let said = "";
+  let trigger = false;
   for (let i = 0; i < sql.length;) {
     const end = past(sql, i);
     const c = sql[i]!;
     if (end > i) {
+      if (sql.startsWith("/*", i) && sql.indexOf("*/", i + 2) < 0)
+        throw new Error("a comment `/*` is never closed by `*/`");
       // a comment is between words; a quoted word is one
       if (c !== "-" && c !== "/") fresh = false;
       i = end;
@@ -36,7 +42,12 @@ export function begins(sql: string) {
     else if (/\s/.test(c)) i++;
     else {
       const word = /^[A-Za-z_]+/.exec(sql.slice(i, i + 32))?.[0] ?? c;
-      if (fresh) words.push(word.toLowerCase());
+      const w = word.toLowerCase();
+      if (fresh) said = w;
+      else if (said.length < 24) said += ` ${w}`;
+      if (fresh && trigger && w === "end") trigger = false;
+      else if (fresh) words.push(w);
+      else if (/^create (temp |temporary )?trigger$/.test(said)) trigger = true;
       fresh = false;
       i += word.length;
     }

@@ -328,7 +328,8 @@ test("a file nothing holds is kept for good, unless SWEEP_FILES says how many da
     await start("1");
     expect(await there()).toEqual([false, true]);
     // what isn't a number of days stops the start, and says so
-    for (const days of ["0", "-1", "yes"]) await expect(start(days)).rejects.toThrow("SWEEP_FILES is a number of days");
+    for (const days of ["0", "-1", "yes", "Infinity"])
+      await expect(start(days)).rejects.toThrow("SWEEP_FILES is a number of days");
   } finally {
     if (before === undefined) delete process.env.SWEEP_FILES;
     else process.env.SWEEP_FILES = before;

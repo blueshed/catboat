@@ -67,6 +67,7 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 - `package.json`: `"version": "<n>"`, and `"catboat": "github:blueshed/catboat#v<n>"`.
 - `bun install`: `bun.lock` names the new tag's id.
 - `README.md`: the logo read at the tag (`catboat/v<n>/docs/artwork`, three times).
+- `.env.example`: each setting docs/create.md lists for it, said as this repo's `.env.example` says it.
 - Walk it as a visitor, before it is pushed: a copy of its tracked files in a fresh folder in the scratchpad,
   `bun install --frozen-lockfile`, and docs/create.md's checklist: catboat at `<n>` and no `@happy-dom` in
   `node_modules`, `bun check`, started on a port of its own (its link and door are secret: never print them),

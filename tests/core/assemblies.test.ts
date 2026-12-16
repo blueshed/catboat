@@ -421,15 +421,25 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   const before = made();
   const attach = `attach '${dir}/live.sqlite' as live`;
   const change = `update live.member set name = 'changed' where id = 1`;
+  const mine = `update member set name = 'changed' where id = 1`;
   const no_ = (word: string) =>
     `an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`;
   for (const [name, sql, word] of [
     ["x.step.sql", `${attach}; ${change};`, "attach"],
     ["x.step.sql", `commit; ${attach}; ${change}; detach live; begin`, "commit"],
     ["x.step.sql", `rollback; ${attach}; ${change}; begin`, "rollback"],
-    ["x.step.sql", `end; ${attach}; ${change}; begin`, "attach"],
-    ["x.step.sql", `end; vacuum into '${dir}/copy.sqlite'`, "vacuum"],
-    ["x.step.sql", `end; begin`, "begin"],
+    ["x.step.sql", `end; ${attach}; ${change}; begin`, "end"],
+    ["x.step.sql", `vacuum into '${dir}/copy.sqlite'`, "vacuum"],
+    ["x.step.sql", `${mine}; begin`, "begin"],
+    // ended, what was written before is kept whatever comes after (review 034, finding 1)
+    ["x.step.sql", `${mine}; end; savepoint s`, "end"],
+    ["x.step.sql", `${mine}; end`, "end"],
+    ["x.step.sql", `create trigger t after insert on member begin select 1; end; end; savepoint s; ${mine}`, "end"],
+    ["x.sql", `create table trigger (x); end; savepoint s; ${mine}`, "end"],
+    ["x.step.sql", `savepoint s; ${mine}; release s`, "savepoint"],
+    ["x.step.sql", `release s`, "release"],
+    // a pragma may set the server's SQLite, for the live store too (finding 2)
+    ["x.sql", `pragma soft_heap_limit = 1024`, "pragma"],
     ["x.sql", `select 1; /* a word */ -- and another\n \ufeffAtTaCh '${dir}/live.sqlite' as live; ${change}`, "attach"],
     // a comment isn't closed by the star that opened it
     ["x.sql", `/*/ ; select ' */ ${attach}; ${change}; -- '`, "attach"],
@@ -449,6 +459,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     expect(root()).toEqual({ name: "Root" });
     expect(made()).toEqual(before);
     expect(existsSync(`${dir}/copy.sqlite`)).toBe(false);
+    expect(live.query(`pragma soft_heap_limit`).get()).toEqual({ soft_heap_limit: 0 });
   }
   // two pieces, each harmless alone, are read as they are run: one after the other
   s.write(1, {
@@ -458,6 +469,13 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   });
   await settled();
   expect((s.read(1, "assemblies").at(-1)!.fields as { tried: string }).tried).toEndWith(no_("attach"));
+  s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
+  // and a comment left open would take in what is run after it, the assemblies' own rules (finding 3)
+  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { "z.sql": "select 1; /*" } } });
+  await settled();
+  expect((s.read(1, "assemblies").at(-1)!.fields as { tried: string }).tried).toBe(
+    "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
+  );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
   // and the words are SQL's to use where they begin nothing: a name, a quoted word, a trigger's body
   const fine = `create table if not exists log (id integer primary key, "commit", vacuum_at, note default '; attach ');
