@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-16
+
 - Review 034 (Gemini, of `a068b45`) and its four findings mended. An assembly's SQL is refused, tried or approved,
   where a statement begins `end` (a trigger's own `end` aside), `savepoint` or `release`: `end; savepoint s;` kept
   what it had written though the approval was refused after it (todo 198). Or `pragma`: some set the server's SQLite,
