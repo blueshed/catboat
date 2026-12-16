@@ -5,6 +5,9 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A plan for signing in with an organisation's accounts and their second factor, in place of a link (`docs/sign-in.md`,
+  196 in `docs/deferred.md`). It keeps who someone is in a file of its own, as an approved assembly's SQL can open a link,
+  or make one. No code is changed.
 - An assembly's SQL reaches no file but the store it is run on (todo 197). A draft is run on a copy in memory before anyone
   approves it, and its SQL could `attach` the live store by its path, write to it, and take its views away; or end its
   transaction and write a copy of the store to a file. A statement that begins `attach`, `vacuum`, `begin`, `commit` or

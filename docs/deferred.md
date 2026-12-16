@@ -316,3 +316,14 @@ here by Peter's word ("i think they can all go into deferred.md?"). Each keeps t
 (161); two people in one doc at once who want to see each other, or an agent's work that should be seen (162); a
 page used where the network is slow or gone, on Peter's word, since it changes what the page promises and what a
 device keeps (163).
+
+# Addendum (16 Dec 2026): people who don't trust each other
+
+## L. Signing in (196)
+
+A link is who you are, and whoever has it is in: right among people who trust each other. An app whose people don't
+needs them to sign in, with a second factor, for hours and not for a year. How is planned in [sign-in.md](sign-in.md),
+and none of it is built.
+
+**When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
+each other.
