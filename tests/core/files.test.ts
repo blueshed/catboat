@@ -13,6 +13,7 @@ import { members } from "catboat/members";
 
 import { lists } from "../../examples/lists/server.ts";
 
+const DAY = 24 * 60 * 60_000;
 const dir = `${tmpdir()}/catboat-files-${process.pid}`;
 const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 // Sam, with whom the list is shared, and Luke, with whom it isn't
@@ -269,7 +270,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   // a file the store has lost is let go of too
   db.run(`insert into kept_file values ('${"0".repeat(64)}.png', 1, 1, 0, 0)`);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
-  files(catboat(db), folder(dir));
+  files(catboat(db), folder(dir), { after: DAY });
   await Bun.sleep(5);
   expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
@@ -285,7 +286,7 @@ test("a file a view stops saying is swept only once it has been held by none for
   db.run(`insert into item (list, text, file) values (1, 'held', ?)`, [`file:${name}`]);
   // kept long ago, and held: a sweep finds it held
   db.run(`update kept_file set at = 0, unheld = 0 where name = ?`, [name]);
-  const sweep = async () => (files(catboat(db), folder(dir)), await Bun.sleep(5));
+  const sweep = async () => (files(catboat(db), folder(dir), { after: DAY }), await Bun.sleep(5));
   const since = () =>
     db.query<{ unheld: number | null }, [string]>(`select unheld from kept_file where name = ?`).get(name);
   await sweep();
@@ -300,6 +301,38 @@ test("a file a view stops saying is swept only once it has been held by none for
   await sweep();
   expect([since(), await Bun.file(`${dir}/${name}`).exists()]).toEqual([{ unheld: null }, true]);
   db.run(`delete from item where text = 'held'`);
+});
+
+test("a file nothing holds is kept for good, unless SWEEP_FILES says how many days", async () => {
+  const before = process.env.SWEEP_FILES;
+  const start = async (days?: string) => {
+    if (days === undefined) delete process.env.SWEEP_FILES;
+    else process.env.SWEEP_FILES = days;
+    files(catboat(db), folder(dir));
+    await Bun.sleep(5);
+  };
+  try {
+    const [old, used] = await Promise.all(
+      [7, 8].map(async (n) => (await (await put(`${n}.png`, new Uint8Array([n, n]))).text()).slice(5)),
+    );
+    const there = () => Promise.all([old, used].map((name) => Bun.file(`${dir}/${name}`).exists()));
+    db.run(`insert into item (list, text, file) values (1, 'used', ?)`, [`file:${used}`]);
+    db.run(`update kept_file set at = 0, unheld = 0 where name in (?, ?)`, [old!, used!]);
+    // unsaid, or said as nothing, none is swept, however long ago it was kept
+    await start();
+    await start("");
+    expect(await there()).toEqual([true, true]);
+    // one let go of since is unheld from when that was found, not from when it was kept: said now, it has its days
+    db.run(`delete from item where text = 'used'`);
+    await start();
+    await start("1");
+    expect(await there()).toEqual([false, true]);
+    // what isn't a number of days stops the start, and says so
+    for (const days of ["0", "-1", "yes"]) await expect(start(days)).rejects.toThrow("SWEEP_FILES is a number of days");
+  } finally {
+    if (before === undefined) delete process.env.SWEEP_FILES;
+    else process.env.SWEEP_FILES = before;
+  }
 });
 
 test("kept again while nothing holds it, a file is unheld from then; one the store failed to keep counts against nobody (review 023)", async () => {

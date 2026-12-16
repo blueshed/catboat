@@ -3,7 +3,7 @@
 // the view's to say, as who reads anything is: said to `anyone`, it is let out to whoever asks, with no link.
 // Where files are kept is a store: a folder (`folder(path)`), or S3 (`Bun.s3`, or an `S3Client` of your own).
 // Each file kept is recorded, by whom and when: one that no doc holds counts against its keeper, so far and no
-// further, and a day after it was last held (or kept) it is swept away.
+// further. It is kept for good, unless SWEEP_FILES says how many days after it was last held (or kept) it is swept.
 import type { BunRequest } from "bun";
 
 import { ANYONE, type Catboat, here, linkOf, type Who } from "./catboat.ts";
@@ -36,6 +36,13 @@ const LONG = 120;
 /** An hour, and a day. */
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
+
+/** How long a file no doc holds is kept before it is swept: the days SWEEP_FILES says, or for good, unsaid. */
+function wait(days = process.env.SWEEP_FILES) {
+  if (!days) return Infinity;
+  if (!(Number(days) > 0)) throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
+  return Number(days) * DAY;
+}
 
 /** How a file is let out: shown or taken down, and by what name, where its doc says one (`called`). It ends as the
  * file does, whatever the name says. Sent twice (RFC 6266): in ASCII, and whole, which a browser takes first. */
@@ -86,12 +93,12 @@ export const paths =
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
  * may be. `carried`: an app with a page whose link is in its address (`s.page(…, { carried: true })`) says
  * so, and only then is a link taken from this route's address too. `unheld` is the most bytes one person may
- * have kept that no doc holds yet, and `after` how long a file no doc holds is kept before it is swept: at a start,
- * and every hour after. */
+ * have kept that no doc holds yet, and `after` how long (ms) a file no doc holds is kept before it is swept, at a start
+ * and every hour after: as SWEEP_FILES says, unless said here. */
 export function files(
   s: Catboat,
   store: Store,
-  { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = DAY } = {},
+  { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = wait() } = {},
 ) {
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
@@ -126,7 +133,8 @@ export function files(
       .all(me)
       .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
   };
-  /** Take away each file no doc has held for long enough, as sweeps have found: one held again meanwhile stays. */
+  /** Take away each file no doc has held for long enough, as sweeps have found: one held again meanwhile stays.
+   * Where none is taken away, since when is found all the same: said later, SWEEP_FILES goes by what is so. */
   async function sweep() {
     const holding = held();
     const now = Date.now();

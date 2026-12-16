@@ -5,6 +5,10 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A file no doc holds is kept for good, where it was swept after a day: something uploaded and not yet used was gone
+  the day after. `SWEEP_FILES` (`.env.example`) says how many days one is kept before it is swept, and what isn't a
+  number of days stops the start. An app that relied on the sweep has to say it. The 64 MiB one person may keep that no
+  doc holds is as it was, so with no sweep it is reached, in the end, by files replaced or let go of.
 - The `live` branch is gone: nothing is served from this repository now. What runs on Railway is made from the blank
   template. A release is three steps, not four, and the verify workflow runs for `main` alone.
 

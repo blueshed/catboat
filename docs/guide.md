@@ -271,9 +271,10 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
     whoever hasn't opened it yet.
 
 - Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
-  that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said), and once
-  no doc has held it for a while (`{ after }`, a day unless said; kept again, from then) it is swept away: at a
-  start, and every hour after. Whether a doc
+  that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said). It is kept
+  for good, unless `SWEEP_FILES` says a number of days (or `{ after }`, in ms): once no doc has held it for that
+  long (kept again, from then) it is swept away, at a start and every hour after. Since when none has held it is
+  found either way, so `SWEEP_FILES` can be said later. Whether a doc
   holds it is read of every doc, as anyone sees it, and only when all the keeper has kept, held or not, would be
   past the limit (todo 115). A file kept before the record was is never
   swept.

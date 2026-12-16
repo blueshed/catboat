@@ -290,7 +290,7 @@ These take part in the loops at the phases named, and give no phase anything it 
 - **Files** (`files`): a field holds a file's name, `file:<sha256>.<ext>`, its content's hash; a file is kept by
   someone with a link, no larger than the app allows, and let out to whoever's doc holds it, or to whoever asks, where
   a doc says it to `anyone` (runtime 2), called by the `name` said beside it there. One no
-  doc holds counts against who kept it, and is swept a while after. An agent
+  doc holds counts against who kept it, and is kept, unless the app says how long until it is swept. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
 - **The trail** (`trail`): an optional record of every write that changed the store, kept in the same transaction
   (runtime 8) with a snapshot of who wrote and by which hand (person or agent), read as a doc (`trail`, runtime 2)
