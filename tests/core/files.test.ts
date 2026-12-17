@@ -11,6 +11,7 @@ import { door } from "catboat/door";
 import { files, folder, paths } from "catboat/files";
 import { members } from "catboat/members";
 
+import listsSql from "../../examples/lists/lists.sql" with { type: "text" };
 import { lists } from "../../examples/lists/server.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -595,4 +596,197 @@ test("a file said only to `anyone` is held: the sweep leaves it", async () => {
   await Bun.sleep(5);
   expect(only.query(`select name, unheld from kept_file`).all()).toEqual([{ name, unheld: null }]);
   expect(await Bun.file(`${dir}/${name}`).exists()).toBe(true);
+});
+
+/** A store of its own, and a sweep or a keep held at the store for as long as a test says (review 039). */
+function held(
+  names: (name: string) => boolean,
+  { on = "exists", failWrite }: { on?: "exists" | "delete" | "write"; failWrite?: (name: string) => boolean } = {},
+) {
+  const own = `${dir}-held-${crypto.randomUUID()}`;
+  const db = new Database(":memory:");
+  members(db, listsSql, { root: "foo" });
+  db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
+  const s = catboat(db);
+  // made once, sweeping nothing, so its record is there to be written into
+  files(s, folder(own), { after: 1e15 });
+  let open!: () => void;
+  const gate = new Promise<void>((done) => (open = done));
+  let waiting = 0;
+  const pause = async (stage: "exists" | "delete" | "write", name: string) => {
+    if (on === stage && names(name)) (waiting++, await gate);
+  };
+  const store = {
+    file(name: string) {
+      const f = () => Bun.file(`${own}/${name}`);
+      return {
+        exists: async () => (await pause("exists", name), f().exists()),
+        write: async (data: Uint8Array, options?: object) => {
+          await pause("write", name);
+          if (failWrite?.(name)) throw new Error("write failed");
+          return f().write(data, options);
+        },
+        stream: () => f().stream(),
+        delete: async () => (await pause("delete", name), f().delete()),
+      };
+    },
+  };
+  stops.push(() => rmSync(own, { recursive: true, force: true }));
+  /** A file kept long ago that no doc holds: a sweep takes it away. */
+  const old = async (bytes: Uint8Array, who = 1) => {
+    const name = `${sha(bytes)}.png`;
+    await Bun.write(`${own}/${name}`, bytes);
+    db.run(`insert into kept_file values (?, ?, ?, 0, 0)`, [name, who, bytes.length]);
+    return name;
+  };
+  const until = async (n: number) => {
+    while (waiting < n) await Bun.sleep(1);
+  };
+  const there = (name: string) => Bun.file(`${own}/${name}`).exists();
+  const bytesOf = (name: string) => Bun.file(`${own}/${name}`).bytes();
+  const recorded = (name: string) => db.query(`select 1 from kept_file where name = ?`).get(name) != null;
+  const sweeping = () => db.query<{ name: string }, []>(`select name from sweeping_file`).all();
+  return { db, s, store, open, until, old, there, bytesOf, recorded, sweeping };
+}
+
+test("a file a doc comes to hold while a sweep waits on the store stays, and its record with it", async () => {
+  const bytes = new Uint8Array([7, 7, 7]);
+  const t = held((name) => name === `${sha(bytes)}.png`);
+  const name = await t.old(bytes);
+  files(t.s, t.store, { after: 0 });
+  await t.until(1);
+  t.db.run(`insert into item (list, text, file) values (1, 'kept', ?)`, [`file:${name}`]);
+  t.open();
+  while (!(await t.there(name)) || !t.recorded(name)) await Bun.sleep(1);
+  await Bun.sleep(5);
+  expect([await t.there(name), t.recorded(name)]).toEqual([true, true]);
+});
+
+test("a file attached while delete is in flight survives a failed restore and recovers on the next sweep", async () => {
+  const bytes = new Uint8Array([9, 9, 9]);
+  const name = `${sha(bytes)}.png`;
+  let failRestore = true;
+  const t = held((n) => n === name, { on: "delete", failWrite: (n) => n === name && failRestore });
+  await t.old(bytes);
+  const app = Bun.serve({ port: 0, routes: files(t.s, t.store, { after: 0 }) });
+  stops.push(() => app.stop(true));
+  await t.until(1);
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  t.db.run(`insert into item (list, text, file) values (1, 'kept', ?)`, [`file:${name}`]);
+  t.open();
+  while (error.mock.calls.length === 0) await Bun.sleep(1);
+  error.mockRestore();
+
+  // failed restore leaves the staging copy and serves GET through it
+  expect([await t.there(name), await t.there(`${name}.sweeping`), t.recorded(name)]).toEqual([false, true, true]);
+  expect(t.sweeping()).toEqual([{ name }]);
+  const during = await fetch(`${app.url.origin}/file/${name}?doc=list/1`, { headers: { cookie: "link=foo" } });
+  expect([during.status, await during.bytes()]).toEqual([200, bytes]);
+
+  // next sweep restores durably from staging, even though unheld became null
+  failRestore = false;
+  files(t.s, t.store, { after: 0 });
+  while (t.sweeping().length > 0) await Bun.sleep(1);
+  expect([await t.there(name), await t.there(`${name}.sweeping`), t.recorded(name)]).toEqual([true, false, true]);
+  expect(await t.bytesOf(name)).toEqual(bytes);
+  expect(t.db.query(`select unheld from kept_file where name = ?`).get(name)).toEqual({ unheld: null });
+  const after = await fetch(`${app.url.origin}/file/${name}?doc=list/1`, { headers: { cookie: "link=foo" } });
+  expect([after.status, await after.bytes()]).toEqual([200, bytes]);
+});
+
+test("a file attached while delete is in flight restores at once when writing back succeeds", async () => {
+  const bytes = new Uint8Array([10, 10, 10]);
+  const name = `${sha(bytes)}.png`;
+  const t = held((n) => n === name, { on: "delete" });
+  await t.old(bytes);
+  files(t.s, t.store, { after: 0 });
+  await t.until(1);
+  t.db.run(`insert into item (list, text, file) values (1, 'kept', ?)`, [`file:${name}`]);
+  t.open();
+  while (t.sweeping().length > 0 || !(await t.there(name))) await Bun.sleep(1);
+  expect([await t.there(name), await t.there(`${name}.sweeping`), t.recorded(name)]).toEqual([true, false, true]);
+  expect(await t.bytesOf(name)).toEqual(bytes);
+});
+
+test("a file kept again while a sweep takes it away is kept, and recorded", async () => {
+  const bytes = new Uint8Array([8, 8, 8]);
+  const t = held((name) => name === `${sha(bytes)}.png`);
+  const name = await t.old(bytes);
+  const routes = files(t.s, t.store, { after: 0 });
+  const app = Bun.serve({ port: 0, routes });
+  stops.push(() => app.stop(true));
+  await t.until(1);
+  const again = put("again.png", bytes, undefined, app.url.origin);
+  await Bun.sleep(5);
+  t.open();
+  expect(await answer(again)).toEqual([201, `file:${name}`]);
+  expect([await t.there(name), t.recorded(name)]).toEqual([true, true]);
+});
+
+test("re-uploading another keeper's expiring file during a sweep rechecks quota after the sweep settles", async () => {
+  const existing = new Uint8Array(8).fill(3);
+  const sweeping = new Uint8Array(8).fill(4);
+  const name = `${sha(sweeping)}.png`;
+  const t = held((n) => n === name);
+  await t.old(sweeping, 2);
+  const app = Bun.serve({ port: 0, routes: files(t.s, t.store, { after: DAY, unheld: 10, max: 10 }) });
+  stops.push(() => app.stop(true));
+  await t.until(1);
+  expect((await put("mine.png", existing, undefined, app.url.origin)).status).toBe(201);
+  const upload = put("theirs.png", sweeping, undefined, app.url.origin);
+  await Bun.sleep(5);
+  t.open();
+  expect(await answer(upload)).toEqual([
+    413,
+    "you have kept that much that nothing holds yet: put what you have kept in a thing first",
+  ]);
+  expect([await t.there(name), t.recorded(name)]).toEqual([false, false]);
+  expect(t.db.query(`select coalesce(sum(size), 0) n from kept_file where who = 1`).get()).toEqual({ n: 8 });
+});
+
+test("concurrent identical uploads share one reservation while distinct uploads count separately, and a waiter retries on failure", async () => {
+  const same = new Uint8Array(8).fill(1);
+  const other = new Uint8Array(8).fill(2);
+  const sameName = `${sha(same)}.png`;
+  const t = held((n) => n === sameName);
+  const app = Bun.serve({ port: 0, routes: files(t.s, t.store, { after: 1e15, unheld: 10, max: 10 }) });
+  stops.push(() => app.stop(true));
+  const identical = [put("a.png", same, undefined, app.url.origin), put("b.png", same, undefined, app.url.origin)];
+  await t.until(1);
+  const distinct = put("other.png", other, undefined, app.url.origin);
+  await Bun.sleep(5);
+  t.open();
+  expect((await Promise.all(identical)).map((r) => r.status)).toEqual([201, 201]);
+  expect((await distinct).status).toBe(413);
+  expect(t.db.query(`select count(*) n from kept_file where who = 1`).get()).toEqual({ n: 1 });
+
+  // if the active upload fails to write, a concurrent identical upload loops and succeeds on its own retry
+  const retryBytes = new Uint8Array(8).fill(5);
+  const retryName = `${sha(retryBytes)}.png`;
+  let failFirst = true;
+  const r = held((n) => n === retryName, {
+    on: "write",
+    failWrite: (n) => {
+      if (n === retryName && failFirst) {
+        failFirst = false;
+        return true;
+      }
+      return false;
+    },
+  });
+  const app2 = Bun.serve({
+    port: 0,
+    routes: files(r.s, r.store, { after: 1e15, unheld: 10, max: 10 }),
+    error: () => new Response("", { status: 500 }),
+  });
+  stops.push(() => app2.stop(true));
+  const pair = [
+    put("r1.png", retryBytes, undefined, app2.url.origin),
+    put("r2.png", retryBytes, undefined, app2.url.origin),
+  ];
+  await r.until(1);
+  await Bun.sleep(5);
+  r.open();
+  expect((await Promise.all(pair)).map((res) => res.status).sort()).toEqual([201, 500]);
+  expect([await r.there(retryName), r.recorded(retryName)]).toEqual([true, true]);
 });

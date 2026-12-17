@@ -5,6 +5,17 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A file a doc comes to hold while a sweep waits on its store is kept: the sweep copies its bytes to a staging key and
+  records `sweeping_file` before taking it away, serves from staging while gone, and puts it back (on this sweep or
+  the next if a write fails or stops) when held again. An upload waits for any sweep before checking quota, and
+  concurrent uploads of one file share one reservation and wait on one store write (while distinct files count against
+  what their keeper may keep unheld). A page with a doc open is told a write by another
+  connection though another page opens the doc first, where the second page's opening took the change unheard. The
+  door asks again whose a link is once a message has come, so one replaced while it was on its way opens nothing. The
+  README's backup with `cp` could miss the last writes, which SQLite's write-ahead file holds: the guide says how a
+  store is backed up, stopped or while it runs (`vacuum into`), and restored. The guide says a doc opened is told its
+  top whole, in one message. Review 039, findings 1 to 6.
+
 ## [0.3.14] - 2026-12-17
 
 - A provider is `{ cookie, who, out?, routes? }`, where it was one function, so signing in with another's account

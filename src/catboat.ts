@@ -619,6 +619,11 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   function join(as: Who, doc: string, ws?: Socket) {
     // one who, whether said as a number or as its words: kept as the view says it (todo 165)
     const me = both(as)[0];
+    // what was written and not yet told (by another connection, seen at the next tick) is told now, as the tick
+    // would: else what is kept of an open doc would be made anew below from what it is now, and its page never
+    // told (review 039, finding 3)
+    if (opened.size && !since.still()) tell();
+    if (ws && !pages.has(ws)) return;
     // the same doc open on another page, and behind: told what it is behind on first, as what is kept of it is
     // made anew here (review 025)
     const was = opened.get(at(me, doc));

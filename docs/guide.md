@@ -45,10 +45,11 @@ view at a time for 10 ms a turn, and `s.behind()` says how many are still to be 
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
 in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
 in `#said`, for a few seconds, and then it fades and goes.
-A page opens a doc with `{ "open": "list/1" }` and is told what is there in the same words, the last of them
-with the doc's `rev`; the last message of every change carries it too. A page that holds the doc already (it
-arrived filled, or its socket came back) opens it with its `rev`, and is told nothing if it still holds, or
-`{ "doc", "rev", "things": […] }`, its top whole, which the page puts right by key where it stands.
+A page opens a doc with `{ "open": "list/1" }` and is told its top whole, in one message: `{ "doc", "rev",
+"things": […] }`. A page that holds the doc already (it arrived filled, or its socket came back) opens it with its
+`rev`, and is told nothing if it still holds; if not, it is told the same whole top, which it puts right by key where
+it stands. After that, each change is told a thing at a time, and the last message of every change carries the
+doc's `rev`.
 
 After a write, a doc someone has open is asked again only where its view reads a table the write changed
 (`src/touched.ts`). A view is cut at its top-level `union all` into parts (not where it starts with `with`, says
@@ -58,7 +59,7 @@ asked as one text a doc (`json_group_array`), for every open doc of the view tog
 `asking`, or so and by who first) or each alone, whichever has been seen to cost a doc least for those parts. A part whose text hashes as it did is passed
 over unread; in one that doesn't, each thing whose hash isn't as it was is told. What is kept of an open doc is a
 hash for each thing, in the process; its `rev` is those added, modulo 2^64. A doc where a thing holds another is
-kept whole (`src/delta.ts`). The app says nothing of it. When the store's shape changes, or another connection
+kept the same way, each thing at any depth by its hash, and beside them which are at its top (`src/delta.ts`). The app says nothing of it. When the store's shape changes, or another connection
 has written to it (`pragma data_version`, also looked at each second while a doc is open), every part is asked; a
 part whose plan calls a date function or `current_time` and the like is asked again each minute while open.
 
@@ -286,6 +287,23 @@ done none may. `members` brings its own tables forward so, and an app whose memb
 own has a step before it: spec's and the café's stores from then keep their members, links and all
 they held.
 
+## Backing up a store
+
+`database` keeps a store in SQLite's write-ahead mode: a write is kept in `<file>-wal` beside it until SQLite moves
+it into the file. So the file alone, copied while its server runs, can be without the last writes, and it opens as if
+nothing were missing. A copy is whole taken one of two ways:
+
+- **with the server stopped**: copy the file, and its `-wal` if one was left beside it;
+- **while it runs**: from a connection of your own, `vacuum into` a new file, which reads the store at one moment:
+
+```sh
+bun -e 'new (require("bun:sqlite").Database)(process.argv[1]).run("vacuum into ?", [process.argv[2]])' store.sqlite copy.sqlite
+```
+
+What the store doesn't hold goes beside it: files are in their folder (`FILES`) or bucket, and a store whose links
+are sealed opens them only with the `LINK_KEY` they were sealed with. To restore one, stop the server, put the copy
+where the store was and the files where they were, and start it with the same `LINK_KEY`.
+
 ## Files
 
 A thing holds a file by its name, `file:<sha256>.<ext>`: one of its fields like any other, so who
@@ -337,7 +355,10 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
 - Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
   that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said). It is kept
   for good, unless `SWEEP_FILES` says a number of days (or `{ after }`, in ms): once no doc has held it for that
-  long (kept again, from then) it is swept away, at a start and every hour after. Since when none has held it is
+  long (kept again, from then) it is swept away, at a start and every hour after. A file being swept is copied
+  first beside it in the store (`<name>.sweeping`), and its name noted (`sweeping_file`): one a doc holds again
+  meanwhile is put back from the copy, which is let out in its place until it is, and a sweep that stops partway
+  is finished by the next. Since when none has held it is
   found either way, so `SWEEP_FILES` can be said later. Whether a doc
   holds it is read of every doc, as anyone sees it, and only when all the keeper has kept, held or not, would be
   past the limit (todo 115). A file kept before the record was is never

@@ -114,6 +114,8 @@ export function files(
   db.run(`create table if not exists kept_file (name text primary key, who not null, size integer not null,
     at integer not null, unheld integer)`);
   db.run(`create index if not exists kept_file_who on kept_file (who)`);
+  // a file being taken away is copied here first, so a failure or stop before it is restored leaves its bytes
+  db.run(`create table if not exists sweeping_file (name text primary key)`);
   /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
   const held = () =>
     new Set(
@@ -134,6 +136,20 @@ export function files(
       .all(me)
       .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
   };
+  const staging = (name: string) => `${name}.sweeping`;
+  /** What is waited on the store for, by name: one upload per content name, and a sweep in flight. A sweep leaves
+   * a file being kept be, and concurrent identical uploads share one reservation and one write (review 039). */
+  const uploading = new Map<string, { keeper: string; size: number; done: Promise<boolean> }>();
+  const sweeping = new Map<string, Promise<void>>();
+  /** How many bytes a keeper has on their way to the store: they count against what they may keep unheld. */
+  const coming = (keeper: string) => {
+    let n = 0;
+    for (const u of uploading.values()) if (u.keeper === keeper) n += u.size;
+    return n;
+  };
+  const unheldSince = db.query<{ unheld: number | null }, [string]>(`select unheld from kept_file where name = ?`);
+  const isSweeping = db.query<unknown, [string]>(`select 1 from sweeping_file where name = ?`);
+
   /** Take away each file no doc has held for long enough, as sweeps have found: one held again meanwhile stays.
    * Where none is taken away, since when is found all the same: said later, SWEEP_FILES goes by what is so. */
   async function sweep() {
@@ -150,10 +166,50 @@ export function files(
         else if (unheld <= now - after) old.push(name);
       }
     })();
-    for (const name of old) {
+    const pending = db
+      .query<{ name: string }, []>(`select name from sweeping_file`)
+      .all()
+      .map((r) => r.name);
+    for (const name of new Set([...pending, ...old])) {
+      if (uploading.has(name) || sweeping.has(name)) continue;
       const kept = store.file(name);
-      if (await kept.exists()) await kept.delete();
-      db.run(`delete from kept_file where name = ?`, [name]);
+      const copy = store.file(staging(name));
+      const needed = () => {
+        const row = unheldSince.get(name);
+        return row != null && (held().has(name) || row.unheld == null || row.unheld > now - after);
+      };
+      let swept!: () => void;
+      sweeping.set(name, new Promise<void>((done) => (swept = done)));
+      let gone = false;
+      try {
+        // copy to a staging key and record it before deleting, so a failed restore or crash can recover
+        if (!isSweeping.get(name)) {
+          if (!(await kept.exists())) {
+            if (!needed()) db.run(`delete from kept_file where name = ?`, [name]);
+            continue;
+          }
+          if (needed()) continue;
+          await copy.write(await new Response(kept.stream()).bytes(), { type: Bun.file(name).type });
+          db.run(`insert into sweeping_file values (?)`, [name]);
+        }
+        if (!needed() && (await kept.exists())) {
+          await kept.delete();
+          gone = true;
+        }
+        if (needed()) {
+          // re-open through store.file so a deleted handle (such as BunFile) cannot report stale existence
+          const restore = store.file(name);
+          const staged = store.file(staging(name));
+          if ((gone || !(await restore.exists())) && (await staged.exists()))
+            await restore.write(await new Response(staged.stream()).bytes(), { type: Bun.file(name).type });
+        } else db.run(`delete from kept_file where name = ?`, [name]);
+        const staged = store.file(staging(name));
+        if (await staged.exists()) await staged.delete();
+        db.run(`delete from sweeping_file where name = ?`, [name]);
+      } finally {
+        sweeping.delete(name);
+        swept();
+      }
     }
   }
   // a sweep that fails is said, and tried again in an hour: nobody hears a timer's error, and it would stop the
@@ -178,23 +234,46 @@ export function files(
     if (!bytes.length) return no(400, "there is nothing in that file");
     const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
     const name = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
-    // a file new to the store counts against who keeps it, until a doc holds it. Which are held is read of every
-    // doc, so only when all they have kept would be past the limit (todo 115)
-    if (
-      !db.query(`select 1 from kept_file where name = ?`).get(name) &&
-      keeps.get(me)!.n + bytes.length > unheld &&
-      loose(me) + bytes.length > unheld
-    )
-      return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
-    const kept = store.file(name);
-    if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(name).type });
-    // recorded once it is kept: one the store failed to keep counts against nobody. Kept again while no doc holds
-    // it, it is unheld from now, so it isn't swept as its name is given back (review 023)
-    db.run(
-      `insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)
-         on conflict (name) do update set unheld = ?4 where unheld is not null`,
-      [name, me, bytes.length, Date.now()],
-    );
+    const keeper = String(me);
+    while (true) {
+      // wait for any sweep first, so expiring another keeper's file cannot skip quota admission
+      if (sweeping.has(name)) {
+        await sweeping.get(name);
+        continue;
+      }
+      // concurrent identical uploads share one reservation and wait for the same store write
+      const active = uploading.get(name);
+      if (active) {
+        if (await active.done) break;
+        continue;
+      }
+      // a file new to the store counts against who keeps it, until a doc holds it. Which are held is read of every
+      // doc, so only when all they have kept would be past the limit (todo 115)
+      const fresh = !db.query(`select 1 from kept_file where name = ?`).get(name);
+      const more = coming(keeper) + bytes.length;
+      if (fresh && keeps.get(me)!.n + more > unheld && loose(me) + more > unheld)
+        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
+      let finish!: (ok: boolean) => void;
+      const done = new Promise<boolean>((resolve) => (finish = resolve));
+      uploading.set(name, { keeper, size: fresh ? bytes.length : 0, done });
+      let ok = false;
+      try {
+        const kept = store.file(name);
+        if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(name).type });
+        // recorded once it is kept: one the store failed to keep counts against nobody. Kept again while no doc
+        // holds it, it is unheld from now, so it isn't swept as its name is given back (review 023)
+        db.run(
+          `insert into kept_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)
+             on conflict (name) do update set unheld = ?4 where unheld is not null`,
+          [name, me, bytes.length, Date.now()],
+        );
+        ok = true;
+      } finally {
+        uploading.delete(name);
+        finish(ok);
+      }
+      break;
+    }
     return new Response(`file:${name}`, { status: 201 });
   }
 
@@ -210,8 +289,12 @@ export function files(
     // called what the doc says to whom it is let out: a member's own words, or anyone's. Asked before the store is, as
     // a copy may be closed while it answers
     const called = on.called(theirs ? me : ANYONE, doc, `file:${name}`);
-    const kept = store.file(name);
-    if (!(await kept.exists())) return none();
+    let kept = store.file(name);
+    if (!(await kept.exists())) {
+      const copy = store.file(staging(name));
+      if (!(await copy.exists())) return none();
+      kept = copy;
+    }
     const type = Bun.file(name).type;
     return new Response(kept.stream(), {
       headers: {

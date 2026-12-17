@@ -92,6 +92,9 @@ export function door(s: Catboat, said = "", file?: (me: Who, at: string, link: s
     const me = s.who(req.params.link, true);
     if (me == null) return fail(null, -32001, "That link opens nothing.", 401);
     const m = await req.json().catch(() => null);
+    // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
+    // finding 4)
+    if (s.who(req.params.link, true) !== me) return fail(null, -32001, "That link opens nothing.", 401);
     if (!m || typeof m !== "object" || Array.isArray(m))
       return fail(null, -32700, "one JSON-RPC message at a time", 400);
     if (m.id === undefined) return new Response(null, { status: 202 });

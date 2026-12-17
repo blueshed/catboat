@@ -109,7 +109,8 @@ assemblies, each a migration, web components and a description of the change for
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
-- **Zero runtime dependencies.** One Bun process and one SQLite file you can back up with `cp`.
+- **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-store)
+  while it runs or stopped.
 
 ---
 

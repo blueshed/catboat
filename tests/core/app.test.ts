@@ -1,5 +1,6 @@
 // `catboat/app`'s store, held by one server at a time: started twice on one store, the second is refused in
 // words; one left by a process that has gone, or by another machine, is taken over.
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -9,6 +10,27 @@ import { database } from "catboat/app";
 const dir = mkdtempSync(`${tmpdir()}/catboat-app-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const said = (file: string) => readFileSync(`${file}.pid`, "utf8");
+
+test("a store copied as the guide says while its server holds it has its last write, which a plain copy may not", () => {
+  const file = `${dir}/backed.sqlite`;
+  const db = database(file);
+  db.run(`create table t (x)`);
+  db.run(`pragma wal_checkpoint(truncate)`);
+  db.run(`insert into t values (1)`);
+  writeFileSync(`${dir}/plain.sqlite`, readFileSync(file));
+  // as `docs/guide.md` says it: a connection of its own, `vacuum into` a new file
+  Bun.spawnSync([
+    "bun",
+    "-e",
+    'new (require("bun:sqlite").Database)(process.argv[1]).run("vacuum into ?", [process.argv[2]])',
+    file,
+    `${dir}/copy.sqlite`,
+  ]);
+  const rows = (at: string) => new Database(at).query(`select count(*) n from t`).get();
+  expect(rows(`${dir}/plain.sqlite`)).toEqual({ n: 0 });
+  expect(rows(`${dir}/copy.sqlite`)).toEqual({ n: 1 });
+  db.close();
+});
 
 test("blank started twice on one store: the second is refused, and says by which process", async () => {
   const file = `${dir}/blank.sqlite`;

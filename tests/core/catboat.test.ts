@@ -26,8 +26,8 @@ afterEach(() => {
 });
 
 /** The example on a store of its own: every test starts from nothing but the first member. */
-function start(key = "") {
-  const { db, server } = lists(":memory:", 0, "foo", key);
+function start(key = "", file = ":memory:") {
+  const { db, server } = lists(file, 0, "foo", key);
   stops.push(() => server.stop(true));
   const at = `http://localhost:${server.port}`;
 
@@ -138,6 +138,28 @@ async function shopping() {
 /** A list's body as its maker Peter sees it, and as Sam does, shared with her: it says whose it is. */
 const his = (name: string) => ({ name, by: "Peter", mine: 1, colour: 1 });
 const hers = (name: string) => ({ name, by: "Peter", mine: 0, colour: 1 });
+
+test("a write by another connection is told to a page with its doc open, though another page opens it first", async () => {
+  const file = `${require("node:os").tmpdir()}/catboat-join-${process.pid}.sqlite`;
+  const { db, page } = start("", file);
+  // the store closed before its files go: a page that closes after has nothing to write to
+  stops.push(() => {
+    db.close();
+    for (const end of ["", "-wal", "-shm", ".pid"]) require("node:fs").rmSync(`${file}${end}`, { force: true });
+  });
+  db.run(`insert into list (id, name, maker) values (1, 'before', 1)`);
+  const desk = await page("foo");
+  desk.send({ open: "lists" });
+  expect((await desk.next())[0]!.fields?.name).toBe("before");
+  // another connection writes, and before catboat looks again (each second), another page opens the same doc
+  const other = new Database(file);
+  other.run(`update list set name = 'after' where id = 1`);
+  other.close();
+  const phone = await page("foo");
+  phone.send({ open: "lists" });
+  expect((await phone.next())[0]!.fields?.name).toBe("after");
+  expect((await desk.next())[0]!.fields?.name).toBe("after");
+});
 
 test("no one is told nothing: a socket, a visit or the door without a link is refused", async () => {
   const { visit, page } = start();
@@ -448,6 +470,23 @@ test("a document closed is told no more", async () => {
   await peter.says({ ...list, fields: { name: "Food" } }, 2);
   await sam.quiet();
   expect(await sam.say({ open: "lists" })).toEqual({ ...among, fields: hers("Food") });
+});
+
+test("a link replaced while a message to the door is on its way opens nothing when it comes", async () => {
+  const { at, page } = start();
+  const peter = await page("foo");
+  peter.send({ open: "members" });
+  await peter.next();
+  const link = await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
+  let send!: (text: string) => void;
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => void (send = (text) => (c.enqueue(new TextEncoder().encode(text)), c.close())),
+  });
+  const asked = fetch(at + link.fields!.path, { method: "POST", body, duplex: "half" } as RequestInit);
+  await Bun.sleep(10);
+  await peter.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
+  send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  expect((await asked).status).toBe(401);
 });
 
 test("an agent comes through the door by a link of its member's own", async () => {
