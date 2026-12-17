@@ -12,8 +12,22 @@ import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
-/** Whose a browser's session is now, or null to refuse it. Asked with the value as the browser sends it. */
-export type Provider = (session: string) => Who | null;
+/** What says whose a browser's session is, in place of a person's link. A session is asked at every message and before
+ * each publish, so `who` answers from what is kept here and never waits; where someone signs in, which waits on
+ * others, is `routes`. */
+export type Provider = {
+  /** The cookie a session is in, by a name of its own. It is no link, and is never taken from an address. */
+  cookie: string;
+  /** Whose a session is now, or null to refuse it. Asked with the value as the browser sends it. */
+  who(session: string): Who | null;
+  /** A browser signs out: the session ends, and may wait to. Its pages are closed by catboat whatever this does;
+   * without it, the session still opens what it did for whoever holds its value. */
+  out?(session: string): void | Promise<void>;
+  /** Where someone signs in: added to `routes`. One may answer `/in/:link`, which opens nothing without it; none
+   * replaces `/out` or `/live`. Spread after the app's own, as `s.routes` is, one at `/` is taken in place of the
+   * app's page. */
+  routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
+};
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
  * its own, whatever an app's `link` says. */
 export const ANYONE = "anyone";
@@ -79,16 +93,26 @@ export const here = (req: Request) => {
   return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
 };
 
+/** Whether a request was made over https: itself, or, behind a proxy that ends TLS, as the proxy says. A header
+ * can't say a request made over https wasn't. */
+export const secure = (req: Request) =>
+  new URL(req.url).protocol === "https:" || /^https\b/i.test(req.headers.get("x-forwarded-proto") ?? "");
+
 /** The link a request comes with: a carried page's own in its address (`?link=…`) first, then the browser's
  * cookie. A page that isn't carried has the cookie alone. */
-export const linkOf = (req: BunRequest, carried: boolean) =>
+const linkOf = (req: BunRequest, carried: boolean) =>
   (carried ? new URL(req.url).searchParams.get("link") : null) ?? req.cookies.get("link");
 
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
  * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. */
 export function catboat(db: Database, secret?: string, provider?: Provider) {
+  // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
+  if (provider) new Bun.Cookie(provider.cookie, "");
   const { seal, unseal } = seals(db, secret);
+  /** What a request comes with to say who it is: with a provider, its cookie alone; else the link (`linkOf`). */
+  const credential = (req: BunRequest, carried: boolean) =>
+    provider ? req.cookies.get(provider.cookie) : linkOf(req, carried);
   // who has a live page open right now: `members.sql` (or an app) creates `present`, and catboat clears it at start
   // and updates it on first socket open and last close so `touched` notes transitions automatically
   const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'present'`).get();
@@ -242,6 +266,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     return false;
   };
   const SHUT = [4401, "That link opens nothing."] as const;
+  /** What is logged when a provider throws: never its own words, which could hold a session. */
+  const FAILED = "the browser sign-in provider failed";
   /** What is done around each write (`around`). */
   const arounds: Around[] = [];
   /** What is done inside each write's transaction (`recorded`). */
@@ -256,10 +282,10 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       if (!session) return null;
       let me: Who | null;
       try {
-        me = provider(session);
+        me = provider.who(session);
       } catch {
         // The write may already be kept. Refuse this session alone. The error could contain the session.
-        console.error("the browser sign-in provider failed");
+        console.error(FAILED);
         return null;
       }
       return me === ANYONE ? null : me;
@@ -715,7 +741,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     if (!here(req)) return new Response("not from here", { status: 403 });
     // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
     // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-    const link = linkOf(req, carried) ?? "";
+    const link = credential(req, carried) ?? "";
     // a socket holds its link as the store does, sealed
     const kept = seal(link)!;
     const me = whose(kept);
@@ -743,7 +769,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
       const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
       if (raw instanceof Error) return new Response(raw.message, { status: 503 });
-      const me = who(linkOf(req, carried));
+      const me = who(credential(req, carried));
       const body =
         me == null && !carried
           ? raw
@@ -792,6 +818,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
     db,
     who,
+    /** What a request comes with to say who it is: a provider's cookie, or a link (`catboat/files` asks it so). */
+    credential,
     list,
     holds,
     called,
@@ -800,28 +828,48 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     close,
     write,
     page,
-    /** The HTTP routes to spread into `Bun.serve({ routes: { ...s.page("/", page, { fresh: dev }), ...s.routes } })`. */
+    /** The HTTP routes to spread into `Bun.serve({ routes: { ...s.page("/", page, { fresh: dev }), ...s.routes } })`:
+     * a provider's, where someone signs in, with them. */
     routes: {
-      /** `/in/:link`: a visit by a person's own link signs this browser in as them. */
+      /** `/in/:link`: a visit by a person's own link signs this browser in as them. With a provider, a link
+       * signs nobody in, unless its routes say what one does (`catboat/sign-in`: an invitation). */
       "/in/:link"(req: BunRequest<"/in/:link">) {
-        if (who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
+        if (provider || who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
         req.cookies.set("link", req.params.link, {
           httpOnly: true,
           sameSite: "lax",
-          // behind a proxy that ends TLS, the request itself is plain: the proxy says what it was
-          secure: (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol).startsWith("https"),
+          secure: secure(req),
           maxAge: 31536000,
           path: "/",
         });
         return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
       },
-      /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did. It is a
-       * thing done (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
-      "/out"(req: BunRequest<"/out">) {
+      ...provider?.routes,
+      /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did; with a
+       * provider, every page its session has open is closed, and then the session ends. It is a thing done
+       * (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
+      async "/out"(req: BunRequest<"/out">) {
         if (req.method !== "POST")
           return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
         if (!here(req)) return new Response("not from here", { status: 403 });
-        req.cookies.delete({ name: "link", path: "/" });
+        if (!provider) req.cookies.delete({ name: "link", path: "/" });
+        else {
+          const session = req.cookies.get(provider.cookie);
+          req.cookies.delete({ name: provider.cookie, path: "/" });
+          const kept = seal(session ?? "")!;
+          const held = () => [...pages].filter((ws) => ws.data.link === kept);
+          // a session nobody has, open or known, ends nothing: the provider isn't asked to
+          if (session && (held().length || whose(kept) != null)) {
+            try {
+              await provider.out?.(session);
+            } catch {
+              console.error(FAILED);
+            }
+            // closing is catboat's, whatever the provider did, and after it: a page opened while it waited closes
+            // too. A page's own close says who has gone, so no other page is checked
+            for (const ws of held()) ws.close(...SHUT);
+          }
+        }
         return new Response(null, { status: 303, headers: { location: "/" } });
       },
       /** `/live`: the route a page's socket comes in by, from this site's own pages alone (cookie only). */

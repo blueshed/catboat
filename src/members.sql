@@ -28,6 +28,22 @@ create index if not exists member_inviter on member (inviter);
 create unique index if not exists link_own on member_link (who) where label is null;
 -- an agent's who, as `asks` says it: so a doc is asked for one who without reading every link
 create index if not exists link_agent on member_link ('agent/' || id) where label is not null;
+-- the account of another's (Google's) a member signs in by, where AUTH names a sign-in (`catboat/sign-in`): who
+-- says so, and its own name for them. A member has one at most, and a member removed takes theirs
+create table if not exists member_account (
+  issuer not null,
+  subject not null,
+  member integer not null unique references member,
+  primary key (issuer, subject)
+) without rowid;
+-- a member signed in by their account, in one browser: the hash of its cookie's value, never the value, and when
+-- (milliseconds). Ended, by signing out or otherwise, its row goes, and the cookie opens nothing, wherever it is
+create table if not exists member_session (
+  token primary key,
+  member integer not null references member,
+  made integer not null
+) without rowid;
+create index if not exists member_session_member on member_session (member);
 -- who has a live page open right now: updated by catboat on first socket open and last close
 create table if not exists present (who not null primary key) without rowid;
 
@@ -38,10 +54,17 @@ drop view if exists asks;
 drop view if exists link;
 drop view if exists member_links;
 drop trigger if exists link_sealed;
+drop trigger if exists member_gone;
 
 -- Where links are sealed (a secret is said), however one is made it isn't kept as it is.
 create trigger link_sealed before insert on member_link when new.token is not seal(unseal(new.token)) begin
   select raise(abort, 'a link is kept sealed');
+end;
+
+-- A member removed takes their account and their sessions: whoever is given their id next isn't signed in by them.
+create trigger member_gone after delete on member begin
+  delete from member_account where member = old.id;
+  delete from member_session where member = old.id;
 end;
 
 -- Whose each link is. A member's own is theirs (an agent that is a member comes in by the door, under its

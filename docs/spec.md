@@ -35,31 +35,33 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 **catboat's own**
 
-| Word        | Is                                                                                                                                                            | Not                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| doc         | what a page opens, named `order/10248`: its query's word, then which one. Its query answers it for each who, as they may see it: its things, as JSON          | the browser's `document`          |
-| who         | the person a link or provider says someone is                                                                                                                 |                                   |
-| anyone      | the who a doc says a file to for whoever asks, with a link or none: it reads files, and nothing else                                                          | a member; a link's who            |
-| thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
-| kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
-| key         | which one of its kind it is                                                                                                                                   | HTML's `id`                       |
-| place       | where a thing stands in its doc: its query's sixth column, `sort`, where the query gives one                                                                  | SQL's `order by`                  |
-| fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                                     | `<body>`, a request's body        |
-| top         | the things of a doc that nothing in it holds                                                                                                                  |                                   |
-| secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                                        | a key                             |
-| rev         | what a doc is, said short: each thing's hash (its kind, key, place and fields) added together                                                                 |                                   |
-| the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                | `document.write()`                |
-| the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                      | a difference                      |
-| store       | an app's SQLite file                                                                                                                                          | a database                        |
-| step        | a change to the store's tables, run once and kept with its record                                                                                             | a whole migration                 |
-| migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                       | a step                            |
-| code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                           | the library                       |
-| blank       | catboat with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                   |                                   |
-| approve     | what only a person does, to make an assembly everyone's                                                                                                       | accept                            |
-| assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one | the delta; the browser's `change` |
-| link        | what lets someone in, and says who they are                                                                                                                   | `<a>`, `<link>`                   |
-| provider    | a function that says whose a browser's session is, or refuses it, in place of looking up a person's link                                                      |                                   |
-| the library | catboat's own TypeScript and SQL                                                                                                                              | an app's code                     |
+| Word        | Is                                                                                                                                                                                                                                 | Not                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| doc         | what a page opens, named `order/10248`: its query's word, then which one. Its query answers it for each who, as they may see it: its things, as JSON                                                                               | the browser's `document`          |
+| who         | the person a link or provider says someone is                                                                                                                                                                                      |                                   |
+| anyone      | the who a doc says a file to for whoever asks, with a link or none: it reads files, and nothing else                                                                                                                               | a member; a link's who            |
+| thing       | one item of a doc: a kind, a key and its fields                                                                                                                                                                                    |                                   |
+| kind        | what sort of thing it is, and its element's name                                                                                                                                                                                   | a type                            |
+| key         | which one of its kind it is                                                                                                                                                                                                        | HTML's `id`                       |
+| place       | where a thing stands in its doc: its query's sixth column, `sort`, where the query gives one                                                                                                                                       | SQL's `order by`                  |
+| fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                                                                                                          | `<body>`, a request's body        |
+| top         | the things of a doc that nothing in it holds                                                                                                                                                                                       |                                   |
+| secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                                                                                                             | a key                             |
+| rev         | what a doc is, said short: each thing's hash (its kind, key, place and fields) added together                                                                                                                                      |                                   |
+| the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                                                                                     | `document.write()`                |
+| the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                                                                                           | a difference                      |
+| store       | an app's SQLite file                                                                                                                                                                                                               | a database                        |
+| step        | a change to the store's tables, run once and kept with its record                                                                                                                                                                  | a whole migration                 |
+| migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                                                                                            | a step                            |
+| code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                                                                                                | the library                       |
+| blank       | catboat with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                                                                                        |                                   |
+| approve     | what only a person does, to make an assembly everyone's                                                                                                                                                                            | accept                            |
+| assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one                                                                      | the delta; the browser's `change` |
+| link        | what lets someone in, and says who they are                                                                                                                                                                                        | `<a>`, `<link>`                   |
+| provider    | what says whose a browser's session is, or refuses it, in place of looking up a person's link: a cookie of its own, an answer from what is kept here that never waits, and routes where someone signs in, which may wait on others |                                   |
+| sign-in     | what `AUTH` names: routes where someone signs in with an account, which may wait on others, and end by naming it. catboat keeps the session, one for each browser, in the store                                                    |                                   |
+| account     | who someone is by another's service: who says so, and its own name for them. A member's once their invitation, their own link, is opened before they sign in                                                                       |                                   |
+| the library | catboat's own TypeScript and SQL                                                                                                                                                                                                   | an app's code                     |
 
 **Borrowed, in their owner's sense**
 
@@ -137,9 +139,10 @@ never the answer: it is published, to every page alike.
 ### 7. The websocket
 
 One websocket carries all of a page's docs, both ways, a message at a time. Who the page is for comes from
-its link by default, or from a [provider](guide.md#a-link-is-who-you-are). Catboat checks on opening, at
-every message and before each publish, including a delayed one. A page shut out is closed (`4401`) before
-it hears the delta. Only the page whose own write replaced its own link follows the new link.
+its link by default, or from a [provider](guide.md#a-link-is-who-you-are), by a cookie of its own and never an
+address. Catboat checks on opening, at every message and before each publish, including a delayed one, and the
+check never waits. A page shut out is closed (`4401`) before it hears the delta, and one whose session ends by
+signing out is closed with nobody writing. Only the page whose own write replaced its own link follows the new link.
 A close says nothing about whether a write was kept. A page told `4401` gives the reason and tries no more.
 A page that loses its connection tries again and subscribes to its docs again (1).
 

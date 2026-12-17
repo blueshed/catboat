@@ -6,7 +6,7 @@
 // further. It is kept for good, unless SWEEP_FILES says how many days after it was last held (or kept) it is swept.
 import type { BunRequest } from "bun";
 
-import { ANYONE, type Catboat, here, linkOf, type Who } from "./catboat.ts";
+import { ANYONE, type Catboat, here, type Who } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -241,7 +241,7 @@ export function files(
       const held = given == null ? undefined : passes(s).get(given);
       const me =
         given == null
-          ? s.who(linkOf(req, carried))
+          ? s.who(s.credential(req, carried))
           : // what gave it gone (a link taken away, a frame closed), the pass opens nothing either
             held && held.until > Date.now() && held.holds()
             ? held.who

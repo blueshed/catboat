@@ -19,11 +19,9 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
   It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
-- **Measure a performance or scaling concern before changing the code.** Look for a case in the
-  [bench](#the-tests-and-the-stores) and extend it if the workload is missing. Record a baseline,
-  make the change and repeat the same run. Keep the case and record both results with the command,
-  sizes, Bun version and machine so someone else can repeat the comparison. Regression tests hold
-  behaviour and deterministic counts. The bench measures cost as the workload grows.
+- **The [bench](#the-tests-and-the-stores) is a tool, not a step.** It measures what a write costs as the
+  workload grows. A change doesn't wait on a baseline from it, and the gate doesn't run it; what scale would
+  build is deferred (`docs/deferred.md`, A). Run it to look. Tests hold behaviour and deterministic counts.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,

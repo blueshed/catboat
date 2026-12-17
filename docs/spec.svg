@@ -130,7 +130,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="30" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="139.75" y="902">Who and links</text>
 <text class="s" x="139.75" y="922">who</text>
-<text class="n" x="139.75" y="944">none open</text>
+<text class="n" x="139.75" y="944">208 209 210 211 212 213</text>
 </g>
 <g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="371.25" y="902">The door</text>

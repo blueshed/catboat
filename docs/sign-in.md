@@ -4,6 +4,12 @@
 [link](guide.md#a-link-is-who-you-are). It does not implement the account mode described here.
 Setting `AUTH=accounts` on that release still leaves links in use.
 
+**What is built since** (todo 207): a sign-in proves whose account someone has, and catboat binds it to a member
+when their invitation is opened, and keeps each browser's session in the store, where ending it voids its cookie
+([the guide](guide.md#a-link-is-who-you-are)). That is enough for family and friends. What follows for a council
+(accounts of catboat's own, a second factor, mail, and a separate sign-in file) waits until a council needs it. It is catboat's to build, beneath the
+same sign-ins: none of them changes.
+
 ## One setting chooses how members sign in
 
 Links remain the default for new apps and for apps already using them. They need no email service.

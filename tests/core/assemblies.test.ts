@@ -79,7 +79,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
     read(1, "code")
       .filter((t) => t.sql)
       .map((t) => t.key),
-  ).toEqual(["member", "member_link"]);
+  ).toEqual(["member", "member_account", "member_link", "member_session"]);
   // written again, by the person now, it is the same assembly, a version on: its code is what it says now
   s.write(1, edit(1, { code: { "page.css": "<p>hello</p>" } }));
   await settled();

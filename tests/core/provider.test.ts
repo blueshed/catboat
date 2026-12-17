@@ -4,7 +4,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { ANYONE, catboat, type Who } from "catboat";
+import { ANYONE, catboat, type Provider, secure, type Who } from "catboat";
 import { door } from "catboat/door";
 import { files, folder } from "catboat/files";
 import { members } from "catboat/members";
@@ -16,7 +16,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-function start(links = false) {
+function start(links = false, over: Partial<Provider> = {}) {
   const db = new Database(":memory:");
   members(db, sql, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
@@ -26,13 +26,36 @@ function start(links = false) {
   const accepted = new Map<string, Who | Error>([
     ["desk", 2],
     ["phone", 2],
+    ["broken", 2],
   ]);
-  const provider = (session: string) => {
-    const me = accepted.get(session);
-    if (me instanceof Error) throw me;
-    return me ?? null;
+  const outs: string[] = [];
+  const asked: string[] = [];
+  const provider: Provider = {
+    cookie: "session",
+    who(session) {
+      asked.push(session);
+      const me = accepted.get(session);
+      if (me instanceof Error) throw me;
+      return me ?? null;
+    },
+    out(session) {
+      if (session === "broken") throw new Error("could not end broken");
+      outs.push(session);
+      accepted.delete(session);
+    },
+    routes: {
+      // a stand-in for another's service, which takes a while to answer: signing in waits, a session's check never does
+      "/sign-in/stand-in": async (req) => {
+        await Bun.sleep(5);
+        const session = `new-${crypto.randomUUID()}`;
+        accepted.set(session, Number(new URL(req.url).searchParams.get("as")));
+        req.cookies.set("session", session, { httpOnly: true, sameSite: "lax", secure: secure(req), path: "/" });
+        return new Response(null, { status: 302, headers: { location: "/" } });
+      },
+      "/out": () => new Response("taken over"),
+    },
   };
-  const s = links ? catboat(db) : catboat(db, undefined, provider);
+  const s = links ? catboat(db) : catboat(db, undefined, { ...provider, ...over });
   const dir = `${tmpdir()}/catboat-provider-${crypto.randomUUID()}`;
   const shell = () => new Response('<catboat-doc doc="lists"></catboat-doc>');
   const server = Bun.serve({
@@ -51,12 +74,14 @@ function start(links = false) {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const headers = (session: string) => ({ cookie: `link=${session}` });
-  const visit = (session: string, path = "/", options: RequestInit = {}) =>
+  // a browser with a session says it by the provider's own cookie, with a link by `link`; `null` is a browser with none
+  const headers = (session: string | null): Record<string, string> =>
+    session == null ? {} : { cookie: `${links ? "link" : "session"}=${session}` };
+  const visit = (session: string | null, path = "/", options: RequestInit = {}) =>
     fetch(new URL(path, server.url), { headers: headers(session), redirect: "manual", ...options });
 
   // Read in wire order, including the close, so a last unwanted message fails the test.
-  async function page(session: string, path = "/live") {
+  async function page(session: string | null, path = "/live") {
     const ws = new WebSocket(`ws://localhost:${server.port}${path}`, {
       // @ts-expect-error Bun's WebSocket takes headers
       headers: headers(session),
@@ -76,7 +101,7 @@ function start(links = false) {
       return heard.shift();
     };
   }
-  return { s, accepted, visit, page };
+  return { s, accepted, outs, asked, visit, page };
 }
 
 const add = { doc: "list/1", kind: "an-item", fields: { text: "milk" } };
@@ -111,11 +136,14 @@ test("a refused browser gets no data even with a real link, and the door still a
   const { s, accepted, visit, page } = start();
   accepted.set("public", ANYONE);
   expect(s.who("public")).toBeNull();
+  // no link signs a browser in; and nor does a session, in an address or at `/in`
   expect((await visit("second", "/in/second")).status).toBe(401);
+  expect((await visit("desk", "/in/desk")).status).toBe(401);
   expect(await (await visit("second")).text()).not.toContain("rev=");
-  expect(await (await visit("desk", "/carry?link=second")).text()).not.toContain("rev=");
+  expect(await (await visit(null, "/carry?link=second")).text()).not.toContain("rev=");
+  expect(await (await visit(null, "/carry?link=desk")).text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
-  expect(await (await page("desk", "/_live/carry?link=second"))()).toEqual(shut);
+  expect(await (await page(null, "/_live/carry?link=desk"))()).toEqual(shut);
   const ping = (link: string) => visit("desk", `/mcp/${link}`, { method: "POST", body: '{"id":1,"method":"ping"}' });
   expect((await ping("helper")).status).toBe(200);
   expect((await ping("desk")).status).toBe(401);
@@ -133,7 +161,10 @@ test("the provider is asked when keeping a file and each time it is read", async
   expect(await (await visit("desk", path)).text()).toBe("recipe");
   accepted.delete("desk");
   expect((await visit("desk", path)).status).toBe(401);
-  expect((await visit("phone", path + "&link=second")).status).toBe(401);
+  // what is in an address is no one's: a session there opens nothing, and a link there changes nothing
+  accepted.set("desk", 2);
+  expect((await visit(null, path + "&link=desk")).status).toBe(401);
+  expect((await visit("phone", path + "&link=nobody")).status).toBe(200);
 });
 
 test("a message from a browser the provider has stopped accepting writes nothing", async () => {
@@ -152,13 +183,12 @@ test("a provider error gives a browser no link or filled docs and leaves the doo
   expect(s.who("")).toBeNull();
   accepted.set("second", new Error("could not check second"));
   accepted.set("helper", new Error("must not check helper"));
-  expect((await visit("second", "/in/second")).status).toBe(401);
   const home = await visit("second");
   expect(home.status).toBe(200);
   expect(await home.text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
   expect((await visit("second", "/mcp/helper", { method: "POST", body: '{"id":1,"method":"ping"}' })).status).toBe(200);
-  expect(logged.mock.calls).toEqual(Array(3).fill(["the browser sign-in provider failed"]));
+  expect(logged.mock.calls).toEqual(Array(2).fill(["the browser sign-in provider failed"]));
 });
 
 test("a provider error at a message closes the page without writing", async () => {
@@ -255,4 +285,110 @@ test("a page whose link is gone closes even when what it sends isn't a message",
   const next = await page("second");
   s.db.run("delete from member_link where who = 2 and label is null");
   expect(await next([])).toEqual(shut);
+});
+
+test("someone signs in where the provider waits on others, and is then known by a session that waits on nothing", async () => {
+  const { s, visit, page } = start();
+  const signed = await visit(null, "/sign-in/stand-in?as=2");
+  expect(signed.status).toBe(302);
+  const cookie = signed.headers.getSetCookie()[0]!;
+  expect(cookie).toContain("HttpOnly");
+  const session = /^session=([^;]+)/.exec(cookie)![1]!;
+  expect(s.who(session)).toBe(2);
+  expect(await (await visit(session)).text()).toContain("Shared");
+  expect((await (await page(session))({ open: "list/1" })).doc).toBe("list/1");
+});
+
+test("a provider's routes are added, and none takes over the library's own", async () => {
+  const { visit } = start();
+  const out = await visit("desk", "/out");
+  expect(out.status).toBe(405);
+  expect(await out.text()).not.toBe("taken over");
+});
+
+test("signing out ends the session, forgets its cookie, and closes its pages with nobody writing", async () => {
+  const { accepted, outs, visit, page } = start();
+  const desk = await page("desk");
+  await desk({ open: "list/1" });
+  const out = await visit("desk", "/out", { method: "POST" });
+  expect(out.status).toBe(303);
+  expect(out.headers.getSetCookie()[0]).toMatch(/^session=;/);
+  expect(outs).toEqual(["desk"]);
+  expect(accepted.has("desk")).toBe(false);
+  expect(await desk()).toEqual(shut);
+});
+
+test("signing out with no session ends nothing", async () => {
+  const { outs, visit } = start();
+  expect((await visit(null, "/out", { method: "POST" })).status).toBe(303);
+  expect(outs).toEqual([]);
+});
+
+test("a provider that fails ending a session still forgets the browser's cookie, and says so without its words", async () => {
+  const { accepted, visit, page } = start();
+  const logged = errors();
+  const broken = await page("broken");
+  await broken({ open: "list/1" });
+  const out = await visit("broken", "/out", { method: "POST" });
+  expect(out.status).toBe(303);
+  expect(out.headers.getSetCookie()[0]).toMatch(/^session=;/);
+  expect(logged.mock.calls).toEqual([["the browser sign-in provider failed"]]);
+  // its pages are closed though the session didn't end
+  expect(accepted.has("broken")).toBe(true);
+  expect(await broken()).toEqual(shut);
+});
+
+test("signing out closes that session's pages with no out of the provider's, and the member's others stay", async () => {
+  const { visit, page } = start(false, { out: undefined });
+  const desk = await page("desk");
+  const phone = await page("phone");
+  await desk({ open: "list/1" });
+  await phone({ open: "list/1" });
+  expect((await visit("desk", "/out", { method: "POST" })).status).toBe(303);
+  expect(await desk()).toEqual(shut);
+  expect((await phone(add)).fields.text).toBe("milk");
+});
+
+test("a provider's out may wait, and signing out is answered once it has, closing a page opened meanwhile", async () => {
+  const ended: string[] = [];
+  let end: (() => void) | undefined;
+  const { visit, page } = start(false, {
+    out: (session) => new Promise<void>((done) => (end = () => (ended.push(session), done()))),
+  });
+  const desk = await page("desk");
+  await desk({ open: "list/1" });
+  const out = visit("desk", "/out", { method: "POST" });
+  while (!end) await Bun.sleep(1);
+  const late = await page("desk");
+  end();
+  expect((await out).status).toBe(303);
+  expect(ended).toEqual(["desk"]);
+  expect(await desk()).toEqual(shut);
+  expect(await late()).toEqual(shut);
+});
+
+test("signing out by a cookie that is nobody's ends nothing, closes nothing and checks no other page", async () => {
+  const { asked, outs, visit, page } = start();
+  const desk = await page("desk");
+  await desk({ open: "list/1" });
+  asked.length = 0;
+  expect((await visit("nobody", "/out", { method: "POST" })).status).toBe(303);
+  expect(asked).toEqual(["nobody"]);
+  expect(outs).toEqual([]);
+  expect((await desk(add)).fields.text).toBe("milk");
+});
+
+test("a provider's cookie no browser keeps stops the start", () => {
+  for (const cookie of ["", "a b", "a;b"])
+    expect(() => catboat(new Database(":memory:"), undefined, { cookie, who: () => null })).toThrow();
+});
+
+test("a request is secure by its own https, or by the proxy's, which can't take it away", () => {
+  const made = (url: string, proto?: string) =>
+    secure(new Request(url, { headers: proto == null ? {} : { "x-forwarded-proto": proto } }));
+  expect(made("https://here/", "http")).toBe(true);
+  expect(made("http://here/", "HTTPS")).toBe(true);
+  expect(made("http://here/", "https,http")).toBe(true);
+  expect(made("http://here/")).toBe(false);
+  expect(made("http://here/", "http")).toBe(false);
 });

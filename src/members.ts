@@ -116,6 +116,12 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     );
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);
+  // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere, as a replaced link does
+  db.run(
+    `delete from member_session where member = 1
+      and not exists (select 1 from member_link where who = 1 and label is null and token = seal(?))`,
+    [root],
+  );
   db.run(`delete from member_link where who = 1 and label is null`);
   db.run(`insert into member_link (token, who) values (seal(?), 1)`, [root]);
   // every member has a link of their own

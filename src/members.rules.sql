@@ -27,13 +27,14 @@ when old.kind = 'a-member' and trim(new.fields ->> 'name') is not old.fields ->>
   update member set name = trim(new.fields ->> 'name') where id = old.key;
 end;
 
--- Any change to a member's link replaces it: the old one opens nothing.
+-- Any change to a member's link replaces it: the old one opens nothing, and every session of theirs ends.
 create trigger replace_member_link instead of update on doc_members
 when old.kind = 'a-member' and new.fields ->> 'path' is not old.fields ->> 'path' begin
   select raise(abort, 'you replace only your own link, or one you gave') where old.fields ->> 'path' is null;
   select raise(abort, 'the first link is ROOT_TOKEN') where old.fields ->> 'by' is null;
   delete from member_link where who = old.key and label is null;
   insert into member_link (token, who) values (seal(lower(hex(randomblob(16)))), old.key);
+  delete from member_session where member = old.key;
 end;
 
 -- You remove only those you invited (the first member, anyone). Those they invited move up to whoever

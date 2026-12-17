@@ -4,6 +4,7 @@ import { assemblies } from "catboat/assemblies";
 import { door } from "catboat/door";
 import { files, folder, paths, type Store } from "catboat/files";
 import { forward } from "catboat/forward";
+import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
 
 import page from "./index.html";
@@ -13,7 +14,8 @@ import page from "./index.html";
 const sql = `create view approvers (member) as select 1;`;
 
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
- * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said. */
+ * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said; a
+ * `signIn` is how someone signs in with a browser in place of a link, as `catboat/app` has it unless said. */
 export function blank(
   file = process.env.BLANK ?? `${import.meta.dir}/blank.sqlite`,
   port = Number(process.env.PORT ?? 3433),
@@ -21,7 +23,7 @@ export function blank(
   store: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
   said = process.env.WRITER_TOKEN,
   audited = process.env.TRAIL === "1",
-  { max }: { max?: number } = {},
+  { max, signIn }: { max?: number; signIn?: SignIn } = {},
 ) {
   const db = database(file);
   const a = assemblies(db, sql);
@@ -30,7 +32,7 @@ export function blank(
   // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
   // isn't run again
   forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake } = app(db, t ? t.sql : a.sql, { root });
+  const { s, remake } = app(db, t ? t.sql : a.sql, { root, signIn });
   const tries = a.serve(s, remake);
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for
   // whatever writes the page. It is said (WRITER_TOKEN), as the first member's own is; or, on your own machine,

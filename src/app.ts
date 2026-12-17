@@ -11,6 +11,7 @@ import { hostname } from "node:os";
 
 import { catboat } from "./catboat.ts";
 import { members, type Options, type SQL } from "./members.ts";
+import { sessions, type SignIn } from "./sign-in.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
  * is `foo` unless ROOT_TOKEN says. */
@@ -32,11 +33,40 @@ export function database(file: string) {
   return db;
 }
 
+/** How someone signs in with a browser: AUTH. Unset, or `links`, by a person's link. Else AUTH names a module, a
+ * package the app has installed or a file of its own (`./auth.ts`), whose default export makes a sign-in from the
+ * settings, at once (`catboat/sign-in`): what waits on others is in its routes. A name that can't be loaded, or
+ * makes none, stops the start, and nothing falls back to links. */
+export function chosen(
+  name = process.env.AUTH ?? "",
+  settings: Record<string, string | undefined> = process.env,
+): SignIn | undefined {
+  if (name === "" || name === "links") return undefined;
+  let made: unknown;
+  try {
+    made = require(Bun.resolveSync(name, process.cwd())).default;
+  } catch (e) {
+    throw new Error(`AUTH=${name} can't be loaded: ${(e as Error).message}`);
+  }
+  const signIn = typeof made === "function" ? made(settings) : undefined;
+  if (typeof signIn?.routes !== "function")
+    throw new Error(
+      `AUTH=${name} makes no sign-in: its default export is a function of the settings that gives one at once`,
+    );
+  return signIn;
+}
+
 /** The members around the app's SQL, and catboat on them, sealing links with the same secret. `remake` makes
- * its docs and rules again, on the store or a copy (`catboat/assemblies` takes it). */
-export function app(db: Database, sql: SQL, { root = ROOT, secret = SECRET, said }: Partial<Options> = {}) {
+ * its docs and rules again, on the store or a copy (`catboat/assemblies` takes it). A `signIn` is how someone signs
+ * in with a browser in place of a link, as AUTH says unless it is given: its routes are in `s.routes`, and the
+ * sessions it starts are kept in the store (`catboat/sign-in`). */
+export function app(
+  db: Database,
+  sql: SQL,
+  { root = ROOT, secret = SECRET, said, signIn = chosen() }: Partial<Options> & { signIn?: SignIn } = {},
+) {
   const remake = members(db, sql, { root, secret, said });
-  return { s: catboat(db, secret), remake };
+  return { s: catboat(db, secret, signIn && sessions(db, signIn)), remake };
 }
 
 /** Two servers on one store would each step it forward and sweep its files, and a write through one would never

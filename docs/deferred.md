@@ -327,10 +327,12 @@ device keeps (163).
 A link is who you are, and whoever has it is in. An app whose people don't trust each other needs them
 to sign in with a second factor for a limited time.
 
-The library can now ask a [provider](guide.md#a-link-is-who-you-are) who is using a browser. Apps
-still use links. Resume at [step 2 of the sign-in plan](sign-in.md#suggested-order) with the
-[checks from review 035](../feedback/035-8504949.md#for-step-2-to-decide-or-build). The store must
-remember the choice so losing a setting cannot let members back in by link.
+Someone can now [sign in with another's account](guide.md#a-link-is-who-you-are): `AUTH` names a sign-in, a
+package or a file of the app's own, whose routes prove the account; catboat binds it to a member when their
+invitation is opened, and keeps each browser's session in the store. Apps still use links, and no sign-in is built
+but a stand-in. What is left is todos 208 to 213 (an invitation's end and who took it, guests, Google, the page's sign-in, an idle limit, a member's sessions), and the
+parts of the [sign-in plan](sign-in.md) for a council, which wait until one needs them. The store must remember
+the choice so losing a setting cannot let members back in by link.
 
 **When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
 each other.

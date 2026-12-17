@@ -40,6 +40,7 @@
     "./seal": "./src/seal.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
+    "./sign-in": "./src/sign-in.ts",
     "./doc": "./src/catboat-doc.ts",
     "./route": "./src/route.ts",
     "./qr": "./src/qr.ts",

@@ -119,11 +119,65 @@ says so. One page is spared: the one whose own write replaced its own link. It s
 one and hears it, so it can send its browser there. (So a person has one link of their own. And
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
-**A provider can say who is using a browser.** `catboat(db, secret, provider)` asks `provider(session)`
-in place of looking up a person's link. It takes the unsealed value from the `link` cookie or a link
-in the address and returns a `Who` or `null` straight away. The same check serves `/in`, the filled page,
-the socket and files. It runs again on each message and before publishing, even for a delayed change.
-An open page keeps the same `Who`, including its type. If the provider changes its answer from
+**Signing in with another's account.** Where `AUTH` names a sign-in, someone signs in with an account they have
+elsewhere (Google's, as it might be), and catboat keeps their session in the store.
+The two halves are apart. A sign-in proves whose account someone has, and may wait on another's
+service to; catboat keeps the session, and every check on it, whichever sign-in proved it (`catboat/sign-in`).
+
+- **A sign-in** is `{ routes(signedIn) }`: routes where someone signs in, `/sign-in` first. The last ends with
+  `signedIn(req, account)`, where an account is `{ issuer, subject }`: who says so, and its own name for them (Google's
+  `sub`), never an email address. What `signedIn` answers, the route answers.
+- **An invitation** is a member's own link, as it is today. Opened (`/in/<link>`), it sends the browser to
+  `/sign-in`, and the account it signs in with is that member's from then on (`member_account`). It opens once: a
+  member with an account is invited by it no more, and an agent's link is no invitation. The first member's is
+  `ROOT_TOKEN`. An account no member has is refused, though its service knows it.
+- **A session** is one browser signed in: a phone and a desk are two. Its cookie, `session`, holds a random value,
+  and the store keeps a row with the value's hash, never the value (`member_session`), so a copy of the store opens
+  nothing. Asked at every message and before each publish, a session is one read of its row, and never waits.
+- **Ending one** takes its row away, and its cookie opens nothing from then on, wherever a copy of it is. `/out`,
+  posted by a page of the site, ends this browser's session and closes its pages; another browser's stays. Replacing
+  a member's own link ends all their sessions, which signs them out everywhere, and closes their pages at that
+  write; the first member's is replaced by a new `ROOT_TOKEN`, at the start. A member removed takes their account and sessions, so whoever has their id next isn't signed in by them.
+  A session past its days (30) opens nothing, and its row goes at a later sign-in.
+
+**Installing one** is a setting, with no code of the app's changed: `bun add` the package, or put a file in the app,
+and say it in `.env`, with whatever settings it reads for itself:
+
+```
+AUTH=./auth.ts
+```
+
+`AUTH` names a module whose default export is a function of the settings (`process.env`) that makes a sign-in, at
+once. Unset, or `links`, a person's link signs them in. A name that can't be loaded, or makes no sign-in, stops the
+start, and nothing falls back to links. It is code the server runs at its start, as trusted as the app. `app()`
+chooses it, so every app started by `app()` (`blank` too) takes it; `app(db, sql, { signIn })` says one directly.
+
+```ts
+// ./auth.ts
+import type { SignIn } from "catboat/sign-in";
+
+export default (settings: Record<string, string | undefined>): SignIn => ({
+  routes: (signedIn) => ({
+    "/sign-in": async (req) => {
+      /* send the browser to the other service, or take its answer back and wait on the account */
+      return signedIn(req, { issuer: "https://accounts.google.com", subject: "…" });
+    },
+  }),
+});
+```
+
+**Beneath it, a provider says who is using a browser.** `catboat(db, secret, provider)` asks a provider in place
+of looking up a person's link; `catboat/sign-in`'s `sessions(db, signIn)`, on a store `members()` has made, makes the one above, and a test
+can give its own. A provider is `{ cookie, who, out?, routes? }`. `who(session)` answers at once, from what is kept
+here, with a `Who` or `null`, for the filled page, the socket and files. Its `routes` are added to `s.routes`; one
+may answer `/in/:link`, which opens nothing without it, and none replaces `/out` or `/live`. An app spreads
+`s.routes` after its own, so a provider's `/` is taken in place of the app's page: a provider is as trusted as the
+app. A session is read from the provider's own `cookie` alone, never from an address (`?link=…`). `/out` forgets
+the cookie. If the session is someone's, or a page holds it, it waits for `out(session)`, if there is one, and then
+closes that session's pages with nobody writing, one opened while it waited too; a session that is nobody's ends
+nothing.
+
+An open page keeps the same `Who`, including its type. If `who` changes its answer from
 `2` to `"2"`, names someone else or refuses the session, catboat closes the page. If it throws,
 catboat logs the failure without the provider's words and treats the session as refused. A write already kept
 still reaches the other pages allowed to hear it. Catboat never retries a refusal against `link`.

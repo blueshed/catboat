@@ -47,10 +47,13 @@ async function run(c: Case, n: number) {
   let checks = 0;
   let started = false;
   let admitted = n;
-  const s = catboat(db, undefined, (session) => {
-    checks++;
-    const id = Number(session);
-    return id > admitted ? null : c.tabs ? 1 : id;
+  const s = catboat(db, undefined, {
+    cookie: "link",
+    who(session) {
+      checks++;
+      const id = Number(session);
+      return id > admitted ? null : c.tabs ? 1 : id;
+    },
   });
   let immediate = 0;
   const server = Bun.serve({

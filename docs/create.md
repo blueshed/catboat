@@ -47,8 +47,8 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
   `version` and catboat at the same tag, and `@types/bun`.
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
   (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
-- `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `TRAIL`, `PORT`, `BLANK`, `FILES`,
-  `SWEEP_FILES`, `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
+- `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `AUTH`, `TRAIL`, `PORT`, `BLANK`,
+  `FILES`, `SWEEP_FILES`, `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
 - `README.md`: starting it, giving an agent the door, and getting in on Railway.
 

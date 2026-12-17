@@ -5,6 +5,41 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A provider is `{ cookie, who, out?, routes? }`, where it was one function, so signing in with another's account
+  can be added without the library's own code changing. `who` is asked at every message and before each publish, and
+  answers from what is kept here, never waiting; where someone signs in, which may wait on Google, is `routes`, added
+  to `s.routes` with none replacing `/out` or `/live`. A session is read from the provider's own cookie alone: an
+  address (`?link=…`) gives none, and `/in/<link>` signs nobody in unless the provider says what it does. `/out`
+  ends the session by `out` and closes its pages with nobody writing. Review 035, checks A and F. What is left is
+  todos 208 to 210: an invitation's end and who took it, guests, and Google.
+- Signing out closes the session's own pages itself, then waits for the provider's `out`, which may now wait. The
+  pages were closed only if `who` stopped answering for the session, so with no `out`, one that failed, or one that
+  waited, they stayed open. A cookie that is nobody's closes nothing and checks no other page. A provider's cookie
+  name no browser keeps stops the start, where it failed at sign-out. `secure()` takes a request made over https
+  as secure whatever its `x-forwarded-proto` says, and reads the header in any case. The guide says what a
+  provider's routes may replace, and a test starts `blank()` with a sign-in. Review 037, findings 2 to 6.
+- Someone can sign in with another's account (`catboat/sign-in`). A sign-in is its routes, `/sign-in` first, and
+  the last ends with `signedIn(req, account)`; catboat keeps the session, so every check on a session is catboat's
+  whichever sign-in proved it. A session is one browser signed in, a row of the store (`member_session`) holding the
+  hash of its cookie's random value. Taking the row away ends it, so a cookie, and any copy of it, can be made void:
+  `/out` ends this browser's, replacing a member's link ends all of theirs, and removing a member ends theirs and
+  their account. A session lasts 30 days. An account is a member's once their invitation, their own link, is
+  opened before they sign in (`member_account`), and the first member's is `ROOT_TOKEN`. A sign-in needs neither the store nor the running app, so it was made a function of the settings
+  alone. Todo 207, and review 037, finding 1. A page with no session still says to come in by a link (todo 211);
+  there is no idle limit (todo 212), and a member can't see their sessions to end one (todo 213).
+- A sign-in that names no account (an empty issuer or subject, or none) binds nobody, where it bound `""` to the
+  member invited, or failed with a 500. A new `ROOT_TOKEN` ends the first member's sessions, as a replaced link
+  ends another's: their link can't be replaced from the page. A link past its end is no invitation. `/out` asks
+  the provider to end a session only if it is someone's or a page holds it, and closes its pages after the provider
+  has, so a page opened while it waited closes too. A sign-in whose routes aren't an object is refused in words.
+  Review 038, findings 1 to 5.
+- A sign-in is installed by a setting: `AUTH` names a module, a package the app has installed or a file of its own,
+  whose default export makes a sign-in from the settings, and `app()` takes it, so every app it starts (`blank`
+  too) does, with no code of the app's changed. Unset, or `links`, a person's link signs them in. A name that can't
+  be loaded or makes no sign-in stops the start, and nothing falls back to links. It is todo 208's `AUTH`, built.
+- The bench is kept and is no step of a change. [CLAUDE.md](CLAUDE.md) no longer asks for a baseline and a repeat
+  run before a performance change, and the gate never ran it. `bun run bench` and `tests/bench/` are as they were.
+
 ## [0.3.13] - 2026-12-17
 
 - `bun run bench presence` counts checks as pages leave together and times delivery to the

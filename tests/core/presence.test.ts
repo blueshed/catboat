@@ -13,7 +13,7 @@ afterEach(() => {
 const edit = { doc: "note", kind: "a-note", key: 1, fields: { text: "new" } };
 const shut = { closed: 4401 };
 
-function start(provider?: Provider) {
+function start(who?: Provider["who"]) {
   const db = new Database(":memory:");
   members(
     db,
@@ -29,7 +29,7 @@ function start(provider?: Provider) {
   );
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1), (3, 'Fred', 1);
     insert into member_link (token, who) values ('sam', 2), ('fred', 3)`);
-  const s = catboat(db, undefined, provider);
+  const s = catboat(db, undefined, who && { cookie: "link", who });
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   stops.push(() => {
     server.stop(true);
