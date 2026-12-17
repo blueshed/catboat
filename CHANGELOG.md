@@ -15,6 +15,11 @@ What each version of lightsail changes, newest first; how a line is written is [
   README's backup with `cp` could miss the last writes, which SQLite's write-ahead file holds: the guide says how a
   store is backed up, stopped or while it runs (`vacuum into`), and restored. The guide says a doc opened is told its
   top whole, in one message. Review 039, findings 1 to 6.
+- [docs/sign-in.md](docs/sign-in.md) consolidated into one current plan (including optional `GOOGLE_HD`, `catboat/iap`,
+  and organisation lock-down), the finished `docs/12/` research archive removed (preserved in git at `v0.3.14`),
+  `docs/presence.md` moved to [tests/bench/presence.md](tests/bench/presence.md) beside
+  [tests/bench/results.md](tests/bench/results.md), [docs/deferred.md](docs/deferred.md) synced with built work
+  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](todo.jsonl) references refreshed.
 
 ## [0.3.14] - 2026-12-17
 
@@ -56,7 +61,7 @@ What each version of lightsail changes, newest first; how a line is written is [
 ## [0.3.13] - 2026-12-17
 
 - `bun run bench presence` counts checks as pages leave together and times delivery to the
-  pages that stay. The [bench](docs/presence.md) keeps the comparison for changes to come.
+  pages that stay. The [bench](tests/bench/presence.md) keeps the comparison for changes to come.
 - A page replacing its own link stays in even when someone else leaves during the same write.
   Catboat finishes checking the other pages before checking the survivors again, so a group
   leaving together costs one more pass (review 035, finding 4, todo 202). Review 036 read that

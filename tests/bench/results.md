@@ -29,7 +29,7 @@ time is given.
 - **oracle wrong**: after the last making, the open docs whose things or hashes differ from asking each whole, in the
   model (together, then each; each is not checked at 1,000 people).
 
-These timings stop at the server. [Presence and notifications](../../docs/presence.md) measures
+These timings stop at the server. [Presence and notifications](presence.md) measures
 delivery over local sockets separately. `bun run bench "sent and drawn"` times a tick through
 to the Lists page drawing it.
 

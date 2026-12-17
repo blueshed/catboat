@@ -1,4 +1,4 @@
-// Presence and notifications over real local websockets (docs/presence.md).
+// Presence and notifications over real local websockets (tests/bench/presence.md).
 // bun run bench presence [--people 16,64,256]
 import { Database } from "bun:sqlite";
 

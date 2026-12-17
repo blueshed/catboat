@@ -81,7 +81,7 @@ bun run verify
 ```
 
 `bun run bench` measures writes in Lists and live pages. `bun tests/bench/run.ts` measures
-[application patterns](tests/bench/results.md) and live pages. For [presence and notifications](docs/presence.md)
+[application patterns](tests/bench/results.md) and live pages. For [presence and notifications](tests/bench/presence.md)
 alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
 
 `bun run phases` draws the spec's picture again after a todo or a

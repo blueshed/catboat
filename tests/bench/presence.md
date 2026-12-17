@@ -1,7 +1,7 @@
 # When closing a page changes who's present
 
-Design and measurements, 17 December 2026, todo 202. [Review 035, finding 4](../feedback/035-8504949.md#4-a-writer-shut-out-with-someone-elses-page-there-before-this)
-concerns [the websocket](spec.md#7-the-websocket) and [the publish](spec.md#10-the-publish).
+Design and measurements, 17 December 2026, todo 202. [Review 035, finding 4](../../feedback/035-8504949.md#4-a-writer-shut-out-with-someone-elses-page-there-before-this)
+concerns [the websocket](../../docs/spec.md#7-the-websocket) and [the publish](../../docs/spec.md#10-the-publish).
 The fault was reproduced on 0.3.12 and with the provider before the change below.
 
 ## How a writer lost their new link
@@ -9,7 +9,7 @@ The fault was reproduced on 0.3.12 and with the provider before the change below
 Sam replaces her own link. The store has kept the replacement. The page that asked must hear it
 so the browser can sign in again. Other pages on the old link must close before they hear it.
 
-1. In [`tell`](../src/catboat.ts), Sam's page is known as `by`. The server checks open pages in the order they opened.
+1. In [`tell`](../../src/catboat.ts), Sam's page is known as `by`. The server checks open pages in the order they opened.
 2. It reaches Fred first. His link has expired, so it closes his page. It was his last one.
 3. The close handler removes Fred from `present` and calls `tell()` inside the first call.
 4. The inner call has no `by`. It closes Sam's page on the old link before the outer call can give it the new one.
@@ -19,7 +19,7 @@ departure free to start another check of every page.
 
 ## Running the bench
 
-Run [the live page cases](../tests/bench/presence.ts) with `bun run bench presence`. The default
+Run [the live page cases](presence.ts) with `bun run bench presence`. The default
 sizes are 16, 64 and 256 pages. Run `bun run bench presence --people 33,34` to see where delivery
 of one view starts to follow the answer. Only the 34-page run includes departures during that
 delay. Each page belongs to a different person except in the tabs case. Where half leave,
@@ -56,17 +56,17 @@ and with everyone still admitted.
 
 The two opening orders gave the same counts. With 128 leaving, each of the 128 who stayed was
 checked 129 times before the change and twice after it. Each departing page was checked once.
-All closes had run by the time `s.changed()` returned. [The test](../tests/core/presence.test.ts)
+All closes had run by the time `s.changed()` returned. [The test](../core/presence.test.ts)
 holds the 256-page case to 384 calls.
 
 ## Let the caller finish checking the pages
 
-The page already keeps [each outstanding write by its mark](guide.md#one-message-both-ways).
+The page already keeps [each outstanding write by its mark](../../docs/guide.md#one-message-both-ways).
 The server can combine requests to check who's present without queuing each departure. Every
 close must still release its docs and any trial, and remove the person from `present` only when
 their last page goes.
 
-[`checkPages`](../src/catboat.ts) uses two flags per store, `telling` and `pending`.
+[`checkPages`](../../src/catboat.ts) uses two flags per store, `telling` and `pending`.
 
 1. Keep the writer's page (`by`) and the work this call came to do. Set `telling` while checking the pages.
 2. A last page closing during those checks updates `present` and sets `pending` in place of calling
@@ -77,14 +77,14 @@ their last page goes.
 4. Keep `by` throughout. Only the page that replaced its own link may follow it. A provider's
    refusal stands. Clear the flags in `finally` so an error cannot suppress later updates.
 5. Work out the delta and publish it once the checks have settled. Preserve the writer's answer
-   after publication and the synchronous result of `s.write()` that [the door](../src/door.ts) uses.
+   after publication and the synchronous result of `s.write()` that [the door](../../src/door.ts) uses.
 
 Where each departure causes another, several passes may still be needed. The counts above also
 exclude the work of `hasPage`, which scans pages to tell whether a person has another one open.
 
 ## What the change tracker can do
 
-[`touched`](../src/touched.ts) records which tables changed. Asking `since()` consumes the notes
+[`touched`](../../src/touched.ts) records which tables changed. Asking `since()` consumes the notes
 that `mark()` needs, and `still()` reports unrelated changes too. The `pending` flag says whether
 anyone's last page closed during this pass.
 

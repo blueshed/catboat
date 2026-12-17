@@ -66,22 +66,19 @@ arbitrary date-range filtering, or paginated history.
 # Addendum (9 Dec 2026): what else was weighed against PocketBase
 
 Peter asked what would change the answer to "how is this not PocketBase?". Eight things were named.
-Four are built: the trust network as something an app takes (`catboat/members`), links sealed at
-rest with an end (`catboat/seal`), files (`catboat/files`), and migrations
-(`catboat/forward`). These are the remaining four, written down and not built. Where a todo
-already says it, the todo is named.
+Five are built: the trust network as something an app takes (`catboat/members`), links sealed at
+rest with an end (`catboat/seal`), files (`catboat/files`), migrations (`catboat/forward`), and the
+audit trail (`catboat/trail`, todo 6 — [the guide](guide.md#the-audit-trail)). These are the remaining
+three (§A, §B, §D), written down and not built. Where a todo already says it, the todo is named.
 
-## A. A write's cost that doesn't grow with what's open (todos 12, 14, 122)
+## A. A write's cost that doesn't grow with what's open (todos 12, 14)
 
 - **Which docs a changed row reaches, not which parts its table does (12).** A write asks again each part of a doc's
-  view that reads a table it changed, once for all the docs of that view that are open (`src/touched.ts`), and it is
-  answered in 1 to 2 ms with 1,000 people each holding a list open (0.3.1). What isn't built is asking only the docs
-  the changed row is in. Asking only the changed thing for 1,000 people was measured at 1.6 ms
-  (`docs/12/fable-view.md`); the research is in `docs/12/`.
-- **A doc many have open, asked once for them all (122).** One query of its view for every person who has it open
-  (`where doc = ? and who in (…) group by who`), in place of one each. Nothing for the app to say, and the view
-  might be worked out once, not a thousand times; but a view that searches by `who` may be slower asked for many.
-  Only the bench says.
+  view that reads a table it changed (`src/touched.ts`), and asking a view once for many open docs (`joined` and
+  `"by who"` batched queries, chosen dynamically against per-doc asking by `costs`, todo 122) is built in
+  `src/catboat.ts` — answered in 1 to 2 ms with 1,000 people each holding a list open (0.3.1). What isn't built is
+  asking only the docs the changed row is in; asking only the changed thing for 1,000 people was measured at 1.6 ms
+  (`docs/12/fable-view.md`, in git at `v0.3.14`).
 - **A doc's name split into a name and a key column (14)** is ruled out by `docs/spec.md`'s rule (§1 says what it
   would mend).
 
@@ -103,13 +100,6 @@ apps answer it one field at a time (`mine`, `yours`), which the stylesheet reads
 Ruled out by `docs/spec.md`'s rule: a `may` column on the SQL view repeating trigger rules.
 
 **When:** an agent spends real turns on refusals, or a page shows buttons that only refuse.
-
-## C. A record of who changed what, and by which hand (todo 6)
-
-Built as `catboat/trail` (`src/trail.ts`, `src/trail.sql`, `src/trail.rules.sql`, `src/a-write.ts`), wired into
-`blank`: an opt-in module that records every committed write in the same transaction with a snapshot of who wrote
-and by which hand (`by`, `by_name`, `via`), configurable `maxFields` / `redact` and `keep` retention, and a
-read-only `trail` doc visible to `auditors` (the first member by default).
 
 ## D. Something to start from
 
@@ -165,11 +155,11 @@ Each is said here alone, under the number it was given, and isn't in `todo.jsonl
   that doesn't would lock every page out.
 - **"Not connected" is words from the stylesheet (19).** `#no` is given them by `::before` while a doc is lost,
   to keep the page's words in one place without script (Peter's word). A screen reader may not say them.
-- **Signing out leaves the browser's other tabs in (20).** `/out` forgets the browser's link; a page open in
-  another tab keeps its socket until it loads again or loses it. Closing them needs the server to know which
-  sockets are one browser's.
+- **Signing out by link leaves the browser's other tabs in (20).** Under plain links, `/out` forgets the browser's
+  cookie while another tab keeps its socket until it loads again or loses it (with a sign-in provider such as
+  `catboat/sign-in`, `POST /out` closes every open page holding that session in `src/catboat.ts`).
 
-**When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone who signs out on a
+**When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone signing out by link on a
 shared machine (20).
 
 ## F. Files and links at rest (todos 34, 36, 39, 40, 41, 135, 191, 193, 195)
@@ -256,8 +246,8 @@ What the examples could do better, and none of it the library's:
 
 ## J. Functions on the server (todos 130, 131)
 
-What a doc works out is its query's: a total or a count is SQL in its view, and after every write each open doc is
-asked again (runtime 9), so it stays right with nothing more. limakilo built `src/through.ts` to find which records a
+What a doc works out is its query's: a total or a count is SQL in its view, and after a write each open doc whose view
+reads a changed table is asked again (runtime 8–9), so it stays right with nothing more. limakilo built `src/through.ts` to find which records a
 change reaches; catboat gets that from the delta. Two ways past plain SQL were weighed (12 Dec 2026):
 
 - **A function in TypeScript, called from SQL (130).** Bun's `db.function()` gives SQL a function of the server's;
@@ -330,9 +320,11 @@ to sign in with a second factor for a limited time.
 Someone can now [sign in with another's account](guide.md#a-link-is-who-you-are): `AUTH` names a sign-in, a
 package or a file of the app's own, whose routes prove the account; catboat binds it to a member when their
 invitation is opened, and keeps each browser's session in the store. Apps still use links, and no sign-in is built
-but a stand-in. What is left is todos 208 to 213 (an invitation's end and who took it, guests, Google, the page's sign-in, an idle limit, a member's sessions), and the
-parts of the [sign-in plan](sign-in.md) for a council, which wait until one needs them. The store must remember
-the choice so losing a setting cannot let members back in by link.
+but a stand-in. Active work is in `todo.jsonl` (todos 208 to 213: invitations and store lock-in, guests, Google,
+`/sign-in` entry, idle limit, member sessions). Deferred in the [sign-in plan](sign-in.md) until an organisation
+needs them: a separate sign-in file unreachable by assembly SQL, authenticating-proxy sign-in (`catboat/iap`), fresh
+sign-in and freezing live assembly approvals, revocable agent keys, Microsoft Entra, and an independent security
+review.
 
 **When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
 each other.
