@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-17
+
 - `bun run bench presence` counts checks as pages leave together and times delivery to the
   pages that stay. The [bench](docs/presence.md) keeps the comparison for changes to come.
 - A page replacing its own link stays in even when someone else leaves during the same write.
