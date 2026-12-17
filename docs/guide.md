@@ -65,7 +65,7 @@ part whose plan calls a date function or `current_time` and the like is asked ag
 A view may give a sixth column, `sort`, each thing's place: the doc is opened and filled in that order, whichever
 part says a thing, and a thing whose place changed is told with the thing it now comes `after`, and moved there.
 Without it, a doc is in the order its parts give, and promises no other. Which docs a changed row can reach, not
-only its table, is todo 12.
+only its table, is deferred (`docs/deferred.md`, A, 12).
 
 ### Things in things
 
@@ -107,7 +107,7 @@ flowchart LR
 ## A link is who you are
 
 An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
-for a person's own link, a name for one made for an agent. catboat asks it and nothing else:
+for a person's own link, a name for one made for an agent. By default catboat asks only `link`:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
 and a page opened with `?link=<token>` in its address comes in by that link, and by the browser's
 cookie when its address has none (with `referrer-policy: no-referrer`, never setting the cookie).
@@ -118,6 +118,16 @@ nothing from then on. Its page is closed (4401) before it can be told anything m
 says so. One page is spared: the one whose own write replaced its own link. It stays in by the new
 one and hears it, so it can send its browser there. (So a person has one link of their own. And
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
+
+**A provider can say who is using a browser.** `catboat(db, secret, provider)` asks `provider(session)`
+in place of looking up a person's link. It takes the unsealed value from the `link` cookie or a link
+in the address and returns a `Who` or `null` straight away. The same check serves `/in`, the filled page,
+the socket and files. It runs again on each message and before publishing, even for a delayed change.
+An open page keeps the same `Who`, including its type. If the provider changes its answer from
+`2` to `"2"`, names someone else or refuses the session, catboat closes the page. If it throws,
+catboat logs the failure without the provider's words and treats the session as refused. A write already kept
+still reaches the other pages allowed to hear it. Catboat never retries a refusal against `link`.
+The door still looks up agents there.
 
 **A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
 `catboat(db)` asks for nothing. Say a secret, `catboat(db, secret)`, and `token` is the link as it's

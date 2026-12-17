@@ -1,0 +1,204 @@
+// Presence and notifications over real local websockets (docs/presence.md).
+// bun run bench presence [--people 16,64,256]
+import { Database } from "bun:sqlite";
+
+import { catboat } from "catboat";
+
+import { machine, median, people } from "./options.ts";
+
+// No docs isolates the checks in s.changed(). One doc times a marked write from the first page.
+// Ten views of one note separate the checks during s.write() from those when each view catches up.
+type Case = { name: string; views: number; half?: "now" | "later"; reverse?: boolean; tabs?: boolean };
+const cases: Case[] = [
+  { name: "all stay", views: 0 },
+  { name: "half leave, survivors opened first", views: 0, half: "now" },
+  { name: "half leave, departures opened first", views: 0, half: "now", reverse: true },
+  { name: "all stay", views: 1 },
+  { name: "half leave", views: 1, half: "now" },
+  { name: "half leave during delayed delivery", views: 1, half: "later" },
+  { name: "one person, half the tabs close", views: 1, half: "now", tabs: true },
+  { name: "all stay, server writes", views: 10 },
+];
+
+function store(docs: string[]) {
+  const db = new Database(":memory:");
+  db.run("create table present (who not null primary key) without rowid");
+  if (docs.length) {
+    db.run("create table note (words); insert into note values ('old')");
+    for (const doc of docs)
+      db.run(`create view doc_${doc} (who, doc, kind, key, fields) as
+        select who, '${doc}', 'a-note', 1, json_object('words', words, 'people', (select count(*) from present))
+        from present, note`);
+    db.run(`create trigger edit instead of update on doc_note0 begin
+      update note set words = new.fields ->> 'words';
+    end`);
+  }
+  return db;
+}
+
+async function run(c: Case, n: number) {
+  const docs = Array.from({ length: c.views }, (_, i) => `note${i}`);
+  const stay = c.half ? n - Math.floor(n / 2) : n;
+  const later = c.half === "later";
+  // If people leave during delivery, the writer has already heard the edit and must hear the new count too.
+  const expected = stay * docs.length + (later ? 1 : 0);
+  const present = c.tabs ? 1 : stay;
+  const db = store(docs);
+  let checks = 0;
+  let started = false;
+  let admitted = n;
+  const s = catboat(db, undefined, (session) => {
+    checks++;
+    const id = Number(session);
+    return id > admitted ? null : c.tabs ? 1 : id;
+  });
+  let immediate = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    routes: s.routes,
+    websocket: {
+      ...s.websocket,
+      message(ws, text) {
+        if (text === "end") return void ws.send("end");
+        s.websocket.message(ws, text);
+        immediate = checks;
+        if (started && later) admitted = stay;
+      },
+    },
+  });
+  const pages: WebSocket[] = [];
+  const failed = Promise.withResolvers<never>();
+  const ready = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  const wait = (p: Promise<void>) => Promise.race([failed.promise, p]);
+  const fail = (why: string) => failed.reject(new Error(`${c.name}, ${n} pages, ${c.views} views: ${why}`));
+  let opened = 0,
+    closed = 0,
+    received = 0,
+    replies = 0;
+  let start = 0,
+    answer: number | undefined,
+    last = 0;
+  const complete = () => {
+    if (closed === n - stay && received === expected && answer !== undefined) done.resolve();
+  };
+  const timeout = setTimeout(
+    () => fail(`timed out with ${opened} opens, ${closed} closes and ${received} changes`),
+    30_000,
+  );
+  try {
+    // Open in order. Subscribe only after everyone's here, so setup changes no open doc.
+    for (let i = 1; i <= n; i++) {
+      const id = c.reverse ? n + 1 - i : i;
+      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/live`, {
+        // @ts-expect-error Bun's WebSocket takes headers
+        headers: { cookie: `link=${id}` },
+      });
+      pages.push(ws);
+      const seen = new Set<string>();
+      let beforeDeparture = later && id === 1;
+      ws.onerror = () => fail("socket error");
+      ws.onclose = (e) => {
+        if (!started || id <= stay || e.code !== 4401) return fail("unexpected close");
+        closed++;
+        complete();
+      };
+      ws.onmessage = (e) => {
+        if (e.data === "end") {
+          if (++replies === stay) ended.resolve();
+          return;
+        }
+        const m = JSON.parse(e.data);
+        if (started && id > stay) return fail("a departing page heard a change");
+        if (m.done === 1 && m.doc === "note0" && c.views === 1 && id === 1 && started && answer === undefined) {
+          answer = performance.now() - start;
+        } else if (!started) {
+          const note = m.things?.[0];
+          if (
+            !docs.includes(m.doc) ||
+            seen.has(m.doc) ||
+            m.things?.length !== 1 ||
+            note.kind !== "a-note" ||
+            note.key !== 1 ||
+            note.fields?.words !== "old" ||
+            note.fields.people !== (c.tabs ? 1 : n)
+          )
+            return fail("wrong initial doc");
+          seen.add(m.doc);
+          if (++opened === n * docs.length) ready.resolve();
+          return;
+        } else {
+          if (
+            !seen.has(m.doc) ||
+            m.kind !== "a-note" ||
+            m.key !== 1 ||
+            m.fields?.words !== "new" ||
+            m.fields.people !== (beforeDeparture ? n : present) ||
+            !m.rev
+          )
+            return fail("wrong or duplicate change");
+          if (beforeDeparture) beforeDeparture = false;
+          else seen.delete(m.doc);
+          received++;
+          last = performance.now() - start;
+        }
+        complete();
+      };
+      await wait(new Promise<void>((resolve) => (ws.onopen = () => resolve())));
+    }
+    if (docs.length) {
+      for (const ws of pages) for (const open of docs) ws.send(JSON.stringify({ open }));
+      await wait(ready.promise);
+    }
+    const edit = { doc: "note0", kind: "a-note", key: 1, fields: { words: "new" } };
+    checks = 0;
+    started = true;
+    if (!later) admitted = stay;
+    start = performance.now();
+    if (c.views === 1) pages[0]!.send(JSON.stringify({ ...edit, mark: 1 }));
+    else {
+      if (c.views) s.write(1, edit);
+      else s.changed();
+      answer = performance.now() - start;
+      immediate = checks;
+      complete();
+    }
+    await wait(done.promise);
+    const result = { immediate, delayed: checks - immediate, checks, closed, received, answer: answer!, last };
+    const here = db.query("select who from present order by who").values().flat();
+    if (here.length !== present || here.some((who, i) => who !== i + 1) || s.behind())
+      throw new Error("wrong presence or docs left behind");
+    // Outside the timing, read past any extra changes already on their way to a surviving page.
+    for (const ws of pages) if (ws.readyState === WebSocket.OPEN) ws.send("end");
+    await wait(ended.promise);
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    for (const ws of pages) ws.onclose = ws.onerror = null;
+    server.stop(true);
+    db.close();
+  }
+}
+
+console.log(`\n## Presence and notifications\n\n${machine} Medians of five runs.\n`);
+console.log(
+  "| case | pages | views per page | closed | checks now | checks later | total checks | changes received | answer ms | last change ms |",
+);
+console.log("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+for (const n of people ?? [16, 64, 256]) {
+  for (const c of cases) {
+    // At most 32 docs besides the writer's are told before the answer (AT_ONCE in src/catboat.ts).
+    if (c.half === "later" && n <= 33) continue;
+    const runs = [];
+    for (let i = 0; i < 5; i++) runs.push(await run(c, n));
+    const { closed, received, immediate, delayed, checks } = runs[0]!;
+    if (runs.some((r) => r.immediate !== immediate || r.delayed !== delayed)) throw new Error("provider counts varied");
+    const answer = median(runs.map((r) => r.answer)).toFixed(2);
+    const last = c.views ? median(runs.map((r) => r.last)).toFixed(2) : "—";
+    console.log(
+      `| ${c.name} | ${n} | ${c.views} | ${closed} | ${immediate} | ${delayed} | ${checks} | ${received} | ${answer} | ${last} |`,
+    );
+  }
+}

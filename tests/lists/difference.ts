@@ -3,7 +3,7 @@
 // write through a doc: the write itself and the delta told before it is answered (the writer's own docs, and 32
 // others: more are told after), and until every open doc is told (no sockets). Then a tick as a person
 // sees it, on lists' page (happy-dom) and its server: clicked, sent by the socket, written, told back and drawn
-// (todo 84).
+// (todo 84). Then presence and notifications over local sockets (`bun run bench presence`).
 import { Database } from "bun:sqlite";
 
 import { catboat } from "catboat";
@@ -11,6 +11,7 @@ import { folder } from "catboat/files";
 import { members } from "catboat/members";
 
 import { lists } from "../../examples/lists/server.ts";
+import { median, only } from "../bench/options.ts";
 import { browser, enter, leave, part } from "../dom.ts";
 
 const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
@@ -118,11 +119,12 @@ cases.push({
   members: true,
 });
 
-const only = process.argv[2];
-console.log(`| case | people | items | docs open | told | ms a write | ms all told | ms to open all |`);
-console.log(`|---|---:|---:|---:|---:|---:|---:|---:|`);
-for (const c of cases) {
-  if (only && !c.name.includes(only)) continue;
+const selected = cases.filter((c) => !only || c.name.includes(only));
+if (selected.length) {
+  console.log(`| case | people | items | docs open | told | ms a write | ms all told | ms to open all |`);
+  console.log(`|---|---:|---:|---:|---:|---:|---:|---:|`);
+}
+for (const c of selected) {
   const r = await run(c);
   console.log(
     `| ${r.name} | ${r.people} | ${r.items} | ${r.docs} | ${r.told} | ${r.ms.toFixed(r.ms < 10 ? 2 : 0)} | ${r.all.toFixed(r.all < 10 ? 2 : 0)} | ${r.opening.toFixed(0)} |`,
@@ -165,8 +167,7 @@ async function drawn(sizes: number[]) {
       await so(() => tick.ariaChecked === want);
       times.push(performance.now() - t);
     }
-    times.sort((a, b) => a - b);
-    rows.push({ items, ms: times[times.length >> 1]! });
+    rows.push({ items, ms: median(times) });
   }
   await leave();
   server.stop(true);
@@ -178,3 +179,5 @@ if (!only || "sent and drawn".includes(only)) {
   console.log(`|---|---:|---:|`);
   for (const r of await drawn([10, 100, 1000])) console.log(`| lists' page | ${r.items} | ${r.ms.toFixed(1)} |`);
 }
+
+if (!only || only === "presence") await import("../bench/presence.ts");

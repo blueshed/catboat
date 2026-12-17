@@ -56,7 +56,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="276">The websocket</text>
 <text class="s" x="603.5" y="296">7 · socket</text>
-<text class="n" x="603.5" y="318">none open</text>
+<text class="n" x="603.5" y="318">206</text>
 </g>
 <path class="a" d="M711 302 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
@@ -68,7 +68,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="422">The delta</text>
 <text class="s" x="137.5" y="442">9 · delta</text>
-<text class="n" x="137.5" y="464">12</text>
+<text class="n" x="137.5" y="464">none open</text>
 </g>
 <path class="a" d="M245 448 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>

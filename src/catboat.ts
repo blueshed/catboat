@@ -12,6 +12,8 @@ import { seals } from "./seal.ts";
 import { touched } from "./touched.ts";
 
 export type Who = string | number;
+/** Whose a browser's session is now, or null to refuse it. Asked with the value as the browser sends it. */
+export type Provider = (session: string) => Who | null;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
  * its own, whatever an app's `link` says. */
 export const ANYONE = "anyone";
@@ -84,9 +86,9 @@ export const linkOf = (req: BunRequest, carried: boolean) =>
 
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
- * `catboat(db)` has the same. */
-export function catboat(db: Database, secret?: string) {
-  const { seal } = seals(db, secret);
+ * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. */
+export function catboat(db: Database, secret?: string, provider?: Provider) {
+  const { seal, unseal } = seals(db, secret);
   // who has a live page open right now: `members.sql` (or an app) creates `present`, and catboat clears it at start
   // and updates it on first socket open and last close so `touched` notes transitions automatically
   const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'present'`).get();
@@ -247,19 +249,43 @@ export function catboat(db: Database, secret?: string) {
   /** What hears a page's messages before catboat does (`hear`). */
   const hearers: Hearer[] = [];
 
-  /** Whose a link is, by how it's kept (sealed), or null: never `ANYONE`'s. */
-  const whose = (kept: string, agent = false) =>
-    db
-      .query<{ who: Who }, [string, number, string]>(
-        `select who from link where token = ? and (label is not null) = ? and who <> ?`,
-      )
-      .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null;
+  /** Who the browser or agent is, given the value as kept (sealed), or null. Never `ANYONE`. */
+  const whose = (kept: string, agent = false) => {
+    if (provider && !agent) {
+      const session = unseal(kept);
+      if (!session) return null;
+      let me: Who | null;
+      try {
+        me = provider(session);
+      } catch {
+        // The write may already be kept. Refuse this session alone. The error could contain the session.
+        console.error("the browser sign-in provider failed");
+        return null;
+      }
+      return me === ANYONE ? null : me;
+    }
+    return (
+      db
+        .query<{ who: Who }, [string, number, string]>(
+          `select who from link where token = ? and (label is not null) = ? and who <> ?`,
+        )
+        .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null
+    );
+  };
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
 
-  /** A person's own link, as it's kept now. */
-  const own = db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and label is null`);
+  /** A session can only keep the page it opened for the same person. */
+  const current = (ws: Socket) => {
+    const me = whose(ws.data.link);
+    return provider && me !== ws.data.who ? null : me;
+  };
+
+  /** Only a page let in by link can follow a replacement link. */
+  const own = provider
+    ? null
+    : db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and label is null`);
 
   /** Each thing's place in a doc, then and now, where its view says them. */
   const sorted = (view: string) => !!partsOf(view)[0]?.sort;
@@ -384,7 +410,7 @@ export function catboat(db: Database, secret?: string) {
       let late: Open[] = [];
       if (!stored(() => (late = [...opened.values()].filter(behind)))) return;
       for (const docs of Map.groupBy(late, (o) => o.view).values()) {
-        if (!stored(() => publish(again(docs)))) return;
+        if (!stored(() => tell({ late: docs }))) return;
         if (performance.now() > until) return drain();
       }
     });
@@ -475,21 +501,41 @@ export function catboat(db: Database, secret?: string) {
     return told;
   });
 
-  /** Tell everyone what changed in what they have open, once it is kept. Answers what was told.
-   * A page whose link opens nothing now (replaced, or its member removed) is closed first, and told none of it:
-   * a replaced link's page would hear the new one. But the page that wrote, its own link replaced by its own
-   * write, stays in by the new one, and hears it. */
-  function tell(by?: Socket, writer?: Who) {
-    for (const ws of pages) {
-      if (whose(ws.data.link) != null) continue;
-      const mine = ws === by && own.get(...both(ws.data.who));
-      if (mine) ws.data.link = mine.token;
-      else ws.close(...SHUT);
+  // Closing a last page during the checks changes who's present. Finish the pass before checking the
+  // survivors again: a link can depend on who's present (review 035, finding 4).
+  let telling = false;
+  let pending = false;
+  /** Close pages that may hear no more. Only the page whose own write replaced its link follows the new one.
+   * Answer whether anyone left during any pass. */
+  function checkPages(by?: Socket) {
+    let left = false;
+    telling = true;
+    try {
+      do {
+        pending = false;
+        for (const ws of pages) {
+          if (current(ws) != null) continue;
+          const mine = ws === by && own?.get(...both(ws.data.who));
+          if (mine) ws.data.link = mine.token;
+          else ws.close(...SHUT);
+        }
+        if (pending) left = true;
+      } while (pending);
+    } finally {
+      telling = pending = false;
     }
-    return publish(changed(writer));
+    return left;
   }
-  /** What was told, sent to the pages that have its doc open. */
-  function publish(said: Told[]) {
+  /** Check the pages before working out what to publish. After a write, `changed` stamps the views once,
+   * including any change to `present`. For docs behind, refresh the stamps if anyone left and let the
+   * other docs that read `present` catch up too. Some of the chosen docs may themselves have closed. */
+  function tell({ writer, by, late }: { writer?: Who; by?: Socket; late?: Open[] } = {}) {
+    const left = checkPages(by);
+    if (late && left) {
+      mark();
+      drain();
+    }
+    const said = late ? again(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer);
     for (const { who, doc, ...t } of said) server?.publish(at(who, doc), JSON.stringify({ doc, ...t }));
     return said;
   }
@@ -544,13 +590,17 @@ export function catboat(db: Database, secret?: string) {
   };
 
   /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
-  function join(as: Who, doc: string) {
+  function join(as: Who, doc: string, ws?: Socket) {
     // one who, whether said as a number or as its words: kept as the view says it (todo 165)
     const me = both(as)[0];
     // the same doc open on another page, and behind: told what it is behind on first, as what is kept of it is
     // made anew here (review 025)
     const was = opened.get(at(me, doc));
-    if (was && behind(was)) publish(again([was]));
+    if (was && behind(was)) {
+      tell({ late: [was] });
+      // Checking who's still here can close the page that asked to join.
+      if (ws && !pages.has(ws)) return;
+    }
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && since.still() ? fill.now : whole(me, doc);
@@ -575,7 +625,7 @@ export function catboat(db: Database, secret?: string) {
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */
-  const open = (me: Who, doc: string) => join(me, doc).top;
+  const open = (me: Who, doc: string) => join(me, doc)!.top;
 
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
   const read = (me: Who, doc: string) => tops(whole(me, doc).things);
@@ -655,7 +705,7 @@ export function catboat(db: Database, secret?: string) {
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (!wrote) throw new Unchanged();
-    return tell(by, me);
+    return tell({ writer: me, by });
   }
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
@@ -788,15 +838,15 @@ export function catboat(db: Database, secret?: string) {
         }
       },
       message(ws: Socket, text: string | Buffer) {
+        // A session may have ended without a write.
+        const me = current(ws);
+        if (me == null) return ws.close(...SHUT);
         let m: Record<string, any> | undefined;
         try {
           m = JSON.parse(String(text));
         } catch {}
         if (!m || typeof m !== "object" || Array.isArray(m))
           return void ws.send(JSON.stringify({ no: "that isn't a message" }));
-        // a link is asked each time: one that went by no write of anyone's opens nothing from then on
-        const me = whose(ws.data.link);
-        if (me == null) return ws.close(...SHUT);
         if (hearers.some((h) => h.message(ws, m, me))) return;
         if (typeof m.close === "string") {
           const i = ws.data.docs.indexOf(m.close);
@@ -808,9 +858,12 @@ export function catboat(db: Database, secret?: string) {
         if (typeof m.open === "string") {
           if (ws.data.docs.length >= OPEN)
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
+          // First catch up the pages already subscribed. This one starts with the current top.
+          const joined = join(me, m.open, ws);
+          if (!joined) return;
+          const { top, rev: now } = joined;
           ws.data.docs.push(m.open);
           ws.subscribe(at(me, m.open));
-          const { top, rev: now } = join(me, m.open);
           // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
           // told nothing; else it is told its top whole, in one, and puts it right where it stands (a page that
           // has none, too: told a thing at a time, it looked through the doc for each, todo 156)
@@ -837,7 +890,8 @@ export function catboat(db: Database, secret?: string) {
         if (presence && had && !hasPage(ws.data.who))
           stored(() => {
             db.run(`delete from present where who = ?`, [both(ws.data.who)[0]!]);
-            tell();
+            if (telling) pending = true;
+            else tell();
           });
       },
     },

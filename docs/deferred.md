@@ -71,10 +71,13 @@ rest with an end (`catboat/seal`), files (`catboat/files`), and migrations
 (`catboat/forward`). These are the remaining four, written down and not built. Where a todo
 already says it, the todo is named.
 
-## A. A write's cost that doesn't grow with what's open (todos 14, 122)
+## A. A write's cost that doesn't grow with what's open (todos 12, 14, 122)
 
-Which docs a write asks again is todo 12, open. Deferred beside it:
-
+- **Which docs a changed row reaches, not which parts its table does (12).** A write asks again each part of a doc's
+  view that reads a table it changed, once for all the docs of that view that are open (`src/touched.ts`), and it is
+  answered in 1 to 2 ms with 1,000 people each holding a list open (0.3.1). What isn't built is asking only the docs
+  the changed row is in. Asking only the changed thing for 1,000 people was measured at 1.6 ms
+  (`docs/12/fable-view.md`); the research is in `docs/12/`.
 - **A doc many have open, asked once for them all (122).** One query of its view for every person who has it open
   (`where doc = ? and who in (…) group by who`), in place of one each. Nothing for the app to say, and the view
   might be worked out once, not a thousand times; but a view that searches by `who` may be slower asked for many.
@@ -321,9 +324,13 @@ device keeps (163).
 
 ## L. Signing in (196)
 
-A link is who you are, and whoever has it is in: right among people who trust each other. An app whose people don't
-needs them to sign in, with a second factor, for hours and not for a year. How is planned in [sign-in.md](sign-in.md),
-and none of it is built.
+A link is who you are, and whoever has it is in. An app whose people don't trust each other needs them
+to sign in with a second factor for a limited time.
+
+The library can now ask a [provider](guide.md#a-link-is-who-you-are) who is using a browser. Apps
+still use links. Resume at [step 2 of the sign-in plan](sign-in.md#suggested-order) with the
+[checks from review 035](../feedback/035-8504949.md#for-step-2-to-decide-or-build). The store must
+remember the choice so losing a setting cannot let members back in by link.
 
 **When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
 each other.

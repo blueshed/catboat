@@ -19,6 +19,11 @@ so those are written for a reader who has nothing else, in JavaScript, and say w
 - **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
   what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
   It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
+- **Measure a performance or scaling concern before changing the code.** Look for a case in the
+  [bench](#the-tests-and-the-stores) and extend it if the workload is missing. Record a baseline,
+  make the change and repeat the same run. Keep the case and record both results with the command,
+  sizes, Bun version and machine so someone else can repeat the comparison. Regression tests hold
+  behaviour and deterministic counts. The bench measures cost as the workload grows.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
@@ -77,7 +82,11 @@ example). The page's side runs in happy-dom.
 bun run verify
 ```
 
-`bun run bench` shows what a write costs. `bun run phases` draws the spec's picture again after a todo or a
+`bun run bench` measures writes in Lists and live pages. `bun tests/bench/run.ts` measures
+[application patterns](tests/bench/results.md) and live pages. For [presence and notifications](docs/presence.md)
+alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
+
+`bun run phases` draws the spec's picture again after a todo or a
 phase changes; the tests fail while it is behind. `bun run lighthouse` checks lists' page in Chrome (100 on all
 four is the bar).
 

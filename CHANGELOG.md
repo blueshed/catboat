@@ -5,6 +5,25 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- `bun run bench presence` counts checks as pages leave together and times delivery to the
+  pages that stay. The [bench](docs/presence.md) keeps the comparison for changes to come.
+- A page replacing its own link stays in even when someone else leaves during the same write.
+  Catboat finishes checking the other pages before checking the survivors again, so a group
+  leaving together costs one more pass (review 035, finding 4, todo 202). Review 036 read that
+  fix and found it holds. Its one finding is todo 206: a delayed turn checks every page once for
+  each view, which costs nothing measurable by link but would cost a provider that reads a file.
+- `catboat()` can ask a provider who is using a browser, so changing how members sign in leaves the
+  app's rules for reading and writing alone. Links remain the default and still open the door for agents.
+  If the provider throws, the affected page closes. A write already kept still reaches the other
+  pages allowed to hear it. The [spec](docs/spec.md#7-the-websocket) covers both ways in (review 035,
+  findings 1 and 2, todos 203 and 204).
+- A page whose link has expired closes before it hears a delayed change or gets an answer to
+  even a malformed message (review 035, finding 3, todo 205).
+- Todo 12 is closed, and no more scaling is built for it. Catboat is for small groups, and with 1,000 people each
+  holding a list open a write is answered in 1 to 2 ms (0.3.1). What is left, asking only the docs a changed row is
+  in, is deferred under 12 (`docs/deferred.md`, A) until an app has more than a few hundred pages open at once, or a
+  doc that many share.
+
 ## [0.3.12] - 2026-12-16
 
 - Review 034 (Gemini, of `a068b45`) and its four findings mended. An assembly's SQL is refused, tried or approved,

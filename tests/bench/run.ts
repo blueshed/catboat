@@ -1,21 +1,17 @@
 // The patterns bench: for each pattern (`patterns.ts`), at each size, each of its writes timed through today's
 // catboat and through docs/12/design.md's delta (`design.ts`), asked three ways, and what that delta keeps checked
 // against asking every open doc whole. What a write costs, as known quantities, before a design is built.
-// bun tests/bench/run.ts [a word of a pattern's name] [--people 10,100,1000]
+// bun tests/bench/run.ts [a word of a pattern's name or presence] [--people 10,100,1000]
 import { Database } from "bun:sqlite";
 
 import { catboat, Unchanged } from "catboat";
 import { members } from "catboat/members";
 
 import { design } from "./design.ts";
+import { machine, median, only, people as requested } from "./options.ts";
 import { type Pattern, patterns } from "./patterns.ts";
 
-const args = process.argv.slice(2);
-const flag = args.indexOf("--people");
-const sizes = flag >= 0 ? args[flag + 1]!.split(",").map(Number) : [10, 100, 1000];
-const only = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--people");
-
-const median = (ts: number[]) => ts.sort((a, b) => a - b)[ts.length >> 1]!;
+const sizes = requested ?? [10, 100, 1000];
 const ms = (t: number) => (t < 10 ? t.toFixed(2) : t.toFixed(0));
 
 function store(p: Pattern, people: number) {
@@ -84,7 +80,7 @@ function designed(p: Pattern, people: number, mode: "together" | "each" | "whole
   return { out, views };
 }
 
-console.log(`Run ${new Date().toISOString().slice(0, 10)}, Bun ${Bun.version}, ${process.platform} ${process.arch}.\n`);
+if (only !== "presence") console.log(`${machine}\n`);
 for (const p of patterns) {
   if (only && !p.name.includes(only)) continue;
   console.log(`## ${p.name}\n\n${p.is}.\n`);
@@ -132,3 +128,5 @@ for (const p of patterns) {
   for (const r of rows) console.log(r);
   console.log();
 }
+
+if (!only || only === "presence") await import("./presence.ts");

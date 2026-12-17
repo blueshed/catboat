@@ -38,7 +38,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | Word        | Is                                                                                                                                                            | Not                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | doc         | what a page opens, named `order/10248`: its query's word, then which one. Its query answers it for each who, as they may see it: its things, as JSON          | the browser's `document`          |
-| who         | the person a link says someone is                                                                                                                             |                                   |
+| who         | the person a link or provider says someone is                                                                                                                 |                                   |
 | anyone      | the who a doc says a file to for whoever asks, with a link or none: it reads files, and nothing else                                                          | a member; a link's who            |
 | thing       | one item of a doc: a kind, a key and its fields                                                                                                               |                                   |
 | kind        | what sort of thing it is, and its element's name                                                                                                              | a type                            |
@@ -58,6 +58,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | approve     | what only a person does, to make an assembly everyone's                                                                                                       | accept                            |
 | assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one | the delta; the browser's `change` |
 | link        | what lets someone in, and says who they are                                                                                                                   | `<a>`, `<link>`                   |
+| provider    | a function that says whose a browser's session is, or refuses it, in place of looking up a person's link                                                      |                                   |
 | the library | catboat's own TypeScript and SQL                                                                                                                              | an app's code                     |
 
 **Borrowed, in their owner's sense**
@@ -73,13 +74,13 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 | #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                                                                    |
 | --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the who its link says                              | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                     |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                           | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                     |
 | 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                 |
 | 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top, each thing holding its own in its fields                                                                                                                  |
 | 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields attributes, what it holds its children, in order                                                 |
 | 5   | The web component        | `component`       | its element: attributes and children                                                    | what a person sees and uses, drawn in its own shadow root, styled by its parts                                                                                           |
 | 6   | The write                | `write`           | a person's action on a component                                                        | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                         |
-| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who the page's link says; who has a page open (`present`, where the store has that table); and back, whatever is published to the page |
+| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who that opened the page; who has a page open (`present`, where the store has that table); and back, whatever is published to the page |
 | 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                            |
 | 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                                                                           |
 | 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                 |
@@ -89,7 +90,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 ### 1. The subscribe
 
 A page names each doc it shows. It arrives with each of them filled, phases 2 to 4 run on the server
-for the who its link says, and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
+for the page's who (7), and each carries its `rev`. Its websocket then subscribes to each doc, a topic of Bun's own: from
 then on whatever is published to it reaches that page. A `rev` that still matches is sent nothing more; one that
 doesn't is sent the doc's top whole, in one message, which the page puts right where it stands (11). A websocket
 that comes back subscribes again with the `rev` each doc was last published with. Leaving a doc, or closing the
@@ -126,7 +127,7 @@ stylesheet styles. What it holds shows where its display has a `<slot>`. It neve
 
 A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. The doc's
 element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's name. An
-add is asked of the doc's element itself, with no key. While the doc's websocket is lost or its link opens nothing
+add is asked of the doc's element itself, with no key. While the doc's websocket is lost or the page is shut out
 (7), its element can't be used, and a write is refused in words, never kept to be sent later. A write carries a
 mark of the page's own, and is answered with it, to that page alone: done, once what it changed has been
 published (10) to the writer's own open docs, and to others' where 32 or fewer are behind (more are published to
@@ -135,11 +136,14 @@ never the answer: it is published, to every page alike.
 
 ### 7. The websocket
 
-One websocket carries all of a page's docs, both ways, a message at a time. Who the page is for comes from its
-link, asked again at every message, and after every write before anything is published: a page whose link opens
-nothing now is closed (`4401`) before it hears the delta, but for the page whose own write replaced its own link.
-A page that is lost tries again, and subscribes to its docs again (1); one whose link opens nothing is told so in
-words and tries no more. A page carried by a link in its address (`?link=…`) is let in by that link first, and
+One websocket carries all of a page's docs, both ways, a message at a time. Who the page is for comes from
+its link by default, or from a [provider](guide.md#a-link-is-who-you-are). Catboat checks on opening, at
+every message and before each publish, including a delayed one. A page shut out is closed (`4401`) before
+it hears the delta. Only the page whose own write replaced its own link follows the new link.
+A close says nothing about whether a write was kept. A page told `4401` gives the reason and tries no more.
+A page that loses its connection tries again and subscribes to its docs again (1).
+
+A page carried by a link in its address (`?link=…`) is let in by that link first, and
 by the browser's cookie when its address has none; the link is sent nowhere (`no-referrer`). Where the store holds a
 `present (who)` table (made by `members`, or by an app of its own), who has a page open is kept there: added on
 their first open websocket, removed on their last close, and cleared at each start, then published to every open doc
@@ -280,16 +284,16 @@ now, and the app as it stands (1) is the app the next assembly is written agains
 
 These take part in the loops at the phases named, and give no phase anything it doesn't already take.
 
-- **Who and links** (`who`): a link says who someone is (runtime 1, 7); who may read is what the query answers
+- **Who and links** (`who`): a link or provider says who someone is (runtime 1, 7). Who may read is what the query answers
   (runtime 2), who may write is what the triggers allow (runtime 8), and who may approve is the app's own view
-  (building 5). A person's own link opens their page, never the door; one they made for an agent opens the door,
+  (building 5). By default a person's own link opens their page. Only a link made for an agent opens the door,
   never a page. One of the app's own links (a customer's) is carried in a page's address (`?link=…`, runtime 7),
   beside the browser's own. An agent is told no links, invites no one, and gives no link.
 - **The door** (`door`): over HTTP, not the websocket, an agent reads a doc's JSON (runtime 2, 3), writes the same
   message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
   writes an assembly (building 2), and never approves one (building 5).
 - **Files** (`files`): a field holds a file's name, `file:<sha256>.<ext>`, its content's hash; a file is kept by
-  someone with a link, no larger than the app allows, and let out to whoever's doc holds it, or to whoever asks, where
+  someone the app lets in, no larger than the app allows, and let out to whoever's doc holds it, or to whoever asks, where
   a doc says it to `anyone` (runtime 2), called by the `name` said beside it there. One no
   doc holds counts against who kept it, and is kept, unless the app says how long until it is swept. An agent
   at the door keeps and reads one by a pass that lasts a while (`file_path`).
