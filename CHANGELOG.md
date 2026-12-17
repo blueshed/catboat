@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-17
+
 - A provider is `{ cookie, who, out?, routes? }`, where it was one function, so signing in with another's account
   can be added without the library's own code changing. `who` is asked at every message and before each publish, and
   answers from what is kept here, never waiting; where someone signs in, which may wait on Google, is `routes`, added
