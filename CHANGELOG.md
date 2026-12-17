@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-17
+
 - A file a doc comes to hold while a sweep waits on its store is kept: the sweep copies its bytes to a staging key and
   records `sweeping_file` before taking it away, serves from staging while gone, and puts it back (on this sweep or
   the next if a write fails or stops) when held again. An upload waits for any sweep before checking quota, and
