@@ -42,15 +42,38 @@ const AUTH = process.env.AUTH;
 delete process.env.AUTH;
 afterAll(() => void (AUTH != null && (process.env.AUTH = AUTH)));
 
-/** The store from before, as a file of its own: its links sealed, where a secret is said, as LINK_KEY sealed them. */
+/** The same store, as 0.3.16 kept one that was told a secret from its first start. 0.3.16 took `seal(` and
+ * `unseal(` out of its SQL only where no secret was said (`plain`), so such a store's `members` view and five of
+ * its triggers still say them. That is the whole of what differs between the schemas of two Blank stores 0.3.16
+ * made, one with LINK_KEY and one without (review 061, finding 3). */
+const SEALED = DUMP.replaceAll("(lower(hex(randomblob(16))))", "seal(lower(hex(randomblob(16))))")
+  .replaceAll("((new.token))", "seal(unseal(new.token))")
+  .replaceAll("(l.token)", "unseal(l.token)");
+
+/** The store from before, as a file of its own: where a secret is said, as a store LINK_KEY sealed from the first,
+ * its links sealed and its SQL saying so. */
 function restore(name: string, secret?: string) {
   const file = `${dir}/${name}.sqlite`;
   const db = new Database(file);
-  db.run(DUMP);
   if (secret) {
     seals(db, secret);
+    db.run(SEALED);
     db.run(`update member_link set token = seal(token)`);
-  }
+    const says = (name: string) =>
+      db
+        .query<{ name: string }, [string]>(`select name from sqlite_master where sql like ? order by name`)
+        .all(`%${name}(%`)
+        .map((it) => it.name);
+    expect(says("unseal")).toEqual(["link_sealed", "members"]);
+    expect(says("seal")).toEqual([
+      "agent_link",
+      "invite",
+      "link_sealed",
+      "members",
+      "replace_link",
+      "replace_member_link",
+    ]);
+  } else db.run(DUMP);
   db.close();
   return file;
 }
@@ -557,6 +580,46 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
     sound(again.db);
     callers(again);
     await fetched(again);
+  } finally {
+    again.stop();
+  }
+});
+
+test("a sealed store is brought forward before its secret is said: SQL has the names, and no answer from them", async () => {
+  // a rename reads every view and trigger, and a sealed store's say `seal(` and `unseal(`. Whoever opened the
+  // store, a step asked before `app()` finds the names (reviews 061 and 062, finding 1 of each)
+  const file = restore("sealed-own", SECRET);
+  const own = new Database(file);
+  fileTables(own);
+  expect([has(own, "catboat_file"), has(own, "kept_file")]).toEqual([true, false]);
+  // asked for an answer, a name refuses: no link is opened, or kept, by a secret nobody gave
+  expect(() => own.query(`select unseal(token) from member_link`).all()).toThrow("once the store is told its secret");
+  own.close();
+  // the first start of 0.4 told another secret: refused as before, with the links as they were, and the right one opens
+  expect(() => start(file, { secret: "another secret" })).toThrow("LINK_KEY isn't the secret");
+  const started = start(file, { secret: SECRET });
+  try {
+    sound(started.db);
+    callers(started);
+    expect(started.s.read(1, "members").find((it) => it.key === 2)!.fields!.path).toBe("/in/sam-0316");
+  } finally {
+    started.stop();
+  }
+
+  // as a start of 0.4.1 left one: its record of steps moved, and the rename taken back
+  const left = restore("sealed-left", SECRET);
+  const was = new Database(left);
+  forward(was);
+  expect([has(was, "catboat_forward"), has(was, "brought_forward"), has(was, "kept_file")]).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  was.close();
+  const again = start(left, { secret: SECRET });
+  try {
+    sound(again.db);
+    callers(again);
   } finally {
     again.stop();
   }

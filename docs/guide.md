@@ -298,7 +298,10 @@ step("lists tables", () => {
 A step is named, and run once on every store, a new one too: in one transaction with the record that it was, so a store says how
 far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Guard
 legacy steps written before 0.4.0 with `has()` so they are safe no-ops on fresh stores where the tables migration
-creates the current shape; put data seeds in a step after `app()` (so `member` 1 and `encrypt()` are ready). While a step runs, a row may point at one that
+creates the current shape; put data seeds in a step after `app()` (so `member` 1 and `encrypt()` are ready). Before
+`app()` has told the store its secret, SQL has `encrypt`, `decrypt`, `seal` and `unseal` by name and no answer from
+them: a rename reads every view and trigger, a sealed store's say them, and a step that asks one for an answer is
+refused. While a step runs, a row may point at one that
 isn't there yet, so a table can be made again (another made, and named as the first was); once it is
 done none may. `members`, `assemblies`, `trail`, and `files` each create and migrate their own tables in run-once
 steps, and an app whose members were once its
@@ -307,7 +310,10 @@ they held.
 
 0.4.0 brings forward stores that start cleanly on 0.3.16: at first start, `forward()` bootstraps `catboat_forward`
 atomically from `brought_forward` (preserving every recorded step name and timestamp, and refusing to start if both
-tables exist). Back up a live store, or try the upgrade on a copy, before replacing it.
+tables exist). Back up a live store, or try the upgrade on a copy, before replacing it. A store 0.4 has opened once
+isn't for 0.3.16 again, whether or not 0.4 started on it: its record of steps has moved, so 0.3.16 runs its own
+again (and may stop on one), and leaves both tables, which 0.4 then refuses. If a 0.4 start stops, the way on is a
+later version or the copy, not the version before.
 
 ## Backing up a store
 

@@ -5,6 +5,25 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Reviews 061 and 062 (`feedback/061-d9331f2.md`, `diff` lens on a sealed 0.3.16 store brought to 0.4.1, with its
+  addendum; `feedback/062-5fd87c4.md`, `diff` lens on passing `secret` to `database()`):
+  - **A store sealed under 0.3.x starts (061 finding 1, 062 finding 1; `src/seal.ts`, `src/forward.ts`):** a store
+    sealed from its first start keeps `seal(` and `unseal(` in its `members` view and five triggers (a store sealed
+    under 0.4 keeps `encrypt(` and `decrypt(` instead). `fileTables`'s rename of `kept_file` read them before `app()`
+    had given SQL the functions, and stopped every start on `no such function: unseal`. `forward(db)` now gives SQL
+    the four names (`untold`) until the store is told its secret: a rename finds them, whoever opened the store, and
+    a step that asks one for an answer is refused. `database()`, `app()` and `members()` signatures are unchanged.
+  - **The sealed upgrade tests start from a sealed store (061 finding 3, 062 finding 2;
+    `tests/core/forward-0.4.test.ts`):** `restore()` writes the 0.3.16 dump as a store sealed from the first kept it,
+    and names the six views and triggers that say `seal(` and the two that say `unseal(`; the three replacements are
+    the whole difference between the schemas of two Blank stores 0.3.16 made, with and without `LINK_KEY`. A new
+    test holds a sealed store opened by `new Database` and brought forward by `fileTables`, a name asked before the
+    secret is said, a first 0.4 start told the wrong secret and then the right one, and a store as a failed 0.4.1
+    start left it. Real sealed 0.3.16 dumps (including cafe, japan and northwind) are tracked in todo 298.
+  - **A store 0.4 has opened doesn't go back (061 finding 2, 062 finding 3; `docs/guide.md`):** the guide says so
+    beside its advice to keep a copy: 0.3.16 runs its steps again, may stop on one, and leaves both step tables
+    either way. `history()` is left as it is.
+
 - **Fenced remote snapshot persistence (`src/snapshot.ts`, `package.json`):** Added standalone `openSnapshotStore()`
   and `gcsObjectStore()` (`catboat/snapshot`) using Bun built-ins only (`bun:sqlite` `serialize`/`deserialize` and
   `fetch`). Acquires an exclusive `store.lease` with a hard renewal deadline timer, lands a takeover barrier `PUT` on

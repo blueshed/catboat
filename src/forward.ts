@@ -3,6 +3,8 @@
 // once, and kept with its record in `catboat_forward`, so a store says how far it has come.
 import type { Database } from "bun:sqlite";
 
+import { untold } from "./seal.ts";
+
 /** Whether the store has a table (or a view), or that column of it. */
 export const has = (db: Database, table: string, column?: string) =>
   db
@@ -49,6 +51,9 @@ export function forward(db: Database) {
   // a rename checks every view and trigger, as SQLite does by default; a Mac's own SQLite doesn't, and a step
   // that runs there could fail where it is deployed. It stays off: off is SQLite's own default
   db.run(`pragma legacy_alter_table = off`);
+  // and what it checks, in a store whose links are sealed, names `encrypt` and `decrypt` (`seal` and `unseal`, from
+  // before 0.4.0): SQL has the names from here, whoever opened the store, and their answers once its secret is said
+  untold(db);
   history(db);
   const had = db.query<unknown, [string]>(`select 1 from catboat_forward where name = ?`);
   return (name: string, how: string | (() => void)) => {

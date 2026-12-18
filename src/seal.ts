@@ -39,6 +39,19 @@ export function seals(db: Database, secret?: string) {
   return all;
 }
 
+/** Until a store is told its secret, SQL has the four names and they answer nothing. A store whose links are sealed
+ * says them in its views and triggers, and a rename reads every one of those: a step asked before `app()` (a store
+ * from before brought forward) would stop on a name SQL didn't have. Reading one needs the name, not the secret; a
+ * step that asks one for an answer is refused, and no link is kept or said by a secret nobody gave (review 062,
+ * finding 1). `seals` puts the real ones in their place. */
+export function untold(db: Database) {
+  if (told.has(db)) return;
+  const refuse = (_: unknown): never => {
+    throw new Error("A link is sealed or opened only once the store is told its secret: after app(), or seals()");
+  };
+  for (const fn of ["encrypt", "decrypt", "seal", "unseal"]) db.function(fn, { deterministic: true }, refuse);
+}
+
 function make(db: Database, secret: string) {
   if (!secret) {
     // no secret said: a link is kept as it is. The names are still SQL's, and say what they're given
