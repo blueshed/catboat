@@ -1,6 +1,8 @@
 // A doc's query that fails after a write is kept (todo 244): the write is answered done, the failure is logged, the
 // docs of other views are told, and the failing doc is left behind, asked again by the next write and not before. What
-// a timer asks (the turns after a write, the tick) logs what fails, and the process goes on.
+// a timer asks (the turns after a write, the tick) logs what fails, and the process goes on. What couldn't be told
+// (the store's transaction not kept, a publish that throws) is put back behind and asked again at the next tick, and a
+// page that can't be checked is closed to come back while the others are told (review 050).
 import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -22,11 +24,18 @@ const SQL = `
   end;`;
 const say = (text: string) => ({ doc: "note", kind: "a-note", key: 1, fields: { text } });
 const MALFORMED = expect.stringContaining("malformed JSON");
+const TOLD = `what changed couldn't be told:`;
 
 const stops: (() => void)[] = [];
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
+
+/** Until it is so, or a while has gone (`ms`). */
+async function until(so: () => boolean, ms = 3000) {
+  for (const end = Date.now() + ms; !so() && Date.now() < end;) await Bun.sleep(1);
+  return so();
+}
 
 function start(file = ":memory:", people = 3) {
   const db = new Database(file);
@@ -43,6 +52,8 @@ function start(file = ":memory:", people = 3) {
     server.stop(true);
     db.close();
   });
+  /** A page by its link: the next thing it hears (a close, as `closed`), after sending `message` if one is said;
+   * and all it has heard and not yet been given (`heard`). */
   async function page(link: string) {
     const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
       // @ts-expect-error Bun's WebSocket takes headers
@@ -51,15 +62,33 @@ function start(file = ":memory:", people = 3) {
     const heard: Record<string, any>[] = [];
     let wake: () => void;
     ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake?.());
+    ws.onclose = (e) => (heard.push({ closed: e.code }), wake?.());
     await new Promise((resolve) => (ws.onopen = resolve));
-    return async (message?: object) => {
+    const next = async (message?: object) => {
       if (message) ws.send(JSON.stringify(message));
       if (!heard.length) await new Promise<void>((resolve) => (wake = resolve));
       return heard.shift()!;
     };
+    return Object.assign(next, { heard });
   }
   const failed = (view: string) => error.mock.calls.filter((c) => c[0] === `${view} couldn't be asked:`).length;
-  return { db, s, page, error, failed };
+  /** The rev each has heard of a doc, as the store keeps it. */
+  const revs = (doc: string) =>
+    db.query<{ who: number; rev: string }, [string]>(`select who, rev from heard where doc = ? order by who`).all(doc);
+  return { db, s, server, page, error, failed, revs };
+}
+
+/** While it is on, what asking writes of a doc's rev is kept by a row pointing nowhere: refused only as the asking's
+ * own transaction ends, after each view's has been kept. */
+function breaker(db: Database) {
+  db.run(`pragma foreign_keys = on`);
+  db.run(`create table parent (id integer primary key);
+    create table child (parent integer references parent deferrable initially deferred);
+    create table breaking (on_ integer)`);
+  db.run(`create temp trigger broken after update of rev on heard when exists (select 1 from main.breaking) begin
+    insert into main.child values (99);
+  end`);
+  return (on: boolean) => db.run(on ? `insert into breaking values (1)` : `delete from breaking`);
 }
 
 test("a write kept is answered done, and the page of another view is told, though one view fails", async () => {
@@ -92,51 +121,135 @@ test("a view that fails isn't stamped as asked: it stays behind until it reads a
   expect([failed("doc_shout"), s.behind()]).toEqual([1, 79]);
 });
 
-test("a turn after a write tells the other views, and asks a failing one once, not at every turn", async () => {
+test("a turn after a write tells the other views, and asks a view that failed at that write not again", async () => {
   const { s, failed } = start(":memory:", 40);
   for (let who = 1; who <= 40; who++) for (const doc of ["note", "shout"]) s.open(who, doc);
   s.write(1, say("not json"));
-  for (let i = 0; i < 200 && s.behind() > 40; i++) await Bun.sleep(1);
+  expect(await until(() => s.behind() === 40)).toBe(true);
   await Bun.sleep(30);
-  expect([failed("doc_shout"), s.behind()]).toEqual([2, 40]);
+  // the writer's shout failed, so the turns after it leave the others' shouts behind, unasked
+  expect([failed("doc_shout"), s.behind()]).toEqual([1, 40]);
   s.write(1, say('{"z":3}'));
-  for (let i = 0; i < 200 && s.behind(); i++) await Bun.sleep(1);
-  expect([failed("doc_shout"), s.behind(), s.read(40, "shout")[0]!.fields]).toEqual([2, 0, { z: 3 }]);
+  expect(await until(() => !s.behind())).toBe(true);
+  expect([failed("doc_shout"), s.read(40, "shout")[0]!.fields]).toEqual([1, { z: 3 }]);
 });
 
-test("what fails after a write is logged: the write is kept, and a timer's turn goes on", async () => {
+test("a view mended by a write while a turn waits is asked by that turn: none is left behind (review 050)", async () => {
+  const { s, page, failed } = start(":memory:", 40);
+  const p2 = await page("p2");
+  for (const open of ["shout", "note"]) await p2({ open });
+  for (let who = 3; who <= 40; who++) for (const doc of ["shout", "note"]) s.open(who, doc);
+  // each turn has time for one view
+  let now = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => (now += 100));
+  try {
+    // the writer has nothing open: the 78 are told in turns, the shouts first, which fail
+    s.write(1, say("not json"));
+    // the first turn's timer was set before this one, and the next turn's is set by it, after
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([failed("doc_shout"), s.behind()]).toEqual([1, 78]);
+    // mended before the next turn, which was waiting already: more than 32 are behind, so this write waits for it
+    expect(s.write(1, say('{"z":3}'))).toEqual([]);
+    expect(await until(() => !s.behind())).toBe(true);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(failed("doc_shout")).toBe(1);
+  const heard = [await p2(), await p2()];
+  expect(heard.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { z: 3 }]);
+  expect(s.read(40, "shout")[0]!.fields).toEqual({ z: 3 });
+});
+
+test("what the store doesn't keep isn't told: the docs are put back, behind, and the next tick tells them", async () => {
+  const { db, s, page, error, revs } = start();
+  const writer = await page("first");
+  const other = await page("p2");
+  for (const open of ["note", "shout"]) {
+    await writer({ open });
+    await other({ open });
+  }
+  const before = { note: revs("note"), shout: revs("shout") };
+  const breaking = breaker(db);
+  breaking(true);
+  // the writer's note and shout are each asked and kept by their own views, and then not by the whole
+  expect(await writer({ ...say('{"a":1}'), mark: 7 })).toEqual({ doc: "note", done: 7 });
+  expect(error).toHaveBeenCalledWith(TOLD, "FOREIGN KEY constraint failed");
+  expect(db.query(`select text from note`).get()).toEqual({ text: '{"a":1}' });
+  expect({ note: revs("note"), shout: revs("shout") }).toEqual(before);
+  expect(s.behind()).toBe(4);
+  await Bun.sleep(50);
+  expect([writer.heard, other.heard]).toEqual([[], []]);
+  // mended, the next tick tells them all, once
+  breaking(false);
+  const told = [await writer(), await writer(), await other(), await other()];
+  expect(told.map((m) => [m.doc, m.fields]).sort()).toEqual([
+    ["note", { text: '{"a":1}' }],
+    ["note", { text: '{"a":1}' }],
+    ["shout", { a: 1 }],
+    ["shout", { a: 1 }],
+  ]);
+  expect(s.behind()).toBe(0);
+  expect(revs("note")).toEqual(before.note.map((r) => ({ ...r, rev: told[0]!.rev })));
+});
+
+test("a publish that throws leaves its docs behind, and the next tick tells them, though the store kept them", async () => {
+  const { s, server, page, error, revs } = start();
+  const writer = await page("first");
+  const other = await page("p2");
+  await writer({ open: "note" });
+  await other({ open: "note" });
+  const publish = spyOn(server, "publish").mockImplementationOnce(() => {
+    throw new Error("the socket went");
+  });
+  try {
+    expect(await writer({ ...say("two"), mark: 1 })).toEqual({ doc: "note", done: 1 });
+    expect(error).toHaveBeenCalledWith(TOLD, "the socket went");
+    // the store keeps the writer's rev; what was told isn't, so both are behind
+    const kept = revs("note");
+    expect(s.behind()).toBe(2);
+    const told = [await writer(), await other()];
+    expect(told.map((m) => m.fields)).toEqual([{ text: "two" }, { text: "two" }]);
+    expect(told.map((m) => m.rev)).toEqual([kept[0]!.rev, kept[0]!.rev]);
+    expect(revs("note").map((r) => r.rev)).toEqual(told.map((m) => m.rev));
+    expect(s.behind()).toBe(0);
+  } finally {
+    publish.mockRestore();
+  }
+});
+
+test("a page whose link can't be checked is closed to come back, and the pages that can are told", async () => {
   const { db, s, page, error } = start(":memory:", 40);
   const writer = await page("first");
-  await writer({ open: "note" });
-  for (let who = 2; who <= 40; who++) s.open(who, "note");
-  const broken = `drop view link; create view link (token, who, label) as select token, who, json(token || '{') from member_links`;
-  const told = `what changed couldn't be told:`;
-  // the turn after the write meets a link that can't be read: logged, and the docs stay behind
+  const p2 = await page("p2");
+  const p3 = await page("p3");
+  for (const next of [writer, p2, p3]) await next({ open: "note" });
+  for (let who = 4; who <= 40; who++) s.open(who, "note");
+  // the link view fails for p3's link alone
+  db.run(`drop view link; create view link (token, who, label) as
+    select token, who, iif(token = 'p3', json(token || '{'), label) from member_links`);
   s.write(1, say("one"));
-  db.run(broken);
-  for (let i = 0; i < 200 && !error.mock.calls.some((c) => c[0] === told); i++) await Bun.sleep(1);
-  expect(error).toHaveBeenCalledWith(told, MALFORMED);
-  expect(s.behind()).toBe(39);
-  // and a write that meets it is kept, and answered
-  error.mockClear();
-  expect(s.write(1, say("two"))).toEqual([]);
-  expect(db.query(`select text from note`).get()).toEqual({ text: "two" });
-  expect(error).toHaveBeenCalledWith(told, MALFORMED);
+  expect(await p3()).toEqual({ closed: 1011 });
+  expect(error).toHaveBeenCalledWith("a page couldn't be checked:", MALFORMED);
+  expect((await writer()).fields).toEqual({ text: "one" });
+  expect(await until(() => !s.behind())).toBe(true);
+  expect((await p2()).fields).toEqual({ text: "one" });
+  expect(error.mock.calls.filter((c) => c[0] === TOLD)).toEqual([]);
 });
 
-test("the tick that asks after another's write logs what fails, and goes on ticking", async () => {
+test("the tick that asks after another's write logs what fails, and a later tick tells it", async () => {
   const dir = mkdtempSync(`${tmpdir()}/catboat-failed-`);
   const { db, page, error } = start(`${dir}/store.sqlite`);
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const writer = await page("first");
   await writer({ open: "note" });
-  db.run(
-    `drop view link; create view link (token, who, label) as select token, who, json(token || '{') from member_links`,
-  );
+  const breaking = breaker(db);
+  breaking(true);
   const another = new Database(`${dir}/store.sqlite`);
   another.run(`update note set text = 'theirs'`);
   another.close();
-  const told = `what changed couldn't be told:`;
-  for (let i = 0; i < 300 && !error.mock.calls.some((c) => c[0] === told); i++) await Bun.sleep(10);
-  expect(error).toHaveBeenCalledWith(told, MALFORMED);
+  expect(await until(() => error.mock.calls.some((c) => c[0] === TOLD))).toBe(true);
+  expect(error).toHaveBeenCalledWith(TOLD, "FOREIGN KEY constraint failed");
+  expect(writer.heard).toEqual([]);
+  breaking(false);
+  expect((await writer()).fields).toEqual({ text: "theirs" });
 });

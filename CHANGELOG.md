@@ -10,8 +10,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
   one past its end, an account and a session, approved, replaced, taken-away and waiting assemblies with a step, a
   file a note holds, and the trail), and `tests/core/forward-0.4.test.ts` starts it, fresh stores, the same with its
   links sealed, and without the trail and files and then with them, each twice, as strict as Linux: whole, no row
-  pointing nowhere, every view read, no step run or recorded twice, and each caller reading, writing and refused as
-  before. The stages of 0.4.0 that change the store add to it.
+  pointing nowhere, every view read, no step run or recorded twice, each caller reading, writing and refused as
+  before, and the file a note holds let out after each start. A take-back reaches 1's code past 3, and old.css past
+  2 on the store as 2 left it. Sign-in by an account and a step that fails are still todos 286 and 288's. The stages
+  of 0.4.0 that change the store add to it.
 - Todo 206 fixed: a delayed turn checks the open pages once, before its views, and marks what changed if anyone left,
   where it checked them once for each view. `bun run bench presence --file` has the provider read a file at each
   check: a server write seen through ten views by 256 pages made 2,560 checks after its answer, and now 768 (the pages
@@ -19,10 +21,22 @@ What each version of catboat changes, newest first; how a line is written is [CL
   54.82. The bench says the fewest and most checks later where runs take different numbers of turns.
 - Todo 244 fixed: a write the store has kept is answered done, never refused, whatever telling it meets. A view whose
   query fails is logged by name and its docs are left behind, not stamped as asked, while other views' docs are told;
-  the next write asks it again, and a delayed turn doesn't in the turns that follow. What the turns after a write and
+  the next write asks it again, and a delayed turn at the same write doesn't. What the turns after a write and
   the tick ask logs what fails and goes on, where an error there ended the process.
-- Todo 246 fixed: a server told to stop by SIGTERM (a deploy, `bun --watch`) or SIGINT exits, so it takes its store's
-  `.pid` away, as one that exits does.
+- Todo 246 fixed: a server told to stop by SIGTERM (a deploy, `bun --watch`) or SIGINT takes its stores' `.pid` away,
+  as one that exits does.
+- Review 050 (`feedback/050-7581167.md`, `diff` lens on stage 2): all seven findings mended. Finding 1: a view that
+  fails is left out of a delayed turn only at the gen it failed at, so a write that mends it while a turn waits is
+  told by that turn. Finding 2: docs asked and not kept by the store's transaction, or not all published, are put back
+  behind as they were, and the next tick asks again. Finding 3: a pass that fails is owed to the next tick, a second
+  later, not given up or spun on; a page whose link can't be checked is closed to come back (1011), and the other pages
+  are told. Finding 4: the upgrade harness keeps every trail entry, so it neither ages out nor leaves an hourly sweep
+  running. Finding 5: the harness takes no AUTH from the process, walks each caller's permitted and refused writes,
+  fetches the file after every start, sealed too, compares both assemblies' code, and takes 2 back to reach old.css,
+  then starts again; the line above says only what it holds. Finding 6: a signal takes away only this process's own
+  `.pid`s, then leaves what follows to an app that listens for it, or, with none, gives the signal again so the
+  process ends as the signal ends it, not with exit 0. Finding 7: the test of one check a turn sets the clock, and
+  counts the checks of one turn and of three.
 - Todo 247 (open): the CHANGELOG's first line says catboat; the blank template's `packageManager` and `engines.bun`
   wait for the release.
 - Review 047 (`feedback/047-de4b685.md`, `diff` lens on spec's retirement): both findings mended. Finding 1: the

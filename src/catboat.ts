@@ -266,6 +266,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     return false;
   };
   const SHUT = [4401, "That link opens nothing."] as const;
+  /** A page closed because who it is couldn't be asked: it comes back, as from any socket lost. */
+  const UNCHECKED = [1011, "Who you are couldn't be asked: come back."] as const;
   /** What is logged when a provider throws: never its own words, which could hold a session. */
   const FAILED = "the browser sign-in provider failed";
   /** What is done around each write (`around`). */
@@ -406,29 +408,35 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     const all = [...opened.values()].filter(behind);
     const mine = all.filter((o) => writer != null && String(o.who) === String(writer));
     const others = all.filter((o) => !mine.includes(o));
-    const told = again(mine);
+    const told = deliver(mine);
     if (others.length > AT_ONCE) drain();
-    else told.push(...again(others));
+    else told.push(...deliver(others));
     return told;
   }
   let draining = false;
+  /** Whether what changed couldn't all be told: the next tick asks again, a second later, so what fails and goes on
+   * failing isn't asked at every turn (review 050, findings 2 and 3). */
+  let owed = false;
   /** Whether the store is still there for what is asked after a write, or later (a timer's): not once it has been
    * closed with docs still open (a server stopped), when nothing more is asked of it. Anything else that fails is
-   * logged, and what asked goes on: a timer's error is nobody's to catch, and would end the process, and a write
-   * already kept is answered done (todo 244). */
+   * logged and owed, and what asked goes on: a timer's error is nobody's to catch, and would end the process, and a
+   * write already kept is answered done (todo 244). */
   function stored(f: () => unknown) {
     try {
       f();
     } catch (e) {
       if (/closed database|database has closed/i.test(String(e))) return false;
       console.error("what changed couldn't be told:", (e as Error).message);
+      owed = true;
     }
     return true;
   }
+  /** The gen at which each view's asking last failed: a turn at that gen leaves its docs behind, and doesn't ask it
+   * again; anything written since (a gen newer) asks it, even in a turn already waiting (todo 244, review 050). */
+  const failed = new Map<string, number>();
   /** Docs behind told a view at a time, after what else is waiting, until none is behind. The pages are checked once
-   * a turn, before its views: nothing runs between them, so nobody could leave there (todo 206). A view whose asking
-   * fails (`failed`) is left behind, and not asked again in the turns that follow: the next write asks it. */
-  function drain(failed = new Set<string>()) {
+   * a turn, before its views: nothing runs between them, so nobody could leave there (todo 206). */
+  function drain() {
     if (draining) return;
     draining = true;
     setTimeout(() => {
@@ -437,38 +445,55 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       // asked for), for a few ms at most: then what else is waiting goes first
       const until = performance.now() + TURN;
       // which are behind is asked of the store too (a view's parts), so not once it is closed. Anyone gone changes
-      // who's present, and docs that read it are behind too
-      let late: Open[] = [];
+      // who's present, and docs that read it are behind too. A pass that fails is owed (`stored`)
+      let late: Open[] | undefined;
       const behindNow = () => {
         if (checkPages()) mark();
-        late = [...opened.values()].filter((o) => behind(o) && !failed.has(o.view));
+        late = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
       };
-      if (!stored(behindNow)) return;
+      if (!stored(behindNow) || !late) return;
       for (const docs of Map.groupBy(late, (o) => o.view).values()) {
-        if (!stored(() => publish(again(docs, failed)))) return;
-        if (performance.now() > until) return drain(failed);
+        if (!stored(() => deliver(docs))) return;
+        if (performance.now() > until) return drain();
       }
     });
+  }
+  /** What some open docs are now, and a way to put them back so (their gen, parts, rev and what is kept). */
+  const asNow = (docs: Open[]) => {
+    const was = docs.map((o) => ({ ...o }));
+    return () => docs.forEach((o, i) => Object.assign(o, was[i]));
+  };
+  /** Some docs asked again, and what is told of them published. If that fails (the store doesn't keep what was
+   * asked, or a publish throws), each is put back as it was, behind, and owed: what a page was told twice, it puts
+   * where it stands (review 050, finding 2). */
+  function deliver(late: Open[]) {
+    const back = asNow(late);
+    try {
+      return publish(again(late));
+    } catch (e) {
+      back();
+      throw e;
+    }
   }
   /** Some open docs that are behind, asked again: the parts of their views stamped since each was asked, once for all
    * of a view's docs, and in a part that doesn't read as it did, each thing told where its hash isn't as it was. */
   // what a gen's asking has read, kept for its next turn: each is known by its texts' hashes, so it is good
   // whatever was asked since, and is let go at the next gen
   let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
-  const again = db.transaction((late: Open[], failed?: Set<string>) => {
+  const again = db.transaction((late: Open[]) => {
     const told: Told[] = [];
     if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
     for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
       // a view whose query fails (the app's: words read as JSON that aren't) is logged and left as it was, its docs
       // behind, not stamped as asked: the next asking tries it again, and the other views' docs are told (todo 244)
-      const was = docs.map((o) => ({ ...o }));
+      const back = asNow(docs);
       const n = told.length;
       try {
         viewAgain(view, docs, told);
       } catch (e) {
-        docs.forEach((o, i) => Object.assign(o, was[i]));
+        back();
         told.length = n;
-        failed?.add(view);
+        failed.set(view, gen);
         console.error(`${view} couldn't be asked:`, (e as Error).message);
       }
     }
@@ -552,6 +577,18 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     }
   });
 
+  /** Whether a page's link opens nothing now. One whose check fails (the app's link view, as it might be) is closed
+   * to come back, not refused, so it is told nothing its link may no longer open, and the other pages are checked
+   * (review 050, finding 3): coming back, it opens its docs again, and is told them whole where they have changed. */
+  const lapsed = (ws: Socket) => {
+    try {
+      return current(ws) == null;
+    } catch (e) {
+      console.error("a page couldn't be checked:", (e as Error).message);
+      ws.close(...UNCHECKED);
+      return false;
+    }
+  };
   // Closing a last page during the checks changes who's present. Finish the pass before checking the
   // survivors again: a link can depend on who's present (review 035, finding 4).
   let telling = false;
@@ -565,7 +602,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       do {
         pending = false;
         for (const ws of pages) {
-          if (current(ws) != null) continue;
+          if (!lapsed(ws)) continue;
           const mine = ws === by && own?.get(...both(ws.data.who));
           if (mine) ws.data.link = mine.token;
           else ws.close(...SHUT);
@@ -586,7 +623,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       mark();
       drain();
     }
-    return publish(late ? again(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer));
+    return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer);
   }
   /** What is told, sent to each page that has its doc open. */
   function publish(said: Told[]) {
@@ -605,7 +642,10 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       if (!opened.size) return stop();
       const clock = Date.now() - minute >= 60_000;
       if (clock) (since.tick(), (minute = Date.now()));
-      if (!stored(() => (clock || since.others()) && tell())) stop();
+      // and what couldn't be told is asked again (`owed`)
+      const due = clock || owed;
+      owed = false;
+      if (!stored(() => (due || since.others()) && tell())) stop();
     }, 1000);
     ticking.unref();
   }

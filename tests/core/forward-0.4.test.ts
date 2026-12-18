@@ -2,9 +2,10 @@
 // findings 3 and 14, and its minimum migration acceptance tests. A store is started fresh; as 0.3.16 left it
 // (`before/store-0.3.16.sql`); the same with its links sealed (LINK_KEY); and without the trail and files, then with
 // them. Each is started again. After every start the store is whole, no row points at one that isn't there, every
-// view reads, no step is run or recorded twice, and each caller (the owner, a member, an agent member, an agent of
-// each, a link past its end, and nobody) reads, writes and is refused as before. The stages of 0.4.0 that change
-// the store add what they change here.
+// view reads, no step is run or recorded twice, each caller (the owner, a member, an agent member, an agent of each,
+// a link past its end, and nobody) reads, writes and is refused as before, and the file a note holds is let out. A
+// take-back reaches what was replaced, and what was taken away. Sign-in by an account, and a step that fails, are
+// todos 286 and 288's. The stages of 0.4.0 that change the store add what they change here.
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,6 +27,10 @@ const DUMP = await Bun.file(new URL("before/store-0.3.16.sql", import.meta.url))
 const FILE = "b9d1f6402d74f2f000a8ef3e74864b0740ca4a3d5d963704a17e4fc644c69929.txt";
 await Bun.write(`${dir}/files/${FILE}`, "milk\neggs\n");
 const SECRET = "the secret this test's links are sealed with";
+// no sign-in, whatever AUTH this process was given: `app` reads AUTH where none is said
+const AUTH = process.env.AUTH;
+delete process.env.AUTH;
+afterAll(() => void (AUTH != null && (process.env.AUTH = AUTH)));
 
 /** The store from before, as a file of its own: its links sealed, where a secret is said, as LINK_KEY sealed them. */
 function restore(name: string, secret?: string) {
@@ -41,13 +46,13 @@ function restore(name: string, secret?: string) {
 }
 
 /** A start, as blank's (`examples/blank/server.ts`), with what is optional said: the trail (`audited`) and files
- * (`kept`). */
+ * (`kept`). The trail keeps every entry: what it lets go, by date, would be the calendar's, not the store's. */
 function start(file: string, { secret = "", audited = true, kept = true } = {}) {
   const db = database(file);
   const a = assemblies(db, `create view approvers (member) as select 1;`);
-  const t = audited ? trail(db, a.sql, { keep: { rows: 1000, days: 90 } }) : null;
+  const t = audited ? trail(db, a.sql) : null;
   forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn: undefined });
+  const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret });
   const tries = a.serve(s, remake);
   t?.serve(s);
   const routes = { ...s.routes, ...tries, "/mcp/:link": door(s, a.words, paths(s)) };
@@ -140,38 +145,70 @@ function callers({ s }: Started) {
   ]);
 }
 
+/** Each caller who writes: who they are, the member they act as, and whether they are an agent (the owner, a member,
+ * an agent member, and an agent of each). */
+const CALLERS = [
+  [1, 1, false],
+  [2, 2, false],
+  [3, 3, true],
+  ["agent/2", 1, true],
+  ["agent/5", 2, true],
+] as const;
+/** How many have been invited by a walk: each name new. */
+let invited = 0;
+
 /** Reads, writes and deletes by each caller, through the app's own triggers, and what each is refused. */
-async function walk({ s, db, at }: Started, kept = true) {
+async function walk(started: Started, kept = true) {
+  const { s, db, at } = started;
   const texts = (who: Who) => s.read(who, "notes").map((t) => t.fields!.text);
-  for (const who of [1, 2, 3, "agent/2", "agent/5"]) expect(texts(who).slice(0, 2)).toEqual(["Shopping", "Sam's note"]);
-  const before = db.query<{ n: number }, []>(`select max(id) n from note`).get()!.n;
-  s.write(1, note(null, { text: "Root's" }));
-  s.write("agent/5", note(null, { text: "Helper's, as Sam" }));
-  s.write(3, note(null, { text: "Scout's" }));
-  expect(db.query(`select text, by from note where id > ? order by id`).all(before)).toEqual([
-    { text: "Root's", by: 1 },
-    { text: "Helper's, as Sam", by: 2 },
-    { text: "Scout's", by: 3 },
-  ]);
-  // Sam takes away no note of Root's; Root's agent may, as Root
-  expect(refused(() => s.write(2, note(before + 1, null)))).toBe("only who wrote a note takes it away");
-  s.write("agent/2", note(before + 1, null));
-  s.write(2, note(2, { done: 0 }));
-  expect(db.query(`select done from note where id = 2`).get()).toEqual({ done: 0 });
-  // who's in: an agent invites nobody, and Sam removes nobody she didn't invite
-  expect(refused(() => s.write("agent/2", { doc: "members", kind: "a-member", fields: { name: "Eve" } }))).toBe(
-    "an agent doesn't invite",
-  );
-  expect(refused(() => s.write(2, { doc: "members", kind: "a-member", key: 1, fields: null }))).toBe(
-    "you remove only those you invited",
-  );
+  for (const [who] of CALLERS) expect(texts(who).slice(0, 2)).toEqual(["Shopping", "Sam's note"]);
+  const row = (sql: string, ...args: (string | number)[]) => db.query(sql).get(...args);
+  for (const [who, as, agent] of CALLERS) {
+    // a note is written as the member they act as; another's is marked done, and isn't taken away; their own is
+    s.write(who, note(null, { text: `${who}'s` }));
+    const { id } = row(`select max(id) id from note`) as { id: number };
+    expect(row(`select text, by from note where id = ?`, id)).toEqual({ text: `${who}'s`, by: as });
+    const another = as === 2 ? 1 : 2;
+    s.write(who, note(another, { done: 1 }));
+    expect(row(`select done from note where id = ?`, another)).toEqual({ done: 1 });
+    expect(refused(() => s.write(who, note(another, null)))).toBe("only who wrote a note takes it away");
+    s.write(who, note(id, null));
+    expect(row(`select 1 from note where id = ?`, id)).toBeNull();
+    // who's in: a person invites, names only themself, removes only those they invited, and gives an agent a link;
+    // an agent does none of it
+    const name = `Guest ${++invited}`;
+    const member = (key: number | null, fields: object | null) => ({ doc: "members", kind: "a-member", key, fields });
+    const tried = [
+      () => s.write(who, member(null, { name })),
+      () => s.write(who, member(another, { name: `${name}, renamed` })),
+      () => s.write(who, member(1, null)),
+      () => s.write(who, { doc: "members", kind: "a-link", fields: { name: `${name}'s agent` } }),
+    ].map(refused);
+    if (agent) {
+      expect(tried).toEqual([
+        "an agent doesn't invite",
+        "an agent doesn't name members",
+        "an agent doesn't remove members",
+        "links are a person's to give",
+      ]);
+      continue;
+    }
+    expect(tried).toEqual([undefined, "you name only yourself", "you remove only those you invited", undefined]);
+    const guest = row(`select id, inviter from member where name = ?`, name) as { id: number; inviter: number };
+    expect(guest.inviter).toBe(as);
+    s.write(who, member(guest.id, null));
+    expect(row(`select 1 from member where id = ?`, guest.id)).toBeNull();
+  }
   // the door is shut to a link past its end and to one never given
   for (const link of ["old-0316", "nobody"]) {
     const res = await fetch(`${at}/mcp/${link}`, { method: "POST", body: "{}" });
     expect(res.status).toBe(401);
   }
-  if (!kept) return;
-  // the file a note held before is let out, its bytes as they were, through the doc that holds it, and to nobody else
+  if (kept) await fetched(started);
+}
+
+/** The file a note held before is let out, its bytes as they were, through the doc that holds it, and to nobody else. */
+async function fetched({ at }: Started) {
   const file = (cookie?: string) =>
     fetch(`${at}/file/${FILE}?doc=notes`, { headers: cookie ? { cookie: `link=${cookie}` } : {} });
   const mine = await file("foo");
@@ -203,6 +240,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
     expect(held(second.db)).toEqual(then.held);
     expect(history(second.db)).toEqual(then.history);
     callers(second);
+    await fetched(second);
   } finally {
     second.stop();
   }
@@ -242,11 +280,18 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       { name: "home-page.js", assembly: 1, since: 2 },
       { name: "notes.sql", assembly: 5, since: 3 },
     ]);
+    // each name's code in 5 is 1's
     const code = (name: string) =>
       started.db
-        .query(`select code from assembly_code where name = ? and assembly in (1, 5) order by assembly`)
+        .query<{ assembly: number; code: string }, [string]>(
+          `select assembly, code from assembly_code where name = ? and assembly in (1, 5) order by assembly`,
+        )
         .all(name);
-    for (const name of ["a-note.js", "notes.sql"]) expect(new Set(code(name).map((c: any) => c.code)).size).toBe(1);
+    for (const name of ["a-note.js", "notes.sql"]) {
+      const [one, five] = code(name);
+      expect([one?.assembly, five?.assembly]).toEqual([1, 5]);
+      expect(five!.code).toBe(one!.code);
+    }
     expect(s.read(2, "notes").map((t) => t.fields)).toEqual([
       expect.objectContaining({ text: "Shopping", file: `file:${FILE}` }),
       { text: "Sam's note", file: null, mine: 1 },
@@ -259,6 +304,57 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     sound(started.db);
   } finally {
     started.stop();
+  }
+});
+
+test("a take-back of what took a name away puts it back as it was, where it stood, and a start keeps it", async () => {
+  // the store as 2 left it, which took old.css away: what 3 and 4 wrote taken out, so 2 is the last approved. 3's
+  // step stays, as a take-back of it would leave it
+  const file = restore("taken-away");
+  const was = new Database(file);
+  was.run(`delete from assembly_code where assembly in (3, 4);
+    delete from assembly where id in (3, 4);
+    update assembly_live set assembly = 1 where name in ('a-note.js', 'notes.sql');
+    delete from assembly_live where name = 'notes.css'`);
+  was.close();
+  const live = (db: Database) => db.query(`select name, assembly, since from assembly_live order by since`).all();
+  const first = start(file);
+  try {
+    expect(live(first.db)).toEqual([
+      { name: "a-note.js", assembly: 1, since: 1 },
+      { name: "home-page.js", assembly: 1, since: 2 },
+      { name: "notes.sql", assembly: 1, since: 3 },
+    ]);
+    first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+    await settled(first.db);
+    const back = first.s.read(1, "assemblies").find((t) => t.key === 5)!.fields!;
+    expect([back.says, back.fails]).toEqual(["Takes back: Takes away the old style.", undefined]);
+    first.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 5, fields: { approved: back.version, seen: 2 } });
+    // old.css is 1's again, where it stood before 2 took it away
+    expect(live(first.db)).toEqual([
+      { name: "a-note.js", assembly: 1, since: 1 },
+      { name: "home-page.js", assembly: 1, since: 2 },
+      { name: "notes.sql", assembly: 1, since: 3 },
+      { name: "old.css", assembly: 5, since: 4 },
+    ]);
+    expect(first.db.query(`select code from assembly_code where assembly = 5 and name = 'old.css'`).get()).toEqual({
+      code: "body { margin: 0; }",
+    });
+    await settled(first.db);
+    sound(first.db);
+  } finally {
+    first.stop();
+  }
+  const then = raw(file);
+  const second = start(file);
+  try {
+    sound(second.db);
+    expect(held(second.db)).toEqual(then.held);
+    expect(live(second.db)).toContainEqual({ name: "old.css", assembly: 5, since: 4 });
+    callers(second);
+    await fetched(second);
+  } finally {
+    second.stop();
   }
 });
 
@@ -302,6 +398,7 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
   try {
     sound(again.db);
     callers(again);
+    await fetched(again);
   } finally {
     again.stop();
   }

@@ -44,8 +44,10 @@ published to the writer's own open docs (and others', where 32 or fewer are behi
 view at a time for 10 ms a turn, the pages checked once a turn, and `s.behind()` says how many are still to be
 told), or `{ "doc", "no", "mark": 7 }`. A write the store has kept is answered done whatever telling it meets: a
 doc whose view's query fails then (the app's: words read as JSON that aren't) is logged, by its view's name, and
-left behind, and the next write asks it again, while the other docs are told; what a timer asks (the turns after
-a write, the tick) logs what fails, and goes on. So `doc.write()` and a thing's `this.write()` answer `""` when it's
+left behind, and the next write asks it again, even in a turn already waiting, while the other docs are told. What
+the store doesn't keep, or a publish that throws, leaves its docs behind as they were, and what a timer asks (the
+turns after a write, the tick) logs what fails and goes on: the next tick, a second later, asks again. A page whose
+link can't be checked then is closed to come back (1011), and the other pages are told. So `doc.write()` and a thing's `this.write()` answer `""` when it's
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
 in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
 in `#said`, for a few seconds, and then it fades and goes.
@@ -234,7 +236,8 @@ const { s } = app(db, sql); // the members around the app's SQL, then catboat, b
 kept sealed) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
 `database` lets one server at a time have a store: it says which process has it, and on which machine, in `<file>.pid`
 beside it, and refuses a second while that process lives. A process that ends takes its own away, and one told to
-stop by SIGTERM (a deploy, `bun --watch`) or SIGINT exits, so it does too; one left by a process that has gone
+stop by SIGTERM (a deploy, `bun --watch`) or SIGINT does too, as it is told, leaving one another has written over.
+An app listening for the signal itself says what follows; with none, the process ends as the signal ends it. One left by a process that has gone
 (killed outright), or by another machine (a container before this one), is taken over; a store in memory has none. In a store it opens, a rename checks every view, on a Mac as on Linux.
 
 Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say

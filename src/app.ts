@@ -80,18 +80,33 @@ function held(file: string) {
     throw new Error(`${file} is open in another server already (process ${pid}): stop it, or take away ${at}`);
   const mine = `${process.pid} ${hostname()}\n`;
   writeFileSync(at, mine);
-  // a process that ends takes its own away, so none is left for a process given its number later (review 024)
-  process.once("exit", () => existsSync(at) && readFileSync(at, "utf8") === mine && rmSync(at));
-  // and one ended by a signal does too: it exits, as it would have
-  if (!signalled) for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, ended);
-  signalled = true;
+  holding.set(at, mine);
+  // a process that ends takes its own away, so none is left for a process given its number later (review 024), and
+  // one told to stop does too: each listened for once, however many stores it holds
+  if (!process.listeners("exit").includes(letGo)) process.on("exit", letGo);
+  for (const signal of SIGNALS) if (!process.listeners(signal).includes(stopped)) process.on(signal, stopped);
 }
 
-/** Whether the process has been told to exit when it is told to stop (`ended`): once, however many stores it holds. */
-let signalled = false;
-/** A process told to stop (SIGTERM: a deploy, `bun --watch`; SIGINT: ctrl-c) is ended by Bun without exiting, and
- * nothing it would do as it exits is done: so it exits, and takes away the `.pid` of each store it holds (todo 246). */
-const ended = () => process.exit(0);
+/** Each store's `.pid` this process holds, and what it wrote there. */
+const holding = new Map<string, string>();
+/** What stops a process: SIGTERM (a deploy, `bun --watch`) and SIGINT (ctrl-c). */
+const SIGNALS = ["SIGTERM", "SIGINT"] as const;
+/** Each `.pid` this process holds taken away, where it is still its own: one another process has written since is
+ * left. */
+function letGo() {
+  for (const [at, mine] of holding) if (existsSync(at) && readFileSync(at, "utf8") === mine) rmSync(at);
+  holding.clear();
+}
+/** A process told to stop is ended by Bun without exiting, and nothing it would do as it exits is done: so it lets
+ * its stores go as it is told (todo 246). What follows is the app's, if it listens too: it may have its own to finish,
+ * and exits when it has. If it doesn't, the signal is given again, unheard, and ends the process as it would have: as
+ * one a signal ends, not one that exited well (review 050, finding 6). */
+function stopped(signal: NodeJS.Signals) {
+  letGo();
+  if (process.listenerCount(signal) > 1) return;
+  for (const s of SIGNALS) process.off(s, stopped);
+  process.kill(process.pid, signal);
+}
 
 /** Whether a process lives: asked by a signal that does nothing (0). Not ours to signal is alive too. */
 function alive(pid: number) {

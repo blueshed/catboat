@@ -95,23 +95,40 @@ test("a store's process that ends takes its own away, and leaves one another has
   const taken = `${dir}/taken.sqlite`;
   expect(await end(taken, `require("node:fs").writeFileSync("${taken}.pid", "another")`)).toBe(true);
   expect(said(taken)).toBe("another");
-  // here too: what it leaves to be done as this process ends takes its own away, once, and leaves another's
-  const here = `${dir}/here.sqlite`;
-  database(here).close();
-  const ends = process.listeners("exit").at(-1) as () => void;
-  writeFileSync(`${here}.pid`, "another");
-  ends();
-  expect(said(here)).toBe("another");
-  database(here).close();
-  (process.listeners("exit").at(-1) as () => void)();
-  expect(existsSync(`${here}.pid`)).toBe(false);
   // and in a store a rename checks every view, on a Mac as on Linux, where it runs
   const db = database(":memory:");
   expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
   db.close();
 });
 
-test("a server told to stop by a signal exits, and takes its own away; started again, it has the store (todo 246)", async () => {
+/** A process of its own holding two stores, one of whose `.pid` another has written over, and the app's own
+ * `listen`ing to SIGTERM, if it says so: told `signal`, how it ended, what the app did, and the `.pid` each left. */
+async function told(signal: "SIGTERM" | "SIGINT", listen = "") {
+  const [mine, theirs, did] = ["mine.sqlite", "theirs.sqlite", "did"].map((name) => `${dir}/${signal}-${name}`) as [
+    string,
+    string,
+    string,
+  ];
+  const run = `const { database } = await import("catboat/app");
+    const { writeFileSync } = require("node:fs");
+    database(${JSON.stringify(mine)});
+    database(${JSON.stringify(theirs)});
+    writeFileSync(${JSON.stringify(theirs)} + ".pid", "another");
+    ${listen && `process.on("SIGTERM", () => setTimeout(() => (writeFileSync(${JSON.stringify(did)}, "done"), ${listen})));`}
+    console.log("ready");
+    setInterval(() => {}, 1000);`;
+  const child = Bun.spawn(["bun", "-e", run], { stdout: "pipe" });
+  await child.stdout.getReader().read();
+  child.kill(signal);
+  await child.exited;
+  return {
+    ended: [child.exitCode, child.signalCode],
+    did: existsSync(did) ? readFileSync(did, "utf8") : null,
+    left: [existsSync(`${mine}.pid`), said(theirs)],
+  };
+}
+
+test("a server told to stop by a signal takes its own away, and ends as the signal ends it; started again, it has the store (todo 246)", async () => {
   const file = `${dir}/signalled.sqlite`;
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     const server = Bun.spawn(["bun", "examples/blank/main.ts"], {
@@ -122,19 +139,40 @@ test("a server told to stop by a signal exits, and takes its own away; started a
     await server.stdout.getReader().read();
     expect(said(file)).toBe(`${server.pid} ${hostname()}\n`);
     server.kill(signal);
-    expect(await server.exited).toBe(0);
+    await server.exited;
+    expect([server.exitCode, server.signalCode]).toEqual([null, signal]);
     expect(existsSync(`${file}.pid`)).toBe(false);
   }
-  // here: each signal is listened for once, however many stores are held, and its listener exits
-  database(`${dir}/one.sqlite`).close();
-  const listening = [process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")];
-  database(`${dir}/two.sqlite`).close();
-  expect([process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")]).toEqual(listening);
-  const exit = spyOn(process, "exit").mockImplementation((() => {}) as never);
+  // holding two stores, it takes away its own, and leaves the one another wrote over
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    expect(await told(signal)).toEqual({ ended: [null, signal], did: null, left: [false, "another"] });
+});
+
+test("an app listening for the signal itself says when it ends, and how: its stores are let go first (review 050)", async () => {
+  expect(await told("SIGTERM", "process.exit(3)")).toEqual({ ended: [3, null], did: "done", left: [false, "another"] });
+  // here, as the process is told: with the app listening, its own goes, and nothing more is done
+  const [mine, theirs] = [`${dir}/here-mine.sqlite`, `${dir}/here-theirs.sqlite`];
+  database(mine).close();
+  database(theirs).close();
+  writeFileSync(`${theirs}.pid`, "another");
+  // each signal listened for once, however many stores are held
+  const listening = () => [process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")];
+  expect(listening()).toEqual([1, 1]);
+  const kill = spyOn(process, "kill").mockImplementation(() => true);
+  let heard = 0;
+  const app = () => void heard++;
+  process.on("SIGINT", app);
   try {
-    for (const signal of ["SIGTERM", "SIGINT"]) (process.listeners(signal).at(-1) as () => void)();
-    expect(exit.mock.calls).toEqual([[0], [0]]);
+    process.emit("SIGINT", "SIGINT");
+    expect([heard, existsSync(`${mine}.pid`), said(theirs), kill.mock.calls]).toEqual([1, false, "another", []]);
+    // with nobody else listening, it stops listening, and is told again: as if it never had
+    process.off("SIGINT", app);
+    database(mine).close();
+    process.emit("SIGINT", "SIGINT");
+    expect([existsSync(`${mine}.pid`), kill.mock.calls]).toEqual([false, [[process.pid, "SIGINT"]]]);
+    expect(listening()).toEqual([0, 0]);
   } finally {
-    exit.mockRestore();
+    kill.mockRestore();
+    process.off("SIGINT", app);
   }
 });

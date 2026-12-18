@@ -1,6 +1,6 @@
 // A page closed while checking who may hear a change can itself change who's present (review 035, finding 4).
 import { Database } from "bun:sqlite";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { catboat, type Provider } from "catboat";
 import { members } from "catboat/members";
@@ -195,14 +195,29 @@ test("a delayed turn checks each page once, however many views it tells (todo 20
     for (const open of docs) await next({ open });
     pages.push(next);
   }
-  checks = 0;
-  // the writer's three docs are told at once; the 57 others, three views of them, in a turn after
-  s.write(1, edit);
-  expect([checks, s.behind()]).toEqual([20, 57]);
-  while (s.behind()) await Bun.sleep(0);
-  expect(checks).toBe(40);
-  for (const next of pages) {
-    const heard = [await next(), await next(), await next()];
-    expect(heard.map((m) => [m.doc, m.fields]).sort()).toEqual(docs.map((doc) => [doc, edit.fields]));
+  // a turn gives way after a few ms: the clock here says how many turns there are, each counting its checks
+  let now = 0;
+  let step = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => (now += step));
+  try {
+    for (const [text, ms, turns] of [
+      ["new", 0, 1],
+      ["newer", 100, 3],
+    ] as const) {
+      step = ms;
+      checks = 0;
+      // the writer's three docs are told at once; the 57 others, three views of them, in turns after: one, with
+      // time for all three views; three, with time for one view each. The pages are checked once a turn
+      s.write(1, { ...edit, fields: { text } });
+      expect([checks, s.behind()]).toEqual([20, 57]);
+      while (s.behind()) await Bun.sleep(0);
+      expect(checks).toBe(20 + 20 * turns);
+      for (const next of pages) {
+        const heard = [await next(), await next(), await next()];
+        expect(heard.map((m) => [m.doc, m.fields]).sort()).toEqual(docs.map((doc) => [doc, { text }]));
+      }
+    }
+  } finally {
+    clock.mockRestore();
   }
 });
