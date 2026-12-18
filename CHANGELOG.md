@@ -5,6 +5,8 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-18
+
 - A page runs the web components as modules run: the `code` doc holds a plan (`a-plan`: each script's name in its
   place, the assembly its code is from, and the app's turn), and the page runs nothing until the plan and every
   script it names, with that code, have come; then each in its place, after what it imports, in the order it
@@ -38,7 +40,6 @@ What each version of lightsail changes, newest first; how a line is written is [
   `elements`, `page` and `patterns` by name (stripping YAML frontmatter and repository-only paragraphs), leaving room
   for an app's own words; named app skills in `doc_skill` are deferred (`docs/deferred.md`, 239). Review 042: todos
   233 to 238 fixed.
-
 - An approval is of what was shown, on the app as it was shown. An assembly keeps the app's turn it was written
   against (`against`); Approve sends the turn it was shown on (`seen`) and is refused where another was approved
   since, where before a person's old approval of a proposal went through once its retry passed and replaced what had
