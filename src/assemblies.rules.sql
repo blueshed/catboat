@@ -50,9 +50,10 @@ create view if not exists approvers (member) as select id from member where not 
 create trigger catboat_approve_assembly instead of update on doc_assemblies
 when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
-  select raise(abort, coalesce('what is everyone''s is approved by ' ||
-      (select group_concat(name, ' or ') from (select name from member where id in (select member from approvers) order by id)),
-      'nobody here approves what is everyone''s yet'))
+  select raise(abort, 'nobody here approves what is everyone''s yet')
+    where not old.fields ->> 'approves'
+      and not exists (select 1 from member where id in (select member from approvers));
+  select raise(abort, 'only an approver approves what is everyone''s')
     where not old.fields ->> 'approves';
   select raise(abort, 'an assembly is approved, or written again: not both at once')
     where new.fields -> 'code' is not old.fields -> 'code' or new.fields ->> 'says' is not old.fields ->> 'says'

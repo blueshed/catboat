@@ -320,7 +320,19 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             );
           let approved = false;
           made(remake, db, key, () => {
-            run();
+            try {
+              run();
+            } catch (e) {
+              if ((e as Error).message === "only an approver approves what is everyone's") {
+                const who = db
+                  .query<{ who: string }, []>(
+                    `select group_concat(name, ' or ') who from (select name from member where id in (select member from approvers) order by id)`,
+                  )
+                  .get()!.who;
+                throw new No(`what is everyone's is approved by ${who}`);
+              }
+              throw e;
+            }
             return (approved = !!db
               .query(`select 1 from catboat_assembly where id = ? and approved is not null`)
               .get(key));

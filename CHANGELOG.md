@@ -19,6 +19,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
   migrations while `members()`/`app()` SQL holds views and triggers only (`remade()`). Existing 0.3.16 stores are
   brought forward automatically on startup.
 
+- **SQLite <3.50 standalone CLI compatibility (`src/assemblies.rules.sql`, `src/assemblies.ts`):** Replaced the
+  dynamic expression inside `raise(abort, …)` in `catboat_approve_assembly` with literal `raise(abort, '…')` clauses
+  (enriching the approver names in `assemblies.serve()`) so unencrypted stores open cleanly in standalone `sqlite3`
+  CLIs prior to SQLite 3.50 (such as Ubuntu 24.04's SQLite 3.45).
 - Review 060 (`feedback/060-397a18d.md`, pre-release `diff` review): all code & doc findings mended:
   - **Disable JS macro execution (`src/assembly-sql.ts`, `src/assemblies.ts`):** Configured `jsValidator` with Bun's
     native `new Bun.Transpiler({ loader: "js", macro: false })` so `scan()` and `transformSync()` reject every macro
