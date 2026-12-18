@@ -72,12 +72,14 @@ const GENERATED =
 const SELECT_END = new Set(["from", "where", "union", "except", "intersect", "order", "limit", "group", "having"]);
 
 /** Extract a static string-literal 4th (`key`) column from a `SELECT` branch, handling comments, parenthesized
- * expressions with commas (e.g. `coalesce(a.who, 0)`), `distinct`/`all`, and aliases (`'chat' as key`, `'chat' key`).
+ * expressions with commas (`coalesce(a.who, 0)`), `distinct`/`all`, aliases (`as key`, `as 'key'`, `key`, `[key]`),
+ * parenthesized literals (`('chat')`), `collate`, `cast('chat' as text)`, and SQLite double-quoted literals (`"chat"`).
  * Returns `null` for computed keys such as `'chat' || '-private'` (review 060, finding 2). */
 function staticInstructionKey(core: string): string | null {
   const m = /^select\b/i.exec(core);
   if (!m) throw new Error("instructions.sql contains an unsupported branch — merge it by hand");
-  const cols: { kind: "str" | "id" | "sym"; value: string }[][] = [[]];
+  type ColTok = { kind: "str" | "qstr" | "id" | "sym"; value: string };
+  const cols: ColTok[][] = [[]];
   let depth = 0;
   let i = m[0].length;
   const skipTrivia = () => {
@@ -102,10 +104,13 @@ function staticInstructionKey(core: string): string | null {
     const ch = core[i]!;
     const end = past(core, i);
     if (end > i) {
-      cols[cols.length - 1]!.push({
-        kind: ch === "'" ? "str" : "id",
-        value: ch === "'" ? core.slice(i + 1, end - 1).replaceAll("''", "'") : core.slice(i, end),
-      });
+      cols[cols.length - 1]!.push(
+        ch === "'"
+          ? { kind: "str", value: core.slice(i + 1, end - 1).replaceAll("''", "'") }
+          : ch === '"'
+            ? { kind: "qstr", value: core.slice(i + 1, end - 1).replaceAll('""', '"') }
+            : { kind: "id", value: core.slice(i, end) },
+      );
       i = end;
       continue;
     }
@@ -137,14 +142,54 @@ function staticInstructionKey(core: string): string | null {
     i++;
   }
   const col = cols[3];
-  if (!col || col[0]?.kind !== "str") return null;
-  if (
-    col.length === 1 ||
-    (col.length === 2 && col[1]!.kind === "id") ||
-    (col.length === 3 && col[1]!.kind === "id" && col[1]!.value === "as" && col[2]!.kind === "id")
-  )
-    return col[0].value;
-  return null;
+  if (!col?.length) return null;
+  const isAlias = (t: ColTok) => t.kind === "id" || t.kind === "str" || t.kind === "qstr";
+  const unwrap = (tokens: ColTok[]): ColTok[] => {
+    let e = tokens.slice();
+    // strip trailing `as <alias>` or bare trailing `<alias>` (not `collate <name>`)
+    if (e.length >= 3 && e[e.length - 2]!.kind === "id" && e[e.length - 2]!.value === "as" && isAlias(e[e.length - 1]!))
+      e = e.slice(0, -2);
+    else if (
+      e.length >= 2 &&
+      isAlias(e[e.length - 1]!) &&
+      e[e.length - 2]!.value !== "collate" &&
+      (e[e.length - 2]!.kind === "str" || e[e.length - 2]!.kind === "qstr" || e[e.length - 2]!.value === ")")
+    )
+      e = e.slice(0, -1);
+    // strip trailing `collate <name>`
+    if (e.length >= 3 && e[e.length - 2]!.kind === "id" && e[e.length - 2]!.value === "collate") e = e.slice(0, -2);
+    // unwrap matching outer parentheses `((...))`
+    while (e.length >= 3 && e[0]!.value === "(" && e[e.length - 1]!.value === ")") {
+      let d = 0;
+      let wrapsAll = true;
+      for (let k = 0; k < e.length - 1; k++) {
+        if (e[k]!.value === "(") d++;
+        else if (e[k]!.value === ")") d--;
+        if (d === 0) {
+          wrapsAll = false;
+          break;
+        }
+      }
+      if (!wrapsAll) break;
+      e = e.slice(1, -1);
+    }
+    // unwrap `cast(<expr> as text)`
+    if (
+      e.length >= 6 &&
+      e[0]!.kind === "id" &&
+      e[0]!.value === "cast" &&
+      e[1]!.value === "(" &&
+      e[e.length - 1]!.value === ")" &&
+      e[e.length - 3]!.kind === "id" &&
+      e[e.length - 3]!.value === "as" &&
+      e[e.length - 2]!.kind === "id" &&
+      e[e.length - 2]!.value === "text"
+    )
+      return unwrap(e.slice(2, -3));
+    return e;
+  };
+  const expr = unwrap(col);
+  return expr.length === 1 && (expr[0]!.kind === "str" || expr[0]!.kind === "qstr") ? expr[0]!.value : null;
 }
 
 /** Split the body of `create view doc_instructions (...) as ...;` into its top-level `union all` SELECT branches,

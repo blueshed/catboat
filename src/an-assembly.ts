@@ -4,7 +4,7 @@
 // server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
 // a secure context, review 056 finding 8), stylesheets load by `<link>` (todo 272), images/media load only from
 // `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked;
-// any unexpected frame navigation after the initial load tears the preview down (docs/deferred.md, P; review 060). The
+// any frame navigation that loads a new document after the initial load tears the preview down (docs/deferred.md, P; review 060). The
 // frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
 // backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";

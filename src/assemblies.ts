@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { tmpdir } from "node:os";
 
 // Assemblies kept in the store, for an app to grow from blank by: the building loop (docs/spec.md). An assembly,
 // its migration, web components and styles, is written through the `assemblies` doc as anything is: by a member
@@ -103,6 +104,7 @@ async function runTrial(task: Task, timeout: number): Promise<Outcome> {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",
+    cwd: tmpdir(),
     env: { CATBOAT_TRIAL: "1" },
     timeout,
     killSignal: "SIGKILL",

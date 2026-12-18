@@ -311,12 +311,25 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
     `select coalesce(a.who, 0), 'instructions', 'a-word', 'chat', json_object('text', 'staff') from asks a where a.who = 1`,
     `select a.who as who, 'instructions' as doc, 'a-word' as kind, 'chat' as key, json_object('text', 'staff') as fields from asks a where a.who = 1`,
     `select distinct a.who, 'instructions', 'a-word', 'chat' key, json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', (('chat')), json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', 'chat' as 'key', json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', "chat", json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', 'chat' collate nocase, json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', cast('chat' as text), json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', 'chat' [key], json_object('text', 'staff') from asks a where a.who = 1`,
   ]) {
     expect(() =>
       mergeInstructions(`create view doc_instructions (who, doc, kind, key, fields) as ${shape}`, "chat", "All"),
     ).toThrow("custom or restricted branch for chat");
   }
-  // Branch with < 4 columns or trailing comment after select list stays intact without crashing
+  // Computed key wrapped in separate parens `('chat') || ('-x')` stays intact; <4-column branch stays intact
+  expect(
+    mergeInstructions(
+      `create view doc_instructions (who, doc, kind, key, fields) as select a.who, 'instructions', 'a-word', ('chat') || ('-x'), '{}' from asks a where a.who = 1`,
+      "chat",
+      "All",
+    ),
+  ).toContain("('chat') || ('-x')");
   expect(
     mergeInstructions(
       `create view doc_instructions (who, doc, kind, key, fields) as select 1 /* end */`,

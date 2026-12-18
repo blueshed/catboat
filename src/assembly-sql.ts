@@ -181,117 +181,19 @@ function remakeParts(on: Database, parts: string[], mark: string, seal?: string)
 
 const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
 const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
-const REGEX_AFTER = new Set(["return", "case", "throw", "typeof", "void", "delete", "in", "new", "else", "do"]);
+const IMPORT_ATTR =
+  /(?:^|[^\w$])(?:with|assert)(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*(?:[\r\n\u2028\u2029]|$))*\{/;
 
-/** Refuse JS import attributes (`with { … }`, `assert { … }`) and unicode escapes outside strings/templates/regexes/
- * comments BEFORE any Bun parser (`Transpiler.scan`, `transformSync`, `Bun.build`) sees untrusted code, because Bun
- * evaluates `type: "macro"` imports during scanning/transpilation (review 060, finding 1). */
+/** Refuse JS import attributes (`with { … }`, `assert { … }`) BEFORE any Bun parser (`Transpiler.scan`,
+ * `transformSync`, `Bun.build`) sees untrusted code, because Bun evaluates `type: "macro"` imports during
+ * scanning/transpilation. Decodes `\uXXXX`/`\u{X}` statelessly first so regex/division/comment/line-terminator
+ * tricks cannot desynchronize a lexer (review 060, finding 1). */
 export function forbidImportAttributes(code: string): string | null {
-  let prev1 = "";
-  let prev2 = "";
-  let prevWord = "";
-  const push = (kind: string, word = "") => {
-    prev1 = prev2;
-    prev2 = kind;
-    prevWord = word;
-  };
-  const templates: number[] = [];
-  for (let i = 0; i < code.length;) {
-    const ch = code[i]!;
-    if (/\s/.test(ch)) {
-      i++;
-      continue;
-    }
-    if (ch === "/" && code[i + 1] === "/") {
-      const end = code.indexOf("\n", i + 2);
-      i = end < 0 ? code.length : end + 1;
-      continue;
-    }
-    if (ch === "/" && code[i + 1] === "*") {
-      const end = code.indexOf("*/", i + 2);
-      i = end < 0 ? code.length : end + 2;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      for (i++; i < code.length && code[i] !== ch; i++) if (code[i] === "\\") i++;
-      if (i < code.length) i++;
-      push("str");
-      continue;
-    }
-    if (ch === "`" || (ch === "}" && templates.length > 0 && templates[templates.length - 1] === 0)) {
-      if (ch === "}") templates.pop();
-      for (i++; i < code.length; i++) {
-        if (code[i] === "\\") i++;
-        else if (code[i] === "`") {
-          i++;
-          push("val");
-          break;
-        } else if (code[i] === "$" && code[i + 1] === "{") {
-          templates.push(0);
-          i += 2;
-          push("other");
-          break;
-        }
-      }
-      continue;
-    }
-    if (
-      ch === "/" &&
-      (prev2 === "" || prev2 === "other" || prev2 === "{" || (prev2 === "id" && REGEX_AFTER.has(prevWord)))
-    ) {
-      let inClass = false;
-      for (i++; i < code.length && code[i] !== "\n" && code[i] !== "\r"; i++) {
-        if (code[i] === "\\") i++;
-        else if (code[i] === "[") inClass = true;
-        else if (code[i] === "]") inClass = false;
-        else if (code[i] === "/" && !inClass) {
-          i++;
-          break;
-        }
-      }
-      push("val");
-      continue;
-    }
-    if (ch === "\\") return "unicode escapes outside string literals are not allowed";
-    if (/[A-Za-z_$]/.test(ch)) {
-      const start = i++;
-      while (i < code.length && /[A-Za-z0-9_$]/.test(code[i]!)) i++;
-      push("id", code.slice(start, i));
-      continue;
-    }
-    if (/[0-9]/.test(ch)) {
-      while (i < code.length && /[0-9a-zA-Z._]/.test(code[i]!)) i++;
-      push("val");
-      continue;
-    }
-    if ((ch === "+" && code[i + 1] === "+") || (ch === "-" && code[i + 1] === "-")) {
-      push("val");
-      i += 2;
-      continue;
-    }
-    if (ch === "{") {
-      if (prev1 === "str" && prev2 === "id" && (prevWord === "with" || prevWord === "assert"))
-        return "import attributes are not allowed";
-      if (templates.length) templates[templates.length - 1]!++;
-      push("{");
-      i++;
-      continue;
-    }
-    if (ch === "}") {
-      if (templates.length) templates[templates.length - 1]!--;
-      push("val");
-      i++;
-      continue;
-    }
-    if (ch === ")" || ch === "]") {
-      push("val");
-      i++;
-      continue;
-    }
-    push("other");
-    i++;
-  }
-  return null;
+  const decoded = code.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (m, a, b) => {
+    const cp = parseInt(a ?? b, 16);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+  });
+  return IMPORT_ATTR.test(decoded) ? "import attributes are not allowed" : null;
 }
 
 /** What is wrong with the web components of some code, in words: each that uses forbidden import attributes, doesn't
@@ -483,10 +385,10 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
   }
 }
 
-/** Command arguments for spawning the trial child process: works both from source (`bun try.ts`) and inside a
- * `bun build --compile` single binary (`/$bunfs/`, todo 293). */
+/** Command arguments for spawning the trial child process: works both from source (`bun --no-env-file try.ts`) and
+ * inside a `bun build --compile` single binary (`/$bunfs/`, todo 293, review 060). */
 export const trialSpawnArgs = (tryUrl: string, execPath = process.execPath) =>
-  tryUrl.startsWith("file:///$bunfs/") ? [execPath] : [execPath, new URL(tryUrl).pathname];
+  tryUrl.startsWith("file:///$bunfs/") ? [execPath] : [execPath, "--no-env-file", new URL(tryUrl).pathname];
 
 /** Single-shot framed trial protocol on stdin/stdout: `[4-byte BE uint32 headerLen][UTF-8 JSON meta][raw bytes]`. */
 export async function runTrialStdin(exit?: (code: number) => void) {
@@ -746,8 +648,8 @@ function stripComments(code: string, js: boolean) {
       continue;
     }
     if (js && ch === "/" && code[i + 1] === "/") {
-      const end = code.indexOf("\n", i + 2);
-      i = end < 0 ? code.length : end;
+      const m = /[\r\n\u2028\u2029]/.exec(code.slice(i + 2));
+      i = m ? i + 2 + m.index : code.length;
       continue;
     }
     out += ch;

@@ -19,23 +19,24 @@ What each version of catboat changes, newest first; how a line is written is [CL
   migrations while `members()`/`app()` SQL holds views and triggers only (`remade()`). Existing 0.3.16 stores are
   brought forward automatically on startup.
 
-- Review 060 (`feedback/060-397a18d.md`, pre-release review by Claude Opus + Astra follow-up): all code & doc findings
-  mended:
-  - **Block pre-approval JS macro execution (`src/assembly-sql.ts`, `src/assemblies.ts`):** Added
-    `forbidImportAttributes()` (rejecting `with`/`assert` import attributes and unicode escapes outside strings,
-    templates, regexes, and comments before any Bun parser runs on draft or upgraded JS), moved `faults()` into the
-    isolated trial subprocess, and stripped the trial subprocess environment to `{ CATBOAT_TRIAL: "1" }`.
+- Review 060 (`feedback/060-397a18d.md`, pre-release `diff` review): all code & doc findings mended:
+  - **Block pre-approval JS macro execution (`src/assembly-sql.ts`, `src/assemblies.ts`):** Added stateless
+    `forbidImportAttributes()` (decoding `\uXXXX`/`\u{X}` and rejecting `with`/`assert` import attributes across all
+    ECMAScript line terminators and comments before any Bun parser runs on draft or upgraded JS), moved `faults()` into
+    the isolated trial subprocess, and ran the trial worker from `tmpdir()` with `--no-env-file` and
+    `env: { CATBOAT_TRIAL: "1" }`.
   - **Instruction merge column parser (`examples/assemblies/as-code.ts`):** Replaced regex key matching with a top-level
-    comma-splitting `SELECT` projection parser (`staticInstructionKey()`) so restricted same-name branches with inline
-    comments, commas inside earlier columns (`coalesce(...)`), `distinct`/`all`, or column aliases are refused instead of
-    widened.
+    comma-splitting `SELECT` projection parser (`staticInstructionKey()`) handling inline comments, commas inside
+    earlier columns (`coalesce(...)`), `distinct`/`all`, aliases (including single-quoted aliases), parenthesized
+    literals, `collate`, `cast(... as text)`, and SQLite double-quoted literals so restricted same-name branches are
+    refused instead of widened.
   - **Preview iframe navigation guard & deferred note (`src/an-assembly.ts`, `docs/deferred.md`):** Clarified CSP scope,
     tore down the preview frame on any `load` after its initial `srcdoc` load, and documented browser self-navigation in
     `docs/deferred.md` (Addendum P).
   - **MCP 2025-06-18 headers (`src/mcp.ts`, `docs/guide.md`):** Added `400` on unsupported `MCP-Protocol-Version` and
     `403` on cross-origin browser `Origin` headers.
-  - **Upgrade checklist & todos (`CHANGELOG.md`, `todo.jsonl`, `docs/spec.svg`):** Added the `From 0.3.16` checklist
-    above and refreshed stale summaries on open todos `247` and `285`.
+  - **Upgrade checklist & todos (`CHANGELOG.md`, `todo.jsonl`):** Added the `From 0.3.16` checklist above and refreshed
+    stale summaries on open todos `247` and `285`.
 - Review 059 (`feedback/059-5f0ffe8.md`, `size` lens comparing `v0.3.16` to `5f0ffe8`): `src/` grew 7,025 → 8,737 lines
   (+24.4%, +16.7% excluding the 540-line 0.3.16→0.4.0 upgrade block), `examples/` shrank 14,584 → 13,995 lines (−66 lines
   across continuing examples), and `tests/` grew proportionately (15,776 → 19,786 lines, ratio 2.25 → 2.26). No

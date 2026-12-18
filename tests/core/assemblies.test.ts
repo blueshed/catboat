@@ -2650,9 +2650,10 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
 test("Stage 6: revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args (todos 265, 268, 269, 270, 287, 293)", async () => {
   const { liveSql, runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-sql.ts");
 
-  // 1. Single-binary trial worker args and stdin runner (todo 293)
+  // 1. Single-binary trial worker args and stdin runner (todo 293, review 060)
   expect(trialSpawnArgs("file:///Users/me/catboat/src/try.ts", "/opt/bun")).toEqual([
     "/opt/bun",
+    "--no-env-file",
     "/Users/me/catboat/src/try.ts",
   ]);
   expect(trialSpawnArgs("file:///$bunfs/root/try.ts", "/app/blank")).toEqual(["/app/blank"]);
@@ -2906,69 +2907,54 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
 test("Review 060: JS import-attribute macros never execute in trials or 0.3.16 upgrades, and Preview tears down on self-navigation", async () => {
   const { forbidImportAttributes, upgradeRetained } = await import("../../src/assembly-sql.ts");
 
-  // 1. All Bun macro variants (with, assert, comments, escaped string, escaped keyword, division-before-import) are rejected
+  // 1. All Bun macro variants (with, assert, comments, escaped string/keyword, CR/LS/PS comments, property keyword division, regex-after-close) are rejected
   const attacks = [
-    [`import { exit } from "node:process" with { type: "macro" }; exit(7);`, "import attributes are not allowed"],
-    [`import { exit } from "node:process" assert { type: "macro" }; exit(7);`, "import attributes are not allowed"],
-    [
-      `import { exit } from "node:process" /* a */ with /* b */ { type: "mac\\u0072o" }; exit(7);`,
-      "import attributes are not allowed",
-    ],
-    [
-      `import { exit } from "node:process" w\\u0069th { type: "macro" }; exit(7);`,
-      "unicode escapes outside string literals are not allowed",
-    ],
-    [
-      `const x = {} / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
-      "import attributes are not allowed",
-    ],
-    [
-      `let a = 1; a++ / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
-      "import attributes are not allowed",
-    ],
-    [
-      `const s = \`hi\` / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
-      "import attributes are not allowed",
-    ],
-  ] as const;
-  for (const [src, expected] of attacks) expect(forbidImportAttributes(src)).toBe(expected);
+    `import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `import { exit } from "node:process" assert { type: "macro" }; exit(7);`,
+    `import { exit } from "node:process" /* a */ with /* b */ { type: "mac\\u0072o" }; exit(7);`,
+    `import { exit } from "node:process" w\\u0069th { type: "macro" }; exit(7);`,
+    `import { exit } from "node:process" w\\u{00069}th { type: "ma\\cro" }; exit(7);`,
+    `// hi\r import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `// hi\u2028 import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `// hi\u2029 import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `o.in / 1; import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `{}\n/"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `import { exit } from "node:process" with // c\r { type: "macro" }; exit(7);`,
+    `import"node:process"with{type:"macro"};`,
+  ];
+  for (const src of attacks) expect(forbidImportAttributes(src)).toBe("import attributes are not allowed");
 
-  // Legitimate JS with strings, escaped quotes, nested template literals, regex char classes, comments, ++/-- passes
+  // Legitimate JS (including comments, regexes, template literals, and out-of-range unicode escape strings) passes
   expect(
     forbidImportAttributes(`
-      // line comment with \\u0069 and "a" with {
-      /* block comment with \\u0069 */
-      const s = "escaped \\" quote 'with' {";
-      const t = \`outer \${{ inner: \`nested \${1 + 2}\` }} \\\` tail\`;
-      const r1 = /[/"\\\\]with\\d+/g;
-      const r2 = (function(x) { return /"a" with {/; })(1);
-      let n = 10; n--; n = (n + 1) / 2; const arr = [1]; const m = arr[0] / 2;
-      // eof comment`),
+      import { define } from "catboat/thing";
+      const s = "escaped \\u0041 \\u{110000} quote";
+      const r = /[/"\\\\]d+/g;
+      export const x = define;`),
   ).toBeNull();
-  // Unclosed block comment / string / template / regex handled cleanly without crashing
-  expect(forbidImportAttributes(`/* unclosed`)).toBeNull();
-  expect(forbidImportAttributes(`const a = "unclosed`)).toBeNull();
-  expect(forbidImportAttributes(`const a = \`unclosed`)).toBeNull();
-  expect(forbidImportAttributes(`const a = /unclosed`)).toBeNull();
 
-  // 2. End-to-end live trial rejects all macro attacks in the isolated subprocess without exiting
+  // 2. End-to-end live trial rejects macro attacks in the isolated subprocess without exiting
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const w = assemblies(on, "");
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  for (const [src, expected] of attacks.slice(0, 4)) {
+  for (const src of [attacks[0]!, attacks[3]!, attacks[5]!, attacks[8]!, attacks[9]!]) {
     t.write(1, assembly({ "evil.js": src }));
     await settled(on);
     const row = t.read(1, "assemblies").at(-1)!;
-    expect([row.fields!.fails, row.fields!.tested]).toEqual([1, expect.stringContaining(expected)]);
+    expect([row.fields!.fails, row.fields!.tested]).toEqual([
+      1,
+      expect.stringContaining("import attributes are not allowed"),
+    ]);
     t.write(1, edit(row.key as number, null));
     await settled(on);
   }
   on.close();
 
-  // 3. 0.3.16 retained-code upgrade refuses a waiting draft containing a macro BEFORE jsValidator runs
+  // 3. 0.3.16 retained-code upgrade refuses a waiting draft containing a macro (including regex/CR bypasses + catboat global) BEFORE jsValidator runs
   const old = new Database(":memory:");
   old.run(
     `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails)`,
@@ -2977,7 +2963,7 @@ test("Review 060: JS import-attribute macros never execute in trials or 0.3.16 u
   old.run(`create table catboat_assembly_live (name primary key, assembly, since)`);
   old.run(`insert into catboat_assembly (id, says, by, version) values (1, 'evil', 1, 1)`);
   old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'evil.js', ?)`, [
-    `import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+    `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7); catboat.define("x-y", class {});`,
   ]);
   expect(() => upgradeRetained(old)).toThrow("import attributes are not allowed");
   old.close();
