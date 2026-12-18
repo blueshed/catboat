@@ -5,6 +5,13 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Docs and todo spring clean (`todo.jsonl`, `docs/archive/`, `docs/guide.md`, `docs/deferred.md`, `CLAUDE.md`, `.claude/skills/catboat/reference/elements.md`):**
+  Moved the 233 closed todos out of `todo.jsonl` into `docs/archive/todo-closed.jsonl` (leaving the 23 open items in
+  `todo.jsonl`, with `CLAUDE.md` updated so new todo numbers continue past the highest in either file). Archived
+  `docs/blank-spec.md` to `docs/archive/blank-spec.md` (and updated the link in `docs/guide.md`). Recorded four
+  transform patterns worth weighing under `todo 294` in `docs/deferred.md` (Addendum Q) and added brief semantic
+  element guidance to `.claude/skills/catboat/reference/elements.md`.
+
 ## [0.4.2] - 2026-12-18
 
 - Reviews 061 and 062 (`feedback/061-d9331f2.md`, `diff` lens on a sealed 0.3.16 store brought to 0.4.1, with its

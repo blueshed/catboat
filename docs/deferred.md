@@ -390,3 +390,24 @@ cannot be prevented solely in browser CSP.
 
 **When:** browsers add a CSP directive or `sandbox` restriction that blocks same-frame navigation while still allowing
 `srcdoc` scripts and forms.
+
+---
+
+# Addendum (18 Dec 2026): transform patterns for JSON Patch and semantic elements
+
+## Q. Four small transform patterns (and two avoided)
+
+Four patterns from a side-by-side semantic-component prototype are worth weighing when revisiting `todo 294` (JSON
+Patch writes) and a backend-independent element layer:
+
+1. **Placement separate from `fields` (`parent`, `position`):** Carrying `parent` and `position` alongside `{ kind, key, fields }` lets a move between containers update one element by `(position, key)` binary search instead of rewriting both containers' child lists.
+2. **One pure helper module for server and client (`attributes`, `order`, `checkKeys`):** Sharing the exact attribute, ordering, and duplicate-identity check functions between `HTMLRewriter` and live DOM patching catches `kind/key` collisions (e.g. numeric `1` vs string `"1"`) explicitly instead of silently merging nodes.
+3. **Collect touched keys across a batch, project after state settles:** Folding a batch of patch ops into distinct `(collection, key)` pairs and projecting once the doc commits handles delete + re-add in one batch and falls back cleanly to a full snapshot on open/resync.
+4. **Semantic `intent` with `(saved, failed)` callbacks:** Emitting `{ change, saved, failed }` behind a small adapter lets the same semantic elements run unchanged across different backends without coupling UI code to storage field names.
+
+Patterns deliberately avoided:
+
+- **App-side table-to-thing projection duplicated in TypeScript:** repeats what the doc query already declares once.
+- **Query-shape-specific SQLite micro-optimisations:** tied to one ownership/table shape and work against a uniform snapshot → SQLite → Postgres progression.
+
+**When:** revisiting `todo 294` (outgoing/incoming patch shape) or adding a backend-independent semantic element layer.

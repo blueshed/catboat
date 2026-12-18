@@ -16,7 +16,11 @@ are `fields.ts`.
 ## A kind's element
 
 Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts (with
-`[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes:
+`[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes. Name each kind
+for what it means rather than how it looks (`a-need`, `a-song`, `a-happening`, not `a-point` or `a-box`), and keep
+visual classes, colours and widths out of a thing's fields. Write a short comment beside the class saying what it means
+and when to choose it; styling lives in the app's or assembly's stylesheet via `::part()` (`patterns.md`,
+`page-and-routes.md`):
 
 ```js
 import { define, template, Thing } from "catboat/thing";

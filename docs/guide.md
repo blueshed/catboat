@@ -437,7 +437,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **A page runs its web components by the plan** (`a-plan` in `code`, todo 223): each script's name, in its place,
   with the assembly its code is from (each `a-component` says it too), and the app's turn. A doc's changes come a
   thing at a time, so `catboat/code` runs nothing until the plan and every script it names, with that code, have
-  come; then it runs them as modules run (`docs/blank-spec.md`, section 3): each in its place, after what it
+  come; then it runs them as modules run (`docs/archive/blank-spec.md`, section 3): each in its place, after what it
   imports, in the order it imports them, and each once. One that doesn't read as a script, imports one that isn't
   there, is in a circle of imports, or imports one that failed, doesn't run, and says why under its name. Told a
   new plan, an open page runs only what follows what it ran, if what it ran is how the plan begins, unchanged;

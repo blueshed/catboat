@@ -28,7 +28,8 @@ nothing else, in JavaScript, and say what the repository holds as its.
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
   to the blank template too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
-  A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). What is
+  A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). Closed todos may be
+  moved to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the highest in either file. What is
   deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
   `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
