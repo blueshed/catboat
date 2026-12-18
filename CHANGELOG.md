@@ -5,6 +5,10 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Review 046 (`feedback/046-b40ad77.md`, `spec` lens on the 0.4.0 plan): todos 286 to 289 open. `docs/spec.md`
+  adds the breaking-release rule; 0.4.0 targets upgrades from 0.3.16 databases, keeps `member` as a real shared table,
+  uses `file:<sha>.<ext>` publicly with existing physical storage keys behind the adapter, adopts
+  `{ approve: { draft, version } }`, and retires `examples/spec` first.
 - Todo 285 open: align the examples portfolio with current capabilities (`sort`, public `anyone` and named file downloads, `catboat/trail`, `AUTH` sign-in, presence, `blank` assemblies showcase, and `japan` in `docs/guide.md`) and resolve `spec`'s overlap with `lists`.
 - The guide and the door's modelling and patterns references show how a command can join an open desktop.
   A story test counts words in an unfinished note across approval and checks the command again on a fresh page.

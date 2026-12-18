@@ -20,6 +20,9 @@ the phase after it takes. This page says what each takes and gives, in the words
 - Nothing done to a phase asks an earlier phase, or the app, for anything it doesn't already give.
 - An app says each thing once: its queries, its triggers and the rules on its tables, its web components, and
   their styles. Nothing else is asked of it. Built from blank, it says them in its assemblies.
+- A release expressly marked as breaking may change what a phase takes or gives, or what an app supplies. The
+  changes are specified here first. The release names the databases and clients it supports, brings supported
+  databases and their kept code forward, and explains what an app must change. Other releases keep the rule above.
 
 Each todo in `todo.jsonl` names its phase (`phase`). A todo's direction is held to this page before it is built.
 
