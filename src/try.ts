@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 
 import { twice as said } from "./attrs.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
-import { has } from "./forward.ts";
+import { has, record } from "./forward.ts";
 import { docs } from "./members.ts";
 import { plain, seals } from "./seal.ts";
 import { begins } from "./sql.ts";
@@ -66,7 +66,7 @@ const rows = (on: Database) =>
     on
       .query<{ name: string }, []>(
         `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*'
-         and name not in ('assembly', 'assembly_code', 'assembly_live', 'assembly_seen', 'brought_forward', 'present')
+         and name not in ('assembly', 'assembly_code', 'assembly_live', 'assembly_seen', 'catboat_forward', 'present')
          order by name`,
       )
       .all()
@@ -104,7 +104,7 @@ function steps(on: Database, assembly: Who) {
     } catch (e) {
       throw new No(`${name}: ${fit(on, e)}`);
     }
-    on.run(`insert into brought_forward (step) values (?)`, [`assembly ${assembly}: ${name}`]);
+    record(on, `assembly ${assembly}: ${name}`);
   }
 }
 

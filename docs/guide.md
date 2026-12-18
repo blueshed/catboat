@@ -286,13 +286,18 @@ const step = forward(db); // asked before anything is made
 step("an item may hold a file", `alter table item add column file`);
 ```
 
-A step is named, and run once: in one transaction with the record that it was, so a store says how
-far it has come (`brought_forward`), and a step that fails leaves it as it stood. A store that is new
-has had every step: it is made as its SQL says now. While a step runs, a row may point at one that
+A step is named, and run once on every store, a new one too: in one transaction with the record that it was, so a store says how
+far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Where a
+table is also created by `create table if not exists`, a step checks the store's shape (`has`) so it is a safe no-op
+when that shape is already there. While a step runs, a row may point at one that
 isn't there yet, so a table can be made again (another made, and named as the first was); once it is
 done none may. `members` brings its own tables forward so, and an app whose members were once its
 own has a step before it: the café's stores from then keep their members, links and all
 they held.
+
+0.4.0 brings forward stores that start cleanly on 0.3.16: at first start, `forward()` bootstraps `catboat_forward`
+atomically from `brought_forward` (preserving every recorded step name and timestamp, and refusing to start if both
+tables exist). Back up a live store, or try the upgrade on a copy, before replacing it.
 
 ## Backing up a store
 

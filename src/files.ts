@@ -107,7 +107,8 @@ export function files(
   // a file was swept a day after it was kept, if no doc held it then: one a view stopped saying for a moment went
   // (todo 109)
   forward(db)("a kept file says since when nothing holds it", () => {
-    if (has(db, "kept_file")) db.run(`alter table kept_file add column unheld integer`);
+    if (has(db, "kept_file") && !has(db, "kept_file", "unheld"))
+      db.run(`alter table kept_file add column unheld integer`);
   });
   // each file kept: who kept it first, how big, and when; and since when no doc has held it, as a sweep found
   // (kept, none yet; null, one does). A file kept before this record was is never swept

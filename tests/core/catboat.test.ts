@@ -761,12 +761,12 @@ test("a store from before agents had a who of their own, or links were sealed, i
   expect((await fetch(`${server.url}in/sams`, { redirect: "manual" })).status).toBe(302);
   expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
   // and it says how far it has come
-  expect(db.query(`select step from brought_forward order by rowid`).all()).toEqual([
-    { step: "an item may hold a file" },
-    { step: "links are kept in member_link" },
-    { step: "a member may be an agent, and keeps what their invitation said" },
-    { step: "a link may have an end" },
-    { step: "a kept file says since when nothing holds it" },
+  expect(db.query(`select name from catboat_forward order by rowid`).all()).toEqual([
+    { name: "an item may hold a file" },
+    { name: "links are kept in member_link" },
+    { name: "a member may be an agent, and keeps what their invitation said" },
+    { name: "a link may have an end" },
+    { name: "a kept file says since when nothing holds it" },
   ]);
 });
 
@@ -919,9 +919,9 @@ test("a store is brought forward a step at a time: each run once, kept with its 
     false,
     1,
   ]);
-  expect(old.query(`select step from brought_forward order by rowid`).all()).toEqual([
-    { step: "a thing has a colour" },
-    { step: "and is counted" },
+  expect(old.query(`select name from catboat_forward order by rowid`).all()).toEqual([
+    { name: "a thing has a colour" },
+    { name: "and is counted" },
   ]);
   // a step that fails leaves the store as it stood, and isn't recorded: it is tried again at the next start
   const fails = () =>
@@ -931,7 +931,7 @@ test("a store is brought forward a step at a time: each run once, kept with its 
     });
   expect(fails).toThrow("no such table");
   expect(old.query(`select name from thing`).get()).toEqual({ name: "one" });
-  expect(old.query(`select count(*) n from brought_forward`).get()).toEqual({ n: 2 });
+  expect(old.query(`select count(*) n from catboat_forward`).get()).toEqual({ n: 2 });
   // while a step runs a row may point at one that isn't there yet; once it's done, none may
   old.run(`pragma foreign_keys = on`);
   old.run(`create table part (id integer primary key, thing integer references thing)`);
@@ -943,13 +943,19 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   expect(old.query(`pragma foreign_keys`).get()).toEqual({ foreign_keys: 1 });
   expect(old.query(`select name from thing`).get()).toEqual({ name: "one again" });
 
-  // a new store is made as its SQL says now: it has had every step, and none is run
+  // a new store has every step too, in order, each once: one that asks the store's shape does nothing there
   const fresh = new Database(":memory:");
   const first = forward(fresh);
-  const second = forward(fresh); // an app's own, and the members' after it: new to both
-  first("a thing has a colour", `alter table thing add column colour`);
+  const second = forward(fresh); // an app's own, and the members' after it: one record for both
+  first("a thing has a colour", () => {
+    if (has(fresh, "thing") && !has(fresh, "thing", "colour")) fresh.run(`alter table thing add column colour`);
+  });
   second("links are kept sealed", () => void runs++);
-  expect([runs, fresh.query(`select count(*) n from brought_forward`).get()]).toEqual([1, { n: 2 }]);
+  second("links are kept sealed", () => void runs++);
+  expect([runs, fresh.query(`select name from catboat_forward order by rowid`).values()]).toEqual([
+    2,
+    [["a thing has a colour"], ["links are kept sealed"]],
+  ]);
 });
 
 test("a secret is said once for a store: asked again it is the same, and said two ways it stops", async () => {

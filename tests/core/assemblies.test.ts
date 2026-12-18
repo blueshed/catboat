@@ -174,8 +174,8 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
   s.write(1, edit(notes.key, { approved: 1, seen: notes.turn }));
   await settled();
-  expect(db.query(`select step from brought_forward where step like 'assembly%'`).all()).toEqual([
-    { step: `assembly ${notes.key}: notes.step.sql` },
+  expect(db.query(`select name from catboat_forward where name like 'assembly%'`).all()).toEqual([
+    { name: `assembly ${notes.key}: notes.step.sql` },
   ]);
 
   const said = `drop view if exists doc_notes;
@@ -966,7 +966,7 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
     .all())
     on.run(`drop ${type} if exists "${name}"`);
   on.run(`alter table assembly_live drop column since;
-    delete from brought_forward where step = 'what is everyone''s keeps the turn its name came in'`);
+    delete from catboat_forward where name = 'what is everyone''s keeps the turn its name came in'`);
   t = start();
   expect(order(t.read(1, "code"))).toEqual(["a.css", "z.css", "a.js", "z.js"]);
   // four pages open are asked together, and each is told the new style after the styles, and the new script after
@@ -1415,7 +1415,7 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
   );
   for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name}"`);
   on.run(`alter table assembly drop column fails;
-    delete from brought_forward where step = 'an assembly says it failed apart from its words'`);
+    delete from catboat_forward where name = 'an assembly says it failed apart from its words'`);
   t = start();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
@@ -1497,11 +1497,11 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
     "nothing changed",
   );
   expect(waitingCode()).toEqual(before);
-  // todo 241: a non-member's approval runs no step, records no brought_forward, and leaves rows intact
+  // todo 241: a non-member's approval runs no step, records no step, and leaves rows intact
   const schemaBefore = on.query<{ schema_version: number }, []>(`pragma schema_version`).get()!.schema_version;
   expect(no(() => t.write("customer/1", edit(2, { approved: 1, seen: 1 })))).toBe("nothing changed");
   expect(on.query(`select count(*) n from note`).get()).toEqual({ n: 1 });
-  expect(on.query(`select 1 from brought_forward where step like 'assembly 2:%'`).get()).toBeNull();
+  expect(on.query(`select 1 from catboat_forward where name like 'assembly 2:%'`).get()).toBeNull();
   // and approving a key that isn't pending (999, or already-approved 1) remakes nothing
   expect(no(() => t.write(1, edit(999, { approved: 1, seen: 1 })))).toBe("nothing changed");
   expect(no(() => t.write(1, edit(1, { approved: 1, seen: 1 })))).toBe("nothing changed");

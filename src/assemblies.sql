@@ -115,7 +115,7 @@ select w.who, 'code', 'a-plan', 'scripts', json_object('scripts', (select json_g
 union all
 select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql), '4 ' || t.name
   from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*'
-    and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'assembly_seen', 'brought_forward', 'present')
+    and t.name not in ('assembly', 'assembly_code', 'assembly_live', 'assembly_seen', 'catboat_forward', 'present')
 union all
 select a.who, 'code', 'a-change', d.turn, json_object('says', d.says), '5'
   from asks a, (select turn, says from assembly

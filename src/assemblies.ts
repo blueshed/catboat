@@ -27,7 +27,7 @@ import { twice as said } from "./attrs.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import type { Said } from "./door.ts";
 import { pass } from "./files.ts";
-import { forward, has } from "./forward.ts";
+import { forward, has, record } from "./forward.ts";
 import { type Script, script } from "./script.ts";
 import { begins } from "./sql.ts";
 import type { Outcome, Task } from "./try.ts";
@@ -211,7 +211,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       alter table view_live rename to assembly_live; alter table assembly_live rename column draft to assembly`);
   });
   step("code is named as the library names it", () => {
-    if (!has(db, "assembly_code")) return;
+    // code that says `since` was named so: a step after this one added it
+    if (!has(db, "assembly_code") || has(db, "assembly_code", "since")) return;
     // a rename keeps the constraint a table was made with: one from before says the names of then, or none. It is
     // made again, as `assemblies.sql` makes it. Every doc's view goes first, as at every start, or a rename beneath
     // one that reads it fails; each is made again at the start
@@ -241,7 +242,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     db.run(`update assembly set fails = 1 where tried glob 'It fails*'`);
   });
   step("an assembly's number is never given again, and it says the turn it was written against", () => {
-    if (!has(db, "assembly")) return;
+    if (!has(db, "assembly") || has(db, "assembly", "against")) return;
     // SQLite keeps a number from being given again only to a table made so (`autoincrement`): it is made again, and
     // every view and trigger goes first, as each is made again at the start, so a rename checks none that reads it
     for (const { type, name } of db
@@ -305,7 +306,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       } catch (e) {
         throw new No(`${name}: ${fit(on, e)}`);
       }
-      on.run(`insert into brought_forward (step) values (?)`, [`assembly ${assembly}: ${name}`]);
+      record(on, `assembly ${assembly}: ${name}`);
     }
   }
 

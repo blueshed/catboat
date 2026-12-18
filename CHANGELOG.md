@@ -5,6 +5,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 3 of 0.4.0 (todo 286 fixed; runner half of todo 265): `forward()` bootstraps a single `catboat_forward`
+  history table atomically from `brought_forward` (preserving step names and timestamps, refusing a store with both
+  tables), exports `record()` so assembly steps and trials write to the same history, and runs every guarded step once
+  on every store including fresh ones. `docs/guide.md` and the server reference document `catboat_forward` and the
+  0.3.16 upgrade boundary; `tests/core/forward-0.4.test.ts` covers all five starting states, failed-step rollback and
+  recovery, assembly step recording, and sign-in with an existing 0.3.16 session.
 - The 0.4.0 upgrade's harness (review 046, findings 3 and 14, and its minimum migration acceptance tests):
   `tests/core/before/store-0.3.16.sql` is a store as 0.3.16 left it (members, an agent member, agents' links and
   one past its end, an account and a session, approved, replaced, taken-away and waiting assemblies with a step, a

@@ -4,8 +4,10 @@
 // them. Each is started again. After every start the store is whole, no row points at one that isn't there, every
 // view reads, no step is run or recorded twice, each caller (the owner, a member, an agent member, an agent of each,
 // a link past its end, and nobody) reads, writes and is refused as before, and the file a note holds is let out. A
-// take-back reaches what was replaced, and what was taken away. Sign-in by an account, and a step that fails, are
-// todos 286 and 288's. The stages of 0.4.0 that change the store add what they change here.
+// take-back reaches what was replaced, and what was taken away. An account signs in, and a session goes on, as
+// before. The record of steps (todo 286) is one, `catboat_forward`, from every store it can start from; a step
+// that fails takes back what it did and its record. The stages of 0.4.0 that change the store add what they change
+// here.
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,6 +20,7 @@ import { door } from "catboat/door";
 import { files, folder, paths } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import { seals } from "catboat/seal";
+import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-forward-0.4-`);
@@ -47,12 +50,20 @@ function restore(name: string, secret?: string) {
 
 /** A start, as blank's (`examples/blank/server.ts`), with what is optional said: the trail (`audited`) and files
  * (`kept`). The trail keeps every entry: what it lets go, by date, would be the calendar's, not the store's. */
-function start(file: string, { secret = "", audited = true, kept = true } = {}) {
+function start(
+  file: string,
+  {
+    secret = "",
+    audited = true,
+    kept = true,
+    signIn,
+  }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
+) {
   const db = database(file);
   const a = assemblies(db, `create view approvers (member) as select 1;`);
   const t = audited ? trail(db, a.sql) : null;
   forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret });
+  const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn });
   const tries = a.serve(s, remake);
   t?.serve(s);
   const routes = { ...s.routes, ...tries, "/mcp/:link": door(s, a.words, paths(s)) };
@@ -84,8 +95,14 @@ function sound(db: Database) {
   expect(unread).toEqual([]);
 }
 
-/** The steps a store has had, and when: a start runs none twice, and records none again. */
-const history = (db: Database) => db.query(`select step, at from brought_forward order by step`).all();
+/** The steps a store has had, and when, as it keeps them: 0.3.16 in `brought_forward`, and now `catboat_forward`. A
+ * start runs none twice, and records none again. */
+const history = (db: Database) =>
+  has(db, "catboat_forward")
+    ? db.query(`select name, at from catboat_forward order by name`).all()
+    : has(db, "brought_forward")
+      ? db.query(`select step name, at from brought_forward order by name`).all()
+      : [];
 /** What the store holds that a start mustn't change. A member's own link is made anew at each start (the root's,
  * from ROOT_TOKEN), so its row's number isn't kept; an agent's link's is its who. A table the store hasn't is none. */
 const held = (db: Database) => {
@@ -224,9 +241,10 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   const first = start(file);
   try {
     sound(first.db);
-    // nothing it held is lost or changed, and every step it had is kept, as it was
+    // nothing it held is lost or changed, and every step it had is kept, as it was, in one record: no step is new
     expect(held(first.db)).toEqual(was.held);
-    expect(history(first.db)).toEqual(expect.arrayContaining(was.history));
+    expect(history(first.db)).toEqual(was.history);
+    expect([has(first.db, "brought_forward"), has(first.db, "catboat_forward")]).toEqual([false, true]);
     callers(first);
     await walk(first);
     expect(db(first, `select count(*) n from trail_entry`)).toBeGreaterThan(was.held.trail.length);
@@ -428,16 +446,17 @@ test("the trail and files absent at the start, and there later: what was kept is
   }
 });
 
-test("a fresh store has every step at its start, runs none, and starts again the same", () => {
+test("a fresh store has every step run on it, each doing nothing there, and starts again the same", () => {
   const file = `${dir}/fresh.sqlite`;
   const first = start(file);
   let then: ReturnType<typeof raw>;
   try {
     sound(first.db);
-    // every step 0.3.16 had of the library and blank, recorded as had, and the app's own (an assembly's) none
-    const steps = history(first.db).map((h: any) => h.step);
-    const before = raw(restore("steps")).history.map((h: any) => h.step);
+    // every step 0.3.16 had of the library and blank, run and recorded, and the app's own (an assembly's) none
+    const steps = history(first.db).map((h: any) => h.name);
+    const before = raw(restore("steps")).history.map((h: any) => h.name);
     expect(steps).toEqual(before.filter((step) => !step.startsWith("assembly ")));
+    expect(has(first.db, "brought_forward")).toBe(false);
     expect([first.s.who("foo"), db(first, `select count(*) n from member`)]).toEqual([1, 1]);
     first.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
     first.s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
@@ -483,5 +502,224 @@ test("a fresh store without the trail and files, and with them later: their tabl
     } finally {
       full.stop();
     }
+  }
+});
+
+/** The record of steps as a store keeps it: which tables, its columns, and its rows in the order they came. */
+const record = (db: Database) => ({
+  tables: db
+    .query<{ name: string }, []>(`select name from sqlite_master where name in ('brought_forward', 'catboat_forward')`)
+    .all()
+    .map((t) => t.name),
+  columns: db
+    .query<{ name: string }, []>(`select name from pragma_table_info('catboat_forward')`)
+    .all()
+    .map((c) => c.name),
+  rows: has(db, "catboat_forward") ? db.query(`select name, at from catboat_forward order by rowid`).all() : [],
+});
+
+test("a store with nothing in it: its record of steps is made, and its first step is the first in it", () => {
+  const db = new Database(":memory:");
+  const step = forward(db);
+  expect(record(db)).toEqual({ tables: ["catboat_forward"], columns: ["name", "at"], rows: [] });
+  expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
+  step("a thing is kept", `create table thing (id integer primary key)`);
+  expect(db.query<{ at: string }, []>(`select at from catboat_forward`).get()!.at).toMatch(
+    /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/,
+  );
+});
+
+test("a store from before 0.4.0: brought_forward becomes catboat_forward, every name and time as it was", () => {
+  const db = new Database(":memory:");
+  db.run(`create table brought_forward (step text primary key, at text not null default (datetime('now')));
+    insert into brought_forward values ('the second written first', '2026-01-02 03:04:05'), ('a step', '2025-12-31 23:59:59');
+    create view broken as select * from gone`); // a view from the last start that no longer reads is let be
+  forward(db);
+  expect(record(db)).toEqual({
+    tables: ["catboat_forward"],
+    columns: ["name", "at"],
+    rows: [
+      { name: "the second written first", at: "2026-01-02 03:04:05" },
+      { name: "a step", at: "2025-12-31 23:59:59" },
+    ],
+  });
+  // started again, it is the same
+  forward(db)("a step", () => {
+    throw new Error("a step had is never run again");
+  });
+  expect(record(db).rows).toHaveLength(2);
+});
+
+test("a store that keeps catboat_forward already: it is used as it is, and brought_forward never made again", () => {
+  const db = new Database(":memory:");
+  forward(db)("a step", () => {});
+  const was = record(db);
+  let runs = 0;
+  forward(db)("a step", () => void runs++);
+  forward(db)("another", () => void runs++);
+  expect([runs, record(db)]).toEqual([1, { ...was, rows: [...was.rows, { name: "another", at: expect.any(String) }] }]);
+});
+
+test("a store kept steps twice, in brought_forward and catboat_forward, isn't started, and is left as it was", () => {
+  const db = new Database(":memory:");
+  db.run(`create table brought_forward (step text primary key, at text not null default (datetime('now')));
+    create table catboat_forward (name text primary key, at text not null default current_timestamp);
+    insert into brought_forward (step) values ('one'); insert into catboat_forward (name) values ('two')`);
+  const was = db.query(`select * from sqlite_master order by name`).all();
+  expect(() => forward(db)).toThrow(
+    "This store keeps its steps twice, in brought_forward and catboat_forward, so which it has had isn't known: " +
+      "on a copy of it, keep the one that is right and drop the other",
+  );
+  expect(db.query(`select * from sqlite_master order by name`).all()).toEqual(was);
+  expect(db.query(`select step from brought_forward`).all()).toEqual([{ step: "one" }]);
+});
+
+test("a store with the tables 0.3.16 made and no record of its steps: each step asks its shape, and changes nothing", async () => {
+  const file = restore("unrecorded");
+  const bare = new Database(file);
+  bare.run(`drop table brought_forward`);
+  bare.close();
+  const was = raw(file);
+  const started = start(file);
+  try {
+    sound(started.db);
+    // every step is run, finds the shape it would make there already, and is recorded
+    expect(held(started.db)).toEqual(was.held);
+    const steps = history(started.db).map((h: any) => h.name);
+    const all = raw(restore("all-steps")).history.map((h: any) => h.name);
+    expect(steps).toEqual(all.filter((step) => !step.startsWith("assembly ")));
+    callers(started);
+    await fetched(started);
+  } finally {
+    started.stop();
+  }
+  const then = raw(file);
+  const again = start(file);
+  try {
+    expect([held(again.db), history(again.db)]).toEqual([then.held, then.history]);
+  } finally {
+    again.stop();
+  }
+});
+
+test("a step that fails takes back what it made and wrote, and its record, and the next start succeeds", () => {
+  const file = restore("fails");
+  const db = database(file);
+  const step = forward(db);
+  const shape = () => db.query(`select type, name, sql from sqlite_master order by type, name`).all();
+  const was = { shape: shape(), held: held(db), history: history(db) };
+  const tags = (on: Database, fail: boolean) => () => {
+    on.run(`alter table note add column tag`);
+    on.run(`create table tag (word text primary key)`);
+    on.run(`update note set tag = 'old', text = 'changed'; insert into tag values ('old')`);
+    if (fail) throw new Error("the tags can't be had");
+  };
+  expect(() => step("notes are tagged", tags(db, true))).toThrow("the tags can't be had");
+  expect({ shape: shape(), held: held(db), history: history(db) }).toEqual(was);
+  expect([has(db, "note", "tag"), has(db, "tag")]).toEqual([false, false]);
+  db.close();
+  // the next start is as it was before
+  const started = start(file);
+  try {
+    sound(started.db);
+    expect([held(started.db), history(started.db)]).toEqual([was.held, was.history]);
+    callers(started);
+  } finally {
+    started.stop();
+  }
+  // mended, the step runs, and is recorded once
+  const mended = database(file);
+  try {
+    forward(mended)("notes are tagged", tags(mended, false));
+    forward(mended)("notes are tagged", tags(mended, false));
+    expect(mended.query(`select count(*) n from catboat_forward where name = 'notes are tagged'`).get()).toEqual({
+      n: 1,
+    });
+    expect(mended.query(`select distinct tag from note`).all()).toEqual([{ tag: "old" }]);
+  } finally {
+    mended.close();
+  }
+});
+
+test("an assembly approved on a store from before records its step in catboat_forward, and a start runs it no more", async () => {
+  const file = restore("recorded");
+  const started = start(file);
+  let then: ReturnType<typeof raw>;
+  try {
+    const { s } = started;
+    s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "A note may be seen.", code: { "seen.step.sql": "alter table note add column seen integer" } },
+    });
+    await settled(started.db);
+    const [first] = s.read(1, "assemblies");
+    const mine = s.read(1, "assemblies").at(-1)!;
+    expect(mine.fields!.tried).toStartWith("It runs on a copy of the store");
+    s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: mine.key,
+      fields: { approved: mine.fields!.version, seen: first!.fields!.turn },
+    });
+    await settled(started.db);
+    sound(started.db);
+    expect(has(started.db, "note", "seen")).toBe(true);
+    expect(
+      started.db.query(`select name from catboat_forward where name glob 'assembly *' order by name`).all(),
+    ).toEqual([{ name: "assembly 3: done.step.sql" }, { name: `assembly ${mine.key}: seen.step.sql` }]);
+    expect(has(started.db, "brought_forward")).toBe(false);
+  } finally {
+    started.stop();
+  }
+  then = raw(file);
+  const again = start(file);
+  try {
+    sound(again.db);
+    expect([held(again.db), history(again.db)]).toEqual([then.held, then.history]);
+  } finally {
+    again.stop();
+  }
+});
+
+test("an account signs in as before, and a session from before goes on", async () => {
+  const file = restore("signed-in");
+  // a session 0.3.16 kept: its row holds the hash of a value only the browser has
+  const session = "a session 0.3.16 began";
+  const hashed = new Bun.CryptoHasher("sha256").update(session).digest("base64url");
+  const db = new Database(file);
+  db.run(`update member_session set token = ?, made = ?`, [hashed, Date.now()]);
+  db.close();
+  const signIn: SignIn = {
+    routes: (signedIn) => ({
+      "/sign-in": (req) =>
+        signedIn(req, { issuer: "https://accounts.example.com", subject: new URL(req.url).searchParams.get("as")! }),
+    }),
+  };
+  const started = start(file, { signIn });
+  try {
+    sound(started.db);
+    const file_ = (cookie: string) =>
+      fetch(`${started.at}/file/${FILE}?doc=notes`, { headers: { cookie: `session=${cookie}` } });
+    // Sam's session opens what Sam sees, and one never begun opens nothing
+    expect((await file_(session)).status).toBe(200);
+    expect((await file_("a session never begun")).status).toBe(401);
+    // Sam's account signs in again, as Sam, and that session opens it too
+    const signed = await fetch(`${started.at}/sign-in?as=sam-subject`, { redirect: "manual" });
+    expect(signed.status).toBe(302);
+    const fresh = signed.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("session="))!
+      .split(";")[0]!
+      .split("=")[1]!;
+    expect((await file_(fresh)).status).toBe(200);
+    expect(started.db.query(`select member from member_session order by made`).all()).toEqual([
+      { member: 2 },
+      { member: 2 },
+    ]);
+    // an account nobody invited is refused
+    expect((await fetch(`${started.at}/sign-in?as=nobody`, { redirect: "manual" })).status).toBe(403);
+  } finally {
+    started.stop();
   }
 });

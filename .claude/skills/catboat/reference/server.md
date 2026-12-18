@@ -65,7 +65,7 @@ Bun.serve({
 ## Steps
 
 Each doc's view and its triggers are made again at each start. The tables are not. A change to a table that holds rows
-is a step: named, run once, and recorded in `brought_forward`:
+is a step: named, run once on every store, and recorded in `catboat_forward`:
 
 ```ts
 forward(db)("an item may hold a file", () => {
@@ -73,8 +73,8 @@ forward(db)("an item may hold a file", () => {
 });
 ```
 
-- The SQL's `create table` says the new shape too, so a new store is made as it is now. A new store counts every
-  step as run.
+- Every step runs once on every store, including a fresh store, in order. Guard a step with `has()` where a table is
+  also made by `create table if not exists`, so it does nothing when that shape is already present.
 - A store `database` opens, a step, and an assembly's steps on the store or its copy, have `legacy_alter_table`
   off, so a rename checks every view on a Mac as it does on Linux. A step that renames a table drops the views that
   read it first, as `src/assemblies.ts`' own steps do.
