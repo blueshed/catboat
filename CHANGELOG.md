@@ -39,6 +39,21 @@ What each version of catboat changes, newest first; how a line is written is [CL
   counts the checks of one turn and of three.
 - Todo 247 (open): the CHANGELOG's first line says catboat; the blank template's `packageManager` and `engines.bun`
   wait for the release.
+- Review 049 (`feedback/049-70d3bac.md`, `spec` lens) answers review 046 of the 0.4.0 plan. It measures three of
+  046's findings (an approval that names neither number can't be told from one that does; `member` as a view refuses
+  an app's foreign key and its trigger; the plan's census of fields doesn't run), and adds: approved code need not be
+  translated by reading it as text where its stores are few and known (288); `member` stays a table an app points at
+  (259); two of the plan's new names say something else (260); a database brought forward is still read by SQLite
+  alone (263); and blank compiled as one program serves its page but not its preview's script (todo 293, open).
+- Todo 294 (open): a write is to be a JSON Patch (RFC 6902), from a page and at the MCP endpoint alike, where it is a
+  message of catboat's own whose edit is a merge (RFC 7396, by SQLite's `json_patch`, which stays as how the library
+  may apply one). It changes what runtime 6 to 8 give and take, so the spec says it first, with what is still to
+  settle named on the todo. Todo 287's approval is then the patch's `test` of the draft and version shown; its shape
+  `{ approve: { draft, version } }` stands until 294 is built.
+
+- Review 048 of the example assemblies opens todos 290–292. Adding a pattern can widen the audience of
+  existing instructions, Bookings accepts impossible dates, and Aisles leaves agents with the old item description.
+
 - Review 047 (`feedback/047-de4b685.md`, `diff` lens on spec's retirement): both findings mended. Finding 1: the
   agent member's badge, tested only by spec's page, is tested again in core's member test: an agent invited is drawn
   with the label `Agent` and a drawing apart from a person's, and its name copies its whole `/mcp/` link and says so.
