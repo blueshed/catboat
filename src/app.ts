@@ -11,7 +11,7 @@ import { hostname } from "node:os";
 
 import { catboat } from "./catboat.ts";
 import { files as makeFiles, type FilesOptions, paths, type Store } from "./files.ts";
-import { type Instructions, mcp as makeMcp } from "./mcp.ts";
+import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
 import { sessions, type SignIn } from "./sign-in.ts";
 import { trail as makeTrail, type TrailOptions } from "./trail.ts";
@@ -69,6 +69,8 @@ export type AppOptions = Partial<Options> & {
   /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`). Adds
    * `/mcp/:token` to `s.routes`. */
   mcp?: boolean | Instructions;
+  /** Optional lookup exposing a member's active Preview copy to their agent over MCP (`trial`). */
+  preview?: Preview;
 };
 
 /** The members around the app's SQL, and catboat on them, encrypting links with the same secret. `remake` makes
@@ -79,7 +81,7 @@ export type AppOptions = Partial<Options> & {
 export function app(
   db: Database,
   sql: SQL,
-  { root = ROOT, secret = SECRET, owner, signIn = chosen(), trail, files, mcp }: AppOptions = {},
+  { root = ROOT, secret = SECRET, owner, signIn = chosen(), trail, files, mcp, preview }: AppOptions = {},
 ) {
   const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
   const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
@@ -93,7 +95,7 @@ export function app(
   }
   if (mcp) {
     const words = mcp === true ? "" : mcp;
-    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore) });
+    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview) });
   }
   return { s, remake, ...(audited && { trail: audited }) };
 }

@@ -578,6 +578,13 @@ an-assembly::part(trying-words) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+an-assembly::part(agent) {
+  max-inline-size: 100%;
+  font-size: 0.85rem;
+}
+an-assembly::part(trial) {
+  overflow-wrap: anywhere;
+}
 /* what the page did with it, once settled: quiet while it runs, red if it fails */
 an-assembly::part(ran) {
   font-size: 0.8rem;

@@ -105,3 +105,10 @@ assembly holds only the names it adds or changes, and a name whose code is `""` 
 How each part of an assembly is written is a reference of its own, each read by its name: the doc's query
 (`query`), its writes and refusals (`writes`), elements (`elements`), the page and its routes (`page`), and patterns
 (`patterns`). Read the one for each part before you write it.
+
+## Trying alongside a member
+
+When a member opens Preview and expands Agent, they may share a private `trial` ID. Pass that exact string as `trial` on
+document tool calls (including `read_instructions`) to work on the same private copy. Omitting it targets the live app.
+If the trial ends, ask for a fresh ID rather than retrying against live data. Trial calls cannot touch `assemblies`,
+write `members`, or request file passes. Only a person approves, and trial data is discarded whether approved or closed.

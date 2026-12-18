@@ -5,6 +5,17 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Shared Preview + MCP trial ID (`src/catboat.ts`, `src/assemblies.ts`, `src/mcp.ts`, `src/an-assembly.ts`, `src/app.ts`, `src/page.css`, `examples/blank/server.ts`):**
+  Added an optional `relay` callback on `catboat()` (replacing `server.publish`) and exposed `s.current(ws)`. Active
+  Preview copies now carry a UUID `trial` ID shown in a collapsible `Agent` disclosure in the preview bar (stripped
+  before posting to the sandboxed iframe and cleared when closed). Passing `preview: a.preview` to `app()`/`mcp()` adds
+  an optional `trial` argument on document tools so a member's still-authorised agent can read and edit that exact
+  private copy with live relay back to the preview frame. Consolidated trial doc-refusal rules (`trialRoot` /
+  `trialRefuses`) in `src/assemblies.ts` so both Preview and MCP block `assemblies`, `assemblies/*`, and writes to
+  `members`/`members/*`, while excluding file passes and live `store` image blocks. Closing the frame, closing the
+  socket, revoking the agent link, changing the draft, or approving another assembly ends access. Updated
+  `docs/spec.md`, `docs/live-document.md`, `src/assemblies.md`, and added `tests/blank/shared-trial.test.ts` (CB-02).
+
 ## [0.4.1] - 2026-12-18
 
 - **Load browser modules without macros (`src/browser-modules.ts`):** Removed the `with { type: "macro" }` import

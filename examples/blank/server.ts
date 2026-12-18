@@ -47,6 +47,7 @@ export function blank(file = process.env.BLANK ?? `${import.meta.dir}/blank.sqli
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     files: { store, max },
     mcp: a.words,
+    preview: a.preview,
   });
   const tries = a.serve(s, remake);
   // a page with nothing on it gives nobody a link for an agent: the first member has one from the start, for

@@ -43,7 +43,7 @@ import { browserModules } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
-import type { Instructions } from "./mcp.ts";
+import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { remade } from "./sql.ts";
 
@@ -295,7 +295,10 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   const composed = (on: Database) =>
     `${remade(views, "assemblies.sql")}\n${remade(sql)}\n;\n${live(on)}\n;\n${remade(rules, "assemblies.rules.sql")}`;
 
+  let lookup: Preview | undefined;
   return {
+    /** Look up an active private preview copy for a still-authorised agent of the member holding Preview. */
+    preview: (agent: Who, id: string) => lookup?.(agent, id),
     /** The app's SQL with the assemblies' around it, as `members` is given it. */
     sql: composed,
     /** What an agent is told of assemblies. What it is told of the app is the app's: its `instructions` doc. */
@@ -391,7 +394,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       // and what was written before this start, and not tested (scheduled so a hanging query never stops a start)
       if (db.query(`select 1 from catboat_assembly where tested is null and approved is null`).get()) schedule();
 
-      type Trying = { assembly: Who; draft: number; on: Database; t: Catboat; pass: string };
+      type Trying = { id: string; assembly: Who; draft: number; on: Database; t: Catboat; pass: string };
       const trying = new Map<Socket, Trying>();
       /** Pages whose frame was drawn before the app's last version, and the assembly it tried, until it is shut. */
       const gone = new Map<Socket, Who>();
@@ -410,6 +413,30 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         `insert or replace into catboat_assembly_seen (assembly, member, draft, version)
          values (?, ?, ?, (select coalesce(max(version), 0) from catboat_assembly))`,
       );
+      // One rule for both the Preview frame and an agent joining it: assemblies stay out, and members are read-only.
+      const trialRoot = (doc: unknown) => (typeof doc === "string" ? doc.split("/")[0] : "");
+      const trialRefuses = (name: string, doc: unknown) => {
+        const root = trialRoot(doc);
+        return root === "assemblies" || (root === "members" && name !== "read_doc");
+      };
+      // Only a still-authorised agent of the person holding this exact frame can join.
+      // Never authenticate with the trial store or expose the frame's module/file pass.
+      const member = db.query<{ member: Who }, [Who]>(`select member from asks where who = ? and agent`);
+      lookup = (agent, id) => {
+        for (const [ws, active] of trying) {
+          if (active.id !== id) continue;
+          const owner = member.get(agent)?.member;
+          if (
+            owner == null ||
+            String(owner) !== String(ws.data.who) ||
+            String(s.current(ws)) !== String(owner) ||
+            current.get(active.assembly)?.draft !== active.draft ||
+            !heldPass(s, active.pass, "try")
+          )
+            return;
+          return { t: active.t, refuses: trialRefuses };
+        }
+      };
       function copyFor(ws: Socket, assembly: Who, me: Who) {
         if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");
         const at = current.get(assembly);
@@ -422,17 +449,27 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         const on = copy(db, remake);
         try {
           apply(remake, on, assembly);
+          const holds = () => trying.get(ws)?.on === on;
+          // Every publish, including a delayed one, goes through the frame's own relay.
+          const t = catboat(on, undefined, undefined, ({ who, ...thing }) => {
+            if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
+          });
+          const active = {
+            id: crypto.randomUUID(),
+            assembly,
+            draft: at.draft,
+            on,
+            t,
+            pass: pass(s, me, holds, 24 * 60, t, "try").pass,
+          };
+          seen.run(assembly, me, at.draft);
+          s.changed();
+          trying.set(ws, active);
+          return active;
         } catch (e) {
           on.close();
           throw e;
         }
-        seen.run(assembly, me, at.draft);
-        s.changed();
-        const t = catboat(on);
-        const holds = () => trying.get(ws)?.on === on;
-        const active = { assembly, draft: at.draft, on, t, pass: pass(s, me, holds, 24 * 60, t, "try").pass };
-        trying.set(ws, active);
-        return active;
       }
       /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
       function trial(ws: Socket, m: Record<string, any>, me: Who) {
@@ -442,21 +479,23 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         const close = typeof m.close === "string" ? m.close : undefined;
         const writes = open === undefined && close === undefined;
         const doc = open ?? close ?? m.doc;
-        const kept = doc === "assemblies";
+        const kept = trialRoot(doc) === "assemblies";
         const opened = () => open !== undefined && tell({ doc: open, opened: 1 });
         if (kept && !writes) return void opened();
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
-          if (writes && (kept || doc === "members"))
+          if (writes && trialRefuses("write", doc))
             throw new No("an assembly is tried without writing who's in, or the assemblies");
-          const { t, pass } = copyFor(ws, m.try, me);
+          const hadId = trying.get(ws)?.id;
+          const { t, pass, id } = copyFor(ws, m.try, me);
           if (close !== undefined) return t.close(me, [close]);
           if (open !== undefined) {
-            tell({ pass });
+            tell({ pass, trial: id });
             for (const thing of t.open(me, open)) tell({ doc: open, ...thing });
             return void opened();
           }
-          for (const { who, ...thing } of t.write(me, m as Write)) if (who === me) tell(thing);
+          if (hadId && hadId !== id) tell({ trial: id });
+          t.write(me, m as Write);
           if (mark !== undefined) tell({ doc, done: mark });
         } catch (e) {
           tell({ doc, no: (e as Error).message, mark });

@@ -175,18 +175,36 @@ async function imageBlocks(things: Thing[], store?: Store) {
   return blocks;
 }
 
+/** Lookup returning a member's active Preview copy and its refusal policy for an agent's `trial` calls. */
+export type Preview = (
+  agent: Who,
+  id: string,
+) => { t: Catboat; refuses: (name: string, doc: string) => boolean } | undefined;
+
 /** The app's own words for an agent go after the endpoint's: first its `instructions` doc, as the member the link
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
  * do, not what someone might; then `instructions`, and any server references listed by their `#` heading and read by
  * name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and when `store`
- * is passed, `read_doc` includes image content blocks for images held by the doc (todo 277). */
+ * is passed, `read_doc` includes image content blocks for images held by the doc (todo 277). When `preview` is
+ * passed, document tools accept an optional `trial` ID to join the member's active Preview copy. */
 export function mcp(
   s: Catboat,
   instructions: Instructions = "",
   file?: (me: Who, at: string, link: string) => object,
   store?: Store,
+  preview?: Preview,
 ) {
-  const tools = file ? [...TOOLS, FILE] : TOOLS;
+  const trial = {
+    type: "string",
+    description: "Private trial ID from the member's open Preview. Omit for live data.",
+  };
+  const docs = preview
+    ? TOOLS.map((t) => ({
+        ...t,
+        inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, trial } },
+      }))
+    : TOOLS;
+  const tools = file ? [...docs, FILE] : docs;
   const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const references = new Map(
     Object.entries(named).map(([name, text]) => {
@@ -196,7 +214,7 @@ export function mcp(
     }),
   );
 
-  function readInstructions(me: Who, name: unknown) {
+  function readInstructions(s: Catboat, me: Who, name: unknown) {
     if (name !== undefined) {
       if (typeof name !== "string" || !name)
         throw new Error("read_instructions takes a name as its list says it, in words");
@@ -219,13 +237,21 @@ export function mcp(
     return told ? `${skill}\n## This app\n\n${told}\n` : skill;
   }
 
-  function call(me: Who, name: string, a: Record<string, any>, at: string, link: string): unknown {
+  function call(
+    s: Catboat,
+    me: Who,
+    name: string,
+    a: Record<string, any>,
+    at: string,
+    link: string,
+    refuses?: (name: string, doc: string) => boolean,
+  ): unknown {
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its key is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_instructions") return readInstructions(me, a.name);
-    if (name === "list_docs") return s.list(me);
+    if (name === "read_instructions") return readInstructions(s, me, a.name);
+    if (name === "list_docs") return s.list(me).filter((doc) => !refuses?.("read_doc", doc));
     if (name === "file_path") return file!(me, at, link);
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
     // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
@@ -301,7 +327,22 @@ export function mcp(
       case "tools/call":
         try {
           const name = m.params?.name;
-          const answer = call(me, name, m.params?.arguments ?? {}, at, token);
+          const args = m.params?.arguments ?? {};
+          const tool = tools.find((t) => t.name === name);
+          if (!tool) throw new Error(`no tool called ${name}`);
+          let target = s;
+          let refuses: ((name: string, doc: string) => boolean) | undefined;
+          if (args.trial !== undefined) {
+            if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
+            const found = preview(me, args.trial);
+            if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+            const doc = typeof args.doc === "string" ? args.doc : "";
+            if (!TOOLS.some((t) => t.name === name) || (doc && found.refuses(name, doc)))
+              throw new Error("That operation is unavailable in a trial.");
+            target = found.t;
+            refuses = found.refuses;
+          }
+          const answer = call(target, me, name, args, at, token, refuses);
           const structuredContent =
             name === "read_instructions"
               ? { text: answer }
@@ -310,7 +351,8 @@ export function mcp(
                 : name === "file_path"
                   ? (answer as Record<string, unknown>)
                   : { things: answer };
-          const images = name === "read_doc" ? await imageBlocks(answer as Thing[], store) : [];
+          const images =
+            name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
           return done({
             content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }, ...images],
             structuredContent,

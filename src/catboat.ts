@@ -105,8 +105,9 @@ const linkOf = (req: BunRequest, guest: boolean) =>
 
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
- * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. */
-export function catboat(db: Database, secret?: string, provider?: Provider) {
+ * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. When `relay` is
+ * supplied, it replaces `server.publish` for every published change (used by Preview copies). */
+export function catboat(db: Database, secret?: string, provider?: Provider, relay?: (change: Told) => void) {
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
   if (provider) new Bun.Cookie(provider.cookie, "");
   else {
@@ -639,7 +640,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   }
   /** What is told, sent to each page that has its doc open. */
   function publish(said: Told[]) {
-    for (const { who, doc, ...t } of said) server?.publish(at(who, doc), JSON.stringify({ doc, ...t }));
+    if (relay) said.forEach(relay);
+    else for (const { who, doc, ...t } of said) server?.publish(at(who, doc), JSON.stringify({ doc, ...t }));
     return said;
   }
   /** While a doc is open: each second, a write by another connection is asked after (`data_version`); each minute,
@@ -907,6 +909,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
     db,
     who,
+    /** Re-check a WebSocket's credential right now, answering its current `who` or `null` if revoked. */
+    current,
     /** What a request comes with to say who it is: a provider's cookie, or a link (`catboat/files` asks it so). */
     credential,
     /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` (`catboat/files` reads this). */

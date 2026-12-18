@@ -20,6 +20,7 @@ const display = template(
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
     `<button part="again" type="button" hidden>Preview again</button>` +
+    `<details part="agent"><summary part="agent-toggle">Agent</summary>Give your agent this trial ID while Preview is open. <code part="trial"></code></details>` +
     `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button><small part="trying-account"></small></form>` +
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
@@ -279,13 +280,15 @@ export class AnAssembly extends Thing {
   readonly #told = (e: Event) => {
     const shown = this.#shown;
     if (!shown) return;
-    const { try: key, ...said } = (e as CustomEvent).detail;
+    const { try: key, trial, ...said } = (e as CustomEvent).detail;
+    if (String(key) === this.getAttribute("key") && trial) this.$("trial").textContent = trial;
     if (String(key) === this.getAttribute("key"))
       this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
   };
 
   /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
   #clearFrame() {
+    this.$("trial").textContent = "";
     this.#shown = undefined;
     this.#drawnLoad = false;
     if (this.#frame.srcdoc) {
