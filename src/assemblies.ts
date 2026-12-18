@@ -32,7 +32,7 @@ import { forward, has, record } from "./forward.ts";
 import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
 import { plain, seals } from "./seal.ts";
-import { begins, remade } from "./sql.ts";
+import { begins, remade, retained } from "./sql.ts";
 import type { Outcome, Task } from "./try.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -446,10 +446,13 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     }
   }
 
+  const composed = (on: Database) =>
+    `${remade(views, "assemblies.sql")}\n${remade(sql)}\n;\n${live(on)}\n;\n${remade(rules, "assemblies.rules.sql")}`;
+  retained.add(composed);
+
   return {
     /** The app's SQL with the assemblies' around it, as `members` is given it. */
-    sql: (on: Database) =>
-      `${remade(views, "assemblies.sql")}\n${remade(sql)}\n;\n${live(on)}\n;\n${remade(rules, "assemblies.rules.sql")}`,
+    sql: composed,
     /** What an agent is told of assemblies. What it is told of the app is the app's: its migrations' `skill` doc. */
     words,
     /** An assembly written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by

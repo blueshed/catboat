@@ -55,13 +55,14 @@ export function begins(sql: string) {
   return words;
 }
 
-/** Whether a top-level statement's opening words remake a view or trigger (the only SQL run at every start). */
+/** Internal marker for composed SQL callbacks that include retained pre-0.4.0 assembly SQL
+ * (removed in stage 6 once retained assembly SQL is migrated and validated by `remade()`). */
+export const retained = new WeakSet<Function>();
+
+/** Whether a top-level statement's opening words remake a persistent view or trigger (the only SQL run at every start).
+ * Temp views and triggers are refused because `dropViews()` only drops persistent objects in `main`. */
 function remadeHead(head: string[]) {
-  if (head[0] === "create") {
-    if (head[1] === "view" || head[1] === "trigger") return true;
-    return (head[1] === "temp" || head[1] === "temporary") && (head[2] === "view" || head[2] === "trigger");
-  }
-  return head[0] === "drop" && (head[1] === "view" || head[1] === "trigger");
+  return (head[0] === "create" || head[0] === "drop") && (head[1] === "view" || head[1] === "trigger");
 }
 
 /** A short label for a disallowed top-level statement's opening words. */
@@ -76,8 +77,9 @@ function statementKind(head: string[]) {
   return head[0] || "that statement";
 }
 
-/** Validate SQL run at every start: only top-level `create`/`drop` of views and triggers is allowed. Statements
- * inside a `create [temp|temporary] trigger ... begin ... end` body are skipped properly (including `case ... end`
+/** Validate SQL run at every start: classifies top-level statement openings so only persistent `create`/`drop` of
+ * views and triggers is allowed (leaving full syntax validation to SQLite inside `remake()`'s transaction).
+ * Statements inside a `create trigger ... begin ... end` body are skipped properly (including `case ... end`
  * expressions). Refuses unclosed `/*` comments and returns `sql` unchanged when valid. */
 export function remade(sql: string, label?: string) {
   let fresh = true;
@@ -126,11 +128,7 @@ export function remade(sql: string, label?: string) {
         if (w === "begin") trigger = "body";
       } else {
         if (head.length < 3) head.push(w);
-        if (
-          (head[0] === "create" && head[1] === "trigger") ||
-          (head[0] === "create" && (head[1] === "temp" || head[1] === "temporary") && head[2] === "trigger")
-        )
-          trigger = "head";
+        if (head[0] === "create" && head[1] === "trigger") trigger = "head";
       }
       fresh = false;
       i += word.length;

@@ -9,7 +9,7 @@ import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
-import { remade } from "./sql.ts";
+import { remade, retained } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -288,7 +288,12 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
   step("a link may have an end", () => {
     if (!has(db, "catboat_link", "until")) db.run(`alter table catboat_link add column until`);
   });
+  const pass = typeof sql === "function" && retained.has(sql);
   const app = typeof sql === "string" ? () => sql : sql;
+  const appSql = (on: Database) => {
+    const own = said_(app(on));
+    return pass ? own : remade(own);
+  };
   const remake = Object.assign(
     (on: Database) =>
       on.transaction(() => {
@@ -298,9 +303,9 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
         // `docs` of every doc's view, name/shape checks, and encryption guards where encrypted
         dropViews(on);
         on.run(remade(said_(views), "members.sql"));
-        const own = app(on);
+        const own = appSql(on);
         // an app may have no doc of its own: who's in, and what else is said around it, are enough
-        if (own.trim()) on.run(typeof sql === "string" ? remade(said_(own)) : said_(own));
+        if (own.trim()) on.run(own);
         on.run(remade(said_(rules), "members.rules.sql"));
         docs(on);
         checkNames(on);
@@ -309,7 +314,11 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     // a copy of the store encrypts links as the store does, by a secret of its own: it opens none of the store's
     {
       ready: (on: Database) => void seals(on, secret && COPY),
-      parts: (on: Database) => [said_(views), said_(app(on)), said_(rules)],
+      parts: (on: Database) => [
+        remade(said_(views), "members.sql"),
+        appSql(on),
+        remade(said_(rules), "members.rules.sql"),
+      ],
       seal: secret ? COPY : undefined,
     },
   );

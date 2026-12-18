@@ -1,7 +1,7 @@
 import { app, database, dev, SECRET } from "catboat/app";
 import { door } from "catboat/door";
 import { files, fileTables, folder, paths, type Store } from "catboat/files";
-import { forward } from "catboat/forward";
+import { forward, has, record } from "catboat/forward";
 import { plain } from "catboat/seal";
 
 import data from "./data.sql" with { type: "text" };
@@ -21,12 +21,14 @@ export function japan(
   const db = database(file);
   fileTables(db);
   const step = forward(db);
+  const existing = has(db, "deck");
   step("japan tables", () => {
     db.run((secret ?? SECRET) ? tables : plain(tables));
+    if (existing) record(db, "japan seed");
   });
   const { s } = app(db, sql, { root, secret });
   step("japan seed", () => {
-    if (!db.query(`select 1 from deck`).get()) db.run(data);
+    db.run(data);
   });
   const server = Bun.serve({
     port,

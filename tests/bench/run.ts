@@ -7,6 +7,7 @@ import { Database } from "bun:sqlite";
 import { catboat, Unchanged } from "catboat";
 import { members } from "catboat/members";
 
+import { retained } from "../../src/sql.ts";
 import { design } from "./design.ts";
 import { machine, median, only, people as requested } from "./options.ts";
 import { type Pattern, patterns } from "./patterns.ts";
@@ -19,7 +20,9 @@ function store(p: Pattern, people: number) {
   db.run(`pragma foreign_keys = on`);
   // what is kept of each open doc is in a temp table: in memory, as the store is, not in a file beside it
   db.run(`pragma temp_store = memory`);
-  members(db, () => p.sql, { secret: "bench", root: "bench" });
+  const patternSql = () => p.sql;
+  retained.add(patternSql);
+  members(db, patternSql, { secret: "bench", root: "bench" });
   db.transaction(() => p.seed(db, people))();
   return db;
 }

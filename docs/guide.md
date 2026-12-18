@@ -281,9 +281,9 @@ still the page's for its stylesheet and script, and one taken closes the panel.
 ## A store is brought forward
 
 The views and triggers are dropped and made anew at each start; every-start SQL passed to `app()` / `members()`
-may contain only top-level `create`/`drop` statements for views and triggers (tables, indexes, `alter table` and
-DML such as `insert`/`update`/`delete` are refused at startup). Tables, indexes, schema changes and initial data
-seeds live in run-once steps (`catboat/forward`):
+(whether a string or a callback) may contain only top-level persistent `create`/`drop` statements for views and
+triggers (tables, indexes, temporary views or triggers, `alter table` and DML such as `insert`/`update`/`delete` are
+refused at startup). Tables, indexes, schema changes and initial data seeds live in run-once steps (`catboat/forward`):
 
 ```ts
 const step = forward(db); // asked before anything is made
@@ -509,7 +509,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each name that is
   everyone's, and `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with
   those places, so its styles and scripts stand in the same order there. A folder without `places.json` is
-  written in by name.
+  written in by name. Carrying by files is for step-free stores: any store that has approved a step (including the
+  supplied Lists, Japan and Northwind assemblies) is refused, because a folder of live names cannot reconstruct the
+  order earlier steps ran in.
 
 ```mermaid
 sequenceDiagram

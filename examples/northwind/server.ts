@@ -1,6 +1,6 @@
 import { app, database, dev, SECRET } from "catboat/app";
 import { door } from "catboat/door";
-import { forward } from "catboat/forward";
+import { forward, has, record } from "catboat/forward";
 import { plain } from "catboat/seal";
 
 import customerPage from "./customer.html";
@@ -14,16 +14,19 @@ export function northwind(
   file = process.env.NORTHWIND ?? `${import.meta.dir}/northwind.sqlite`,
   port = Number(process.env.PORT ?? 3460),
   root?: string,
+  secret?: string,
 ) {
   const db = database(file);
   const step = forward(db);
+  const existing = has(db, "employee");
   step("northwind tables", () => {
-    db.run(SECRET ? tables : plain(tables));
+    db.run((secret ?? SECRET) ? tables : plain(tables));
+    if (existing) record(db, "northwind seed");
   });
-  const { s } = app(db, sql, { root });
+  const { s } = app(db, sql, { root, secret });
   // a store that is new is given Northwind's rows, once; the first member is whoever is at the top of the tree
   step("northwind seed", () => {
-    if (!db.query(`select 1 from employee`).get()) db.run(data);
+    db.run(data);
     db.run(`update member set name = (select first || ' ' || last from employee where reports_to is null)
       where id = 1 and name = 'Root'`);
   });

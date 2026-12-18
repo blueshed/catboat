@@ -15,10 +15,14 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 ```ts
 const db = database(file);                                    // catboat/app: the store, one server's alone
 const step = forward(db);
-step("northwind tables", () => db.run(SECRET ? tables : plain(tables))); // tables & indexes, once (Steps)
+const existing = has(db, "employee");
+step("northwind tables", () => {                              // tables & indexes, once (Steps)
+  db.run(SECRET ? tables : plain(tables));
+  if (existing) record(db, "northwind seed");                 // existing store (even empty): never re-seed
+});
 const { s } = app(db, sql);                                  // views & triggers inside who's in, then catboat
-step("northwind seed", () => {                               // a new store's rows, once
-  if (!db.query(`select 1 from employee`).get()) db.run(data);
+step("northwind seed", () => {                               // a genuinely new store's rows, once
+  db.run(data);
 });
 Bun.serve({
   port,
@@ -36,9 +40,12 @@ Bun.serve({
   secret, and reads `ROOT_TOKEN` and `LINK_KEY` unless it is told them: `app(db, sql, { root, secret, said })`.
 - Run table-creation and schema-change steps (`forward`) between `database` and `app`, because they create or update
   the tables the views and triggers in `sql` read.
-- Put a new store's seed rows in a `forward` step after `app` (when `member` 1 and `encrypt()` are ready), so
-  restarting never re-seeds deleted rows.
-- Every-start `sql` holds only views and triggers (tables, indexes and DML are refused at startup).
+- Put a genuinely new store's seed rows in a `forward` step after `app` (when `member` 1 and `encrypt()` are ready).
+  Record the seed step atomically inside the tables step when the table already existed before upgrading, so an
+  existing store whose starter rows were deleted is never re-seeded, while a failed fresh seed still retries on the
+  next start.
+- Every-start `sql` (string or callback) holds only persistent views and triggers (tables, indexes, temp views or
+  triggers, and DML are refused at startup).
 - Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
 
 ## Pages

@@ -1497,20 +1497,19 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   bare.close();
 });
 
-test("every-start SQL accepts only views and triggers (including complex trigger bodies) and refuses tables, indexes and DML (todo 265, review 046)", async () => {
+test("every-start SQL accepts only persistent views and triggers (including complex trigger bodies) and refuses tables, indexes, temp objects and DML (todo 265, reviews 046 & 053)", async () => {
   const { remade } = await import("../../src/sql.ts");
+  const { app } = await import("catboat/app");
   const { members } = await import("catboat/members");
   const { trail } = await import("catboat/trail");
   const { assemblies } = await import("catboat/assemblies");
 
-  // valid every-start SQL: views, temp/temporary views and triggers, drops, triggers with DML/raise/case..end/comments
+  // valid every-start SQL: persistent views, triggers with DML/raise/case..end/comments, drops, final trigger without `;`
   const valid = `
     -- comment only statement;
     drop view if exists doc_demo;
     drop trigger if exists demo_tr;
     create view doc_demo (who, doc, kind, key, fields) as select 1, 'demo', 'a-demo', 1, '{}';
-    create temp view demo_tmp as select 1;
-    create temporary view demo_tmp2 as select 2;
     create trigger demo_tr instead of insert on doc_demo when new.fields ->> 'x' <> 'begin' begin
       select raise(abort, 'no') where new.fields ->> 'x' = 'end';
       insert into demo (v) values (case when new.fields ->> 'x' = 'a' then 1 else 2 end);
@@ -1518,18 +1517,21 @@ test("every-start SQL accepts only views and triggers (including complex trigger
       delete from demo where v = 2;
       -- trailing comment before closing end
     end;
-    create temp trigger demo_temp after insert on demo begin select 1; end;
-    create temporary trigger demo_temporary after insert on demo begin select 1; end
+    create trigger demo_final after insert on demo begin select 1; end
   `;
   expect(remade(valid)).toBe(valid);
   expect(remade("")).toBe("");
   expect(remade("  ; -- just comments\n /* block */ ; ")).toContain("block");
 
-  // disallowed top-level statements are refused in words (naming label when supplied)
+  // disallowed top-level statements (including temp views/triggers: review 053, finding 3)
   for (const [sql, bad] of [
     ["create table t (id integer primary key);", "create table"],
     ["create temp table t (id);", "create temp table"],
     ["create temporary table t (id);", "create temporary table"],
+    ["create temp view v as select 1;", "create temp view"],
+    ["create temporary view v as select 1;", "create temporary view"],
+    ["create temp trigger tr after insert on t begin select 1; end;", "create temp trigger"],
+    ["create temporary trigger tr after insert on t begin select 1; end;", "create temporary trigger"],
     ["create virtual table t using fts5(x);", "create virtual table"],
     ["create index idx on t (id);", "create index"],
     ["create unique index idx on t (id);", "create unique index"],
@@ -1543,6 +1545,9 @@ test("every-start SQL accepts only views and triggers (including complex trigger
     ["with cte as (select 1) select * from cte;", "with"],
     ["select 1;", "select"],
     ["pragma foreign_keys = off;", "pragma"],
+    ["explain select 1;", "explain"],
+    ["analyze;", "analyze"],
+    ["reindex;", "reindex"],
     ['"select" 1;', "that statement"],
     ['create "foo" view v as select 1;', "create"],
     ["create trigger ok after insert on t begin insert into t values (1); end; insert into t values (2);", "insert"],
@@ -1554,16 +1559,70 @@ test("every-start SQL accepts only views and triggers (including complex trigger
   }
   expect(() => remade("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
 
-  // members(), trail(), and assemblies() enforce remade() on static SQL at startup
+  // members(), app(), trail(), and assemblies() enforce remade() on BOTH strings and public callbacks, including on
+  // remake() and remake.parts() (review 053, finding 2)
   const db1 = new Database(":memory:");
-  expect(() => members(db1, "insert into member (name) values ('x');", { root: "foo" })).toThrow(
+  db1.run(`create table x (i)`);
+  expect(() => members(db1, "insert into x values (1);", { root: "foo" })).toThrow(
     "only views and triggers run at every start, not `insert`",
   );
+  expect(() => members(db1, () => "insert into x values (1);", { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `insert`",
+  );
+  expect(() => app(db1, () => "create temp view v as select 1;", { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `create temp view`",
+  );
+  expect(db1.query(`select count(*) n from x`).get()).toEqual({ n: 0 });
   db1.close();
 
+  // callback returning valid SQL first, then replaced/removed across remakes, then disallowed on remake() & parts()
+  const dbCb = new Database(":memory:");
+  dbCb.run(`create table log (v)`);
+  let currentSql = `
+    create view doc_box (who, doc, kind, key, fields) as select 1, 'box', 'a-box', 1, json_object('v', 'v1');
+    create trigger box_tr instead of insert on doc_box begin insert into log values ('v1'); end`;
+  const remakeCb = members(dbCb, () => currentSql, { root: "foo" });
+  expect(catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v1" } }]);
+  expect(remakeCb.parts(dbCb)).toHaveLength(3);
+  // replace view + trigger on same connection
+  currentSql = `
+    create view doc_box (who, doc, kind, key, fields) as select 1, 'box', 'a-box', 1, json_object('v', 'v2');
+    create trigger box_tr instead of insert on doc_box begin insert into log values ('v2'); end`;
+  remakeCb(dbCb);
+  expect(catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v2" } }]);
+  // remove view + trigger on same connection: neither survives
+  currentSql = "";
+  remakeCb(dbCb);
+  expect(dbCb.query(`select name from sqlite_master where name in ('doc_box', 'box_tr')`).all()).toEqual([]);
+  // disallowed statement on later remake() and remake.parts() is refused
+  currentSql = "insert into log values ('bad');";
+  expect(() => remakeCb(dbCb)).toThrow("only views and triggers run at every start, not `insert`");
+  expect(() => remakeCb.parts(dbCb)).toThrow("only views and triggers run at every start, not `insert`");
+  // malformed SQL fails the whole remake transaction and leaves previous views, rows and history intact (review 053, finding 6)
+  currentSql = `create view doc_ok (who, doc, kind, key, fields) as select 1, 'ok', 'a-ok', 1, '{}'`;
+  remakeCb(dbCb);
+  const viewsBefore = dbCb.query(`select name from sqlite_master where type = 'view' order by name`).all();
+  const histBefore = dbCb.query(`select name, at from catboat_forward order by name`).all();
+  for (const broken of [
+    "create trigger unclosed after insert on log begin select 1;",
+    "create view v as select 'unterminated",
+    "create view v as select 1 insert into log values ('nope')",
+  ]) {
+    currentSql = broken;
+    expect(() => remakeCb(dbCb), broken).toThrow();
+    expect(dbCb.query(`select name from sqlite_master where type = 'view' order by name`).all()).toEqual(viewsBefore);
+    expect(dbCb.query(`select name, at from catboat_forward order by name`).all()).toEqual(histBefore);
+    expect(dbCb.query(`select count(*) n from log`).get()).toEqual({ n: 0 });
+  }
+  dbCb.close();
+
   const db2 = new Database(":memory:");
-  const t = trail(db2, "create table bad (x);");
-  expect(() => members(db2, t.sql, { root: "foo" })).toThrow(
+  const tStr = trail(db2, "create table bad (x);");
+  expect(() => members(db2, tStr.sql, { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `create table`",
+  );
+  const tCb = trail(db2, () => "create table bad (x);");
+  expect(() => members(db2, tCb.sql, { root: "foo" })).toThrow(
     "only views and triggers run at every start, not `create table`",
   );
   db2.close();

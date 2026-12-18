@@ -1136,7 +1136,8 @@ test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a ren
   // as a Mac's SQLite has it: the steps turn it off, as Linux, where it runs live, has it
   on.run(`pragma foreign_keys = on; pragma legacy_alter_table = on`);
   const before0315 = await Bun.file(new URL("before/assemblies-0.3.15.sql", import.meta.url)).text();
-  members(on, () => before0315, { root: "foo" });
+  members(on, "", { root: "foo" });
+  on.run(before0315);
   // a.css and z.css, then m.css, then a.css taken away
   on.run(`insert into assembly (id, says, by, approved, approver, turn, tried) values
       (1, 'a and z', 1, 'then', 1, 1, 'It runs.'), (2, 'm', 1, 'then', 1, 2, 'It runs.'),
@@ -1381,7 +1382,8 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     when new.approver is not 1 begin select raise(abort, 'the first member approves'); end;`;
   const old = new Database(":memory:");
   const legacyViews = `${await before("views.sql")}\n;\n${approves}\n;\n${await before("views.rules.sql")}`;
-  members(old, () => legacyViews, { root: "foo" });
+  members(old, "", { root: "foo" });
+  old.run(legacyViews);
   old.run(`insert into view_draft (says, by, approved, approver, turn, tried) values ('a look', 1, 'then', 1, 1, 'ran'),
       ('waiting', 1, null, null, null, null);
     insert into view_code values (1, 'a.css', 'p{}'), (2, 'b.css', 'b{}');

@@ -25,7 +25,8 @@ const was = (name: string) => Bun.file(new URL(`../core/before/${name}`, import.
 {
   const old = new Database(`${dir}.sqlite`);
   const legacyViews = `${await was("views.sql")}\n;\n${await was("views.rules.sql")}`;
-  members(old, () => legacyViews, { root: "foo" });
+  members(old, "", { root: "foo" });
+  old.run(legacyViews);
   old.run(`insert into view_draft (says, by, approved, approver, turn, tried)
     values ('Lists and tasks, as live blank had them.', 1, 'then', 1, 1, 'It runs.')`);
   const code = {

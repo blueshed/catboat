@@ -5,13 +5,25 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 053 (`feedback/053-e0133f1.md`, `diff` lens on stage 5): findings 1–5 and 7 mended (finding 6's per-file
+  assembly boundary tracked on open todo 265 for stage 6). Japan and Northwind now distinguish an existing store
+  (including an empty one whose starter rows were deleted) from a new store before creating tables, atomically
+  recording the seed step on upgrade while keeping a failed fresh seed retryable; `members()`, `app()`, `trail()` and
+  `remake.parts()` enforce `remade()` on public SQL callbacks as well as strings (leaving only an internal transitional
+  marker for retained assembly SQL until stage 6); `remade()` accepts only persistent views and triggers so temporary
+  objects cannot survive a remake; schema equivalence compares `pragma_table_xinfo`, all index origins/columns/sort
+  direction/collation/partial predicates, grouped foreign keys, triggers and behavioural constraint writes (plus a
+  negative check that detects a lost rule); static-app tests exercise 0.3.16 upgrades, empty-store upgrades, seed
+  rollback/retry, and persisted `default` token generation across plain, encrypted and legacy `seal(...)` stores; and
+  `docs/guide.md` documents that `blank:out` refuses stores with steps.
 - Stage 5 of 0.4.0 (todo 265, library and static-app half): added `remade()` in `src/sql.ts` to validate that
-  every-start SQL contains only top-level `create`/`drop` statements for views and triggers (properly skipping trigger
-  bodies including `case ... end`), and enforced it on library modules and static apps. Split library tables and
-  indexes (`members`, `assemblies`, `trail`, `files`) and static app tables and seeds (`lists`, `cafe`, `northwind`,
-  `japan`) into run-once `forward()` migrations; updated `examples/assemblies/{lists,northwind,japan}.ts` to import
-  `<app>.tables.sql` directly without regex extraction; and added fresh-vs-upgraded 0.3.16 logical schema equivalence
-  and restart/no-reseed tests in `tests/core/forward-0.4.test.ts`.
+  every-start SQL contains only top-level persistent `create`/`drop` statements for views and triggers (properly
+  skipping trigger bodies including `case ... end`), and enforced it on library modules and static apps. Split library
+  tables and indexes (`members`, `assemblies`, `trail`, `files`) and static app tables and seeds (`lists`, `cafe`,
+  `northwind`, `japan`) into run-once `forward()` migrations; updated `examples/assemblies/{lists,northwind,japan}.ts`
+  to import `<app>.tables.sql` directly without regex extraction; and added fresh-vs-upgraded 0.3.16 schema metadata
+  and constraint-behaviour equivalence plus static-app upgrade and restart/no-reseed tests in
+  `tests/core/forward-0.4.test.ts`.
 - Review 052 (`feedback/052-03b69b5.md`, `diff` lens on stage 4): findings 2–10 mended (finding 1 tracked on open todo
   288 for stage 6). `present` migration now requires both the exact 0.3.x shape (`who not null primary key without
 rowid`) and an existing pre-0.4 member store (refusing ambiguous bare tables and leaving app `present (who)` tables

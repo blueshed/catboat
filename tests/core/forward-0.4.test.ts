@@ -866,10 +866,19 @@ test("an account signs in as before, and a session from before goes on", async (
   }
 });
 
-/** Logical schema of catboat's own tables, indexes, foreign keys, views and triggers (excluding app-specific objects
- * from the 0.3.16 Notes assembly), for comparing a fresh store against an upgraded 0.3.16 store (review 046, finding 13). */
+/** Inspected schema metadata of catboat's own tables, indexes (all origins, sort direction, collation, partial
+ * predicates), grouped foreign keys, views and triggers (excluding app-specific objects from the 0.3.16 Notes
+ * assembly), for comparing a fresh store against an upgraded 0.3.16 store (reviews 046 & 053). */
 function librarySchema(db: Database) {
   const isLibTable = (name: string) => name === "member" || name.startsWith("catboat_");
+  const predicate = (indexName: string) => {
+    const sql =
+      db
+        .query<{ sql: string | null }, [string]>(`select sql from sqlite_master where type = 'index' and name = ?`)
+        .get(indexName)?.sql ?? "";
+    const m = /\bwhere\s+([\s\S]+)$/i.exec(sql);
+    return m ? m[1]!.replace(/\s+/g, " ").trim().toLowerCase() : null;
+  };
   const tables = db
     .query<{ name: string }, []>(
       `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*' order by name`,
@@ -877,60 +886,156 @@ function librarySchema(db: Database) {
     .all()
     .map((r) => r.name)
     .filter(isLibTable)
-    .map((name) => ({
-      name,
-      columns: db
-        .query<{ name: string; type: string; notnull: number; dflt_value: string | null; pk: number }, [string]>(
-          `select name, type, "notnull", dflt_value, pk from pragma_table_info(?) order by cid`,
+    .map((name) => {
+      const fksById = new Map<
+        number,
+        { table: string; from: string; to: string | null; on_update: string; on_delete: string }[]
+      >();
+      for (const fk of db
+        .query<
+          {
+            id: number;
+            seq: number;
+            table: string;
+            from: string;
+            to: string | null;
+            on_update: string;
+            on_delete: string;
+          },
+          [string]
+        >(
+          `select id, seq, "table", "from", "to", on_update, on_delete from pragma_foreign_key_list(?) order by id, seq`,
         )
-        .all(name),
-      indexes: db
-        .query<{ name: string; unique: number; partial: number }, [string]>(
-          `select name, "unique", partial from pragma_index_list(?) where origin = 'c' order by name`,
-        )
-        .all(name)
-        .map((idx) => ({
-          ...idx,
-          columns: db
-            .query<{ name: string | null }, [string]>(`select name from pragma_index_info(?) order by seqno`)
-            .all(idx.name)
-            .map((c) => c.name),
-        })),
-      fks: db
-        .query<{ table: string; from: string; to: string | null; on_update: string; on_delete: string }, [string]>(
-          `select "table", "from", "to", on_update, on_delete from pragma_foreign_key_list(?) order by "table", "from"`,
-        )
-        .all(name),
-    }));
+        .all(name)) {
+        const group = fksById.get(fk.id) ?? [];
+        group.push({ table: fk.table, from: fk.from, to: fk.to, on_update: fk.on_update, on_delete: fk.on_delete });
+        fksById.set(fk.id, group);
+      }
+      return {
+        name,
+        columns: db
+          .query<
+            { name: string; type: string; notnull: number; dflt_value: string | null; pk: number; hidden: number },
+            [string]
+          >(`select name, type, "notnull", dflt_value, pk, hidden from pragma_table_xinfo(?) order by cid`)
+          .all(name),
+        indexes: db
+          .query<{ name: string; unique: number; origin: string; partial: number }, [string]>(
+            `select name, "unique", origin, partial from pragma_index_list(?) order by origin, name`,
+          )
+          .all(name)
+          .map((idx) => ({
+            key: idx.origin === "c" ? idx.name : `${idx.origin}:${idx.unique}:${idx.partial}`,
+            unique: idx.unique,
+            origin: idx.origin,
+            partial: idx.partial,
+            where: idx.partial ? predicate(idx.name) : null,
+            columns: db
+              .query<{ name: string | null; desc: number; coll: string; key: number }, [string]>(
+                `select name, desc, coll, key from pragma_index_xinfo(?) order by seqno`,
+              )
+              .all(idx.name),
+          }))
+          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        fks: [...fksById.values()].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      };
+    });
   const views = db
-    .query<{ name: string }, []>(
-      `select name from sqlite_master where type = 'view' and name <> 'doc_notes' order by name`,
+    .query<{ name: string; sql: string }, []>(
+      `select name, sql from sqlite_master where type = 'view' and name <> 'doc_notes' order by name`,
     )
     .all()
-    .map(({ name }) => ({
+    .map(({ name, sql }) => ({
       name,
       columns: db
-        .query<{ name: string }, [string]>(`select name from pragma_table_info(?) order by cid`)
+        .query<{ name: string }, [string]>(`select name from pragma_table_xinfo(?) order by cid`)
         .all(name)
         .map((c) => c.name),
+      sql: sql
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(` union all select who, doc, kind, key, fields from "doc_notes"`, ""),
     }));
   const triggers = db
-    .query<{ name: string; tbl_name: string }, []>(
-      `select name, tbl_name from sqlite_master where type = 'trigger' and name glob 'catboat_*' order by name`,
+    .query<{ name: string; tbl_name: string; sql: string }, []>(
+      `select name, tbl_name, sql from sqlite_master where type = 'trigger' and name glob 'catboat_*' order by name`,
     )
-    .all();
+    .all()
+    .map((t) => ({ ...t, sql: t.sql.replace(/\s+/g, " ").trim() }));
   return { tables, views, triggers };
 }
 
-test("fresh store and upgraded 0.3.16 store have the same logical library schema, and a second start changes neither data nor history (todo 265, review 046)", () => {
+/** Exercise core table constraints and foreign keys inside a rolled-back savepoint so neither store changes (review 053, finding 4). */
+function constraintBehaviour(db: Database) {
+  const probe = (fn: () => void) => {
+    db.run(`savepoint probe`);
+    try {
+      fn();
+      return "ok";
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      db.run(`rollback to probe; release probe`);
+    }
+  };
+  return {
+    dupMemberName: probe(() => db.run(`insert into member (name) values ('Root')`)),
+    blankMemberName: probe(() => db.run(`insert into member (name) values ('   ')`)),
+    dupLinkToken: probe(() => {
+      const tok = db.query<{ token: string }, []>(`select token from catboat_link limit 1`).get()!.token;
+      db.run(`insert into catboat_link (token, member, label) values (?, 1, 'dup')`, [tok]);
+    }),
+    secondOwnLink: probe(() => db.run(`insert into catboat_link (token, member, label) values ('tok-own-2', 1, null)`)),
+    blankAgentLabel: probe(() =>
+      db.run(`insert into catboat_link (token, member, label) values ('tok-blank', 1, ' ')`),
+    ),
+    validAgentLink: probe(() =>
+      db.run(`insert into catboat_link (token, member, label) values ('tok-ok', 1, 'Extra')`),
+    ),
+    badAssemblyCodeName: probe(() => {
+      db.run(`insert into catboat_assembly (id, says, by) values (9999, 'x', 1)`);
+      db.run(`insert into catboat_assembly_code (assembly, name, code) values (9999, 'BAD.txt', 'x')`);
+    }),
+    badForeignKey: probe(() => db.run(`insert into catboat_link (token, member, label) values ('tok-fk', 9999, 'x')`)),
+  };
+}
+
+test("fresh store and upgraded 0.3.16 store match across schema metadata and constraint behaviour, and a second start changes neither data nor history (todo 265, reviews 046 & 053)", () => {
   const freshFile = `${dir}/equiv-fresh.sqlite`;
   const upgradedFile = restore("equiv-upgraded");
   const fresh = start(freshFile);
   const upgraded = start(upgradedFile);
+  let freshSchema: ReturnType<typeof librarySchema>;
   try {
     sound(fresh.db);
     sound(upgraded.db);
-    expect(librarySchema(upgraded.db)).toEqual(librarySchema(fresh.db));
+    freshSchema = librarySchema(fresh.db);
+    expect(librarySchema(upgraded.db)).toEqual(freshSchema);
+    const expectedBehaviour = {
+      dupMemberName: expect.stringContaining("UNIQUE constraint failed"),
+      blankMemberName: expect.stringContaining("a member needs a name"),
+      dupLinkToken: expect.stringContaining("UNIQUE constraint failed"),
+      secondOwnLink: expect.stringContaining("UNIQUE constraint failed"),
+      blankAgentLabel: expect.stringContaining("a link for an agent needs a name"),
+      validAgentLink: "ok",
+      badAssemblyCodeName: expect.stringContaining("code is named as"),
+      badForeignKey: expect.stringContaining("FOREIGN KEY constraint failed"),
+    };
+    expect(constraintBehaviour(fresh.db)).toEqual(expectedBehaviour);
+    expect(constraintBehaviour(upgraded.db)).toEqual(expectedBehaviour);
+    // negative check: mutating sort direction or a partial-index predicate is detected by librarySchema()
+    const bytes = fresh.db.serialize();
+    bytes[18] = bytes[19] = 1;
+    const mutated = Database.deserialize(bytes);
+    mutated.run(`drop index catboat_trail_doc; create index catboat_trail_doc on catboat_trail (doc, id asc)`);
+    expect(librarySchema(mutated)).not.toEqual(freshSchema);
+    mutated.run(`drop index catboat_trail_doc; create index catboat_trail_doc on catboat_trail (doc, id desc)`);
+    expect(librarySchema(mutated)).toEqual(freshSchema);
+    mutated.run(
+      `drop index catboat_link_own; create unique index catboat_link_own on catboat_link (member) where label is not null`,
+    );
+    expect(librarySchema(mutated)).not.toEqual(freshSchema);
+    mutated.close();
   } finally {
     fresh.stop();
     upgraded.stop();
@@ -948,10 +1053,13 @@ test("fresh store and upgraded 0.3.16 store have the same logical library schema
   }
 });
 
-test("static apps run tables and seeds as run-once migrations, restart cleanly, and never re-seed deleted rows (todo 265)", () => {
-  // lists
+test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 stores without re-seeding, recover failed seeds, and keep persisted defaults valid (todo 265, review 053)", () => {
+  const stepNames = (db: Database) => history(db).map((h: any) => h.name);
+
+  // 1. Lists: fresh restart + 0.3.16 upgrade
   const listsFile = `${dir}/static-lists.sqlite`;
   const l1 = lists(listsFile, 0, "foo", "", folder(`${dir}/static-lists-files`));
+  expect(stepNames(l1.db)).toContain("lists tables");
   l1.db.run(`insert into list (name, maker) values ('Groceries', 1)`);
   const lHist = history(l1.db);
   l1.server.stop(true);
@@ -963,9 +1071,32 @@ test("static apps run tables and seeds as run-once migrations, restart cleanly, 
   l2.server.stop(true);
   l2.db.close();
 
-  // cafe
+  const listsOldFile = `${dir}/static-lists-0316.sqlite`;
+  const listsOld = new Database(listsOldFile);
+  listsOld.run(`
+    create table member (id integer primary key, name unique, inviter integer references member, agent integer default 0, said default '{}');
+    create table member_link (id integer primary key, token unique not null, who integer references member, label, until);
+    create table list (id integer primary key, name, maker integer references member);
+    create table share (list integer references list, member integer references member, primary key (list, member));
+    create table item (id integer primary key, list integer references list, text, done integer default 0, file);
+    insert into member (id, name) values (1, 'Root');
+    insert into member_link (id, token, who) values (1, 'foo', 1);
+    insert into list (id, name, maker) values (1, 'Legacy', 1);
+    insert into item (id, list, text) values (1, 1, 'bread');`);
+  listsOld.close();
+  const lUp = lists(listsOldFile, 0, "foo", "", folder(`${dir}/static-lists-0316-files`));
+  sound(lUp.db);
+  expect(stepNames(lUp.db)).toContain("lists tables");
+  expect(lUp.db.query(`select text from item`).all()).toEqual([{ text: "bread" }]);
+  lUp.db.run(`insert into doc_list (who, doc, kind, fields) values (1, 'list/1', 'an-item', '{"text":"tea"}')`);
+  expect(lUp.db.query(`select text from item order by id`).all()).toEqual([{ text: "bread" }, { text: "tea" }]);
+  lUp.server.stop(true);
+  lUp.db.close();
+
+  // 2. Café: fresh restart + 0.3.16 upgrade
   const cafeFile = `${dir}/static-cafe.sqlite`;
   const c1 = cafe(cafeFile, 0, "foo", "");
+  expect(stepNames(c1.db)).toContain("cafe tables");
   c1.db.run(`insert into dish (name, price, count) values ('Espresso', 250, 10)`);
   const cHist = history(c1.db);
   c1.server.stop(true);
@@ -977,33 +1108,208 @@ test("static apps run tables and seeds as run-once migrations, restart cleanly, 
   c2.server.stop(true);
   c2.db.close();
 
-  // northwind: seed runs once, deleting a row is not re-seeded on restart
+  const cafeOldFile = `${dir}/static-cafe-0316.sqlite`;
+  const cafeOld = new Database(cafeOldFile);
+  cafeOld.run(`
+    create table member (id integer primary key, name unique, inviter integer references member, agent integer default 0, said default '{}');
+    create table member_link (id integer primary key, token unique not null, who integer references member, label, until);
+    create table dish (id integer primary key, name unique, price integer, count integer);
+    create table orders (id integer primary key, label not null default '', status not null default 'open', token unique);
+    create table order_line (id integer primary key, ord integer references orders, dish integer references dish on delete set null, name not null, price integer not null, qty integer, unique (ord, dish));
+    insert into member (id, name, said) values (1, 'Root', '{"front":1}');
+    insert into member_link (id, token, who) values (1, 'foo', 1);
+    insert into dish (id, name, price, count) values (1, 'Tea', 200, 5);`);
+  cafeOld.close();
+  const cUp = cafe(cafeOldFile, 0, "foo", "");
+  sound(cUp.db);
+  expect(stepNames(cUp.db)).toContain("cafe tables");
+  expect(cUp.db.query(`select name from dish`).all()).toEqual([{ name: "Tea" }]);
+  cUp.db.run(
+    `insert into doc_menu (who, doc, kind, fields) values (1, 'menu', 'a-dish', '{"name":"Cake","price":400,"count":2}')`,
+  );
+  expect(cUp.db.query(`select name from dish order by id`).all()).toEqual([{ name: "Tea" }, { name: "Cake" }]);
+  cUp.server.stop(true);
+  cUp.db.close();
+
+  // 3. Northwind: fresh unencrypted (plain default on raw SQLite connection) + delete ALL employees & restart +
+  //    fresh encrypted default + existing empty-employee 0.3.16 store with surviving rows & legacy seal() default +
+  //    existing populated store with edited starter row
   const nwFile = `${dir}/static-northwind.sqlite`;
-  const n1 = northwind(nwFile, 0, "foo");
-  expect(n1.db.query<{ n: number }, []>(`select count(*) n from shipper`).get()!.n).toBeGreaterThan(0);
-  n1.db.run(`delete from order_line; delete from orders; delete from shipper`);
+  const n1 = northwind(nwFile, 0, "foo", "");
+  expect(stepNames(n1.db)).toEqual(expect.arrayContaining(["northwind tables", "northwind seed"]));
+  expect(n1.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n).toBe(9);
+  n1.db.run(`delete from order_line; delete from orders; update employee set reports_to = null; delete from employee`);
   const nHist = history(n1.db);
   n1.server.stop(true);
   n1.db.close();
-  const n2 = northwind(nwFile, 0, "foo");
+  // plain SQLite connection with NO catboat functions can insert using customer's default token
+  const nwPlain = new Database(nwFile);
+  nwPlain.run(`insert into customer (id, name) values ('PLAIN', 'Plain Co')`);
+  const plainCustTok = nwPlain.query<{ token: string }, []>(`select token from customer where id = 'PLAIN'`).get()!
+    .token;
+  expect(plainCustTok).toMatch(/^[0-9a-f]{32}$/);
+  nwPlain.close();
+  const n2 = northwind(nwFile, 0, "foo", "");
   sound(n2.db);
   expect(history(n2.db)).toEqual(nHist);
-  expect(n2.db.query<{ n: number }, []>(`select count(*) n from shipper`).get()!.n).toBe(0);
+  expect(n2.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n).toBe(0);
   n2.server.stop(true);
   n2.db.close();
 
-  // japan: seed runs once, deleting all starter decks is not re-seeded on restart
+  // fresh encrypted Northwind: persisted default encrypts tokens and resolves via s.who()
+  const nwEncFile = `${dir}/static-northwind-enc.sqlite`;
+  const nEnc = northwind(nwEncFile, 0, "foo", SECRET);
+  nEnc.db.run(`insert into customer (id, name) values ('ZZZZZ', 'Sealed Co')`);
+  const encCust = nEnc.db
+    .query<{ token: string; plain: string }, []>(`select token, decrypt(token) plain from customer where id = 'ZZZZZ'`)
+    .get()!;
+  expect(encCust.token).toStartWith("sealed.");
+  expect(nEnc.s.who(encCust.plain)).toBe("customer/ZZZZZ");
+  nEnc.server.stop(true);
+  nEnc.db.close();
+
+  // existing 0.3.16 Northwind with 0 employees, surviving category/customer, and legacy `seal(...)` default
+  const nwEmptyFile = `${dir}/static-northwind-empty-0316.sqlite`;
+  const nwOld = new Database(nwEmptyFile);
+  seals(nwOld, "");
+  nwOld.run(`
+    create table employee (id integer primary key, last not null, first not null, title, courtesy, hired, city, country, phone, extension, notes, reports_to integer references employee);
+    create table category (id integer primary key, name not null, description);
+    create table supplier (id integer primary key, name, contact, title, address, city, region, postal, country, phone, homepage);
+    create table product (id integer primary key, name unique, supplier integer, category integer, per_unit, price integer not null default 0, stock integer not null default 0, on_order integer not null default 0, reorder integer not null default 0, discontinued integer not null default 0);
+    create table customer (id text primary key, name, contact, title, address, city, region, postal, country, phone, token unique default (seal(lower(hex(randomblob(16))))));
+    create table shipper (id integer primary key, name not null, phone);
+    create table orders (id integer primary key, customer text, employee integer, ordered, required, shipped, ship_via integer, freight integer not null default 0, ship_name, ship_address, ship_city, ship_region, ship_postal, ship_country);
+    create table order_line (ord integer, product integer, price integer not null, qty integer, discount integer not null default 0, primary key (ord, product));
+    insert into category (id, name) values (1, 'Kept Category');
+    insert into customer (id, name) values ('ALFKI', 'Kept Customer');`);
+  nwOld.close();
+  const nwUp = northwind(nwEmptyFile, 0, "foo", "");
+  sound(nwUp.db);
+  expect(stepNames(nwUp.db)).toEqual(expect.arrayContaining(["northwind tables", "northwind seed"]));
+  expect(nwUp.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n).toBe(0);
+  expect(nwUp.db.query(`select name from category where id = 1`).get()).toEqual({ name: "Kept Category" });
+  expect(nwUp.db.query(`select name from customer where id = 'ALFKI'`).get()).toEqual({ name: "Kept Customer" });
+  // persisted 0.3.16 seal(...) default still creates valid tokens on upgraded store
+  nwUp.db.run(`insert into customer (id, name) values ('NEWCO', 'New Co')`);
+  const newCo = nwUp.db.query<{ token: string }, []>(`select token from customer where id = 'NEWCO'`).get()!;
+  expect(nwUp.s.who(newCo.token)).toBe("customer/NEWCO");
+  const nwUpHist = history(nwUp.db);
+  nwUp.server.stop(true);
+  nwUp.db.close();
+  const nwUp2 = northwind(nwEmptyFile, 0, "foo", "");
+  expect([history(nwUp2.db), nwUp2.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n]).toEqual([
+    nwUpHist,
+    0,
+  ]);
+  nwUp2.server.stop(true);
+  nwUp2.db.close();
+
+  // 4. Japan: fresh unencrypted (plain default on raw SQLite connection) + delete ALL decks & restart +
+  //    fresh encrypted default + existing empty 0.3.16 store (0 decks, legacy seal() default) +
+  //    existing populated store with edited starter row + failed fresh seed rollback and retry
   const jpFile = `${dir}/static-japan.sqlite`;
   const j1 = japan(jpFile, 0, "foo", "", folder(`${dir}/static-japan-files`));
+  expect(stepNames(j1.db)).toEqual(expect.arrayContaining(["japan tables", "japan seed"]));
   expect(j1.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
   j1.db.run(`delete from deck`);
   const jHist = history(j1.db);
   j1.server.stop(true);
   j1.db.close();
+  // plain SQLite connection with NO catboat functions can insert using deck's default token
+  const jpPlain = new Database(jpFile);
+  jpPlain.run(`insert into deck (name) values ('Plain Deck')`);
+  const plainDeckTok = jpPlain.query<{ token: string }, []>(`select token from deck where name = 'Plain Deck'`).get()!
+    .token;
+  expect(plainDeckTok).toMatch(/^[0-9a-f]{32}$/);
+  jpPlain.run(`delete from deck`);
+  jpPlain.close();
   const j2 = japan(jpFile, 0, "foo", "", folder(`${dir}/static-japan-files`));
   sound(j2.db);
   expect(history(j2.db)).toEqual(jHist);
   expect(j2.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(0);
   j2.server.stop(true);
   j2.db.close();
+
+  // fresh encrypted Japan: persisted default encrypts tokens and resolves via s.who()
+  const jpEncFile = `${dir}/static-japan-enc.sqlite`;
+  const jEnc = japan(jpEncFile, 0, "foo", SECRET, folder(`${dir}/static-japan-enc-files`));
+  jEnc.db.run(`insert into deck (name, maker) values ('Sealed Deck', 1)`);
+  const encDeck = jEnc.db
+    .query<{ id: number; token: string; plain: string }, []>(
+      `select id, token, decrypt(token) plain from deck where name = 'Sealed Deck'`,
+    )
+    .get()!;
+  expect(encDeck.token).toStartWith("sealed.");
+  expect(jEnc.s.who(encDeck.plain)).toBe(`deck/${encDeck.id}`);
+  jEnc.server.stop(true);
+  jEnc.db.close();
+
+  // existing 0.3.16 Japan with every deck deleted (0 decks) and legacy `seal(...)` default: never re-seeded
+  const jpEmptyFile = `${dir}/static-japan-empty-0316.sqlite`;
+  const jpOld = new Database(jpEmptyFile);
+  jpOld.run(`
+    create table deck (id integer primary key, name, place, day, summary, maker integer, token unique default (seal(lower(hex(randomblob(16))))));
+    create table card (id integer primary key, deck integer not null references deck on delete cascade, name, mode not null default 'see', day, start, mins integer not null default 60, lat real, lng real, area, notes, photo, credit, url, file, opt integer not null default 0, done integer not null default 0);`);
+  jpOld.close();
+  const jpUp = japan(jpEmptyFile, 0, "foo", "", folder(`${dir}/static-japan-empty-files`));
+  sound(jpUp.db);
+  expect(stepNames(jpUp.db)).toEqual(expect.arrayContaining(["japan tables", "japan seed"]));
+  expect(jpUp.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(0);
+  // persisted 0.3.16 seal(...) default still creates usable tokens
+  jpUp.db.run(`insert into deck (name, maker) values ('After Upgrade', 1)`);
+  const afterDeck = jpUp.db.query<{ id: number; token: string }, []>(`select id, token from deck`).get()!;
+  expect(jpUp.s.who(afterDeck.token)).toBe(`deck/${afterDeck.id}`);
+  jpUp.db.run(`delete from deck`);
+  const jpUpHist = history(jpUp.db);
+  jpUp.server.stop(true);
+  jpUp.db.close();
+  const jpUp2 = japan(jpEmptyFile, 0, "foo", "", folder(`${dir}/static-japan-empty-files`));
+  expect([history(jpUp2.db), jpUp2.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n]).toEqual([
+    jpUpHist,
+    0,
+  ]);
+  jpUp2.server.stop(true);
+  jpUp2.db.close();
+
+  // existing 0.3.16 Japan with an edited starter row: preserved untouched across upgrade and restart
+  const jpEditedFile = `${dir}/static-japan-edited-0316.sqlite`;
+  const jpEd = new Database(jpEditedFile);
+  seals(jpEd, "");
+  jpEd.run(`
+    create table deck (id integer primary key, name, place, day, summary, maker integer, token unique default (seal(lower(hex(randomblob(16))))));
+    create table card (id integer primary key, deck integer not null references deck on delete cascade, name, mode not null default 'see', day, start, mins integer not null default 60, lat real, lng real, area, notes, photo, credit, url, file, opt integer not null default 0, done integer not null default 0);
+    insert into deck (id, name, place, maker) values (1, 'Edited Kyoto', 'Kyoto', 1);`);
+  jpEd.close();
+  const jpEdUp = japan(jpEditedFile, 0, "foo", "", folder(`${dir}/static-japan-edited-files`));
+  expect(jpEdUp.db.query(`select id, name from deck order by id`).all()).toEqual([{ id: 1, name: "Edited Kyoto" }]);
+  jpEdUp.server.stop(true);
+  jpEdUp.db.close();
+
+  // failed fresh seed rolls back completely and retries cleanly on the next start (even though tables already exist!)
+  const jpRetryFile = `${dir}/static-japan-retry.sqlite`;
+  const jpPre = new Database(jpRetryFile);
+  // simulate a fresh store where "japan tables" already ran (without "japan seed" recorded) and a bad row blocks seed
+  const jpTables = require("node:fs").readFileSync(
+    new URL("../../examples/japan/japan.tables.sql", import.meta.url),
+    "utf8",
+  );
+  forward(jpPre)("japan tables", jpTables.replace(/encrypt\(/g, "("));
+  jpPre.run(`insert into deck (id, name) values (2, 'Blocker')`);
+  jpPre.close();
+  expect(() => japan(jpRetryFile, 0, "foo", "", folder(`${dir}/static-japan-retry-files`))).toThrow(
+    "UNIQUE constraint failed",
+  );
+  // verify rollback left no partial seed and "japan seed" unrecorded, remove blocker, and restart -> seeds all 3 decks
+  const jpCheck = new Database(jpRetryFile);
+  expect(jpCheck.query(`select id, name from deck`).all()).toEqual([{ id: 2, name: "Blocker" }]);
+  expect(stepNames(jpCheck)).not.toContain("japan seed");
+  jpCheck.run(`delete from deck`);
+  jpCheck.close();
+  const jpRetried = japan(jpRetryFile, 0, "foo", "", folder(`${dir}/static-japan-retry-files`));
+  sound(jpRetried.db);
+  expect(stepNames(jpRetried.db)).toContain("japan seed");
+  expect(jpRetried.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
+  jpRetried.server.stop(true);
+  jpRetried.db.close();
 });

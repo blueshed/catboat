@@ -152,11 +152,17 @@ test("a store whose code was made with steps isn't taken out: each ran once, on 
     key: first.id,
     fields: { approved: first.version, seen: 0 },
   });
+  // Lists alone already has lists.step.sql, so blank:out refuses immediately (review 053, finding 7)
+  expect(stepped(`${dir}-stepped.sqlite`)).toEqual(["lists.step.sql"]);
+  const into = `${dir}-stepped-out`;
+  await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
+    "its code was made with steps (lists.step.sql), each run once on the tables as they stood: it can't be carried as files",
+  );
+  expect(existsSync(into)).toBe(false);
   await aisles(steppedPage.door);
   const { id, version } = await waiting(steppedPage.db);
   steppedPage.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: 1 } });
   expect(stepped(`${dir}-stepped.sqlite`)).toEqual(["lists.step.sql", "aisles.step.sql"]);
-  const into = `${dir}-stepped-out`;
   await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
     "its code was made with steps (lists.step.sql, aisles.step.sql), each run once on the tables as they stood: it can't be carried as files",
   );
