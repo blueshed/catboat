@@ -260,8 +260,10 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   await until(() => $("#said").textContent === "pos-agent’s link is copied", "agent link copied");
   clipboard.mockRestore();
   const oldKey = alink.getAttribute("key");
+  const oldPath = alink.getAttribute("path");
   part(alink, "replace").click();
-  await until(() => $("#members > a-link")?.getAttribute("key") !== oldKey, "agent link replaced");
+  await until(() => alink.getAttribute("path") !== oldPath, "agent link replaced");
+  expect(alink.getAttribute("key")).toBe(oldKey);
   const freshLink = $("#members > a-link");
   part(freshLink, "drop").click();
   const askLink = part<HTMLDialogElement>(freshLink, "ask");

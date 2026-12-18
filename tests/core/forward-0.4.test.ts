@@ -107,18 +107,45 @@ const history = (db: Database) =>
  * from ROOT_TOKEN), so its row's number isn't kept; an agent's link's is its who. A table the store hasn't is none. */
 const held = (db: Database) => {
   const all = (sql: string) => (has(db, /from (\w+)/.exec(sql)![1]!) ? db.query(sql).all() : []);
+  const links = has(db, "catboat_link")
+    ? all(
+        `select iif(label is null, null, id) id, token, member who, label, until from catboat_link order by member, label`,
+      )
+    : all(`select iif(label is null, null, id) id, token, who, label, until from member_link order by who, label`);
+  const accounts = has(db, "catboat_account")
+    ? all(`select * from catboat_account`)
+    : all(`select * from member_account`);
+  const sessions = has(db, "catboat_session")
+    ? all(`select * from catboat_session`)
+    : all(`select * from member_session`);
+  const assemblies_ = has(db, "catboat_assembly")
+    ? all(`select id, says, by, via, at, version, tried, fails, approved, approver, turn, against, places
+      from catboat_assembly order by id`)
+    : all(`select id, says, by, via, at, version, tried, fails, approved, approver, turn, against, places
+      from assembly order by id`);
+  const code = has(db, "catboat_assembly_code")
+    ? all(`select * from catboat_assembly_code order by assembly, name`)
+    : all(`select * from assembly_code order by assembly, name`);
+  const live = has(db, "catboat_assembly_live")
+    ? all(`select * from catboat_assembly_live order by name`)
+    : all(`select * from assembly_live order by name`);
+  const trail_ = has(db, "catboat_trail")
+    ? all(`select * from catboat_trail order by id`)
+    : all(`select * from trail_entry order by id`);
+  const files_ = has(db, "catboat_file")
+    ? all(`select name, who, size, at from catboat_file order by name`)
+    : all(`select iif(name glob 'file:*', name, 'file:' || name) name, who, size, at from kept_file order by name`);
   return {
     members: all(`select * from member order by id`),
-    links: all(`select iif(label is null, null, id) id, token, who, label, until from member_link order by who, label`),
-    accounts: all(`select * from member_account`),
-    sessions: all(`select * from member_session`),
-    assemblies: all(`select id, says, by, via, at, version, tried, fails, approved, approver, turn, against, places
-      from assembly order by id`),
-    code: all(`select * from assembly_code order by assembly, name`),
-    live: all(`select * from assembly_live order by name`),
+    links,
+    accounts,
+    sessions,
+    assemblies: assemblies_,
+    code,
+    live,
     notes: all(`select * from note order by id`),
-    trail: all(`select * from trail_entry order by id`),
-    files: all(`select name, who, size, at from kept_file order by name`),
+    trail: trail_,
+    files: files_,
   };
 };
 const raw = (file: string) => {
@@ -133,7 +160,11 @@ const raw = (file: string) => {
 /** An assembly written is tried in a worker after its write is answered: wait for it. */
 async function settled(db: Database) {
   await Bun.sleep(5);
-  for (let i = 0; i < 400 && db.query(`select 1 from assembly where tried is null and approved is null`).get(); i++)
+  for (
+    let i = 0;
+    i < 400 && db.query(`select 1 from catboat_assembly where tried is null and approved is null`).get();
+    i++
+  )
     await Bun.sleep(5);
 }
 const refused = (write: () => unknown) => {
@@ -227,7 +258,7 @@ async function walk(started: Started, kept = true) {
 /** The file a note held before is let out, its bytes as they were, through the doc that holds it, and to nobody else. */
 async function fetched({ at }: Started) {
   const file = (cookie?: string) =>
-    fetch(`${at}/file/${FILE}?doc=notes`, { headers: cookie ? { cookie: `link=${cookie}` } : {} });
+    fetch(`${at}/file/file:${FILE}?doc=notes`, { headers: cookie ? { cookie: `link=${cookie}` } : {} });
   const mine = await file("foo");
   expect([mine.status, await mine.text()]).toEqual([200, "milk\neggs\n"]);
   expect((await file("sam-0316")).status).toBe(200);
@@ -241,13 +272,24 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   const first = start(file);
   try {
     sound(first.db);
-    // nothing it held is lost or changed, and every step it had is kept, as it was, in one record: no step is new
+    // nothing it held is lost or changed, and every step it had is kept, as it was, in one record, plus the 0.4 steps
     expect(held(first.db)).toEqual(was.held);
-    expect(history(first.db)).toEqual(was.history);
+    const added = [
+      "catboat's own assembly tables are catboat_*",
+      "catboat's own file tables are catboat_file and catboat_sweeping",
+      "catboat's own member tables are catboat_*",
+      "catboat's own trail table is catboat_trail",
+    ];
+    expect(history(first.db)).toEqual(expect.arrayContaining(was.history));
+    expect(
+      history(first.db)
+        .map((h: any) => h.name)
+        .filter((n: string) => !was.history.some((w: any) => w.name === n)),
+    ).toEqual(added);
     expect([has(first.db, "brought_forward"), has(first.db, "catboat_forward")]).toEqual([false, true]);
     callers(first);
     await walk(first);
-    expect(db(first, `select count(*) n from trail_entry`)).toBeGreaterThan(was.held.trail.length);
+    expect(db(first, `select count(*) n from catboat_trail`)).toBeGreaterThan(was.held.trail.length);
   } finally {
     first.stop();
   }
@@ -262,6 +304,16 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   } finally {
     second.stop();
   }
+  // review 049, finding 5 (todo 263): an upgraded unencrypted store stays plain SQLite for standalone sqlite3
+  const cli = Bun.spawnSync([
+    "sqlite3",
+    file,
+    `select count(*) from docs where who = 1 and doc = 'notes';
+     update catboat_link set until = null where id = 6;
+     insert into note (text, by) values ('by sqlite3', 1);
+     select count(*) from note where text = 'by sqlite3';`,
+  ]);
+  expect([cli.exitCode, cli.stderr.toString(), cli.stdout.toString().trim().split("\n")]).toEqual([0, "", ["2", "1"]]);
 });
 
 /** One number, asked of a started store. */
@@ -273,12 +325,12 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
   const { s } = started;
   try {
     const assembly = (id: number) => s.read(1, "assemblies").find((t) => t.key === id)!.fields!;
-    expect(started.db.query(`select approved, against, turn from assembly where id = 4`).get()).toEqual({
+    expect(started.db.query(`select approved, against, turn from catboat_assembly where id = 4`).get()).toEqual({
       approved: null,
       against: 3,
       turn: null,
     });
-    const live = () => started.db.query(`select name, assembly, since from assembly_live order by since`).all();
+    const live = () => started.db.query(`select name, assembly, since from catboat_assembly_live order by since`).all();
     expect(live()).toEqual([
       { name: "a-note.js", assembly: 3, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
@@ -288,7 +340,7 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     // taken back, 3's names are 1's again, each where it stood, and its style goes; its step's column stays
     s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
     await settled(started.db);
-    expect(started.db.query(`select tried is not null tried, fails from assembly where id = 5`).get()).toEqual({
+    expect(started.db.query(`select tried is not null tried, fails from catboat_assembly where id = 5`).get()).toEqual({
       tried: 1,
       fails: null,
     });
@@ -302,7 +354,7 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     const code = (name: string) =>
       started.db
         .query<{ assembly: number; code: string }, [string]>(
-          `select assembly, code from assembly_code where name = ? and assembly in (1, 5) order by assembly`,
+          `select assembly, code from catboat_assembly_code where name = ? and assembly in (1, 5) order by assembly`,
         )
         .all(name);
     for (const name of ["a-note.js", "notes.sql"]) {
@@ -335,7 +387,8 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
     update assembly_live set assembly = 1 where name in ('a-note.js', 'notes.sql');
     delete from assembly_live where name = 'notes.css'`);
   was.close();
-  const live = (db: Database) => db.query(`select name, assembly, since from assembly_live order by since`).all();
+  const live = (db: Database) =>
+    db.query(`select name, assembly, since from catboat_assembly_live order by since`).all();
   const first = start(file);
   try {
     expect(live(first.db)).toEqual([
@@ -355,7 +408,9 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
       { name: "notes.sql", assembly: 1, since: 3 },
       { name: "old.css", assembly: 5, since: 4 },
     ]);
-    expect(first.db.query(`select code from assembly_code where assembly = 5 and name = 'old.css'`).get()).toEqual({
+    expect(
+      first.db.query(`select code from catboat_assembly_code where assembly = 5 and name = 'old.css'`).get(),
+    ).toEqual({
       code: "body { margin: 0; }",
     });
     await settled(first.db);
@@ -382,9 +437,9 @@ test("a member removed takes their account, sessions and links, and their notes 
     started.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
     const n = (sql: string) => db(started, sql);
     expect([
-      n(`select count(*) n from member_account where member = 2`),
-      n(`select count(*) n from member_session where member = 2`),
-      n(`select count(*) n from member_link where who = 2`),
+      n(`select count(*) n from catboat_account where member = 2`),
+      n(`select count(*) n from catboat_session where member = 2`),
+      n(`select count(*) n from catboat_link where member = 2`),
       n(`select count(*) n from note where by is null`),
     ]).toEqual([0, 0, 0, 1]);
     expect(started.s.who("helper-0316", true)).toBeNull();
@@ -399,12 +454,12 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
   const first = start(file, { secret: SECRET });
   try {
     sound(first.db);
-    expect(db(first, `select count(*) n from member_link where token not like 'sealed.%'`)).toBe(0);
+    expect(db(first, `select count(*) n from catboat_link where token not like 'sealed.%'`)).toBe(0);
     callers(first);
     const sam = first.s.read(1, "members").find((t) => t.key === 2)!.fields!;
     expect(sam.path).toBe("/in/sam-0316");
     const kept = first.db
-      .query<{ token: string }, []>(`select token from member_link where who = 2 and label is null`)
+      .query<{ token: string }, []>(`select token from catboat_link where member = 2 and label is null`)
       .get()!;
     expect(first.s.who(kept.token)).toBeNull();
     await walk(first);
@@ -440,7 +495,7 @@ test("the trail and files absent at the start, and there later: what was kept is
     sound(full.db);
     expect(held(full.db).files).toEqual(was.held.files);
     await walk(full);
-    expect(db(full, `select count(*) n from trail_entry`)).toBeGreaterThan(was.held.trail.length);
+    expect(db(full, `select count(*) n from catboat_trail`)).toBeGreaterThan(was.held.trail.length);
   } finally {
     full.stop();
   }
@@ -452,10 +507,18 @@ test("a fresh store has every step run on it, each doing nothing there, and star
   let then: ReturnType<typeof raw>;
   try {
     sound(first.db);
-    // every step 0.3.16 had of the library and blank, run and recorded, and the app's own (an assembly's) none
+    // every step 0.3.16 had of the library and blank, plus 0.4's, run and recorded, and the app's own none
     const steps = history(first.db).map((h: any) => h.name);
     const before = raw(restore("steps")).history.map((h: any) => h.name);
-    expect(steps).toEqual(before.filter((step) => !step.startsWith("assembly ")));
+    expect(steps).toEqual(
+      [
+        ...before.filter((step) => !step.startsWith("assembly ")),
+        "catboat's own assembly tables are catboat_*",
+        "catboat's own file tables are catboat_file and catboat_sweeping",
+        "catboat's own member tables are catboat_*",
+        "catboat's own trail table is catboat_trail",
+      ].sort(),
+    );
     expect(has(first.db, "brought_forward")).toBe(false);
     expect([first.s.who("foo"), db(first, `select count(*) n from member`)]).toEqual([1, 1]);
     first.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
@@ -484,7 +547,7 @@ test("a fresh store without the trail and files, and with them later: their tabl
   let steps: unknown[];
   try {
     sound(bare.db);
-    expect([made("trail_entry"), made("kept_file")]).toEqual([0, 0]);
+    expect([made("catboat_trail"), made("catboat_file")]).toEqual([0, 0]);
     steps = history(bare.db);
   } finally {
     bare.stop();
@@ -494,7 +557,7 @@ test("a fresh store without the trail and files, and with them later: their tabl
     try {
       sound(full.db);
       const has = (name: string) => db(full, `select count(*) n from sqlite_master where name = '${name}'`);
-      expect([has("trail_entry"), has("kept_file")]).toEqual([1, 1]);
+      expect([has("catboat_trail"), has("catboat_file")]).toEqual([1, 1]);
       const now = history(full.db);
       expect(now).toEqual(expect.arrayContaining(steps));
       if (n === 1) steps = now;
@@ -609,7 +672,15 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     expect(held(started.db)).toEqual(was.held);
     const steps = history(started.db).map((h: any) => h.name);
     const all = raw(restore("all-steps")).history.map((h: any) => h.name);
-    expect(steps).toEqual(all.filter((step) => !step.startsWith("assembly ")));
+    expect(steps).toEqual(
+      [
+        ...all.filter((step) => !step.startsWith("assembly ")),
+        "catboat's own assembly tables are catboat_*",
+        "catboat's own file tables are catboat_file and catboat_sweeping",
+        "catboat's own member tables are catboat_*",
+        "catboat's own trail table is catboat_trail",
+      ].sort(),
+    );
     callers(started);
     await fetched(started);
   } finally {
@@ -644,7 +715,7 @@ test("a step that fails takes back what it made and wrote, and its record, and t
   const started = start(file);
   try {
     sound(started.db);
-    expect([held(started.db), history(started.db)]).toEqual([was.held, was.history]);
+    expect([held(started.db), history(started.db)]).toEqual([was.held, expect.arrayContaining(was.history)]);
     callers(started);
   } finally {
     started.stop();
@@ -722,7 +793,7 @@ test("an account signs in as before, and a session from before goes on", async (
   try {
     sound(started.db);
     const file_ = (cookie: string) =>
-      fetch(`${started.at}/file/${FILE}?doc=notes`, { headers: { cookie: `session=${cookie}` } });
+      fetch(`${started.at}/file/file:${FILE}?doc=notes`, { headers: { cookie: `session=${cookie}` } });
     // Sam's session opens what Sam sees, and one never begun opens nothing
     expect((await file_(session)).status).toBe(200);
     expect((await file_("a session never begun")).status).toBe(401);
@@ -735,7 +806,7 @@ test("an account signs in as before, and a session from before goes on", async (
       .split(";")[0]!
       .split("=")[1]!;
     expect((await file_(fresh)).status).toBe(200);
-    expect(started.db.query(`select member from member_session order by made`).all()).toEqual([
+    expect(started.db.query(`select member from catboat_session order by made`).all()).toEqual([
       { member: 2 },
       { member: 2 },
     ]);

@@ -55,7 +55,11 @@ const ran = (words: string) => expect.stringContaining(`${RUNS} ${words} Its doc
 // an assembly written is tried in a worker after its write is answered: a test waits for it
 const settled = async (on: Database = db) => {
   await Bun.sleep(5);
-  for (let i = 0; i < 200 && on.query(`select 1 from assembly where tried is null and approved is null`).get(); i++)
+  for (
+    let i = 0;
+    i < 200 && on.query(`select 1 from catboat_assembly where tried is null and approved is null`).get();
+    i++
+  )
     await Bun.sleep(5);
 };
 
@@ -92,7 +96,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
     read(1, "code")
       .filter((t) => t.sql)
       .map((t) => t.key),
-  ).toEqual(["member", "member_account", "member_link", "member_session"]);
+  ).toEqual(["member"]);
   // written again, by the person now, it is the same assembly, a version on: its code is what it says now
   s.write(1, edit(1, { code: { "page.css": "<p>hello</p>" } }));
   await settled();
@@ -140,15 +144,15 @@ test("approving is a person's, of the version shown; then every page has it", as
   await settled();
   expect(read(1, "code").filter((t) => t.code)).toEqual([{ key: "page.css", code: "<p>hello</p>" }]);
   expect([page(2), read(1, "assemblies")]).toEqual([["page.css"], []]);
-  expect(db.query(`select by, approver, turn, approved is not null a from assembly`).all()).toEqual([
+  expect(db.query(`select by, approver, turn, approved is not null a from catboat_assembly`).all()).toEqual([
     { by: 1, approver: 2, turn: 1, a: 1 },
   ]);
   // and for a day, what the last approved says it does is said to every member's page (todo 51)
   const change = () => read(2, "code").filter((t) => t.says);
   expect(change()).toEqual([{ key: 1, says: "hello, said better" }]);
-  db.run(`update assembly set approved = '2026-01-01T00:00:00Z' where id = 1`);
+  db.run(`update catboat_assembly set approved = '2026-01-01T00:00:00Z' where id = 1`);
   expect(change()).toEqual([]);
-  db.run(`update assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') where id = 1`);
+  db.run(`update catboat_assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') where id = 1`);
 });
 
 test("its migrations come first, then its styles, and what is run last", async () => {
@@ -210,7 +214,7 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
   // each is the copy's own: told only where it is one, refused in words its SQL says
   const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
     select raise(abort, 'every link is the copy''s') where not exists (select 1 from guest where token not glob 'copy.*')
-      and not exists (select 1 from member_link where token not glob 'copy.*');
+      and not exists (select 1 from catboat_link where token not glob 'copy.*');
     select raise(abort, 'one is not') where 1;
     end; insert into ask values (1);`;
   const tried = async (sql: string) => {
@@ -255,11 +259,11 @@ test("review 016: on a sealed store, a copy's links are sealed too, and open to 
   const made = members(on, w.sql, { root: "foo", secret: "a key" });
   const t = catboat(on, "a key");
   w.serve(t, made);
-  // something sealed by the store's secret, kept where no link is
-  on.run(`create table kept (sealed); insert into kept values (seal('a secret thing'))`);
+  // something encrypted by the store's secret, kept where no link is
+  on.run(`create table kept (sealed); insert into kept values (encrypt('a secret thing'))`);
   const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
-    select raise(abort, 'opens the copy''s') where (select unseal(token) from member_link) glob 'copy.*';
-    select raise(abort, 'opens the store''s') where (select unseal(sealed) from kept) is not null;
+    select raise(abort, 'opens the copy''s') where (select decrypt(token) from catboat_link) glob 'copy.*';
+    select raise(abort, 'opens the store''s') where (select decrypt(sealed) from kept) is not null;
     select raise(abort, 'opens neither'); end; insert into ask values (1);`;
   for (const [sql, said] of [
     [tell, "opens the copy's"],
@@ -295,7 +299,7 @@ test("written again, an assembly is tried again only if its code changed: what i
   s.write(AGENT, assembly({ "x.css": "p{}" }, "a look"));
   await settled();
   const { key: id } = last();
-  db.run(`update assembly set tried = 'It runs, as it did.' where id = ?`, [id]);
+  db.run(`update catboat_assembly set tried = 'It runs, as it did.' where id = ?`, [id]);
   s.write(AGENT, edit(id, { says: "a look, said again" }));
   await settled();
   expect([last().tried, last().version]).toEqual(["It runs, as it did.", 2]);
@@ -372,14 +376,14 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   await settled();
 
   // and should the store itself refuse what the copy let in, nothing of it is kept
-  db.run(`insert into assembly (says, by, tried, against)
-    values ('untried', 1, 'said so', (select coalesce(max(turn), 0) from assembly))`);
+  db.run(`insert into catboat_assembly (says, by, tried, against)
+    values ('untried', 1, 'said so', (select coalesce(max(turn), 0) from catboat_assembly))`);
   db.run(
-    `insert into assembly_code (assembly, name, code) values ((select max(id) from assembly), 'y.step.sql', 'select * from nope')`,
+    `insert into catboat_assembly_code (assembly, name, code) values ((select max(id) from catboat_assembly), 'y.step.sql', 'select * from nope')`,
   );
-  const id = (db.query(`select max(id) id from assembly`).get() as { id: number }).id;
+  const id = (db.query(`select max(id) id from catboat_assembly`).get() as { id: number }).id;
   expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe("y.step.sql: no such table: nope");
-  expect(db.query(`select approved from assembly where id = ?`).get(id)).toEqual({ approved: null });
+  expect(db.query(`select approved from catboat_assembly where id = ?`).get(id)).toEqual({ approved: null });
   s.write(1, edit(id, null));
 });
 
@@ -477,7 +481,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
       `It fails on a copy of the store: ${name === "x.sql" ? "its SQL" : name}: ${no_(word)}`,
     ]);
     // one tried before this was so is refused as it is approved
-    live.run(`update assembly set tried = 'It runs', fails = null where id = ?`, [key]);
+    live.run(`update catboat_assembly set tried = 'It runs', fails = null where id = ?`, [key]);
     expect(no(() => s.write(1, edit(key, { approved: 1, seen: fields.turn })))).toEndWith(no_(word));
     s.write(1, edit(key, null));
     await settled(live);
@@ -582,7 +586,7 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
   await settled();
   expect(read(1, "assemblies")).toEqual([]);
   // Sam approved the first: it is everyone's still, approved by nobody
-  expect(db.query(`select id from assembly where by is null or approver is null`).all()).toEqual([{ id: 1 }]);
+  expect(db.query(`select id from catboat_assembly where by is null or approver is null`).all()).toEqual([{ id: 1 }]);
   // and the door tells an agent of them
   const told = door(s, a.words);
   expect(assemblies.words.said).toContain("add_thing");
@@ -738,16 +742,16 @@ test("review 016: a doc said alone takes no write under another name; an assembl
     "nothing changed",
   );
   // and were one in the store untried, it isn't approved
-  db.run(`insert into assembly (says, by) values ('untried', 1)`);
-  const id = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
+  db.run(`insert into catboat_assembly (says, by) values ('untried', 1)`);
+  const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
   expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe(
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
-  db.run(`update assembly set against = (select max(turn) from assembly) where id = ?`, [id]);
+  db.run(`update catboat_assembly set against = (select max(turn) from catboat_assembly) where id = ?`, [id]);
   expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe(
     "it is being tried on a copy of the store: look again in a moment",
   );
-  db.run(`delete from assembly where id = ?`, [id]);
+  db.run(`delete from catboat_assembly where id = ?`, [id]);
 });
 
 test("nothing approved, there is nothing to take back", async () => {
@@ -800,15 +804,15 @@ test("an assembly is tried for what it breaks of the web components there, not w
   await settled(on);
   // one broken already, as a store from before may hold, is no other assembly's fault
   on.run(
-    `insert into assembly_code (assembly, name, code) values (1, 'old.js', 'import "./gone.js";');
-     insert into assembly_live (name, assembly) values ('old.js', 1)`,
+    `insert into catboat_assembly_code (assembly, name, code) values (1, 'old.js', 'import "./gone.js";');
+     insert into catboat_assembly_live (name, assembly) values ('old.js', 1)`,
   );
   t.write(1, assembly({ "new.css": "p{}" }));
   await settled(on);
   expect(await tried()).toStartWith(RUNS);
   // and a circle there already hides no new one through the same web component (review 020)
-  on.run(`insert into assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
-    insert into assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
+  on.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
+    insert into catboat_assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
   t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
   await settled(on);
   expect(await tried()).toBe(
@@ -822,7 +826,7 @@ test("review 010: on a store whose links are sealed, an assembly's steps read th
   const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
   const t = catboat(sealed, "a long key, said once");
   w.serve(t, r);
-  t.write(1, assembly({ "links.step.sql": "create table seen as select unseal(token) link from member_link" }));
+  t.write(1, assembly({ "links.step.sql": "create table seen as select decrypt(token) link from catboat_link" }));
   await settled(sealed);
   expect(t.open(1, "assemblies")[0]!.fields!.tried).toStartWith("It runs");
 });
@@ -844,7 +848,7 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   } as unknown as Parameters<typeof t.websocket.message>[0];
   const say = (m: object) => t.websocket.message(ws, JSON.stringify(m));
   const row = (key: number, me: Who = 1) => t.read(me, "assemblies").find((x) => x.key === key)?.fields ?? {};
-  const live = () => on.query(`select name, assembly from assembly_live`).all();
+  const live = () => on.query(`select name, assembly from catboat_assembly_live`).all();
   // two proposals for one page: A, then B
   t.write(1, assembly({ "home-page.js": "/* pdb */" }, "A"));
   t.write(1, assembly({ "home-page.js": "/* desk */" }, "B"));
@@ -919,9 +923,8 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
 test("todo 222: styles and scripts stand in the order their names came in: in Try, to a guest, and in a store from before", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
-  const app = `drop view if exists link;
-    create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null
-      union all select 'guest 2', 'guest/2', null union all select 'guest 3', 'guest/3', null;`;
+  const app = `create view link (token, who, agent) as select * from member_links union all select 'a guest', 'guest/1', 0
+      union all select 'guest 2', 'guest/2', 0 union all select 'guest 3', 'guest/3', 0;`;
   const start = () => {
     const w = assemblies(on, app);
     const made = members(on, w.sql, { root: "foo" });
@@ -965,8 +968,15 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
     .query<{ type: string; name: string }, []>(`select type, name from sqlite_master where type in ('view', 'trigger')`)
     .all())
     on.run(`drop ${type} if exists "${name}"`);
-  on.run(`alter table assembly_live drop column since;
-    delete from catboat_forward where name = 'what is everyone''s keeps the turn its name came in'`);
+  on.run(`alter table catboat_assembly rename to assembly;
+    alter table catboat_assembly_code rename to assembly_code;
+    alter table catboat_assembly_live rename to assembly_live;
+    alter table catboat_assembly_seen rename to assembly_seen;
+    alter table assembly_live drop column since;
+    delete from catboat_forward where name in (
+      'what is everyone''s keeps the turn its name came in',
+      'catboat''s own assembly tables are catboat_*'
+    )`);
   t = start();
   expect(order(t.read(1, "code"))).toEqual(["a.css", "z.css", "a.js", "z.js"]);
   // four pages open are asked together, and each is told the new style after the styles, and the new script after
@@ -1102,9 +1112,9 @@ test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a ren
       (1, 'a.css', 'a{}'), (1, 'z.css', 'z{}'), (2, 'm.css', 'm{}'), (3, 'a.css', '');
     insert into assembly_live (name, assembly) values ('z.css', 1), ('m.css', 2);`);
   const { order, approve } = started(on);
-  expect(on.query(`select name, since from assembly_code where code = '' and since is not null`).all()).toEqual([
-    { name: "a.css", since: 0 },
-  ]);
+  expect(on.query(`select name, since from catboat_assembly_code where code = '' and since is not null`).all()).toEqual(
+    [{ name: "a.css", since: 0 }],
+  );
   // what is everyone's stands by name, as a fresh page drew it then
   expect(order()).toEqual(["m.css", "z.css"]);
   // taken back, a.css is where every name stood: by name, first
@@ -1135,8 +1145,8 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ closed: "nobody" }]);
   // a guest, by an app's own link (a customer's), is no member: they try nothing (review 023)
   const links = (more: string) =>
-    db.run(`drop view link; create view link (token, who, label) as select * from member_links${more}`);
-  links(` union all select 'guest', 'customer/1', null`);
+    db.run(`drop view link; create view link (token, who, agent) as select * from member_links${more}`);
+  links(` union all select 'guest', 'customer/1', 0`);
   s.websocket.message(socket("guest"), JSON.stringify({ try: 1, open: "notes" }));
   expect(heard()).toEqual([{ try: 1, no: "an assembly is tried by a member" }]);
   links("");
@@ -1181,7 +1191,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
   const kept = `${require("node:os").tmpdir()}/catboat-try-${process.pid}`;
   const file = files(s, folder(kept))["/file/:name"];
-  const read = async (p: string, name = `${"0".repeat(64)}.png`) => {
+  const read = async (p: string, name = `file:${"0".repeat(64)}.png`) => {
     const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), { params: { name } });
     return (await file(req as any)).status;
   };
@@ -1208,7 +1218,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   await Bun.write(`${kept}/${shown}`, "a picture");
   say({ try: id, doc: "notes", kind: "a-note", fields: { text: `file:${shown}` }, mark: 3 });
   heard();
-  expect([await read(pass, shown), s.holds(1, "notes", `file:${shown}`)]).toEqual([200, false]);
+  expect([await read(pass, `file:${shown}`), s.holds(1, "notes", `file:${shown}`)]).toEqual([200, false]);
   const put = new Request(`http://localhost/file/x.txt?pass=${pass}`, { method: "PUT", body: "x" });
   expect((await file(Object.assign(put, { params: { name: "x.txt" } }) as any)).status).toBe(403);
   // another page of the same person's has a copy of its own, without what was written in this one's
@@ -1278,8 +1288,10 @@ test("a store from before assemblies is brought forward: each name written an as
     insert into view_try values (1, 'b.js', 5);`);
   const w = assemblies(old, sql);
   members(old, w.sql, { root: "foo" });
-  expect(old.query(`select name, assembly from assembly_live`).all()).toEqual([{ name: "page.html", assembly: 2 }]);
-  expect(old.query(`select id, turn from assembly`).all()).toEqual([
+  expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
+    { name: "page.html", assembly: 2 },
+  ]);
+  expect(old.query(`select id, turn from catboat_assembly`).all()).toEqual([
     { id: 1, turn: 1 },
     { id: 2, turn: 2 },
     { id: 3, turn: 3 },
@@ -1300,7 +1312,9 @@ test("a store from before assemblies, its document reading its code, is brought 
   members(old, sql, { root: "foo" });
   const w = assemblies(old, sql);
   const made = members(old, w.sql, { root: "foo" });
-  expect(old.query(`select name, assembly from assembly_live`).all()).toEqual([{ name: "page.html", assembly: 1 }]);
+  expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
+    { name: "page.html", assembly: 1 },
+  ]);
   // a page's html the library took then, and takes no more, is left over, to be written as a web component and
   // taken away
   const t = catboat(old);
@@ -1404,7 +1418,7 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
   t.write(1, assembly({ "x.js": "let (" }));
   t.write(1, assembly({ "y.css": "p {}" }));
   await settled(on);
-  const fails = () => on.query(`select id, fails from assembly order by id`).all();
+  const fails = () => on.query(`select id, fails from catboat_assembly order by id`).all();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
     { id: 2, fails: null },
@@ -1414,8 +1428,15 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
     `select type, name from sqlite_master where type in ('view', 'trigger')`,
   );
   for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name}"`);
-  on.run(`alter table assembly drop column fails;
-    delete from catboat_forward where name = 'an assembly says it failed apart from its words'`);
+  on.run(`alter table catboat_assembly rename to assembly;
+    alter table catboat_assembly_code rename to assembly_code;
+    alter table catboat_assembly_live rename to assembly_live;
+    alter table catboat_assembly_seen rename to assembly_seen;
+    alter table assembly drop column fails;
+    delete from catboat_forward where name in (
+      'an assembly says it failed apart from its words',
+      'catboat''s own assembly tables are catboat_*'
+    )`);
   t = start();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
@@ -1437,8 +1458,7 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
 test("a bearer who isn't a member reads the web components and styles, which draw their page: not the migrations", async () => {
   const on = new Database(":memory:");
   // an app with a link of its own besides its members': a guest's
-  const app = `drop view if exists link;
-    create view link (token, who, label) as select * from member_links union all select 'a guest', 'guest/1', null;`;
+  const app = `create view link (token, who, agent) as select * from member_links union all select 'a guest', 'guest/1', 0;`;
   const w = assemblies(on, app);
   const made = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
@@ -1475,8 +1495,7 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const app = `create table if not exists note (id integer primary key, text);
-    drop view if exists link;
-    create view link (token, who, label) as select * from member_links union all select 'cust', 'customer/1', null;`;
+    create view link (token, who, agent) as select * from member_links union all select 'cust', 'customer/1', 0;`;
   const w = assemblies(on, app);
   const made = members(on, w.sql, { root: "foo" });
   on.run(`insert into note values (1, 'kept')`);
@@ -1489,7 +1508,8 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   await settled(on);
   t.write(1, assembly({ "tidy.step.sql": "delete from note;", "b.css": "b{}" }, "waiting"));
   await settled(on);
-  const waitingCode = () => on.query(`select name, code from assembly_code where assembly = 2 order by name`).all();
+  const waitingCode = () =>
+    on.query(`select name, code from catboat_assembly_code where assembly = 2 order by name`).all();
   const before = waitingCode();
   // todo 240: a non-member's add or undo changes nothing and injects nothing into assembly 2
   expect(no(() => t.write("customer/1", assembly({ "evil.js": "alert(1)" })))).toBe("nothing changed");
@@ -1513,8 +1533,10 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   // multi-file write and multi-file undo on id > 1 attach every file to the new assembly, never an earlier one
   t.write(1, assembly({ "m1.css": "a{}", "m2.css": "b{}", "m3.css": "c{}" }, "multi"));
   await settled(on);
-  const multiId = on.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-  expect(on.query(`select assembly, name from assembly_code where name like 'm%.css' order by name`).all()).toEqual([
+  const multiId = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+  expect(
+    on.query(`select assembly, name from catboat_assembly_code where name like 'm%.css' order by name`).all(),
+  ).toEqual([
     { assembly: multiId, name: "m1.css" },
     { assembly: multiId, name: "m2.css" },
     { assembly: multiId, name: "m3.css" },
@@ -1523,8 +1545,10 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   await settled(on);
   t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
   await settled(on);
-  const undoId = on.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-  expect(on.query(`select assembly, name from assembly_code where assembly = ? order by name`).all(undoId)).toEqual([
+  const undoId = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+  expect(
+    on.query(`select assembly, name from catboat_assembly_code where assembly = ? order by name`).all(undoId),
+  ).toEqual([
     { assembly: undoId, name: "m1.css" },
     { assembly: undoId, name: "m2.css" },
     { assembly: undoId, name: "m3.css" },
@@ -1534,9 +1558,9 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   // approving a pre-stamped assembly still enforces made()'s FK, page-doc, and error-redaction guards on the live store
   const stamp = (code: Record<string, string>) => {
     t.write(1, assembly(code));
-    const key = on.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-    on.run(`update assembly set tried = 'It runs', fails = null where id = ?`, [key]);
-    return { key, turn: on.query<{ t: number }, []>(`select max(turn) t from assembly`).get()!.t };
+    const key = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+    on.run(`update catboat_assembly set tried = 'It runs', fails = null where id = ?`, [key]);
+    return { key, turn: on.query<{ t: number }, []>(`select max(turn) t from catboat_assembly`).get()!.t };
   };
   for (const [code, want] of [
     [
@@ -1622,7 +1646,9 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   t2.write(1, assembly({ "x.css": "x{}" }, "other"));
   await Promise.all([settled(on), settled(other)]);
   const rows = on
-    .query<{ id: number; tried: string; fails: number | null }, []>(`select id, tried, fails from assembly order by id`)
+    .query<{ id: number; tried: string; fails: number | null }, []>(
+      `select id, tried, fails from catboat_assembly order by id`,
+    )
     .all();
   expect(rows[0]).toEqual({
     id: 1,
@@ -1654,30 +1680,30 @@ test("review 043: a trial that never ends is killed in its child process, Try re
     assembly(
       {
         "a.sql": "create view doc_ok (who, doc, kind, key, fields) as select 1, 'ok', 'a-row', 1, '{}';",
-        "b.step.sql": "update assembly_code set code = 'pragma user_version = 1;' where name = 'a.sql';",
+        "b.step.sql": "update catboat_assembly_code set code = 'pragma user_version = 1;' where name = 'a.sql';",
       },
       "mutates-code",
     ),
   );
   await settled(on);
   const leakRow = on
-    .query<{ tried: string; fails: number }, []>(`select tried, fails from assembly where id = 3`)
+    .query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 3`)
     .get()!;
   expect(leakRow.fails).toBe(1);
   expect(leakRow.tried).not.toContain("topsecret");
   expect(leakRow.tried).toContain("'…'");
   const mutRow = on
-    .query<{ tried: string; fails: number }, []>(`select tried, fails from assembly where id = 4`)
+    .query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 4`)
     .get()!;
   expect(mutRow.fails).toBe(1);
   expect(mutRow.tried).toContain("an assembly doesn't say `pragma`");
   // defense-in-depth: a pre-stamped failing assembly still fails safely inside Try's copyFor
-  on.run(`update assembly set tried = 'It runs', fails = null where id = 4`);
+  on.run(`update catboat_assembly set tried = 'It runs', fails = null where id = 4`);
   t.websocket.message(ws, JSON.stringify({ try: 4, open: "ok" }));
   expect(out.splice(0)[0].no).toContain("an assembly doesn't say `pragma`");
   t.websocket.close(ws);
   // a restart with the untried hanging assembly in the store returns immediately and kills it in a child process
-  on.run(`update assembly set tried = null, fails = null where id = 1`);
+  on.run(`update catboat_assembly set tried = null, fails = null where id = 1`);
   const t0 = performance.now();
   const w3 = assemblies(on, "", { timeout: 120 });
   const made3 = members(on, w3.sql, { root: "foo" });
@@ -1686,7 +1712,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   expect(performance.now() - t0).toBeLessThan(80);
   await settled(on);
   expect(
-    on.query<{ tried: string; fails: number }, []>(`select tried, fails from assembly where id = 1`).get(),
+    on.query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 1`).get(),
   ).toEqual({
     tried: "It fails on a copy of the store: it didn't end in 0.12 seconds",
     fails: 1,

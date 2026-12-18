@@ -28,7 +28,7 @@ const readEveryones = (store: Database) =>
   Object.fromEntries(
     store
       .query<{ name: string; code: string }, []>(
-        `select l.name, c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name
+        `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
          order by l.name`,
       )
       .all()
@@ -38,7 +38,7 @@ const readEveryones = (store: Database) =>
 const readStepped = (store: Database) =>
   store
     .query<{ name: string }, []>(
-      `select c.name from assembly a join assembly_code c on c.assembly = a.id
+      `select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
        where a.approved is not null and c.name glob '*.step.sql' and c.code <> '' order by a.turn, c.name`,
     )
     .all()
@@ -46,7 +46,7 @@ const readStepped = (store: Database) =>
 
 const readStanding = (store: Database) =>
   store
-    .query<{ name: string }, []>(`select name from assembly_live order by since, name`)
+    .query<{ name: string }, []>(`select name from catboat_assembly_live order by since, name`)
     .all()
     .map((c) => c.name);
 

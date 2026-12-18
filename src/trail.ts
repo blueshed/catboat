@@ -1,5 +1,5 @@
 // Audit trail: a record of who changed what, and by which hand, kept in the same transaction as each write.
-// `trail(db, sql)` puts its table before the app's own SQL (so the app or an assembly can query `trail_entry`
+// `trail(db, sql)` puts its table before the app's own SQL (so the app or an assembly can query `catboat_trail`
 // directly) and its default read-only views (`auditors`, `trail`, `doc_trail`) after; `serve(s)` records every write
 // that changes the store and runs any configured retention sweep.
 //
@@ -9,7 +9,8 @@
 import type { Database } from "bun:sqlite";
 
 import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
-import type { SQL } from "./members.ts";
+import { forward, has } from "./forward.ts";
+import { dropViews, type SQL } from "./members.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 
@@ -29,7 +30,7 @@ export type TrailOptions = {
 type Hand = { by: number | null; by_name: string | null; via: string | null };
 
 /** How a write's `fields` are kept: an assembly's `code` is summarized as its file names (the code itself is already
- * in `assembly_code`), and anything past `maxFields` bytes is kept by its size and keys. */
+ * in `catboat_assembly_code`), and anything past `maxFields` bytes is kept by its size and keys. */
 function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
   if (w.fields == null) return null;
   const given = redact ? redact(w) : undefined;
@@ -59,6 +60,13 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   const own = typeof sql === "string" ? () => sql : sql;
   const views = rules.replace("limit 200", `limit ${limit}`);
 
+  // rename 0.3.x `trail_entry` to `catboat_trail` before ensuring the current table
+  forward(db)("catboat's own trail table is catboat_trail", () => {
+    if (!has(db, "trail_entry") || has(db, "catboat_trail")) return;
+    dropViews(db);
+    db.run(`drop index if exists trail_entry_doc; drop index if exists trail_entry_who;
+      alter table trail_entry rename to catboat_trail`);
+  });
   // ensure the table exists even when `trail` is used directly without `members`/`app`
   db.run(tables);
 
@@ -67,23 +75,23 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   /** Whose hand made a write, snapshotted before the write runs so history survives link rotation and removal. */
   function hand(me: Who): Hand {
     const keys = both(me);
+    const hasAgents = db
+      .query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'catboat_agent_name'`)
+      .get();
+    const via = hasAgents
+      ? (db
+          .query<{ name: string }, [Who, string]>(`select name from catboat_agent_name where who in (?1, ?2) limit 1`)
+          .get(...keys)?.name ?? null)
+      : null;
     const hasAsks = db.query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'asks'`).get();
     if (hasAsks) {
       const m = db
-        .query<{ by: number; by_name: string; via: string | null }, [Who, string]>(
-          `select a.member by, m.name by_name,
-             (select label from link where who in (?1, ?2) and label is not null limit 1) via
-           from asks a join member m on m.id = a.member where a.who in (?1, ?2) limit 1`,
+        .query<{ by: number; by_name: string }, [Who, string]>(
+          `select a.member by, m.name by_name from asks a join member m on m.id = a.member where a.who in (?1, ?2) limit 1`,
         )
         .get(...keys);
-      if (m) return m;
+      if (m) return { ...m, via };
     }
-    const via =
-      db
-        .query<{ label: string }, [Who, string]>(
-          `select label from link where who in (?1, ?2) and label is not null limit 1`,
-        )
-        .get(...keys)?.label ?? null;
     return { by: null, by_name: null, via };
   }
 
@@ -92,12 +100,12 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     if (!keep) return 0;
     let removed = 0;
     if (keep.days != null)
-      removed += db.run(`delete from trail_entry where at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)`, [
+      removed += db.run(`delete from catboat_trail where at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)`, [
         `-${keep.days} days`,
       ]).changes;
     if (keep.rows != null)
       removed += db.run(
-        `delete from trail_entry where id not in (select id from trail_entry order by id desc limit ?)`,
+        `delete from catboat_trail where id not in (select id from catboat_trail order by id desc limit ?)`,
         [keep.rows],
       ).changes;
     if (removed > 0) server?.changed();
@@ -112,7 +120,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     serve(s: Catboat) {
       server = s;
       const put = db.query(
-        `insert into trail_entry (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       // one prepared query per doc view to learn an add's key by what newly appears to the writer
       type KeyQuery = ReturnType<typeof db.query<{ key: string | number }, [Who, string, string, string]>>;

@@ -31,7 +31,7 @@ function start(file = ":memory:", people = 1) {
 }
 /** How many open docs are told what they read now: the rev each was last told, beside the writer's. */
 const caught = (db: Database) => {
-  const revs = db.query<{ rev: string }, []>(`select rev from heard where doc = 'list'`).values().flat();
+  const revs = db.query<{ rev: string }, []>(`select rev from catboat_heard where doc = 'list'`).values().flat();
   return revs.filter((r) => r === revs[0]).length;
 };
 afterEach(() => void jest.useRealTimers());
@@ -138,7 +138,7 @@ test("a view remade smaller, or taken away, while many docs of it are behind: ea
   db.run(`drop view doc_two`);
   s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "rice milk" } });
   while (s.behind()) await Bun.sleep(0);
-  expect(db.query(`select count(*) n from heard where doc = 'two' and rev = '0'`).get()).toEqual({ n: 40 });
+  expect(db.query(`select count(*) n from catboat_heard where doc = 'two' and rev = '0'`).get()).toEqual({ n: 40 });
 });
 
 test("a doc opened again on another page, while its first page is behind: the first is told first", () => {
@@ -150,7 +150,9 @@ test("a doc opened again on another page, while its first page is behind: the fi
   s.open(2, "list");
   // what the first page is kept as is told it, before the second's is made anew
   expect(
-    runs.mock.calls.some(([sql, args]) => /update heard set rev/.test(String(sql)) && (args as unknown[])[1] === 2),
+    runs.mock.calls.some(
+      ([sql, args]) => /update catboat_heard set rev/.test(String(sql)) && (args as unknown[])[1] === 2,
+    ),
   ).toBe(true);
   runs.mockRestore();
   expect(s.behind()).toBe(38);

@@ -29,7 +29,7 @@ export class AMember extends Thing {
     const words = this.$("words");
     const field = this.$<HTMLInputElement>("name");
     words.addEventListener("click", () => this.copy());
-    this.$("replace").addEventListener("click", () => this.write({ path: "" }));
+    this.$("replace").addEventListener("click", () => this.write({ replace: 1 }));
     // my name is changed in a field that takes its place while I type
     const naming = (on: boolean) => ((field.hidden = !on), (words.hidden = on));
     this.$("rename").addEventListener("click", () => {

@@ -5,7 +5,7 @@
 - [The members](#the-members)
 - [Members as the app's own people](#members-as-the-apps-own-people)
 - [Other links](#other-links)
-- [Sealed links](#sealed-links)
+- [Encrypted links](#encrypted-links)
 - [Agents](#agents)
 - [The door's words](#the-doors-words)
 
@@ -38,33 +38,38 @@ empty. An app whose people are its members (lists) needs nothing more; what an a
 
 An app's own link (a customer's, a guest's) belongs to a who that isn't a member:
 
-- Give its table a `token` column: `token unique default (seal(lower(hex(randomblob(16)))))`.
-- Make `link` again (after `drop view if exists link`), with its own rows added:
+- Give its table a `token` column, and encrypt it when inserting in the trigger:
+  `encrypt(lower(hex(randomblob(16))))` (in an encrypted store, temp triggers refuse plaintext writes to every table
+  behind `link`).
+- Define `link (token, who, agent)` in your SQL (no `drop view if exists link` needed — catboat defines the default
+  `link` view last if your SQL didn't define one), with `agent = 0` for guest links so they never open `/mcp/:link`:
 
 ```sql
-create view link (token, who, label) as
-select token, who, label from member_links
+create view link (token, who, agent) as
+select token, who, agent from member_links
 union all
-select token, 'customer/' || id, null from customer;
+select token, 'customer/' || id, 0 from customer;
 ```
 
 - Its who is `customer/VINET`. Give it docs of its own (Northwind's `customer`), and a page that carries its
   link (`carried: true`).
-- Say a link with `unseal(token)`: `'/customer?link=' || unseal(c.token)`.
-- Tell an agent no link: `'path', iif(u.who glob 'agent/*', null, …)`.
+- Say a link with `decrypt(token)`: `'/customer?link=' || decrypt(c.token)`.
+- Tell an agent no link by checking `agent`, never by pattern-matching `who`: `'path', iif(u.agent, null, …)`.
 - No link is `anyone`'s, the who a public file is said to ([query](query.md#a-docs-view)): one said to be opens nothing.
-- `s.who(link)` asks whose a person's or a customer's link is. `s.who(link, true)` asks for an agent's link. Each
-  kind of link opens only its own way in.
+- `s.who(link)` asks whose a person's or a customer's link is (`agent = 0`). `s.who(link, true)` asks for an agent's
+  link (`agent = 1`). Each kind of link opens only its own way in.
+- To rotate a member's or agent's link, write `{ replace: 1 }` (`path` is read-only).
 
-## Sealed links
+## Encrypted links
 
-Say a secret (`LINK_KEY`, which `app` reads) to keep links sealed: `app(db, sql)` gives the members and catboat
+Say a secret (`LINK_KEY`, which `app` reads) to keep links encrypted: `app(db, sql)` gives the members and catboat
 the same one. Then a copy of the store, without the secret, opens nothing.
 
-- `seal()` and `unseal()` are SQL functions with or without a secret. With no secret, they give back what they are given.
-- A secret said for the first time seals every link the `link` view says, where it stands (its table's `token`):
-  a member's, and the app's own. The app seals nothing by hand.
-- Once a store is sealed, every start needs that secret, and says so for any link it doesn't open.
+- `encrypt()` and `decrypt()` are SQL functions with or without a secret. With no secret, they give back what they are
+  given, and `plain()` strips them when installing views and triggers so an unencrypted database stays plain SQLite.
+- A secret said for the first time encrypts every link the `link` view says, where it stands (its table's `token`):
+  a member's, and the app's own. Temp triggers on every table behind `link` refuse unencrypted inserts or updates.
+- Once a store is encrypted, every start needs that secret, and says so for any link it doesn't open.
 
 ## Agents
 

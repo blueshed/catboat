@@ -421,8 +421,9 @@ test("12: Ana's agent rings in an order through the door, and its write to fire 
   expect(
     (await ana.say({ doc: "members", kind: "a-link", key: link.key, fields: { name: "pos-bot" } })).fields!.name,
   ).toBe("pos-bot");
-  const replaced = await ana.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
-  const newLink = replaced.find((m) => m.fields !== null)!;
+  const newLink = await ana.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
+  expect(newLink.key).toBe(link.key);
+  expect(newLink.fields!.path).not.toBe(link.fields!.path);
   expect(await bot("list_docs")).toEqual({ no: "That link opens nothing." });
   expect((await ana.say({ doc: "members", kind: "a-link", key: newLink.key, fields: null })).fields).toBeNull();
 });
@@ -594,7 +595,7 @@ test("counts, voiding, dual roles, and every refusal in §5", async () => {
     doc: "members",
     no: "you name only yourself",
   });
-  expect(await ana.say({ doc: "members", kind: "a-member", key: 1, fields: { path: "" } })).toEqual({
+  expect(await ana.say({ doc: "members", kind: "a-member", key: 1, fields: { replace: 1 } })).toEqual({
     doc: "members",
     no: "the first link is ROOT_TOKEN",
   });
@@ -613,7 +614,7 @@ test("counts, voiding, dual roles, and every refusal in §5", async () => {
   expect(firedBySam.some((m) => m.kind === "a-ticket" && m.key === o3.key && m.fields!.status === "fired")).toBe(true);
   await ben.next(3);
   await ana.next(5);
-  const replaced = await ana.say({ doc: "members", kind: "a-member", key: 4, fields: { path: "" } });
+  const replaced = await ana.say({ doc: "members", kind: "a-member", key: 4, fields: { replace: 1 } });
   expect(replaced.fields!.path).not.toBe(sams.path);
   expect((await sam.closed).code).toBe(4401);
   await ana.next(); // Sam left
@@ -685,7 +686,7 @@ test("a store from when the café's members were its own is brought forward: rol
   // a customer's link opens their order still, and nothing in the store says it
   expect(await (await fetch(`${at}/order?link=cust-tok`)).text()).toContain(`label="Window"`);
   expect(db.query(`select count(*) n from orders where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
-  expect(db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect(db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
   // Ana's agent rings as it did; and an order opened now has a link of its own, sealed, though the old
   // table would have kept one as it is
   const bot = async (name: string, args: object) =>
@@ -747,7 +748,7 @@ test("a key said for the first time seals a customer's link where it stands, and
   const sealed = cafe(file, 0, "foo", "a key");
   expect([
     sealed.db.query<{ sealed: number }, []>(`select token like 'sealed.%' sealed from orders`).get()!.sealed,
-    sealed.db.query<{ who: string }, [string]>(`select who from link where token = seal(?)`).get(token)!.who,
+    sealed.db.query<{ who: string }, [string]>(`select who from link where token = encrypt(?)`).get(token)!.who,
   ]).toEqual([1, "order/1"]);
   sealed.server.stop(true);
   sealed.db.close();

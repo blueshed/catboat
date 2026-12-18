@@ -16,7 +16,7 @@ const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySele
 const all = <T extends HTMLElement = HTMLElement>(q: string) => [...document.querySelectorAll<T>(q)];
 
 beforeAll(async () => {
-  const { token } = db.query<{ token: string }, []>(`select unseal(token) token from deck where id = 3`).get()!;
+  const { token } = db.query<{ token: string }, []>(`select decrypt(token) token from deck where id = 3`).get()!;
   enter(`http://localhost:${server.port}/deck?link=${token}`);
   const html = await Bun.file(new URL("../../examples/japan/deck.html", import.meta.url)).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("<script"));

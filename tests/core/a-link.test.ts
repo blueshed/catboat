@@ -39,7 +39,7 @@ test("a link made for an agent: its name copies it, its day ends it, ↻ replace
   until_.value = "";
   until_.dispatchEvent(new Event("change"));
   part(link, "replace").click();
-  expect(asked).toEqual([{ until: "2027-01-31T23:59:59Z" }, { until: null }, { path: "" }]);
+  expect(asked).toEqual([{ until: "2027-01-31T23:59:59Z" }, { until: null }, { replace: 1 }]);
 
   part(link, "drop").click();
   expect(part(link, "asks").textContent).toBe("Delete the link “claude”? An agent using it is shut out.");

@@ -1,6 +1,6 @@
 // Signing in with an account of another's (Google's, as it might be), where AUTH names a sign-in: its routes prove
 // whose account someone has, and end by naming it; catboat keeps the session. A session is a row of the store
-// (`member_session`) and a cookie that holds a random value whose hash the row keeps, so a copy of the store opens
+// (`catboat_session`) and a cookie that holds a random value whose hash the row keeps, so a copy of the store opens
 // nothing. It ends when its row goes: signed out, its days past, its member removed, or their link replaced, which
 // signs them out everywhere. An account becomes a member's when their invitation, their own link, is opened before
 // they sign in.
@@ -30,15 +30,15 @@ const hash = (value: string) => createHash("sha256").update(value).digest("base6
 export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Provider {
   const { seal } = seals(db);
   const whose = db.query<{ member: number }, [string, number]>(
-    `select member from member_session where token = ? and made > ?`,
+    `select member from catboat_session where token = ? and made > ?`,
   );
   const bound = db.query<{ member: number }, [string, string]>(
-    `select member from member_account where issuer = ? and subject = ?`,
+    `select member from catboat_account where issuer = ? and subject = ?`,
   );
   // a person's own link that opens (`member_links` says whose, and none past its end), whose member has no account
-  // yet: an agent's, or an agent member's own, has a label, and signs in by no account
+  // yet: an agent's, or an agent member's own, has agent = 1, and signs in by no account
   const invitee = db.query<{ who: number }, [string]>(
-    `select who from member_links where token = ? and label is null and who not in (select member from member_account)`,
+    `select who from member_links where token = ? and agent = 0 and who not in (select member from catboat_account)`,
   );
   const set = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
@@ -60,11 +60,11 @@ export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Prov
     if (who == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
     if (had == null)
-      db.run(`insert into member_account (issuer, subject, member) values (?, ?, ?)`, [issuer, subject, who]);
+      db.run(`insert into catboat_account (issuer, subject, member) values (?, ?, ?)`, [issuer, subject, who]);
     const session = randomBytes(32).toString("base64url");
     // what is past its days is let go as another begins
-    db.run(`delete from member_session where made <= ?`, [Date.now() - days * DAY]);
-    db.run(`insert into member_session (token, member, made) values (?, ?, ?)`, [hash(session), who, Date.now()]);
+    db.run(`delete from catboat_session where made <= ?`, [Date.now() - days * DAY]);
+    db.run(`insert into catboat_session (token, member, made) values (?, ?, ?)`, [hash(session), who, Date.now()]);
     req.cookies.delete({ name: "invited", path: "/" });
     set(req, "session", session, days * DAY);
     return new Response(null, { status: 302, headers: { location: "/" } });
@@ -76,7 +76,7 @@ export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Prov
   return {
     cookie: "session",
     who: (session) => whose.get(hash(session), Date.now() - days * DAY)?.member ?? null,
-    out: (session) => void db.run(`delete from member_session where token = ?`, [hash(session)]),
+    out: (session) => void db.run(`delete from catboat_session where token = ?`, [hash(session)]),
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */

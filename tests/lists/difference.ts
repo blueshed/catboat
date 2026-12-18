@@ -40,7 +40,7 @@ async function run(c: Case) {
       `insert into member (id, name, inviter) values (?, ?, ?) on conflict do update set name = excluded.name`,
     );
     const link = db.query(
-      `insert into member_link (token, who) values (seal(lower(hex(randomblob(16)))), ?) on conflict do nothing`,
+      `insert into catboat_link (token, member) values (encrypt(lower(hex(randomblob(16)))), ?) on conflict do nothing`,
     );
     const list = db.query(`insert into list (id, name, maker) values (?, ?, ?)`);
     const item = db.query(`insert into item (list, text) values (?, ?)`);
@@ -83,7 +83,7 @@ async function run(c: Case) {
   times.sort((a, b) => a - b);
   alls.sort((a, b) => a - b);
   // how many docs are open, each kept as a hash for each thing it says
-  const { docs } = db.query(`select count(*) docs from heard`).get() as { docs: number };
+  const { docs } = db.query(`select count(*) docs from catboat_heard`).get() as { docs: number };
   db.close();
   return { ...c, docs, told, ms: times[times.length >> 1]!, all: alls[alls.length >> 1]!, opening };
 }

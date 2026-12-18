@@ -1,7 +1,7 @@
 -- Who may read the trail by default: the first member, unless the app says `auditors (member)` of its own.
 create view if not exists auditors (member) as select 1;
 
--- Recent writes, newest first (`sort` = -id): read-only, bounded so the doc stays quick while `trail_entry` holds all.
+-- Recent writes, newest first (`sort` = -id): read-only, bounded so the doc stays quick while `catboat_trail` holds all.
 -- `fields` stays a JSON string (as an assembly's `code` does), so a logged payload never turns into child elements.
 create view trail (who, doc, kind, key, fields, sort) as
 select m.id, 'trail', 'a-write', e.id, json_object(
@@ -10,8 +10,8 @@ select m.id, 'trail', 'a-write', e.id, json_object(
     'op', e.op, 'doc', e.doc, 'kind', e.kind, 'target', e.key, 'fields', e.fields
   ), -e.id
   from member m
-  join (select * from trail_entry order by id desc limit 200) e
-  left join member_colour c on c.member = e.by
+  join (select * from catboat_trail order by id desc limit 200) e
+  left join catboat_member_colour c on c.member = e.by
   where not m.agent and m.id in (select member from auditors);
 
 -- The `trail` doc: as `trail` says it, unless the app says its own `doc_trail` (for per-doc rules, or to let agents read).

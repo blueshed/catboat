@@ -21,11 +21,10 @@ create view doc_notes (who, doc, kind, key, fields) as
   union all
   select 'guest/1', 'notes', 'a-note', n.id, json_object('text', n.text)
     from note n;
-drop view if exists link;
-create view link (token, who, label) as
-  select token, who, label from member_links
+create view link (token, who, agent) as
+  select token, who, agent from member_links
   union all
-  select 'guest-tok', 'guest/1', null;
+  select 'guest-tok', 'guest/1', 0;
 create trigger add_note instead of insert on doc_notes
 when new.doc = 'notes' and new.kind = 'a-note' begin
   insert into note (owner, text)
@@ -56,7 +55,7 @@ type Entry = {
   fields: string | null;
 };
 
-const entries = (db: Database) => db.query<Entry, []>(`select * from trail_entry order by id`).all();
+const entries = (db: Database) => db.query<Entry, []>(`select * from catboat_trail order by id`).all();
 
 test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", () => {
   const db = new Database(":memory:");
@@ -68,7 +67,7 @@ test("records add, edit, remove across human, agent link, agent member and guest
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Alice" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
   s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
-  const linkId = db.query<{ id: number }, []>(`select id from member_link where label = 'Writer'`).get()!.id;
+  const linkId = db.query<{ id: number }, []>(`select id from catboat_link where label = 'Writer'`).get()!.id;
   const alice = db.query<{ id: number }, []>(`select id from member where name = 'Alice'`).get()!.id;
   const bot = db.query<{ id: number }, []>(`select id from member where name = 'Bot'`).get()!.id;
   const agentWho = `agent/${linkId}`;
@@ -97,7 +96,7 @@ test("records add, edit, remove across human, agent link, agent member and guest
   expect(entries(db).length).toBe(before);
 
   // rotate the agent link and remove Alice: snapshots stay intact
-  s.write(1, { doc: "members", kind: "a-link", key: linkId, fields: { path: "" } });
+  s.write(1, { doc: "members", kind: "a-link", key: linkId, fields: { replace: 1 } });
   s.write(1, { doc: "members", kind: "a-member", key: alice, fields: null });
 
   const all = entries(db).slice(3, 9);
@@ -160,8 +159,7 @@ test("works without members (bare catboat with its own link view)", () => {
   const db = new Database(":memory:");
   db.run(`
     create table item (id integer primary key, name);
-    drop view if exists link;
-create view link (token, who, label) as select 't', 'a1', 'Helper';
+    create view link (token, who, agent) as select 't', 'a1', 1;
     create view doc_items (who, doc, kind, key, fields) as
       select 'a1', 'items', 'an-item', id, json_object('name', name) from item;
     create trigger add_item instead of insert on doc_items begin
@@ -173,7 +171,7 @@ create view link (token, who, label) as select 't', 'a1', 'Helper';
   t.serve(s);
   s.write("a1", { doc: "items", kind: "an-item", fields: { name: "tea" } });
   expect(entries(db).map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.fields])).toEqual([
-    ["a1", null, null, "Helper", "add", '{"name":"tea"}'],
+    ["a1", null, null, null, "add", '{"name":"tea"}'],
   ]);
   expect(t.sweep()).toBe(0);
   db.close();
@@ -203,8 +201,8 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   expect(JSON.parse(written.fields!)).toEqual({ says: "Add jots", code: ["jots.sql", "a-jot.js"] });
 
   // mark it tried and approve it: approval is logged inside made()'s transaction
-  const id = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-  db.run(`update assembly set tried = 'It runs.' where id = ?`, [id]);
+  const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+  db.run(`update catboat_assembly set tried = 'It runs.' where id = ?`, [id]);
   s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1, seen: 0 } });
   expect(entries(db).at(-1)!.fields).toBe('{"approved":1,"seen":0}');
 
@@ -217,8 +215,8 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
       code: { "bad.step.sql": `insert into nonexistent_table values (1);` },
     },
   });
-  const badId = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-  db.run(`update assembly set tried = 'It runs.', fails = null where id = ?`, [badId]);
+  const badId = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+  db.run(`update catboat_assembly set tried = 'It runs.', fails = null where id = ?`, [badId]);
   const countBefore = entries(db).length;
   expect(() =>
     s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approved: 1, seen: 1 } }),
@@ -277,7 +275,7 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   expect(s.read(bob, "trail").length).toBe(2);
 
   // age one row beyond 30 days, then sweep: removes old row + trims to 3 rows
-  db.run(`update trail_entry set at = '2020-01-01T00:00:00Z' where id = ?`, [all[0]!.id]);
+  db.run(`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = ?`, [all[0]!.id]);
   s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
   expect(t.sweep()).toBe(2);
   expect(entries(db).length).toBe(3);

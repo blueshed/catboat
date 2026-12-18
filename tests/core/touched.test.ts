@@ -7,6 +7,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { catboat, Unchanged } from "catboat";
+import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
@@ -15,6 +16,7 @@ import { health } from "../../src/touched.ts";
 
 function start() {
   const db = new Database(":memory:");
+  fileTables(db);
   members(db, sql, { root: "foo" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
@@ -36,7 +38,9 @@ function start() {
 
 /** What each doc someone has open reads now, beside what they were last told of it. */
 function behind(db: Database) {
-  const heard = db.query<{ who: number; doc: string; rev: string }, []>(`select who, doc, rev from heard`).all();
+  const heard = db
+    .query<{ who: number; doc: string; rev: string }, []>(`select who, doc, rev from catboat_heard`)
+    .all();
   return heard.filter(({ who, doc, rev: was }) => {
     const view = `doc_${doc.split("/")[0]}`;
     const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
@@ -133,6 +137,7 @@ test("a write by another connection to the store asks every open doc again, as n
   try {
     const db = new Database(file);
     db.run(`pragma journal_mode = wal`);
+    fileTables(db);
     members(db, sql, { root: "foo" });
     db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
     const s = catboat(db);
@@ -286,7 +291,7 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   const id = (db.query(`select id from item where text = 'milk'`).get() as { id: number }).id;
   // Sam, 2 in the view, said as words: one doc open, told as Root's write is
   expect(s.open("2", "list/1")).toEqual(s.read(2, "list/1"));
-  expect(db.query(`select n from heard where who = 2 and doc = 'list/1'`).get()).toEqual({ n: 2 });
+  expect(db.query(`select n from catboat_heard where who = 2 and doc = 'list/1'`).get()).toEqual({ n: 2 });
   expect(s.list("2")).toEqual(s.list(2));
   expect(s.holds("2", "list/1", "milk")).toBe(true);
   expect(
@@ -297,9 +302,9 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   // closed as a number, it is closed once; as words, again, and no longer open
   s.close(2, ["list/1"]);
   s.close("2", ["list/1"]);
-  expect(db.query(`select 1 from heard where who = 2 and doc = 'list/1'`).get()).toBeNull();
+  expect(db.query(`select 1 from catboat_heard where who = 2 and doc = 'list/1'`).get()).toBeNull();
   // an agent's who is words, and stays so
-  db.run(`insert into member_link (token, who, label) values (seal('a-token'), 1, 'claude')`);
+  db.run(`insert into catboat_link (token, member, label) values (encrypt('a-token'), 1, 'claude')`);
   const agent = s.who("a-token", true)!;
   expect([typeof agent, s.read(agent, "list/1")]).toEqual(["string", s.read(1, "list/1")]);
 });

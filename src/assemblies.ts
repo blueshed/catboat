@@ -28,6 +28,7 @@ import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./
 import type { Said } from "./door.ts";
 import { pass } from "./files.ts";
 import { forward, has, record } from "./forward.ts";
+import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
 import { begins } from "./sql.ts";
 import type { Outcome, Task } from "./try.ts";
@@ -55,9 +56,9 @@ function copy(db: Database, remake: Remake) {
     `select t.name from sqlite_master t join pragma_table_info(t.name) c on c.name = 'token' where t.type = 'table'`,
   );
   for (const { name } of kept.all())
-    it.run(`update "${name}" set token = seal('copy.' || lower(hex(randomblob(16)))) where token is not null`);
-  if (it.query(`select 1 from sqlite_master where type = 'table' and name = 'trail_entry'`).get())
-    it.run(`delete from trail_entry`);
+    it.run(`update "${name}" set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
+  if (it.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_trail'`).get())
+    it.run(`delete from catboat_trail`);
   return it;
 }
 
@@ -68,7 +69,7 @@ const written = (on: Database, words: string) => {
   return (
     on
       .query(
-        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from assembly_code where instr(code, ?1)`,
+        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from catboat_assembly_code where instr(code, ?1)`,
       )
       .get(quoted) != null
   );
@@ -276,17 +277,26 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     db.run(`update assembly_code set since = 0
       where code = '' and since is null and assembly in (select id from assembly where turn is not null)`);
   });
+  step("catboat's own assembly tables are catboat_*", () => {
+    if (!has(db, "assembly") || has(db, "catboat_assembly")) return;
+    dropViews(db);
+    db.run(`drop index if exists assembly_by; drop index if exists assembly_live_assembly;
+      alter table assembly rename to catboat_assembly;
+      alter table assembly_code rename to catboat_assembly_code;
+      alter table assembly_live rename to catboat_assembly_live;
+      ${has(db, "assembly_seen") ? "alter table assembly_seen rename to catboat_assembly_seen;" : ""}`);
+  });
 
   /** What is everyone's of the assemblies' migrations, run at every start. When `liveMark` is set (to capture
-   * `remake.parts` for the trial subprocess), returns the placeholder so the subprocess re-reads `assembly_live`
+   * `remake.parts` for the trial subprocess), returns the placeholder so the subprocess re-reads `catboat_assembly_live`
    * after steps run and again on its second start. */
   let liveMark: string | undefined;
   const live = (on: Database) =>
     liveMark ??
-    (has(on, "assembly_live")
+    (has(on, "catboat_assembly_live")
       ? on
           .query<{ code: string }, []>(
-            `select c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name
+            `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
              where l.name glob '*.sql' order by l.name`,
           )
           .all()
@@ -298,7 +308,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   function steps(on: Database, assembly: Who) {
     for (const { name, code } of on
       .query<{ name: string; code: string }, [Who]>(
-        `select name, code from assembly_code where assembly = ? and name glob '*.step.sql' and code <> '' order by name`,
+        `select name, code from catboat_assembly_code where assembly = ? and name glob '*.step.sql' and code <> '' order by name`,
       )
       .all(assembly)) {
       try {
@@ -335,23 +345,23 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             .all(...at)
             .map((c) => [c.name, c.code]),
         );
-      const LIVE = `select l.name, c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name`;
+      const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
       const was = new Set(faults(code(`${LIVE} order by l.name`)));
       const broken = faults(
         code(
-          `select name, code from assembly_code where assembly = ? and code <> ''
-           union all ${LIVE} where l.name not in (select name from assembly_code where assembly = ?) order by 1`,
+          `select name, code from catboat_assembly_code where assembly = ? and code <> ''
+           union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
           assembly,
           assembly,
         ),
       ).find((f) => !was.has(f));
       if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
       it.run(
-        `delete from assembly_live where name in (select name from assembly_code where assembly = ? and code = '')`,
+        `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
         [assembly],
       );
       it.run(
-        `insert into assembly_live (name, assembly, since) select name, assembly, since from assembly_place
+        `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
          where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
         [assembly],
       );
@@ -388,12 +398,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   /** An assembly made everyone's on a copy of the store, as approving it would. */
   function apply(remake: Remake, on: Database, assembly: Who) {
     on.run(
-      `delete from assembly_live where name in (select name from assembly_code where assembly = ? and code = '')`,
+      `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
       [assembly],
     );
-    // each name where approving it would put it (`assembly_place`)
+    // each name where approving it would put it (`catboat_assembly_place`)
     on.run(
-      `insert into assembly_live (name, assembly, since) select name, assembly, since from assembly_place
+      `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
        where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
       [assembly],
     );
@@ -422,7 +432,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             throw new No(`it takes ${doc} from the page`);
         // and every assembly waiting, or one hidden could never be approved or taken back (review 016)
         const shown = on.query<{ n: number }, []>(`select count(*) n from docs where who = 1 and doc = 'assemblies'`);
-        const waiting = on.query<{ n: number }, []>(`select count(*) n from assembly where approved is null`);
+        const waiting = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly where approved is null`);
         if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes assemblies from the page");
       })();
     } finally {
@@ -446,15 +456,17 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         const fields = (w.fields ?? {}) as Record<string, unknown>;
         if (w.key != null && fields.approved != null) {
           const key = w.key;
-          if (!db.query(`select 1 from assembly where id = ? and approved is null`).get(key)) return run();
+          if (!db.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(key)) return run();
           let approved = false;
           made(remake, db, key, () => {
             run();
-            return (approved = !!db.query(`select 1 from assembly where id = ? and approved is not null`).get(key));
+            return (approved = !!db
+              .query(`select 1 from catboat_assembly where id = ? and approved is not null`)
+              .get(key));
           });
           if (!approved) return;
           // what was tried before is tried again, on what is everyone's now
-          db.run(`update assembly set tried = null, fails = null where approved is null`);
+          db.run(`update catboat_assembly set tried = null, fails = null where approved is null`);
           // and each copy someone is trying one on is let go: its frame shows an app that is no longer, and is
           // answered no until it is shut and tried again (review 019, review 040)
           for (const [ws, { on, assembly }] of trying) {
@@ -482,15 +494,15 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           for (;;) {
             const next = db
               .query<{ id: number; version: number; turn: number }, []>(
-                `select id, version, (select coalesce(max(turn), 0) from assembly) turn
-                 from assembly where tried is null and approved is null order by id limit 1`,
+                `select id, version, (select coalesce(max(turn), 0) from catboat_assembly) turn
+                 from catboat_assembly where tried is null and approved is null order by id limit 1`,
               )
               .get();
             if (!next) break;
             const { words, fails } = await tried(remake, next.id);
             db.run(
-              `update assembly set tried = ?, fails = ?
-               where id = ? and version = ? and approved is null and (select coalesce(max(turn), 0) from assembly) = ?`,
+              `update catboat_assembly set tried = ?, fails = ?
+               where id = ? and version = ? and approved is null and (select coalesce(max(turn), 0) from catboat_assembly) = ?`,
               [words, fails ?? null, next.id, next.version, next.turn],
             );
             ran = true;
@@ -504,7 +516,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         }
       };
       // and what was written before this start, and not tried (scheduled so a hanging query never stops a start)
-      if (db.query(`select 1 from assembly where tried is null and approved is null`).get()) schedule();
+      if (db.query(`select 1 from catboat_assembly where tried is null and approved is null`).get()) schedule();
 
       // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
       // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
@@ -523,12 +535,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       // who tries one: a person who is a member, never a guest by an app's own link (a customer's) (review 023)
       const person = db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`);
       const version = db.query<{ version: number; tried: string | null; fails: number | null }, [Who]>(
-        `select version, tried, fails from assembly where id = ? and approved is null`,
+        `select version, tried, fails from catboat_assembly where id = ? and approved is null`,
       );
       // what a person has tried, on which of the app's turns: an approval asks it of one the app moved past
       const seen = db.query(
-        `insert or replace into assembly_seen (assembly, member, version, turn)
-         values (?, ?, ?, (select coalesce(max(turn), 0) from assembly))`,
+        `insert or replace into catboat_assembly_seen (assembly, member, version, turn)
+         values (?, ?, ?, (select coalesce(max(turn), 0) from catboat_assembly))`,
       );
       function copyFor(ws: Socket, assembly: Who, me: Who) {
         if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");

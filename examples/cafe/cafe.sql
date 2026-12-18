@@ -16,8 +16,8 @@ create table if not exists orders (
   id integer primary key,
   label not null default '',
   status not null default 'open' check (status in ('open', 'in', 'fired', 'up', 'run', 'paid', 'void')),
-  -- the customer's link, kept sealed as a member's is
-  token unique default (seal(lower(hex(randomblob(16)))))
+  -- the customer's link, encrypted by the insert trigger (`open_order`)
+  token unique
 );
 create table if not exists order_line (
   id integer primary key,
@@ -34,17 +34,11 @@ create index if not exists orders_status on orders (status);
 create index if not exists order_line_ord on order_line (ord);
 create index if not exists order_line_dish on order_line (dish);
 
--- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists an_order;
-drop view if exists staff;
-drop view if exists link;
-drop trigger if exists member_role;
-
 -- A who is a bearer: a member's own link, a member's agent link, or an order's own link (not a member).
-create view link (token, who, label) as
-select token, who, label from member_links
+create view link (token, who, agent) as
+select token, who, agent from member_links
 union all
-select token, 'order/' || id, null from orders;
+select token, 'order/' || id, 0 from orders;
 
 -- A member with their roles: each 0 unless their invitation said otherwise.
 create view staff (id, name, front, kitchen, inviter) as
@@ -67,7 +61,7 @@ create view an_order (id, label, status, total, dishes, path) as
 select o.id, o.label, o.status,
   coalesce((select sum(l.qty * l.price) from order_line l where l.ord = o.id), 0),
   coalesce((select sum(l.qty) from order_line l where l.ord = o.id), 0),
-  '/order?link=' || unseal(o.token)
+  '/order?link=' || decrypt(o.token)
 from orders o;
 
 -- Each doc is a view of its own.
@@ -152,7 +146,7 @@ end;
 create trigger open_order instead of insert on doc_orders
 when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from asks a join staff m on m.id = a.member where a.who = new.who and m.front) begin
   -- its link is said here, not left to the table: a store from before sealed nothing by itself
-  insert into orders (label, token) values (coalesce(trim(new.fields ->> 'label'), ''), seal(lower(hex(randomblob(16)))));
+  insert into orders (label, token) values (coalesce(trim(new.fields ->> 'label'), ''), encrypt(lower(hex(randomblob(16)))));
 end;
 
 -- A write changes one thing: label or status, never both. Front of house rings in, runs, takes money, or voids.

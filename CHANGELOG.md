@@ -5,6 +5,19 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 4 of 0.4.0 (todos 245, 259, 261, 262, 263, 264, 266, 275 fixed; SQL `encrypt`/`decrypt` part of 253):
+  internal catboat tables, views, triggers, indexes and temp tables are now prefixed `catboat_*` (with migration steps
+  from 0.3.16), while `member` and shared views (`asks`, `member_links`, `link`, `members`, `approvers`, `auditors`)
+  stay unprefixed and are validated at startup alongside rejecting unknown `catboat_*` app objects. `catboat_link`
+  uses `autoincrement` and column `member`; `member_links` and `link` use `(token, who, agent)` with `link` created
+  last (`create view if not exists link`) so apps need no `drop view if exists link`; rotating a link writes
+  `{ replace: 1 }` in place (`path` is read-only) so `agent/<id>` stays stable. Encryption adds SQL `encrypt()` and
+  `decrypt()` (keeping `seal`/`unseal` aliases) and enforces encrypted writes via temp triggers on every table behind
+  `link` (excluding `catboat_session`), keeping unencrypted databases plain SQLite (verified with standalone `sqlite3`
+  on an upgraded 0.3.16 store). File names use one `file:<sha256>.<ext>` form across `catboat_file`, `/file/<name>`,
+  `doc.href()` and the door while keeping `<sha256>.<ext>` behind physical storage, `PUT` answers `201` with
+  `Location: /file/file:<sha256>.<ext>`, and `fileTables(db)` lets `examples/lists` enforce
+  `item.file references catboat_file (name)`.
 - Review 051 (`feedback/051-6848607.md`, `diff` lens on stage 3): both findings mended. `docs/guide.md` now shows a
   guarded `forward()` step and notes the pre-0.4 fresh-store guard obligation (todo 265), and
   `tests/core/forward-0.4.test.ts` covers rollback and recovery when bootstrap copying fails mid-transaction (todo 286).

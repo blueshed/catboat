@@ -266,12 +266,16 @@ test("the trust network is a document: inviting, links, and removing", async () 
   // the rules, in the app's words
   expect(await sam.say(member(1, { name: "Mine" }))).toEqual(no("you name only yourself"));
   for (const id of [1, 2]) expect(await sam.say(member(id, null))).toEqual(no("you remove only those you invited"));
-  expect(await root.say(member(1, { path: "" }))).toEqual(no("the first link is ROOT_TOKEN"));
-  expect(await sam.say(member(1, { path: "" }))).toEqual(no("you replace only your own link, or one you gave"));
-  expect(await root.say(member(3, { path: "" }))).toEqual(no("you replace only your own link, or one you gave"));
+  expect(await root.say(member(1, { replace: 1 }))).toEqual(no("the first link is ROOT_TOKEN"));
+  expect(await sam.say(member(1, { replace: 1 }))).toEqual(no("you replace only your own link, or one you gave"));
+  expect(await root.say(member(3, { replace: 1 }))).toEqual(no("you replace only your own link, or one you gave"));
+  // `path` is read-only; non-1 `replace` is refused
+  expect(await sam.say(member(3, { path: "" }))).toEqual(no("nothing changed"));
+  expect(await sam.say(member(3, { replace: "x" }))).toEqual(no("write { replace: 1 } to replace a link"));
+  expect(await sam.say(member(3, { replace: 0 }))).toEqual(no("write { replace: 1 } to replace a link"));
 
   // a link replaced: the old one opens nothing, the new one does
-  const replaced = await sam.say(member(3, { path: "" }));
+  const replaced = await sam.say(member(3, { replace: 1 }));
   expect(replaced.fields!.path).not.toBe(lukes.fields!.path);
   expect(await visit(lukes.fields!.path)).toBe(401);
   expect(await visit(replaced.fields!.path)).toBe(302);
@@ -281,7 +285,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   // it); another page of hers, still on the old one, is closed
   const other = await page(sams.fields!.path.slice(4));
   await other.says({ open: "members" }, 3); // the same doc, as the same person: it would hear the same
-  const mine = await sam.say(member(2, { path: "" }));
+  const mine = await sam.say(member(2, { replace: 1 }));
   expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link, present: 1 });
   expect(mine.fields!.path).not.toBe(sams.fields!.path);
   expect(await other.closed).toBe(4401);
@@ -436,7 +440,7 @@ test("a write goes through the document, and those who can read it hear it", asy
   // closed, nothing is kept of what they had open
   peter.close();
   sam.close();
-  while (db.query(`select 1 from heard`).get()) await Bun.sleep(5);
+  while (db.query(`select 1 from catboat_heard`).get()) await Bun.sleep(5);
 });
 
 test("a list is deleted by its maker, with all that's on it", async () => {
@@ -484,7 +488,7 @@ test("a link replaced while a message to the door is on its way opens nothing wh
   });
   const asked = fetch(at + link.fields!.path, { method: "POST", body, duplex: "half" } as RequestInit);
   await Bun.sleep(10);
-  await peter.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
+  await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
   send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
   expect((await asked).status).toBe(401);
 });
@@ -518,12 +522,25 @@ test("an agent comes through the door by a link of its member's own", async () =
       doc: "members",
       no: words,
     });
-  // named in the same write, the new one has the new name
-  const [gone, again] = await peter.says(
-    { doc: "members", kind: "a-link", key: link.key, fields: { name: "Claude", path: "" } },
-    2,
-  );
-  expect([gone!.fields, again!.fields!.name]).toEqual([null, "Claude"]);
+  // `path` is read-only; non-1 `replace` is refused
+  expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } })).toEqual({
+    doc: "members",
+    no: "nothing changed",
+  });
+  for (const bad of ["x", 0])
+    expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: bad } })).toEqual({
+      doc: "members",
+      no: "write { replace: 1 } to replace a link",
+    });
+  // replaced in place (keeping `key` / `agent/<id>` stable), and named in the same write
+  const again = await peter.say({
+    doc: "members",
+    kind: "a-link",
+    key: link.key,
+    fields: { name: "Claude", replace: 1 },
+  });
+  expect([again.key, again.fields!.name]).toEqual([link.key, "Claude"]);
+  expect(again.fields!.path).not.toBe(link.fields!.path);
   expect(await visit(link.fields!.path, "POST")).toBe(401);
   Object.assign(link, again);
   const claude = agent(link.fields!.path);
@@ -633,7 +650,9 @@ test("an agent comes through the door by a link of its member's own", async () =
     claude.call(id ? "edit_thing" : "add_thing", { doc: "members", kind, fields: body, ...(id ? { key: id } : {}) });
   expect(await members("a-member", { name: "Mallory" })).toEqual({ no: "an agent doesn't invite" });
   expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
-  expect(await members("a-member", { path: "" }, 1)).toEqual({ no: "you replace only your own link, or one you gave" });
+  expect(await members("a-member", { replace: 1 }, 1)).toEqual({
+    no: "you replace only your own link, or one you gave",
+  });
   // what it makes is its member's: a list it makes is Peter's
   const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", fields: { name: "By claude" } });
   expect(mine.fields).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
@@ -649,12 +668,15 @@ test("an agent comes through the door by a link of its member's own", async () =
     no: "nothing changed: it is already so, or those fields are read, not written",
   });
 
-  // the link taken away, the door is shut
+  // the link taken away, the door is shut; a new link after it never reuses its id (todo 245)
+  const deletedId = link.key;
   expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: null })).toEqual({
     ...link,
     fields: null,
   });
   expect(await visit(link.fields!.path, "POST")).toBe(401);
+  const nextLink = await peter.say({ doc: "members", kind: "a-link", fields: { name: "fresh" } });
+  expect(nextLink.key).toBeGreaterThan(deletedId!);
 });
 
 test("a socket is held to what a page may send", async () => {
@@ -714,7 +736,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   const luke = await page(lukes.fields!.path.slice(4));
   await peter.next(); // Luke is here
   await luke.says({ open: "members" }, 2);
-  const replaced = await peter.say({ doc: "members", kind: "a-member", key: lukes.key, fields: { path: "" } });
+  const replaced = await peter.say({ doc: "members", kind: "a-member", key: lukes.key, fields: { replace: 1 } });
   expect(await luke.closed).toBe(4401);
   expect(JSON.stringify(luke.heard)).not.toContain(replaced.fields!.path);
   expect(await visit(lukes.fields!.path)).toBe(401);
@@ -722,7 +744,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   // a link that goes by no write of anyone's: what its page sends next closes it, unwritten
   const mos = await invite("Mo");
   const mo = await page(mos.fields!.path.slice(4));
-  db.run(`delete from member_link where who = ?`, [mos.key!]);
+  db.run(`delete from catboat_link where member = ?`, [mos.key!]);
   mo.send({ doc: "members", kind: "a-member", fields: { name: "Mallory" } });
   expect(await mo.closed).toBe(4401);
   expect(db.query(`select name from member order by id`).all()).toEqual([
@@ -752,21 +774,24 @@ test("a store from before agents had a who of their own, or links were sealed, i
   const { db, server } = lists(file, 0, "foo", "a key");
   stops.push(() => (server.stop(true), db.close(), require("node:fs").rmSync(file, { force: true })));
   // its links open what they did, and none is kept as it is
-  expect(db.query(`select unseal(token) token, who, label from link order by 1`).all()).toEqual([
-    { token: "agents", who: "agent/3", label: "claude" },
-    { token: "foo", who: 1, label: null },
-    { token: "sams", who: 2, label: null },
+  expect(db.query(`select decrypt(token) token, who, agent from link order by 1`).all()).toEqual([
+    { token: "agents", who: "agent/3", agent: 1 },
+    { token: "foo", who: 1, agent: 0 },
+    { token: "sams", who: 2, agent: 0 },
   ]);
-  expect(db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect(db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
   expect((await fetch(`${server.url}in/sams`, { redirect: "manual" })).status).toBe(302);
   expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
   // and it says how far it has come
   expect(db.query(`select name from catboat_forward order by rowid`).all()).toEqual([
+    { name: "a kept file says since when nothing holds it" },
+    { name: "catboat's own file tables are catboat_file and catboat_sweeping" },
     { name: "an item may hold a file" },
+    { name: "an item's file points at catboat_file" },
     { name: "links are kept in member_link" },
+    { name: "catboat's own member tables are catboat_*" },
     { name: "a member may be an agent, and keeps what their invitation said" },
     { name: "a link may have an end" },
-    { name: "a kept file says since when nothing holds it" },
   ]);
 });
 
@@ -779,11 +804,17 @@ test("with a key said, a link is kept sealed: the store holds none as it is, and
   // all that's in the store, as a copy of its file would have it, says neither link
   const copy = Buffer.from(db.serialize()).toString("latin1");
   expect([copy.includes(link), copy.includes("foo"), copy.includes("sealed.")]).toEqual([false, false, true]);
-  const kept = db.query<{ token: string }, []>(`select token from member_link where who = 2`).get()!.token;
-  expect(db.query(`select unseal(?) link, seal(?) kept, seal(null) none`).get(kept, link)).toEqual({
+  const kept = db.query<{ token: string }, []>(`select token from catboat_link where member = 2`).get()!.token;
+  expect(
+    db
+      .query(`select decrypt(?) link, encrypt(?) kept, encrypt(null) none, unseal(?) aliasLink, seal(?) aliasKept`)
+      .get(kept, link, kept, link),
+  ).toEqual({
     link,
     kept,
     none: null,
+    aliasLink: link,
+    aliasKept: kept,
   });
   // another key opens nothing, and nor is anything opened that was never sealed
   const other = seals(new Database(":memory:"), "another key");
@@ -799,7 +830,12 @@ test("with a key said, a link is kept sealed: the store holds none as it is, and
   const fixed = seals(new Database(":memory:"), "a fixed key");
   expect([fixed.seal("a fixed link"), fixed.unseal(then)]).toEqual([then, "a fixed link"]);
   // however a link is made, it isn't kept as it is
-  expect(() => db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow("a link is kept sealed");
+  expect(() => db.run(`insert into catboat_link (token, member) values ('as it is', 1)`)).toThrow(
+    "a link is kept encrypted",
+  );
+  expect(() => db.run(`update catboat_link set token = 'as it is' where member = 2`)).toThrow(
+    "a link is kept encrypted",
+  );
 });
 
 test("a link made for an agent may have an end", async () => {
@@ -823,15 +859,16 @@ test("a link made for an agent may have an end", async () => {
   expect((await edit({ until: "2999-01-01T00:00:00Z" })).fields).toMatchObject({ ended: null });
   expect(await greets(link.fields!.path)).toBe("catboat");
   expect(await edit({ until: "2999-01-01" })).toEqual(no("until is a moment, as 2027-01-31T00:00:00Z"));
-  // replaced, it keeps its end; with none, it doesn't end
-  const [gone, anew] = await peter.says({ doc: "members", kind: "a-link", key: link.key, fields: { path: "" } }, 2);
-  expect([gone!.fields, anew!.fields!.until]).toEqual([null, "2999-01-01T00:00:00Z"]);
+  // replaced in place, it keeps its key and end; with none, it doesn't end
+  const anew = await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
+  expect([anew.key, anew.fields!.until]).toEqual([link.key, "2999-01-01T00:00:00Z"]);
+  expect(anew.fields!.path).not.toBe(link.fields!.path);
   expect(
-    (await peter.say({ doc: "members", kind: "a-link", key: anew!.key, fields: { until: null } })).fields,
+    (await peter.say({ doc: "members", kind: "a-link", key: anew.key, fields: { until: null } })).fields,
   ).toMatchObject({ until: null, ended: null });
-  expect(await greets(anew!.fields!.path)).toBe("catboat");
+  expect(await greets(anew.fields!.path)).toBe("catboat");
   // and says which version it is, as package.json does (review 024)
-  expect((await agent(anew!.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
+  expect((await agent(anew.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
     name: "catboat",
     version: (await import("../../package.json")).version,
   });
@@ -864,7 +901,7 @@ test("another key than a store's links were sealed with is said at the start; a 
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const first = lists(file, 0, "foo", "one key");
   first.db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
-  first.db.run(`insert into member_link (token, who) values (seal('sams'), 2)`);
+  first.db.run(`insert into catboat_link (token, member) values (encrypt('sams'), 2)`);
   first.server.stop(true);
   first.db.close();
   expect(() => lists(file, 0, "foo", "another key")).toThrow(
@@ -872,13 +909,13 @@ test("another key than a store's links were sealed with is said at the start; a 
   );
   // the key lost, the links it sealed are taken out, and each member has a new one
   const store = new Database(file);
-  store.run(`delete from member_link`);
+  store.run(`delete from catboat_link`);
   store.close();
   const { db, server } = lists(file, 0, "foo", "another key");
   stops.push(() => (server.stop(true), db.close()));
-  expect(db.query(`select who, unseal(token) link from member_link order by who`).all()).toEqual([
-    { who: 1, link: "foo" },
-    { who: 2, link: expect.stringMatching(/^[0-9a-f]{32}$/) },
+  expect(db.query(`select member, decrypt(token) link from catboat_link order by member`).all()).toEqual([
+    { member: 1, link: "foo" },
+    { member: 2, link: expect.stringMatching(/^[0-9a-f]{32}$/) },
   ]);
 });
 
@@ -887,17 +924,17 @@ test("a key said once a store has links seals them all, one past its end too, wh
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const plain = lists(file, 0, "foo");
   plain.db.run(
-    `insert into member_link (token, who, label, until) values ('old-bot', 1, 'OldBot', '2000-01-01T00:00:00Z')`,
+    `insert into catboat_link (token, member, label, until) values ('old-bot', 1, 'OldBot', '2000-01-01T00:00:00Z')`,
   );
   plain.server.stop(true);
   plain.db.close();
   const { db, server } = lists(file, 0, "foo", "a key");
   stops.push(() => (server.stop(true), db.close()));
   const kept = () =>
-    db.query<{ token: string }, []>(`select token from member_link where label = 'OldBot'`).get()!.token;
-  const opens = () => db.query(`select 1 from link where unseal(token) = 'old-bot'`).get() != null;
+    db.query<{ token: string }, []>(`select token from catboat_link where label = 'OldBot'`).get()!.token;
+  const opens = () => db.query(`select 1 from link where decrypt(token) = 'old-bot'`).get() != null;
   expect([kept().startsWith("sealed."), opens()]).toEqual([true, false]);
-  db.run(`update member_link set until = null where label = 'OldBot'`);
+  db.run(`update catboat_link set until = null where label = 'OldBot'`);
   expect(opens()).toBe(true);
 });
 
@@ -974,7 +1011,10 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   members(open, sql, { root: "foo" });
   expect(catboat(open).who("foo")).toBe(1);
   expect(() => catboat(open, "a key")).toThrow("this one was told two things");
-  // SQL as it reads with no key: `seal` and `unseal` gone, whatever is inside them left
+  // SQL as it reads with no key: `encrypt`/`decrypt` (and legacy `seal`/`unseal`) gone, whatever is inside left
+  expect(plain("values (encrypt(lower(hex(randomblob(16)))), 1); select decrypt(l.token), reencrypt(x) from t")).toBe(
+    "values ((lower(hex(randomblob(16)))), 1); select (l.token), reencrypt(x) from t",
+  );
   expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
   );
@@ -1107,7 +1147,7 @@ test("with no key said a store is plain SQLite: read by anything that reads SQLi
     }
   };
   expect(read("")).toEqual({ n: 2 });
-  expect(() => read("a key")).toThrow("no such function: unseal");
+  expect(() => read("a key")).toThrow("no such function: decrypt");
 });
 
 test("the example doesn't start without its first link", () => {
@@ -1118,15 +1158,17 @@ test("with no key said a link is kept as it is; a key said later seals each wher
   const file = `${require("node:os").tmpdir()}/catboat-nokey-${process.pid}.sqlite`;
   const door = async (port: number, link: string) =>
     (await fetch(`http://localhost:${port}/mcp/${link}`, { method: "POST", body: "{}" })).status;
-  // no key: among people who trust each other, a link is kept as it is, and SQL's `seal` says what it's given
+  // no key: among people who trust each other, a link is kept as it is, and SQL's `encrypt` says what it's given
   const plain = lists(file, 0, "foo");
   plain.db.run(`insert into doc_members (who, doc, kind, fields) values (1, 'members', 'a-link', '{"name":"claude"}')`);
   const { token } = plain.db
-    .query<{ token: string }, []>(`select token from member_link where label = 'claude'`)
+    .query<{ token: string }, []>(`select token from catboat_link where label = 'claude'`)
     .get()!;
   expect(token).toMatch(/^[0-9a-f]{32}$/);
-  expect(plain.db.query(`select seal('x') s, unseal('x') u, seal(null) n`).get()).toEqual({ s: "x", u: "x", n: null });
-  expect(plain.db.query(`select token from member_link where who = 1 and label is null`).get()).toEqual({
+  expect(
+    plain.db.query(`select encrypt('x') e, decrypt('x') d, seal('x') s, unseal('x') u, encrypt(null) n`).get(),
+  ).toEqual({ e: "x", d: "x", s: "x", u: "x", n: null });
+  expect(plain.db.query(`select token from catboat_link where member = 1 and label is null`).get()).toEqual({
     token: "foo",
   });
   expect(await door(plain.server.port!, token)).toBe(202);
@@ -1134,10 +1176,10 @@ test("with no key said a link is kept as it is; a key said later seals each wher
   plain.db.close();
   // a key said for the first time: each link is sealed where it stands, and opens what it did
   const kept = lists(file, 0, "foo", "a key");
-  expect(kept.db.query(`select count(*) n from member_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
+  expect(kept.db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
   expect(await door(kept.server.port!, token)).toBe(202);
-  expect(() => kept.db.run(`insert into member_link (token, who) values ('as it is', 1)`)).toThrow(
-    "a link is kept sealed",
+  expect(() => kept.db.run(`insert into catboat_link (token, member) values ('as it is', 1)`)).toThrow(
+    "a link is kept encrypted",
   );
   kept.server.stop(true);
   kept.db.close();
@@ -1149,7 +1191,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
   const { db, at, page, peter, made } = await shopping();
   const samToken = db
-    .query<{ token: string }, []>(`select unseal(token) token from member_link where who = 2 and label is null`)
+    .query<{ token: string }, []>(`select decrypt(token) token from catboat_link where member = 2 and label is null`)
     .get()!.token;
   const tricky = `Say "hi" & <b>bold</b> &amp;`;
   const second = await peter.say({ doc: "lists", kind: "a-list", fields: { name: tricky } });
@@ -1268,6 +1310,7 @@ test("every `bun run` the README tells a visitor to try is a script", async () =
 
 test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {
   const db = new Database(":memory:");
+  const { fileTables } = require("catboat/files");
   const { members } = require("catboat/members");
   const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
   // a second doc whose things are of the same kind as a list's, with a rule of its own
@@ -1278,6 +1321,7 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
     create trigger tick_jar instead of update on doc_pantry when new.kind = 'an-item' begin
       update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
+  fileTables(db);
   members(db, `${sql}\n${pantry}`, { root: "foo" });
   const s = catboat(db);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
@@ -1298,4 +1342,63 @@ test("three lists open are asked of their own view together, and a name no view 
   const done = { ...milk, fields: { text: "milk", done: 1, file: null } };
   expect(await peter.say({ doc, kind: "an-item", key: milk.key, fields: { done: 1 } })).toEqual(done);
   await peter.quiet();
+});
+
+test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption (todos 259, 261, 263, 266)", async () => {
+  const { members } = await import("catboat/members");
+  const { door } = await import("catboat/door");
+
+  // an app's own `present` table (with rows) and `invite` trigger coexist cleanly with catboat
+  const db = new Database(":memory:");
+  db.run(`create table present (id integer primary key, gift text); insert into present values (1, 'scarf');`);
+  members(
+    db,
+    `create table if not exists guest (id integer primary key, token unique not null);
+     create view doc_present (who, doc, kind, key, fields) as
+       select m.id, 'present', 'a-present', p.id, json_object('gift', p.gift) from member m, present p;
+     create trigger invite instead of insert on doc_present begin
+       insert into present (gift) values (new.fields ->> 'gift');
+     end;
+     -- no drop view link needed (todo 266): default link is created last if absent
+     create view link (token, who, agent) as
+       select token, who, agent from member_links
+       union all
+       select token, 'guest/' || id, 0 from guest;`,
+    { root: "foo", secret: "a key" },
+  );
+  // app's `present` rows are untouched
+  expect(db.query(`select * from present`).all()).toEqual([{ id: 1, gift: "scarf" }]);
+  // encrypted store refuses plaintext tokens on BOTH `catboat_link` and the app's guest table,
+  // while `catboat_session` (which holds hashes, not encrypted links) stays unaffected
+  expect(() => db.run(`insert into guest (token) values ('plain-guest')`)).toThrow("a link is kept encrypted");
+  db.run(`insert into guest (token) values (encrypt('guest-tok'))`);
+  expect(() => db.run(`update guest set token = 'plain-guest' where id = 1`)).toThrow("a link is kept encrypted");
+  expect(() => db.run(`insert into catboat_session (token, member, made) values ('a-hash', 1, 0)`)).not.toThrow();
+
+  // guest link (agent = 0) opens a page, never /mcp/:link (todo 261)
+  const s = catboat(db, "a key");
+  expect([s.who("guest-tok"), s.who("guest-tok", true)]).toEqual(["guest/1", null]);
+  const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:link": door(s) }, websocket: s.websocket });
+  stops.push(() => (server.stop(true), db.close()));
+  expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(401);
+
+  // app SQL defining any unknown `catboat_*` object is refused in words
+  for (const [label, bad] of [
+    ["table", "create table catboat_x (id integer primary key);"],
+    ["view", "create view catboat_x as select 1;"],
+    ["trigger", "create trigger catboat_x after insert on member begin select 1; end;"],
+  ] as const) {
+    const on = new Database(":memory:");
+    expect(() => members(on, bad, { root: "foo" }), label).toThrow(`"catboat_x" uses the reserved catboat_ prefix`);
+    on.close();
+  }
+
+  // malformed shared view (`link` missing `agent`) is refused in words
+  const badLink = new Database(":memory:");
+  expect(() =>
+    members(badLink, `create view link (token, who, label) as select token, who, null from member_links;`, {
+      root: "foo",
+    }),
+  ).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
+  badLink.close();
 });

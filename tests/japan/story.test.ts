@@ -115,7 +115,7 @@ test("validation refusals in the app's own words", () => {
 });
 
 test("pocket link reads its deck read-only with no path, and writes change nothing", () => {
-  const { token } = db.query<{ token: string }, []>(`select unseal(token) token from deck where id = 1`).get()!;
+  const { token } = db.query<{ token: string }, []>(`select decrypt(token) token from deck where id = 1`).get()!;
   const pocket = s.who(token)!;
   expect(pocket).toBe("deck/1");
   const doc = read(pocket, "deck");
@@ -175,7 +175,7 @@ test("both main page and carried pocket page bundle and serve HTTP 200 with SSR 
   const mainRes = await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } });
   expect(mainRes.status).toBe(200);
   expect(await mainRes.text()).toContain("Day in Kyoto");
-  const { token } = db.query<{ token: string }, []>(`select unseal(token) token from deck where id = 1`).get()!;
+  const { token } = db.query<{ token: string }, []>(`select decrypt(token) token from deck where id = 1`).get()!;
   const pocketRes = await fetch(`http://localhost:${server.port}/deck?link=${token}`);
   expect(pocketRes.status).toBe(200);
   expect(await pocketRes.text()).toContain("Fushimi Inari at dawn");

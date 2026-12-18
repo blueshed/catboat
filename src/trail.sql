@@ -1,6 +1,6 @@
 -- The audit trail: one row a write that changed the store, kept in the same transaction.
 -- `trail(db, sql)` runs this before the app's own SQL, and trail.rules.sql after it.
-create table if not exists trail_entry (
+create table if not exists catboat_trail (
   id integer primary key,
   at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   who text not null,
@@ -14,5 +14,5 @@ create table if not exists trail_entry (
   key,
   fields text
 );
-create index if not exists trail_entry_doc on trail_entry (doc, id desc);
-create index if not exists trail_entry_who on trail_entry (who, id desc);
+create index if not exists catboat_trail_doc on catboat_trail (doc, id desc);
+create index if not exists catboat_trail_who on catboat_trail (who, id desc);

@@ -49,7 +49,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | place       | where a thing stands in its doc: its query's sixth column, `sort`, where the query gives one                                                                                                                                       | SQL's `order by`                  |
 | fields      | what a thing says, as JSON: words, a number, a bag of pairs, a thing, or a list of things                                                                                                                                          | `<body>`, a request's body        |
 | top         | the things of a doc that nothing in it holds                                                                                                                                                                                       |                                   |
-| secret      | what seals links in the store, kept where the store isn't (`LINK_KEY`)                                                                                                                                                             | a key                             |
+| secret      | what encrypts links in the store, kept where the store isn't (`LINK_KEY`)                                                                                                                                                          | a key                             |
 | rev         | what a doc is, said short: each thing's hash (its kind, key, place and fields) added together                                                                                                                                      |                                   |
 | the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                                                                                     | `document.write()`                |
 | the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                                                                                           | a difference                      |
@@ -78,20 +78,20 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 
 ![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
 
-| #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                                                                    |
-| --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                           | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                     |
-| 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                 |
-| 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top, each thing holding its own in its fields                                                                                                                  |
-| 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields attributes, what it holds its children, in order                                                 |
-| 5   | The web component        | `component`       | its element: attributes and children                                                    | what a person sees and uses, drawn in its own shadow root, styled by its parts                                                                                           |
-| 6   | The write                | `write`           | a person's action on a component                                                        | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                         |
-| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who that opened the page; who has a page open (`present`, where the store has that table); and back, whatever is published to the page |
-| 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                            |
-| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                                                                           |
-| 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                 |
-| 11  | The DOM change           | `dom-change`      | those messages                                                                          | the same elements, changed in place: added, their attributes and children set, or removed                                                                                |
-| 12  | The web component, again | `component-again` | its attributes and children changed                                                     | drawn again, once for all that changed together, leaving an input someone is in until they leave it                                                                      |
+| #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                                                                            |
+| --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                           | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                             |
+| 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                         |
+| 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top, each thing holding its own in its fields                                                                                                                          |
+| 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields attributes, what it holds its children, in order                                                         |
+| 5   | The web component        | `component`       | its element: attributes and children                                                    | what a person sees and uses, drawn in its own shadow root, styled by its parts                                                                                                   |
+| 6   | The write                | `write`           | a person's action on a component                                                        | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                                 |
+| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the store has that table); and back, whatever is published to the page |
+| 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                    |
+| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                                                                                   |
+| 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                         |
+| 11  | The DOM change           | `dom-change`      | those messages                                                                          | the same elements, changed in place: added, their attributes and children set, or removed                                                                                        |
+| 12  | The web component, again | `component-again` | its attributes and children changed                                                     | drawn again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
 
 ### 1. The subscribe
 
@@ -152,7 +152,7 @@ A page that loses its connection tries again and subscribes to its docs again (1
 
 A page carried by a link in its address (`?link=…`) is let in by that link first, and
 by the browser's cookie when its address has none; the link is sent nowhere (`no-referrer`). Where the store holds a
-`present (who)` table (made by `members`, or by an app of its own), who has a page open is kept there: added on
+`catboat_present (who)` table (made by `members`, or by an app of its own), who has a page open is kept there: added on
 their first open websocket, removed on their last close, and cleared at each start, then published to every open doc
 whose query reads it (as `members` does).
 
@@ -308,19 +308,23 @@ now, and the app as it stands (1) is the app the next assembly is written agains
 
 These take part in the loops at the phases named, and give no phase anything it doesn't already take.
 
-- **Who and links** (`who`): a link or provider says who someone is (runtime 1, 7). Who may read is what the query answers
+- **Who and links** (`who`): a link (`link (token, who, agent)`) or provider says who someone is (runtime 1, 7). Who may read is what the query answers
   (runtime 2), who may write is what the triggers allow (runtime 8), and who may approve is the app's own view
-  (building 5). By default a person's own link opens their page. Only a link made for an agent opens the door,
-  never a page. One of the app's own links (a customer's) is carried in a page's address (`?link=…`, runtime 7),
-  beside the browser's own. An agent is told no links, invites no one, and gives no link.
+  (building 5). By default a person's own link (`agent = 0`) opens their page; replacing a link writes `{ replace: 1 }`
+  and rotates its token in place (`path` is read-only). Only a link made for an agent (`agent = 1`) opens the door,
+  never a page. One of the app's own links (a customer's, `agent = 0`) is carried in a page's address (`?link=…`, runtime 7),
+  beside the browser's own. An agent is told no links, invites no one, and gives no link. Internal catboat tables,
+  views, triggers and indexes use the reserved `catboat_` prefix; shared objects (`member`, `asks`, `member_links`,
+  `link`, `members`, `approvers`, `auditors`) stay unprefixed.
 - **The door** (`door`): over HTTP, not the websocket, an agent reads a doc's JSON (runtime 2, 3), writes the same
   message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
   writes an assembly (building 2), and never approves one (building 5).
-- **Files** (`files`): a field holds a file's name, `file:<sha256>.<ext>`, its content's hash; a file is kept by
-  someone the app lets in, no larger than the app allows, and let out to whoever's doc holds it, or to whoever asks, where
-  a doc says it to `anyone` (runtime 2), called by the `name` said beside it there. One no
-  doc holds counts against who kept it, and is kept, unless the app says how long until it is swept. An agent
-  at the door keeps and reads one by a pass that lasts a while (`file_path`).
+- **Files** (`files`): one name form, `file:<sha256>.<ext>` (its content's hash), is used in doc fields, `catboat_file`,
+  `/file/<name>` routes and the door; `PUT` answers `201` with the name and a `Location: /file/<name>` header, while
+  physical storage holds `<sha256>.<ext>`. A file is kept by someone the app lets in, no larger than the app allows, and
+  let out to whoever's doc holds it, or to whoever asks, where a doc says it to `anyone` (runtime 2), called by the
+  `name` said beside it there. One no doc holds counts against who kept it, and is kept, unless the app says how long
+  until it is swept. An agent at the door keeps and reads one by a pass that lasts a while (`file_path`).
 - **The trail** (`trail`): an optional record of every write that changed the store, kept in the same transaction
   (runtime 8) with a snapshot of who wrote and by which hand (person or agent), read as a doc (`trail`, runtime 2)
   by whoever the app's `auditors` view allows (the first member by default).

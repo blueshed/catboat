@@ -1,5 +1,5 @@
 // `blank` with `TRAIL=1` enabled: records human and agent writes, shows the Trail popover only to auditors once
-// writes exist, and clears `trail_entry` on assembly trial copies.
+// writes exist, and clears `catboat_trail` on assembly trial copies.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,14 +52,14 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
   ]).toEqual(["Root", "via Writer", "1"]);
 
   await until(
-    () => (db.query<{ tried: string | null }, []>(`select tried from assembly where id = 1`).get() ?? {}).tried,
+    () => (db.query<{ tried: string | null }, []>(`select tried from catboat_assembly where id = 1`).get() ?? {}).tried,
     "the assembly trial",
   );
   // a Try frame copy starts with an empty trail and writes inside it never touch the live trail
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
   addEventListener("try", hear);
-  const trailBefore = db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n;
+  const trailBefore = db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;
   expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "trail" })).toBe(true);
   await until(() => tried.some((m) => m.doc === "trail" && m.opened === 1), "the copy's trail");
   expect(tried.filter((m) => m.doc === "trail" && m.kind === "a-write")).toEqual([]);
@@ -67,7 +67,7 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
     await $<CatboatDoc>("#assemblies").say({ try: 1, doc: "lists", kind: "a-list", fields: { name: "Try" }, mark: 9 }),
   ).toBe(true);
   await until(() => tried.some((m) => m.done === 9), "the trial write");
-  expect(db.query<{ n: number }, []>(`select count(*) n from trail_entry`).get()!.n).toBe(trailBefore);
+  expect(db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
   removeEventListener("try", hear);
 
   // a non-auditor member sees nothing in trail
@@ -81,7 +81,7 @@ test("TRAIL values other than '1' (such as 'false' or 'off') leave blank's trail
     for (const value of ["false", "off", "0", ""]) {
       process.env.TRAIL = value;
       const run = blank(":memory:", 0, "foo", folder(`${dir}-${value || "empty"}`));
-      expect(run.db.query(`select 1 from sqlite_master where name = 'trail_entry'`).get()).toBeNull();
+      expect(run.db.query(`select 1 from sqlite_master where name = 'catboat_trail'`).get()).toBeNull();
       run.server.stop(true);
       run.db.close();
     }

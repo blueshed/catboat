@@ -1,6 +1,6 @@
 // catboat: a doc is a view of its own, `doc_<first word> (who, doc, kind, key, fields)`, all joined as `docs`;
-// and a link is a row of `link (token, who, label)`: a person's own (label null), or one made for an agent (its
-// name). Its token is the link as it's kept: as it is, or sealed where a secret is said (`seal`, in SQL too).
+// and a link is a row of `link (token, who, agent)`: a person's or guest's (agent 0), or an agent's (agent 1).
+// Its token is the link as it's kept: as it is, or encrypted where a secret is said (`encrypt`, in SQL too).
 // Read is select. Write is insert, update or delete on the doc's view. Who hears is told its delta.
 import type { Database } from "bun:sqlite";
 
@@ -113,14 +113,14 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   /** What a request comes with to say who it is: with a provider, its cookie alone; else the link (`linkOf`). */
   const credential = (req: BunRequest, carried: boolean) =>
     provider ? req.cookies.get(provider.cookie) : linkOf(req, carried);
-  // who has a live page open right now: `members.sql` (or an app) creates `present`, and catboat clears it at start
+  // who has a live page open right now: `members.sql` creates `catboat_present`, and catboat clears it at start
   // and updates it on first socket open and last close so `touched` notes transitions automatically
-  const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'present'`).get();
-  if (presence) db.run(`delete from present`);
+  const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get();
+  if (presence) db.run(`delete from catboat_present`);
   // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
-  db.run(`create temp table if not exists heard (who, doc, view, n, rev, primary key (who, doc))`);
+  db.run(`create temp table if not exists catboat_heard (who, doc, view, n, rev, primary key (who, doc))`);
   // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
-  db.run(`create temp table if not exists asking (who, doc, primary key (who, doc)) without rowid`);
+  db.run(`create temp table if not exists catboat_asking (who, doc, primary key (who, doc)) without rowid`);
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
@@ -152,8 +152,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   // is a number would find each of its rows twice (review 025)
   const ON = `a.who = d.who and typeof(a.who) = typeof(d.who) and a.doc = d.doc`;
   const WAYS = {
-    joined: `join asking a on ${ON} group by d.who, d.doc`,
-    "by who": `join asking a on ${ON} where d.who in (select who from asking) group by d.who, d.doc`,
+    joined: `join catboat_asking a on ${ON} group by d.who, d.doc`,
+    "by who": `join catboat_asking a on ${ON} where d.who in (select who from catboat_asking) group by d.who, d.doc`,
   };
   type Way = "alone" | keyof typeof WAYS;
   /** What asking some parts of a view has cost a doc, in ms, each way (by the view and the parts: a part may cost far
@@ -201,8 +201,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       for (const { who, doc } of docs)
         by.set(at(who, doc), new Map(q.all(...both(who), doc).map((r) => [r.part, r.things])));
     } else {
-      db.run(`delete from asking`);
-      const put = db.query(`insert or ignore into asking values (?, ?)`);
+      db.run(`delete from catboat_asking`);
+      const put = db.query(`insert or ignore into catboat_asking values (?, ?)`);
       for (const { who, doc } of docs) for (const w of both(who)) put.run(w, doc);
       for (const r of db.query<Asked, []>(which.map((i) => one(i, WAYS[how])).join(" union all ")).all()) {
         const doc = at(r.who, r.doc);
@@ -295,7 +295,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     return (
       db
         .query<{ who: Who }, [string, number, string]>(
-          `select who from link where token = ? and (label is not null) = ? and who <> ?`,
+          `select who from link where token = ? and (agent <> 0) = ? and who <> ?`,
         )
         .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null
     );
@@ -313,7 +313,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   /** Only a page let in by link can follow a replacement link. */
   const own = provider
     ? null
-    : db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and label is null`);
+    : db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and agent = 0`);
 
   /** Each thing's place in a doc, then and now, where its view says them. */
   const sorted = (view: string) => !!partsOf(view)[0]?.sort;
@@ -511,7 +511,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       const now = revOf(parts);
       if (now === o.rev) return;
       o.rev = now;
-      db.run(`update heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
+      db.run(`update catboat_heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
       news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
     };
     const parts = partsOf(view);
@@ -714,7 +714,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       gen,
     });
     ticks();
-    db.run(`insert into heard values (?, ?, ?, 1, ?) on conflict do update set n = n + 1, rev = excluded.rev`, [
+    db.run(`insert into catboat_heard values (?, ?, ?, 1, ?) on conflict do update set n = n + 1, rev = excluded.rev`, [
       me,
       doc,
       viewOf(doc),
@@ -732,12 +732,12 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   function close(as: Who, docs: string[]) {
     const me = both(as)[0];
     const less = db.query<{ n: number }, [Who, string]>(
-      `update heard set n = n - 1 where who = ? and doc = ? returning n`,
+      `update catboat_heard set n = n - 1 where who = ? and doc = ? returning n`,
     );
     for (const doc of docs) {
       if ((less.get(me, doc)?.n ?? 0) > 0) continue;
       opened.delete(at(me, doc));
-      db.run(`delete from heard where who = ? and doc = ?`, [me, doc]);
+      db.run(`delete from catboat_heard where who = ? and doc = ?`, [me, doc]);
     }
   }
 
@@ -957,7 +957,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
         const first = !hasPage(ws.data.who);
         pages.add(ws);
         if (presence && first) {
-          db.run(`insert or ignore into present (who) values (?)`, [both(ws.data.who)[0]!]);
+          db.run(`insert or ignore into catboat_present (who) values (?)`, [both(ws.data.who)[0]!]);
           tell();
         }
       },
@@ -1013,7 +1013,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
         close(ws.data.who, ws.data.docs);
         if (presence && had && !hasPage(ws.data.who))
           stored(() => {
-            db.run(`delete from present where who = ?`, [both(ws.data.who)[0]!]);
+            db.run(`delete from catboat_present where who = ?`, [both(ws.data.who)[0]!]);
             if (telling) pending = true;
             else tell();
           });

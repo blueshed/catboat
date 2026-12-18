@@ -163,7 +163,7 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
     "Remove Root? Their link will open nothing, and those they invited pass to whoever invited them.",
   );
   part(root, "sure").click();
-  expect(asked.splice(0)).toEqual([{ name: "Sam" }, { path: "" }, null]);
+  expect(asked.splice(0)).toEqual([{ name: "Sam" }, { replace: 1 }, null]);
 
   // my own link replaced by me: this browser goes in by the new one
   const assign = spyOn(location, "assign").mockImplementation(() => {});

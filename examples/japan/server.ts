@@ -1,6 +1,6 @@
 import { app, database, dev } from "catboat/app";
 import { door } from "catboat/door";
-import { files, folder, paths, type Store } from "catboat/files";
+import { files, fileTables, folder, paths, type Store } from "catboat/files";
 
 import data from "./data.sql" with { type: "text" };
 import deckPage from "./deck.html";
@@ -16,6 +16,7 @@ export function japan(
   kept: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
 ) {
   const db = database(file);
+  fileTables(db);
   const { s } = app(db, sql, { root, secret });
   if (!db.query(`select 1 from deck`).get()) db.run(data);
   const server = Bun.serve({

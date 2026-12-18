@@ -74,15 +74,19 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
   await write(door);
   // tried once its write is answered
   for (let i = 0; i < 200; i++) {
-    if (db.query(`select 1 from assembly where approved is null and tried is not null`).get()) break;
+    if (db.query(`select 1 from catboat_assembly where approved is null and tried is not null`).get()) break;
     await Bun.sleep(5);
   }
-  expect(db.query(`select tried from assembly where approved is null`).get()).toEqual({
+  expect(db.query(`select tried from catboat_assembly where approved is null`).get()).toEqual({
     tried: expect.stringContaining("It runs on a copy of the store"),
   });
-  const d = db.query<{ id: number; version: number }, []>(`select id, version from assembly where approved is null`);
+  const d = db.query<{ id: number; version: number }, []>(
+    `select id, version from catboat_assembly where approved is null`,
+  );
   const { id, version } = d.get()!;
-  const names = db.query<{ name: string }, [number]>(`select name from assembly_code where assembly = ? order by name`);
+  const names = db.query<{ name: string }, [number]>(
+    `select name from catboat_assembly_code where assembly = ? order by name`,
+  );
   // tasks as written now, lists' SQL, the page a web component and the words the skill doc; what they were taken
   // away; nothing else of the page
   expect(names.all(id).map((n) => n.name)).toEqual([
@@ -103,7 +107,9 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
   ]);
   const held = (name: string) =>
     db
-      .query<{ code: string }, [number, string]>(`select code from assembly_code where assembly = ? and name = ?`)
+      .query<{ code: string }, [number, string]>(
+        `select code from catboat_assembly_code where assembly = ? and name = ?`,
+      )
       .get(id, name)!.code;
   expect(["page.html", "page.js", "lists.md", "tasks.md"].map(held)).toEqual(["", "", "", ""]);
   // lists' page holds what it held but tasks' places, which tasks' own script puts beside it now

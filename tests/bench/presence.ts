@@ -27,13 +27,13 @@ const cases: Case[] = [
 
 function store(docs: string[]) {
   const db = new Database(":memory:");
-  db.run("create table present (who not null primary key) without rowid");
+  db.run("create table catboat_present (who not null primary key) without rowid");
   if (docs.length) {
     db.run("create table note (words); insert into note values ('old')");
     for (const doc of docs)
       db.run(`create view doc_${doc} (who, doc, kind, key, fields) as
-        select who, '${doc}', 'a-note', 1, json_object('words', words, 'people', (select count(*) from present))
-        from present, note`);
+        select who, '${doc}', 'a-note', 1, json_object('words', words, 'people', (select count(*) from catboat_present))
+        from catboat_present, note`);
     db.run(`create trigger edit instead of update on doc_note0 begin
       update note set words = new.fields ->> 'words';
     end`);
@@ -180,7 +180,7 @@ async function run(c: Case, n: number) {
     }
     await wait(done.promise);
     const result = { immediate, delayed: checks - immediate, checks, closed, received, answer: answer!, last };
-    const here = db.query("select who from present order by who").values().flat();
+    const here = db.query("select who from catboat_present order by who").values().flat();
     if (here.length !== present || here.some((who, i) => who !== i + 1) || s.behind())
       throw new Error("wrong presence or docs left behind");
     // Outside the timing, read past any extra changes already on their way to a surviving page.

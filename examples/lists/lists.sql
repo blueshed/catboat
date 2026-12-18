@@ -17,20 +17,14 @@ create table if not exists item (
   list integer references list,
   text constraint "an item needs words" check (text is not null and trim(text) <> ''),
   done integer default 0 constraint "an item is done or it isn't" check (done is not null and done in (0, 1)),
-  -- a file it holds, by its name: kept by catboat's `files`, and let out through the list
-  file constraint "a file is one that was kept here" check (file is null or file glob 'file:*.*' and file not glob '*[^0-9a-z:.]*')
+  -- a file it holds, by its name: kept by catboat's `files` in `catboat_file`, and let out through the list
+  file references catboat_file (name)
 );
 
 -- What the view joins by: a doc is asked for one person at a time, and these keep that to what is theirs.
 create index if not exists list_maker on list (maker);
 create index if not exists share_member on share (member);
 create index if not exists item_list on item (list);
-
--- What is said, and to whom. The view and its triggers hold nothing, so they are made anew at
--- each start: what they say is always what this file says.
-drop view if exists a_list;
-drop view if exists sees;
-drop trigger if exists member_leaves;
 
 -- A list is seen by its maker and by those it's shared with. (A view of its own, not a `with` inside the
 -- next: asked for one person, a view is read for that person alone; a `with` used twice is built whole.)
@@ -92,6 +86,9 @@ end;
 
 -- Adding is asked of the doc: the list comes from what the writer sees there.
 create trigger add_item instead of insert on doc_list when new.kind = 'an-item' begin
+  select raise(abort, 'a file is one that was kept here')
+    where new.fields ->> 'file' is not null
+      and not exists (select 1 from catboat_file where name = new.fields ->> 'file');
   insert into item (list, text, file)
     select key, trim(new.fields ->> 'text'), new.fields ->> 'file' from doc_list
     where who = new.who and doc = new.doc and kind = 'the-list';
@@ -99,6 +96,9 @@ end;
 
 -- Written as it already is, an item isn't changed (as a list named what it's named isn't).
 create trigger change_item instead of update on doc_list when new.kind = 'an-item' begin
+  select raise(abort, 'a file is one that was kept here')
+    where new.fields ->> 'file' is not null
+      and not exists (select 1 from catboat_file where name = new.fields ->> 'file');
   update item set text = trim(new.fields ->> 'text'), done = new.fields ->> 'done', file = new.fields ->> 'file'
     where id = old.key and (text is not trim(new.fields ->> 'text') or done is not new.fields ->> 'done'
       or file is not new.fields ->> 'file');

@@ -21,8 +21,8 @@ const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);
 /** An assembly written and approved by the first member, as at their page: on the turn the page shows. */
 async function approved(code: Record<string, string>) {
   s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
-  const key = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
-  await until(() => db.query(`select 1 from assembly where id = ? and tried is not null`).get(key), "tried");
+  const key = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tried is not null`).get(key), "tried");
   const { version, turn } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, number>;
   s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: version, seen: turn } });
 }

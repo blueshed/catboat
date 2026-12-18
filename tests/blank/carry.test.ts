@@ -28,7 +28,7 @@ async function waiting(db: typeof one.db) {
   for (let i = 0; i < 200; i++) {
     const row = db
       .query<{ id: number; version: number; says: string; tried: string | null }, []>(
-        `select id, version, says, tried from assembly where approved is null`,
+        `select id, version, says, tried from catboat_assembly where approved is null`,
       )
       .get();
     if (row?.tried != null) return row as { id: number; version: number; says: string; tried: string };

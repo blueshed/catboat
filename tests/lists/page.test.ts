@@ -124,12 +124,15 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   await until(() => said() === "claude’s link couldn’t be copied here", "the refusal");
   clipboard.mockRestore();
 
-  // replaced: a member's link changes where it stands; an agent's is a new one
+  // replaced: both a member's and an agent's link change in place (the agent's id stays the same)
   const was = sam.getAttribute("path");
   part(sam, "replace").click();
   await until(() => sam.getAttribute("path") !== was, "Sam's new link");
+  const agentWas = link.getAttribute("path");
+  const agentKey = link.getAttribute("key");
   part(link, "replace").click();
-  await until(() => $("#members > a-link") !== link && $("#members > a-link"), "the agent's new link");
+  await until(() => link.getAttribute("path") !== agentWas, "the agent's new link");
+  expect([$("#members > a-link"), link.getAttribute("key")]).toEqual([link, agentKey]);
   // taking a link away is asked first, as deleting a list is: it can't be got back
   const again = $("#members > a-link");
   part(again, "drop").click();
@@ -203,7 +206,7 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => milk.hasAttribute("file"), "the picture");
   // a picture is shown small, named by the item's words, and opens: read through the list, which holds it
   const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
-  const at = `/file/${milk.getAttribute("file")!.slice(5)}?doc=list%2F1`;
+  const at = `/file/${milk.getAttribute("file")!}?doc=list%2F1`;
   expect([file.getAttribute("href"), picture.hidden, picture.getAttribute("src"), picture.getAttribute("alt")]).toEqual(
     [at, false, at, "milk"],
   );
@@ -345,6 +348,8 @@ test("another's list says whose it is, and offers no name to change", async () =
 test("a store from before an item could hold a file is brought forward", () => {
   const file = `${tmpdir()}/catboat-lists-old-${process.pid}.sqlite`;
   const old = new Database(file);
+  old.run(`create table list (id integer primary key, name, maker integer)`);
+  old.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
   old.run(`create table item (id integer primary key, list integer, text, done integer default 0)`);
   old.run(`insert into item (list, text) values (1, 'milk')`);
   old.close();

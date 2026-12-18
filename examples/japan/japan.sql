@@ -8,8 +8,8 @@ create table if not exists deck (
   day constraint "a day is YYYY-MM-DD" check (day is null or day glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
   summary,
   maker integer references member,
-  -- pocket link for carrying a deck on a phone with no sign-in, kept sealed as a member's is
-  token unique default (seal(lower(hex(randomblob(16)))))
+  -- pocket link for carrying a deck on a phone with no sign-in, encrypted where LINK_KEY is set
+  token unique default (encrypt(lower(hex(randomblob(16)))))
 );
 
 create table if not exists card (
@@ -45,18 +45,11 @@ create index if not exists deck_maker on deck (maker);
 create index if not exists card_deck on card (deck);
 create index if not exists card_day_start on card (day, start);
 
-drop view if exists link;
-drop view if exists deck_legs;
-drop view if exists deck_stats;
-drop view if exists card_view;
-drop view if exists deck_reader;
-drop trigger if exists member_leaves;
-
 -- A who is a bearer: a member's own link, a member's agent link, or a deck's pocket link (not a member).
-create view link (token, who, label) as
-select token, who, label from member_links
+create view link (token, who, agent) as
+select token, who, agent from member_links
 union all
-select token, 'deck/' || id, null from deck;
+select token, 'deck/' || id, 0 from deck;
 
 -- Consecutive planned cards with coordinates, to compute each deck's route distance in km.
 create view deck_legs (deck, km) as
@@ -127,7 +120,7 @@ create view doc_deck (who, doc, kind, key, fields) as
 select r.who, r.doc, 'the-deck', d.id,
   json_object('name', d.name, 'place', d.place, 'day', d.day, 'summary', d.summary,
     'stops', d.stops, 'options', d.options, 'visited', d.visited, 'mins', d.mins, 'km', d.km,
-    'edit', r.edit, 'path', iif(r.path_ok, '/deck?link=' || unseal(d.token), null))
+    'edit', r.edit, 'path', iif(r.path_ok, '/deck?link=' || decrypt(d.token), null))
 from deck_reader r join deck_stats d on d.id = r.deck
 union all
 select * from (
@@ -179,7 +172,7 @@ when new.doc = 'decks' and new.kind = 'a-deck' and exists (select 1 from asks wh
     nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
     nullif(trim(coalesce(new.fields ->> 'summary', '')), ''),
     (select member from asks where who = new.who),
-    seal(lower(hex(randomblob(16))))
+    encrypt(lower(hex(randomblob(16))))
   );
 end;
 

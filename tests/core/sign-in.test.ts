@@ -5,6 +5,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 
 import { catboat } from "catboat";
 import { app, chosen, database } from "catboat/app";
+import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 import { sessions, type SignIn } from "catboat/sign-in";
 
@@ -29,9 +30,10 @@ const standIn: SignIn = {
 function start() {
   // as an app opens its store: a row may not point at one that isn't there
   const db = database(":memory:");
+  fileTables(db);
   members(db, sql, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
-    insert into member_link (token, who, label) values (seal('second'), 2, null), (seal('helper'), 2, 'Helper');
+    insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
     insert into share (list, member) values (1, 2)`);
   const provider = sessions(db, standIn);
@@ -111,12 +113,12 @@ test("a sign-in that names no account binds nobody", async () => {
   await desk.go("/in/second");
   expect((await desk.go("/sign-in?as=")).status).toBe(403);
   expect((await desk.go("/sign-in")).status).toBe(403);
-  expect(db.query(`select * from member_account`).all()).toEqual([]);
+  expect(db.query(`select * from catboat_account`).all()).toEqual([]);
 });
 
 test("a link past its end is no invitation", async () => {
   const { db, browser } = start();
-  db.run(`update member_link set until = '2000-01-01T00:00:00Z' where token = seal('second')`);
+  db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where token = encrypt('second')`);
   expect((await browser().go("/in/second")).status).toBe(401);
 });
 
@@ -152,7 +154,7 @@ test("an account nobody invited is refused, and an invitation opens once", async
   // an agent's link, and a link that is nobody's, are no invitation
   expect((await browser().go("/in/helper")).status).toBe(401);
   expect((await browser().go("/in/nobody")).status).toBe(401);
-  expect(db.query(`select issuer, subject, member from member_account`).all()).toEqual([
+  expect(db.query(`select issuer, subject, member from catboat_account`).all()).toEqual([
     { issuer: "stand-in", subject: "sam", member: 2 },
   ]);
 });
@@ -163,7 +165,7 @@ test("the store keeps no session's value, and one altered, or past its days, ope
   await samSignsIn(desk);
   const session = desk.jar.get("session")!;
   expect(provider.who(session)).toBe(2);
-  expect(db.query(`select token from member_session`).all()).not.toContainEqual({ token: session });
+  expect(db.query(`select token from catboat_session`).all()).not.toContainEqual({ token: session });
   expect(provider.who(`${session}x`)).toBeNull();
   expect(provider.who("nothing")).toBeNull();
   setSystemTime(new Date(Date.now() + 31 * 86_400_000));
@@ -176,7 +178,7 @@ test("a phone and a desk are two sessions: signing out on one voids its cookie, 
   await samSignsIn(desk);
   const phone = browser();
   await phone.go("/sign-in?as=sam");
-  expect(db.query(`select member from member_session`).all()).toEqual([{ member: 2 }, { member: 2 }]);
+  expect(db.query(`select member from catboat_session`).all()).toEqual([{ member: 2 }, { member: 2 }]);
   const session = desk.jar.get("session")!;
   const copy = browser();
   copy.jar.set("session", session);
@@ -195,7 +197,7 @@ test("a member's link replaced ends their sessions and closes their pages, and a
   await samSignsIn(desk);
   const page = await desk.page();
   await page({ open: "list/1" });
-  s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { path: "new" } });
+  s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { replace: 1 } });
   expect(await page()).toEqual({ closed: 4401 });
   expect(provider.who(desk.jar.get("session")!)).toBeNull();
   expect((await desk.go("/sign-in?as=sam")).status).toBe(302);
@@ -208,16 +210,17 @@ test("a member removed takes their account and sessions, and whoever has their i
   await samSignsIn(desk);
   const session = desk.jar.get("session")!;
   s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
-  expect(db.query(`select * from member_account`).all()).toEqual([]);
-  expect(db.query(`select * from member_session`).all()).toEqual([]);
+  expect(db.query(`select * from catboat_account`).all()).toEqual([]);
+  expect(db.query(`select * from catboat_session`).all()).toEqual([]);
   db.run(`insert into member (id, name, inviter) values (2, 'Pat', 1);
-    insert into member_link (token, who) values (seal('third'), 2)`);
+    insert into catboat_link (token, member) values (encrypt('third'), 2)`);
   expect(provider.who(session)).toBeNull();
   expect((await browser().go("/sign-in?as=sam")).status).toBe(403);
 });
 
 test("a sign-in begins at /sign-in", () => {
   const db = new Database(":memory:");
+  fileTables(db);
   members(db, sql, { root: "first" });
   expect(() => sessions(db, { routes: () => ({}) })).toThrow("begins at /sign-in");
   expect(() => sessions(db, { routes: () => null as never })).toThrow("begins at /sign-in");
@@ -242,15 +245,16 @@ test("an app takes the sign-in AUTH names, and the account its settings say", as
   try {
     process.env.AUTH = "./tests/core/auth-plugins/stand-in.ts";
     const db = new Database(":memory:");
+    fileTables(db);
     const { s } = app(db, sql, { root: "first", secret: "a key" });
     db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
-      insert into member_link (token, who) values (seal('second'), 2)`);
+      insert into catboat_link (token, member) values (encrypt('second'), 2)`);
     const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
     stops.push(() => (server.stop(true), db.close()));
     const invited = await fetch(new URL("/in/second", server.url), { redirect: "manual" });
     const cookie = invited.headers.getSetCookie()[0]!.split(";")[0]!;
     await fetch(new URL("/sign-in?as=sam", server.url), { redirect: "manual", headers: { cookie } });
-    expect(db.query(`select issuer from member_account`).all()).toEqual([{ issuer: "stand-in" }]);
+    expect(db.query(`select issuer from catboat_account`).all()).toEqual([{ issuer: "stand-in" }]);
   } finally {
     if (was === undefined) delete process.env.AUTH;
     else process.env.AUTH = was;

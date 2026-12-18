@@ -60,8 +60,8 @@ create table if not exists customer (
   postal,
   country,
   phone,
-  -- the customer's own link, kept sealed as a member's is
-  token unique default (seal(lower(hex(randomblob(16)))))
+  -- the customer's own link, encrypted where LINK_KEY is set
+  token unique default (encrypt(lower(hex(randomblob(16)))))
 );
 create table if not exists shipper (id integer primary key, name not null, phone);
 create table if not exists orders (
@@ -100,24 +100,11 @@ create index if not exists order_line_product on order_line (product);
 create index if not exists product_supplier on product (supplier);
 create index if not exists product_category on product (category);
 
--- Views and triggers hold nothing, so they are made anew at each start.
-drop view if exists link;
-drop view if exists staff;
-drop view if exists below;
-drop view if exists sees;
-drop view if exists us;
-drop view if exists an_order;
-drop view if exists order_reader;
-drop view if exists a_line;
-drop view if exists a_product;
-drop trigger if exists member_employee;
-drop trigger if exists member_named;
-
 -- A who is a bearer: a member's own link, a member's agent link, or a customer's own link (not a member).
-create view link (token, who, label) as
-select token, who, label from member_links
+create view link (token, who, agent) as
+select token, who, agent from member_links
 union all
-select token, 'customer/' || id, null from customer;
+select token, 'customer/' || id, 0 from customer;
 
 -- A member is the employee whose name they have.
 create view staff (member, employee) as
@@ -136,10 +123,10 @@ select boss, employee from b;
 create view sees (who, employee) as
 select a.who, b.employee from asks a join staff s on s.member = a.member join below b on b.boss = s.employee;
 
--- Each who that is one of us: which employee, whether anyone reports to them (the VP and a manager), and
--- whether they are the top of the tree (the VP).
-create view us (who, employee, boss, top) as
-select a.who, s.employee, exists (select 1 from employee r where r.reports_to = s.employee),
+-- Each who that is one of us: which employee, whether they are an agent, whether anyone reports to them (the VP
+-- and a manager), and whether they are the top of the tree (the VP).
+create view us (who, employee, agent, boss, top) as
+select a.who, s.employee, a.agent, exists (select 1 from employee r where r.reports_to = s.employee),
   (select reports_to is null from employee where id = s.employee)
 from asks a join staff s on s.member = a.member;
 
@@ -220,7 +207,7 @@ create view doc_customer (who, doc, kind, key, fields) as
 select u.who, 'customer/' || c.id, 'the-customer', c.id,
   json_object('name', c.name, 'contact', c.contact, 'title', c.title, 'address', c.address, 'city', c.city,
     'postal', c.postal, 'country', c.country, 'phone', c.phone,
-    'path', iif(u.who glob 'agent/*', null, '/customer?link=' || unseal(c.token)))
+    'path', iif(u.agent, null, '/customer?link=' || decrypt(c.token)))
 from us u join customer c
 union all
 -- and to the customer, by their own link, as `customer`: they keep their own address
@@ -428,8 +415,8 @@ create trigger add_customer instead of insert on doc_customers
 when new.doc = 'customers' and new.kind = 'a-customer' and exists (select 1 from us where who = new.who) begin
   select raise(abort, 'a customer with that code is already here')
     where exists (select 1 from customer where id = upper(trim(new.fields ->> 'code')));
-  insert into customer (id, name, country) values (upper(trim(new.fields ->> 'code')), trim(new.fields ->> 'name'),
-    new.fields ->> 'country');
+  insert into customer (id, name, country, token) values (upper(trim(new.fields ->> 'code')), trim(new.fields ->> 'name'),
+    new.fields ->> 'country', encrypt(lower(hex(randomblob(16)))));
 end;
 
 -- A customer's name is ours to say; where they are and who to ask for, theirs and ours.

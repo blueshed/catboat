@@ -22,9 +22,11 @@ const doorCall = (token: string, args: object) =>
 
 beforeAll(async () => {
   db.run(`insert into member (id, name, said, inviter) values (2, 'Ben', '{"kitchen": 1}', 1)`);
-  db.run(`insert into member_link (token, who, label) values (seal('ana-bot'), 1, 'bot'), (seal('ben-bot'), 2, 'bot')`);
+  db.run(
+    `insert into catboat_link (token, member, label) values (encrypt('ana-bot'), 1, 'bot'), (encrypt('ben-bot'), 2, 'bot')`,
+  );
   db.run(`insert into dish (id, name, price, count) values (1, 'Croissant', 320, 5)`);
-  db.run(`insert into orders (id, label, status, token) values (1, 'Window', 'in', seal('cust-tok'))`);
+  db.run(`insert into orders (id, label, status, token) values (1, 'Window', 'in', encrypt('cust-tok'))`);
   db.run(`insert into order_line (ord, dish, name, price, qty) values (1, 1, 'Croissant', 320, 2)`);
 
   // Ana's cookie is set in this browser, and she opens the customer's link in the address

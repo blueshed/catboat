@@ -14,9 +14,9 @@ const out = join(tmpdir(), `catboat-lighthouse-${process.pid}.json`);
 const { db, server } = lists(":memory:", 0, "foo");
 db.run(`update member set name = 'Peter' where id = 1`);
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
-db.run(`insert into member_link (token, who) values (seal('sams'), 2)`);
+db.run(`insert into catboat_link (token, member) values (encrypt('sams'), 2)`);
 db.run(
-  `insert into member_link (token, who, label, until) values (seal('claudes'), 1, 'claude', '2999-01-01T00:00:00Z')`,
+  `insert into catboat_link (token, member, label, until) values (encrypt('claudes'), 1, 'claude', '2999-01-01T00:00:00Z')`,
 );
 db.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
 db.run(`insert into share (list, member) values (1, 2)`);

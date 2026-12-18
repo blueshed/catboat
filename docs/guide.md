@@ -113,8 +113,8 @@ flowchart LR
 
 ## A link is who you are
 
-An app says whose each link is, as a table or a view: `link (token, who, label)`, its label null
-for a person's own link, a name for one made for an agent. By default catboat asks only `link`:
+An app says whose each link is, as a table or a view: `link (token, who, agent)`, where `agent` is `0`
+for a person's or guest's link and `1` for one made for an agent. By default catboat asks only `link`:
 `/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
 and a page opened with `?link=<token>` in its address comes in by that link, and by the browser's
 cookie when its address has none (with `referrer-policy: no-referrer`, never setting the cookie).
@@ -135,11 +135,11 @@ service to; catboat keeps the session, and every check on it, whichever sign-in 
   `signedIn(req, account)`, where an account is `{ issuer, subject }`: who says so, and its own name for them (Google's
   `sub`), never an email address. What `signedIn` answers, the route answers.
 - **An invitation** is a member's own link, as it is today. Opened (`/in/<link>`), it sends the browser to
-  `/sign-in`, and the account it signs in with is that member's from then on (`member_account`). It opens once: a
+  `/sign-in`, and the account it signs in with is that member's from then on (`catboat_account`). It opens once: a
   member with an account is invited by it no more, and an agent's link is no invitation. The first member's is
   `ROOT_TOKEN`. An account no member has is refused, though its service knows it.
 - **A session** is one browser signed in: a phone and a desk are two. Its cookie, `session`, holds a random value,
-  and the store keeps a row with the value's hash, never the value (`member_session`), so a copy of the store opens
+  and the store keeps a row with the value's hash, never the value (`catboat_session`), so a copy of the store opens
   nothing. Asked at every message and before each publish, a session is one read of its row, and never waits.
 - **Ending one** takes its row away, and its cookie opens nothing from then on, wherever a copy of it is. `/out`,
   posted by a page of the site, ends this browser's session and closes its pages; another browser's stays. Replacing
@@ -190,16 +190,16 @@ catboat logs the failure without the provider's words and treats the session as 
 still reaches the other pages allowed to hear it. Catboat never retries a refusal against `link`.
 The door still looks up agents there.
 
-**A link may be kept sealed.** Among people who trust each other a link is kept as it is, and
+**A link may be kept encrypted.** Among people who trust each other a link is kept as it is, and
 `catboat(db)` asks for nothing. Say a secret, `catboat(db, secret)`, and `token` is the link as it's
 kept, never as it opens: a copy of the store's file, without the secret, gives no link. The same link
-is always sealed the same way, so one is found by its seal; and with the secret a seal is opened again,
+is always encrypted the same way, so one is found by its ciphertext; and with the secret it is opened again,
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
-`seal(lower(hex(randomblob(16))))`, and the view says `'/in/' || unseal(token)`; with no secret they say
-what they're given. A secret is long, unguessable, and kept where the store isn't (the examples read
-`LINK_KEY`). Said for the first time, it seals each link the `link` view says where it stands, a
-table's `token`. After that it is needed, and
-isn't changed: a store's links are opened only by the secret that sealed them, and a start without it,
+`encrypt(lower(hex(randomblob(16))))`, and the view says `'/in/' || decrypt(token)`; with no secret they say
+what they're given (and without a secret, `plain()` strips them so the SQLite file stays plain SQLite). A secret is long, unguessable, and kept where the store isn't (the examples read
+`LINK_KEY`). Said for the first time, it encrypts each link the `link` view says where it stands, a
+table's `token`, and temp triggers guard every table behind `link` against unencrypted writes. After that it is needed, and
+isn't changed: a store's links are opened only by the secret that encrypted them, and a start without it,
 or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
@@ -251,9 +251,10 @@ its own `doc_members` reading `members` to say more, as the café's roles): an `
 - you name only yourself;
 - you remove only those you invited (the first member, anyone); those they invited, and what
   they made, move up to whoever invited them;
-- a member's link is on the member (`path`), seen by whose it is and by whoever invited them; any
-  change to it replaces it; replaced by its own member, their page goes in by the new one;
-- a member makes links of their own for agents (`a-link`). An agent has a who of its own, which
+- a member's link is on the member (`path`, read-only), seen by whose it is and by whoever invited them; writing
+  `{ replace: 1 }` replaces it in place; replaced by its own member, their page goes in by the new one;
+- a member makes links of their own for agents (`a-link`, also replaced in place with `{ replace: 1 }`, keeping
+  `agent/<id>` stable, and its `id` is never reused once deleted). An agent has a who of its own, which
   stands for its member: it sees and does what they may, but for links and members. It is told no
   link (not its member's own, not one they gave, not another agent's) and deals in none; it invites,
   names and removes nobody, its member and itself included (`yours` is none of them);
@@ -346,7 +347,9 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
   select 'anyone', 'public', 'a-resource', id, json_object('file', file), id from resource where file is not null;
   ```
 
-  Its address is `/file/<sha256>.<ext>?doc=public`. `anyone` reads files and nothing else: it is no member's who,
+  Its address is `/file/file:<sha256>.<ext>?doc=public` (the same `file:<sha256>.<ext>` name kept in `catboat_file`
+  and in the doc's fields; `PUT` answers `201` with `Location: /file/file:<sha256>.<ext>`, while physical storage holds
+  `<sha256>.<ext>`). `anyone` reads files and nothing else: it is no member's who,
   and a link an app says is `anyone`'s opens nothing. A file not said to it is answered 401 to whoever has no link,
   there or not, so a stranger is told of none. A file said to whoever asks is kept by their browser for a year;
   one given only because it is said to `anyone` is `no-store`: no cache keeps it, the browser's own included, so
@@ -367,11 +370,12 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
   - A member's browser keeps the file for a year, and what it was called with it: a name changed since is seen by
     whoever hasn't opened it yet.
 
-- Each file kept is recorded in the store once it is kept (`kept_file`: who kept it first, how big, when). One
+- Each file kept is recorded in the store once it is kept (`catboat_file`: who kept it first, how big, when; apps that
+  reference `catboat_file (name)` call `fileTables(db)` before `app(db, sql)`). One
   that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said). It is kept
   for good, unless `SWEEP_FILES` says a number of days (or `{ after }`, in ms): once no doc has held it for that
   long (kept again, from then) it is swept away, at a start and every hour after. A file being swept is copied
-  first beside it in the store (`<name>.sweeping`), and its name noted (`sweeping_file`): one a doc holds again
+  first beside it in the store (`<name>.sweeping`), and its name noted (`catboat_sweeping`): one a doc holds again
   meanwhile is put back from the copy, which is let out in its place until it is, and a sweep that stops partway
   is finished by the next. Since when none has held it is
   found either way, so `SWEEP_FILES` can be said later. Whether a doc
@@ -406,15 +410,15 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the store's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
   approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which keeps what it was told in its storage).
-- **Each style and web component has a place** (`assembly_live.since`), then its name, said as `doc_code`'s
+- **Each style and web component has a place** (`catboat_assembly_live.since`), then its name, said as `doc_code`'s
   `sort`, so a doc asked for many pages at once is in that order too, and a place changed changes the doc's `rev`.
   A style's sheet is drawn inside its `a-style`, so the sheets stand in the doc's order however its things are
   moved (a page back after a while is told the doc whole, and moves them). One view says where each name an
-  assembly holds would stand (`assembly_place`), and approving it and a Try's copy both put them there: replaced,
+  assembly holds would stand (`catboat_assembly_place`), and approving it and a Try's copy both put them there: replaced,
   a name keeps its place (an upsert keeps `since`); new, it comes after every name that is everyone's, by name
   within the assembly, or in the order the assembly gives (`places`, a list of its names, as a folder carried
   gives it); taken away and written again, it comes in anew. Approval keeps where each of its names stood before
-  it (`assembly_code.since`), and a take-back carries those places, so a name it puts back stands where it stood.
+  it (`catboat_assembly_code.since`), and a take-back carries those places, so a name it puts back stands where it stood.
   A new name is always the newest, so an open page, which puts a new style after the others, has it where a page
   opened fresh does. Migrations stay by name, as they run. A store from before puts every name at 0, by name, as
   a fresh page drew them, and a name it took away is put back there.
@@ -478,7 +482,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   patched over the row's: a page from before sends none, and is asked to load again). One written since, or shown
   before another was approved, is refused. Each assembly keeps the turn it was last written against (`against`),
   and its number is never given again (`autoincrement`), so a frame open on one taken away approves nothing. The
-  app moved past it, it is approved by a person the store has seen try it on the app as it is: `assembly_seen`,
+  app moved past it, it is approved by a person the store has seen try it on the app as it is: `catboat_assembly_seen`,
   kept when the server makes their copy. Its row says what it adds, replaces (`replaces`) and takes away, what has
   changed since (`changed`), and whether whoever reads it has tried it (`yours`). An open frame is let go on
   approval and answered no until it is shut; the page says why and offers Try again. Written again while it is
@@ -490,7 +494,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it, each
   name where it stood, approved as any is. What its steps made of the tables stays.
 - Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
-  (`assembly`, `assembly_code`); what is everyone's is `assembly_live`.
+  (`catboat_assembly`, `catboat_assembly_code`); what is everyone's is `catboat_assembly_live`.
 - On the page, `<catboat-doc doc="code">` holds the code that is everyone's (`catboat/code` places the page's
   element, draws an `a-style` as its look, and runs each `a-component` as `a-plan` says), and
   `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Try,
@@ -551,20 +555,20 @@ const { s, remake } = app(db, t.sql, { root });
 t.serve(s); // records writes on s, and starts the retention sweep if `keep` is set
 ```
 
-- **Table:** `trail_entry (id, at, who, by, by_name, via, op, doc, kind, key, fields)` is made before the app's SQL
+- **Table:** `catboat_trail (id, at, who, by, by_name, via, op, doc, kind, key, fields)` is made before the app's SQL
   so apps and assemblies can query it directly (for per-doc history views, as it might be). An `add` keeps the key
   that newly appears to its writer in that doc (or `null` when none or several do).
 - **Read-only doc:** `trail` (and `doc_trail`, which an app may override) shows the last `limit` writes (200 by
   default), newest first (`sort = -id`), as `a-write` things to human members named by `auditors (member)` (the
   first member by default, never agents).
 - **Size and retention:** an assembly's `code` object is stored by its file names (the source is already in
-  `assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
+  `catboat_assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
   `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
 - **On the page:** `catboat/a-write` draws one entry with a person or agent icon, who and via badge, operation,
   target doc/kind/key, local timestamp, and expandable fields. `blank` enables it only when `TRAIL=1` (off by
   default; `keep: { rows: 1000, days: 90 }`), behind a **Trail** popover at the top right shown only once writes
-  exist and only to auditors; assembly trial copies start with an empty `trail_entry`. Starting an existing store
-  without `TRAIL=1` drops the `trail` views and stops recording while keeping existing `trail_entry` rows intact
+  exist and only to auditors; assembly trial copies start with an empty `catboat_trail`. Starting an existing store
+  without `TRAIL=1` drops the `trail` views and stops recording while keeping existing `catboat_trail` rows intact
   (unswept while off, and visible again if `TRAIL=1` is turned back on).
 
 ## The door

@@ -2,7 +2,7 @@ import type { BunRequest, Server } from "bun";
 import { app, database, dev } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { door } from "catboat/door";
-import { files, folder, paths, type Store } from "catboat/files";
+import { files, fileTables, folder, paths, type Store } from "catboat/files";
 import { forward } from "catboat/forward";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
@@ -26,6 +26,7 @@ export function blank(
   { max, signIn }: { max?: number; signIn?: SignIn } = {},
 ) {
   const db = database(file);
+  fileTables(db);
   const a = assemblies(db, sql);
   const t = audited ? trail(db, a.sql, { keep: { rows: 1000, days: 90 } }) : null;
   // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
@@ -41,10 +42,10 @@ export function blank(
   // Said, it is the writer's link as the first member's own is: one said before goes, and an end given it is
   // taken away, so it opens at every start (review 024)
   if (said) {
-    db.run(`delete from member_link where who = 1 and label = 'Writer' and unseal(token) is not ?`, [said]);
-    if (!db.query(`select 1 from member_link where unseal(token) = ?`).get(said))
-      db.run(`insert into member_link (token, who, label) values (seal(?), 1, 'Writer')`, [said]);
-    db.run(`update member_link set until = null where unseal(token) = ?`, [said]);
+    db.run(`delete from catboat_link where member = 1 and label = 'Writer' and decrypt(token) is not ?`, [said]);
+    if (!db.query(`select 1 from catboat_link where decrypt(token) = ?`).get(said))
+      db.run(`insert into catboat_link (token, member, label) values (encrypt(?), 1, 'Writer')`, [said]);
+    db.run(`update catboat_link set until = null where decrypt(token) = ?`, [said]);
   }
   if (!said && !link()) s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
   const writer = said ? `/mcp/${said}` : link()!;

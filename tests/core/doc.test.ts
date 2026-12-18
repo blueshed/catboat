@@ -151,7 +151,7 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   expect(name).toBe(
     `file:${new Bun.CryptoHasher("sha256").update(new Uint8Array([137, 80, 78, 71])).digest("hex")}.png`,
   );
-  expect(list.href(name!)).toBe(`/file/${name!.slice(5)}?doc=list%2F1`);
+  expect(list.href(name!)).toBe(`/file/${name!}?doc=list%2F1`);
   // held by a thing in it, it is read from there
   db.run(`update item set file = ? where list = 1`, [name!]);
   const read = await fetch(new URL(list.href(name!), location.origin));
@@ -222,7 +222,7 @@ test("a socket lost is opened again, and every document with it", async () => {
   // one socket came, and each doc is open on it once
   expect(sockets.length).toBe(tries + 1);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
-  expect(db.query(`select doc, n from heard order by doc`).all()).toEqual([
+  expect(db.query(`select doc, n from catboat_heard order by doc`).all()).toEqual([
     { doc: "list/1", n: 1 },
     { doc: "lists", n: 1 },
     { doc: "members", n: 1 },
@@ -231,7 +231,7 @@ test("a socket lost is opened again, and every document with it", async () => {
 
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
-  db.run(`update member_link set token = seal('bar') where token = seal('foo')`);
+  db.run(`update catboat_link set token = encrypt('bar') where token = encrypt('foo')`);
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);

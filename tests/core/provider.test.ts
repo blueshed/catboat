@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 
 import { ANYONE, catboat, type Provider, secure, type Who } from "catboat";
 import { door } from "catboat/door";
-import { files, folder } from "catboat/files";
+import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
@@ -18,9 +18,10 @@ afterEach(() => {
 
 function start(links = false, over: Partial<Provider> = {}) {
   const db = new Database(":memory:");
+  fileTables(db);
   members(db, sql, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
-    insert into member_link (token, who, label) values (seal('second'), 2, null), (seal('helper'), 2, 'Helper');
+    insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
     insert into share (list, member) values (1, 2)`);
   const accepted = new Map<string, Who | Error>([
@@ -157,7 +158,7 @@ test("the provider is asked when keeping a file and each time it is read", async
   expect(kept.status).toBe(201);
   const file = await kept.text();
   s.write(2, { ...add, fields: { ...add.fields, file } });
-  const path = `/file/${file.slice(5)}?doc=list/1`;
+  const path = `/file/${file}?doc=list/1`;
   expect(await (await visit("desk", path)).text()).toBe("recipe");
   accepted.delete("desk");
   expect((await visit("desk", path)).status).toBe(401);
@@ -276,14 +277,14 @@ test("a person's link that expires before delayed delivery closes the page befor
   for (let who = 3; who <= 40; who++) s.open(who, "list/1");
   s.write(1, add);
   expect(s.behind()).toBe(39);
-  s.db.run("update member_link set until = '2000-01-01T00:00:00Z' where who = 2 and label is null");
+  s.db.run("update catboat_link set until = '2000-01-01T00:00:00Z' where member = 2 and label is null");
   expect(await next()).toEqual(shut);
 });
 
 test("a page whose link is gone closes even when what it sends isn't a message", async () => {
   const { s, page } = start(true);
   const next = await page("second");
-  s.db.run("delete from member_link where who = 2 and label is null");
+  s.db.run("delete from catboat_link where member = 2 and label is null");
   expect(await next([])).toEqual(shut);
 });
 

@@ -23,7 +23,7 @@ const second = (it = clock()) => [...face(it).querySelectorAll("line")].at(-1)!.
 beforeAll(async () => {
   const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
   const { key } = (JSON.parse(told) as { key: number }[])[0]!;
-  await until(() => db.query(`select 1 from assembly where id = ? and tried is not null`).get(key), "tried");
+  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tried is not null`).get(key), "tried");
   // approved by the first member, as a person approves it on their page
   s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: 1, seen: 0 } });
   s.close(1, ["assemblies"]);

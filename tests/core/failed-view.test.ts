@@ -42,7 +42,7 @@ function start(file = ":memory:", people = 3) {
   members(db, SQL, { root: "first" });
   for (let id = 2; id <= people; id++) {
     db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [id, `p${id}`]);
-    db.run(`insert into member_link (token, who) values (?, ?)`, [`p${id}`, id]);
+    db.run(`insert into catboat_link (token, member) values (?, ?)`, [`p${id}`, id]);
   }
   const s = catboat(db);
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
@@ -74,7 +74,9 @@ function start(file = ":memory:", people = 3) {
   const failed = (view: string) => error.mock.calls.filter((c) => c[0] === `${view} couldn't be asked:`).length;
   /** The rev each has heard of a doc, as the store keeps it. */
   const revs = (doc: string) =>
-    db.query<{ who: number; rev: string }, [string]>(`select who, rev from heard where doc = ? order by who`).all(doc);
+    db
+      .query<{ who: number; rev: string }, [string]>(`select who, rev from catboat_heard where doc = ? order by who`)
+      .all(doc);
   return { db, s, server, page, error, failed, revs };
 }
 
@@ -85,7 +87,7 @@ function breaker(db: Database) {
   db.run(`create table parent (id integer primary key);
     create table child (parent integer references parent deferrable initially deferred);
     create table breaking (on_ integer)`);
-  db.run(`create temp trigger broken after update of rev on heard when exists (select 1 from main.breaking) begin
+  db.run(`create temp trigger broken after update of rev on catboat_heard when exists (select 1 from main.breaking) begin
     insert into main.child values (99);
   end`);
   return (on: boolean) => db.run(on ? `insert into breaking values (1)` : `delete from breaking`);
@@ -225,8 +227,8 @@ test("a page whose link can't be checked is closed to come back, and the pages t
   for (const next of [writer, p2, p3]) await next({ open: "note" });
   for (let who = 4; who <= 40; who++) s.open(who, "note");
   // the link view fails for p3's link alone
-  db.run(`drop view link; create view link (token, who, label) as
-    select token, who, iif(token = 'p3', json(token || '{'), label) from member_links`);
+  db.run(`drop view link; create view link (token, who, agent) as
+    select token, who, iif(token = 'p3', json(token || '{'), agent) from member_links`);
   s.write(1, say("one"));
   expect(await p3()).toEqual({ closed: 1011 });
   expect(error).toHaveBeenCalledWith("a page couldn't be checked:", MALFORMED);

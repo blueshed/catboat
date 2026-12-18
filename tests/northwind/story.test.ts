@@ -208,7 +208,7 @@ test("a customer: by their own link, their company and their orders, read; their
     phone: "26.47.15.11",
   });
   // an agent of ours is told no customer's link
-  db.run(`insert into member_link (token, who, label) values ('bot', 1, 'bot')`);
+  db.run(`insert into catboat_link (token, member, label) values ('bot', 1, 'bot')`);
   const agent = s.who("bot", true)!;
   expect(read(agent, "customer/VINET")[0]!.fields.path).toBeNull();
 });

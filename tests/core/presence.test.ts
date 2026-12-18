@@ -28,14 +28,14 @@ function start(who?: Provider["who"]) {
     { root: "first" },
   );
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1), (3, 'Fred', 1);
-    insert into member_link (token, who) values ('sam', 2), ('fred', 3)`);
+    insert into catboat_link (token, member) values ('sam', 2), ('fred', 3)`);
   const s = catboat(db, undefined, who && { cookie: "link", who });
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   stops.push(() => {
     server.stop(true);
     db.close();
   });
-  const present = () => db.query("select who from present order by who").values().flat();
+  const present = () => db.query("select who from catboat_present order by who").values().flat();
   // A close is read in order with the messages, so a change told first would be seen.
   async function page(link: string) {
     const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
@@ -87,8 +87,8 @@ for (const first of ["fred", "sam"]) {
     const other = await page("sam");
     await sam({ open: "members" });
     await other({ open: "members" });
-    db.run("delete from member_link where who = 3");
-    const replaced = await sam({ doc: "members", kind: "a-member", key: 2, fields: { path: "" }, mark: 7 });
+    db.run("delete from catboat_link where member = 3");
+    const replaced = await sam({ doc: "members", kind: "a-member", key: 2, fields: { replace: 1 }, mark: 7 });
     expect(replaced.closed).toBeUndefined();
     const changes = [replaced, await sam()];
     const mine = changes.find((m) => m.key === 2)!;
@@ -109,7 +109,7 @@ test("each departure can end another link before the write is published", async 
   // The first may stay while Sam is here, Sam while Fred is here. Fred goes last in the first pass.
   db.run(`drop view link;
     create view link as select * from member_links l where exists
-      (select 1 from present p where p.who = l.who + 1)`);
+      (select 1 from catboat_present p where p.who = l.who + 1)`);
   s.open(1, "note");
   const told = s.write(1, edit);
   expect(told.map((t) => [t.who, t.fields])).toEqual([[1, edit.fields]]);
@@ -141,7 +141,7 @@ for (const join of [false, true]) {
     expect([left.key, left.fields.present]).toEqual([3, null]);
     expect((await sam({ open: "members" })).rev).toBe(left.rev);
     expect((await sam({ open: "note" })).rev).toBe(note.rev);
-    expect(db.query("select 1 from heard where who = 3").get()).toBeNull();
+    expect(db.query("select 1 from catboat_heard where who = 3").get()).toBeNull();
   });
 }
 
@@ -176,7 +176,7 @@ for (const stay of [true, false]) {
     } else {
       expect(joined).toEqual(shut);
       expect(await desk()).toEqual(shut);
-      expect(db.query("select 1 from heard where who = 2").get()).toBeNull();
+      expect(db.query("select 1 from catboat_heard where who = 2").get()).toBeNull();
     }
   });
 }

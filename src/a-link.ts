@@ -17,7 +17,7 @@ export class ALink extends Thing {
   constructor() {
     super(display);
     this.$("words").addEventListener("click", () => this.copy());
-    this.$("replace").addEventListener("click", () => this.write({ path: "" }));
+    this.$("replace").addEventListener("click", () => this.write({ replace: 1 }));
     // it ends as that day does, by the world's clock; cleared, it doesn't end
     const until = this.$<HTMLInputElement>("until");
     until.addEventListener("change", () => this.write({ until: until.value ? `${until.value}T23:59:59Z` : null }));

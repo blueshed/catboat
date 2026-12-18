@@ -209,7 +209,7 @@ export class CatboatDoc extends HTMLElement {
   }
   /** Where a file that a thing in this doc holds is read from. */
   href(file: string) {
-    return `/file/${file.replace("file:", "")}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
+    return `/file/${file}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
   }
   hear({ kind, key, fields, things, rev, no, held: within, after }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));

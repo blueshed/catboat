@@ -103,7 +103,7 @@ test("written again, a fix, its step finds its tables and rows there and leaves 
 
 test("a customer, by their own link, reads the web components and styles, and none of its migration", () => {
   const { token } = db
-    .query<{ token: string }, []>(`select unseal(token) token from customer where id = 'VINET'`)
+    .query<{ token: string }, []>(`select decrypt(token) token from customer where id = 'VINET'`)
     .get()!;
   const vinet = s.who(token)!;
   expect(vinet).toBe("customer/VINET");

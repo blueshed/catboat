@@ -134,13 +134,13 @@ test("lists is written through the door in one call, and is on nobody's page unt
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
   await until(() => all("an-assembly").length === 1, "the assembly, shown");
-  // trail is off by default in blank: no trail_entry table and the Trail button stays hidden
+  // trail is off by default in blank: no catboat_trail table and the Trail button stays hidden
   expect([$("#assemblies-btn").hidden, $("#assemblies-btn").textContent, $("#trail-btn").hidden]).toEqual([
     false,
     "1 assembly",
     true,
   ]);
-  expect(db.query(`select 1 from sqlite_master where name = 'trail_entry'`).get()).toBeNull();
+  expect(db.query(`select 1 from sqlite_master where name = 'catboat_trail'`).get()).toBeNull();
   expect($("#new-list")).toBeNull();
   await until(() => part($("an-assembly"), "tried").textContent, "tried on page");
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
@@ -186,7 +186,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   expect($("#start").hidden).toBe(true);
   expect(theirs(2).length).toBe(8);
   // and what it says it does is said on the page, as a notice, at its top (todo 51)
-  const says = db.query<{ says: string }, []>(`select says from assembly where id = 1`).get()!.says;
+  const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
   expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
@@ -502,7 +502,7 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   const put = { method: "PUT", body: new Uint8Array([37, 80, 68, 70]) };
   const file = await (await fetch(`${at}/file/leaflet.pdf?link=foo`, put)).text();
   // whoever asks, with no link, or with a pass
-  const asked = (pass = "") => fetch(`${at}/file/${file.slice(5)}?doc=public${pass}`);
+  const asked = (pass = "") => fetch(`${at}/file/${file}?doc=public${pass}`);
   const ask = async (pass = "") => (await asked(pass)).status;
   const named = `attachment; filename="Autumn term.pdf"; filename*=UTF-8''Autumn%20term.pdf`;
   const code = {
@@ -583,7 +583,7 @@ test("the writer's link said anew replaces the one before, and an end given it i
   };
   // given an end that has passed, the said link still starts, and opens again
   const first = start("quill");
-  first.db.run(`update member_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
+  first.db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
   expect(first.s.who("quill", true)).toBeNull();
   first.db.close();
   const again = start("quill");

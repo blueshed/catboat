@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { twice as said } from "./attrs.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
-import { docs } from "./members.ts";
+import { docs, dropViews, enforceEncrypted } from "./members.ts";
 import { plain, seals } from "./seal.ts";
 import { begins } from "./sql.ts";
 import { health } from "./touched.ts";
@@ -27,7 +27,7 @@ const written = (on: Database, words: string) => {
   return (
     on
       .query(
-        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from assembly_code where instr(code, ?1)`,
+        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from catboat_assembly_code where instr(code, ?1)`,
       )
       .get(quoted) != null
   );
@@ -50,10 +50,10 @@ function fit(on: Database, e: unknown) {
 }
 
 const live = (on: Database) =>
-  has(on, "assembly_live")
+  has(on, "catboat_assembly_live")
     ? on
         .query<{ code: string }, []>(
-          `select c.code from assembly_live l join assembly_code c on c.assembly = l.assembly and c.name = l.name
+          `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
            where l.name glob '*.sql' order by l.name`,
         )
         .all()
@@ -65,8 +65,7 @@ const rows = (on: Database) =>
   new Map(
     on
       .query<{ name: string }, []>(
-        `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*'
-         and name not in ('assembly', 'assembly_code', 'assembly_live', 'assembly_seen', 'catboat_forward', 'present')
+        `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*'
          order by name`,
       )
       .all()
@@ -78,15 +77,13 @@ function remake(on: Database, parts: string[], mark: string, seal?: string) {
     const sql = own(live(on));
     const ready = seal ? sql : plain(sql);
     on.transaction(() => {
-      const made = on.query<{ type: string; name: string }, []>(
-        `select type, name from sqlite_master where type in ('view', 'trigger') and name not glob 'sqlite_*'`,
-      );
-      for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
+      dropViews(on);
       for (const part of parts) {
         const text = part.replaceAll(mark, () => ready);
         if (text.trim()) on.run(text);
       }
       docs(on);
+      enforceEncrypted(on);
     })();
   } catch (e) {
     throw new No(`its SQL: ${fit(on, e)}`);
@@ -96,7 +93,7 @@ function remake(on: Database, parts: string[], mark: string, seal?: string) {
 function steps(on: Database, assembly: Who) {
   for (const { name, code } of on
     .query<{ name: string; code: string }, [Who]>(
-      `select name, code from assembly_code where assembly = ? and name glob '*.step.sql' and code <> '' order by name`,
+      `select name, code from catboat_assembly_code where assembly = ? and name glob '*.step.sql' and code <> '' order by name`,
     )
     .all(assembly)) {
     try {
@@ -140,7 +137,7 @@ function run({ bytes, assembly, parts, mark, seal }: Task): Outcome {
         if (!on!.query(`select 1 from docs where who = 1 and doc = ?`).get(doc))
           throw new No(`it takes ${doc} from the page`);
       const shown = on!.query<{ n: number }, []>(`select count(*) n from docs where who = 1 and doc = 'assemblies'`);
-      const waiting = on!.query<{ n: number }, []>(`select count(*) n from assembly where approved is null`);
+      const waiting = on!.query<{ n: number }, []>(`select count(*) n from catboat_assembly where approved is null`);
       if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes assemblies from the page");
     })();
     on.run(`pragma foreign_keys = on`);

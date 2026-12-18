@@ -44,7 +44,7 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
 
 - `keep`: PUT the file's bytes there, with `NAME` its name (`photo.jpg`). The answer is its name as
   kept (`file:…`): write that into the thing's field with `add_thing` or `edit_thing`.
-- `read`: GET it, with `NAME` the name as kept (without `file:`) and `DOC` the doc holding it.
+- `read`: GET it, with `NAME` the name as kept (`file:…`) and `DOC` the doc holding it.
 
 ## Refused
 

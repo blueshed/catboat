@@ -23,14 +23,6 @@ create table if not exists waits (
 create index if not exists brick_task on brick (task);
 create index if not exists waits_on on waits (on_brick);
 
-drop view if exists tasks_said;
-drop view if exists a_task;
-drop view if exists a_brick;
-drop view if exists before_brick;
--- what tasks said before the wall
-drop view if exists a_step;
-drop view if exists step_at;
-
 -- Everything a step waits on, however far back: so nothing is made to wait on itself.
 create view before_brick (brick, before) as
 with recursive up (brick, before) as (
@@ -78,17 +70,14 @@ select a.who, 'task/' || s.task, 'a-step', s.id, json_object('name', s.name, 'ho
   from asks a join a_brick s left join member m on m.id = s.done_by;
 
 -- A task is made by its name, and named by anyone in. Started again, none of its steps is done.
-drop trigger if exists make_task;
 create trigger make_task instead of insert on doc_tasks when new.doc = 'tasks' and new.kind = 'a-task' begin
   insert into task (name, maker) select trim(new.fields ->> 'name'), member from asks where who = new.who;
 end;
-drop trigger if exists change_task;
 create trigger change_task instead of update on doc_task when new.kind = 'the-task' begin
   update task set name = trim(new.fields ->> 'name') where id = old.key and name is not trim(new.fields ->> 'name');
   update brick set done = 0, done_by = null, done_at = null where task = old.key and new.fields ->> 'again' and done;
 end;
 -- A task deleted takes its steps with it.
-drop trigger if exists drop_task;
 create trigger drop_task instead of delete on doc_task when old.kind = 'the-task' begin
   delete from waits where brick in (select id from brick where task = old.key);
   delete from brick where task = old.key;
@@ -96,7 +85,6 @@ create trigger drop_task instead of delete on doc_task when old.kind = 'the-task
 end;
 
 -- A member who leaves: a task they made is their inviter's, and a step they did stays done, by nobody now.
-drop trigger if exists task_member_leaves;
 create trigger task_member_leaves before delete on member begin
   update task set maker = old.inviter where maker = old.id;
   update brick set done_by = null where done_by = old.id;
@@ -104,7 +92,6 @@ end;
 
 -- A step is added to the task whose doc it is written in: next of a step waits on it; while a step
 -- waits on what that one waits on; neither, it waits on nothing.
-drop trigger if exists add_step;
 create trigger add_step instead of insert on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'that step isn''t in this task')
     from (select new.fields ->> 'next' step union all select new.fields ->> 'while') o
@@ -122,7 +109,6 @@ end;
 
 -- A step is done once it is ready, and says by whom and when; undone, it says neither. Joined to another, it
 -- waits on that one too, unless that one waits on it; and it is let go of one it waits on.
-drop trigger if exists change_step;
 create trigger change_step instead of update on doc_task when new.kind = 'a-step' begin
   select raise(abort, 'not yet: it waits on what comes before it')
     where new.fields ->> 'done' and not old.fields ->> 'done' and not old.fields ->> 'ready';
@@ -141,7 +127,6 @@ create trigger change_step instead of update on doc_task when new.kind = 'a-step
 end;
 
 -- A step taken away: what waited on it waits on what it waited on, so the wall holds.
-drop trigger if exists drop_step;
 create trigger drop_step instead of delete on doc_task when old.kind = 'a-step' begin
   insert or ignore into waits (brick, on_brick)
     select w.brick, x.on_brick from waits w join waits x on x.brick = old.key where w.on_brick = old.key;

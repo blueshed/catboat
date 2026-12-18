@@ -18,7 +18,7 @@ const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
 members(db, sql, { secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
-db.run(`insert into member_link (token, who) values (seal('sam-token'), 2)`);
+db.run(`insert into catboat_link (token, member) values (encrypt('sam-token'), 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
 const s = catboat(db, "a key");
 const dir = `${tmpdir()}/catboat-carried-${process.pid}`;
@@ -157,11 +157,11 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   browser.link = "";
   const name = await lists.keep(new File(["a note"], "note.txt"));
   expect(name).toMatch(/^file:[0-9a-f]{64}\.txt$/);
-  expect(lists.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);
+  expect(lists.href(name!)).toBe(`/file/${name!}?doc=lists&link=sam-token`);
   // and a doc a web component puts in the page later, without saying so itself, carries it as the page does
   const later = document.createElement("catboat-doc") as CatboatDoc;
   later.setAttribute("doc", "lists");
   document.body.append(later);
-  expect(later.href(name!)).toBe(`/file/${name!.slice(5)}?doc=lists&link=sam-token`);
+  expect(later.href(name!)).toBe(`/file/${name!}?doc=lists&link=sam-token`);
   later.remove();
 });

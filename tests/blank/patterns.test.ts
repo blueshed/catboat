@@ -29,7 +29,7 @@ const as = (who: number, doc: string, kind: string, fields: object | null, key?:
 /** A doc's things of a kind, as who reads it. */
 const read = (who: number, doc: string, kind: string) => s.read(who, doc).filter((t) => t.kind === kind);
 const tried = (key: number) =>
-  db.query<{ tried: string }, [number]>(`select tried from assembly where id = ?`).get(key);
+  db.query<{ tried: string }, [number]>(`select tried from catboat_assembly where id = ?`).get(key);
 
 beforeAll(async () => {
   for (const name of PATTERNS) {
@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
-  const live = db.query<{ name: string }, []>(`select name from assembly_live`).all();
+  const live = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
   for (const name of PATTERNS) expect(live.map((l) => l.name)).toContain(`${name}.sql`);
   const told = s.read(1, "skill").map((t) => t.key);
   expect(told).toEqual([...PATTERNS]);
@@ -63,8 +63,8 @@ test("each stands beside the others, and what an agent is told has the words of 
     "chat",
     db
       .query<{ code: string }, []>(
-        `select code from assembly_code c
-    join assembly_live l on l.assembly = c.assembly and l.name = c.name where c.name = 'skill.sql'`,
+        `select code from catboat_assembly_code c
+    join catboat_assembly_live l on l.assembly = c.assembly and l.name = c.name where c.name = 'skill.sql'`,
       )
       .get()!.code,
   );
@@ -269,7 +269,7 @@ test("dungeon: a hero each, who sees what is near and steps a square at a time; 
   expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ gold: 25, chamber: "Mossy Cistern" });
   expect(as(1, "dungeon", "a-blow", { at: 101 })).toBe("strike a monster beside you");
   // the master: every square and piece, the unseen traps too; no hero; says a word to one person alone
-  const agent = `agent/${db.query<{ id: number }, []>(`select id from member_link where label is not null`).get()!.id}`;
+  const agent = `agent/${db.query<{ id: number }, []>(`select id from catboat_link where label is not null`).get()!.id}`;
   expect(pieces(agent).filter((p) => p.fields.what === "trap")).toHaveLength(2);
   expect(as(agent as unknown as number, "hero", "a-hero", { sprite: "knight" })).toBe(
     "an agent is the game's master, with no hero of its own",

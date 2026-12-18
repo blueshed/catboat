@@ -57,7 +57,7 @@ export function cut(sql: string): { parts: string[]; why?: string } {
 const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
 export function touched(db: Database) {
-  db.run(`create temp table if not exists touched (name, op)`);
+  db.run(`create temp table if not exists catboat_touched (name, op)`);
   let shape = -1;
   /** The table each page of the store starts (the first is its list of what it holds), and those noted. */
   let roots = new Map<number, string>();
@@ -80,7 +80,9 @@ export function touched(db: Database) {
 
   /** Note each table's writes again, as the store is shaped now. */
   function note() {
-    const old = db.query<{ name: string }, []>(`select name from temp.sqlite_master where name glob 'touched *'`);
+    const old = db.query<{ name: string }, []>(
+      `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
+    );
     for (const { name } of old.all()) db.run(`drop trigger temp.${named(name)}`);
     // the store's own tables: not a virtual table's (shadow), which take no trigger, nor SQLite's own
     const all = db
@@ -93,9 +95,9 @@ export function touched(db: Database) {
       for (const op of ["insert", "update", "delete"])
         // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
         // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
-        db.run(`create temp trigger ${named(`touched ${t} ${op}`)} after ${op} on main.${named(t)}
-          when ${count}not exists (select 1 from touched where name = ${said(t)} and op = ${said(op)})
-          begin insert into touched values (${said(t)}, ${said(op)}); end`);
+        db.run(`create temp trigger ${named(`catboat_touched ${t} ${op}`)} after ${op} on main.${named(t)}
+          when ${count}not exists (select 1 from catboat_touched where name = ${said(t)} and op = ${said(op)})
+          begin insert into catboat_touched values (${said(t)}, ${said(op)}); end`);
     // a change to the store's list of what it holds is a change of its shape
     noted = new Set(["sqlite_master", ...tables]);
     const rooted = db
@@ -107,7 +109,7 @@ export function touched(db: Database) {
     pages = new Set(rooted.filter((t) => t.type === "table").map((t) => t.rootpage));
     // and each view's parts are worked out again, by what is noted now
     at = -1;
-    db.run(`delete from touched`);
+    db.run(`delete from catboat_touched`);
     shape = version();
   }
 
@@ -186,17 +188,17 @@ export function touched(db: Database) {
       reshapedBefore = true;
     }
     watched = 0;
-    const rows = db.query<{ name: string }, []>(`select distinct name from touched`).all();
+    const rows = db.query<{ name: string }, []>(`select distinct name from catboat_touched`).all();
     if (!rows.length) return;
     for (const { name } of rows) prior.add(name);
-    db.run(`delete from touched`);
+    db.run(`delete from catboat_touched`);
   };
   /** Whether a write that changed `delta` rows touched anything real, not solely staging tables (each inserted into
    * and deleted from in the same write and left empty). When the store holds a virtual table (which no temp trigger
    * watches, e.g. FTS5), `watched` counts every watched-table row changed in `apply()` so any excess in `delta`
    * beyond `watched + rows.length` proves an unwatched table changed (todo 188). Clears `touched` when unchanged. */
   const real = (delta: number) => {
-    const rows = db.query<{ name: string; op: string }, []>(`select name, op from touched`).all();
+    const rows = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
     const ops = new Map<string, Set<string>>();
     for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
     if (
@@ -208,7 +210,7 @@ export function touched(db: Database) {
       )
     )
       return true;
-    db.run(`delete from touched`);
+    db.run(`delete from catboat_touched`);
     return false;
   };
   /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
@@ -224,10 +226,10 @@ export function touched(db: Database) {
     ticked = false;
     const written = new Set<string>([
       ...prior,
-      ...(db.query<{ name: string }, []>(`select distinct name from touched`).values().flat() as string[]),
+      ...(db.query<{ name: string }, []>(`select distinct name from catboat_touched`).values().flat() as string[]),
     ]);
     prior.clear();
-    db.run(`delete from touched`);
+    db.run(`delete from catboat_touched`);
     return (view: string, part?: number) => {
       const parts = partsOf(view);
       if (!parts.length) return false;
@@ -241,7 +243,7 @@ export function touched(db: Database) {
   const still = () =>
     !prior.size &&
     !reshapedBefore &&
-    !db.query(`select 1 from touched limit 1`).get() &&
+    !db.query(`select 1 from catboat_touched limit 1`).get() &&
     theirs() === seen &&
     version() === shape;
   /** The clock has moved on: each part that reads it could say otherwise, when next it is asked. */

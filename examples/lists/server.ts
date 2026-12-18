@@ -1,7 +1,8 @@
 import { app, database, dev } from "catboat/app";
 import { door } from "catboat/door";
-import { files, folder, paths, type Store } from "catboat/files";
+import { files, fileTables, folder, paths, type Store } from "catboat/files";
 import { forward, has } from "catboat/forward";
+import { dropViews } from "catboat/members";
 
 import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
@@ -29,8 +30,34 @@ export function lists(
   store = STORE,
 ) {
   const db = database(file);
-  forward(db)("an item may hold a file", () => {
+  fileTables(db);
+  const step = forward(db);
+  step("an item may hold a file", () => {
     if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
+  });
+  step("an item's file points at catboat_file", () => {
+    if (!has(db, "item")) return;
+    if (db.query(`select 1 from pragma_foreign_key_list('item') where "table" = 'catboat_file'`).get()) return;
+    const missing = db
+      .query<{ file: string }, []>(
+        `select distinct file from item where file is not null and file not in (select name from catboat_file)`,
+      )
+      .all()
+      .map((r) => r.file);
+    if (missing.length)
+      throw new Error(`items hold unkept files (${missing.join(", ")}): clear or keep them before upgrading`);
+    dropViews(db);
+    db.run(`create table item_now (
+        id integer primary key,
+        list integer references list,
+        text constraint "an item needs words" check (text is not null and trim(text) <> ''),
+        done integer default 0 constraint "an item is done or it isn't" check (done is not null and done in (0, 1)),
+        file references catboat_file (name)
+      );
+      insert into item_now (id, list, text, done, file) select id, list, text, done, file from item;
+      drop table item;
+      alter table item_now rename to item;
+      create index if not exists item_list on item (list)`);
   });
   const { s } = app(db, sql, { root, secret });
 
