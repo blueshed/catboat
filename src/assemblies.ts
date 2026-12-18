@@ -22,7 +22,8 @@ import writes from "../.claude/skills/catboat/reference/writes-and-rules.md" wit
 import modelling from "../.claude/skills/modelling-catboat/SKILL.md" with { type: "text" };
 import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
-import tables from "./assemblies.sql" with { type: "text" };
+import views from "./assemblies.sql" with { type: "text" };
+import tables from "./assemblies.tables.sql" with { type: "text" };
 import { twice as said } from "./attrs.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import type { Said } from "./door.ts";
@@ -31,7 +32,7 @@ import { forward, has, record } from "./forward.ts";
 import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
 import { plain, seals } from "./seal.ts";
-import { begins } from "./sql.ts";
+import { begins, remade } from "./sql.ts";
 import type { Outcome, Task } from "./try.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
@@ -289,22 +290,24 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       ${has(db, "assembly_seen") ? "alter table assembly_seen rename to catboat_assembly_seen;" : ""}`);
   });
 
+  step("catboat's assembly tables", () => {
+    db.run(tables);
+  });
+
   /** What is everyone's of the assemblies' migrations, run at every start. When `liveMark` is set (to capture
    * `remake.parts` for the trial subprocess), returns the placeholder so the subprocess re-reads `catboat_assembly_live`
    * after steps run and again on its second start. */
   let liveMark: string | undefined;
   const live = (on: Database) =>
     liveMark ??
-    (has(on, "catboat_assembly_live")
-      ? on
-          .query<{ code: string }, []>(
-            `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-             where l.name glob '*.sql' order by l.name`,
-          )
-          .all()
-          .map((c) => c.code)
-          .join("\n;\n")
-      : "");
+    on
+      .query<{ code: string }, []>(
+        `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+         where l.name glob '*.sql' order by l.name`,
+      )
+      .all()
+      .map((c) => c.code)
+      .join("\n;\n");
 
   /** An assembly's steps: run once, each kept with its record. */
   function steps(on: Database, assembly: Who) {
@@ -445,7 +448,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
 
   return {
     /** The app's SQL with the assemblies' around it, as `members` is given it. */
-    sql: (on: Database) => `${tables}\n${sql}\n;\n${live(on)}\n;\n${rules}`,
+    sql: (on: Database) =>
+      `${remade(views, "assemblies.sql")}\n${remade(sql)}\n;\n${live(on)}\n;\n${remade(rules, "assemblies.rules.sql")}`,
     /** What an agent is told of assemblies. What it is told of the app is the app's: its migrations' `skill` doc. */
     words,
     /** An assembly written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by

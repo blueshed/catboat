@@ -16,9 +16,7 @@ const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<
 /** Northwind: its rows first (a step, with the tables they go in), then all the rest. Written again, a fix to a
  *  look or a script, the step finds its tables and rows there, and leaves them as they are. */
 export async function written() {
-  const sql = await from("northwind.sql");
-  // its tables, made by the step its rows are put in by, and found made by the SQL after it
-  const tables = sql.match(/^create (?:table|index) if not exists [\s\S]*?;$/gm)!.join("\n");
+  const [tables, sql] = await Promise.all([from("northwind.tables.sql"), from("northwind.sql")]);
   const code: Record<string, string> = {
     "northwind.step.sql": [
       tables,

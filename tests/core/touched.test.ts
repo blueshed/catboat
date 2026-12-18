@@ -11,12 +11,14 @@ import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
+import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { hash, name, rev } from "../../src/delta.ts";
 import { health } from "../../src/touched.ts";
 
 function start() {
   const db = new Database(":memory:");
   fileTables(db);
+  db.run(tables);
   members(db, sql, { root: "foo" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
@@ -138,6 +140,7 @@ test("a write by another connection to the store asks every open doc again, as n
     const db = new Database(file);
     db.run(`pragma journal_mode = wal`);
     fileTables(db);
+    db.run(tables);
     members(db, sql, { root: "foo" });
     db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
     const s = catboat(db);
@@ -168,12 +171,12 @@ test("a write by another connection to the store asks every open doc again, as n
 
 test("a view made again while its doc is open: each thing is told by what it says now, one new where it stands", () => {
   const db = new Database(":memory:");
+  db.run(`create table note (id integer primary key, text)`);
   const rule = `create trigger note_text instead of update on doc_notes begin
     update note set text = new.fields ->> 'text' where id = new.key; end`;
   members(
     db,
-    `create table note (id integer primary key, text);
-     create view doc_notes (who, doc, kind, key, fields) as
+    `create view doc_notes (who, doc, kind, key, fields) as
        select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n; ${rule}`,
     { root: "foo" },
   );
@@ -197,12 +200,12 @@ test("a view made again while its doc is open: each thing is told by what it say
 
 test("a write finds its thing by its key's index: the number its words say plainly, or the words (todo 159)", () => {
   const db = new Database(":memory:");
+  db.run(`create table tag (id primary key, text)`);
   const rule = `create trigger tag_text instead of update on doc_tags begin
     update tag set text = new.fields ->> 'text' where id = old.key; end`;
   members(
     db,
-    `create table tag (id primary key, text);
-     create view doc_tags (who, doc, kind, key, fields) as
+    `create view doc_tags (who, doc, kind, key, fields) as
        select m.id, 'tags', 'a-tag', t.id, json_object('text', t.text) from member m, tag t; ${rule}`,
     { root: "foo" },
   );
@@ -311,11 +314,11 @@ test("a who said as a number or as its words is one who: opened, read, listed an
 
 test("staged no-op writes throw Unchanged without firing recorders; staged real writes and deleting the last row succeed (todo 184)", () => {
   const db = new Database(":memory:");
+  db.run(`create table piece (id integer primary key, x integer not null);
+    create table stride (piece integer not null, x integer);`);
   members(
     db,
-    `create table piece (id integer primary key, x integer not null);
-     create table stride (piece integer not null, x integer);
-     create view doc_board (who, doc, kind, key, fields) as
+    `create view doc_board (who, doc, kind, key, fields) as
        select 1, 'board', 'a-piece', p.id, json_object('x', p.x) from piece p;
      create trigger ask_move instead of update on doc_board
      when old.kind = 'a-piece' begin
@@ -417,13 +420,13 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
 
 test("a staging table of several rows, in a store with an FTS5 table: a no-op is unchanged, a move and a note are told", () => {
   const db = new Database(":memory:");
+  db.run(`create virtual table if not exists note using fts5 (text);
+    create table if not exists ask (text);
+    create table if not exists piece (id integer primary key, x integer not null);
+    create table if not exists stride (piece integer not null, x integer);`);
   members(
     db,
-    `create virtual table if not exists note using fts5 (text);
-     create table if not exists ask (text);
-     create table if not exists piece (id integer primary key, x integer not null);
-     create table if not exists stride (piece integer not null, x integer);
-     create view doc_board (who, doc, kind, key, fields) as
+    `create view doc_board (who, doc, kind, key, fields) as
        select m.id, 'board', 'a-note', n.rowid, json_object('text', n.text) from member m, note n
        union all
        select m.id, 'board', 'a-piece', p.id, json_object('x', p.x) from member m, piece p;

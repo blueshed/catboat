@@ -26,8 +26,6 @@ const rules = `
     update aisle set name = new.fields ->> 'name' where id = new.key;
   end;`;
 const sql = `
-  create table if not exists aisle (id integer primary key, name);
-  create table if not exists item (id integer primary key, text, aisle integer references aisle);
   drop view if exists doc_shop;
   create view doc_shop (who, doc, kind, key, fields) as
     select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', ${items("aisle = a.id")})
@@ -36,6 +34,8 @@ const sql = `
     select m.id, 'shop', 'an-item', i.id, json_object('text', i.text) from member m, item i;
   ${rules}`;
 const db = new Database(":memory:");
+db.run(`create table if not exists aisle (id integer primary key, name);
+  create table if not exists item (id integer primary key, text, aisle integer references aisle);`);
 members(db, sql, { root: "foo" });
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
   insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);

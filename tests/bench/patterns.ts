@@ -18,7 +18,10 @@ export type Pattern = {
   writes: { name: string; by: (db: Database, people: number, i: number) => [number, Write] }[];
 };
 
-const lists = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
+const lists = [
+  await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text(),
+  await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text(),
+].join("\n");
 /** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/`), so what is measured is what
  * is grown. */
 const grown = (name: string) =>

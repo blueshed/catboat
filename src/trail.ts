@@ -11,6 +11,7 @@ import type { Database } from "bun:sqlite";
 import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
 import { dropViews, type SQL } from "./members.ts";
+import { remade } from "./sql.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 
@@ -57,18 +58,19 @@ function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null 
 export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   const { maxFields = 4096, redact, keep, limit = 200 } = options;
   if (!Number.isInteger(limit) || limit < 1) throw new Error("trail limit is a whole number above zero");
-  const own = typeof sql === "string" ? () => sql : sql;
   const views = rules.replace("limit 200", `limit ${limit}`);
 
+  const step = forward(db);
   // rename 0.3.x `trail_entry` to `catboat_trail` before ensuring the current table
-  forward(db)("catboat's own trail table is catboat_trail", () => {
+  step("catboat's own trail table is catboat_trail", () => {
     if (!has(db, "trail_entry") || has(db, "catboat_trail")) return;
     dropViews(db);
     db.run(`drop index if exists trail_entry_doc; drop index if exists trail_entry_who;
       alter table trail_entry rename to catboat_trail`);
   });
-  // ensure the table exists even when `trail` is used directly without `members`/`app`
-  db.run(tables);
+  step("catboat's trail table", () => {
+    db.run(tables);
+  });
 
   let server: Catboat | undefined;
 
@@ -113,8 +115,8 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   }
 
   return {
-    /** The app's SQL with the trail's table before it and default views after it, as `app` / `members` takes it. */
-    sql: (on: Database) => `${tables}\n${own(on)}\n;\n${views}`,
+    /** The app's SQL with the trail's default views after it, as `app` / `members` takes it. */
+    sql: (on: Database) => `${typeof sql === "string" ? remade(sql) : sql(on)}\n;\n${remade(views, "trail.rules.sql")}`,
     sweep,
     /** Record every committed write on `s` in the same transaction, and start the retention sweep if `keep` is set. */
     serve(s: Catboat) {

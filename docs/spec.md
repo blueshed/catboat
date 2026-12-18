@@ -54,8 +54,8 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | the write   | a thing added, edited or taken away, by a person at their page or their agent at the door: its fields, some of them, or `null`                                                                                                     | `document.write()`                |
 | the delta   | what is needed to put a doc someone has open back in sync with its query                                                                                                                                                           | a difference                      |
 | store       | an app's SQLite file                                                                                                                                                                                                               | a database                        |
-| step        | a change to the store's tables, run once and kept with its record                                                                                                                                                                  | a whole migration                 |
-| migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                                                                                            | a step                            |
+| step        | a change run once to create or change tables, indexes or initial rows, kept with its record                                                                                                                                        | a whole migration                 |
+| migration   | an assembly's SQL, many statements as one: its steps (run once for tables, indexes and seeds) and its views and triggers (remade at every start)                                                                                   | a step                            |
 | code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                                                                                                | the library                       |
 | plan        | the web components that are everyone's, each by its name, in its place, with the assembly its code is from, and the app's turn: one thing in `code`, by which a page runs them                                                     | SQLite's query plan               |
 | blank       | catboat with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                                                                                        |                                   |
@@ -224,7 +224,8 @@ tables, web components and their styles, which the runtime loop takes of any app
 
 On the first turn it is blank. Each turn after, it is blank and every assembly approved, in the order they were
 approved: each migration, web component and style by its name, the last approved of that name, and the
-store's tables as SQLite keeps them. Its styles, then its web components, stand in the order their names came in,
+store's tables as SQLite keeps them. Tables, indexes and initial rows are created and changed only by run-once
+steps; what runs at every start is views and triggers alone (dropped and remade on each start). Its styles, then its web components, stand in the order their names came in,
 and by name within a turn, unless the assembly gave their order: one replaced keeps its place, one taken away and
 written again comes in anew, and one taken back is where it stood. Its migrations are run by name. It is read as
 `code`, by whoever would write the next assembly, with its plan; and every page, however long it has been open, is

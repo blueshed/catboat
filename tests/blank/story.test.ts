@@ -118,6 +118,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   await expect(tasks(door)).rejects.toThrow("there are no lists to put tasks beside");
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual([
+    "lists.step.sql",
     "lists.sql",
     "skill.sql",
     "lists.css",

@@ -1,12 +1,15 @@
-import { app, database, dev } from "catboat/app";
+import { app, database, dev, SECRET } from "catboat/app";
 import { door } from "catboat/door";
 import { files, fileTables, folder, paths, type Store } from "catboat/files";
+import { forward } from "catboat/forward";
+import { plain } from "catboat/seal";
 
 import data from "./data.sql" with { type: "text" };
 import deckPage from "./deck.html";
 import page from "./index.html";
 import words from "./japan.md" with { type: "text" };
 import sql from "./japan.sql" with { type: "text" };
+import tables from "./japan.tables.sql" with { type: "text" };
 
 export function japan(
   file = process.env.JAPAN ?? `${import.meta.dir}/japan.sqlite`,
@@ -17,8 +20,14 @@ export function japan(
 ) {
   const db = database(file);
   fileTables(db);
+  const step = forward(db);
+  step("japan tables", () => {
+    db.run((secret ?? SECRET) ? tables : plain(tables));
+  });
   const { s } = app(db, sql, { root, secret });
-  if (!db.query(`select 1 from deck`).get()) db.run(data);
+  step("japan seed", () => {
+    if (!db.query(`select 1 from deck`).get()) db.run(data);
+  });
   const server = Bun.serve({
     port,
     routes: {

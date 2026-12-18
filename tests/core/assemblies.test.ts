@@ -1135,7 +1135,8 @@ test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a ren
   const on = new Database(":memory:");
   // as a Mac's SQLite has it: the steps turn it off, as Linux, where it runs live, has it
   on.run(`pragma foreign_keys = on; pragma legacy_alter_table = on`);
-  members(on, await Bun.file(new URL("before/assemblies-0.3.15.sql", import.meta.url)).text(), { root: "foo" });
+  const before0315 = await Bun.file(new URL("before/assemblies-0.3.15.sql", import.meta.url)).text();
+  members(on, () => before0315, { root: "foo" });
   // a.css and z.css, then m.css, then a.css taken away
   on.run(`insert into assembly (id, says, by, approved, approver, turn, tried) values
       (1, 'a and z', 1, 'then', 1, 1, 'It runs.'), (2, 'm', 1, 'then', 1, 2, 'It runs.'),
@@ -1379,7 +1380,8 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
   const approves = `create trigger first_member_approves before update of approved on view_draft
     when new.approver is not 1 begin select raise(abort, 'the first member approves'); end;`;
   const old = new Database(":memory:");
-  members(old, `${await before("views.sql")}\n;\n${approves}\n;\n${await before("views.rules.sql")}`, { root: "foo" });
+  const legacyViews = `${await before("views.sql")}\n;\n${approves}\n;\n${await before("views.rules.sql")}`;
+  members(old, () => legacyViews, { root: "foo" });
   old.run(`insert into view_draft (says, by, approved, approver, turn, tried) values ('a look', 1, 'then', 1, 1, 'ran'),
       ('waiting', 1, null, null, null, null);
     insert into view_code values (1, 'a.css', 'p{}'), (2, 'b.css', 'b{}');
@@ -1525,9 +1527,8 @@ test("a bearer who isn't a member reads the web components and styles, which dra
 
 test("review 043: a guest link can't add code to, undo, or run the steps of a waiting assembly (todos 240, 241)", async () => {
   const on = new Database(":memory:");
-  on.run(`pragma foreign_keys = on`);
-  const app = `create table if not exists note (id integer primary key, text);
-    create view link (token, who, agent) as select * from member_links union all select 'cust', 'customer/1', 0;`;
+  on.run(`pragma foreign_keys = on; create table if not exists note (id integer primary key, text);`);
+  const app = `create view link (token, who, agent) as select * from member_links union all select 'cust', 'customer/1', 0;`;
   const w = assemblies(on, app);
   const made = members(on, w.sql, { root: "foo" });
   on.run(`insert into note values (1, 'kept')`);
@@ -1634,17 +1635,15 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
 
 test("review 043: a trial that never ends is killed in its child process, Try refuses it, and private errors stay redacted (todo 242)", async () => {
   const on = new Database(":memory:");
-  on.run(`pragma foreign_keys = on`);
+  on.run(`pragma foreign_keys = on;
+    create table if not exists secret (val);
+    insert or ignore into secret values ('topsecret');`);
   const loop = `create view doc_loop (who, doc, kind, key, fields) as
     with recursive r (n) as (select 1 union all select n + 1 from r)
     select 1, 'loop', 'a-row', n, '{}' from r;`;
-  const w = assemblies(
-    on,
-    "create table if not exists secret (val); insert or ignore into secret values ('topsecret');",
-    {
-      timeout: 120,
-    },
-  );
+  const w = assemblies(on, "", {
+    timeout: 120,
+  });
   const made = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, made);

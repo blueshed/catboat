@@ -228,8 +228,9 @@ take (`catboat/members`). An app starts in one order, which `catboat/app` keeps:
 
 ```ts
 const db = database(file); // the store, opened as catboat keeps one
-// the app's own steps, if a store from before is brought forward (`catboat/forward`)
-const { s } = app(db, sql); // the members around the app's SQL, then catboat, both sealing with LINK_KEY
+const step = forward(db);
+step("lists tables", () => db.run(tables)); // tables, indexes and changes run once (`catboat/forward`)
+const { s } = app(db, sql); // views and triggers remade at every start, inside members, then catboat
 ```
 
 `app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
@@ -279,23 +280,28 @@ still the page's for its stylesheet and script, and one taken closes the panel.
 
 ## A store is brought forward
 
-The view and its triggers are made anew at each start; the tables beneath them are not, and hold
-what was written when they were another shape. A change to them is a step (`catboat/forward`):
+The views and triggers are dropped and made anew at each start; every-start SQL passed to `app()` / `members()`
+may contain only top-level `create`/`drop` statements for views and triggers (tables, indexes, `alter table` and
+DML such as `insert`/`update`/`delete` are refused at startup). Tables, indexes, schema changes and initial data
+seeds live in run-once steps (`catboat/forward`):
 
 ```ts
 const step = forward(db); // asked before anything is made
 step("an item may hold a file", () => {
   if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
 });
+step("lists tables", () => {
+  db.run(tables);
+});
 ```
 
 A step is named, and run once on every store, a new one too: in one transaction with the record that it was, so a store says how
-far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Where a
-table is also created by `create table if not exists`, a step checks the store's shape (`has`) so it is a safe no-op
-when that shape is already there; an app upgrading pre-0.4 steps must guard any step that relied on being skipped on a
-new store. While a step runs, a row may point at one that
+far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Guard
+legacy steps written before 0.4.0 with `has()` so they are safe no-ops on fresh stores where the tables migration
+creates the current shape; put data seeds in a step after `app()` (so `member` 1 and `encrypt()` are ready). While a step runs, a row may point at one that
 isn't there yet, so a table can be made again (another made, and named as the first was); once it is
-done none may. `members` brings its own tables forward so, and an app whose members were once its
+done none may. `members`, `assemblies`, `trail`, and `files` each create and migrate their own tables in run-once
+steps, and an app whose members were once its
 own has a step before it: the café's stores from then keep their members, links and all
 they held.
 

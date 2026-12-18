@@ -9,12 +9,13 @@ import { trail } from "catboat/trail";
 
 import { health } from "../../src/touched.ts";
 
-const APP_SQL = `
+const APP_TABLES = `
 create table if not exists note (
   id integer primary key,
   owner integer references member,
   text text not null constraint "a note needs text" check (trim(text) <> '')
-);
+);`;
+const APP_SQL = `
 create view doc_notes (who, doc, kind, key, fields) as
   select a.who, 'notes', 'a-note', n.id, json_object('text', n.text)
     from asks a join note n on n.owner = a.member
@@ -59,6 +60,7 @@ const entries = (db: Database) => db.query<Entry, []>(`select * from catboat_tra
 
 test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", () => {
   const db = new Database(":memory:");
+  db.run(APP_TABLES);
   const t = trail(db, APP_SQL);
   const { s } = app(db, t.sql, { root: "foo" });
   t.serve(s);
@@ -124,8 +126,8 @@ test("records add, edit, remove across human, agent link, agent member and guest
 
 test("an add whose thing is hidden from the writer, or makes two things of that kind, keeps key: null", () => {
   const db = new Database(":memory:");
+  db.run(`create table dropbox (id integer primary key, text text not null, hidden integer default 0)`);
   const sql = `
-    create table dropbox (id integer primary key, text text not null, hidden integer default 0);
     create view doc_box (who, doc, kind, key, fields) as
       select a.who, 'box', 'a-drop', d.id, json_object('text', d.text)
         from asks a join dropbox d on not d.hidden;
@@ -230,6 +232,7 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   expect(() => trail(new Database(":memory:"), "", { limit: 0 })).toThrow("trail limit is a whole number above zero");
 
   const db = new Database(":memory:");
+  db.run(APP_TABLES);
   const t = trail(
     db,
     `${APP_SQL}

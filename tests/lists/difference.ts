@@ -7,13 +7,14 @@
 import { Database } from "bun:sqlite";
 
 import { catboat } from "catboat";
-import { folder } from "catboat/files";
+import { fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
 import { lists } from "../../examples/lists/server.ts";
 import { median, only } from "../bench/options.ts";
 import { browser, enter, leave, part } from "../dom.ts";
 
+const tables = await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text();
 const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
 
 type Case = {
@@ -34,6 +35,8 @@ type Case = {
 async function run(c: Case) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
+  fileTables(db);
+  db.run(tables);
   members(db, sql, { secret: "bench", root: "foo" });
   db.transaction(() => {
     const member = db.query(

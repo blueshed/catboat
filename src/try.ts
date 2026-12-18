@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 
 import { twice as said } from "./attrs.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
-import { has, record } from "./forward.ts";
+import { record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
 import { plain, seals } from "./seal.ts";
 import { begins } from "./sql.ts";
@@ -50,16 +50,14 @@ function fit(on: Database, e: unknown) {
 }
 
 const live = (on: Database) =>
-  has(on, "catboat_assembly_live")
-    ? on
-        .query<{ code: string }, []>(
-          `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-           where l.name glob '*.sql' order by l.name`,
-        )
-        .all()
-        .map((c) => c.code)
-        .join("\n;\n")
-    : "";
+  on
+    .query<{ code: string }, []>(
+      `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+       where l.name glob '*.sql' order by l.name`,
+    )
+    .all()
+    .map((c) => c.code)
+    .join("\n;\n");
 
 const rows = (on: Database) =>
   new Map(

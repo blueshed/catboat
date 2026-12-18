@@ -21,8 +21,8 @@ const page = (name: string) => {
 const one = page("one");
 const other = page("other");
 // a store whose styles and scripts don't stand by name, and two fresh ones to carry them into
-const [from, into, legacy] = [page("from"), page("into"), page("legacy")];
-const pages = { one, other, from, into, legacy };
+const [from, into, legacy, steppedPage] = [page("from"), page("into"), page("legacy"), page("stepped")];
+const pages = { one, other, from, into, legacy, steppedPage };
 /** The assembly not yet approved, once it is tried. */
 async function waiting(db: typeof one.db) {
   for (let i = 0; i < 200; i++) {
@@ -52,15 +52,28 @@ afterAll(() => {
 
 test("what is everyone's in a store is taken out to a folder, a file for each name, and nothing else", async () => {
   expect(everyones(`${dir}-one.sqlite`)).toEqual({});
-  await write(one.door);
+  // a step-free assembly (views, styles, and a script over `member`)
+  one.s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: {
+      says: "A roster of who's in.",
+      code: {
+        "roster.sql": `create view doc_roster (who, doc, kind, key, fields) as
+          select a.who, 'roster', 'a-person', m.id, json_object('name', m.name) from asks a, member m;`,
+        "roster.css": `a-person { display: block; }`,
+        "a-person.js": `export const tag = "a-person";`,
+      },
+    },
+  });
   const { id, version } = await waiting(one.db);
   // drafted, it is nobody's yet
   expect(everyones(`${dir}-one.sqlite`)).toEqual({});
   one.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: 0 } });
   const names = await out(`${dir}-one.sqlite`, dir);
   expect(names).toEqual(Object.keys(everyones(`${dir}-one.sqlite`)));
-  expect(names).toContain("lists.sql");
-  expect(await Bun.file(join(dir, "lists.sql")).text()).toBe(everyones(`${dir}-one.sqlite`)["lists.sql"]!);
+  expect(names).toContain("roster.sql");
+  expect(await Bun.file(join(dir, "roster.sql")).text()).toBe(everyones(`${dir}-one.sqlite`)["roster.sql"]!);
 });
 
 test("a folder's code is what an assembly may hold: its SQL, scripts and looks", async () => {
@@ -71,20 +84,19 @@ test("a folder's code is what an assembly may hold: its SQL, scripts and looks",
 });
 
 test("written into another store through its door, it is tried there, and is everyone's once approved", async () => {
-  expect(() => other.s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Food" } } as never)).toThrow();
+  expect(other.s.list(1)).not.toContain("roster");
   expect(JSON.parse(await carried(other.door, dir))).toMatchObject([{ kind: "an-assembly" }]);
   const { id, version, says, tried } = await waiting(other.db);
   expect(says).toBe(`${dir}, from files`);
   expect(tried).toContain("It runs on a copy of the store");
   other.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: 0 } });
-  other.s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Food" } } as never);
-  expect(other.s.list(1)).toContain("lists");
+  expect(other.s.list(1)).toContain("roster");
   expect(everyones(`${dir}-other.sqlite`)).toEqual(everyones(`${dir}-one.sqlite`));
 });
 
 test("what it says of itself is said as given", async () => {
-  await carried(other.door, dir, "Lists again, from the first page.");
-  expect((await waiting(other.db)).says).toBe("Lists again, from the first page.");
+  await carried(other.door, dir, "Roster again, from the first page.");
+  expect((await waiting(other.db)).says).toBe("Roster again, from the first page.");
 });
 
 test("where each style and script stands goes with them: written into a fresh store as one assembly, z.css approved before a.css stands before it; a folder that doesn't say is written in by name (todo 225)", async () => {
@@ -132,13 +144,21 @@ test("where each style and script stands goes with them: written into a fresh st
 });
 
 test("a store whose code was made with steps isn't taken out: each ran once, on the tables as they stood (todo 112)", async () => {
-  await aisles(one.door);
-  const { id, version } = await waiting(one.db);
-  one.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: 1 } });
-  expect(stepped(`${dir}-one.sqlite`)).toEqual(["aisles.step.sql"]);
-  const into = `${dir}-stepped`;
-  await expect(out(`${dir}-one.sqlite`, into)).rejects.toThrow(
-    "its code was made with steps (aisles.step.sql), each run once on the tables as they stood: it can't be carried as files",
+  await write(steppedPage.door);
+  const first = await waiting(steppedPage.db);
+  steppedPage.s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    key: first.id,
+    fields: { approved: first.version, seen: 0 },
+  });
+  await aisles(steppedPage.door);
+  const { id, version } = await waiting(steppedPage.db);
+  steppedPage.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: 1 } });
+  expect(stepped(`${dir}-stepped.sqlite`)).toEqual(["lists.step.sql", "aisles.step.sql"]);
+  const into = `${dir}-stepped-out`;
+  await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
+    "its code was made with steps (lists.step.sql, aisles.step.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   expect(existsSync(into)).toBe(false);
 });

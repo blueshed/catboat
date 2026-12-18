@@ -54,3 +54,88 @@ export function begins(sql: string) {
   }
   return words;
 }
+
+/** Whether a top-level statement's opening words remake a view or trigger (the only SQL run at every start). */
+function remadeHead(head: string[]) {
+  if (head[0] === "create") {
+    if (head[1] === "view" || head[1] === "trigger") return true;
+    return (head[1] === "temp" || head[1] === "temporary") && (head[2] === "view" || head[2] === "trigger");
+  }
+  return head[0] === "drop" && (head[1] === "view" || head[1] === "trigger");
+}
+
+/** A short label for a disallowed top-level statement's opening words. */
+function statementKind(head: string[]) {
+  if (head[0] === "create" || head[0] === "drop" || head[0] === "alter") {
+    const mod = head[1] === "temp" || head[1] === "temporary" || head[1] === "unique" || head[1] === "virtual";
+    return head
+      .slice(0, mod ? 3 : 2)
+      .filter(Boolean)
+      .join(" ");
+  }
+  return head[0] || "that statement";
+}
+
+/** Validate SQL run at every start: only top-level `create`/`drop` of views and triggers is allowed. Statements
+ * inside a `create [temp|temporary] trigger ... begin ... end` body are skipped properly (including `case ... end`
+ * expressions). Refuses unclosed `/*` comments and returns `sql` unchanged when valid. */
+export function remade(sql: string, label?: string) {
+  let fresh = true;
+  let hasToken = false;
+  let trigger: "none" | "head" | "body" = "none";
+  let head: string[] = [];
+  const check = () => {
+    if (!hasToken) return;
+    if (!remadeHead(head)) {
+      const prefix = label ? `${label}: ` : "";
+      throw new Error(
+        `${prefix}only views and triggers run at every start, not \`${statementKind(head)}\`: put tables, indexes and seeds in a run-once migration`,
+      );
+    }
+    head = [];
+    hasToken = false;
+  };
+  for (let i = 0; i < sql.length;) {
+    const end = past(sql, i);
+    const c = sql[i]!;
+    if (end > i) {
+      if (sql.startsWith("/*", i) && sql.indexOf("*/", i + 2) < 0)
+        throw new Error("a comment `/*` is never closed by `*/`");
+      if (c !== "-" && c !== "/") {
+        hasToken = true;
+        if (trigger === "none" && head.length < 3) head.push("");
+        fresh = false;
+      }
+      i = end;
+    } else if (c === ";") {
+      if (trigger !== "body") {
+        trigger = "none";
+        check();
+      }
+      fresh = true;
+      i++;
+    } else if (/\s/.test(c)) {
+      i++;
+    } else {
+      const word = /^[A-Za-z_]+/.exec(sql.slice(i, i + 32))?.[0] ?? c;
+      const w = word.toLowerCase();
+      hasToken = true;
+      if (trigger === "body") {
+        if (fresh && w === "end") trigger = "none";
+      } else if (trigger === "head") {
+        if (w === "begin") trigger = "body";
+      } else {
+        if (head.length < 3) head.push(w);
+        if (
+          (head[0] === "create" && head[1] === "trigger") ||
+          (head[0] === "create" && (head[1] === "temp" || head[1] === "temporary") && head[2] === "trigger")
+        )
+          trigger = "head";
+      }
+      fresh = false;
+      i += word.length;
+    }
+  }
+  check();
+  return sql;
+}

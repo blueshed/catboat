@@ -24,7 +24,8 @@ const was = (name: string) => Bun.file(new URL(`../core/before/${name}`, import.
 // the store as 7311fb3's library made it, lists and tasks approved in it
 {
   const old = new Database(`${dir}.sqlite`);
-  members(old, `${await was("views.sql")}\n;\n${await was("views.rules.sql")}`, { root: "foo" });
+  const legacyViews = `${await was("views.sql")}\n;\n${await was("views.rules.sql")}`;
+  members(old, () => legacyViews, { root: "foo" });
   old.run(`insert into view_draft (says, by, approved, approver, turn, tried)
     values ('Lists and tasks, as live blank had them.', 1, 'then', 1, 1, 'It runs.')`);
   const code = {

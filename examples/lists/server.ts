@@ -7,6 +7,7 @@ import { dropViews } from "catboat/members";
 import page from "./index.html";
 // as text, so a change to it restarts the server as any other file's does
 import sql from "./lists.sql" with { type: "text" };
+import tables from "./lists.tables.sql" with { type: "text" };
 
 export const words = `Lists, shared by their maker.
 
@@ -58,6 +59,9 @@ export function lists(
       drop table item;
       alter table item_now rename to item;
       create index if not exists item_list on item (list)`);
+  });
+  step("lists tables", () => {
+    db.run(tables);
   });
   const { s } = app(db, sql, { root, secret });
 

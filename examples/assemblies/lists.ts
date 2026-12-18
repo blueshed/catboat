@@ -19,6 +19,7 @@ export async function written() {
   // who's in is the blank page's own (`catboat/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
+    "lists.step.sql": await from("lists.tables.sql"),
     "lists.sql": await from("lists.sql"),
     "skill.sql": skill([["lists", words]]),
     "lists.css": (await from("lists.css")).replace(/^@import.*$/m, "").trim(),

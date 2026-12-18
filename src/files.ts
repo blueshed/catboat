@@ -85,13 +85,15 @@ export function fileTables(db: Database) {
         update catboat_sweeping set name = 'file:' || name where name not glob 'file:*'`);
     }
   });
-  // each file kept: who kept it first, how big, and when; and since when no doc has held it, as a sweep found
-  // (kept, none yet; null, one does). A file kept before this record was is never swept
-  db.run(`create table if not exists catboat_file (name text primary key, who not null, size integer not null,
-    at integer not null, unheld integer)`);
-  db.run(`create index if not exists catboat_file_who on catboat_file (who)`);
-  // a file being taken away is copied here first, so a failure or stop before it is restored leaves its bytes
-  db.run(`create table if not exists catboat_sweeping (name text primary key)`);
+  step("catboat's file tables", () => {
+    // each file kept: who kept it first, how big, and when; and since when no doc has held it, as a sweep found
+    // (kept, none yet; null, one does). A file kept before this record was is never swept
+    db.run(`create table if not exists catboat_file (name text primary key, who not null, size integer not null,
+      at integer not null, unheld integer)`);
+    db.run(`create index if not exists catboat_file_who on catboat_file (who)`);
+    // a file being taken away is copied here first, so a failure or stop before it is restored leaves its bytes
+    db.run(`create table if not exists catboat_sweeping (name text primary key)`);
+  });
 }
 
 /** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, and the copy of the store

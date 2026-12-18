@@ -8,14 +8,17 @@ import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
-import { files, folder } from "catboat/files";
+import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
+import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { browser, enter, leave, states, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
+fileTables(db);
+db.run(tables);
 members(db, sql, { secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into catboat_link (token, member) values (encrypt('sam-token'), 2)`);

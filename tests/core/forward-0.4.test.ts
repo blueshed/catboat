@@ -23,6 +23,11 @@ import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
 
+import { cafe } from "../../examples/cafe/server.ts";
+import { japan } from "../../examples/japan/server.ts";
+import { lists } from "../../examples/lists/server.ts";
+import { northwind } from "../../examples/northwind/server.ts";
+
 const dir = mkdtempSync(`${tmpdir()}/catboat-forward-0.4-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const DUMP = await Bun.file(new URL("before/store-0.3.16.sql", import.meta.url)).text();
@@ -277,10 +282,14 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
     // nothing it held is lost or changed, and every step it had is kept, as it was, in one record, plus the 0.4 steps
     expect(held(first.db)).toEqual(was.held);
     const added = [
+      "catboat's assembly tables",
+      "catboat's file tables",
+      "catboat's member tables",
       "catboat's own assembly tables are catboat_*",
       "catboat's own file tables are catboat_file and catboat_sweeping",
       "catboat's own member tables are catboat_*",
       "catboat's own trail table is catboat_trail",
+      "catboat's trail table",
     ];
     expect(history(first.db)).toEqual(expect.arrayContaining(was.history));
     expect(
@@ -545,10 +554,14 @@ test("a fresh store has every step run on it, each doing nothing there, and star
     expect(steps).toEqual(
       [
         ...before.filter((step) => !step.startsWith("assembly ")),
+        "catboat's assembly tables",
+        "catboat's file tables",
+        "catboat's member tables",
         "catboat's own assembly tables are catboat_*",
         "catboat's own file tables are catboat_file and catboat_sweeping",
         "catboat's own member tables are catboat_*",
         "catboat's own trail table is catboat_trail",
+        "catboat's trail table",
       ].sort(),
     );
     expect(has(first.db, "brought_forward")).toBe(false);
@@ -707,10 +720,14 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     expect(steps).toEqual(
       [
         ...all.filter((step) => !step.startsWith("assembly ")),
+        "catboat's assembly tables",
+        "catboat's file tables",
+        "catboat's member tables",
         "catboat's own assembly tables are catboat_*",
         "catboat's own file tables are catboat_file and catboat_sweeping",
         "catboat's own member tables are catboat_*",
         "catboat's own trail table is catboat_trail",
+        "catboat's trail table",
       ].sort(),
     );
     callers(started);
@@ -847,4 +864,146 @@ test("an account signs in as before, and a session from before goes on", async (
   } finally {
     started.stop();
   }
+});
+
+/** Logical schema of catboat's own tables, indexes, foreign keys, views and triggers (excluding app-specific objects
+ * from the 0.3.16 Notes assembly), for comparing a fresh store against an upgraded 0.3.16 store (review 046, finding 13). */
+function librarySchema(db: Database) {
+  const isLibTable = (name: string) => name === "member" || name.startsWith("catboat_");
+  const tables = db
+    .query<{ name: string }, []>(
+      `select name from sqlite_master where type = 'table' and name not glob 'sqlite_*' order by name`,
+    )
+    .all()
+    .map((r) => r.name)
+    .filter(isLibTable)
+    .map((name) => ({
+      name,
+      columns: db
+        .query<{ name: string; type: string; notnull: number; dflt_value: string | null; pk: number }, [string]>(
+          `select name, type, "notnull", dflt_value, pk from pragma_table_info(?) order by cid`,
+        )
+        .all(name),
+      indexes: db
+        .query<{ name: string; unique: number; partial: number }, [string]>(
+          `select name, "unique", partial from pragma_index_list(?) where origin = 'c' order by name`,
+        )
+        .all(name)
+        .map((idx) => ({
+          ...idx,
+          columns: db
+            .query<{ name: string | null }, [string]>(`select name from pragma_index_info(?) order by seqno`)
+            .all(idx.name)
+            .map((c) => c.name),
+        })),
+      fks: db
+        .query<{ table: string; from: string; to: string | null; on_update: string; on_delete: string }, [string]>(
+          `select "table", "from", "to", on_update, on_delete from pragma_foreign_key_list(?) order by "table", "from"`,
+        )
+        .all(name),
+    }));
+  const views = db
+    .query<{ name: string }, []>(
+      `select name from sqlite_master where type = 'view' and name <> 'doc_notes' order by name`,
+    )
+    .all()
+    .map(({ name }) => ({
+      name,
+      columns: db
+        .query<{ name: string }, [string]>(`select name from pragma_table_info(?) order by cid`)
+        .all(name)
+        .map((c) => c.name),
+    }));
+  const triggers = db
+    .query<{ name: string; tbl_name: string }, []>(
+      `select name, tbl_name from sqlite_master where type = 'trigger' and name glob 'catboat_*' order by name`,
+    )
+    .all();
+  return { tables, views, triggers };
+}
+
+test("fresh store and upgraded 0.3.16 store have the same logical library schema, and a second start changes neither data nor history (todo 265, review 046)", () => {
+  const freshFile = `${dir}/equiv-fresh.sqlite`;
+  const upgradedFile = restore("equiv-upgraded");
+  const fresh = start(freshFile);
+  const upgraded = start(upgradedFile);
+  try {
+    sound(fresh.db);
+    sound(upgraded.db);
+    expect(librarySchema(upgraded.db)).toEqual(librarySchema(fresh.db));
+  } finally {
+    fresh.stop();
+    upgraded.stop();
+  }
+  // second start of each changes neither data nor migration history
+  for (const file of [freshFile, upgradedFile]) {
+    const before = raw(file);
+    const again = start(file);
+    try {
+      sound(again.db);
+      expect([held(again.db), history(again.db)]).toEqual([before.held, before.history]);
+    } finally {
+      again.stop();
+    }
+  }
+});
+
+test("static apps run tables and seeds as run-once migrations, restart cleanly, and never re-seed deleted rows (todo 265)", () => {
+  // lists
+  const listsFile = `${dir}/static-lists.sqlite`;
+  const l1 = lists(listsFile, 0, "foo", "", folder(`${dir}/static-lists-files`));
+  l1.db.run(`insert into list (name, maker) values ('Groceries', 1)`);
+  const lHist = history(l1.db);
+  l1.server.stop(true);
+  l1.db.close();
+  const l2 = lists(listsFile, 0, "foo", "", folder(`${dir}/static-lists-files`));
+  sound(l2.db);
+  expect(history(l2.db)).toEqual(lHist);
+  expect(l2.db.query(`select name from list`).all()).toEqual([{ name: "Groceries" }]);
+  l2.server.stop(true);
+  l2.db.close();
+
+  // cafe
+  const cafeFile = `${dir}/static-cafe.sqlite`;
+  const c1 = cafe(cafeFile, 0, "foo", "");
+  c1.db.run(`insert into dish (name, price, count) values ('Espresso', 250, 10)`);
+  const cHist = history(c1.db);
+  c1.server.stop(true);
+  c1.db.close();
+  const c2 = cafe(cafeFile, 0, "foo", "");
+  sound(c2.db);
+  expect(history(c2.db)).toEqual(cHist);
+  expect(c2.db.query(`select name from dish`).all()).toEqual([{ name: "Espresso" }]);
+  c2.server.stop(true);
+  c2.db.close();
+
+  // northwind: seed runs once, deleting a row is not re-seeded on restart
+  const nwFile = `${dir}/static-northwind.sqlite`;
+  const n1 = northwind(nwFile, 0, "foo");
+  expect(n1.db.query<{ n: number }, []>(`select count(*) n from shipper`).get()!.n).toBeGreaterThan(0);
+  n1.db.run(`delete from order_line; delete from orders; delete from shipper`);
+  const nHist = history(n1.db);
+  n1.server.stop(true);
+  n1.db.close();
+  const n2 = northwind(nwFile, 0, "foo");
+  sound(n2.db);
+  expect(history(n2.db)).toEqual(nHist);
+  expect(n2.db.query<{ n: number }, []>(`select count(*) n from shipper`).get()!.n).toBe(0);
+  n2.server.stop(true);
+  n2.db.close();
+
+  // japan: seed runs once, deleting all starter decks is not re-seeded on restart
+  const jpFile = `${dir}/static-japan.sqlite`;
+  const j1 = japan(jpFile, 0, "foo", "", folder(`${dir}/static-japan-files`));
+  expect(j1.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
+  j1.db.run(`delete from deck`);
+  const jHist = history(j1.db);
+  j1.server.stop(true);
+  j1.db.close();
+  const j2 = japan(jpFile, 0, "foo", "", folder(`${dir}/static-japan-files`));
+  sound(j2.db);
+  expect(history(j2.db)).toEqual(jHist);
+  expect(j2.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(0);
+  j2.server.stop(true);
+  j2.db.close();
 });

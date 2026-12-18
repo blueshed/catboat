@@ -10,6 +10,7 @@ import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
+import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -19,6 +20,7 @@ afterEach(() => {
 function start(links = false, over: Partial<Provider> = {}) {
   const db = new Database(":memory:");
   fileTables(db);
+  db.run(tables);
   members(db, sql, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');

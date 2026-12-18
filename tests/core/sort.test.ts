@@ -12,7 +12,6 @@ import { enter, leave } from "../dom.ts";
 
 // a list kept in the order its items are put: the open ones and the done ones are two parts, each giving its place
 const sql = `
-  create table if not exists item (id integer primary key, text, place real, done integer default 0);
   drop view if exists doc_list;
   create view doc_list (who, doc, kind, key, fields, sort) as
     select m.id, 'list', 'an-item', i.id, json_object('text', i.text), i.place
@@ -30,6 +29,7 @@ const sql = `
     insert into item (text, place) values (new.fields ->> 'text', new.fields ->> 'place');
   end;`;
 const db = new Database(":memory:");
+db.run(`create table if not exists item (id integer primary key, text, place real, done integer default 0);`);
 members(db, sql, { root: "foo" });
 db.run(`insert into item (id, text, place, done) values (1, 'milk', 1, 0), (2, 'bread', 2, 1), (3, 'eggs', 3, 0)`);
 const s = catboat(db);
@@ -65,11 +65,11 @@ test("a new thing in the middle is told after the one before it", () => {
 test("where a thing holds another, one at the top whose place changes is told where it goes, though nothing else changed", () => {
   // aisles in their places, each holding its items (todo 167)
   const shop = new Database(":memory:");
+  shop.run(`create table if not exists aisle (id integer primary key, name, place real);
+    create table if not exists item (id integer primary key, text, aisle integer);`);
   members(
     shop,
-    `create table if not exists aisle (id integer primary key, name, place real);
-    create table if not exists item (id integer primary key, text, aisle integer);
-    drop view if exists doc_shop;
+    `drop view if exists doc_shop;
     create view doc_shop (who, doc, kind, key, fields, sort) as
       select m.id, 'shop', 'an-aisle', a.id, json_object('name', a.name, 'items', json((select
         json_group_array(json_object('kind', 'an-item', 'key', i.id, 'fields', json_object('text', i.text)))

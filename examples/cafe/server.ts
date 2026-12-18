@@ -3,6 +3,7 @@ import { door } from "catboat/door";
 import { forward, has } from "catboat/forward";
 
 import sql from "./cafe.sql" with { type: "text" };
+import tables from "./cafe.tables.sql" with { type: "text" };
 import page from "./index.html";
 import orderPage from "./order.html";
 
@@ -30,9 +31,10 @@ export function cafe(
   secret?: string,
 ) {
   const db = database(file);
+  const step = forward(db);
   // a store from when the café's members were its own: their roles in columns of their own, their links by
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
-  forward(db)("members are catboat's", () => {
+  step("members are catboat's", () => {
     if (!has(db, "member", "front")) return;
     // every view goes, whatever it was (each is made again at the start): a rename checks them all
     for (const { name } of db.query<{ name: string }, []>(`select name from sqlite_master where type = 'view'`).all())
@@ -53,6 +55,9 @@ export function cafe(
       drop index if exists member_link_own;
       alter table member_link rename column member to who;
     `);
+  });
+  step("cafe tables", () => {
+    db.run(tables);
   });
   // the first member is front of house
   const { s } = app(db, sql, { root, secret, said: { front: 1 } });

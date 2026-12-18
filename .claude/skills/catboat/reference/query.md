@@ -14,12 +14,13 @@ In catboat's repository, shown working in `examples/northwind/northwind.sql`. Th
 
 ## An app's SQL file
 
-`members()` runs it at every start, so everything in it must be able to run twice:
+`members()` drops every view and trigger and runs your app's every-start SQL at every start:
 
-- Tables and indexes are `create … if not exists`.
+- **Views and triggers only:** every-start SQL may contain only top-level `create`/`drop` statements for views and
+  triggers. Tables, indexes, `alter table`, and DML (`insert`/`update`/`delete`) are refused at startup — put them
+  in run-once migrations (`forward(db)` for static apps, e.g. `lists.tables.sql`; `.step.sql` for assemblies).
 - catboat drops every view and trigger before this file runs, so define each again here without `drop view/trigger if exists`
   (an undone assembly's go with it). Tables and their rows stay.
-- A change to a table that already holds rows is a step, run once by the server, never this file.
 - **Reserved names:** internal catboat tables, views, triggers and indexes use the `catboat_` prefix (`catboat_forward`,
   `catboat_link`, `catboat_account`, `catboat_session`, `catboat_present`, `catboat_file`, `catboat_sweeping`,
   `catboat_trail`, `catboat_assembly*`). Never define an app object named `catboat_*`; catboat refuses it at startup.

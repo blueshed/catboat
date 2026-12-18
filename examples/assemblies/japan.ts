@@ -8,8 +8,7 @@ const body = (html: string, start: string) => html.slice(html.indexOf(start), ht
 
 /** Japan card decks, timeline and map as one assembly. */
 export async function written() {
-  const sql = await from("japan.sql");
-  const tables = sql.match(/^create (?:table|index) if not exists [\s\S]*?;$/gm)!.join("\n");
+  const [tables, sql] = await Promise.all([from("japan.tables.sql"), from("japan.sql")]);
   const code: Record<string, string> = {
     "japan.step.sql": [tables, (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into ")].join(
       "\n",

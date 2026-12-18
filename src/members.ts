@@ -6,8 +6,10 @@ import type { Database } from "bun:sqlite";
 
 import { forward, has } from "./forward.ts";
 import rules from "./members.rules.sql" with { type: "text" };
-import tables from "./members.sql" with { type: "text" };
+import views from "./members.sql" with { type: "text" };
+import tables from "./members.tables.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
+import { remade } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -276,8 +278,9 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     if (oldPresent) db.run(`alter table present rename to catboat_present`);
     db.run(`drop index if exists member_inviter`);
   });
-  dropViews(db);
-  db.run(said_(tables));
+  step("catboat's member tables", () => {
+    db.run(tables);
+  });
   step("a member may be an agent, and keeps what their invitation said", () => {
     if (!has(db, "member", "agent")) db.run(`alter table member add column agent integer default 0`);
     if (!has(db, "member", "said")) db.run(`alter table member add column said default '{}'`);
@@ -294,11 +297,11 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
         // stays. Then the members' own, the app's, the members' rules (including default `link` and `doc_members`),
         // `docs` of every doc's view, name/shape checks, and encryption guards where encrypted
         dropViews(on);
-        on.run(said_(tables));
+        on.run(remade(said_(views), "members.sql"));
         const own = app(on);
         // an app may have no doc of its own: who's in, and what else is said around it, are enough
-        if (own.trim()) on.run(said_(own));
-        on.run(said_(rules));
+        if (own.trim()) on.run(typeof sql === "string" ? remade(said_(own)) : said_(own));
+        on.run(remade(said_(rules), "members.rules.sql"));
         docs(on);
         checkNames(on);
         enforceEncrypted(on);
@@ -306,7 +309,7 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     // a copy of the store encrypts links as the store does, by a secret of its own: it opens none of the store's
     {
       ready: (on: Database) => void seals(on, secret && COPY),
-      parts: (on: Database) => [said_(tables), said_(app(on)), said_(rules)],
+      parts: (on: Database) => [said_(views), said_(app(on)), said_(rules)],
       seal: secret ? COPY : undefined,
     },
   );

@@ -786,10 +786,13 @@ test("a store from before agents had a who of their own, or links were sealed, i
   expect(db.query(`select name from catboat_forward order by rowid`).all()).toEqual([
     { name: "a kept file says since when nothing holds it" },
     { name: "catboat's own file tables are catboat_file and catboat_sweeping" },
+    { name: "catboat's file tables" },
     { name: "an item may hold a file" },
     { name: "an item's file points at catboat_file" },
+    { name: "lists tables" },
     { name: "links are kept in member_link" },
     { name: "catboat's own member tables are catboat_*" },
+    { name: "catboat's member tables" },
     { name: "a member may be an agent, and keeps what their invitation said" },
     { name: "a link may have an end" },
   ]);
@@ -1313,16 +1316,20 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
   const db = new Database(":memory:");
   const { fileTables } = require("catboat/files");
   const { members } = require("catboat/members");
+  const tables = require("node:fs").readFileSync(
+    new URL("../../examples/lists/lists.tables.sql", import.meta.url),
+    "utf8",
+  );
   const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
   // a second doc whose things are of the same kind as a list's, with a rule of its own
-  const pantry = `create table if not exists jar (id integer primary key, text, done default 0);
-    drop view if exists doc_pantry;
+  const pantry = `drop view if exists doc_pantry;
     create view doc_pantry (who, doc, kind, key, fields) as
       select a.who, 'pantry', 'an-item', j.id, json_object('text', j.text, 'done', j.done) from asks a, jar j;
     create trigger tick_jar instead of update on doc_pantry when new.kind = 'an-item' begin
       update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
   fileTables(db);
+  db.run(`${tables}\ncreate table if not exists jar (id integer primary key, text, done default 0);`);
   members(db, `${sql}\n${pantry}`, { root: "foo" });
   const s = catboat(db);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
@@ -1354,7 +1361,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   // an app's own 1-column `present (who)` table keeps its rows untouched (review 052, finding 2)
   const oneCol = new Database(":memory:");
   oneCol.run(`create table present (who); insert into present values (1), (2);`);
-  members(oneCol, `create table if not exists present (who);`, { root: "foo" });
+  members(oneCol, "", { root: "foo" });
   catboat(oneCol);
   expect(oneCol.query(`select who from present order by who`).all()).toEqual([{ who: 1 }, { who: 2 }]);
   oneCol.close();
@@ -1370,11 +1377,12 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
 
   // an app's own `present` table (with rows) and `invite` trigger coexist cleanly with catboat
   const db = new Database(":memory:");
-  db.run(`create table present (id integer primary key, gift text); insert into present values (1, 'scarf');`);
+  db.run(`create table present (id integer primary key, gift text);
+    insert into present values (1, 'scarf');
+    create table guest (id integer primary key, token unique not null);`);
   members(
     db,
-    `create table if not exists guest (id integer primary key, token unique not null);
-     create view doc_present (who, doc, kind, key, fields) as
+    `create view doc_present (who, doc, kind, key, fields) as
        select m.id, 'present', 'a-present', p.id, json_object('gift', p.gift) from member m, present p;
      create trigger invite instead of insert on doc_present begin
        insert into present (gift) values (new.fields ->> 'gift');
@@ -1410,24 +1418,32 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   stops.push(() => (server.stop(true), db.close()));
   expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(401);
 
-  // app SQL defining any unknown, mixed-case, or malformed `catboat_*` object is refused in words (review 052, finding 5)
-  for (const [label, bad, expected] of [
-    ["table", "create table catboat_x (id integer primary key);", `"catboat_x" uses the reserved catboat_ prefix`],
-    ["uppercase table", "create table CATBOAT_X (x);", `"CATBOAT_X" uses the reserved catboat_ prefix`],
-    ["wrong-shape owned table", "create table catboat_trail (x);", `"catboat_trail" uses the reserved catboat_ prefix`],
+  // app migrations or SQL defining any unknown, mixed-case, or malformed `catboat_*` object are refused in words (review 052, finding 5)
+  for (const [label, pre, bad, expected] of [
+    ["table", "create table catboat_x (id integer primary key);", "", `"catboat_x" uses the reserved catboat_ prefix`],
+    ["uppercase table", "create table CATBOAT_X (x);", "", `"CATBOAT_X" uses the reserved catboat_ prefix`],
+    [
+      "wrong-shape owned table",
+      "create table catboat_trail (x);",
+      "",
+      `"catboat_trail" uses the reserved catboat_ prefix`,
+    ],
     [
       "wrong-type owned name",
+      "",
       "create view catboat_file as select 1;",
       `"catboat_file" uses the reserved catboat_ prefix`,
     ],
-    ["view", "create view catboat_x as select 1;", `"catboat_x" uses the reserved catboat_ prefix`],
+    ["view", "", "create view catboat_x as select 1;", `"catboat_x" uses the reserved catboat_ prefix`],
     [
       "trigger",
+      "",
       "create trigger catboat_x after insert on member begin select 1; end;",
       `"catboat_x" uses the reserved catboat_ prefix`,
     ],
   ] as const) {
     const on = new Database(":memory:");
+    if (pre) on.run(pre);
     expect(() => members(on, bad, { root: "foo" }), label).toThrow(expected);
     on.close();
   }
@@ -1479,4 +1495,83 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   bare.run(`create view link (token, who, label) as select 't', 1, null`);
   expect(() => catboat(bare)).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
   bare.close();
+});
+
+test("every-start SQL accepts only views and triggers (including complex trigger bodies) and refuses tables, indexes and DML (todo 265, review 046)", async () => {
+  const { remade } = await import("../../src/sql.ts");
+  const { members } = await import("catboat/members");
+  const { trail } = await import("catboat/trail");
+  const { assemblies } = await import("catboat/assemblies");
+
+  // valid every-start SQL: views, temp/temporary views and triggers, drops, triggers with DML/raise/case..end/comments
+  const valid = `
+    -- comment only statement;
+    drop view if exists doc_demo;
+    drop trigger if exists demo_tr;
+    create view doc_demo (who, doc, kind, key, fields) as select 1, 'demo', 'a-demo', 1, '{}';
+    create temp view demo_tmp as select 1;
+    create temporary view demo_tmp2 as select 2;
+    create trigger demo_tr instead of insert on doc_demo when new.fields ->> 'x' <> 'begin' begin
+      select raise(abort, 'no') where new.fields ->> 'x' = 'end';
+      insert into demo (v) values (case when new.fields ->> 'x' = 'a' then 1 else 2 end);
+      update demo set v = 3 where v = 1;
+      delete from demo where v = 2;
+      -- trailing comment before closing end
+    end;
+    create temp trigger demo_temp after insert on demo begin select 1; end;
+    create temporary trigger demo_temporary after insert on demo begin select 1; end
+  `;
+  expect(remade(valid)).toBe(valid);
+  expect(remade("")).toBe("");
+  expect(remade("  ; -- just comments\n /* block */ ; ")).toContain("block");
+
+  // disallowed top-level statements are refused in words (naming label when supplied)
+  for (const [sql, bad] of [
+    ["create table t (id integer primary key);", "create table"],
+    ["create temp table t (id);", "create temp table"],
+    ["create temporary table t (id);", "create temporary table"],
+    ["create virtual table t using fts5(x);", "create virtual table"],
+    ["create index idx on t (id);", "create index"],
+    ["create unique index idx on t (id);", "create unique index"],
+    ["alter table t add column b;", "alter table"],
+    ["drop table t;", "drop table"],
+    ["drop index idx;", "drop index"],
+    ["insert into t values (1);", "insert"],
+    ["update t set x = 1;", "update"],
+    ["delete from t;", "delete"],
+    ["replace into t values (1);", "replace"],
+    ["with cte as (select 1) select * from cte;", "with"],
+    ["select 1;", "select"],
+    ["pragma foreign_keys = off;", "pragma"],
+    ['"select" 1;', "that statement"],
+    ['create "foo" view v as select 1;', "create"],
+    ["create trigger ok after insert on t begin insert into t values (1); end; insert into t values (2);", "insert"],
+    ["create trigger broken; create table evil (x);", "create table"],
+  ] as const) {
+    expect(() => remade(sql, "app.sql"), sql).toThrow(
+      `app.sql: only views and triggers run at every start, not \`${bad}\`: put tables, indexes and seeds in a run-once migration`,
+    );
+  }
+  expect(() => remade("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
+
+  // members(), trail(), and assemblies() enforce remade() on static SQL at startup
+  const db1 = new Database(":memory:");
+  expect(() => members(db1, "insert into member (name) values ('x');", { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `insert`",
+  );
+  db1.close();
+
+  const db2 = new Database(":memory:");
+  const t = trail(db2, "create table bad (x);");
+  expect(() => members(db2, t.sql, { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `create table`",
+  );
+  db2.close();
+
+  const db3 = new Database(":memory:");
+  const a = assemblies(db3, "create unique index bad on member (name);");
+  expect(() => members(db3, a.sql, { root: "foo" })).toThrow(
+    "only views and triggers run at every start, not `create unique index`",
+  );
+  db3.close();
 });

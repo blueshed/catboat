@@ -14,9 +14,12 @@ Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.t
 
 ```ts
 const db = database(file);                                    // catboat/app: the store, one server's alone
-forward(db)("an item may hold a file", () => { /* a change to a table, once (Steps) */ });
-const { s } = app(db, sql);                                  // the app's SQL inside who's in, then catboat
-if (!db.query(`select 1 from employee`).get()) db.run(data); // a new store's rows, once
+const step = forward(db);
+step("northwind tables", () => db.run(SECRET ? tables : plain(tables))); // tables & indexes, once (Steps)
+const { s } = app(db, sql);                                  // views & triggers inside who's in, then catboat
+step("northwind seed", () => {                               // a new store's rows, once
+  if (!db.query(`select 1 from employee`).get()) db.run(data);
+});
 Bun.serve({
   port,
   routes: {
@@ -31,8 +34,11 @@ Bun.serve({
 
 - `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members` and then `catboat`, both with the same
   secret, and reads `ROOT_TOKEN` and `LINK_KEY` unless it is told them: `app(db, sql, { root, secret, said })`.
-- Run steps (`forward`) between `database` and `app`, because they change the tables the SQL then reads.
-- Put a new store's rows in after `app`, which made their tables.
+- Run table-creation and schema-change steps (`forward`) between `database` and `app`, because they create or update
+  the tables the views and triggers in `sql` read.
+- Put a new store's seed rows in a `forward` step after `app` (when `member` 1 and `encrypt()` are ready), so
+  restarting never re-seeds deleted rows.
+- Every-start `sql` holds only views and triggers (tables, indexes and DML are refused at startup).
 - Import the SQL and the `.md` as text: `import sql from "./northwind.sql" with { type: "text" }`.
 
 ## Pages
@@ -64,17 +70,22 @@ Bun.serve({
 
 ## Steps
 
-Each doc's view and its triggers are made again at each start. The tables are not. A change to a table that holds rows
-is a step: named, run once on every store, and recorded in `catboat_forward`:
+Each doc's view and its triggers are dropped and made again at each start. Tables, indexes, schema changes, and
+initial seed rows are never in every-start SQL — each is a run-once step, named, run once on every store, and
+recorded in `catboat_forward`:
 
 ```ts
-forward(db)("an item may hold a file", () => {
+const step = forward(db);
+step("an item may hold a file", () => {
   if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
+});
+step("lists tables", () => {
+  db.run(tables);
 });
 ```
 
-- Every step runs once on every store, including a fresh store, in order. Guard a step with `has()` where a table is
-  also made by `create table if not exists`, so it does nothing when that shape is already present.
+- Every step runs once on every store, including a fresh store, in order. Guard pre-0.4 legacy steps with `has()` so
+  they do nothing on a fresh store or when that shape is already present.
 - A store `database` opens, a step, and an assembly's steps on the store or its copy, have `legacy_alter_table`
   off, so a rename checks every view on a Mac as it does on Linux. A step that renames a table drops the views that
   read it first, as `src/assemblies.ts`' own steps do.

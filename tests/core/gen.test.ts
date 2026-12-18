@@ -11,7 +11,6 @@ import { catboat } from "catboat";
 import { members } from "catboat/members";
 
 const sql = `
-  create table if not exists item (id integer primary key, text, due);
   drop view if exists doc_list;
   create view doc_list (who, doc, kind, key, fields) as
     select m.id, 'list', 'an-item', i.id, json_object('text', i.text) from member m, item i;
@@ -24,6 +23,7 @@ const sql = `
   end;`;
 function start(file = ":memory:", people = 1) {
   const db = new Database(file);
+  db.run(`create table if not exists item (id integer primary key, text, due)`);
   members(db, sql, { root: "foo" });
   for (let n = 2; n <= people; n++) db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [n, `${n}`]);
   db.run(`insert or ignore into item (id, text, due) values (1, 'milk', 0)`);

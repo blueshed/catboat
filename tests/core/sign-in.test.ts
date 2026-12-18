@@ -10,6 +10,7 @@ import { members } from "catboat/members";
 import { sessions, type SignIn } from "catboat/sign-in";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
+import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -31,6 +32,7 @@ function start() {
   // as an app opens its store: a row may not point at one that isn't there
   const db = database(":memory:");
   fileTables(db);
+  db.run(tables);
   members(db, sql, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
@@ -221,6 +223,7 @@ test("a member removed takes their account and sessions, and whoever has their i
 test("a sign-in begins at /sign-in", () => {
   const db = new Database(":memory:");
   fileTables(db);
+  db.run(tables);
   members(db, sql, { root: "first" });
   expect(() => sessions(db, { routes: () => ({}) })).toThrow("begins at /sign-in");
   expect(() => sessions(db, { routes: () => null as never })).toThrow("begins at /sign-in");
@@ -246,6 +249,7 @@ test("an app takes the sign-in AUTH names, and the account its settings say", as
     process.env.AUTH = "./tests/core/auth-plugins/stand-in.ts";
     const db = new Database(":memory:");
     fileTables(db);
+    db.run(tables);
     const { s } = app(db, sql, { root: "first", secret: "a key" });
     db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
       insert into catboat_link (token, member) values (encrypt('second'), 2)`);

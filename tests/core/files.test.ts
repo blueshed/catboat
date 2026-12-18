@@ -12,6 +12,7 @@ import { files, fileTables, folder, paths } from "catboat/files";
 import { members } from "catboat/members";
 
 import listsSql from "../../examples/lists/lists.sql" with { type: "text" };
+import listsTables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { lists } from "../../examples/lists/server.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -444,11 +445,11 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
 
 // A library: its resources are its members', and those that are `open` are said to `anyone` too
 const library = new Database(":memory:");
+library.run(`create table if not exists resource (id integer primary key, file, open default 0, name, own);
+  create table if not exists bearer (token unique not null, who, agent integer default 0);`);
 members(
   library,
-  `create table if not exists resource (id integer primary key, file, open default 0, name, own);
-   create table if not exists bearer (token unique not null, who, agent integer default 0);
-   create view doc_resources (who, doc, kind, key, fields) as
+  `create view doc_resources (who, doc, kind, key, fields) as
    select m.id, 'resources', 'a-resource', r.id, json_object('file', r.file, 'name', r.own) from resource r join member m;
    create view doc_public (who, doc, kind, key, fields, sort) as
    select 'anyone', 'public', 'a-resource', id, json_object('file', file, 'name', name), id from resource where open;
@@ -665,6 +666,7 @@ function held(
   const own = `${dir}-held-${crypto.randomUUID()}`;
   const db = new Database(":memory:");
   fileTables(db);
+  db.run(listsTables);
   members(db, listsSql, { root: "foo" });
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
   const s = catboat(db);

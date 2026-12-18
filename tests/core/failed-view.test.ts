@@ -12,9 +12,10 @@ import { catboat } from "catboat";
 import { members } from "catboat/members";
 
 // `shout` reads the note's words as JSON: words that aren't fail its query, and only its
-const SQL = `
+const TABLES = `
   create table note (text);
-  insert into note values ('{"x":1}');
+  insert into note values ('{"x":1}');`;
+const SQL = `
   create view doc_note (who, doc, kind, key, fields) as
     select id, 'note', 'a-note', 1, json_object('text', text) from member, note;
   create view doc_shout (who, doc, kind, key, fields) as
@@ -39,6 +40,7 @@ async function until(so: () => boolean, ms = 3000) {
 
 function start(file = ":memory:", people = 3) {
   const db = new Database(file);
+  db.run(TABLES);
   members(db, SQL, { root: "first" });
   for (let id = 2; id <= people; id++) {
     db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [id, `p${id}`]);

@@ -15,11 +15,10 @@ const shut = { closed: 4401 };
 
 function start(who?: Provider["who"]) {
   const db = new Database(":memory:");
+  db.run(`create table note (text); insert into note values ('old');`);
   members(
     db,
     `
-    create table note (text);
-    insert into note values ('old');
     create view doc_note (who, doc, kind, key, fields) as
       select id, 'note', 'a-note', 1, json_object('text', text) from member, note;
     create trigger edit instead of update on doc_note begin
