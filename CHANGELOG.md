@@ -5,6 +5,11 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Review 047 (`feedback/047-de4b685.md`, `diff` lens on spec's retirement): both findings mended. Finding 1: the
+  agent member's badge, tested only by spec's page, is tested again in core's member test: an agent invited is drawn
+  with the label `Agent` and a drawing apart from a person's, and its name copies its whole `/mcp/` link and says so.
+  Finding 2: todo 282 notes that eight observers remain in `examples/` and the joins left are Northwind's; todo 285
+  says it is the runnable references to `examples/spec` that went, not the historical ones.
 - `examples/spec` is retired (review 046, finding 19): it repeated lists' shape, and its tests, `bun run spec` and
   `SPEC` go with it. Coverage of `src/` stays whole without them. Deferred 24 no longer applies, and 83 keeps only
   Northwind's datalist. The dungeon is promoted: `bun run blank:dungeon <door>` writes it into blank, and the README's

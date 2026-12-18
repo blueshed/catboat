@@ -172,6 +172,42 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
   assign.mockRestore();
 });
 
+test("an agent invited is drawn as one, apart from a person, and its name copies its door's link", async () => {
+  await import("catboat/said");
+  document.body.innerHTML = `<the-members as="list" agent-invite><catboat-doc doc="members"></catboat-doc></the-members>`;
+  const them = document.querySelector("the-members")!;
+  const doc = them.querySelector("catboat-doc") as Doc;
+  fill(doc);
+  // the server's answer, as it gives it: the member it made, an agent, whose link is the door's
+  const write = mock(async (_kind: string, _key: null, fields: object) => {
+    const { name, agent } = fields as { name: string; agent: number };
+    doc.insertAdjacentHTML(
+      "beforeend",
+      `<a-member key="4" name="${name}" colour="3" agent="${agent}" path="/mcp/0123"></a-member>`,
+    );
+    return "";
+  });
+  doc.write = write;
+  part<HTMLInputElement>(them, "agent").checked = true;
+  type(part<HTMLInputElement>(them, "invite"), "Claude");
+  expect(write.mock.calls as unknown[]).toEqual([["a-member", null, { name: "Claude", agent: 1 }]]);
+  const claude = doc.querySelector(`a-member[key="4"]`)!;
+  expect([claude.getAttribute("agent"), claude.getAttribute("path")!.slice(0, 5)]).toEqual(["1", "/mcp/"]);
+  await drawn();
+  // each row begins with what they are, said and drawn: a person, or an agent
+  const sam = doc.querySelector(`a-member[me="1"]`)!;
+  expect([sam, claude].map((m) => part(m, "kind").getAttribute("aria-label"))).toEqual(["Person", "Agent"]);
+  expect(part(claude, "kind").innerHTML).not.toBe(part(sam, "kind").innerHTML);
+  expect(part(claude, "kind").innerHTML).toContain("<rect");
+  // its name copies its whole link, for the person to give it, and the page says so
+  const copied: string[] = [];
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));
+  part(claude, "words").click();
+  await until(() => document.getElementById("said")?.textContent === "Claude’s link is copied", "the notice");
+  expect(copied).toEqual([`${location.origin}/mcp/0123`]);
+  clipboard.mockRestore();
+});
+
 test("what an app says of its members' rows, on their doc: the question before one is removed, and their roles", async () => {
   document.body.innerHTML =
     `<catboat-doc doc="members" data-asks="Remove {name}? Their lists pass on." data-roles="front kitchen">` +
