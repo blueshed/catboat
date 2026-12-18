@@ -4,6 +4,8 @@
 import { Database } from "bun:sqlite";
 
 import { twice as said } from "./attrs.ts";
+import { BROWSER_SOURCES, browserModules, PUBLIC_MODULES } from "./browser-modules.ts";
+export { browserModules };
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
@@ -177,11 +179,248 @@ function remakeParts(on: Database, parts: string[], mark: string, seal?: string)
   }
 }
 
-/** Run an assembly trial on a serialized sanitized copy of the store, returning a structured `Outcome` (`fails: 0 | 1`). */
-export function runTrialInMemory({ bytes, assembly, parts, mark, seal }: Task): Outcome {
+const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
+const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
+const REGEX_AFTER = new Set(["return", "case", "throw", "typeof", "void", "delete", "in", "new", "else", "do"]);
+
+/** Refuse JS import attributes (`with { … }`, `assert { … }`) and unicode escapes outside strings/templates/regexes/
+ * comments BEFORE any Bun parser (`Transpiler.scan`, `transformSync`, `Bun.build`) sees untrusted code, because Bun
+ * evaluates `type: "macro"` imports during scanning/transpilation (review 060, finding 1). */
+export function forbidImportAttributes(code: string): string | null {
+  let prev1 = "";
+  let prev2 = "";
+  let prevWord = "";
+  const push = (kind: string, word = "") => {
+    prev1 = prev2;
+    prev2 = kind;
+    prevWord = word;
+  };
+  const templates: number[] = [];
+  for (let i = 0; i < code.length;) {
+    const ch = code[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "/" && code[i + 1] === "/") {
+      const end = code.indexOf("\n", i + 2);
+      i = end < 0 ? code.length : end + 1;
+      continue;
+    }
+    if (ch === "/" && code[i + 1] === "*") {
+      const end = code.indexOf("*/", i + 2);
+      i = end < 0 ? code.length : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      for (i++; i < code.length && code[i] !== ch; i++) if (code[i] === "\\") i++;
+      if (i < code.length) i++;
+      push("str");
+      continue;
+    }
+    if (ch === "`" || (ch === "}" && templates.length > 0 && templates[templates.length - 1] === 0)) {
+      if (ch === "}") templates.pop();
+      for (i++; i < code.length; i++) {
+        if (code[i] === "\\") i++;
+        else if (code[i] === "`") {
+          i++;
+          push("val");
+          break;
+        } else if (code[i] === "$" && code[i + 1] === "{") {
+          templates.push(0);
+          i += 2;
+          push("other");
+          break;
+        }
+      }
+      continue;
+    }
+    if (
+      ch === "/" &&
+      (prev2 === "" || prev2 === "other" || prev2 === "{" || (prev2 === "id" && REGEX_AFTER.has(prevWord)))
+    ) {
+      let inClass = false;
+      for (i++; i < code.length && code[i] !== "\n" && code[i] !== "\r"; i++) {
+        if (code[i] === "\\") i++;
+        else if (code[i] === "[") inClass = true;
+        else if (code[i] === "]") inClass = false;
+        else if (code[i] === "/" && !inClass) {
+          i++;
+          break;
+        }
+      }
+      push("val");
+      continue;
+    }
+    if (ch === "\\") return "unicode escapes outside string literals are not allowed";
+    if (/[A-Za-z_$]/.test(ch)) {
+      const start = i++;
+      while (i < code.length && /[A-Za-z0-9_$]/.test(code[i]!)) i++;
+      push("id", code.slice(start, i));
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      while (i < code.length && /[0-9a-zA-Z._]/.test(code[i]!)) i++;
+      push("val");
+      continue;
+    }
+    if ((ch === "+" && code[i + 1] === "+") || (ch === "-" && code[i + 1] === "-")) {
+      push("val");
+      i += 2;
+      continue;
+    }
+    if (ch === "{") {
+      if (prev1 === "str" && prev2 === "id" && (prevWord === "with" || prevWord === "assert"))
+        return "import attributes are not allowed";
+      if (templates.length) templates[templates.length - 1]!++;
+      push("{");
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      if (templates.length) templates[templates.length - 1]!--;
+      push("val");
+      i++;
+      continue;
+    }
+    if (ch === ")" || ch === "]") {
+      push("val");
+      i++;
+      continue;
+    }
+    push("other");
+    i++;
+  }
+  return null;
+}
+
+/** What is wrong with the web components of some code, in words: each that uses forbidden import attributes, doesn't
+ * parse as a JS module, imports from an unknown specifier or missing sibling, imports a name a sibling doesn't export,
+ * or imports in a circle (runs inside the isolated trial subprocess — todo 248, review 060 finding 1). */
+async function faults(code: Map<string, string>) {
+  const from = new Map<string, string[]>();
+  const valid = new Map<string, string>();
+  const said: string[] = [];
+  for (const [name, text] of code) {
+    if (!name.endsWith(".js")) continue;
+    const forbidden = forbidImportAttributes(text);
+    if (forbidden) {
+      said.push(`${name} doesn’t read as a script: ${forbidden}`);
+      continue;
+    }
+    try {
+      const scanned = jsValidator.scan(text);
+      const siblings: string[] = [];
+      let bad = false;
+      for (const { path } of scanned.imports) {
+        if (ALLOWED_CATBOAT.has(path)) continue;
+        const m = SIBLING.exec(path);
+        if (m) {
+          if (!siblings.includes(m[1]!)) siblings.push(m[1]!);
+        } else {
+          said.push(
+            `${name} doesn’t read as a script: a web component imports from catboat/… or from a script beside it, as ./fields.js: not ${path}`,
+          );
+          bad = true;
+        }
+      }
+      from.set(name, siblings);
+      if (!bad) valid.set(name, text);
+    } catch (e) {
+      said.push(`${name} doesn’t read as a script: ${(e as Error).message}`);
+    }
+  }
+  const missing = new Set<string>();
+  for (const [name, siblings] of from) {
+    for (const there of siblings)
+      if (!code.has(there)) {
+        said.push(`${name} imports from ${there}, and there is no such web component`);
+        missing.add(name);
+      }
+  }
+  const inCircle = new Set<string>();
+  for (const start of [...from.keys()].sort()) {
+    const walk = (name: string, path: string[]) => {
+      for (const there of from.get(name)!)
+        if (there === start) {
+          said.push(`${[...path, start].join(" imports from ")}, in a circle: none of them would run`);
+          for (const n of path) inCircle.add(n);
+        } else if (there > start && from.has(there) && !path.includes(there)) walk(there, [...path, there]);
+    };
+    walk(start, [start]);
+  }
+  const checkFiles: Record<string, string> = {};
+  for (const [k, v] of Object.entries(BROWSER_SOURCES)) checkFiles[`/_cb${k}`] = v;
+  const entrypoints: string[] = [];
+  for (const [name, text] of valid) {
+    checkFiles[`/${name}`] = text;
+    if (!missing.has(name) && !inCircle.has(name) && from.get(name)!.every((s) => valid.has(s) && !missing.has(s)))
+      entrypoints.push(`/${name}`);
+  }
+  if (entrypoints.length) {
+    const built = await Bun.build({
+      entrypoints,
+      files: checkFiles,
+      target: "browser",
+      format: "esm",
+      plugins: [
+        {
+          name: "catboat-lib",
+          setup(b) {
+            b.onResolve({ filter: /^catboat\// }, (a) => ({ path: `/_cb/${a.path.slice(8)}.ts` }));
+          },
+        },
+      ],
+      throw: false,
+    });
+    if (!built.success) {
+      for (const err of built.logs) {
+        const raw = err.message
+          .replaceAll(/["'](?:\.\.\/)*_cb\/([^"']+)\.ts["']/g, '"catboat/$1"')
+          .replaceAll(/["'](?:\.\.\/)+/g, '"');
+        const file = err.position?.file?.replace(/^.*\//, "");
+        said.push(file ? `${file}: ${raw}` : raw);
+      }
+    }
+  }
+  return said;
+}
+
+/** Run an assembly trial on a serialized sanitized copy of the store (JS validation + SQL migrations/views/health),
+ * returning a structured `Outcome` (`fails: 0 | 1`). Runs inside the stripped-env trial subprocess (review 060). */
+export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: Task): Promise<Outcome> {
   let on: Database | undefined;
   try {
     on = Database.deserialize(bytes);
+    const code = (q: string, ...at: Who[]) =>
+      new Map(
+        on!
+          .query<{ name: string; code: string }, Who[]>(q)
+          .all(...at)
+          .map((c) => [c.name, c.code]),
+      );
+    const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
+    const was = new Set(await faults(code(`${LIVE} order by l.name`)));
+    const broken = (
+      await faults(
+        code(
+          `select name, code from catboat_assembly_code where assembly = ? and code <> ''
+           union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
+          assembly,
+          assembly,
+        ),
+      )
+    ).find((f) => !was.has(f));
+    if (broken) throw new No(broken);
+    on.run(
+      `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
+      [assembly],
+    );
+    on.run(
+      `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
+       where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
+      [assembly],
+    );
     seals(on, seal);
     on.run(`pragma foreign_keys = off`);
     on.run(`pragma legacy_alter_table = off`);
@@ -255,7 +494,7 @@ export async function runTrialStdin(exit?: (code: number) => void) {
   const headerLen = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0);
   const meta = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headerLen))) as Omit<Task, "bytes">;
   const bytes = buf.subarray(4 + headerLen);
-  process.stdout.write(JSON.stringify(runTrialInMemory({ ...meta, bytes })));
+  process.stdout.write(JSON.stringify(await runTrialInMemory({ ...meta, bytes })));
   exit?.(0);
 }
 
@@ -567,6 +806,11 @@ function carryClientCode(name: string, code: string, fields: Set<string>): { nex
       }
     }
     return { next, issues };
+  }
+  const forbidden = forbidImportAttributes(code);
+  if (forbidden) {
+    issues.push(forbidden);
+    return { next: code, issues };
   }
   if (/\.\b(?:names|named)\s*\(/.test(stripped))
     issues.push(`uses retired Thing.names()/named() — update to setName()/nameOf() before upgrading`);

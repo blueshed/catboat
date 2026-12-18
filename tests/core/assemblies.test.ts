@@ -2460,6 +2460,18 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pending.setAttribute("data-tested", "It runs.");
   await drawn();
   expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
+  // Review 060 finding 3: initial srcdoc load keeps Preview open; any subsequent load (draft self-navigation) tears it down
+  pFrame.dispatchEvent(new Event("load"));
+  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
+  pFrame.dispatchEvent(new Event("load"));
+  expect([pFrame.srcdoc, pApprove.disabled, part(pending, "ran").textContent, part(pending, "again").hidden]).toEqual([
+    "",
+    true,
+    "Preview closed: the draft navigated away.",
+    false,
+  ]);
+  // Load while no frame is shown is ignored
+  pFrame.dispatchEvent(new Event("load"));
   part(pending, "close").click();
   linkEl.remove();
 });
@@ -2729,31 +2741,28 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   const mark = "/*__M__*/";
   const curLive = liveSql(on);
   const joinedParts = r.parts(on).map((p) => p.replace(curLive, mark));
-  const trialInProc = (code: Record<string, string>, seal?: string) => {
+  const trialInProc = async (code: Record<string, string>, seal?: string) => {
     const tmp = Database.deserialize(on.serialize());
     tmp.run(`insert into catboat_assembly (says, by, against) values ('direct', 1, 2)`);
     const aid = tmp.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-    for (const [k, v] of Object.entries(code)) {
+    for (const [k, v] of Object.entries(code))
       tmp.run(`insert into catboat_assembly_code (assembly, name, code) values (?, ?, ?)`, [aid, k, v]);
-      if (!k.endsWith(".migration.sql"))
-        tmp.run(`insert or replace into catboat_assembly_live (name, assembly) values (?, ?)`, [k, aid]);
-    }
     const copyBytes = tmp.serialize();
     tmp.close();
-    return runTrialInMemory({ bytes: copyBytes, assembly: aid, parts: joinedParts, mark, seal });
+    return await runTrialInMemory({ bytes: copyBytes, assembly: aid, parts: joinedParts, mark, seal });
   };
   // trial on a DB with no doc_instructions at all (covers the false branch of instructionKeys)
   const plainDb = new Database(":memory:");
   const pw = assemblies(plainDb, "");
   const pr = members(plainDb, pw.sql, { root: "foo" });
   plainDb.run(`insert into catboat_assembly (says, by, against) values ('plain', 1, 0)`);
-  expect(runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
+  expect(await runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
     words: "It runs on a copy of the store, and a start after it. No row is lost.",
     fails: 0,
   });
   plainDb.close();
   expect(
-    trialInProc({
+    await trialInProc({
       "fresh.migration.sql": `create table fresh (id integer primary key, x); insert into fresh values (1, 'a'); delete from secret_key;`,
       "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
         select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;`,
@@ -2766,7 +2775,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 0,
   });
   expect(
-    trialInProc({
+    await trialInProc({
       "grow.migration.sql": `insert into secret_key values ('second-key');`,
     }),
   ).toEqual({
@@ -2774,7 +2783,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 0,
   });
   expect(
-    trialInProc(
+    await trialInProc(
       {
         "dup.sql": `create view doc_dup (who, doc, kind, key, fields) as
           select 1, 'dup', 'a-box', 1, json_object('n', 1) union all select 1, 'dup', 'a-box', 1, json_object('n', 2);`,
@@ -2786,7 +2795,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 1,
   });
   expect(
-    trialInProc({
+    await trialInProc({
       "bad.sql": `create view doc_bad (who, doc, kind, key, fields) as select 1, 'bad', 'a-box', 1, json_extract('{}', 'badpath');`,
     }),
   ).toEqual({
@@ -2794,12 +2803,50 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 1,
   });
   expect(
-    trialInProc({
+    await trialInProc({
       "syntax.sql": `create view doc_syntax as select from;`,
     }),
   ).toEqual({
     words: expect.stringContaining("It fails on a copy of the store: its SQL:"),
     fails: 1,
+  });
+  // JS fault validation runs inside runTrialInMemory (isolated trial subprocess), exercising every check branch
+  expect(
+    await trialInProc({
+      "ok.js": `import { define } from "catboat/thing"; import { x } from "./lib.js"; import { x as y } from "./lib.js"; export const z = [define, x, y];`,
+      "lib.js": `export const x = 1;`,
+    }),
+  ).toMatchObject({ fails: 0 });
+  expect(await trialInProc({ "bad.js": `const x = (` })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("doesn’t read as a script:"),
+  });
+  expect(await trialInProc({ "bad.js": `import x from "node:fs"; export { x };` })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("not node:fs"),
+  });
+  expect(await trialInProc({ "bad.js": `import { x } from "./missing.js"; export { x };` })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("there is no such web component"),
+  });
+  expect(
+    await trialInProc({
+      "a.js": `import { b } from "./b.js"; export const a = b;`,
+      "b.js": `import { a } from "./a.js"; export const b = a;`,
+    }),
+  ).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("in a circle"),
+  });
+  expect(await trialInProc({ "bad.js": `import { nope } from "catboat/thing"; console.log(nope);` })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("catboat/thing"),
+  });
+  expect(
+    await trialInProc({ "bad.js": `import { exit } from "node:process" with { type: "macro" }; exit(7);` }),
+  ).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("import attributes are not allowed"),
   });
   t.write(1, edit(dropped.key as number, null));
   await settled(on);
@@ -2854,4 +2901,84 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     await settled(on);
   }
   on.close();
+});
+
+test("Review 060: JS import-attribute macros never execute in trials or 0.3.16 upgrades, and Preview tears down on self-navigation", async () => {
+  const { forbidImportAttributes, upgradeRetained } = await import("../../src/assembly-sql.ts");
+
+  // 1. All Bun macro variants (with, assert, comments, escaped string, escaped keyword, division-before-import) are rejected
+  const attacks = [
+    [`import { exit } from "node:process" with { type: "macro" }; exit(7);`, "import attributes are not allowed"],
+    [`import { exit } from "node:process" assert { type: "macro" }; exit(7);`, "import attributes are not allowed"],
+    [
+      `import { exit } from "node:process" /* a */ with /* b */ { type: "mac\\u0072o" }; exit(7);`,
+      "import attributes are not allowed",
+    ],
+    [
+      `import { exit } from "node:process" w\\u0069th { type: "macro" }; exit(7);`,
+      "unicode escapes outside string literals are not allowed",
+    ],
+    [
+      `const x = {} / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
+      "import attributes are not allowed",
+    ],
+    [
+      `let a = 1; a++ / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
+      "import attributes are not allowed",
+    ],
+    [
+      `const s = \`hi\` / 1; import { exit } from "node:process" with { type: "macro" }; exit(7); // /`,
+      "import attributes are not allowed",
+    ],
+  ] as const;
+  for (const [src, expected] of attacks) expect(forbidImportAttributes(src)).toBe(expected);
+
+  // Legitimate JS with strings, escaped quotes, nested template literals, regex char classes, comments, ++/-- passes
+  expect(
+    forbidImportAttributes(`
+      // line comment with \\u0069 and "a" with {
+      /* block comment with \\u0069 */
+      const s = "escaped \\" quote 'with' {";
+      const t = \`outer \${{ inner: \`nested \${1 + 2}\` }} \\\` tail\`;
+      const r1 = /[/"\\\\]with\\d+/g;
+      const r2 = (function(x) { return /"a" with {/; })(1);
+      let n = 10; n--; n = (n + 1) / 2; const arr = [1]; const m = arr[0] / 2;
+      // eof comment`),
+  ).toBeNull();
+  // Unclosed block comment / string / template / regex handled cleanly without crashing
+  expect(forbidImportAttributes(`/* unclosed`)).toBeNull();
+  expect(forbidImportAttributes(`const a = "unclosed`)).toBeNull();
+  expect(forbidImportAttributes(`const a = \`unclosed`)).toBeNull();
+  expect(forbidImportAttributes(`const a = /unclosed`)).toBeNull();
+
+  // 2. End-to-end live trial rejects all macro attacks in the isolated subprocess without exiting
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  const w = assemblies(on, "");
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  for (const [src, expected] of attacks.slice(0, 4)) {
+    t.write(1, assembly({ "evil.js": src }));
+    await settled(on);
+    const row = t.read(1, "assemblies").at(-1)!;
+    expect([row.fields!.fails, row.fields!.tested]).toEqual([1, expect.stringContaining(expected)]);
+    t.write(1, edit(row.key as number, null));
+    await settled(on);
+  }
+  on.close();
+
+  // 3. 0.3.16 retained-code upgrade refuses a waiting draft containing a macro BEFORE jsValidator runs
+  const old = new Database(":memory:");
+  old.run(
+    `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails)`,
+  );
+  old.run(`create table catboat_assembly_code (assembly integer, name, code, since)`);
+  old.run(`create table catboat_assembly_live (name primary key, assembly, since)`);
+  old.run(`insert into catboat_assembly (id, says, by, version) values (1, 'evil', 1, 1)`);
+  old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'evil.js', ?)`, [
+    `import { exit } from "node:process" with { type: "macro" }; exit(7);`,
+  ]);
+  expect(() => upgradeRetained(old)).toThrow("import attributes are not allowed");
+  old.close();
 });

@@ -300,13 +300,30 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
   ]).toEqual([["chat-private", "chat"], ["chat"]]);
   testDb.close();
 
-  // Review 057 finding 3: same-name restricted/custom branches are refused rather than widened to everyone
-  const sameNameRestricted = `
-    create view doc_instructions (who, doc, kind, key, fields) as
-    select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Staff chat') from asks a where a.who = 1
-    union all
-    select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Guest chat') from asks a where a.who = 2;`;
-  expect(() => mergeInstructions(sameNameRestricted, "chat", "All")).toThrow("custom or restricted branch for chat");
+  // Review 057 finding 3 & Review 060 finding 2 (Astra + Opus): same-name restricted/custom branches are refused in every SQL shape
+  for (const shape of [
+    `select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Staff chat') from asks a where a.who = 1
+     union all
+     select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Guest chat') from asks a where a.who = 2;`,
+    `select who, 'instructions', 'a-word', /* staff */ 'chat', json_object('text', 'staff') from asks where who = 1`,
+    `select who, 'instructions', 'a-word', -- staff
+     'chat', json_object('text', 'staff') from asks where who = 1`,
+    `select coalesce(a.who, 0), 'instructions', 'a-word', 'chat', json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who as who, 'instructions' as doc, 'a-word' as kind, 'chat' as key, json_object('text', 'staff') as fields from asks a where a.who = 1`,
+    `select distinct a.who, 'instructions', 'a-word', 'chat' key, json_object('text', 'staff') from asks a where a.who = 1`,
+  ]) {
+    expect(() =>
+      mergeInstructions(`create view doc_instructions (who, doc, kind, key, fields) as ${shape}`, "chat", "All"),
+    ).toThrow("custom or restricted branch for chat");
+  }
+  // Branch with < 4 columns or trailing comment after select list stays intact without crashing
+  expect(
+    mergeInstructions(
+      `create view doc_instructions (who, doc, kind, key, fields) as select 1 /* end */`,
+      "chat",
+      "All",
+    ),
+  ).toContain("select 1");
 
   // Quoted identifiers with doubled quotes and comment-only SQL are handled cleanly; unclosed tokens are refused
   const withIdent = mergeInstructions(

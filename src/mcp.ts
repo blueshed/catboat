@@ -268,6 +268,15 @@ export function mcp(
     const token = req.params.token;
     const me = s.who(token, true);
     if (me == null) return fail(null, -32001, "That link opens nothing.", 404);
+    // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
+    const here = new URL(req.url);
+    const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
+    // MCP 2025-06-18 header checks: reject unsupported protocol versions (400) and cross-origin browser calls (403) (review 060, finding 5)
+    const proto = req.headers.get("mcp-protocol-version");
+    if (proto && !VERSIONS.includes(proto))
+      return fail(null, -32600, `unsupported MCP-Protocol-Version: ${proto}`, 400);
+    const origin = req.headers.get("origin");
+    if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
     const m = await req.json().catch(() => null);
     // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
     // finding 4)
@@ -291,9 +300,6 @@ export function mcp(
         return done({ tools });
       case "tools/call":
         try {
-          // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
-          const here = new URL(req.url);
-          const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
           const name = m.params?.name;
           const answer = call(me, name, m.params?.arguments ?? {}, at, token);
           const structuredContent =

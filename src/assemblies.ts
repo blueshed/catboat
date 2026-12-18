@@ -27,6 +27,7 @@ import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
 import {
+  browserModules,
   checkGuards,
   findTwice,
   fit,
@@ -38,7 +39,6 @@ import {
   trialSpawnArgs,
   upgradeRetained,
 } from "./assembly-sql.ts";
-import { BROWSER_SOURCES, browserModules, PUBLIC_MODULES } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
@@ -89,104 +89,11 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
     code text not null default '', primary key (draft, name));
   create table if not exists view_live (name primary key, draft integer not null references view_draft);`;
 
-const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
 const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
-const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
-const transpiler = new Bun.Transpiler({ loader: "js" });
-
-/** What is wrong with the web components of some code, in words: each that doesn't parse as a JS module, imports
- * from an unknown specifier or missing sibling, imports a name a sibling doesn't export, or imports in a circle
- * (using Bun's native JS parser and bundler instead of regexes, todo 248). */
-async function faults(code: Map<string, string>) {
-  const from = new Map<string, string[]>();
-  const valid = new Map<string, string>();
-  const said: string[] = [];
-  for (const [name, text] of code) {
-    if (!name.endsWith(".js")) continue;
-    try {
-      const scanned = transpiler.scan(text);
-      const siblings: string[] = [];
-      let bad = false;
-      for (const { path } of scanned.imports) {
-        if (ALLOWED_CATBOAT.has(path)) continue;
-        const m = SIBLING.exec(path);
-        if (m) {
-          if (!siblings.includes(m[1]!)) siblings.push(m[1]!);
-        } else {
-          said.push(
-            `${name} doesn’t read as a script: a web component imports from catboat/… or from a script beside it, as ./fields.js: not ${path}`,
-          );
-          bad = true;
-        }
-      }
-      from.set(name, siblings);
-      if (!bad) valid.set(name, text);
-    } catch (e) {
-      said.push(`${name} doesn’t read as a script: ${(e as Error).message}`);
-    }
-  }
-  const missing = new Set<string>();
-  for (const [name, siblings] of from) {
-    for (const there of siblings)
-      if (!code.has(there)) {
-        said.push(`${name} imports from ${there}, and there is no such web component`);
-        missing.add(name);
-      }
-  }
-  // every circle, each said once, from the first of its names: one already broken hides no other through it
-  const inCircle = new Set<string>();
-  for (const start of [...from.keys()].sort()) {
-    const walk = (name: string, path: string[]) => {
-      for (const there of from.get(name)!)
-        if (there === start) {
-          said.push(`${[...path, start].join(" imports from ")}, in a circle: none of them would run`);
-          for (const n of path) inCircle.add(n);
-        } else if (there > start && from.has(there) && !path.includes(there)) walk(there, [...path, there]);
-    };
-    walk(start, [start]);
-  }
-  // Verify named/default/re-export bindings across all valid non-missing, non-cyclic modules AND catboat/* library
-  // exports with Bun.build (todo 248; review 056 finding 10)
-  const checkFiles: Record<string, string> = {};
-  for (const [k, v] of Object.entries(BROWSER_SOURCES)) checkFiles[`/_cb${k}`] = v;
-  const entrypoints: string[] = [];
-  for (const [name, text] of valid) {
-    checkFiles[`/${name}`] = text;
-    if (!missing.has(name) && !inCircle.has(name) && from.get(name)!.every((s) => valid.has(s) && !missing.has(s)))
-      entrypoints.push(`/${name}`);
-  }
-  if (entrypoints.length) {
-    const built = await Bun.build({
-      entrypoints,
-      files: checkFiles,
-      target: "browser",
-      format: "esm",
-      plugins: [
-        {
-          name: "catboat-lib",
-          setup(b) {
-            b.onResolve({ filter: /^catboat\// }, (a) => ({ path: `/_cb/${a.path.slice(8)}.ts` }));
-          },
-        },
-      ],
-      throw: false,
-    });
-    if (!built.success) {
-      for (const err of built.logs) {
-        const raw = err.message
-          .replaceAll(/["'](?:\.\.\/)*_cb\/([^"']+)\.ts["']/g, '"catboat/$1"')
-          .replaceAll(/["'](?:\.\.\/)+/g, '"');
-        const file = err.position?.file?.replace(/^.*\//, "");
-        said.push(file ? `${file}: ${raw}` : raw);
-      }
-    }
-  }
-  return said;
-}
-
 const TRY = new URL("./try.ts", import.meta.url).href;
 
-/** Run a trial in a separate process, killing it immediately (SIGKILL) if it runs past `timeout` ms. */
+/** Run a trial (JS validation + SQL migrations/views/health) in a separate stripped-env OS process, killing it
+ * immediately (SIGKILL) if it runs past `timeout` ms (todo 242; review 060 finding 1). */
 async function runTrial(task: Task, timeout: number): Promise<Outcome> {
   const { bytes, ...meta } = task;
   const header = new TextEncoder().encode(JSON.stringify(meta));
@@ -196,7 +103,7 @@ async function runTrial(task: Task, timeout: number): Promise<Outcome> {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",
-    env: { ...process.env, CATBOAT_TRIAL: "1" },
+    env: { CATBOAT_TRIAL: "1" },
     timeout,
     killSignal: "SIGKILL",
   });
@@ -333,35 +240,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   async function tested(remake: Remake, assembly: Who): Promise<Outcome> {
     const it = copy(db, remake);
     try {
-      const code = (q: string, ...at: Who[]) =>
-        new Map(
-          it
-            .query<{ name: string; code: string }, Who[]>(q)
-            .all(...at)
-            .map((c) => [c.name, c.code]),
-        );
-      const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
-      const was = new Set(await faults(code(`${LIVE} order by l.name`)));
-      const broken = (
-        await faults(
-          code(
-            `select name, code from catboat_assembly_code where assembly = ? and code <> ''
-             union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
-            assembly,
-            assembly,
-          ),
-        )
-      ).find((f) => !was.has(f));
-      if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
-      it.run(
-        `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
-        [assembly],
-      );
-      it.run(
-        `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
-         where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
-        [assembly],
-      );
       // valid SQL comment placeholder so `remake.parts()` passes `remade()` while allowing exact replacement in child
       const mark = `/*__CATBOAT_LIVE_${crypto.randomUUID()}__*/`;
       liveMark = mark;

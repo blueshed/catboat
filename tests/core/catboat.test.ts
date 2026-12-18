@@ -1773,16 +1773,21 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
   const { s } = app(on, picSql, { root: "root-tok", files: store, mcp: "Pics app" });
   on.run(`insert into catboat_link (token, member, label) values (encrypt('agent-tok'), 1, 'Agent')`);
   const srv = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
-  const rpc = async (token: string, method: string, params?: object) => {
+  const rpc = async (token: string, method: string, params?: object, headers?: Record<string, string>) => {
     const res = await fetch(`${srv.url}mcp/${token}`, {
       method: "POST",
+      headers,
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
     return { status: res.status, body: (await res.json()) as any };
   };
   try {
-    // 1. Unknown token returns HTTP 404
+    // 1. Unknown token returns HTTP 404; unsupported MCP-Protocol-Version returns 400; cross-origin Origin returns 403 (todo 277, review 060)
     expect((await rpc("nope", "ping")).status).toBe(404);
+    expect((await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2099-01-01" })).status).toBe(400);
+    expect((await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2025-06-18" })).status).toBe(200);
+    expect((await rpc("agent-tok", "ping", undefined, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await rpc("agent-tok", "ping", undefined, { origin: srv.url.origin })).status).toBe(200);
 
     // 2. tools/list includes accurate annotations (no destructiveHint: false on unconstrained writes) and outputSchema on every tool
     const listed = (await rpc("agent-tok", "tools/list")).body.result.tools as any[];

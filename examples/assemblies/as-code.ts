@@ -69,11 +69,87 @@ function trimSql(sql: string): string {
 
 const GENERATED =
   /^select\s+(?:([a-z_]\w*)\.)?who\s*,\s*'instructions'\s*,\s*'a-word'\s*,\s*'((?:[^']|'')*)'\s*,\s*json_object\s*\(\s*'text'\s*,\s*'(?:[^']|'')*'\s*\)\s+from\s+asks(?:\s+(?:as\s+)?([a-z_]\w*))?$/i;
-const LITERAL_KEY = /^select\s+[^,]+,\s*'instructions'\s*,\s*'a-word'\s*,\s*'((?:[^']|'')*)'\s*,/i;
+const SELECT_END = new Set(["from", "where", "union", "except", "intersect", "order", "limit", "group", "having"]);
+
+/** Extract a static string-literal 4th (`key`) column from a `SELECT` branch, handling comments, parenthesized
+ * expressions with commas (e.g. `coalesce(a.who, 0)`), `distinct`/`all`, and aliases (`'chat' as key`, `'chat' key`).
+ * Returns `null` for computed keys such as `'chat' || '-private'` (review 060, finding 2). */
+function staticInstructionKey(core: string): string | null {
+  const m = /^select\b/i.exec(core);
+  if (!m) throw new Error("instructions.sql contains an unsupported branch — merge it by hand");
+  const cols: { kind: "str" | "id" | "sym"; value: string }[][] = [[]];
+  let depth = 0;
+  let i = m[0].length;
+  const skipTrivia = () => {
+    while (i < core.length) {
+      if (/\s/.test(core[i]!)) {
+        i++;
+        continue;
+      }
+      if ((core[i] === "-" && core[i + 1] === "-") || (core[i] === "/" && core[i + 1] === "*")) {
+        i = past(core, i);
+        continue;
+      }
+      break;
+    }
+  };
+  skipTrivia();
+  const mod = /^(?:distinct|all)\b/i.exec(core.slice(i));
+  if (mod) i += mod[0].length;
+  for (; i < core.length;) {
+    skipTrivia();
+    if (i >= core.length) break;
+    const ch = core[i]!;
+    const end = past(core, i);
+    if (end > i) {
+      cols[cols.length - 1]!.push({
+        kind: ch === "'" ? "str" : "id",
+        value: ch === "'" ? core.slice(i + 1, end - 1).replaceAll("''", "'") : core.slice(i, end),
+      });
+      i = end;
+      continue;
+    }
+    if (ch === "(") {
+      depth++;
+      cols[cols.length - 1]!.push({ kind: "sym", value: "(" });
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      depth--;
+      cols[cols.length - 1]!.push({ kind: "sym", value: ")" });
+      i++;
+      continue;
+    }
+    if (depth === 0 && ch === ",") {
+      cols.push([]);
+      i++;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      const w = /^[A-Za-z_][A-Za-z0-9_]*/.exec(core.slice(i))![0];
+      if (depth === 0 && SELECT_END.has(w.toLowerCase())) break;
+      cols[cols.length - 1]!.push({ kind: "id", value: w.toLowerCase() });
+      i += w.length;
+      continue;
+    }
+    cols[cols.length - 1]!.push({ kind: "sym", value: ch });
+    i++;
+  }
+  const col = cols[3];
+  if (!col || col[0]?.kind !== "str") return null;
+  if (
+    col.length === 1 ||
+    (col.length === 2 && col[1]!.kind === "id") ||
+    (col.length === 3 && col[1]!.kind === "id" && col[1]!.value === "as" && col[2]!.kind === "id")
+  )
+    return col[0].value;
+  return null;
+}
 
 /** Split the body of `create view doc_instructions (...) as ...;` into its top-level `union all` SELECT branches,
  * preserving every `from`, `join`, and `where` clause verbatim so restricted instructions are never widened to
- * everyone (todo 290, review 057). Throws if non-empty SQL is not a supported `doc_instructions` view. */
+ * everyone (todo 290, review 057, review 060). Throws if non-empty SQL is not a supported `doc_instructions` view. */
 function instructionBranches(sql: string): { generated: boolean; key: string | null; branch: string }[] {
   const trimmed = trimSql(sql);
   if (!trimmed) return [];
@@ -114,11 +190,9 @@ function instructionBranches(sql: string): { generated: boolean; key: string | n
   branches.push(body.slice(start).trim());
   return branches.map((branch) => {
     const core = trimSql(branch);
-    if (!/^select\b/i.test(core)) throw new Error("instructions.sql contains an unsupported branch — merge it by hand");
     const g = GENERATED.exec(core);
     if (g && (!g[1] || g[1] === g[3])) return { generated: true, key: g[2]!.replaceAll("''", "'"), branch };
-    const m = LITERAL_KEY.exec(core);
-    return { generated: false, key: m ? m[1]!.replaceAll("''", "'") : null, branch };
+    return { generated: false, key: staticInstructionKey(core), branch };
   });
 }
 

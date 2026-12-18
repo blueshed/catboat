@@ -373,3 +373,20 @@ catboat union every view that says `doc = 'instructions'` into `docs`, so featur
 
 **When:** apps routinely compose many independent assemblies that each contribute instructions and editing one shared
 `instructions.sql` causes frequent merge friction despite the trial's lost-instructions notice.
+
+---
+
+# Addendum (18 Dec 2026): preview iframe self-navigation
+
+## P. Preview iframe top-level navigation (review 060, finding 3)
+
+Preview renders an unapproved draft inside `<iframe sandbox="allow-scripts allow-forms">` with a strict CSP
+(`connect-src 'none'`, `form-action 'none'`, `img-src <origin>/file/ data:`), blocking programmatic `fetch`/`XHR`/
+`WebSocket` calls and form submissions. Browsers currently provide no CSP directive or `sandbox` flag that prevents
+a script inside an iframe from navigating the iframe itself (`location = "https://…"`, clicking a link, or injecting
+`<meta http-equiv="refresh">`). `catboat/an-assembly` tears down the preview frame on any `load` event after its
+initial `srcdoc` load so the preview cannot remain live after navigating, but an initial outbound navigation request
+cannot be prevented solely in browser CSP.
+
+**When:** browsers add a CSP directive or `sandbox` restriction that blocks same-frame navigation while still allowing
+`srcdoc` scripts and forms.

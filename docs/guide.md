@@ -587,7 +587,8 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 ## The door
 
 `src/mcp.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
-requests. Six tools, the
+requests. Unknown or revoked tokens answer `404`; unsupported `MCP-Protocol-Version` headers answer `400`; and
+cross-origin browser `Origin` headers answer `403` (alongside the unguessable path token). Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
 `remove_thing`, and `read_instructions`. A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.

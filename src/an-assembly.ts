@@ -3,7 +3,8 @@
 // locked down with a strict Content Security Policy (todo 243): its scripts and library modules come only from this
 // server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
 // a secure context, review 056 finding 8), stylesheets load by `<link>` (todo 272), images/media load only from
-// `/file/` or `data:`, and all network exfiltration (`connect-src 'none'`, `form-action 'none'`) is blocked. The
+// `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked;
+// any unexpected frame navigation after the initial load tears the preview down (docs/deferred.md, P; review 060). The
 // frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
 // backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
@@ -155,6 +156,8 @@ export class AnAssembly extends Thing {
   #shown?: { draft: number; version: number; draw: string };
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
+  /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
+  #drawnLoad = false;
 
   constructor() {
     super(display);
@@ -168,6 +171,19 @@ export class AnAssembly extends Thing {
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
+    // Any load after the initial srcdoc load means the draft navigated the frame itself; tear down immediately (review 060)
+    this.#frame.addEventListener("load", () => {
+      if (!this.#shown) return;
+      if (!this.#drawnLoad) {
+        this.#drawnLoad = true;
+        return;
+      }
+      this.#clearFrame();
+      this.#approves[1]!.disabled = true;
+      this.$("ran").textContent = "Preview closed: the draft navigated away.";
+      this.$("ran").setAttribute("part", "ran fails");
+      this.$("again").hidden = false;
+    });
     // said after it closes: opened again since, it stays as it is
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
   }
@@ -271,6 +287,7 @@ export class AnAssembly extends Thing {
   /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
   #clearFrame() {
     this.#shown = undefined;
+    this.#drawnLoad = false;
     if (this.#frame.srcdoc) {
       void this.#from?.say({ try: this.#key(), shut: 1 });
       this.#frame.srcdoc = "";
@@ -322,6 +339,7 @@ export class AnAssembly extends Thing {
       `connect-src 'none'`,
       `form-action 'none'`,
     ].join("; ");
+    this.#drawnLoad = false;
     this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
     this.#frame.srcdoc =
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
