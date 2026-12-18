@@ -33,6 +33,7 @@ export const asked: string[] = [];
 // mirroring a real browser's native `<script type="module">` + `<script type="importmap">` loader (todo 248).
 let pageGen = 0;
 let pluginRegistered = false;
+const imports = new Set<Promise<unknown>>();
 function ensureModulePlugin() {
   if (pluginRegistered) return;
   pluginRegistered = true;
@@ -65,8 +66,12 @@ function ensureModulePlugin() {
 export function enter(url: string) {
   ensureModulePlugin();
   const gen = ++pageGen;
-  (globalThis as { __catboatImport?: (u: string) => Promise<unknown> }).__catboatImport = (u: string) =>
-    import(`catboat-mod:${gen}|${u}`);
+  (globalThis as { __catboatImport?: (u: string) => Promise<unknown> }).__catboatImport = (u: string) => {
+    if (gen !== pageGen) return Promise.resolve();
+    const p = import(`catboat-mod:${gen}|${u}`).finally(() => imports.delete(p));
+    imports.add(p);
+    return p;
+  };
   const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
   // a frame is a page of its own (a change is tried in one): loaded, as a browser would, from what it holds
   GlobalRegistrator.register({
@@ -125,12 +130,16 @@ export function enter(url: string) {
 }
 
 export async function leave() {
+  pageGen++;
   for (const ws of sockets.splice(0)) ws.close();
+  // Wait for any in-flight HTTP module import from `src/code.ts` while happy-dom globals still exist;
+  // subsequent queued imports see the incremented `pageGen` and resolve as no-ops before teardown.
+  while (imports.size) await Promise.allSettled([...imports]);
   // what the sockets closing sets going on the page ends while there is still a page (review 016)
   await Bun.sleep(10);
+  await GlobalRegistrator.unregister();
   delete (globalThis as { __catboatImport?: unknown }).__catboatImport;
   globalThis.WebSocket = Native;
-  await GlobalRegistrator.unregister();
   if (asked.length) throw new Error(`the page asked by ${asked.join(", ")}: it asks in a <dialog> of its own`);
 }
 
