@@ -32,6 +32,34 @@ export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${pa
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 /** The physical key used in the underlying folder or S3 bucket (`<sha256>.<ext>`), keeping existing objects intact. */
 const raw = (name: string) => name.slice(5);
+const staging = (key: string) => `${key}.sweeping`;
+
+/** Look up a kept object in `store`, falling back to its staged `.sweeping` copy if a sweep was interrupted. */
+export async function openKept(store: Store, key: string): Promise<Kept | null> {
+  const kept = store.file(key);
+  if (await kept.exists()) return kept;
+  const copy = store.file(staging(key));
+  return (await copy.exists()) ? copy : null;
+}
+
+/** RFC 9110 weak comparison for `If-None-Match` (handles `*`, weak `W/"..."`, comma lists, and commas inside quotes). */
+function ifNoneMatch(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  let i = 0;
+  while (i < header.length) {
+    while (i < header.length && /[\s,]/.test(header[i]!)) i++;
+    if (i >= header.length) break;
+    const start = i;
+    let inQuote = false;
+    while (i < header.length && (inQuote || header[i] !== ",")) {
+      if (header[i] === '"') inQuote = !inQuote;
+      i++;
+    }
+    const token = header.slice(start, i).trim();
+    if (token === "*" || (token.startsWith("W/") ? token.slice(2) : token) === etag) return true;
+  }
+  return false;
+}
 /** What a browser may show where it stands: anything else is taken down to be opened. */
 const SHOWN = /^(image|audio|video)\//;
 /** What a name may not have in it, where it is a header's and then a file's: a control character, one that turns the
@@ -188,7 +216,6 @@ export function files(
       .all(me)
       .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
   };
-  const staging = (key: string) => `${key}.sweeping`;
   /** What is waited on the store for, by name: one upload per content name, and a sweep in flight. A sweep leaves
    * a file being kept be, and concurrent identical uploads share one reservation and one write (review 039). */
   const uploading = new Map<string, { keeper: string; size: number; done: Promise<boolean> }>();
@@ -344,37 +371,37 @@ export function files(
     // a copy may be closed while it answers
     const called = on.called(theirs ? me : ANYONE, doc, name);
     const key = raw(name);
-    let kept = store.file(key);
-    if (!(await kept.exists())) {
-      const copy = store.file(staging(key));
-      if (!(await copy.exists())) return none();
-      kept = copy;
-    }
+    const kept = await openKept(store, key);
+    if (!kept) return none();
     const type = Bun.file(key).type;
-    const etag = `"${key}"`;
+    const disp = disposition(SHOWN.test(type) ? "inline" : "attachment", called, key);
+    // Include custom Content-Disposition in the public ETag so a doc rename invalidates stale cached filenames (review 057)
+    const etag = disp === "inline" || disp === "attachment" ? `"${key}"` : `"${key}-${Bun.hash(disp).toString(16)}"`;
     // One said to `anyone` revalidates with ETag + no-cache so revoked public files stop serving immediately while
-    // unchanged ones answer 304 without resending bytes (todo 278)
-    if (!theirs && req.headers.get("if-none-match") === etag)
-      return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag } });
-    return new Response(kept.stream(), {
-      headers: {
-        "content-type": type,
-        // its name is its content: it never changes, so the browser that has it needn't ask again. One said to
-        // anyone revalidates on each open via ETag
-        "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-cache",
-        ...(!theirs ? { etag } : {}),
-        // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
-        "content-security-policy": "sandbox; default-src 'none'",
-        "x-content-type-options": "nosniff",
-        // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
-        "referrer-policy": "no-referrer",
-        "content-disposition": disposition(SHOWN.test(type) ? "inline" : "attachment", called, key),
-      },
-    });
+    // unchanged ones answer 304 without resending bytes (todo 278, review 057)
+    if (!theirs && ifNoneMatch(req.headers.get("if-none-match"), etag))
+      return new Response(null, {
+        status: 304,
+        headers: { "cache-control": "no-cache", etag, "content-disposition": disp },
+      });
+    const headers: Record<string, string> = {
+      "content-type": type,
+      // its name is its content: it never changes, so the browser that has it needn't ask again. One said to
+      // anyone revalidates on each open via ETag
+      "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-cache",
+      ...(!theirs ? { etag } : {}),
+      // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
+      "content-security-policy": "sandbox; default-src 'none'",
+      "x-content-type-options": "nosniff",
+      // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
+      "referrer-policy": "no-referrer",
+      "content-disposition": disp,
+    };
+    return new Response(req.method === "HEAD" ? null : kept.stream(), { headers });
   }
 
   return {
-    /** `/file/:name`: PUT keeps a file and answers its name; GET, with `?doc=…`, gives one that doc
+    /** `/file/:name`: PUT keeps a file and answers its name; GET/HEAD, with `?doc=…`, gives one that doc
      * holds, to them or to anyone. Who asks is the browser's link, the page's own carried one (`?link=…`), or a
      * pass (`?pass=…`). */
     "/file/:name"(req: BunRequest<"/file/:name">) {
@@ -386,11 +413,12 @@ export function files(
       const held = raw && (raw.scope === "file" || raw.scope === "try") ? raw : undefined;
       const me = given == null ? s.who(s.credential(req, guest ?? s.guest())) : (held?.who ?? null);
       // a pass that opens nothing is no pass: what is said to anyone is asked of the store, not of the pass's copy
-      if (req.method === "GET") return give(req, me, at.get("doc") ?? "", me == null ? s : held?.copy);
+      if (req.method === "GET" || req.method === "HEAD")
+        return give(req, me, at.get("doc") ?? "", me == null ? s : held?.copy);
       if (me == null) return shut();
       if (req.method === "PUT")
         return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : keep(req, me);
-      return new Response("a file is GET or PUT", { status: 405, headers: { allow: "GET, PUT" } });
+      return new Response("a file is GET, HEAD or PUT", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
     },
   };
 }

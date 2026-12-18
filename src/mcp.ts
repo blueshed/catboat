@@ -6,10 +6,12 @@ import { every } from "./attrs.ts";
 import { type Catboat, Unchanged, viewOf, type Who } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
-import type { Store } from "./files.ts";
+import { openKept, type Store } from "./files.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_IMAGE_BYTES = 1024 * 1024;
+const MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_ATTEMPTS = 8;
 const IMAGE_FILE = /^file:([0-9a-f]{64}\.(?:png|jpe?g|gif|webp|avif))$/;
 
 const doc = { type: "string", description: "the doc's name, as list_docs gives it" };
@@ -18,22 +20,24 @@ const key = { type: ["integer", "string"], description: "the thing's key, as rea
 const fields = { type: "object", description: "the thing's fields" };
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
-const WRITE_SAFE = { destructiveHint: false, openWorldHint: false } as const;
+const CLOSED = { openWorldHint: false } as const;
 const DESTRUCTIVE = { destructiveHint: true, openWorldHint: false } as const;
 
-const THINGS_SCHEMA = {
+const thingsSchema = (fieldType: string | string[]) => ({
   type: "object",
   properties: {
     things: {
       type: "array",
       items: {
         type: "object",
-        properties: { kind: { type: "string" }, key: { type: ["integer", "string"] }, fields: { type: "object" } },
+        properties: { kind: { type: "string" }, key: { type: ["integer", "string"] }, fields: { type: fieldType } },
       },
     },
   },
   required: ["things"],
-};
+});
+const READ_THINGS_SCHEMA = thingsSchema("object");
+const WRITE_THINGS_SCHEMA = thingsSchema(["object", "null"]);
 
 const tool = (
   name: string,
@@ -75,28 +79,28 @@ const TOOLS = [
     "A doc as you see it: its things, each a kind, a key and its fields.",
     { doc },
     READ_ONLY,
-    THINGS_SCHEMA,
+    READ_THINGS_SCHEMA,
   ),
   tool(
     "add_thing",
     "Add a thing to a doc. Answers what changed there.",
     { doc, kind, fields },
-    WRITE_SAFE,
-    THINGS_SCHEMA,
+    CLOSED,
+    WRITE_THINGS_SCHEMA,
   ),
   tool(
     "edit_thing",
     "Change some of a thing's fields. Answers what changed there.",
     { doc, kind, key, fields },
-    WRITE_SAFE,
-    THINGS_SCHEMA,
+    CLOSED,
+    WRITE_THINGS_SCHEMA,
   ),
   tool(
     "remove_thing",
     "Take a thing out of a doc. Answers what changed there.",
     { doc, kind, key },
     DESTRUCTIVE,
-    THINGS_SCHEMA,
+    WRITE_THINGS_SCHEMA,
   ),
 ];
 
@@ -118,8 +122,29 @@ export type Instructions = string | { instructions: string; named: Record<string
 
 const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
 
+/** Read up to `max` bytes from a stream, cancelling the reader immediately on overflow (review 057, finding 2). */
+async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, total);
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** Collect unique image file keys (`<sha256>.<ext>`) held in a doc's things so `read_doc` can attach image blocks
- * (up to 1 MB each, todo 277). */
+ * (bounded per image, in total bytes, and in object attempts; failures isolated per image — todo 277, review 057). */
 async function imageBlocks(things: Thing[], store?: Store) {
   if (!store) return [];
   const keys = new Set<string>();
@@ -131,12 +156,21 @@ async function imageBlocks(things: Thing[], store?: Store) {
     }
   }
   const blocks: { type: "image"; data: string; mimeType: string }[] = [];
+  let remaining = MAX_IMAGE_TOTAL_BYTES;
+  let attempts = 0;
   for (const k of keys) {
-    const f = store.file(k);
-    if (!(await f.exists())) continue;
-    const bytes = new Uint8Array(await new Response(f.stream()).arrayBuffer());
-    if (bytes.length > MAX_IMAGE_BYTES) continue;
-    blocks.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: Bun.file(k).type });
+    if (remaining <= 0 || attempts >= MAX_IMAGE_ATTEMPTS) break;
+    attempts++;
+    try {
+      const f = await openKept(store, k);
+      if (!f) continue;
+      const bytes = await readBounded(f.stream(), Math.min(MAX_IMAGE_BYTES, remaining));
+      if (!bytes) continue;
+      remaining -= bytes.byteLength;
+      blocks.push({ type: "image", data: bytes.toString("base64"), mimeType: Bun.file(k).type });
+    } catch {
+      continue;
+    }
   }
   return blocks;
 }

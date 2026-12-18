@@ -5,20 +5,36 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 057 (`feedback/057-52672b5.md`, `diff` lens on stage 9): all 9 findings mended:
+  - **Instruction merge safety (`examples/assemblies/as-code.ts`):** Forward quote- and comment-aware SQL scanning prevents
+    internal comments from swallowing `where` clauses; `mergeInstructions()` only replaces exact unconditional generated
+    branches for the incoming key, keeps computed keys intact, and refuses to overwrite custom/restricted same-name
+    branches.
+  - **MCP image bounds, error isolation, schemas & annotations (`src/mcp.ts`, `src/files.ts`):** `read_doc` shares `.sweeping`
+    lookup via `openKept()`, streams image reads with immediate reader cancellation on overflow (`1 MiB` per image, `2 MiB`
+    aggregate, `8` object attempts max), isolates per-image read failures without leaking backend errors, allows
+    `fields: null` in write-tool `outputSchema` for removals and vanishing edits, and omits `destructiveHint: false` on
+    unconstrained `add_thing`/`edit_thing` writes.
+  - **Northwind cycles, Bookings wall-clock validation, and public file revalidation (`examples/northwind/northwind.sql`,
+    `examples/assemblies/bookings/`, `src/files.ts`):** Added `employee_no_insert_cycle` `after insert` trigger to refuse
+    multi-row insert cycles alongside updates; normalized Bookings checks with `'+0 minutes'` and null-safe `is` so `24:00`,
+    `24:30`, invalid months, and missing/null timestamps are refused on both views and new tables (existing tables are
+    protected on subsequent writes via view triggers); implemented quote-aware RFC 9110 weak `If-None-Match` (`*`, `W/`,
+    lists), `HEAD`, and filename-sensitive ETags for public files.
 - Stage 9 of 0.4.0 (todos 154, 276, 277, 278, 290, 291, 292 fixed):
   - **MCP spec alignment (`src/mcp.ts`, `src/app.ts`, todo 277):** Added MCP tool `annotations` (`readOnlyHint`,
     `destructiveHint`, `openWorldHint: false`), `outputSchema` and `structuredContent` alongside `content` text blocks,
-    HTTP `404` on unknown/revoked `/mcp/:token` paths, and `image` content blocks (up to 1 MiB) in `read_doc` when a
-    doc holds image files.
+    HTTP `404` on unknown/revoked `/mcp/:token` paths, and bounded `image` content blocks (up to 1 MiB each) in `read_doc`
+    when a doc holds image files.
   - **Public file revalidation & automatic `#no` (`src/files.ts`, `src/said.ts`, todos 276, 278):** Files served to
-    `anyone` now answer `cache-control: no-cache` with an `ETag` and `304 Not Modified` on `If-None-Match` (revoked
+    `anyone` now answer `cache-control: no-cache` with an `ETag`, `HEAD`, and `304 Not Modified` on `If-None-Match` (revoked
     public files still stop serving immediately). `say()` now creates `<p id="no" role="status">` when absent.
   - **Example correctness & instruction safety (`examples/assemblies/`, `examples/northwind/`, todos 154, 290, 291,
     292):** `mergeInstructions()` preserves existing `doc_instructions` branch conditions (`where`/`join`) verbatim
-    when patterns, Tasks, or Aisles add their words (refusing unsupported SQL instead of widening restricted branches);
-    Aisles updates agent instructions for grouping and ungrouping; Bookings validates real calendar dates and wall
-    times (`strftime`) on insert and update; Northwind's `below` CTE uses `union` and `employee_no_cycle` refuses
-    direct table reporting cycles.
+    when patterns, Tasks, or Aisles add their words (refusing unsupported or conflicting restricted SQL instead of widening
+    restricted branches); Aisles updates agent instructions for grouping and ungrouping; Bookings validates real calendar
+    dates and wall times (`strftime(..., '+0 minutes')`) on insert and update; Northwind's `below` CTE uses `union` and
+    table triggers refuse direct update and multi-row insert reporting cycles.
 - Review 056 (`feedback/056-864a057.md`, `diff` lens on stage 8): all 12 findings mended:
   - **Immutable versioned snapshots (`src/assemblies.ts`):** `/code/v/:version/:name` rejects nonexistent future
     versions (`version > maxVersion` → 404) and resolves absent/tombstoned names to the exact first approved non-empty

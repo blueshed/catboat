@@ -114,7 +114,7 @@ test("a file is kept for this site's own pages alone, by a link, and only so big
     "there is nothing in that file",
   ]);
   const gone = await fetch(`${at}/file/a.png`, { method: "DELETE", headers: { cookie: "link=foo" } });
-  expect([gone.status, gone.headers.get("allow")]).toEqual([405, "GET, PUT"]);
+  expect([gone.status, gone.headers.get("allow")]).toEqual([405, "GET, HEAD, PUT"]);
 
   // an app says how big: here, four bytes
   const s = catboat(db, "a key");
@@ -505,6 +505,31 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
     etag,
     "no-cache",
   ]);
+  // weak ETag, comma-separated lists (including quoted commas), wildcard *, and HEAD all revalidate properly (review 057, finding 9)
+  for (const inm of [`W/${etag}`, `"other,tag", W/${etag}, `, "*"])
+    expect((await ask(name, "?doc=public", { "if-none-match": inm })).status).toBe(304);
+  expect((await ask(name, "?doc=public", { "if-none-match": `"other", ` })).status).toBe(200);
+  const head = await fetch(`${reading.url.origin}/file/${name}?doc=public`, { method: "HEAD" });
+  expect([head.status, head.headers.get("etag"), (await head.bytes()).length]).toEqual([200, etag, 0]);
+  const head304 = await fetch(`${reading.url.origin}/file/${name}?doc=public`, {
+    method: "HEAD",
+    headers: { "if-none-match": `W/${etag}` },
+  });
+  expect([head304.status, (await head304.bytes()).length]).toEqual([304, 0]);
+  // renaming a public file changes its ETag so cached Content-Disposition refreshes instead of returning stale 304
+  library.run(`update resource set name = 'Spring term' where file = ?`, [name]);
+  const renamed = await ask(name, "?doc=public", { "if-none-match": etag });
+  const newEtag = renamed.headers.get("etag")!;
+  expect([renamed.status, renamed.headers.get("content-disposition")]).toEqual([
+    200,
+    `attachment; filename="Spring term.pdf"; filename*=UTF-8''Spring%20term.pdf`,
+  ]);
+  expect(newEtag).not.toBe(etag);
+  expect((await ask(name, "?doc=public", { "if-none-match": newEtag })).status).toBe(304);
+  // revoking public visibility refuses even when presenting a previously valid ETag
+  library.run(`update resource set open = 0 where file = ?`, [name]);
+  expect((await ask(name, "?doc=public", { "if-none-match": newEtag })).status).toBe(401);
+  library.run(`update resource set open = 1, name = null where file = ?`, [name]);
   const photo = await ask(await leaflet("cover.png", [137, 80, 78, 71, 7], 1), "?doc=public");
   expect([photo.status, photo.headers.get("content-disposition")]).toEqual([200, "inline"]);
   // a member is given it, though the doc isn't said to them

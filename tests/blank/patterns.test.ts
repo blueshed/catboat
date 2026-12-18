@@ -164,16 +164,33 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "a booking starts at a day and a time",
   );
-  // impossible calendar dates and invalid wall times are refused on insert and update (todo 291)
-  for (const [starts, ends, expected] of [
-    ["2026-02-30T10:00", "2026-03-01T11:00", "a booking starts at a day and a time"],
-    ["2026-02-29T10:00", "2026-03-01T11:00", "a booking starts at a day and a time"],
-    ["2026-04-31T10:00", "2026-05-01T11:00", "a booking starts at a day and a time"],
-    ["2026-05-01T25:00", "2026-05-02T11:00", "a booking starts at a day and a time"],
-    ["2026-05-01T10:00", "2026-02-30T11:00", "a booking ends at a day and a time"],
-    ["2026-05-01T10:00", "2026-05-01T24:60", "a booking ends at a day and a time"],
+  // impossible calendar dates and invalid wall times (including 24:00, 24:30, seconds, empty, null/omitted) are refused on insert and update (todo 291, review 057)
+  for (const [fields, expected] of [
+    [{ starts: "2026-02-30T10:00", ends: "2026-03-01T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-02-29T10:00", ends: "2026-03-01T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-04-31T10:00", ends: "2026-05-01T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-05-01T24:00", ends: "2026-05-02T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-05-01T24:30", ends: "2026-05-02T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-05-01T25:00", ends: "2026-05-02T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-05-01T10:00:00", ends: "2026-05-01T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "", ends: "2026-05-01T11:00" }, "a booking starts at a day and a time"],
+    [{ ends: "2026-05-01T11:00" }, "a booking starts at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "2026-02-30T11:00" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "2026-05-01T24:00" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "2026-05-01T24:30" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "2026-05-01T24:60" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "2026-05-01T11:00:00" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00", ends: "" }, "a booking ends at a day and a time"],
+    [{ starts: "2026-05-01T10:00" }, "a booking ends at a day and a time"],
   ] as const)
-    expect(as(sam, "space/1", "a-booking", { starts, ends })).toBe(expected);
+    expect(as(sam, "space/1", "a-booking", fields)).toBe(expected);
+  // direct table inserts also refuse invalid months (strftime NULL) and 24:00/24:30 via null-safe CHECK
+  for (const [starts, ends] of [
+    ["2026-13-01T10:00", "2026-13-01T11:00"],
+    ["2026-05-01T24:00", "2026-05-02T01:00"],
+    ["2026-05-01T10:00", "2026-05-01T24:30"],
+  ] as const)
+    expect(() => db.run(`insert into booking (space, by, starts, ends) values (1, 1, ?, ?)`, [starts, ends])).toThrow();
   const clash = () => read(1, "space/1", "a-booking").map((b) => [b.fields!.by, b.fields!.clash, b.fields!.mine]);
   expect(clash()).toEqual([
     ["Peter", 1, 1],
@@ -185,9 +202,17 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(as(1, "space/1", "a-booking", { starts: "2026-02-30T09:00", ends: "2026-03-01T10:00" }, mine)).toBe(
     "a booking starts at a day and a time",
   );
+  expect(as(1, "space/1", "a-booking", { starts: "2026-05-01T24:00", ends: "2026-05-02T10:00" }, mine)).toBe(
+    "a booking starts at a day and a time",
+  );
+  expect(as(1, "space/1", "a-booking", { starts: null }, mine)).toBe("a booking starts at a day and a time");
   expect(as(1, "space/1", "a-booking", { starts: "2026-04-30T09:00", ends: "2026-04-31T10:00" }, mine)).toBe(
     "a booking ends at a day and a time",
   );
+  expect(as(1, "space/1", "a-booking", { starts: "2026-05-01T09:00", ends: "2026-05-01T24:30" }, mine)).toBe(
+    "a booking ends at a day and a time",
+  );
+  expect(as(1, "space/1", "a-booking", { ends: null }, mine)).toBe("a booking ends at a day and a time");
   // real leap-year date (2028-02-29) is accepted
   expect(as(1, "space/1", "a-booking", { starts: "2028-02-29T09:00", ends: "2028-02-29T10:00" }, mine)).toBe("");
   // moved after Sam's, it stands after it, and neither clashes
@@ -227,16 +252,73 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
     ["secret", "public", "chat"],
     ["public", "chat"],
   ]);
-  // Re-merging chat replaces only chat while still keeping the restricted branch intact
-  const mergedAgain = mergeInstructions(merged, "chat", "Updated chat");
-  testDb.run(`drop view doc_instructions; ${mergedAgain}`);
+  // Re-merging chat replaces only unconditional generated chat (even with apostrophes) while keeping restricted branches intact
+  const mergedAgain = mergeInstructions(merged, "chat", "Updated chat's words");
+  const mergedThird = mergeInstructions(mergedAgain, "chat", "Third chat");
+  testDb.run(`drop view doc_instructions; ${mergedThird}`);
   expect(
     testDb
       .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
       .all()
       .map((r) => r.key),
   ).toEqual(["public", "chat"]);
+
+  // Review 057 finding 1: comments around a WHERE clause without trailing semicolon never swallow the restriction
+  const commented = `
+    create view doc_instructions (who, doc, kind, key, fields) as
+    select who, 'instructions', 'a-word', 'private', '{}'
+    from asks /* staff */ where who = 1 /* end */ -- trailing`;
+  const mergedCommented = mergeInstructions(commented, "chat", "Chat words");
+  testDb.run(`drop view doc_instructions; ${mergedCommented}`);
+  expect([
+    testDb
+      .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
+      .all()
+      .map((r) => r.key),
+    testDb
+      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
+      .all()
+      .map((r) => r.key),
+  ]).toEqual([["private", "chat"], ["chat"]]);
+
+  // Review 057 finding 3: computed key `'chat' || '-private'` is NOT misidentified as `chat` and stays intact
+  const computed = `
+    create view doc_instructions (who, doc, kind, key, fields) as
+    select a.who, 'instructions', 'a-word', 'chat' || '-private', json_object('text', 'staff')
+      from asks a where a.who = 1;`;
+  const mergedComputed = mergeInstructions(computed, "chat", "Everyone chat");
+  testDb.run(`drop view doc_instructions; ${mergedComputed}`);
+  expect([
+    testDb
+      .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
+      .all()
+      .map((r) => r.key),
+    testDb
+      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
+      .all()
+      .map((r) => r.key),
+  ]).toEqual([["chat-private", "chat"], ["chat"]]);
   testDb.close();
+
+  // Review 057 finding 3: same-name restricted/custom branches are refused rather than widened to everyone
+  const sameNameRestricted = `
+    create view doc_instructions (who, doc, kind, key, fields) as
+    select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Staff chat') from asks a where a.who = 1
+    union all
+    select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Guest chat') from asks a where a.who = 2;`;
+  expect(() => mergeInstructions(sameNameRestricted, "chat", "All")).toThrow("custom or restricted branch for chat");
+
+  // Quoted identifiers with doubled quotes and comment-only SQL are handled cleanly; unclosed tokens are refused
+  const withIdent = mergeInstructions(
+    `create view doc_instructions (who, doc, kind, key, fields) as select "a""b".who, 'instructions', 'a-word', 'custom', '{}' from asks "a""b" where "a""b".who = 1;`,
+    "chat",
+    "x",
+  );
+  expect(withIdent).toContain(`"a""b".who = 1`);
+  expect(mergeInstructions("/* empty */ -- none", "chat", "x")).toContain("'chat'");
+  expect(() => mergeInstructions("select 'unclosed", "chat", "x")).toThrow("unclosed quote");
+  expect(() => mergeInstructions("/* unclosed comment", "chat", "x")).toThrow("unclosed comment");
+
   // Unsupported / multi-statement instructions.sql is refused explicitly rather than stripping conditions
   expect(() => mergeInstructions("select 1;", "chat", "x")).toThrow("not a single `create view doc_instructions");
   expect(() =>

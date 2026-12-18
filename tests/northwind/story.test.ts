@@ -306,11 +306,34 @@ test("who reports to whom is the VP's, and never to someone below them", () => {
   expect(() => write(1, "employee/5", "the-employee", 5, { reports_to: 6 })).toThrow(
     "nobody reports to someone below them",
   );
-  // direct table updates also refuse reporting cycles and `below` uses `union` so cycles can never loop (todo 154)
+  // direct table updates and multi-row inserts also refuse reporting cycles and `below` uses `union` so cycles can never loop (todo 154, review 057)
   const { db: directDb } = start();
   expect(() => directDb.run(`update employee set reports_to = 6 where id = 5`)).toThrow(
     "nobody reports to someone below them",
   );
+  // multi-hop update cycle: VP (2) -> grandchild Suyama (6)
+  expect(() => directDb.run(`update employee set reports_to = 6 where id = 2`)).toThrow(
+    "nobody reports to someone below them",
+  );
+  // 2-person and 3-person cycles inserted in a single multi-row statement are refused
+  expect(() =>
+    directDb.run(
+      `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, 91, 'Two', 'B')`,
+    ),
+  ).toThrow("nobody reports to someone below them");
+  expect(() =>
+    directDb.run(
+      `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, 93, 'Two', 'B'), (93, 91, 'Three', 'C')`,
+    ),
+  ).toThrow("nobody reports to someone below them");
+  // a valid forward reference in a multi-row insert succeeds
+  directDb.run(
+    `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, null, 'Two', 'B')`,
+  );
+  expect(directDb.query(`select employee from below where boss = 92 order by employee`).all()).toEqual([
+    { employee: 91 },
+    { employee: 92 },
+  ]);
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: 99 })).toThrow("no such employee");
   // one who reports to nobody would be out of everyone's sight but their own
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: null })).toThrow(

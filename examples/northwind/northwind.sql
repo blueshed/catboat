@@ -24,10 +24,14 @@ with recursive b (boss, employee) as (
 )
 select boss, employee from b;
 
--- Prevent reporting cycles on direct table updates too (todo 154).
+-- Prevent reporting cycles on direct table updates and multi-row inserts too (todo 154, review 057).
 create trigger employee_no_cycle before update of reports_to on employee when new.reports_to is not null begin
   select raise(abort, 'nobody reports to someone below them')
     where exists (select 1 from below where boss = old.id and employee = new.reports_to);
+end;
+create trigger employee_no_insert_cycle after insert on employee when new.reports_to is not null begin
+  select raise(abort, 'nobody reports to someone below them')
+    where exists (select 1 from below where boss = new.id and employee = new.reports_to);
 end;
 
 -- The rule, in one sentence: you see the orders taken by you or by anyone below you.
