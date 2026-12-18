@@ -186,7 +186,7 @@ function staticInstructionKey(core: string): string | null {
       e[e.length - 2]!.value === "text"
     )
       return unwrap(e.slice(2, -3));
-    return e;
+    return e.length < tokens.length ? unwrap(e) : e;
   };
   const expr = unwrap(col);
   return expr.length === 1 && (expr[0]!.kind === "str" || expr[0]!.kind === "qstr") ? expr[0]!.value : null;

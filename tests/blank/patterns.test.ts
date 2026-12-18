@@ -315,6 +315,7 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
     `select a.who, 'instructions', 'a-word', 'chat' as 'key', json_object('text', 'staff') from asks a where a.who = 1`,
     `select a.who, 'instructions', 'a-word', "chat", json_object('text', 'staff') from asks a where a.who = 1`,
     `select a.who, 'instructions', 'a-word', 'chat' collate nocase, json_object('text', 'staff') from asks a where a.who = 1`,
+    `select a.who, 'instructions', 'a-word', ('chat' collate nocase), json_object('text', 'staff') from asks a where a.who = 1`,
     `select a.who, 'instructions', 'a-word', cast('chat' as text), json_object('text', 'staff') from asks a where a.who = 1`,
     `select a.who, 'instructions', 'a-word', 'chat' [key], json_object('text', 'staff') from asks a where a.who = 1`,
   ]) {

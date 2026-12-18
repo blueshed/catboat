@@ -20,11 +20,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
   brought forward automatically on startup.
 
 - Review 060 (`feedback/060-397a18d.md`, pre-release `diff` review): all code & doc findings mended:
-  - **Block pre-approval JS macro execution (`src/assembly-sql.ts`, `src/assemblies.ts`):** Added stateless
-    `forbidImportAttributes()` (decoding `\uXXXX`/`\u{X}` and rejecting `with`/`assert` import attributes across all
-    ECMAScript line terminators and comments before any Bun parser runs on draft or upgraded JS), moved `faults()` into
-    the isolated trial subprocess, and ran the trial worker from `tmpdir()` with `--no-env-file` and
-    `env: { CATBOAT_TRIAL: "1" }`.
+  - **Disable JS macro execution (`src/assembly-sql.ts`, `src/assemblies.ts`):** Configured `jsValidator` with Bun's
+    native `new Bun.Transpiler({ loader: "js", macro: false })` so `scan()` and `transformSync()` reject every macro
+    form (`with { type: "macro" }`, `assert { type: "macro" }`, `macro:` specifiers, and escaped forms) without
+    evaluating them on draft or upgraded JS, moved `faults()` into the isolated trial subprocess, and ran the trial
+    worker from `tmpdir()` with `--no-env-file` and `env: { CATBOAT_TRIAL: "1" }`.
   - **Instruction merge column parser (`examples/assemblies/as-code.ts`):** Replaced regex key matching with a top-level
     comma-splitting `SELECT` projection parser (`staticInstructionKey()`) handling inline comments, commas inside
     earlier columns (`coalesce(...)`), `distinct`/`all`, aliases (including single-quoted aliases), parenthesized

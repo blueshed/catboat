@@ -38,7 +38,7 @@ beforeAll(async () => {
   const html = await (await fetch(`${at}/dungeon`, { headers: { cookie: "link=foo" } })).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
   await import("../../examples/blank/page.ts");
-  await until(() => $("#hero > my-hero"), "who am I");
+  await until(() => $("#hero > my-hero")?.shadowRoot, "who am I");
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
 });
 afterAll(async () => {

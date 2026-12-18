@@ -181,35 +181,16 @@ function remakeParts(on: Database, parts: string[], mark: string, seal?: string)
 
 const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
 const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
-const IMPORT_ATTR =
-  /(?:^|[^\w$])(?:with|assert)(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*(?:[\r\n\u2028\u2029]|$))*\{/;
 
-/** Refuse JS import attributes (`with { … }`, `assert { … }`) BEFORE any Bun parser (`Transpiler.scan`,
- * `transformSync`, `Bun.build`) sees untrusted code, because Bun evaluates `type: "macro"` imports during
- * scanning/transpilation. Decodes `\uXXXX`/`\u{X}` statelessly first so regex/division/comment/line-terminator
- * tricks cannot desynchronize a lexer (review 060, finding 1). */
-export function forbidImportAttributes(code: string): string | null {
-  const decoded = code.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (m, a, b) => {
-    const cp = parseInt(a ?? b, 16);
-    return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
-  });
-  return IMPORT_ATTR.test(decoded) ? "import attributes are not allowed" : null;
-}
-
-/** What is wrong with the web components of some code, in words: each that uses forbidden import attributes, doesn't
- * parse as a JS module, imports from an unknown specifier or missing sibling, imports a name a sibling doesn't export,
- * or imports in a circle (runs inside the isolated trial subprocess — todo 248, review 060 finding 1). */
+/** What is wrong with the web components of some code, in words: each that uses macros or doesn't parse as a JS
+ * module, imports from an unknown specifier or missing sibling, imports a name a sibling doesn't export, or imports in
+ * a circle (runs inside the isolated trial subprocess with `macro: false` — todo 248, review 060 finding 1). */
 async function faults(code: Map<string, string>) {
   const from = new Map<string, string[]>();
   const valid = new Map<string, string>();
   const said: string[] = [];
   for (const [name, text] of code) {
     if (!name.endsWith(".js")) continue;
-    const forbidden = forbidImportAttributes(text);
-    if (forbidden) {
-      said.push(`${name} doesn’t read as a script: ${forbidden}`);
-      continue;
-    }
     try {
       const scanned = jsValidator.scan(text);
       const siblings: string[] = [];
@@ -683,7 +664,10 @@ function hasPositionalRoute(code: string) {
   return false;
 }
 
-const jsValidator = new Bun.Transpiler({ loader: "js" });
+// Disable Bun macros natively so neither `scan()` nor `transformSync()` ever evaluates `with { type: "macro" }`,
+// `assert { type: "macro" }`, or `macro:` specifiers on untrusted draft or upgraded JS (review 060, finding 1).
+// (`@types/bun` types `macro` as `MacroMap`, omitting the runtime boolean `false`.)
+const jsValidator = new Bun.Transpiler({ loader: "js", macro: false as never });
 
 /** Pre-flight scan and proven-safe carry for a retained pre-0.4 JS or CSS file (todo 288; review 055 finding 1;
  * review 056 findings 3 & 4). */
@@ -708,11 +692,6 @@ function carryClientCode(name: string, code: string, fields: Set<string>): { nex
       }
     }
     return { next, issues };
-  }
-  const forbidden = forbidImportAttributes(code);
-  if (forbidden) {
-    issues.push(forbidden);
-    return { next: code, issues };
   }
   if (/\.\b(?:names|named)\s*\(/.test(stripped))
     issues.push(`uses retired Thing.names()/named() — update to setName()/nameOf() before upgrading`);

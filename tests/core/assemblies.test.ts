@@ -2847,7 +2847,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     await trialInProc({ "bad.js": `import { exit } from "node:process" with { type: "macro" }; exit(7);` }),
   ).toMatchObject({
     fails: 1,
-    words: expect.stringContaining("import attributes are not allowed"),
+    words: expect.stringContaining("Macros are disabled"),
   });
   t.write(1, edit(dropped.key as number, null));
   await settled(on);
@@ -2904,67 +2904,63 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   on.close();
 });
 
-test("Review 060: JS import-attribute macros never execute in trials or 0.3.16 upgrades, and Preview tears down on self-navigation", async () => {
-  const { forbidImportAttributes, upgradeRetained } = await import("../../src/assembly-sql.ts");
+test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harmless with { strings/comments still pass", async () => {
+  const { upgradeRetained } = await import("../../src/assembly-sql.ts");
 
-  // 1. All Bun macro variants (with, assert, comments, escaped string/keyword, CR/LS/PS comments, property keyword division, regex-after-close) are rejected
+  // 1. End-to-end live trial rejects ALL Bun macro forms (with, assert, comments, escapes, CR/LS/PS, macro: paths,
+  //    hex escapes, line continuations, regex/division tricks) without executing, while allowing harmless strings/comments
   const attacks = [
     `import { exit } from "node:process" with { type: "macro" }; exit(7);`,
     `import { exit } from "node:process" assert { type: "macro" }; exit(7);`,
     `import { exit } from "node:process" /* a */ with /* b */ { type: "mac\\u0072o" }; exit(7);`,
     `import { exit } from "node:process" w\\u0069th { type: "macro" }; exit(7);`,
-    `import { exit } from "node:process" w\\u{00069}th { type: "ma\\cro" }; exit(7);`,
+    `import { exit } from "node:process" with { type: "ma\\cro" }; exit(7);`,
+    `import { exit } from "macro:node:process"; exit(7);`,
+    `import { exit } from "m\\x61cro:node:process"; exit(7);`,
+    `import { exit } from "mac\\\nro:node:process"; exit(7);`,
     `// hi\r import { exit } from "node:process" with { type: "macro" }; exit(7);`,
-    `// hi\u2028 import { exit } from "node:process" with { type: "macro" }; exit(7);`,
-    `// hi\u2029 import { exit } from "node:process" with { type: "macro" }; exit(7);`,
     `o.in / 1; import { exit } from "node:process" with { type: "macro" }; exit(7);`,
     `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7);`,
-    `{}\n/"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7);`,
-    `import { exit } from "node:process" with // c\r { type: "macro" }; exit(7);`,
-    `import"node:process"with{type:"macro"};`,
   ];
-  for (const src of attacks) expect(forbidImportAttributes(src)).toBe("import attributes are not allowed");
-
-  // Legitimate JS (including comments, regexes, template literals, and out-of-range unicode escape strings) passes
-  expect(
-    forbidImportAttributes(`
-      import { define } from "catboat/thing";
-      const s = "escaped \\u0041 \\u{110000} quote";
-      const r = /[/"\\\\]d+/g;
-      export const x = define;`),
-  ).toBeNull();
-
-  // 2. End-to-end live trial rejects macro attacks in the isolated subprocess without exiting
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const w = assemblies(on, "");
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  for (const src of [attacks[0]!, attacks[3]!, attacks[5]!, attacks[8]!, attacks[9]!]) {
+  for (const src of attacks) {
     t.write(1, assembly({ "evil.js": src }));
     await settled(on);
     const row = t.read(1, "assemblies").at(-1)!;
-    expect([row.fields!.fails, row.fields!.tested]).toEqual([
-      1,
-      expect.stringContaining("import attributes are not allowed"),
-    ]);
+    expect([row.fields!.fails, row.fields!.tested]).toEqual([1, expect.stringContaining("doesn’t read as a script:")]);
     t.write(1, edit(row.key as number, null));
     await settled(on);
   }
+  // Harmless strings and comments mentioning `with {` or `assert {` pass cleanly (no false positives, no ReDoS)
+  t.write(
+    1,
+    assembly({
+      "ok.js": `/** call it with {id} */ const s = "start with { braces } and assert { x }${" ".repeat(40)}"; export { s };`,
+    }),
+  );
+  await settled(on);
+  expect(t.read(1, "assemblies").at(-1)!.fields!.fails).toBe(0);
   on.close();
 
-  // 3. 0.3.16 retained-code upgrade refuses a waiting draft containing a macro (including regex/CR bypasses + catboat global) BEFORE jsValidator runs
-  const old = new Database(":memory:");
-  old.run(
-    `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails)`,
-  );
-  old.run(`create table catboat_assembly_code (assembly integer, name, code, since)`);
-  old.run(`create table catboat_assembly_live (name primary key, assembly, since)`);
-  old.run(`insert into catboat_assembly (id, says, by, version) values (1, 'evil', 1, 1)`);
-  old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'evil.js', ?)`, [
+  // 2. 0.3.16 retained-code upgrade refuses waiting drafts containing either `with { type: "macro" }` or `macro:` BEFORE executing
+  for (const src of [
     `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7); catboat.define("x-y", class {});`,
-  ]);
-  expect(() => upgradeRetained(old)).toThrow("import attributes are not allowed");
-  old.close();
+    `import { exit } from "macro:node:process"; exit(7); catboat.define("x-y", class {});`,
+  ]) {
+    const old = new Database(":memory:");
+    old.run(
+      `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails)`,
+    );
+    old.run(`create table catboat_assembly_code (assembly integer, name, code, since)`);
+    old.run(`create table catboat_assembly_live (name primary key, assembly, since)`);
+    old.run(`insert into catboat_assembly (id, says, by, version) values (1, 'evil', 1, 1)`);
+    old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'evil.js', ?)`, [src]);
+    expect(() => upgradeRetained(old)).toThrow("Macros are disabled");
+    old.close();
+  }
 });
