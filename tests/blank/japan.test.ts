@@ -55,7 +55,11 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
     ),
   });
 
-  await until(() => $("#assemblies > an-assembly"), "assembly waiting");
+  await until(
+    () =>
+      $("#assemblies > an-assembly") && !part<HTMLButtonElement>($("#assemblies > an-assembly"), "approve").disabled,
+    "assembly tested and ready to approve",
+  );
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => $("#list")?.children.length === 3, "three Japan decks rendered");

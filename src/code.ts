@@ -8,14 +8,19 @@
 // approved, for a day after (`a-change`), is said: what it says it does, as a notice (`said`), once in a browser.
 import { define } from "./thing.ts";
 
-/** What has been started/loaded, by `[name, assembly]`, in order; and those that ran without throwing. */
+/** What has been planned/loaded, by `[name, assembly]`, in order; those that loaded without throwing; and any that
+ * failed so a subsequent plan reloads coherently instead of skipping a broken prefix (review 056, finding 2). */
 const loaded: [string, number][] = [];
 const executed: string[] = [];
-/** The app version pinned on first non-empty plan so hot-appended scripts resolve relative imports to already-loaded
- * module instances without reloading the page (todo 289). */
+const failedLoads = new Set<string>();
+/** The app version and guest code pass pinned on first non-empty plan so hot-appended scripts resolve relative imports
+ * to already-loaded module instances without reloading the page (todo 289; review 056, findings 1 & 2). */
 let baseVersion: number | undefined;
+let pinnedCodePass: string | undefined;
 /** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
 let reloading = false;
+/** Monotonic counter incremented each time a plan batch is scheduled so `frame.ts` can detect new plans at idle. */
+let generation = 0;
 /** Serialized module loading queue so modules load in exact plan order and `frame.ts` can await settlement. */
 let queue: Promise<void> = Promise.resolve();
 /** Module importer (native browser `import()` by default; overridable via `globalThis.__catboatImport` in Bun tests). */
@@ -25,20 +30,33 @@ const loadModule: Importer = (url) =>
     url,
   );
 
+/** Trigger a single page reload so the page boots with a coherent module graph. */
+function reloadOnce() {
+  if (reloading) return;
+  reloading = true;
+  location.reload();
+}
+
 /** @internal Reset module loading state between isolated test runs. */
 export function resetCode() {
   loaded.length = 0;
   executed.length = 0;
+  failedLoads.clear();
   baseVersion = undefined;
+  pinnedCodePass = undefined;
   reloading = false;
+  generation = 0;
   queue = Promise.resolve();
 }
 
-/** The scripts the page has actually loaded, in the order they ran: what Try shows. */
+/** The scripts the page has loaded, in plan completion order: what Preview shows. */
 export const order = () => [...executed];
 
 /** Resolves once all currently queued plan modules have finished loading. */
 export const ready = () => queue;
+
+/** Current plan generation counter so `frame.ts` can verify no new plan queued while waiting for idle. */
+export const planGeneration = () => generation;
 
 /** Wait for a guest page's live `codePass` if the page opened via `?link=` without a cookie. */
 function waitCodePass(): Promise<string> {
@@ -55,6 +73,13 @@ async function moduleUrl(name: string) {
   if (pass) return `${origin || location.origin}/code/try/${encodeURIComponent(pass)}/${name}`;
   if (new URLSearchParams(location.search).has("link")) {
     const codePass = await waitCodePass();
+    // If a guest socket reconnected and rotated `codePass` after modules already loaded under an earlier pass,
+    // loading a new script under the new pass would duplicate every sibling import — reload coherently (review 056, finding 2).
+    if (pinnedCodePass && pinnedCodePass !== codePass) {
+      reloadOnce();
+      return null;
+    }
+    pinnedCodePass ??= codePass;
     return `${location.origin}/code/p/${encodeURIComponent(codePass)}/v/${baseVersion}/${name}`;
   }
   return `${location.origin}/code/v/${baseVersion}/${name}`;
@@ -68,26 +93,32 @@ function fault(el: HTMLElement, name: string, e: unknown) {
   );
 }
 
-/** Load any new modules appended to the plan; if any already-loaded script was replaced, removed, or reordered,
- * reload the page once without running the new plan first (todos 224, 248, 289). */
+/** Load any new modules appended to the plan; if any already-loaded script was replaced, removed, reordered, or
+ * previously failed to load, reload the page once without running the new plan first (todos 224, 248, 289; review 056). */
 function applyPlan(host: HTMLElement, next: [string, number][], version: number) {
   if (reloading) return;
-  if (loaded.some(([name, from], i) => next[i]?.[0] !== name || next[i]?.[1] !== from)) {
-    reloading = true;
-    return location.reload();
-  }
+  if (
+    loaded.some(
+      ([name, from], i) =>
+        next[i]?.[0] !== name || next[i]?.[1] !== from || (failedLoads.has(name) && next.length > loaded.length),
+    )
+  )
+    return reloadOnce();
   const added = next.slice(loaded.length);
   if (!added.length) return;
   if (baseVersion === undefined) baseVersion = version;
   for (const entry of added) loaded.push(entry);
+  generation++;
   queue = queue.then(async () => {
     for (const [name] of added) {
       if (reloading) return;
       try {
         const url = await moduleUrl(name);
+        if (!url || reloading) return;
         await loadModule(url);
         executed.push(name);
       } catch (e) {
+        failedLoads.add(name);
         fault(host, name, e);
       }
     }

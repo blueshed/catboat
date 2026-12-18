@@ -5,6 +5,32 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 056 (`feedback/056-864a057.md`, `diff` lens on stage 8): all 12 findings mended:
+  - **Immutable versioned snapshots (`src/assemblies.ts`):** `/code/v/:version/:name` rejects nonexistent future
+    versions (`version > maxVersion` → 404) and resolves absent/tombstoned names to the exact first approved non-empty
+    assembly after `version` (`firstAfter`, `private, max-age=31536000, immutable`), preserving immutability across
+    hot-append, delete-then-restore, and concurrent replacement races.
+  - **Coherent guest reconnects & failed-prefix reloads (`src/code.ts`, `src/assemblies.ts`):** Pins guest `codePass`
+    on first module load and triggers a coherent single reload if a reconnected socket rotates `codePass` or if a plan
+    appends onto a failed module prefix; renews expired socket `codePass` tokens cleanly.
+  - **Explicit pass scopes (`src/files.ts`, `src/assemblies.ts`):** Every pass carries `scope: "file" | "code" | "try"`
+    so door file passes are rejected on `/code/p/` & `/code/try/`, live code passes are rejected on `/file/` &
+    `/code/try/`, and try passes remain copy-bound.
+  - **Per-draw Preview channel & pure-JS SHA-256 (`src/an-assembly.ts`, `src/relay.ts`, `src/frame.ts`):** Binds both
+    directions of the Preview iframe relay to a fresh per-draw `data-draw` nonce, computes the CSP import-map SHA-256
+    synchronously in pure JS so plain-HTTP LAN origins work without `crypto.subtle`, disables list-row Approve while
+    pending or failed, labels Preview order accurately as plan load order, installs frame monitoring before dynamic
+    bootstrap imports, rechecks `pendingOpens()` and `planGeneration()` at idle for slow docs opened during module
+    evaluation, and catches missing `<*-page>` elements regardless of script filename.
+  - **Trial library export checks & chunk-safe `/_catboat/` caching (`src/assemblies.ts`, `src/browser-modules.ts`):**
+    `faults()` links against the embedded `catboat/*` sources so missing or retired library imports (e.g. `typed`) fail
+    on the copy; `/_catboat/*` serves hashed chunks as immutable and stable entrypoints with `public, no-cache` +
+    `ETag`/`304`, clearing cached build promises on transient failure.
+  - **Scoped & validated retained JS/CSS upgrade (`src/assembly-sql.ts`):** Scopes doc field names per assembly,
+    rewrites only custom-element/host CSS selectors (supporting spaced operators) and `this.getAttribute`/`hasAttribute`
+    reads without touching native HTML attributes, refuses ambiguous selectors/non-`this` reads, strips comments before
+    scanning, preserves aliased `typed as <name>` and existing `catboat` bindings, handles any-order options `route()`,
+    and syntax-validates carried modules before committing.
 - Stage 8 of 0.4.0 (todos 243, 248, 258, 272, 288, 289, 293 fixed; preview check part of 271):
   - **Native browser ES modules & versioned snapshot routes:** Deleted the regex module parser (`src/script.ts`),
     `new Function()` script runner, and global `catboat`. Stored web components now run as native browser ES modules

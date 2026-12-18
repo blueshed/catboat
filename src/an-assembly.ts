@@ -1,10 +1,11 @@
 // An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens
 // the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">`
 // locked down with a strict Content Security Policy (todo 243): its scripts and library modules come only from this
-// server's `/_catboat/` and `/code/` routes via an import map, stylesheets load by `<link>` (todo 272), images/media
-// load only from `/file/` or `data:`, and all network exfiltration (`connect-src 'none'`, `form-action 'none'`) is
-// blocked. The frame's socket is relayed through this page (`src/frame.ts`), backed by an isolated in-memory copy of
-// the store. Pending store trials show progress until settled (todo 258).
+// server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
+// a secure context, review 056 finding 8), stylesheets load by `<link>` (todo 272), images/media load only from
+// `/file/` or `data:`, and all network exfiltration (`connect-src 'none'`, `form-action 'none'`) is blocked. The
+// frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
+// backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { define, drop, template, Thing } from "./thing.ts";
 
@@ -44,6 +45,73 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
 
 const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
+// Pure-JS FIPS 180-4 SHA-256 (returns base64) so Preview's CSP import-map hash works on plain HTTP LAN addresses
+// where `crypto.subtle` is absent (review 056, finding 8).
+const K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+  0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+  0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+  0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+  0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+  0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+  0xc67178f2,
+]);
+const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+
+export function sha256Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  const bitLen = bytes.length * 8;
+  const total = Math.ceil((bytes.length + 9) / 64) * 64;
+  const buf = new Uint8Array(total);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(total - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(total - 4, bitLen >>> 0, false);
+  let [h0, h1, h2, h3, h4, h5, h6, h7] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  const w = new Uint32Array(64);
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
+      const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = [h0, h1, h2, h3, h4, h5, h6, h7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K256[i]! + w[i]!) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const dv = new DataView(out.buffer);
+  [h0, h1, h2, h3, h4, h5, h6, h7].forEach((v, i) => dv.setUint32(i * 4, v, false));
+  return btoa(String.fromCharCode(...out));
+}
+
 /** Absolute URLs of this page's external stylesheets (`<link rel="stylesheet">`), loaded directly by `<link>` in the
  * preview frame instead of copying CSS rules as text (todo 272). */
 const stylesheetLinks = () =>
@@ -54,7 +122,7 @@ const stylesheetLinks = () =>
 
 /** Build the preview frame's import map JSON (absolute URLs because `srcdoc` has an opaque origin) and its SHA-256
  * CSP hash so `script-src` needs neither `'unsafe-inline'` nor `'unsafe-eval'` (todos 243, 248, 272). */
-async function importMapFor(origin: string) {
+function importMapFor(origin: string) {
   const json = JSON.stringify({
     imports: {
       "catboat/thing": `${origin}/_catboat/thing.js`,
@@ -67,10 +135,10 @@ async function importMapFor(origin: string) {
       "catboat/the-members": `${origin}/_catboat/the-members.js`,
     },
   });
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
-  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { json, hash };
+  return { json, hash: sha256Base64(json) };
 }
+
+let drawSeq = 0;
 
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
  * the app's version it was written against, and what has changed since; what it did on a copy of the store; Preview
@@ -83,8 +151,8 @@ export class AnAssembly extends Thing {
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
   #from: CatboatDoc | null = null;
-  /** The draft the frame was drawn with, and the app's version it was drawn on: what its Approve names. */
-  #shown?: { draft: number; version: number };
+  /** The draft, app version, and per-draw channel nonce for the currently mounted preview frame (review 056, finding 7). */
+  #shown?: { draft: number; version: number; draw: string };
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
 
@@ -110,7 +178,7 @@ export class AnAssembly extends Thing {
     // another approved while open: what the frame shows is an app that is no longer
     if (name === "version" && this.#shown && this.#shown.version !== this.#now()) return void this.#gone();
     // store trial finished while preview was waiting: draw the frame (or show its failure) now (todo 258)
-    if ((name === "tested" || name === "fails") && this.#waiting && this.field("tested") != null) void this.draw();
+    if ((name === "tested" || name === "fails") && this.#waiting && this.field("tested") != null) this.draw();
   }
   render() {
     const [by, via] = [this.field("by") ?? "", this.field("via")];
@@ -134,8 +202,9 @@ export class AnAssembly extends Thing {
     this.$("tested").textContent = this.field("tested") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
-    // one the app has moved past is approved from here once it is tried on the app as it is
-    this.#approves[0]!.disabled = this.#behind() && !this.#seen();
+    // pending, failed, or behind without a preview on the current version can't be approved from the list (todo 258; review 056)
+    this.#approves[0]!.disabled =
+      this.field("tested") == null || this.yes("fails") || (this.#behind() && !this.#seen());
   }
   /** This assembly's numeric key. */
   #key() {
@@ -170,18 +239,21 @@ export class AnAssembly extends Thing {
     this.hide();
   }
 
-  /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it. */
+  /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it.
+   * Both directions bind to `#shown.draw` so queued messages from a prior draw or navigated document are dropped
+   * (review 056, finding 7). */
   readonly #heard = (e: MessageEvent) => {
-    if (e.source !== this.#frame.contentWindow) return;
+    const shown = this.#shown;
+    if (!shown || e.source !== this.#frame.contentWindow || e.data?.draw !== shown.draw) return;
     if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
-    // the page with it, settled: it runs, or what failed, and the order its scripts ran in; said of an app that is no
-    // longer, it is not heard
-    if (Array.isArray(e.data?.ran) && this.#shown?.version === this.#now()) {
+    // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
+    // that is no longer, it is not heard
+    if (Array.isArray(e.data?.ran) && shown.version === this.#now()) {
       const fails = e.data.ran.length > 0;
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
       this.$("ran").textContent = [
         fails ? `It fails: ${e.data.ran.join("; ")}` : "It runs on the page",
-        ...(order.length ? [`Its scripts ran in this order: ${order.join(", ")}`] : []),
+        ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}`] : []),
       ]
         .map((said) => `${said}.`)
         .join(" ");
@@ -189,12 +261,16 @@ export class AnAssembly extends Thing {
     }
   };
   readonly #told = (e: Event) => {
+    const shown = this.#shown;
+    if (!shown) return;
     const { try: key, ...said } = (e as CustomEvent).detail;
-    if (String(key) === this.getAttribute("key")) this.#frame.contentWindow?.postMessage({ said }, "*");
+    if (String(key) === this.getAttribute("key"))
+      this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
   };
 
-  /** Release any currently drawn preview copy and clear the iframe. */
+  /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
   #clearFrame() {
+    this.#shown = undefined;
     if (this.#frame.srcdoc) {
       void this.#from?.say({ try: this.#key(), shut: 1 });
       this.#frame.srcdoc = "";
@@ -202,23 +278,22 @@ export class AnAssembly extends Thing {
   }
 
   /** Open the page with this assembly, in its frame. */
-  async show() {
+  show() {
     this.#from = this.closest<CatboatDoc>("catboat-doc");
     addEventListener("message", this.#heard);
     addEventListener("try", this.#told);
     this.#dialog.showModal();
-    await this.draw();
+    this.draw();
   }
   /** Draw the frame anew: waits while the store trial is pending (todo 258), reports a failed trial without opening
-   * a broken frame, and otherwise builds a CSP-locked srcdoc with `<link>` stylesheets, an import map, and
-   * `/_catboat/frame.js` (todos 243, 248, 272). */
-  async draw() {
+   * a broken frame, and otherwise builds a CSP-locked srcdoc with `<link>` stylesheets, a synchronously hashed import
+   * map, a per-draw nonce, and `/_catboat/frame.js` (todos 243, 248, 272; review 056). */
+  draw() {
     this.$("again").hidden = true;
     const tested = this.field("tested");
     if (tested == null) {
       this.#clearFrame();
       this.#waiting = true;
-      this.#shown = undefined;
       this.#approves[1]!.disabled = true;
       this.$("ran").textContent = "Testing on a copy of the store…";
       this.$("ran").setAttribute("part", "ran");
@@ -227,7 +302,6 @@ export class AnAssembly extends Thing {
     if (this.yes("fails")) {
       this.#clearFrame();
       this.#waiting = false;
-      this.#shown = undefined;
       this.#approves[1]!.disabled = true;
       this.$("ran").textContent = tested;
       this.$("ran").setAttribute("part", "ran fails");
@@ -236,18 +310,9 @@ export class AnAssembly extends Thing {
     this.#waiting = false;
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
-    const shown = (this.#shown = { draft: this.number("draft") ?? 1, version: this.#now() });
-    this.#approves[1]!.disabled = false;
+    const draw = `${++drawSeq}-${Math.random().toString(36).slice(2, 10)}`;
     const origin = location.origin;
-    const { json, hash } = await importMapFor(origin);
-    // closed meanwhile, drawn again, redrafted, or another approved: what it would show is no longer asked for
-    if (
-      !this.#dialog.open ||
-      this.#shown !== shown ||
-      shown.version !== this.#now() ||
-      (this.number("draft") ?? 1) !== shown.draft
-    )
-      return;
+    const { json, hash } = importMapFor(origin);
     const csp = [
       `default-src 'none'`,
       `script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-${hash}'`,
@@ -257,14 +322,16 @@ export class AnAssembly extends Thing {
       `connect-src 'none'`,
       `form-action 'none'`,
     ].join("; ");
+    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
     this.#frame.srcdoc =
-      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}">` +
+      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
       `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
       `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
       `<catboat-doc id="code" doc="code"></catboat-doc>` +
       `<header class="shell"><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
       `<p id="no" role="status"></p>` +
       `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`;
+    this.#approves[1]!.disabled = false;
   }
   /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
    * Previewed again, it is drawn anew, from a copy of the app as it is. */
@@ -277,12 +344,11 @@ export class AnAssembly extends Thing {
   }
   again() {
     this.#clearFrame();
-    void this.draw();
+    this.draw();
   }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
   hide() {
     this.#waiting = false;
-    this.#shown = undefined;
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
     this.#clearFrame();

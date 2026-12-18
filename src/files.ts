@@ -96,29 +96,39 @@ export function fileTables(db: Database) {
   });
 }
 
-/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, and the copy of the store
- * it is for, if it is a copy's (`copy`). */
-type Given = { who: Who; holds: () => boolean; until: number; copy?: Catboat };
+/** Explicit scope restricting which routes may accept an issued pass (review 056, finding 6). */
+export type PassScope = "file" | "code" | "try";
+
+/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, its permitted scope, and
+ * the copy of the store it is for, if it is a copy's (`copy`). */
+type Given = { who: Who; holds: () => boolean; until: number; scope: PassScope; copy?: Catboat };
 /** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
 const given = new WeakMap<Catboat, Map<string, Given>>();
 const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
-/** A pass: words that say who asks for a file, put in an address in place of a link (a link is never put in
+/** A pass: words that say who asks for a file or module, put in an address in place of a link (a link is never put in
  * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. A copy's
- * (a frame trying an assembly) reads a file through the copy's docs, and keeps none (review 023). */
-export function pass(s: Catboat, me: Who, holds: () => boolean, minutes = 10, copy?: Catboat) {
+ * (`scope = "try"`) reads a file or preview module through the copy's docs, and keeps none (review 023, review 056). */
+export function pass(
+  s: Catboat,
+  me: Who,
+  holds: () => boolean,
+  minutes = 10,
+  copy?: Catboat,
+  scope: PassScope = copy ? "try" : "file",
+) {
   const all = passes(s);
   for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
   const p = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
   const until = Date.now() + minutes * 60_000;
-  all.set(p, { who: me, holds, until, copy });
+  all.set(p, { who: me, holds, until, scope, copy });
   return { pass: p, until };
 }
 
-/** Look up a still-valid pass issued for `s`, or undefined if unknown, expired, or no longer held. */
-export function heldPass(s: Catboat, token: string) {
+/** Look up a still-valid pass issued for `s` matching `scope`, or undefined if unknown, expired, unheld, or wrong scope. */
+export function heldPass(s: Catboat, token: string, scope?: PassScope) {
   const held = passes(s).get(token);
-  return held && held.until > Date.now() && held.holds() ? held : undefined;
+  return held && held.until > Date.now() && held.holds() && (!scope || held.scope === scope) ? held : undefined;
 }
 
 /** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
@@ -366,14 +376,9 @@ export function files(
       // who asks: a pass (an agent's, or a frame's trying an assembly, for a while), or the browser's link, or
       // the page's own
       const given = at.get("pass");
-      const held = given == null ? undefined : passes(s).get(given);
-      const me =
-        given == null
-          ? s.who(s.credential(req, guest ?? s.guest()))
-          : // what gave it gone (a link taken away, a frame closed), the pass opens nothing either
-            held && held.until > Date.now() && held.holds()
-            ? held.who
-            : null;
+      const raw = given == null ? undefined : heldPass(s, given);
+      const held = raw && (raw.scope === "file" || raw.scope === "try") ? raw : undefined;
+      const me = given == null ? s.who(s.credential(req, guest ?? s.guest())) : (held?.who ?? null);
       // a pass that opens nothing is no pass: what is said to anyone is asked of the store, not of the pass's copy
       if (req.method === "GET") return give(req, me, at.get("doc") ?? "", me == null ? s : held?.copy);
       if (me == null) return shut();

@@ -2,16 +2,7 @@
 // nothing of the page that holds it but what it is told. Its socket is that page: what it says is passed on,
 // marked as the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the
 // assembly made, and its docs and their elements are catboat's as anywhere.
-import "./relay.ts";
-
-// Relay must replace globalThis.WebSocket BEFORE catboat-doc upgrades existing <catboat-doc> elements; dynamic
-// imports guarantee relay.ts runs first even when Bun.build code-splits shared chunks (todos 243, 272).
-const [{ CatboatDoc }, , { order, page, Part, ready }] = await Promise.all([
-  import("./catboat-doc.ts"),
-  import("./said.ts"),
-  import("./code.ts"),
-  import("./the-members.ts"),
-]);
+import { pendingOpens } from "./relay.ts";
 
 // A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
 // address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.
@@ -23,10 +14,8 @@ addEventListener("click", (e) => {
   location.hash = href;
 });
 
-// What fails as the page runs with the assembly: a script that throws, a promise refused, a web component that
-// won't load, a doc refused (its copy gone: review 041), or a page element never defined (todo 271). Once every
-// doc it opened is said whole, all planned ES modules have settled, and at the page's first idle, it reports to the
-// parent assembly row: whether it runs, what failed, and the order its scripts loaded in.
+// Install all monitoring listeners BEFORE importing catboat-doc so an early `opened` or fault during parallel
+// bootstrap can never be missed (review 056, finding 5).
 const failed: string[] = [];
 addEventListener("error", (e) => {
   const { message, filename } = e as ErrorEvent;
@@ -37,34 +26,52 @@ addEventListener("unhandledrejection", (e) => {
   const why = (e as PromiseRejectionEvent).reason;
   failed.push(String(why?.message ?? why));
 });
-addEventListener(
-  "no",
-  (e) =>
-    (e.target instanceof Part ||
-      e.target instanceof CatboatDoc ||
-      (e.target as Element | null)?.localName === "a-plan") &&
-    failed.push((e as CustomEvent).detail),
-);
+const MONITORED = new Set(["catboat-doc", "a-plan", "a-style", "a-component"]);
+addEventListener("no", (e) => {
+  const name = (e.target as Element | null)?.localName;
+  if (name && MONITORED.has(name)) failed.push((e as CustomEvent).detail);
+});
+
+// Relay has already replaced globalThis.WebSocket; dynamic imports guarantee relay.ts ran before catboat-doc
+// upgrades existing <catboat-doc> elements even under code splitting (todos 243, 272). Register `opened` BEFORE
+// awaiting so an early `opened` during parallel bootstrap is never missed (review 056, finding 5).
+const imports = Promise.all([
+  import("./catboat-doc.ts"),
+  import("./said.ts"),
+  import("./code.ts"),
+  import("./the-members.ts"),
+]);
+
 let said = false;
 const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
-addEventListener(
-  "opened",
-  () =>
-    void Promise.resolve()
+addEventListener("opened", () => {
+  if (said) return;
+  void imports.then(([, , { order, page, planGeneration, ready }]) =>
+    Promise.resolve()
       .then(() => ready())
-      .then(() =>
+      .then(() => {
+        const gen = planGeneration();
         idle(() => {
-          if (said) return;
+          // Recheck that no slow doc opened during module evaluation is still pending and no newer plan arrived
+          // before reporting final status (review 056, finding 5).
+          if (said || pendingOpens() > 0 || planGeneration() !== gen) return;
           said = true;
-          // Check that the page element placed for this path was actually defined when page scripts ran (todo 271)
+          // Check that this route's page element was defined when scripts ran: catches both missing `<home-page>` from
+          // `main.js` and `home-page.js`, while allowing intentionally blank apps (`ran = []`) and partial builds that
+          // only define a `*-page.js` for a different route (todo 271; review 056, finding 9).
           const tag = page();
           const ran = order();
-          if (tag && ran.some((n) => n.endsWith("-page.js")) && !customElements.get(tag))
+          const otherRouteOnly = tag != null && ran.some((n) => n.endsWith("-page.js")) && !ran.includes(`${tag}.js`);
+          if (tag && ran.length > 0 && !otherRouteOnly && !customElements.get(tag))
             failed.push(`nothing defined <${tag}> for this page`);
           // each once, and how often, as one thing that fails for every row it draws is one fault
           const times = new Map<string, number>();
           for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
-          parent.postMessage({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran }, "*");
-        }),
-      ),
-);
+          const draw = document.documentElement.dataset.draw;
+          const report = { ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran };
+          parent.postMessage(draw ? { draw, ...report } : report, "*");
+        });
+      }),
+  );
+});
+await imports;

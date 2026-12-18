@@ -415,7 +415,7 @@ function retiredReasons(code: string) {
   return reasons;
 }
 
-/** Collect field names emitted by `json_object('field', ...)` in retained SQL files (excluding `key`, which stays `key`). */
+/** Collect field names emitted by `json_object('field', ...)` in SQL files (excluding `key`, which stays `key`). */
 function sqlFieldNames(sqlTexts: string[]) {
   const fields = new Set<string>(["me", "colour", "present", "yours", "ended"]);
   for (const sql of sqlTexts) {
@@ -446,8 +446,37 @@ function sqlFieldNames(sqlTexts: string[]) {
   return fields;
 }
 
-const TYPED_SHIM =
-  `\nfunction typed(field, write) {\n` +
+const NATIVE_HTML_ATTRS = new Set([
+  "disabled",
+  "hidden",
+  "open",
+  "checked",
+  "selected",
+  "readonly",
+  "required",
+  "value",
+  "name",
+  "type",
+  "role",
+  "title",
+  "id",
+  "class",
+  "style",
+  "href",
+  "src",
+  "alt",
+  "part",
+  "slot",
+  "tabindex",
+  "placeholder",
+  "for",
+  "action",
+  "method",
+  "key",
+]);
+
+const typedShim = (local: string) =>
+  `\nfunction ${local}(field, write) {\n` +
   `  field.addEventListener("keydown", (e) => {\n` +
   `    if (e.key !== "Enter" || e.isComposing) return;\n` +
   `    const words = field.value.trim();\n` +
@@ -455,27 +484,112 @@ const TYPED_SHIM =
   `  });\n` +
   `}\n`;
 
-/** Pre-flight scan and proven-safe carry for a retained pre-0.4 JS or CSS file (todo 288; review 055 finding 1). */
+/** Strip `/* ... *\/` and (for JS) `// ...` comments while preserving string literals so comment mentions don't cause
+ * false refusals (review 056, finding 4). */
+function stripComments(code: string, js: boolean) {
+  let out = "";
+  for (let i = 0; i < code.length;) {
+    const ch = code[i]!;
+    if (ch === '"' || ch === "'" || (js && ch === "`")) {
+      const start = i++;
+      while (i < code.length && code[i] !== ch) {
+        if (code[i] === "\\") i++;
+        i++;
+      }
+      if (i < code.length) i++;
+      out += code.slice(start, i);
+      continue;
+    }
+    if (ch === "/" && code[i + 1] === "*") {
+      const end = code.indexOf("*/", i + 2);
+      i = end < 0 ? code.length : end + 2;
+      out += " ";
+      continue;
+    }
+    if (js && ch === "/" && code[i + 1] === "/") {
+      const end = code.indexOf("\n", i + 2);
+      i = end < 0 ? code.length : end;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** Detect legacy positional `route(places, home, ...)` calls while allowing options-object `route({ ... places ... })`
+ * in any key order (review 056, finding 4). */
+function hasPositionalRoute(code: string) {
+  const re = /(?<![.\w$])route\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code))) {
+    // skip `function route(` declarations
+    if (/\bfunction\s+$/.test(code.slice(Math.max(0, m.index - 16), m.index))) continue;
+    let i = m.index + m[0].length;
+    while (i < code.length && /\s/.test(code[i]!)) i++;
+    if (code[i] !== "{") return true;
+    // check top-level keys inside the options object for `places`
+    let depth = 1;
+    let top = "";
+    for (i++; i < code.length && depth > 0; i++) {
+      const ch = code[i]!;
+      if (ch === "{" || ch === "[" || ch === "(") depth++;
+      else if (ch === "}" || ch === "]" || ch === ")") depth--;
+      else if (depth === 1) top += ch;
+    }
+    if (!/\bplaces\s*(?:[:,]|$)/.test(top)) return true;
+  }
+  return false;
+}
+
+const jsValidator = new Bun.Transpiler({ loader: "js" });
+
+/** Pre-flight scan and proven-safe carry for a retained pre-0.4 JS or CSS file (todo 288; review 055 finding 1;
+ * review 056 findings 3 & 4). */
 function carryClientCode(name: string, code: string, fields: Set<string>): { next: string; issues: string[] } {
   const issues: string[] = [];
-  if (/\blightsail\b/i.test(code)) issues.push(`uses retired lightsail name — update to catboat before upgrading`);
-  if (name.endsWith(".css")) {
+  const isCss = name.endsWith(".css");
+  const stripped = stripComments(code, !isCss);
+  if (/\blightsail\b/i.test(stripped)) issues.push(`uses retired lightsail name — update to catboat before upgrading`);
+  if (isCss) {
     let next = code;
-    for (const f of fields)
-      next = next.replaceAll(new RegExp(`\\[${f}(?=[\\]~=|^$*])`, "g"), `[data-${f.toLowerCase()}`);
+    for (const f of fields) {
+      // Rewrite only proven custom-element (`a-note[done]`, `a-note[done = "1"]`) and `:host([done])` selectors so
+      // native HTML selectors like `button[disabled]` are never altered (review 056, finding 3).
+      next = next.replaceAll(
+        new RegExp(`((?:[a-z][a-z0-9]*-[a-z0-9-]*|:host\\()\\s*\\[)${f}(\\s*[\\]~=|^$*])`, "g"),
+        `$1data-${f.toLowerCase()}$2`,
+      );
+      if (!NATIVE_HTML_ATTRS.has(f.toLowerCase())) {
+        const afterStripped = stripComments(next, false);
+        if (new RegExp(`\\[${f}\\s*[\\]~=|^$*]`).test(afterStripped))
+          issues.push(`ambiguous CSS attribute selector [${f}] — update to [data-${f.toLowerCase()}] before upgrading`);
+      }
+    }
     return { next, issues };
   }
-  if (/\.\b(?:names|named)\s*\(/.test(code))
+  if (/\.\b(?:names|named)\s*\(/.test(stripped))
     issues.push(`uses retired Thing.names()/named() — update to setName()/nameOf() before upgrading`);
-  if (/\broute\s*\(\s*\{(?!\s*places\b)/.test(code))
+  if (hasPositionalRoute(stripped))
     issues.push(`uses positional route() — update to route({ places, home, beside, opened }) before upgrading`);
-  if (/\.\bedits\s*\((?!\s*\{)/.test(code))
+  if (/\.\bedits\s*\((?!\s*\{)/.test(stripped))
     issues.push(`uses positional Thing.edits() — update to edits({ field, name, read, shown }) before upgrading`);
+  // Refuse ambiguous DOM attribute queries (e.g. `querySelector("a-note[done]")` or `el.hasAttribute("done")`)
+  // for non-native doc fields so old field reads never survive silently (review 056, finding 3).
+  for (const f of fields) {
+    if (new RegExp(`\\b(?:querySelector(?:All)?|closest|matches)\\s*\\([^)]*\\[${f}\\s*[\\]~=|^$*]`).test(stripped))
+      issues.push(`reads field [${f}] in DOM selector — update to [data-${f.toLowerCase()}] before upgrading`);
+    if (
+      !NATIVE_HTML_ATTRS.has(f.toLowerCase()) &&
+      new RegExp(`(?<!\\bthis)\\.(?:getAttribute|hasAttribute)\\(\\s*(["'])${f}\\1\\s*\\)`).test(stripped)
+    )
+      issues.push(`reads field "${f}" on non-this element — update to "data-${f.toLowerCase()}" before upgrading`);
+  }
   if (issues.length) return { next: code, issues };
 
   let next = code;
   const prepends: string[] = [];
-  let needsTyped = false;
+  const typedLocals: string[] = [];
   next = next.replace(
     /^[ \t]*import\s*\{([^}]*)\}\s*from\s*["']catboat\/thing["'];?[ \t]*\n?/gm,
     (full, list: string) => {
@@ -483,17 +597,25 @@ function carryClientCode(name: string, code: string, fields: Set<string>): { nex
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const kept = specs.filter((s) => !/^typed(?:\s+as\s+\w+)?$/.test(s));
-      if (kept.length === specs.length) return full;
-      needsTyped = true;
+      const kept: string[] = [];
+      for (const spec of specs) {
+        const tm = /^typed(?:\s+as\s+(\w+))?$/.exec(spec);
+        if (tm) typedLocals.push(tm[1] ?? "typed");
+        else kept.push(spec);
+      }
+      if (!typedLocals.length) return full;
       return kept.length ? `import { ${kept.join(", ")} } from "catboat/thing";\n` : "";
     },
   );
-  if (needsTyped) {
+  if (typedLocals.length) {
     prepends.push(`import { sent as _catboat_sent } from "catboat/thing";`);
-    next = `${next.trimEnd()}\n${TYPED_SHIM}`;
+    for (const local of new Set(typedLocals)) next = `${next.trimEnd()}\n${typedShim(local)}`;
   }
-  if (/\bcatboat\b/.test(next.replace(/["']catboat\/[^"']*["']/g, ""))) {
+  const hasCatboatBinding =
+    /\b(?:const|let|var|function|class)\s+catboat\b|\bimport\s+(?:catboat\b|\*\s+as\s+catboat\b|\{[^}]*\bas\s+catboat\b)/.test(
+      stripped,
+    );
+  if (!hasCatboatBinding && /\bcatboat\b/.test(stripped.replace(/["']catboat\/[^"']*["']/g, ""))) {
     prepends.push(
       `import * as _ct from "catboat/thing";`,
       `import * as _cr from "catboat/route";`,
@@ -504,10 +626,18 @@ function carryClientCode(name: string, code: string, fields: Set<string>): { nex
   }
   for (const f of fields)
     next = next.replaceAll(
-      new RegExp(`\\b(getAttribute|hasAttribute)\\(\\s*(["'])${f}\\2\\s*\\)`, "g"),
-      `$1($2data-${f.toLowerCase()}$2)`,
+      new RegExp(`(\\bthis\\.(?:getAttribute|hasAttribute)\\(\\s*)(["'])${f}\\2(\\s*\\))`, "g"),
+      `$1$2data-${f.toLowerCase()}$2$3`,
     );
   if (prepends.length) next = `${prepends.join("\n")}\n${next}`;
+  if (next !== code) {
+    try {
+      jsValidator.transformSync(next);
+    } catch (e) {
+      issues.push(`carried module failed syntax validation: ${(e as Error).message}`);
+      return { next: code, issues };
+    }
+  }
   return { next, issues };
 }
 
@@ -562,8 +692,22 @@ export function upgradeRetained(db: Database) {
     issues.push(`live code: collides on rename skill.sql -> instructions.sql`);
 
   // 2. Inspect every retained *.sql file for retired 0.3.x SQL and proven-safe DDL splitting, and every retained
-  // *.js/*.css file for retired APIs and proven-safe 0.4 carries (data-*, typed shim, global catboat -> ES imports)
-  const docFields = sqlFieldNames(rows.filter((r) => r.name.endsWith(".sql") && r.code).map((r) => r.code));
+  // *.js/*.css file for retired APIs and proven-safe 0.4 carries (data-*, typed shim, global catboat -> ES imports).
+  // Scope field names to live SQL plus each assembly's own SQL so historical-only fields never leak into other
+  // assemblies (review 056, finding 3).
+  const liveSqlTexts = rows.filter((r) => r.isLive && r.name.endsWith(".sql") && r.code).map((r) => r.code);
+  const fieldsByAssembly = new Map<number, Set<string>>();
+  const fieldsFor = (id: number) => {
+    let f = fieldsByAssembly.get(id);
+    if (!f) {
+      f = sqlFieldNames([
+        ...liveSqlTexts,
+        ...rows.filter((r) => r.assembly === id && r.name.endsWith(".sql") && r.code).map((r) => r.code),
+      ]);
+      fieldsByAssembly.set(id, f);
+    }
+    return f;
+  };
   const updates: { assembly: number; name: string; code: string }[] = [];
   const clientUpdates: { assembly: number; name: string; code: string }[] = [];
   const waitingSplits: {
@@ -578,7 +722,7 @@ export function upgradeRetained(db: Database) {
     if (r.approved == null && (r.name.endsWith(".step.sql") || r.name === "skill.sql"))
       rewrittenWaiting.add(r.assembly);
     if (r.code && (r.name.endsWith(".js") || r.name.endsWith(".css"))) {
-      const carried = carryClientCode(r.name, r.code, docFields);
+      const carried = carryClientCode(r.name, r.code, fieldsFor(r.assembly));
       for (const reason of carried.issues) issues.push(`${labelOf(r)}: ${reason}`);
       if (carried.next !== r.code) {
         clientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });

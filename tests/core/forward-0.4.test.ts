@@ -1668,7 +1668,14 @@ test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS ca
     ["a-note.js", `const n = this.names();`, "Thing.names()"],
     ["a-note.js", `const n = this.named("x");`, "Thing.names()"],
     ["a-note.js", `import { route } from "catboat/route"; route({ "/a": () => {} }, "/a");`, "positional route()"],
+    ["a-note.js", `import { route } from "catboat/route"; route(places, "/a");`, "positional route()"],
     ["a-note.js", `this.edits(el, fn);`, "positional Thing.edits()"],
+    // review 056 finding 3: ambiguous CSS selector, DOM querySelector, and non-this attribute read refused
+    ["notes.css", `[done] { opacity: 0.5; }`, "ambiguous CSS attribute selector [done]"],
+    ["a-note.js", `document.querySelector("a-note[done]");`, "reads field [done] in DOM selector"],
+    ["a-note.js", `otherEl.hasAttribute("done");`, `reads field "done" on non-this element`],
+    // review 056 finding 4: carried module failing syntax validation refused before committing
+    ["a-note.js", `import { typed } from "catboat/thing";\nfunction bad( {`, "failed syntax validation"],
   ];
   for (const [idx, [name, code, expected]] of refusals.entries()) {
     const f = restore(`refuse-${idx}`);
@@ -1762,5 +1769,37 @@ test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS ca
   } finally {
     srv.server.stop(true);
     srv.db.close();
+  }
+
+  // 3. Review 056 findings 3 & 4 edge cases: native HTML attrs preserved, spaced custom selectors rewritten,
+  //    historical-only fields scoped to their own assembly, aliased `typed as enter` & existing `catboat` binding
+  //    preserved, options `route({ home, places })` accepted, and comments mentioning `lightsail` ignored.
+  const edgeFile = restore("carry-edges");
+  const preEdge = new Database(edgeFile);
+  preEdge.run(
+    `insert into assembly_code (assembly, name, code) values
+     (1, 'hist.sql', 'create view doc_hist as select 1, ''hist'', ''a-hist'', 1, json_object(''legacy_only'', 1, ''disabled'', 1);'),
+     (4, 'edge.css', '/* formerly lightsail */\nbutton[disabled] { opacity: 0.4; }\na-note[done = "1"]::part(text) { color: gray; }\n:host([done]) { display: block; }'),
+     (4, 'edge.js', '// migrated from lightsail\nimport * as catboat from "catboat/thing";\nimport { typed as enter } from "catboat/thing";\nimport { route } from "catboat/route";\nroute({ home: "/a", places: { "/a": () => {} } });\nfunction f(btn) { return [btn.hasAttribute("disabled"), btn.hasAttribute("legacy_only"), enter, catboat]; }');`,
+  );
+  preEdge.close();
+  const edge = start(edgeFile);
+  try {
+    await settled(edge.db);
+    const edgeCss = edge.db
+      .query<{ code: string }, []>(`select code from catboat_assembly_code where assembly = 4 and name = 'edge.css'`)
+      .get()!.code;
+    const edgeJs = edge.db
+      .query<{ code: string }, []>(`select code from catboat_assembly_code where assembly = 4 and name = 'edge.js'`)
+      .get()!.code;
+    expect(edgeCss).toContain("button[disabled]");
+    expect(edgeCss).toContain('a-note[data-done = "1"]::part(text)');
+    expect(edgeCss).toContain(":host([data-done])");
+    expect(edgeJs).toContain("function enter(");
+    expect(edgeJs).not.toContain("const catboat =");
+    expect(edgeJs).toContain('btn.hasAttribute("disabled")');
+    expect(edgeJs).toContain('btn.hasAttribute("legacy_only")');
+  } finally {
+    edge.stop();
   }
 });

@@ -38,7 +38,7 @@ import {
   trialSpawnArgs,
   upgradeRetained,
 } from "./assembly-sql.ts";
-import { browserModules, IMPORT_MAP_ENTRIES } from "./browser-modules.ts";
+import { BROWSER_SOURCES, browserModules, IMPORT_MAP_ENTRIES } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
@@ -145,8 +145,10 @@ async function faults(code: Map<string, string>) {
     };
     walk(start, [start]);
   }
-  // Verify named/default/re-export bindings across all valid non-missing, non-cyclic modules with Bun.build
+  // Verify named/default/re-export bindings across all valid non-missing, non-cyclic modules AND catboat/* library
+  // exports with Bun.build (todo 248; review 056 finding 10)
   const checkFiles: Record<string, string> = {};
+  for (const [k, v] of Object.entries(BROWSER_SOURCES)) checkFiles[`/_cb${k}`] = v;
   const entrypoints: string[] = [];
   for (const [name, text] of valid) {
     checkFiles[`/${name}`] = text;
@@ -159,12 +161,21 @@ async function faults(code: Map<string, string>) {
       files: checkFiles,
       target: "browser",
       format: "esm",
-      external: [...ALLOWED_CATBOAT],
+      plugins: [
+        {
+          name: "catboat-lib",
+          setup(b) {
+            b.onResolve({ filter: /^catboat\// }, (a) => ({ path: `/_cb/${a.path.slice(8)}.ts` }));
+          },
+        },
+      ],
       throw: false,
     });
     if (!built.success) {
       for (const err of built.logs) {
-        const raw = err.message.replaceAll(/["'](?:\.\.\/)+/g, '"');
+        const raw = err.message
+          .replaceAll(/["'](?:\.\.\/)*_cb\/([^"']+)\.ts["']/g, '"catboat/$1"')
+          .replaceAll(/["'](?:\.\.\/)+/g, '"');
         const file = err.position?.file?.replace(/^.*\//, "");
         said.push(file ? `${file}: ${raw}` : raw);
       }
@@ -527,7 +538,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         s.changed();
         const t = catboat(on);
         const holds = () => trying.get(ws)?.on === on;
-        const active = { assembly, draft: at.draft, on, t, pass: pass(s, me, holds, 24 * 60, t).pass };
+        const active = { assembly, draft: at.draft, on, t, pass: pass(s, me, holds, 24 * 60, t, "try").pass };
         trying.set(ws, active);
         return active;
       }
@@ -568,12 +579,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
             return true;
           }
-          // Issue a path-embeddable live code pass when opening `code` so guest pages resolve relative ES module
-          // imports without relying on cookies or leaking tokens (todo 289)
+          // Issue a path-embeddable live code pass (`scope = "code"`) when opening `code` so guest pages resolve
+          // relative ES module imports without relying on cookies, renewing if expired (todo 289; review 056)
           if (m.open === "code") {
             let p = livePasses.get(ws);
-            if (!p) {
-              p = pass(s, me, () => livePasses.has(ws), 24 * 60).pass;
+            if (!p || !heldPass(s, p, "code")) {
+              p = pass(s, me, () => livePasses.has(ws), 24 * 60, undefined, "code").pass;
               livePasses.set(ws, p);
             }
             ws.send(JSON.stringify({ codePass: p }));
@@ -586,19 +597,27 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         },
       });
 
-      const jsRes = (body: string, cache: string, cors = false) =>
+      const jsRes = (body: string, cache: string, cors = false, etag?: string) =>
         new Response(body, {
           headers: {
             "content-type": "text/javascript; charset=utf-8",
             "cache-control": cache,
             "x-content-type-options": "nosniff",
             ...(cors ? { "access-control-allow-origin": "*" } : {}),
+            ...(etag ? { etag } : {}),
           },
         });
 
       const liveModule = (versionStr: string, name: string) => {
         if (!JS_NAME.test(name) || !/^\d+$/.test(versionStr)) return new Response("not found", { status: 404 });
         const version = Number(versionStr);
+        // Reject future/nonexistent app versions so unapproved versions are never cached (review 056, finding 1)
+        const maxVersion = db
+          .query<{ v: number }, []>(
+            `select coalesce(max(version), 0) v from catboat_assembly where approved is not null`,
+          )
+          .get()!.v;
+        if (version > maxVersion) return new Response("not found", { status: 404 });
         const atVersion = db
           .query<{ code: string }, [string, number]>(
             `select c.code from catboat_assembly_code c join catboat_assembly a on a.id = c.assembly
@@ -606,43 +625,56 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
              order by a.version desc limit 1`,
           )
           .get(name, version);
-        if (atVersion)
-          return atVersion.code
-            ? jsRes(atVersion.code, "private, max-age=31536000, immutable")
-            : new Response("not found", { status: 404 });
-        // Newly added script hot-appended onto an open page pinned at an earlier baseVersion (todo 289)
-        const appended = db
-          .query<{ code: string }, [string]>(
-            `select c.code from catboat_assembly_live l join catboat_assembly_code c
-             on c.assembly = l.assembly and c.name = l.name where l.name = ?`,
+        if (atVersion?.code) return jsRes(atVersion.code, "private, max-age=31536000, immutable");
+        // Absent or tombstoned at `version`: serve the exact FIRST non-empty version added/restored after `version`
+        // so hot-appended modules on a pinned page stay immutable and never mix in later replacements (review 056, finding 1)
+        const firstAfter = db
+          .query<{ code: string }, [string, number]>(
+            `select c.code from catboat_assembly_code c join catboat_assembly a on a.id = c.assembly
+             where c.name = ? and a.version > ? and a.approved is not null and c.code <> ''
+             order by a.version asc limit 1`,
           )
-          .get(name);
-        if (!appended?.code) return new Response("not found", { status: 404 });
-        return jsRes(appended.code, "private, no-cache");
+          .get(name, version);
+        if (!firstAfter?.code) return new Response("not found", { status: 404 });
+        return jsRes(firstAfter.code, "private, max-age=31536000, immutable");
       };
 
       return {
-        // Library ES modules (import map targets + Try preview's frame.js), bundled in memory for single-binary safety (todo 293)
+        // Library ES modules (import map targets + Try preview's frame.js), bundled in memory for single-binary safety.
+        // Content-hashed split chunks are immutable; stable entrypoints revalidate via ETag so deploys never mismatch chunks (todo 293; review 056, finding 11)
         "/_catboat/:name": async (req: BunRequest<"/_catboat/:name">) => {
           const mods = await browserModules();
-          const body = mods.get(req.params.name);
-          if (!body) return new Response("not found", { status: 404 });
-          return jsRes(body, "public, max-age=3600", true);
+          const mod = mods.get(req.params.name);
+          if (!mod) return new Response("not found", { status: 404 });
+          if (!mod.chunk && req.headers.get("if-none-match") === mod.etag)
+            return new Response(null, {
+              status: 304,
+              headers: {
+                "cache-control": "public, no-cache",
+                etag: mod.etag,
+                "access-control-allow-origin": "*",
+              },
+            });
+          return jsRes(
+            mod.code,
+            mod.chunk ? "public, max-age=31536000, immutable" : "public, no-cache",
+            true,
+            mod.etag,
+          );
         },
-        // Live app modules keyed by immutable app version (with hot-append fallback for newly added modules, todo 289)
+        // Live app modules keyed by immutable app version (todo 289)
         "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => {
           if (s.who(s.credential(req, false)) == null) return new Response("That link opens nothing.", { status: 401 });
           return liveModule(req.params.version, req.params.name);
         },
-        // Guest live app modules with path-embedded pass so relative imports preserve auth (todo 289)
+        // Guest live app modules with path-embedded `code`-scoped pass so relative imports preserve auth (todo 289; review 056, finding 6)
         "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => {
-          const held = heldPass(s, req.params.pass);
-          if (!held || held.copy) return new Response("That link opens nothing.", { status: 401 });
+          if (!heldPass(s, req.params.pass, "code")) return new Response("That link opens nothing.", { status: 401 });
           return liveModule(req.params.version, req.params.name);
         },
-        // Isolated Try preview snapshot modules with CORS for opaque-origin srcdoc iframes (todos 248, 272, 289)
+        // Isolated Try preview snapshot modules (`try`-scoped pass) with CORS for opaque-origin srcdoc iframes (todos 248, 272, 289; review 056, finding 6)
         "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => {
-          const held = heldPass(s, req.params.pass);
+          const held = heldPass(s, req.params.pass, "try");
           if (!held?.copy) return new Response("That link opens nothing.", { status: 401 });
           const { name } = req.params;
           if (!JS_NAME.test(name)) return new Response("not found", { status: 404 });
