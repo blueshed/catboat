@@ -487,16 +487,24 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
   const name = await leaflet("leaflet.pdf", [37, 80, 68, 70], 1);
   const res = await ask(name, "?doc=public");
   expect([res.status, await res.bytes()]).toEqual([200, new Uint8Array([37, 80, 68, 70])]);
-  // it is as safe as any: no page of this site's, and taken down, not shown; and no cache keeps it, since its view
-  // may stop saying it (review 032)
+  // it is as safe as any: no page of this site's, and taken down, not shown; `anyone` revalidates via ETag + no-cache
+  // so revoked public files stop serving immediately while unchanged ones answer 304 (review 032; todo 278)
+  const etag = `"${name.slice(5)}"`;
   expect(Object.fromEntries(res.headers)).toMatchObject({
     "content-type": "application/pdf",
-    "cache-control": "no-store",
+    "cache-control": "no-cache",
+    etag,
     "content-security-policy": "sandbox; default-src 'none'",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
     "content-disposition": "attachment",
   });
+  const cached = await ask(name, "?doc=public", { "if-none-match": etag });
+  expect([cached.status, cached.headers.get("etag"), cached.headers.get("cache-control")]).toEqual([
+    304,
+    etag,
+    "no-cache",
+  ]);
   const photo = await ask(await leaflet("cover.png", [137, 80, 78, 71, 7], 1), "?doc=public");
   expect([photo.status, photo.headers.get("content-disposition")]).toEqual([200, "inline"]);
   // a member is given it, though the doc isn't said to them
@@ -632,7 +640,7 @@ test("`anyone` reads files and nothing else, and is nobody's who: not a member's
   expect((await fetch(`${at}/in/theirs`, { redirect: "manual" })).status).toBe(401);
   expect(await (await fetch(at, { headers: theirs })).text()).toBe(`<catboat-doc doc="public"></catboat-doc>`);
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
-  expect((await fetch(`${at}/mcp/their-agents`, { method: "POST", body })).status).toBe(401);
+  expect((await fetch(`${at}/mcp/their-agents`, { method: "POST", body })).status).toBe(404);
   expect([shelf.who("theirs"), shelf.who("their-agents", true)]).toEqual([null, null]);
   // and a member's who is a number
   expect(() => library.run(`insert into member (id, name) values ('anyone', 'Anyone')`)).toThrow();

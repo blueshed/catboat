@@ -164,6 +164,16 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "a booking starts at a day and a time",
   );
+  // impossible calendar dates and invalid wall times are refused on insert and update (todo 291)
+  for (const [starts, ends, expected] of [
+    ["2026-02-30T10:00", "2026-03-01T11:00", "a booking starts at a day and a time"],
+    ["2026-02-29T10:00", "2026-03-01T11:00", "a booking starts at a day and a time"],
+    ["2026-04-31T10:00", "2026-05-01T11:00", "a booking starts at a day and a time"],
+    ["2026-05-01T25:00", "2026-05-02T11:00", "a booking starts at a day and a time"],
+    ["2026-05-01T10:00", "2026-02-30T11:00", "a booking ends at a day and a time"],
+    ["2026-05-01T10:00", "2026-05-01T24:60", "a booking ends at a day and a time"],
+  ] as const)
+    expect(as(sam, "space/1", "a-booking", { starts, ends })).toBe(expected);
   const clash = () => read(1, "space/1", "a-booking").map((b) => [b.fields!.by, b.fields!.clash, b.fields!.mine]);
   expect(clash()).toEqual([
     ["Peter", 1, 1],
@@ -172,6 +182,14 @@ test("bookings: from one time to another, a clash said and not refused, and only
   const mine = read(1, "space/1", "a-booking")[0]!.key as number;
   expect(as(sam, "space/1", "a-booking", null, mine)).toBe("only who booked it takes it away");
   expect(as(sam, "space/1", "a-booking", { starts: "2027-01-05T09:00" }, mine)).toBe("only who booked it moves it");
+  expect(as(1, "space/1", "a-booking", { starts: "2026-02-30T09:00", ends: "2026-03-01T10:00" }, mine)).toBe(
+    "a booking starts at a day and a time",
+  );
+  expect(as(1, "space/1", "a-booking", { starts: "2026-04-30T09:00", ends: "2026-04-31T10:00" }, mine)).toBe(
+    "a booking ends at a day and a time",
+  );
+  // real leap-year date (2028-02-29) is accepted
+  expect(as(1, "space/1", "a-booking", { starts: "2028-02-29T09:00", ends: "2028-02-29T10:00" }, mine)).toBe("");
   // moved after Sam's, it stands after it, and neither clashes
   expect(as(1, "space/1", "a-booking", { starts: "2027-01-05T09:00", ends: "2027-01-05T10:00" }, mine)).toBe("");
   expect(clash()).toEqual([
@@ -179,6 +197,58 @@ test("bookings: from one time to another, a clash said and not refused, and only
     ["Peter", 0, 1],
   ]);
   expect(read(1, "spaces", "a-space")[0]!.fields).toEqual({ name: "Meeting room", bookings: 2 });
+});
+
+test("Stage 9 (todo 290): adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
+  const { Database } = await import("bun:sqlite");
+  const { mergeInstructions } = await import("../../examples/assemblies/as-code.ts");
+  const restricted = `
+    -- restricted instructions
+    create view doc_instructions (who, doc, kind, key, fields) as
+    select a.who, 'instructions', 'a-word', 'secret', json_object('text', 'Owner only: union all inside string')
+      from asks a where a.member = 1
+    union all
+    select a.who, 'instructions', 'a-word', 'public', json_object('text', 'Everyone sees this')
+      from asks a;`;
+  const merged = (await assembly("chat", restricted)).code["instructions.sql"]!;
+  // Verify on a live SQLite DB with two members (1 and 2) that member 2 NEVER sees the restricted branch!
+  const testDb = new Database(":memory:");
+  testDb.run(`create table asks (who integer, member integer); insert into asks values (1, 1), (2, 2);`);
+  testDb.run(merged);
+  const for1 = testDb
+    .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
+    .all()
+    .map((r) => r.key);
+  const for2 = testDb
+    .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
+    .all()
+    .map((r) => r.key);
+  expect([for1, for2]).toEqual([
+    ["secret", "public", "chat"],
+    ["public", "chat"],
+  ]);
+  // Re-merging chat replaces only chat while still keeping the restricted branch intact
+  const mergedAgain = mergeInstructions(merged, "chat", "Updated chat");
+  testDb.run(`drop view doc_instructions; ${mergedAgain}`);
+  expect(
+    testDb
+      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
+      .all()
+      .map((r) => r.key),
+  ).toEqual(["public", "chat"]);
+  testDb.close();
+  // Unsupported / multi-statement instructions.sql is refused explicitly rather than stripping conditions
+  expect(() => mergeInstructions("select 1;", "chat", "x")).toThrow("not a single `create view doc_instructions");
+  expect(() =>
+    mergeInstructions(
+      "create view doc_instructions (who, doc, kind, key, fields) as select 1; create view other as select 2;",
+      "chat",
+      "x",
+    ),
+  ).toThrow("multiple statements");
+  expect(() =>
+    mergeInstructions("create view doc_instructions (who, doc, kind, key, fields) as values (1,2,3,4,5);", "chat", "x"),
+  ).toThrow("unsupported branch");
 });
 
 test("reminders: each their own, the soonest first, saying once it is due", () => {

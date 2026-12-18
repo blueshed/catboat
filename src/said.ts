@@ -2,9 +2,14 @@
 // something is written. A notice (a thing's `said`) is said at the page's top, `#said`, for as long as its look's
 // animation runs, and then it goes. A page imports it to have them; `say` and `notice` say something itself.
 
-/** Say words on the page's line, a refusal; "" says nothing. */
+/** Say words on the page's line, a refusal; "" says nothing. Creates `#no` if absent (todo 276). */
 export function say(words: string) {
-  const line = document.getElementById("no");
+  let line = document.getElementById("no");
+  if (!line && words) {
+    line = document.body.appendChild(document.createElement("p"));
+    line.id = "no";
+    line.setAttribute("role", "status");
+  }
   if (line) line.textContent = words;
 }
 

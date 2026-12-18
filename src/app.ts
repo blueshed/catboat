@@ -85,13 +85,15 @@ export function app(
   const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
   const s = catboat(db, secret, signIn && sessions(db, signIn));
   audited?.serve(s);
+  let fileStore: Store | undefined;
   if (files) {
     const { store, ...opts } = "file" in files ? { store: files } : files;
+    fileStore = store;
     Object.assign(s.routes, makeFiles(s, store, opts));
   }
   if (mcp) {
     const words = mcp === true ? "" : mcp;
-    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, files ? paths(s) : undefined) });
+    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore) });
   }
   return { s, remake, ...(audited && { trail: audited }) };
 }

@@ -5,6 +5,20 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 9 of 0.4.0 (todos 154, 276, 277, 278, 290, 291, 292 fixed):
+  - **MCP spec alignment (`src/mcp.ts`, `src/app.ts`, todo 277):** Added MCP tool `annotations` (`readOnlyHint`,
+    `destructiveHint`, `openWorldHint: false`), `outputSchema` and `structuredContent` alongside `content` text blocks,
+    HTTP `404` on unknown/revoked `/mcp/:token` paths, and `image` content blocks (up to 1 MiB) in `read_doc` when a
+    doc holds image files.
+  - **Public file revalidation & automatic `#no` (`src/files.ts`, `src/said.ts`, todos 276, 278):** Files served to
+    `anyone` now answer `cache-control: no-cache` with an `ETag` and `304 Not Modified` on `If-None-Match` (revoked
+    public files still stop serving immediately). `say()` now creates `<p id="no" role="status">` when absent.
+  - **Example correctness & instruction safety (`examples/assemblies/`, `examples/northwind/`, todos 154, 290, 291,
+    292):** `mergeInstructions()` preserves existing `doc_instructions` branch conditions (`where`/`join`) verbatim
+    when patterns, Tasks, or Aisles add their words (refusing unsupported SQL instead of widening restricted branches);
+    Aisles updates agent instructions for grouping and ungrouping; Bookings validates real calendar dates and wall
+    times (`strftime`) on insert and update; Northwind's `below` CTE uses `union` and `employee_no_cycle` refuses
+    direct table reporting cycles.
 - Review 056 (`feedback/056-864a057.md`, `diff` lens on stage 8): all 12 findings mended:
   - **Immutable versioned snapshots (`src/assemblies.ts`):** `/code/v/:version/:name` rejects nonexistent future
     versions (`version > maxVersion` → 404) and resolves absent/tombstoned names to the exact first approved non-empty

@@ -306,6 +306,11 @@ test("who reports to whom is the VP's, and never to someone below them", () => {
   expect(() => write(1, "employee/5", "the-employee", 5, { reports_to: 6 })).toThrow(
     "nobody reports to someone below them",
   );
+  // direct table updates also refuse reporting cycles and `below` uses `union` so cycles can never loop (todo 154)
+  const { db: directDb } = start();
+  expect(() => directDb.run(`update employee set reports_to = 6 where id = 5`)).toThrow(
+    "nobody reports to someone below them",
+  );
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: 99 })).toThrow("no such employee");
   // one who reports to nobody would be out of everyone's sight but their own
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: null })).toThrow(

@@ -2,7 +2,7 @@
 // a poll, a leaderboard, bookings, reminders and search (docs/12/firebase.md ranks them; tests/bench/patterns.ts
 // measures their SQL), and a dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them, or all, stand in one blank; each
 // adds its words to what an agent is told (`instructions.sql`), beside those already there, as tasks does beside lists.
-import { instructions, words } from "./as-code.ts";
+import { mergeInstructions } from "./as-code.ts";
 import { read } from "./carry.ts";
 
 export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"] as const;
@@ -27,8 +27,10 @@ const folder = (name: Pattern) => new URL(name, import.meta.url).pathname;
 /** The pattern's assembly, beside what an agent is told now (`said`, the `instructions.sql` that is everyone's). */
 export async function assembly(name: Pattern, said = "") {
   const md = (await Bun.file(`${folder(name)}/${name}.md`).text()).trim();
-  const told = [...words(said).filter(([n]) => n !== name), [name, md] as [string, string]];
-  return { says: SAYS[name], code: { ...(await read(folder(name))), "instructions.sql": instructions(told) } };
+  return {
+    says: SAYS[name],
+    code: { ...(await read(folder(name))), "instructions.sql": mergeInstructions(said, name, md) },
+  };
 }
 
 /** Write a pattern in, as an agent would, through the door of an agent's link. Answers what the door says. */

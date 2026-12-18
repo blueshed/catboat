@@ -29,11 +29,17 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
   dispatchEvent(new Event("wrote"));
   expect(document.getElementById("no")!.textContent).toBe("");
 
-  // taken away by the page, where a notice is said is made again; a page with no line says no refusal
+  // taken away by the page, both `#said` and `#no` are made again when words are said (todo 276)
   at.remove();
   document.getElementById("no")!.remove();
+  say("");
+  expect(document.getElementById("no")).toBeNull();
   say("nowhere to say it");
   notice("Orders ring in");
+  expect([document.getElementById("no")!.getAttribute("role"), document.getElementById("no")!.textContent]).toEqual([
+    "status",
+    "nowhere to say it",
+  ]);
   expect(document.getElementById("said")!.textContent).toBe("Orders ring in");
 });
 

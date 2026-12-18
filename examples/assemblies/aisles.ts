@@ -4,12 +4,21 @@
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
 // look. An item in no aisle stands in the list as it did.
 
+import { mergeInstructions } from "./as-code.ts";
+
 /** Aisles' own code, each in its file (`aisles/`): the step that makes the table, the triggers put at
  * lists' SQL's end, an aisle's web component, and its look. What it changes of lists' own is changed here. */
 const own = async (name: string) => (await Bun.file(new URL(`aisles/${name}`, import.meta.url)).text()).trimEnd();
 const [STEP, END, AISLE, CSS] = await Promise.all(
   ["aisles.migration.sql", "lists-end.sql", "an-aisle.js", "aisles.css"].map(own),
 );
+
+const AISLES_MD = [
+  "Aisles group items inside a list (`list/<id>`). Each item (`an-item`) carries an optional `aisle` field (the aisle's name).",
+  '- Put an item in an aisle (creating the aisle in that list if needed): `edit_thing` the `an-item` with `{"aisle": "Produce"}`.',
+  '- Take an item out of its aisle (ungroup it): `edit_thing` the `an-item` with `{"aisle": null}` or `{"aisle": ""}`.',
+  "- An aisle (`an-aisle`) appears in `list/<id>` holding its items while at least one item belongs to it.",
+].join("\n");
 
 /** Put in, beside what is there: and what isn't there, said. */
 const at = (what: string) => (text: string, where: string, put: string) => {
@@ -19,7 +28,7 @@ const at = (what: string) => (text: string, where: string, put: string) => {
 
 /** The assembly, from lists' SQL and its item's element, as they are everyone's now. Written again (lists written
  * again over it, and aisles put back beside), its step has run already, on the tables as they stood: it is left out. */
-export function aisles(lists: string, item: string, again = false) {
+export function aisles(lists: string, item: string, again = false, told = "") {
   // an item says the name of its aisle, as a row of its own and held in its aisle alike
   const said = "json_object('text', i.text, 'done', i.done, 'file', i.file";
   const aisle = `${said}, 'aisle', (select name from aisle where id = i.aisle)`;
@@ -63,6 +72,7 @@ select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, '
       ].reduce((code, [where, put]) => at("lists' item")(code, where!, put!), item),
       "an-aisle.js": AISLE!,
       "aisles.css": CSS!,
+      ...(told ? { "instructions.sql": mergeInstructions(told, "aisles", AISLES_MD) } : {}),
     },
   };
 }
@@ -78,9 +88,11 @@ export async function write(door: string) {
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
   const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
-  const [lists, item] = ["lists.sql", "an-item.js"].map((id) => code.find((v) => v.key === id)?.fields.code);
+  const [lists, item, said] = ["lists.sql", "an-item.js", "instructions.sql"].map(
+    (id) => code.find((v) => v.key === id)?.fields.code,
+  );
   if (!lists || !item)
     throw new Error("there are no lists to put aisles in: write lists first (bun run blank:lists <door>)");
   const again = code.some((v) => v.key === "an-aisle.js");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item, again) });
+  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item, again, said ?? "") });
 }

@@ -8,7 +8,7 @@
 // of every task and how far it has got. Its SQL is its own (`tasks.sql`, `tasks.migration.sql`), each doc a view of
 // its own; its script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an
 // agent is told of lists (`instructions.sql`) is given its words.
-import { instructions, words } from "./as-code.ts";
+import { mergeInstructions } from "./as-code.ts";
 
 /** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its tables migration (and, for a store
  * from before the wall, a migration moving `step`), its views and triggers, its look, its page's script, its web
@@ -38,7 +38,7 @@ export function tasks(said: string, before?: string) {
       "tasks.migration.sql": TABLES!,
       ...(before?.includes("create table if not exists step (") ? { "wall.migration.sql": MOVED! } : {}),
       "tasks.sql": SQL!,
-      "instructions.sql": instructions([...words(said).filter(([name]) => name !== "tasks"), ["tasks", MD!]]),
+      "instructions.sql": mergeInstructions(said, "tasks", MD!),
       "tasks.css": CSS!,
       "tasks.js": PAGE!,
       "when.js": WHEN!,

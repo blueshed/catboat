@@ -286,6 +286,11 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   await approved(await aisles(door), "aisles, again");
   const back = mine(1, "list/1").find((t) => t.kind === "an-aisle")!.fields!;
   expect([back.name, (back.items as { fields: { text: string } }[])[0]!.fields.text]).toEqual(["Chilled", "oat milk"]);
+  // todo 292: aisles updates agent instructions for grouping & ungrouping while preserving lists' instructions
+  const afterAisles = await agent("read_instructions", {});
+  expect(afterAisles).toContain("Aisles group items inside a list");
+  expect(afterAisles).toContain("ungroup it");
+  expect(afterAisles).toContain("Lists, shared by their maker.");
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
@@ -302,7 +307,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // nor lists' page: tasks' own script puts its places beside it; and written again, the instructions doc has tasks'
   // words once
   expect(rewritten).not.toHaveProperty("home-page.js");
-  expect(said(rewritten["instructions.sql"]).map(([name]) => name)).toEqual(["lists", "tasks"]);
+  expect(said(rewritten["instructions.sql"]).map(([name]) => name)).toEqual(["lists", "aisles", "tasks"]);
   // an open task leads back to the wall at any width: the column has each task, but not the wall, and
   // page.css shows a place's way back only on a narrow page
   expect(rewritten["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");

@@ -351,12 +351,18 @@ export function files(
       kept = copy;
     }
     const type = Bun.file(key).type;
+    const etag = `"${key}"`;
+    // One said to `anyone` revalidates with ETag + no-cache so revoked public files stop serving immediately while
+    // unchanged ones answer 304 without resending bytes (todo 278)
+    if (!theirs && req.headers.get("if-none-match") === etag)
+      return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag } });
     return new Response(kept.stream(), {
       headers: {
         "content-type": type,
         // its name is its content: it never changes, so the browser that has it needn't ask again. One said to
-        // anyone is kept by no cache: once its view stops saying it, it is nobody's
-        "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-store",
+        // anyone revalidates on each open via ETag
+        "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-cache",
+        ...(!theirs ? { etag } : {}),
         // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
         "content-security-policy": "sandbox; default-src 'none'",
         "x-content-type-options": "nosniff",

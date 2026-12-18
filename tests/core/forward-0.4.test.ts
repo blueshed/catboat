@@ -259,7 +259,7 @@ async function walk(started: Started, kept = true) {
   // the door is shut to a link past its end and to one never given
   for (const link of ["old-0316", "nobody"]) {
     const res = await fetch(`${at}/mcp/${link}`, { method: "POST", body: "{}" });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(404);
   }
   if (kept) await fetched(started);
 }

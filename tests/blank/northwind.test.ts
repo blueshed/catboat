@@ -76,7 +76,11 @@ test("Northwind is written through the door in one call, its scripts importing f
 });
 
 test("approved, the page is Northwind's: the orders, and an order opened beside them, each live", async () => {
-  await until(() => $("#assemblies > an-assembly"), "the assembly");
+  await until(
+    () =>
+      $("#assemblies > an-assembly") && !part<HTMLButtonElement>($("#assemblies > an-assembly"), "approve").disabled,
+    "the assembly",
+  );
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#assemblies > an-assembly"), "approve").click();
   await until(() => $("#list")?.children.length === 830, "the orders");

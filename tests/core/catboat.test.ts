@@ -172,7 +172,7 @@ test("no one is told nothing: a socket, a visit or the door without a link is re
     expect(nobody.heard).toEqual([]);
   }
   expect(await visit("/in/nobody")).toBe(401);
-  expect(await visit("/mcp/nobody", "POST")).toBe(401);
+  expect(await visit("/mcp/nobody", "POST")).toBe(404);
 });
 
 test("a visit by a link signs the browser in", async () => {
@@ -490,7 +490,7 @@ test("a link replaced while a message to the door is on its way opens nothing wh
   await Bun.sleep(10);
   await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
   send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
-  expect((await asked).status).toBe(401);
+  expect((await asked).status).toBe(404);
 });
 
 test("an agent comes through the door by a link of its member's own", async () => {
@@ -541,12 +541,12 @@ test("an agent comes through the door by a link of its member's own", async () =
   });
   expect([again.key, again.fields!.name]).toEqual([link.key, "Claude"]);
   expect(again.fields!.path).not.toBe(link.fields!.path);
-  expect(await visit(link.fields!.path, "POST")).toBe(401);
+  expect(await visit(link.fields!.path, "POST")).toBe(404);
   Object.assign(link, again);
   const claude = agent(link.fields!.path);
   // a link opens its own way in and no other: an agent's no page, a person's no door
   expect(await visit(link.fields!.path.replace("/mcp/", "/in/"))).toBe(401);
-  expect(await visit("/mcp/foo", "POST")).toBe(401);
+  expect(await visit("/mcp/foo", "POST")).toBe(404);
 
   const hello = await claude.rpc("initialize", { protocolVersion: "2025-06-18" });
   expect(hello.result.protocolVersion).toBe("2025-06-18");
@@ -674,7 +674,7 @@ test("an agent comes through the door by a link of its member's own", async () =
     ...link,
     fields: null,
   });
-  expect(await visit(link.fields!.path, "POST")).toBe(401);
+  expect(await visit(link.fields!.path, "POST")).toBe(404);
   const nextLink = await peter.say({ doc: "members", kind: "a-link", fields: { name: "fresh" } });
   expect(nextLink.key).toBeGreaterThan(deletedId!);
 });
@@ -1430,7 +1430,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   expect([s.who("guest-tok"), s.who("guest-tok", true)]).toEqual(["guest/1", null]);
   const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:token": mcp(s) }, websocket: s.websocket });
   stops.push(() => (server.stop(true), db.close()));
-  expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(401);
+  expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(404);
 
   // app migrations or SQL defining any unknown, mixed-case, or malformed `catboat_*` object are refused in words (review 052, finding 5)
   for (const [label, pre, bad, expected] of [
@@ -1663,4 +1663,80 @@ test("every-start SQL accepts only persistent views and triggers (including comp
     "only views and triggers run at every start, not `create unique index`",
   );
   db3.close();
+});
+
+test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredContent, 404 on bad token, and image blocks in read_doc (todo 277)", async () => {
+  const { app } = await import("catboat/app");
+  const { folder } = await import("catboat/files");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/catboat-mcp-277-`);
+  const on = new Database(":memory:");
+  on.run(`create table pic (id integer primary key, file text)`);
+  const picSql = `
+    create view doc_pics (who, doc, kind, key, fields) as
+    select a.who, 'pics', 'a-pic', p.id, json_object('file', p.file) from asks a join pic p;
+    create trigger add_pic instead of insert on doc_pics when new.kind = 'a-pic' begin
+      insert into pic (file) values (new.fields ->> 'file');
+    end;`;
+  const { s } = app(on, picSql, { root: "root-tok", files: folder(dir), mcp: "Pics app" });
+  on.run(`insert into catboat_link (token, member, label) values (encrypt('agent-tok'), 1, 'Agent')`);
+  const srv = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  const rpc = async (token: string, method: string, params?: object) => {
+    const res = await fetch(`${srv.url}mcp/${token}`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  try {
+    // 1. Unknown token returns HTTP 404
+    expect((await rpc("nope", "ping")).status).toBe(404);
+
+    // 2. tools/list includes annotations and outputSchema on every tool
+    const listed = (await rpc("agent-tok", "tools/list")).body.result.tools as any[];
+    const byName = Object.fromEntries(listed.map((t) => [t.name, t]));
+    expect(byName.read_instructions.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.list_docs.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.read_doc.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.file_path.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(byName.add_thing.annotations).toEqual({ destructiveHint: false, openWorldHint: false });
+    expect(byName.edit_thing.annotations).toEqual({ destructiveHint: false, openWorldHint: false });
+    expect(byName.remove_thing.annotations).toEqual({ destructiveHint: true, openWorldHint: false });
+    for (const t of listed) expect(t.outputSchema).toBeDefined();
+
+    // 3. structuredContent is returned alongside text for every tool
+    const instr = (await rpc("agent-tok", "tools/call", { name: "read_instructions", arguments: {} })).body.result;
+    expect(instr.structuredContent).toEqual({ text: expect.stringContaining("Pics app") });
+    const docs = (await rpc("agent-tok", "tools/call", { name: "list_docs", arguments: {} })).body.result;
+    expect(docs.structuredContent).toEqual({ docs: ["members"] });
+    const fp = (await rpc("agent-tok", "tools/call", { name: "file_path", arguments: {} })).body.result;
+    const keepUrl = fp.structuredContent.keep as string;
+    expect(keepUrl).toContain("/file/NAME?pass=");
+
+    // 4. Upload a small PNG + a >1MB PNG + reference a missing PNG -> read_doc attaches ONLY the small PNG as an image block
+    const smallBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const bigBytes = new Uint8Array(1024 * 1024 + 16);
+    bigBytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+    const putFile = async (filename: string, bytes: Uint8Array) =>
+      await (await fetch(keepUrl.replace("NAME", filename), { method: "PUT", body: Buffer.from(bytes) })).text();
+    const smallName = await putFile("small.png", smallBytes);
+    const bigName = await putFile("big.png", bigBytes);
+    const missingName = `file:${"a".repeat(64)}.png`;
+    for (const file of [smallName, bigName, missingName])
+      await rpc("agent-tok", "tools/call", {
+        name: "add_thing",
+        arguments: { doc: "pics", kind: "a-pic", fields: { file } },
+      });
+    const read = (await rpc("agent-tok", "tools/call", { name: "read_doc", arguments: { doc: "pics" } })).body.result;
+    expect(read.structuredContent.things).toHaveLength(3);
+    expect(read.content).toEqual([
+      { type: "text", text: expect.any(String) },
+      { type: "image", data: Buffer.from(smallBytes).toString("base64"), mimeType: "image/png" },
+    ]);
+  } finally {
+    srv.stop(true);
+    on.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

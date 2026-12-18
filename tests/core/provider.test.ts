@@ -149,7 +149,7 @@ test("a refused browser gets no data even with a real link, and the door still a
   expect(await (await page(null, "/_live/carry?link=desk"))()).toEqual(shut);
   const ping = (link: string) => visit("desk", `/mcp/${link}`, { method: "POST", body: '{"id":1,"method":"ping"}' });
   expect((await ping("helper")).status).toBe(200);
-  expect((await ping("desk")).status).toBe(401);
+  expect((await ping("desk")).status).toBe(404);
 });
 
 test("the provider is asked when keeping a file and each time it is read", async () => {

@@ -14,14 +14,21 @@ select token, 'customer/' || id, 0 from customer;
 create view staff (member, employee) as
 select m.id, e.id from member m join employee e on e.first || ' ' || e.last = m.name;
 
--- Who is below whom, down the ReportsTo tree: each is below themself.
+-- Who is below whom, down the ReportsTo tree: each is below themself. `union` (not `union all`) terminates even if
+-- a direct SQL edit ever introduced a cycle (todo 154).
 create view below (boss, employee) as
 with recursive b (boss, employee) as (
   select id, id from employee
-  union all
+  union
   select b.boss, e.id from b join employee e on e.reports_to = b.employee
 )
 select boss, employee from b;
+
+-- Prevent reporting cycles on direct table updates too (todo 154).
+create trigger employee_no_cycle before update of reports_to on employee when new.reports_to is not null begin
+  select raise(abort, 'nobody reports to someone below them')
+    where exists (select 1 from below where boss = old.id and employee = new.reports_to);
+end;
 
 -- The rule, in one sentence: you see the orders taken by you or by anyone below you.
 create view sees (who, employee) as
