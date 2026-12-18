@@ -284,7 +284,7 @@ far it has come (`brought_forward`), and a step that fails leaves it as it stood
 has had every step: it is made as its SQL says now. While a step runs, a row may point at one that
 isn't there yet, so a table can be made again (another made, and named as the first was); once it is
 done none may. `members` brings its own tables forward so, and an app whose members were once its
-own has a step before it: spec's and the café's stores from then keep their members, links and all
+own has a step before it: the café's stores from then keep their members, links and all
 they held.
 
 ## Backing up a store
@@ -577,10 +577,10 @@ has it as `catboat.route`. Northwind's page is the one to read.
 
 ## App layout & examples
 
-Every example in `examples/` (`lists`, `blank`, `spec`, `cafe`, `northwind` — see the
+Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan` — see the
 [README](../README.md#examples) for commands and ports) follows the same layout:
 
-- **Static app (`lists`, `spec`, `cafe`, `northwind`):** a SQL file for tables, `doc_` views, and
+- **Static app (`lists`, `cafe`, `northwind`, `japan`):** a SQL file for tables, `doc_` views, and
   triggers; `server.ts` wiring `members`, `catboat`, and `door` (plus `files` where used) and
   `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `catboat/page.css`)
   and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,

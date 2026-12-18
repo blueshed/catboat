@@ -5,6 +5,7 @@
 // `bun run blank:japan <door>`: Japan travel card decks, timeline and map, as one assembly.
 // `bun run blank:pattern <name> <door>`: one of the patterns (chat, inbox, poll, board, bookings, reminders, search),
 // as another, its page at its own path (patterns.ts).
+// `bun run blank:dungeon <door>`: the dungeon pattern, a game on a board that an agent is the master of, as another.
 // `bun run blank:forward <door>`: a page written before, brought forward as the library has it now (forward.ts).
 // `bun run blank:out <store> <folder>`: what is everyone's in a store, taken out to a folder (carry.ts).
 // `bun run blank:in <door> <folder> [says]`: a folder written in through a door, as one assembly (carry.ts).

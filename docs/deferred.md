@@ -10,7 +10,7 @@ already covers two kinds of filtered reads with no new concept:
 
 - **Named buckets:** `orders/open`, `orders/today`, `kitchen` — fixed `where` clauses inside the
   SQL view.
-- **Resource-addressed docs:** `order/12`, `table/4`, `list/1`, `spec/1` — the `doc` string _is_
+- **Resource-addressed docs:** `order/12`, `table/4`, `list/1` — the `doc` string _is_
   the parameter, because the SQL view can enumerate every finite resource that exists.
 
 Two deferred todos sit right at this edge: 14, revisited as §A says, and 26, as §4 says.
@@ -18,7 +18,7 @@ Two deferred todos sit right at this edge: 14, revisited as §A says, and 26, as
 - **Todo 14 (`examples/lists/lists.sql`):** `doc = 'list/' || id` can't always be pushed into an
   index on `id` (expression indexes help for child tables; keeping it inside the SQL view matches
   `docs/spec.md`'s rule).
-- **Todo 26 (`src/catboat.ts`):** the open list or spec is named after `#`, which the server
+- **Todo 26 (`src/catboat.ts`):** the open list is named after `#`, which the server
   never sees. Moving it into the URL path (`/list/1`, `/order/12`) lets `s.page()` fill it on the
   server too.
 
@@ -57,7 +57,7 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
 
 ## 4. When to revisit
 
-Not yet. `lists`, `spec`, `cafe` (`menu`, `orders`, `order/<id>`, `order`, `kitchen`, `members`),
+Not yet. `lists`, `cafe` (`menu`, `orders`, `order/<id>`, `order`, `kitchen`, `members`),
 and `northwind` all live inside §1. Revisit when a real story needs live free-text search,
 arbitrary date-range filtering, or paginated history.
 
@@ -238,9 +238,10 @@ What the examples could do better, and none of it the library's:
 
 - **Review 004's leftovers (21):** a page test signed in as an invited member, and `on delete cascade` in
   lists' SQL, which an existing store takes only by a migration.
-- **spec:** a point's words are changed through the door, not at the page (24).
-- **Joins in the page (83):** spec's points read their sayer's colour from another doc's elements, and
-  Northwind's datalist is made again at any change in products. Better: a join in the query.
+- **spec (24):** no longer applies: `examples/spec` was retired for 0.4.0 (review 046, finding 19). Its point
+  editing, and a changed point losing its ticks, are in git at `5947203`.
+- **Joins in the page (83):** Northwind's datalist is made again at any change in products. Better: a join in
+  the query. (spec's half, its points reading their sayer's colour from another doc's elements, went with spec.)
 
 **When:** the example is shown to someone for what it lacks.
 

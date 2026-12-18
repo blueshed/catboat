@@ -1,6 +1,6 @@
 ---
 name: catboat
-description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, spec, blank), or writing an assembly into blank through its door.
+description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its door.
 ---
 
 # Building an app on catboat

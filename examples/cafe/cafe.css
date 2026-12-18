@@ -308,7 +308,7 @@ a-member::part(name) {
   flex: 1 1 3.5rem;
 }
 
-/* Narrow viewports: the café's wider sidebar stacks sooner than lists and spec. */
+/* Narrow viewports: the café's wider sidebar stacks sooner than lists'. */
 @media (pointer: coarse) {
   /* a tick box is small: its words are the thing to tap */
   nav form label {

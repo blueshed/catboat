@@ -8,7 +8,6 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "bun --watch examples/lists/main.ts",
-    "spec": "bun --watch examples/spec/main.ts",
     "cafe": "bun --watch examples/cafe/main.ts",
     "northwind": "bun --watch examples/northwind/main.ts",
     "japan": "bun --watch examples/japan/main.ts",
@@ -19,6 +18,7 @@
     "blank:northwind": "bun examples/assemblies/write.ts northwind",
     "blank:japan": "bun examples/assemblies/write.ts japan",
     "blank:pattern": "bun examples/assemblies/write.ts pattern",
+    "blank:dungeon": "bun examples/assemblies/write.ts pattern dungeon",
     "blank:forward": "bun examples/assemblies/write.ts forward",
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:in": "bun examples/assemblies/write.ts in",

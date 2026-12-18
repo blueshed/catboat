@@ -78,6 +78,7 @@ assemblies, each a migration, web components and a description of the change for
   bookings, reminders, search, and a dungeon an agent is the master of:
   ```bash
   bun run blank:pattern chat <door>
+  bun run blank:dungeon <door>   # /dungeon: each person a hero, an agent its master
   ```
   A blank page written before each doc was a view of its own shows its lists and tasks again after one assembly:
   ```bash
@@ -142,14 +143,24 @@ things, connection states, and the sandboxed preview frame.
 
 ## Examples
 
+Apps built in code, each a SQL file, a server and its page:
+
 | Example                         | Command             | Port | What it demonstrates                                                                        |
 | ------------------------------- | ------------------- | ---: | ------------------------------------------------------------------------------------------- |
 | [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                    |
-| [blank](examples/blank)         | `bun run blank`     | 3433 | Empty app grown live via MCP into lists, aisles, and a DAG task wall                        |
-| [spec](examples/spec)           | `bun run spec`      | 3440 | Multi-party spec writing where humans and AI agents agree point-by-point                    |
 | [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen) + live order-tracking links for guests                |
 | [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page       |
 | [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links |
+
+Apps grown in [blank](examples/blank) (`bun run blank`, port 3433), an assembly at a time through its door, from
+[`examples/assemblies`](examples/assemblies):
+
+| Assembly                               | Command                               | What it demonstrates                                                                  |
+| -------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| [dungeon](examples/assemblies/dungeon) | `bun run blank:dungeon <door>`        | People and an AI agent at one table: each person a hero, the agent the dungeon master |
+| lists, aisles and tasks                | `bun run blank:lists <door>`…         | An empty app grown into lists, aisles, and a task wall whose steps wait on each other |
+| Northwind and Japan                    | `bun run blank:northwind <door>`…     | A whole multi-route app in one assembly                                               |
+| chat, inbox, poll, board, bookings…    | `bun run blank:pattern <name> <door>` | Common app patterns, each a page at its own path                                      |
 
 In local development, every example signs in as the first member at `/in/foo`.
 

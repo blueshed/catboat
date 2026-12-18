@@ -5,6 +5,12 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- `examples/spec` is retired (review 046, finding 19): it repeated lists' shape, and its tests, `bun run spec` and
+  `SPEC` go with it. Coverage of `src/` stays whole without them. Deferred 24 no longer applies, and 83 keeps only
+  Northwind's datalist. The dungeon is promoted: `bun run blank:dungeon <door>` writes it into blank, and the README's
+  examples are split into apps built in code and apps grown in blank. The guide, `CLAUDE.md` and `.env.example` name
+  japan (`JAPAN`). Todo 285 stays open for the rest; todo 288 notes the inventory of the local blank store (no code)
+  and of `examples/assemblies`.
 - Review 046 (`feedback/046-b40ad77.md`, `spec` lens on the 0.4.0 plan): todos 286 to 289 open. `docs/spec.md`
   adds the breaking-release rule; 0.4.0 targets upgrades from 0.3.16 databases, keeps `member` as a real shared table,
   uses `file:<sha>.<ext>` publicly with existing physical storage keys behind the adapter, adopts

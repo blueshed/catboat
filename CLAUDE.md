@@ -73,8 +73,8 @@ nothing else, in JavaScript, and say what the repository holds as its.
 
 ## The tests and the stores
 
-The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/spec`, `tests/cafe`,
-`tests/northwind` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
+The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/cafe`,
+`tests/northwind`, `tests/japan` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
 example). The page's side runs in happy-dom.
 
 ```bash
@@ -90,8 +90,8 @@ phase changes; the tests fail while it is behind. `bun run lighthouse` checks li
 four is the bar).
 
 Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
-`examples/spec/spec.sqlite`, `examples/cafe/cafe.sqlite`, `examples/northwind/northwind.sqlite`,
-`examples/blank/blank.sqlite`), unless `LISTS`, `SPEC`, `CAFE`, `NORTHWIND` or `BLANK` says where. `.env.example` says each setting. A store, its link
+`examples/cafe/cafe.sqlite`, `examples/northwind/northwind.sqlite`,
+`examples/japan/japan.sqlite`, `examples/blank/blank.sqlite`), unless `LISTS`, `CAFE`, `NORTHWIND`, `JAPAN` or `BLANK` says where. `.env.example` says each setting. A store, its link
 tokens and `ROOT_TOKEN` are never printed or committed.
 
 ## The files in `src/`
