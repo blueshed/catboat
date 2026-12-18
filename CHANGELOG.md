@@ -5,6 +5,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### From 0.3.16 (breaking changes)
 
 - **Imports & server setup:** `catboat/door` → `catboat/mcp` (`door()` → `mcp()`, `{ said, named }` →
