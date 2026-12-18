@@ -5,6 +5,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 059 (`feedback/059-5f0ffe8.md`, `size` lens comparing `v0.3.16` to `5f0ffe8`): `src/` grew 7,025 → 8,737 lines
+  (+24.4%, +16.7% excluding the 540-line 0.3.16→0.4.0 upgrade block), `examples/` shrank 14,584 → 13,995 lines (−66 lines
+  across continuing examples), and `tests/` grew proportionately (15,776 → 19,786 lines, ratio 2.25 → 2.26). No
+  pre-release trims or new todos recommended.
 - Review 058 (`feedback/058-f569ac8.md`, `delete` lens on 0.4.0): all 6 findings mended:
   - **Stale doc and comment references (`CLAUDE.md`, `docs/guide.md`, `docs/deferred.md`, `.claude/skills/catboat/reference/`,
     `src/files.ts`, `examples/assemblies/as-code.ts`):** Updated remaining references from `read_skill`, `catboat/door`,
