@@ -5,6 +5,18 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 058 (`feedback/058-f569ac8.md`, `delete` lens on 0.4.0): all 6 findings mended:
+  - **Stale doc and comment references (`CLAUDE.md`, `docs/guide.md`, `docs/deferred.md`, `.claude/skills/catboat/reference/`,
+    `src/files.ts`, `examples/assemblies/as-code.ts`):** Updated remaining references from `read_skill`, `catboat/door`,
+    `src/door.ts`, `door(s, ...)`, `{ said, named }`, and `catboat/script` to `read_instructions`, `catboat/mcp`,
+    `src/mcp.ts`, `mcp(s, ...)`, and `{ instructions, named }`.
+  - **Browser module registry & build cleanup (`src/browser-modules.ts`, `src/assemblies.ts`):** Replaced duplicate
+    `IMPORT_MAP_ENTRIES` URLs and unused `sources` override with a single `PUBLIC_MODULES` list and local `BuiltModule`
+    type.
+  - **Shared helpers (`examples/assemblies/`, `examples/japan/`):** Reused `past()` from `src/sql.ts` inside
+    `examples/assemblies/as-code.ts`, shared `callTool()` across all five assembly writers (`lists`, `japan`, `northwind`,
+    `aisles`, `tasks`), and shared `wireDeckView()` in `examples/japan/components/japan-map.ts` across `page.ts` and
+    `deck.ts`.
 - Review 057 (`feedback/057-52672b5.md`, `diff` lens on stage 9): all 9 findings mended:
   - **Instruction merge safety (`examples/assemblies/as-code.ts`):** Forward quote- and comment-aware SQL scanning prevents
     internal comments from swallowing `where` clauses; `mergeInstructions()` only replaces exact unconditional generated

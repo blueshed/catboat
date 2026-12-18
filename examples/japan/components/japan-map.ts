@@ -229,3 +229,22 @@ export class JapanMap extends HTMLElement {
   }
 }
 define("japan-map", JapanMap);
+
+/** Bind Deck/Timeline/Map view switching and live card/pin selection sync between `open`, `here`, and `map` (review 058). */
+export function wireDeckView(open: HTMLElement, here: HTMLElement, map: JapanMap) {
+  for (const btn of open.querySelectorAll<HTMLButtonElement>(".views button"))
+    btn.addEventListener("click", () => {
+      open.dataset.view = btn.dataset.view!;
+      for (const other of open.querySelectorAll<HTMLButtonElement>(".views button"))
+        other.setAttribute("aria-selected", String(other === btn));
+    });
+  const highlight = (key: string) => {
+    for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);
+  };
+  map.addEventListener("pick-card", (e) => highlight((e as CustomEvent<string>).detail));
+  here.addEventListener("focus-card", (e) => {
+    const key = (e as CustomEvent<string>).detail;
+    highlight(key);
+    map.pick(key);
+  });
+}

@@ -316,8 +316,8 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
   );
   expect(withIdent).toContain(`"a""b".who = 1`);
   expect(mergeInstructions("/* empty */ -- none", "chat", "x")).toContain("'chat'");
-  expect(() => mergeInstructions("select 'unclosed", "chat", "x")).toThrow("unclosed quote");
-  expect(() => mergeInstructions("/* unclosed comment", "chat", "x")).toThrow("unclosed comment");
+  expect(() => mergeInstructions("select 'unclosed", "chat", "x")).toThrow("never closed");
+  expect(() => mergeInstructions("/* unclosed comment", "chat", "x")).toThrow("never closed");
 
   // Unsupported / multi-statement instructions.sql is refused explicitly rather than stripping conditions
   expect(() => mergeInstructions("select 1;", "chat", "x")).toThrow("not a single `create view doc_instructions");

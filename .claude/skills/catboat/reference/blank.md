@@ -24,7 +24,7 @@ is all a new blank needs. An app grows from it by assemblies, written through th
 const a = assemblies(db, sql);
 const { s, remake } = app(db, a.sql);
 const tries = a.serve(s, remake);
-Bun.serve({ routes: { …, ...tries, "/mcp/:link": door(s, a.words, paths(s)) }, websocket: s.websocket });
+Bun.serve({ routes: { …, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) }, websocket: s.websocket });
 ```
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.

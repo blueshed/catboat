@@ -38,7 +38,7 @@ import {
   trialSpawnArgs,
   upgradeRetained,
 } from "./assembly-sql.ts";
-import { BROWSER_SOURCES, browserModules, IMPORT_MAP_ENTRIES } from "./browser-modules.ts";
+import { BROWSER_SOURCES, browserModules, PUBLIC_MODULES } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
@@ -89,7 +89,7 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
     code text not null default '', primary key (draft, name));
   create table if not exists view_live (name primary key, draft integer not null references view_draft);`;
 
-const ALLOWED_CATBOAT = new Set(Object.keys(IMPORT_MAP_ENTRIES));
+const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
 const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
 const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
 const transpiler = new Bun.Transpiler({ loader: "js" });

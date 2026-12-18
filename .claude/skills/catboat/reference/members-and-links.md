@@ -91,7 +91,7 @@ app's, in two.
    from us u where u.boss
    ```
 
-2. **For everyone**: the `words` in `door(s, words)`, the app's `.md` (`examples/northwind/northwind.md`): a table
+2. **For everyone**: the `words` in `mcp(s, words)`, the app's `.md` (`examples/northwind/northwind.md`): a table
    of its docs and what leads to what, its numbers (cents, whole percents, what a total is), each task as a
    worked call, and each refusal with what to do about it.
 

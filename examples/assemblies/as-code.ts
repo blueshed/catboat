@@ -3,11 +3,13 @@
 // an agent is told of the app is the `instructions` doc, each assembly's words a thing of it, written so that
 // another assembly can read it back and put its own beside it, as tasks does beside lists.
 
+import { past } from "../../src/sql.ts";
+
 /** Leading ES module import statements (including multi-line named/default/namespace imports) to hoist above `page()`. */
 const IMPORT = /^[ \t]*import(?:\s+[\s\S]*?\s+from\s*|\s*)["'][^"']+["'];?[ \t]*(?:\/\/[^\n]*)?$/gm;
 
 /** A script as an assembly keeps it: its types gone, and what it imports of its own (`./components/a-list.ts`)
- * named as it is kept (`./a-list.js`). What it imports is read as the page reads it (`catboat/script`). */
+ * named as it is kept (`./a-list.js`). */
 export const module = (ts: string) =>
   new Bun.Transpiler({ loader: "ts" })
     .transformSync(ts)
@@ -42,32 +44,8 @@ export function page(tag: string, html: string, js = "") {
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-/** Advance past one SQL string, quoted identifier, or comment at `i`, returning the index after it (or -1 if none). */
-function skipToken(sql: string, i: number): number {
-  const ch = sql[i]!;
-  if (ch === "'" || ch === '"') {
-    for (let j = i + 1; j < sql.length; j++) {
-      if (sql[j] === ch) {
-        if (sql[j + 1] === ch) j++;
-        else return j + 1;
-      }
-    }
-    throw new Error("instructions.sql has an unclosed quote — merge it by hand");
-  }
-  if (ch === "-" && sql[i + 1] === "-") {
-    const nl = sql.indexOf("\n", i + 2);
-    return nl === -1 ? sql.length : nl + 1;
-  }
-  if (ch === "/" && sql[i + 1] === "*") {
-    const end = sql.indexOf("*/", i + 2);
-    if (end === -1) throw new Error("instructions.sql has an unclosed comment — merge it by hand");
-    return end + 2;
-  }
-  return -1;
-}
-
-/** Strip only leading and trailing whitespace/comments using a forward quote-aware scan so internal comments
- * (e.g. `from asks /* staff *\/ where who = 1 /* end *\/`) never swallow intervening SQL (review 057, finding 1). */
+/** Strip only leading and trailing whitespace/comments using a forward quote-aware scan (`past()`) so internal
+ * comments (e.g. `from asks /* staff *\/ where who = 1 /* end *\/`) never swallow intervening SQL (review 057, 058). */
 function trimSql(sql: string): string {
   let first = -1;
   let last = 0;
@@ -78,12 +56,12 @@ function trimSql(sql: string): string {
       continue;
     }
     if ((ch === "-" && sql[i + 1] === "-") || (ch === "/" && sql[i + 1] === "*")) {
-      i = skipToken(sql, i);
+      i = past(sql, i);
       continue;
     }
     if (first === -1) first = i;
-    const next = skipToken(sql, i);
-    i = next === -1 ? i + 1 : next;
+    const next = past(sql, i);
+    i = next > i ? next : i + 1;
     last = i;
   }
   return first === -1 ? "" : sql.slice(first, last);
@@ -110,9 +88,9 @@ function instructionBranches(sql: string): { generated: boolean; key: string | n
   let start = 0;
   let depth = 0;
   for (let i = 0; i < body.length;) {
-    const skipped = skipToken(body, i);
-    if (skipped !== -1) {
-      i = skipped;
+    const next = past(body, i);
+    if (next > i) {
+      i = next;
       continue;
     }
     const ch = body[i]!;
@@ -187,3 +165,12 @@ export const words = (sql = ""): [string, string][] =>
     m[1]!,
     m[2]!.replaceAll("''", "'"),
   ]);
+
+/** Call one MCP tool on a door (`http://…/mcp/<link>`) and return its first text block (review 058, finding 5). */
+export async function callTool(door: string, name: string, args: object) {
+  const res = await fetch(door, {
+    method: "POST",
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+}

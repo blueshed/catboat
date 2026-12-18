@@ -1,6 +1,6 @@
 // Japan, as one assembly for `blank`: its migration (tables and seeded Kyoto & Osaka decks), views, triggers
 // and agent instructions, its web components (including `home-page.js` and `deck-page.js`), and styles.
-import { module, page } from "./as-code.ts";
+import { callTool, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../japan/${path}`, import.meta.url)).text();
 const js = async (path: string) => module(await from(path));
@@ -37,14 +37,5 @@ from asks a;`,
 
 /** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
 export async function write(door: string) {
-  const res = await fetch(door, {
-    method: "POST",
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", fields: await written() } },
-    }),
-  });
-  return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: await written() });
 }

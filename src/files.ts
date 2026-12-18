@@ -159,7 +159,7 @@ export function heldPass(s: Catboat, token: string, scope?: PassScope) {
   return held && held.until > Date.now() && held.holds() && (!scope || held.scope === scope) ? held : undefined;
 }
 
-/** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
+/** For the door (`mcp(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
  * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
  * link: a link is never put in another address. In it `NAME` is the file's name (`file:…`) and `DOC` the doc that holds it. */
 export const paths =

@@ -4,7 +4,7 @@
 // aisle with its name and a slot; an item says its aisle in a field beside it, where it is put in one; and a
 // look. An item in no aisle stands in the list as it did.
 
-import { mergeInstructions } from "./as-code.ts";
+import { callTool, mergeInstructions } from "./as-code.ts";
 
 /** Aisles' own code, each in its file (`aisles/`): the step that makes the table, the triggers put at
  * lists' SQL's end, an aisle's web component, and its look. What it changes of lists' own is changed here. */
@@ -80,19 +80,19 @@ select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, '
 /** Write aisles in, as an agent would, through the door of an agent's link: lists' SQL read from the store as
  * it is now, and aisles proposed as one assembly beside it. Answers what the door says. */
 export async function write(door: string) {
-  const call = async (name: string, args: object) => {
-    const res = await fetch(door, {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-    });
-    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
-  };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
+  const code = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
+    key: string;
+    fields: { code?: string };
+  }[];
   const [lists, item, said] = ["lists.sql", "an-item.js", "instructions.sql"].map(
     (id) => code.find((v) => v.key === id)?.fields.code,
   );
   if (!lists || !item)
     throw new Error("there are no lists to put aisles in: write lists first (bun run blank:lists <door>)");
   const again = code.some((v) => v.key === "an-aisle.js");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: aisles(lists, item, again, said ?? "") });
+  return callTool(door, "add_thing", {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: aisles(lists, item, again, said ?? ""),
+  });
 }

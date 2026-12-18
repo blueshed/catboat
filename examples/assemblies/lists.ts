@@ -2,7 +2,7 @@
 // web components (its page among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a
 // script is a module, run once what it imports from has run). `write(door)` writes it through an agent's link, as an
 // agent would: an assembly, its writer's member's alone until approved.
-import { instructions, module, page } from "./as-code.ts";
+import { callTool, instructions, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 /** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
@@ -44,14 +44,5 @@ export async function written() {
 
 /** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
 export async function write(door: string) {
-  const res = await fetch(door, {
-    method: "POST",
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "add_thing", arguments: { doc: "assemblies", kind: "an-assembly", fields: await written() } },
-    }),
-  });
-  return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: await written() });
 }

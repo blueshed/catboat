@@ -37,7 +37,7 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
    parameterized SQLite query and returns JSON or HTML.
    - **Pro:** zero growth in `src/`; one-off searches and reports don't add live diff cost to
      `heard` (todo 12).
-   - **Con:** not live over the WebSocket, and not automatically exposed through `door.ts`.
+   - **Con:** not live over the WebSocket, and not automatically exposed through `mcp.ts`.
 
 2. **Keep the viewer's filter in SQL.**
    A `filter` row per `who` (e.g. `q = 'oat'`), written like any other thing; a `search` doc joins

@@ -8,7 +8,7 @@
 // of every task and how far it has got. Its SQL is its own (`tasks.sql`, `tasks.migration.sql`), each doc a view of
 // its own; its script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an
 // agent is told of lists (`instructions.sql`) is given its words.
-import { mergeInstructions } from "./as-code.ts";
+import { callTool, mergeInstructions } from "./as-code.ts";
 
 /** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its tables migration (and, for a store
  * from before the wall, a migration moving `step`), its views and triggers, its look, its page's script, its web
@@ -51,18 +51,14 @@ export function tasks(said: string, before?: string) {
 
 /** Write tasks in, as an agent would, through the door of an agent's link. Answers what the door says. */
 export async function write(door: string) {
-  const call = async (name: string, args: object) => {
-    const res = await fetch(door, {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-    });
-    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
-  };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
+  const code = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
+    key: string;
+    fields: { code?: string };
+  }[];
   const [lists, home, said, before] = ["lists.sql", "home-page.js", "instructions.sql", "tasks.sql"].map(
     (id) => code.find((v) => v.key === id)?.fields.code,
   );
   if (!lists || !home)
     throw new Error("there are no lists to put tasks beside: write lists first (bun run blank:lists <door>)");
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: tasks(said ?? "", before) });
+  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: tasks(said ?? "", before) });
 }

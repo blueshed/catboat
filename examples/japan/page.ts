@@ -10,9 +10,8 @@ import "./components/a-card.ts";
 import "./components/a-deck.ts";
 import "./components/a-plan.ts";
 import "./components/japan-calendar.ts";
-import "./components/japan-map.ts";
+import { type JapanMap, wireDeckView } from "./components/japan-map.ts";
 import "./components/the-deck.ts";
-import type { JapanMap } from "./components/japan-map.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const here = $<CatboatDoc>("here");
@@ -27,25 +26,7 @@ here.addEventListener("gone", (e) => {
   if ((e as CustomEvent).detail.kind === "the-deck") location.hash = "#/decks";
 });
 
-// Switch Deck / Timeline / Map purely by setting `data-view` on `#open` — same live DOM, zero extra queries
-for (const btn of open.querySelectorAll<HTMLButtonElement>(".views button"))
-  btn.addEventListener("click", () => {
-    const view = btn.dataset.view!;
-    open.dataset.view = view;
-    for (const other of open.querySelectorAll<HTMLButtonElement>(".views button"))
-      other.setAttribute("aria-selected", String(other === btn));
-  });
-
-// Synchronise card selection between the map pins and the live `<a-card>` elements
-const highlight = (key: string) => {
-  for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);
-};
-map.addEventListener("pick-card", (e) => highlight((e as CustomEvent<string>).detail));
-here.addEventListener("focus-card", (e) => {
-  const key = (e as CustomEvent<string>).detail;
-  highlight(key);
-  map.pick(key);
-});
+wireDeckView(open, here, map);
 
 // Add deck
 const deckForm = $<HTMLFormElement>("add-deck");

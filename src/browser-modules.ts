@@ -3,50 +3,26 @@
 // module and preview frame with zero disk access and no server-side import collision (todos 248, 272, 293).
 import { browserSources } from "./browser-sources.ts" with { type: "macro" };
 
-const SOURCES = browserSources();
-
 /** Embedded browser `.ts` sources (reused by trial validation so `catboat/*` library exports are checked). */
-export const BROWSER_SOURCES: Record<string, string> = SOURCES;
+export const BROWSER_SOURCES: Record<string, string> = browserSources();
 
-const ENTRYPOINTS = [
-  "/thing.ts",
-  "/route.ts",
-  "/said.ts",
-  "/qr.ts",
-  "/doc.ts",
-  "/a-member.ts",
-  "/a-link.ts",
-  "/the-members.ts",
-  "/frame.ts",
-];
+/** Public `catboat/*` modules served under `/_catboat/` and allowed in assemblies. */
+export const PUBLIC_MODULES = ["thing", "route", "said", "qr", "doc", "a-member", "a-link", "the-members"] as const;
 
-/** Canonical import map entries for `catboat/*` modules served under `/_catboat/`. */
-export const IMPORT_MAP_ENTRIES: Record<string, string> = {
-  "catboat/thing": "/_catboat/thing.js",
-  "catboat/route": "/_catboat/route.js",
-  "catboat/said": "/_catboat/said.js",
-  "catboat/qr": "/_catboat/qr.js",
-  "catboat/doc": "/_catboat/doc.js",
-  "catboat/a-member": "/_catboat/a-member.js",
-  "catboat/a-link": "/_catboat/a-link.js",
-  "catboat/the-members": "/_catboat/the-members.js",
-};
+const ENTRYPOINTS = [...PUBLIC_MODULES.map((m) => `/${m}.ts`), "/frame.ts"];
 
-export type BuiltModule = { code: string; etag: string; chunk: boolean };
+type BuiltModule = { code: string; etag: string; chunk: boolean };
 
 let built: Promise<Map<string, BuiltModule>> | undefined;
 
 /** Build and cache all browser ES modules (and shared split chunks) in memory. Clears the cached promise on failure
  * so a transient build error never poisons subsequent requests (review 056, finding 11). */
-export function browserModules(
-  build: typeof Bun.build = Bun.build,
-  sources: Record<string, string> = SOURCES,
-): Promise<Map<string, BuiltModule>> {
-  if (build !== Bun.build || sources !== SOURCES) built = undefined;
+export function browserModules(build: typeof Bun.build = Bun.build): Promise<Map<string, BuiltModule>> {
+  if (build !== Bun.build) built = undefined;
   return (built ??= (async () => {
     const res = await build({
       entrypoints: ENTRYPOINTS,
-      files: sources,
+      files: BROWSER_SOURCES,
       target: "browser",
       format: "esm",
       splitting: true,

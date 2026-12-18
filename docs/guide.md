@@ -405,7 +405,7 @@ building loop); what it may hold, by name, is what an agent is told (`src/assemb
 const a = assemblies(db, sql); // around the app's own SQL, as the members are
 const { s, remake } = app(db, a.sql);
 const tries = a.serve(s, remake); // an assembly written is tried; one approved is run; Bun.serve's routes: ...tries
-// and the door tells an agent of them, and of what has been written: door(s, a.words)
+// and the door tells an agent of them, and of what has been written: mcp(s, a.words)
 ```
 
 Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`, every assembly waiting
@@ -586,17 +586,17 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 
 ## The door
 
-`src/door.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
+`src/mcp.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
 requests. Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
 `remove_thing`, and `read_instructions`. A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.
 
 The instructions an agent reads are `src/door.md`, served by the door's `read_instructions`. An app adds its own
-words about its docs: `door(s, words)`. What is written for the member the link stands for is a
+words about its docs: `mcp(s, words)`. What is written for the member the link stands for is a
 doc of its SQL, `instructions` (`doc_instructions`), read as that member reads it (each thing's `text`) and given first: the agent is
 told whom it works for and what they may do, not what someone might. A server may also give references by name,
-`door(s, { said, named })`, each listed in `read_instructions`'s first answer by its first `#` heading and read whole with
+`mcp(s, { instructions, named })`, each listed in `read_instructions`'s first answer by its first `#` heading and read whole with
 `read_instructions` (`{"name": "…"}`). Blank keeps `src/assemblies.md` in that first answer and lists `modelling`, `query`,
 `writes`, `elements`, `page` and `patterns` by name, so an app's own words fit beside it.
 
@@ -613,7 +613,7 @@ Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan` —
 [README](../README.md#examples) for commands and ports) follows the same layout:
 
 - **Static app (`lists`, `cafe`, `northwind`, `japan`):** a SQL file for tables, `doc_` views, and
-  triggers; `server.ts` wiring `members`, `catboat`, and `door` (plus `files` where used) and
+  triggers; `server.ts` wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and
   `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `catboat/page.css`)
   and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,
   names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,

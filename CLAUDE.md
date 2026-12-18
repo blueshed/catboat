@@ -4,9 +4,9 @@ For an agent working on the library. What it is is the README, what each phase o
 building) takes and gives is `docs/spec.md`, and how each part works is `docs/guide.md`: read them first. A change holds to the spec's rule:
 it keeps what its phase gives, and asks nothing new of an earlier phase or of the app.
 To build an app on catboat, in order, load the `catboat` skill (`.claude/skills/catboat/`). An agent
-using a running app through its door reads `src/door.md` instead (the door serves it as `read_skill`);
+using a running app through its door reads `src/door.md` instead (the door serves it as `read_instructions`);
 it is a different reader, and the two aren't merged. An agent growing an app from blank has only the door, and
-blank's door serves it `src/assemblies.md` in `read_skill`, and the `modelling-catboat` skill and the `catboat`
+blank's door serves it `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the `catboat`
 skill's query, writes, elements, page and patterns references by name: so those are written for a reader who has
 nothing else, in JavaScript, and say what the repository holds as its.
 
@@ -97,5 +97,5 @@ tokens and `ROOT_TOKEN` are never printed or committed.
 ## The files in `src/`
 
 Each file's opening lines say what it is, and `docs/guide.md` how they work together. `package.json`'s `exports` say
-what `src/` gives (`catboat`, `catboat/door`, `catboat/thing`, `catboat/page.css`…), and an app imports by
+what `src/` gives (`catboat`, `catboat/mcp`, `catboat/thing`, `catboat/page.css`…), and an app imports by
 those names, wherever it is.
