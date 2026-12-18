@@ -300,9 +300,10 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       trail: was.held.trail,
       files: was.held.files,
     });
-    // approved assemblies had fails backfilled to 0; waiting assembly 4 had tags.sql split to tags.migration.sql
+    // approved assemblies had fails backfilled to 0; waiting assembly 4 had tags.sql split to tags.migration.sql,
+    // advancing its draft revision from 1 to 2 and clearing tested/fails for automatic re-trial (review 054, finding 3)
     expect(now.assemblies.slice(0, 3)).toEqual(was.held.assemblies.slice(0, 3).map((a: any) => ({ ...a, fails: 0 })));
-    expect(now.assemblies[3]).toEqual({ ...(was.held.assemblies[3] as any), tested: null, fails: null });
+    expect(now.assemblies[3]).toEqual({ ...(was.held.assemblies[3] as any), draft: 2, tested: null, fails: null });
     expect(now.code.map((c: any) => [c.assembly, c.name])).toEqual([
       [1, "a-note.js"],
       [1, "home-page.js"],
@@ -324,6 +325,8 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
     ).toEqual({ tested: expect.stringContaining("New tables: tag."), fails: 0 });
     const added = [
       "assemblies use draft, version, tested, and migrations",
+      "assembly 1: notes.sql (tables)",
+      "assembly 3: notes.sql (tables)",
       "catboat's assembly tables",
       "catboat's file tables",
       "catboat's member tables",
@@ -430,11 +433,17 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       expect.objectContaining({ text: "Shopping", file: `file:${FILE}` }),
       { text: "Sam's note", file: null, mine: 1 },
     ]);
-    // waiting assembly 4 was split to tags.migration.sql, re-tested automatically, and was written against version 3
+    // waiting assembly 4 was split to tags.migration.sql (draft advanced to 2), re-tested automatically, and was
+    // written against version 3: stale draft 1 is refused as changed, and draft 2 is refused until tried on version 4
     await settled(started.db);
     expect(
       refused(() =>
         s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 1, version: 4 } } }),
+      ),
+    ).toBe("it has been written again since: look at it again");
+    expect(
+      refused(() =>
+        s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 4 } } }),
       ),
     ).toBe("the app has changed since it was written: try it on the app as it is, then approve it");
     await settled(started.db);
@@ -786,6 +795,8 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
       [
         ...all.filter((step) => !step.startsWith("assembly ")),
         "assemblies use draft, version, tested, and migrations",
+        "assembly 1: notes.sql (tables)",
+        "assembly 3: notes.sql (tables)",
         "catboat's assembly tables",
         "catboat's file tables",
         "catboat's member tables",
@@ -880,7 +891,12 @@ test("an assembly approved on a store from before records its migration in catbo
     expect(has(started.db, "note", "seen")).toBe(true);
     expect(
       started.db.query(`select name from catboat_forward where name glob 'assembly *' order by name`).all(),
-    ).toEqual([{ name: "assembly 3: done.migration.sql" }, { name: `assembly ${mine.key}: seen.migration.sql` }]);
+    ).toEqual([
+      { name: "assembly 1: notes.sql (tables)" },
+      { name: "assembly 3: done.migration.sql" },
+      { name: "assembly 3: notes.sql (tables)" },
+      { name: `assembly ${mine.key}: seen.migration.sql` },
+    ]);
     expect(has(started.db, "brought_forward")).toBe(false);
   } finally {
     started.stop();
@@ -1441,31 +1457,40 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
     fixed.stop();
   }
 
-  // 2. Historical (revert-reachable) assembly referencing retired doc_skill / member_link
+  // 2. Historical (revert-reachable) and quoted retired SQL (doc_skill, link (..., label), aliased member_links)
+  // across live, waiting, and historical assemblies (review 054, finding 5)
   expectRefused(
     "retired-historical",
     (db) => {
-      db.run(`update assembly_code set code = 'create view doc_skill (who, doc, kind, key, fields) as select 1, ''skill'', ''a-word'', 1, json_object(''text'', (select count(*) from member_link));'
+      db.run(`update assembly_code set code = 'create view "doc_skill" (who, doc, kind, key, fields) as select 1, ''skill'', ''a-word'', 1, json_object(''text'', (select count(*) from "member_link"));'
         where assembly = 1 and name = 'notes.sql'`);
+      db.run(`insert into assembly_code (assembly, name, code) values
+        (3, 'qlink.sql', 'create view if not exists main."link" ("token", "who", "label") as select token, who, agent from "member_links";'),
+        (4, 'aliased.sql', 'create view v_aliased as select m."label" from main."member_links" m join "member_links" m2 on m.token = m2.token;')`);
     },
     [
       "assembly 1 (historical) notes.sql: references retired table(s): member_link",
       "assembly 1 (historical) notes.sql: defines retired doc_skill",
+      "assembly 3 (historical) qlink.sql: defines retired link (..., label)",
+      "assembly 4 (waiting) aliased.sql: reads retired label from member_links",
     ],
   );
 
-  // 3. Filename collisions across both waiting assembly and live set
+  // 3. Pre-0.4 *.migration.sql files (even without a matching *.step.sql) AND skill.sql/instructions.sql collisions
+  // refused before mutating (review 054, finding 2)
   expectRefused(
     "filename-collision",
     (db) => {
       db.run(`insert into assembly_code (assembly, name, code) values
+        (1, 'old.migration.sql', 'create view v_old as select 1;'),
         (4, 'foo.step.sql', 'select 1;'), (4, 'foo.migration.sql', 'select 2;'),
         (4, 'skill.sql', 'create view v_s as select 1;'), (4, 'instructions.sql', 'create view v_i as select 1;'),
         (3, 'skill.sql', '-- s'), (3, 'instructions.sql', '-- i');
         insert into assembly_live (name, assembly, since) values ('skill.sql', 3, 6), ('instructions.sql', 3, 7);`);
     },
     [
-      "assembly 4: collides on rename foo.step.sql -> foo.migration.sql",
+      "assembly 1 (historical) old.migration.sql: pre-0.4.0 store already has a .migration.sql file",
+      "assembly 4 (waiting) foo.migration.sql: pre-0.4.0 store already has a .migration.sql file",
       "assembly 4: collides on rename skill.sql -> instructions.sql",
       "live code: collides on rename skill.sql -> instructions.sql",
     ],
@@ -1545,5 +1570,88 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
     ).toEqual({ code: "-- tables already created" });
   } finally {
     up.stop();
+  }
+
+  // 7. Waiting DDL-only file whose name is currently live keeps `name = ''` so approving removes old live views/triggers
+  // AND reverting restores them (review 054, finding 1); plus behind waiting draft with pre-existing `assembly_seen`
+  // gets draft bumped and `seen` cleared so stale approval / preview evidence is refused (review 054, finding 3).
+  const liveReplaceFile = restore("retained-live-replace");
+  const pre2 = new Database(liveReplaceFile);
+  pre2.run(`
+    insert into assembly_code (assembly, name, code) values
+      (3, 'extra.sql', 'create view doc_extra (who, doc, kind, key, fields) as select a.who, ''extra'', ''an-extra'', 1, json_object(''v'', 1) from asks a;');
+    insert into assembly_live (name, assembly, since) values ('extra.sql', 3, 6);
+    insert into assembly_code (assembly, name, code) values
+      (4, 'extra.sql', 'create table if not exists extra_tbl (id integer primary key);');
+    update assembly set against = 2, version = 1, tried = 'It runs' where id = 4;
+    create table if not exists assembly_seen (assembly integer not null, member integer not null, version integer not null, turn integer not null, primary key (assembly, member));
+    insert or replace into assembly_seen (assembly, member, version, turn) values (4, 1, 1, 3);
+  `);
+  pre2.close();
+  const rep = start(liveReplaceFile);
+  try {
+    await settled(rep.db);
+    sound(rep.db);
+    // extra.sql kept as '' (removal) alongside extra.migration.sql, draft bumped to 2, and assembly_seen cleared
+    expect(
+      rep.db
+        .query<{ name: string; code: string }, []>(
+          `select name, code from catboat_assembly_code where assembly = 4 and name glob 'extra*' order by name`,
+        )
+        .all(),
+    ).toEqual([
+      { name: "extra.migration.sql", code: "create table if not exists extra_tbl (id integer primary key);" },
+      { name: "extra.sql", code: "" },
+    ]);
+    expect(rep.db.query(`select draft from catboat_assembly where id = 4`).get()).toEqual({ draft: 2 });
+    expect(rep.db.query(`select count(*) n from catboat_assembly_seen where assembly = 4`).get()).toEqual({ n: 0 });
+    // old { draft: 1, version: 3 } refused as changed, and { draft: 2, version: 3 } refused until freshly previewed!
+    expect(
+      refused(() =>
+        rep.s.write(1, {
+          doc: "assemblies",
+          kind: "an-assembly",
+          key: 4,
+          fields: { approve: { draft: 1, version: 3 } },
+        }),
+      ),
+    ).toBe("it has been written again since: look at it again");
+    expect(
+      refused(() =>
+        rep.s.write(1, {
+          doc: "assemblies",
+          kind: "an-assembly",
+          key: 4,
+          fields: { approve: { draft: 2, version: 3 } },
+        }),
+      ),
+    ).toBe("the app has changed since it was written: try it on the app as it is, then approve it");
+    // preview assembly 4 on draft 2, then approve -> extra_tbl exists AND old live doc_extra view is GONE!
+    const sent: Record<string, any>[] = [];
+    const ws = {
+      data: { link: "foo", who: 1, docs: [] },
+      send: (text: string) => sent.push(JSON.parse(text)),
+      subscribe() {},
+      unsubscribe() {},
+    } as unknown as Parameters<typeof rep.s.websocket.message>[0];
+    rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
+    rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
+    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 3 } } });
+    expect(has(rep.db, "extra_tbl")).toBe(true);
+    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).toBeNull();
+    expect(rep.db.query(`select 1 from catboat_assembly_live where name = 'extra.sql'`).get()).toBeNull();
+    // revert assembly 4 -> old live extra.sql (doc_extra) is restored!
+    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await settled(rep.db);
+    const rev = rep.s.read(1, "assemblies").at(-1)!;
+    rep.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: rev.key as number,
+      fields: { approve: { draft: rev.fields!.draft, version: 4 } },
+    });
+    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
+  } finally {
+    rep.stop();
   }
 });

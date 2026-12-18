@@ -2400,15 +2400,19 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1, code: { "b.css": "b{}" } } })),
   ).toBe('a revert is written as {"revert": 1}, with no code');
 
-  // 3. Lost instructions notice (literal keys named, dynamic/non-literal keys redacted without leaking rows) & scoped health (todos 268, 270)
+  // 3. Lost instructions notice (literal keys in doc_instructions's 4th column named; dynamic keys redacted even when
+  // the same text appears in unrelated CSS/SQL comments) & scoped health (todos 268, 270; review 054 finding 4)
   on.run(`create table secret_key (k text primary key); insert into secret_key values ('top-secret-key');`);
   t.write(
     1,
     assembly({
+      "style.css": `/* 'top-secret-key' */ body { color: inherit; }`,
       "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
-        select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a
+        select distinct a.who, 'instructions', 'a-word', 'lists' as key, json_object('text', 'Lists') from asks a
         union all
-        select a.who, 'instructions', 'a-word', 'tasks', json_object('text', 'Tasks') from asks a
+        select a.who, 'instructions', 'a-word', 'tasks' key, json_object('text', 'Tasks') from asks a
+        union all
+        select a.who, 'instructions', 'a-word', 99, json_object('text', 'Numeric') from asks a
         union all
         select a.who, 'instructions', 'a-word', k.k, json_object('text', 'Dynamic') from asks a, secret_key k;`,
     }),
@@ -2419,7 +2423,8 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   expect(inst.fields!.tested).not.toContain("doc_assemblies:");
   t.write(1, edit(inst.key as number, approve(1, 1)));
   await settled(on);
-  // drop 'tasks' (literal) and the dynamic secret key: reports literal key and redacts dynamic key
+  // drop 'tasks', 99 (both literal), and the dynamic secret key (whose text also appears in style.css):
+  // reports literal keys only and STILL redacts 'top-secret-key' as 1 other!
   t.write(
     1,
     assembly({
@@ -2430,7 +2435,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   await settled(on);
   const dropped = t.read(1, "assemblies").at(-1)!;
   expect(dropped.fields!.fails).toBe(0);
-  expect(dropped.fields!.tested).toContain("instructions no longer says: tasks, 1 other.");
+  expect(dropped.fields!.tested).toContain("instructions no longer says: 99, tasks, 1 other.");
   expect(dropped.fields!.tested).not.toContain("top-secret-key");
   // also run runTrialInMemory directly on a serialized copy (same engine as the trial worker) for direct unit verification
   const mark = "/*__M__*/";
@@ -2468,7 +2473,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     }),
   ).toEqual({
     words: expect.stringContaining(
-      "Rows are lost: secret_key 1 → 0. New tables: fresh. instructions no longer says: tasks, 1 other.",
+      "Rows are lost: secret_key 1 → 0. New tables: fresh. instructions no longer says: 99, tasks, 1 other.",
     ),
     fails: 0,
   });
@@ -2525,11 +2530,21 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   t.write(1, edit(mod.key as number, null));
   await settled(on);
 
-  // 4. Per-file remade() refuses non-view/trigger SQL and cross-file boundary tricks in both trial and approval (todo 265, review 053 finding 6)
+  // 4. Per-file remade() refuses non-view/trigger SQL, temp schema qualifiers, and cross-file quote/trigger tricks in
+  // both trial and approval (todo 265, review 053 finding 6, review 054 findings 6 & 8)
   for (const [code, fragment] of [
     [{ "bad.sql": "create index idx on secret_key (k);" }, "not `create index`"],
     [{ "bad.sql": "insert into secret_key values ('x');" }, "not `insert`"],
     [{ "bad.sql": "create temp view tv as select 1;" }, "not `create temp view`"],
+    [{ "bad.sql": "create view temp.tv as select 1;" }, "not `create view temp.…`"],
+    [{ "bad.sql": 'create view if not exists "temp".tv as select 1;' }, "not `create view temp.…`"],
+    [
+      {
+        "a.sql": "create view a as select 'abc",
+        "b.sql": "create view b as select ' as x",
+      },
+      "a quoted token `'` is never closed",
+    ],
     [
       {
         "a.sql": "create trigger t_split after insert on secret_key begin select 1;",

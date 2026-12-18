@@ -35,14 +35,23 @@ const readEveryones = (store: Database) =>
       .map((c) => [c.name, c.code]),
   );
 
-const readStepped = (store: Database) =>
-  store
+const readStepped = (store: Database) => {
+  const migrations = store
     .query<{ name: string }, []>(
       `select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
        where a.approved is not null and c.name glob '*.migration.sql' and c.code <> '' order by a.version, c.name`,
     )
     .all()
     .map((c) => c.name);
+  const stripped = store
+    .query<{ name: string }, []>(
+      `select substr(name, instr(name, ': ') + 2, length(name) - instr(name, ': ') - 10) name from catboat_forward
+       where name glob 'assembly *: * (tables)' order by name`,
+    )
+    .all()
+    .map((c) => c.name);
+  return [...new Set([...migrations, ...stripped])];
+};
 
 const readStanding = (store: Database) =>
   store

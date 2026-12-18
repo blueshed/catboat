@@ -1,6 +1,7 @@
 // Code carried from one store to another by files: lists written into one blank page and approved there, taken out
 // to a folder (`blank:out`), and the folder written into another blank page through its door (`blank:in`), as one
 // assembly, tried there and approved by its member as any other.
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,6 +159,30 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
     "its code was made with migrations (lists.migration.sql), each run once on the tables as they stood: it can't be carried as files",
   );
+  // upgraded 0.3.16 step-free store whose approved SQL had `create table if not exists` stripped during upgrade is also
+  // non-portable and refused by `blank:out` (review 054, finding 7)
+  const upgraded = `${dir}-upgraded.sqlite`;
+  const pre = new Database(upgraded);
+  pre.run(await Bun.file(`${import.meta.dir}/../core/before/store-0.3.16.sql`).text());
+  // remove assembly 3's done.step.sql so the store has NO *.migration.sql files at all — only stripped approved tables
+  pre.run(`delete from assembly_code where name = 'done.step.sql';
+    delete from brought_forward where step = 'assembly 3: done.step.sql';`);
+  pre.close();
+  const up = blank(upgraded, 0, "foo", folder(`${dir}-upgraded`));
+  try {
+    await waiting(up.db);
+  } finally {
+    up.server.stop(true);
+    up.db.close();
+  }
+  expect(stepped(upgraded)).toEqual(["notes.sql"]);
+  await expect(out(upgraded, `${dir}-upgraded-out`)).rejects.toThrow(
+    "its code was made with migrations (notes.sql), each run once on the tables as they stood: it can't be carried as files",
+  );
+  rmSync(upgraded, { force: true });
+  rmSync(`${upgraded}-wal`, { force: true });
+  rmSync(`${upgraded}-shm`, { force: true });
+  rmSync(`${dir}-upgraded`, { recursive: true, force: true });
   expect(existsSync(into)).toBe(false);
   await aisles(steppedPage.door);
   const { id, draft } = await waiting(steppedPage.db);

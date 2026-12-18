@@ -1554,8 +1554,15 @@ test("every-start SQL accepts only persistent views and triggers (including comp
     ["explain select 1;", "explain"],
     ["analyze;", "analyze"],
     ["reindex;", "reindex"],
-    ['"select" 1;', "that statement"],
-    ['create "foo" view v as select 1;', "create"],
+    ["'select' 1;", "that statement"],
+    ['"select" 1;', '"select"'],
+    ['create "foo" view v as select 1;', 'create "foo"'],
+    ["create view temp.test_v as select 1;", "create view temp.…"],
+    ['create view if not exists "temp".test_v as select 1;', "create view temp.…"],
+    ["create trigger [temp].tr after insert on t begin select 1; end;", "create trigger temp.…"],
+    ["create view aux.test_v as select 1;", "create view aux.…"],
+    ["drop view if exists temp.test_v;", "drop view temp.…"],
+    ["drop trigger `temp`.tr;", "drop trigger temp.…"],
     ["create trigger ok after insert on t begin insert into t values (1); end; insert into t values (2);", "insert"],
     ["create trigger broken; create table evil (x);", "create table"],
   ] as const) {
@@ -1563,7 +1570,16 @@ test("every-start SQL accepts only persistent views and triggers (including comp
       `app.sql: only views and triggers run at every start, not \`${bad}\`: put tables, indexes and seeds in a run-once migration`,
     );
   }
+  // main-qualified views and triggers are allowed and remade cleanly (review 054, finding 8)
+  expect(remade('create view main.ok as select 1; create view if not exists "main".ok2 as select 2;')).toContain(
+    "main.ok",
+  );
+  // unclosed quotes, bracketed identifiers, and block comments are refused (review 054, finding 6)
   expect(() => remade("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
+  expect(() => remade("create view v as select 'abc")).toThrow("a quoted token `'` is never closed");
+  expect(() => remade('create view "unclosed as select 1')).toThrow('a quoted token `"` is never closed');
+  expect(() => remade("create view `unclosed as select 1")).toThrow("a quoted token ``` is never closed");
+  expect(() => remade("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
 
   // members(), app(), trail(), and assemblies() enforce remade() on BOTH strings and public callbacks, including on
   // remake() and remake.parts() (review 053, finding 2)

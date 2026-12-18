@@ -5,6 +5,22 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 054 (`feedback/054-567a749.md`, `diff` lens on stage 6): all 8 findings mended:
+  - Waiting DDL-only `.sql` files whose name is currently live keep `name = ''` in `catboat_assembly_code` alongside
+    `<stem>.migration.sql` so approving removes old live views/triggers and reverting restores them.
+  - Pre-0.4.0 stores containing any existing `*.migration.sql` file (live, waiting, or historical) are refused upfront
+    before mutating because `*.migration.sql` becomes run-once in 0.4.0.
+  - Rewritten waiting drafts (split DDL or renamed `*.step.sql` / `skill.sql`) advance `draft` and clear
+    `catboat_assembly_seen` so stale `{ draft, version }` approvals and Try previews are refused.
+  - Lost-instructions reporting parses static literal keys directly from `doc_instructions`'s 4th (`key`) projection,
+    preventing unrelated CSS/SQL comments from disclosing dynamic row keys.
+  - Retired 0.3.x SQL detection in `upgradeRetained()` uses SQL tokenization so quoted identifiers (`"doc_skill"`,
+    `"link" ("token", "who", "label")`) and aliased joins (`from "member_links" m`) are caught.
+  - `past()` in `src/sql.ts` refuses unclosed `'`, `"`, `` ` ``, `[`, and `/*` tokens so a file cannot consume the next
+    file when concatenated; `remadeHead()` refuses non-`main` schema qualifiers (`temp.v`, `"temp".v`, `[temp].tr`) on
+    views and triggers.
+  - Stripped approved tables record `assembly <id>: <name> (tables)` in `catboat_forward`, and `blank:out` checks those
+    records so upgraded step-free stores with stripped DDL are refused for file export.
 - Stage 6 of 0.4.0 (todos 265, 268, 269, 270, 273, 287 fixed; stored names part of 253, retained SQL part of 288, and
   single-binary trial worker part of 293):
   - Assemblies now use `draft`, `version`, `tested`, `fails` (`null` pending, `0` passed, `1` failed), `seen`,

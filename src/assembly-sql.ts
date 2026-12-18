@@ -8,7 +8,7 @@ import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
 import { plain, seals } from "./seal.ts";
-import { begins, past, remade, remadeHead, statementKind, statements } from "./sql.ts";
+import { begins, past, remade, remadeHead, statementKind, statements, unquote } from "./sql.ts";
 import { health } from "./touched.ts";
 
 export type Task = {
@@ -208,9 +208,11 @@ export function runTrialInMemory({ bytes, assembly, parts, mark, seal }: Task): 
     const grew = [...after]
       .filter(([t, n]) => before.has(t) && n > before.get(t)!)
       .map(([t, n]) => `${t} ${before.get(t)} → ${n}`);
-    // todo 268 (review 046, finding 17): report dropped instructions keys safely without leaking row values
+    // todo 268 (review 046, finding 17; review 054, finding 4): name only keys written as static SQL literals in
+    // `doc_instructions`'s 4th (`key`) column; count every dynamic or computed key as `N other`.
+    const staticInstructionKeys = literalInstructionKeys(beforeViews.get("doc_instructions"));
     const droppedInstructions = beforeInstructions.filter((k) => !afterInstructions.has(k));
-    const droppedPublic = droppedInstructions.filter((k) => written(on!, k));
+    const droppedPublic = droppedInstructions.filter((k) => staticInstructionKeys.has(k));
     const droppedHidden = droppedInstructions.length - droppedPublic.length;
     const lostInstructions = droppedInstructions.length
       ? `instructions no longer says: ${[...droppedPublic, ...(droppedHidden ? [`${droppedHidden} other`] : [])].join(
@@ -257,30 +259,87 @@ export async function runTrialStdin(exit?: (code: number) => void) {
   exit?.(0);
 }
 
-/** Unquoted/quoted identifier tokens outside single-quoted string literals and comments, lowercased. */
-function identifiers(sql: string) {
-  const out: string[] = [];
+type Token = { kind: "id" | "str" | "num" | "sym"; value: string };
+
+/** Tokenize SQL outside comments: identifiers (unquoted and quoted, lowercased), single-quoted strings, numbers, and
+ * single punctuation symbols. */
+function sqlTokens(sql: string): Token[] {
+  const out: Token[] = [];
   for (let i = 0; i < sql.length;) {
     const end = past(sql, i);
     const c = sql[i]!;
     if (end > i) {
-      if (c === '"' || c === "`" || c === "[")
-        out.push(
-          sql
-            .slice(i + 1, end - 1)
-            .replaceAll(c + c, c)
-            .toLowerCase(),
-        );
+      if (c === "'") out.push({ kind: "str", value: sql.slice(i + 1, end - 1).replaceAll("''", "'") });
+      else if (c === '"' || c === "`" || c === "[")
+        out.push({ kind: "id", value: unquote(sql.slice(i, end)).toLowerCase() });
       i = end;
+    } else if (/\s/.test(c)) {
+      i++;
     } else if (/[A-Za-z_]/.test(c)) {
       const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
-      out.push(m.toLowerCase());
+      out.push({ kind: "id", value: m.toLowerCase() });
+      i += m.length;
+    } else if (/[0-9]/.test(c)) {
+      const m = /^[0-9]+(?:\.[0-9]+)?/.exec(sql.slice(i))![0];
+      out.push({ kind: "num", value: m });
       i += m.length;
     } else {
+      out.push({ kind: "sym", value: c });
       i++;
     }
   }
   return out;
+}
+
+const SELECT_END = new Set(["from", "where", "union", "except", "intersect", "order", "limit"]);
+const stepDepth = (d: number, t: Token) =>
+  t.kind === "sym" ? (t.value === "(" ? d + 1 : t.value === ")" ? d - 1 : d) : d;
+
+/** Literal string/numeric values written directly as the 4th (`key`) column of `doc_instructions` (todo 268,
+ * review 054 finding 4). Only these keys may be named in trial prose; dynamic keys are counted as `N other`. */
+function literalInstructionKeys(viewSql: string | undefined) {
+  const keys = new Set<string>();
+  if (!viewSql) return keys;
+  const tokens = sqlTokens(viewSql);
+  let depth = 0;
+  let i = 0;
+  while (i < tokens.length && !(depth === 0 && tokens[i]!.kind === "id" && tokens[i]!.value === "as")) {
+    depth = stepDepth(depth, tokens[i]!);
+    i++;
+  }
+  for (i++; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (depth === 0 && t.kind === "id" && t.value === "select") {
+      if (tokens[i + 1]?.kind === "id" && (tokens[i + 1]!.value === "distinct" || tokens[i + 1]!.value === "all")) i++;
+      const cols: Token[][] = [[]];
+      for (i++; i < tokens.length; i++) {
+        const cur = tokens[i]!;
+        if (depth === 0 && cur.kind === "sym" && cur.value === ",") {
+          cols.push([]);
+          continue;
+        }
+        if (
+          depth === 0 &&
+          ((cur.kind === "id" && SELECT_END.has(cur.value)) || (cur.kind === "sym" && cur.value === ";"))
+        )
+          break;
+        depth = stepDepth(depth, cur);
+        cols[cols.length - 1]!.push(cur);
+      }
+      const col = cols[3];
+      if (
+        col &&
+        (col[0]?.kind === "str" || col[0]?.kind === "num") &&
+        (col.length === 1 ||
+          (col.length === 2 && col[1]!.kind === "id") ||
+          (col.length === 3 && col[1]!.kind === "id" && col[1]!.value === "as" && col[2]!.kind === "id"))
+      )
+        keys.add(col[0].value);
+    } else {
+      depth = stepDepth(depth, t);
+    }
+  }
+  return keys;
 }
 
 const RETIRED_TABLES = new Set([
@@ -320,22 +379,39 @@ function provenDdl(head: string[], text: string): { type: "table" | "index"; nam
 }
 
 /** Detect retired 0.3.x SQL references (internal table names, `link (token, who, label)` / `member_links.label`,
- * `doc_skill`) in retained assembly SQL without doing fragile text rewrites (todo 288, review 052 finding 1). */
+ * `doc_skill`) in retained assembly SQL using SQL tokenization so quoted identifiers and aliased joins are caught
+ * (todo 288, review 052 finding 1, review 054 finding 5). */
 function retiredReasons(code: string) {
   const reasons: string[] = [];
-  const ids = identifiers(code);
+  const tokens = sqlTokens(code);
+  const ids = tokens.filter((t) => t.kind === "id").map((t) => t.value);
   const badTables = [...new Set(ids.filter((id) => RETIRED_TABLES.has(id)))].sort();
   if (badTables.length) reasons.push(`references retired table(s): ${badTables.join(", ")}`);
-  const stripped = code
-    .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-  if (/\bcreate\s+view\s+(?:if\s+not\s+exists\s+)?link\s*\([^)]*\blabel\b/.test(stripped))
-    reasons.push("defines retired link (..., label): rewrite to link (token, who, agent)");
-  else if (/\bfrom\s+member_links\b/.test(stripped) && /\blabel\b/.test(stripped))
+  let linkLabel = false;
+  let docSkill = false;
+  let readsMemberLinks = false;
+  const idAt = (idx: number) => (tokens[idx]?.kind === "id" ? tokens[idx]!.value : "");
+  for (let i = 0; i < tokens.length; i++) {
+    if (idAt(i) === "create" && idAt(i + 1) === "view") {
+      let j = i + 2;
+      if (idAt(j) === "if" && idAt(j + 1) === "not" && idAt(j + 2) === "exists") j += 3;
+      if (tokens[j + 1]?.kind === "sym" && tokens[j + 1]!.value === ".") j += 2;
+      const name = idAt(j);
+      if (name === "doc_skill") docSkill = true;
+      if (name === "link" && tokens[j + 1]?.kind === "sym" && tokens[j + 1]!.value === "(") {
+        for (let k = j + 2; k < tokens.length && !(tokens[k]!.kind === "sym" && tokens[k]!.value === ")"); k++)
+          if (idAt(k) === "label") linkLabel = true;
+      }
+    } else if (idAt(i) === "from" || idAt(i) === "join") {
+      let j = i + 1;
+      if (tokens[j + 1]?.kind === "sym" && tokens[j + 1]!.value === ".") j += 2;
+      if (idAt(j) === "member_links") readsMemberLinks = true;
+    }
+  }
+  if (linkLabel) reasons.push("defines retired link (..., label): rewrite to link (token, who, agent)");
+  else if (readsMemberLinks && ids.includes("label"))
     reasons.push("reads retired label from member_links: rewrite to link (token, who, agent)");
-  if (/\bcreate\s+view\s+(?:if\s+not\s+exists\s+)?doc_skill\b/.test(stripped))
-    reasons.push("defines retired doc_skill: rewrite to doc_instructions");
+  if (docSkill) reasons.push("defines retired doc_skill: rewrite to doc_instructions");
   return reasons;
 }
 
@@ -369,14 +445,15 @@ export function upgradeRetained(db: Database) {
   const labelOf = (r: { assembly: number; approved: string | null; isLive: number; name: string }) =>
     `assembly ${r.assembly} (${r.isLive ? "live" : r.approved == null ? "waiting" : "historical"}) ${r.name}`;
 
-  // 1. Filename collision checks across every assembly AND live set (review 046, finding 9)
+  // 1. Pre-flight filename checks across every assembly AND live set (review 046 finding 9; review 054 finding 2):
+  // pre-0.4 `*.migration.sql` files were ordinary re-run `.sql` files and would silently change semantics if kept.
+  for (const r of rows) {
+    if (r.name.endsWith(".migration.sql"))
+      issues.push(
+        `${labelOf(r)}: pre-0.4.0 store already has a .migration.sql file (which becomes run-once in 0.4.0) — rename it before upgrading`,
+      );
+  }
   for (const [id, names] of byAssembly) {
-    for (const name of names) {
-      if (name.endsWith(".step.sql")) {
-        const target = `${name.slice(0, -".step.sql".length)}.migration.sql`;
-        if (names.has(target)) issues.push(`assembly ${id}: collides on rename ${name} -> ${target}`);
-      }
-    }
     if (names.has("skill.sql") && names.has("instructions.sql"))
       issues.push(`assembly ${id}: collides on rename skill.sql -> instructions.sql`);
   }
@@ -392,17 +469,19 @@ export function upgradeRetained(db: Database) {
     migCode: string;
     restCode: string | null;
   }[] = [];
+  const rewrittenWaiting = new Set<number>();
   for (const r of rows) {
-    if (!r.code || !r.name.endsWith(".sql")) continue;
-    for (const reason of retiredReasons(r.code)) issues.push(`${labelOf(r)}: ${reason}`);
-    if (r.name.endsWith(".step.sql") || r.name.endsWith(".migration.sql")) continue;
-    let stmts;
+    if (r.approved == null && (r.name.endsWith(".step.sql") || r.name === "skill.sql"))
+      rewrittenWaiting.add(r.assembly);
+    if (!r.code || !r.name.endsWith(".sql") || r.name.endsWith(".migration.sql")) continue;
     try {
-      stmts = statements(r.code);
+      for (const reason of retiredReasons(r.code)) issues.push(`${labelOf(r)}: ${reason}`);
     } catch (e) {
       issues.push(`${labelOf(r)}: ${(e as Error).message}`);
       continue;
     }
+    if (r.name.endsWith(".step.sql")) continue;
+    const stmts = statements(r.code);
     const keep: string[] = [];
     const ddl: { type: "table" | "index"; name: string; text: string }[] = [];
     for (const s of stmts) {
@@ -434,10 +513,12 @@ export function upgradeRetained(db: Database) {
         code: keep.length ? keep.join("\n\n") : "-- tables already created",
       });
     } else {
-      // Waiting assembly: move proven DDL into <stem>.migration.sql (checking for collisions)
+      // Waiting assembly: move proven DDL into <stem>.migration.sql (checking for collisions). If `r.name` is
+      // currently live and had only DDL, keep `r.name` as `''` so approving removes the old live file and reverting
+      // restores it (review 054, finding 1).
       const migName = `${r.name.slice(0, -".sql".length)}.migration.sql`;
       const names = byAssembly.get(r.assembly)!;
-      if (names.has(migName) || names.has(`${r.name.slice(0, -".sql".length)}.step.sql`)) {
+      if (names.has(`${r.name.slice(0, -".sql".length)}.step.sql`)) {
         issues.push(
           `${labelOf(r)}: cannot split tables into ${migName} because a migration of that name already exists`,
         );
@@ -448,8 +529,9 @@ export function upgradeRetained(db: Database) {
         oldName: r.name,
         migName,
         migCode: ddl.map((d) => d.text).join("\n"),
-        restCode: keep.length ? keep.join("\n\n") : null,
+        restCode: keep.length ? keep.join("\n\n") : liveNames.has(r.name) ? "" : null,
       });
+      rewrittenWaiting.add(r.assembly);
     }
   }
   if (issues.length) throw new Error(`Cannot upgrade retained assembly code:\n- ${issues.join("\n- ")}`);
@@ -484,9 +566,12 @@ export function upgradeRetained(db: Database) {
     alter table catboat_assembly_code_now rename to catboat_assembly_code;
   `);
 
-  // Apply proven DDL splits before filename renames
-  for (const u of updates)
+  // Apply proven DDL splits before filename renames; record stripped approved tables so `blank:out` refuses export
+  // (review 054, finding 7).
+  for (const u of updates) {
     db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
+    record(db, `assembly ${u.assembly}: ${u.name} (tables)`);
+  }
   for (const s of waitingSplits) {
     if (s.restCode != null) {
       db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [
@@ -507,7 +592,12 @@ export function upgradeRetained(db: Database) {
         s.oldName,
       ]);
     }
-    db.run(`update catboat_assembly set tested = null, fails = null where id = ?`, [s.assembly]);
+  }
+  // Any waiting draft whose files were rewritten during upgrade advances its `draft` revision and clears prior
+  // approval/preview evidence so stale `{ draft, version }` approvals and Try visits are refused (review 054, finding 3).
+  for (const id of rewrittenWaiting) {
+    db.run(`update catboat_assembly set draft = draft + 1, tested = null, fails = null where id = ?`, [id]);
+    db.run(`delete from catboat_assembly_seen where assembly = ?`, [id]);
   }
 
   // Rename *.step.sql -> *.migration.sql and skill.sql -> instructions.sql across code, live, places, and forward history

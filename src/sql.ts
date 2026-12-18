@@ -1,28 +1,49 @@
 // SQL read as SQLite reads it, as far as catboat needs: past its quoted words and its comments, how each statement
 // begins, and top-level statement boundaries (skipping trigger bodies).
 
-/** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. */
+/** Decode a quoted SQLite identifier (`"x"`, `` `x` ``, `[x]`) to its unquoted text, or return an unquoted word as is. */
+export function unquote(token: string) {
+  const c = token[0];
+  if (c === "[") return token.slice(1, -1);
+  if (c === '"' || c === "`") return token.slice(1, -1).replaceAll(c + c, c);
+  return token;
+}
+
+/** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. Unclosed quotes,
+ * bracketed identifiers, and `/*` comments are refused so one file cannot consume the next (review 054, finding 6). */
 export function past(sql: string, i: number) {
-  const to = (end: string, from: number) => {
-    const at = sql.indexOf(end, from);
-    return at < 0 ? sql.length : at + end.length;
-  };
   const c = sql[i]!;
-  if (c === "[") return to("]", i + 1);
-  if (c === "'" || c === '"' || c === "`") {
-    let end = to(c, i + 1);
-    // a quote said twice is one quote inside, and the words go on
-    while (sql[end] === c) end = to(c, end + 1);
-    return end;
+  if (c === "[") {
+    const at = sql.indexOf("]", i + 1);
+    if (at < 0) throw new Error("an identifier `[` is never closed by `]`");
+    return at + 1;
   }
-  if (sql.startsWith("--", i)) return to("\n", i);
+  if (c === "'" || c === '"' || c === "`") {
+    let pos = i + 1;
+    for (;;) {
+      const at = sql.indexOf(c, pos);
+      if (at < 0) throw new Error(`a quoted token \`${c}\` is never closed`);
+      // a quote said twice is one quote inside, and the words go on
+      if (sql[at + 1] === c) pos = at + 2;
+      else return at + 1;
+    }
+  }
+  if (sql.startsWith("--", i)) {
+    const at = sql.indexOf("\n", i + 2);
+    return at < 0 ? sql.length : at + 1;
+  }
   // the star that opens a comment doesn't close it
-  if (sql.startsWith("/*", i)) return to("*/", i + 2);
+  if (sql.startsWith("/*", i)) {
+    const at = sql.indexOf("*/", i + 2);
+    if (at < 0) throw new Error("a comment `/*` is never closed by `*/`");
+    return at + 2;
+  }
   return i;
 }
 
 /** The word each statement begins with, as a trigger's own do inside it; the `end` that closes a trigger begins
- * none. A comment left open is refused: SQLite reads it to the end, and what is put after it would be read as one. */
+ * none. Comments and quotes left open are refused: SQLite reads them to the end, and what is put after them would be
+ * read as part of them. */
 export function begins(sql: string) {
   const words: string[] = [];
   let fresh = true;
@@ -33,8 +54,6 @@ export function begins(sql: string) {
     const end = past(sql, i);
     const c = sql[i]!;
     if (end > i) {
-      if (sql.startsWith("/*", i) && sql.indexOf("*/", i + 2) < 0)
-        throw new Error("a comment `/*` is never closed by `*/`");
       // a comment is between words; a quoted word is one
       if (c !== "-" && c !== "/") fresh = false;
       i = end;
@@ -55,11 +74,12 @@ export function begins(sql: string) {
   return words;
 }
 
-/** A top-level SQL statement, with its first up to six tokens (`""` for quoted tokens) and its source slice. */
+/** A top-level SQL statement, with its first up to eight tokens (raw quoted identifiers kept as-is, single-quoted
+ * strings as `""`, unquoted words lowercased) and its source slice. */
 export type Statement = { head: string[]; text: string };
 
 /** Split SQL into top-level statements, skipping `create trigger ... begin ... end` bodies (including `case ... end`
- * expressions inside them) and refusing unclosed `/*` comments. */
+ * expressions inside them) and refusing unclosed quotes, brackets, or `/*` comments. */
 export function statements(sql: string): Statement[] {
   const out: Statement[] = [];
   let fresh = true;
@@ -77,11 +97,9 @@ export function statements(sql: string): Statement[] {
     const end = past(sql, i);
     const c = sql[i]!;
     if (end > i) {
-      if (sql.startsWith("/*", i) && sql.indexOf("*/", i + 2) < 0)
-        throw new Error("a comment `/*` is never closed by `*/`");
       if (c !== "-" && c !== "/") {
         hasToken = true;
-        if (trigger === "none" && head.length < 6) head.push("");
+        if (trigger !== "body" && head.length < 8) head.push(c === "'" ? "" : sql.slice(i, end));
         fresh = false;
       }
       i = end;
@@ -100,11 +118,13 @@ export function statements(sql: string): Statement[] {
       hasToken = true;
       if (trigger === "body") {
         if (fresh && w === "end") trigger = "none";
-      } else if (trigger === "head") {
-        if (w === "begin") trigger = "body";
       } else {
-        if (head.length < 6) head.push(w);
-        if (head[0] === "create" && head[1] === "trigger") trigger = "head";
+        if (head.length < 8) head.push(w);
+        if (trigger === "head") {
+          if (w === "begin") trigger = "body";
+        } else if (head[0] === "create" && head[1] === "trigger") {
+          trigger = "head";
+        }
       }
       fresh = false;
       i += word.length;
@@ -114,15 +134,36 @@ export function statements(sql: string): Statement[] {
   return out;
 }
 
-/** Whether a top-level statement's opening words remake a persistent view or trigger (the only SQL run at every start).
- * Temp views and triggers are refused because `dropViews()` only drops persistent objects in `main`. */
+/** Extract a non-`main` schema qualifier on a `create`/`drop` view or trigger header (e.g. `temp.v`, `"temp".v`), or
+ * `null` when targeting `main` (explicitly or implicitly). */
+function foreignSchema(head: string[]) {
+  const idx =
+    head[0] === "create" && head[2] === "if" && head[3] === "not" && head[4] === "exists"
+      ? 5
+      : head[0] === "drop" && head[2] === "if" && head[3] === "exists"
+        ? 4
+        : 2;
+  if (head[idx + 1] !== ".") return null;
+  const schema = unquote(head[idx]!).toLowerCase();
+  return schema === "main" ? null : schema;
+}
+
+/** Whether a top-level statement's opening words remake a persistent view or trigger in `main` (the only SQL run at
+ * every start). Temp views and triggers (including `temp.<name>` schema qualifiers) are refused because `dropViews()`
+ * only drops persistent objects in `main` (review 054, finding 8). */
 export function remadeHead(head: string[]) {
-  return (head[0] === "create" || head[0] === "drop") && (head[1] === "view" || head[1] === "trigger");
+  return (
+    (head[0] === "create" || head[0] === "drop") &&
+    (head[1] === "view" || head[1] === "trigger") &&
+    foreignSchema(head) === null
+  );
 }
 
 /** A short label for a disallowed top-level statement's opening words. */
 export function statementKind(head: string[]) {
   if (head[0] === "create" || head[0] === "drop" || head[0] === "alter") {
+    const schema = head[1] === "view" || head[1] === "trigger" ? foreignSchema(head) : null;
+    if (schema !== null) return `${head[0]} ${head[1]} ${schema}.…`;
     const mod = head[1] === "temp" || head[1] === "temporary" || head[1] === "unique" || head[1] === "virtual";
     return head
       .slice(0, mod ? 3 : 2)
@@ -133,9 +174,9 @@ export function statementKind(head: string[]) {
 }
 
 /** Validate SQL run at every start: classifies top-level statement openings so only persistent `create`/`drop` of
- * views and triggers is allowed (leaving full syntax validation to SQLite inside `remake()`'s transaction).
+ * views and triggers in `main` is allowed (leaving full syntax validation to SQLite inside `remake()`'s transaction).
  * Statements inside a `create trigger ... begin ... end` body are skipped properly (including `case ... end`
- * expressions). Refuses unclosed `/*` comments and returns `sql` unchanged when valid. */
+ * expressions). Refuses unclosed comments/quotes and returns `sql` unchanged when valid. */
 export function remade(sql: string, label?: string) {
   for (const { head } of statements(sql)) {
     if (!remadeHead(head)) {
