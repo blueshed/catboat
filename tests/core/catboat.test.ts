@@ -535,7 +535,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(hello.result.protocolVersion).toBe("2025-06-18");
   // it says who you are and where to read the rest, once: the app's words are in the skill
   expect(hello.result.instructions).toBe(
-    `Docs, read and written by name. Your who here is agent/${link.key}. Before anything else, read_skill: it says how this door is used and what this app is.`,
+    `Docs, read and written by name. Your who here is agent/${link.key}. Before anything else, read_skill: it says how this door is used and what this app is, and lists what more it says, each read by read_skill with its name.`,
   );
   expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
     "read_skill",
@@ -1021,6 +1021,66 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   expect(await skill("")).not.toContain("## This app");
   // read, it is closed again: nobody is left hearing it
   expect(s.list(1)).toContain("members");
+});
+
+test("review 042: read_skill lists server references by heading and returns each whole by name", async () => {
+  const { members } = await import("catboat/members");
+  const { door } = await import("catboat/door");
+  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, key, fields) as
+    select a.who, 'skill', 'a-word', 'notes', json_object('text', 'Notes, kept by each.') from asks a;`;
+  const db = new Database(":memory:");
+  members(db, sql, { root: "foo" });
+  const s = catboat(db);
+  s.write(1, { doc: "members", kind: "a-link", fields: { name: "agent" } });
+  const path = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+  const reference = "# One reference\n\nIts words, whole.";
+  const server = Bun.serve({
+    port: 0,
+    routes: {
+      "/mcp/:link": door(s, { said: "To everyone.", named: { one: reference } }),
+      "/plain/:link": door(s, "Plain words."),
+    },
+  });
+  const rpc = async (url: string, method: string, params: object) =>
+    (await (
+      await fetch(`${server.url.origin}${url}`, {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      })
+    ).json()) as any;
+  const read = async (url: string, args?: object) => {
+    const { result } = await rpc(url, "tools/call", { name: "read_skill", arguments: args });
+    return result.isError ? { no: result.content[0].text as string } : (result.content[0].text as string);
+  };
+  const plain = path.replace("/mcp/", "/plain/");
+  try {
+    // name is optional on read_skill alone
+    const tools = (await rpc(path, "tools/list", {})).result.tools;
+    expect(tools[0].inputSchema).toEqual({
+      type: "object",
+      properties: { name: { type: "string", description: "a name read_skill lists, as query" } },
+      required: [],
+    });
+    expect(await read(path)).toEndWith(
+      '## This app\n\nNotes, kept by each.\n\nTo everyone.\n\nEach of these is read by its name (`read_skill` with `{"name": "…"}`):\n\n- `one`: One reference\n',
+    );
+    expect(await read(path)).not.toContain("Its words, whole.");
+    expect(await read(path, { name: "one" })).toBe(reference);
+    expect(await read(path, { name: "missing" })).toEqual({ no: "no skill called missing: read_skill names one" });
+    expect(await read(path, { name: "constructor" })).toEqual({
+      no: "no skill called constructor: read_skill names one",
+    });
+    expect(await read(plain, { name: "one" })).toEqual({ no: "no skill called one: read_skill names none" });
+    // a name is words: nothing else is matched to one
+    for (const name of [null, 3, "", ["one"]])
+      expect(await read(path, { name })).toEqual({ no: "read_skill takes a name as its list says it, in words" });
+  } finally {
+    server.stop(true);
+  }
+  // a reference is listed by its heading
+  expect(() => door(s, { said: "", named: { x: "No heading." } })).toThrow(
+    "a reference is listed by its # heading, and x has none",
+  );
 });
 
 test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs catboat", () => {

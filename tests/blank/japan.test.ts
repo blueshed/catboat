@@ -16,10 +16,14 @@ const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySele
 
 async function tried(told: string) {
   const [made] = JSON.parse(told) as { key: number }[];
-  await Bun.sleep(5);
-  const all = s.open(1, "assemblies");
-  s.close(1, ["assemblies"]);
-  return all.find((a) => a.key === made!.key)!.fields!;
+  for (let i = 0; i < 200; i++) {
+    const all = s.open(1, "assemblies");
+    s.close(1, ["assemblies"]);
+    const fields = all.find((a) => a.key === made!.key)!.fields!;
+    if (fields.tried != null) return fields;
+    await Bun.sleep(5);
+  }
+  throw new Error("timed out waiting for assembly trial");
 }
 
 beforeAll(async () => {

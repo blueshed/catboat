@@ -328,3 +328,21 @@ review.
 
 **When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
 each other.
+
+---
+
+# Addendum (17 Dec 2026): an app's own words at the door
+
+## M. Named app skills at the door (239)
+
+`read_skill` takes a `name` for references the server gives (`door(s, { said, named })`), which blank uses for
+`modelling`, `query`, `writes`, `elements`, `page` and `patterns` while keeping `src/assemblies.md` in its first
+answer. An app's own `skill` doc stays inline, every row of it, as before: Northwind's is the largest at 5.5 KB,
+leaving more than 20 KB of headroom in a 40 KB budget.
+
+When an app grown across many assemblies has words of its own that no longer fit in one `read_skill` answer, each
+`a-word` row in `doc_skill` already has a key (`lists`, `tasks`, …) that could be listed by a short summary and
+fetched on demand through `read_skill`, read as the caller on each call so per-who SQL rules hold.
+
+**When:** an app's own words in `doc_skill` no longer fit in one `read_skill()` answer beside `src/door.md` and
+`src/assemblies.md`.

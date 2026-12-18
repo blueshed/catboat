@@ -21,7 +21,7 @@ export type Options = {
 
 /** `docs`: every doc's own view (`doc_…`), one after another, made again after the SQL that makes them. What is
  * read across docs (which docs someone can read) is read through it; a write goes to the doc's own. */
-function docs(on: Database) {
+export function docs(on: Database) {
   const views = on
     .query<{ name: string }, []>(
       `select name from sqlite_master where type = 'view' and name glob 'doc_*' order by name`,
@@ -80,7 +80,11 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
         docs(on);
       })(),
     // a copy of the store seals links as the store does, by a secret of its own: it opens none of the store's
-    { ready: (on: Database) => void seals(on, secret && COPY) },
+    {
+      ready: (on: Database) => void seals(on, secret && COPY),
+      parts: (on: Database) => [said_(tables), said_(app(on)), said_(rules)],
+      seal: secret ? COPY : undefined,
+    },
   );
   remake(db);
 

@@ -73,7 +73,10 @@ test("a page from before shows nobody its lists or tasks, though their rows are 
 test("brought forward by one assembly, approved: its lists and tasks are seen, and written, again", async () => {
   await write(door);
   // tried once its write is answered
-  await Bun.sleep(5);
+  for (let i = 0; i < 200; i++) {
+    if (db.query(`select 1 from assembly where approved is null and tried is not null`).get()) break;
+    await Bun.sleep(5);
+  }
   expect(db.query(`select tried from assembly where approved is null`).get()).toEqual({
     tried: expect.stringContaining("It runs on a copy of the store"),
   });
@@ -110,7 +113,8 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
     ["lists", "Lists, shared by their maker."],
     ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
   ]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version } });
+  const { turn } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { turn: number };
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: turn } });
   expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "wall"]);
   expect(mine("code").filter((t) => t.kind === "a-leftover")).toEqual([]);
   expect(mine("list/1").map((t) => t.fields?.text ?? t.fields?.name)).toEqual(["Food", "cheese @dairy"]);

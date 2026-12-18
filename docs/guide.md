@@ -391,6 +391,27 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the store's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
   approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which keeps what it was told in its storage).
+- **Each style and web component has a place** (`assembly_live.since`), then its name, said as `doc_code`'s
+  `sort`, so a doc asked for many pages at once is in that order too, and a place changed changes the doc's `rev`.
+  A style's sheet is drawn inside its `a-style`, so the sheets stand in the doc's order however its things are
+  moved (a page back after a while is told the doc whole, and moves them). One view says where each name an
+  assembly holds would stand (`assembly_place`), and approving it and a Try's copy both put them there: replaced,
+  a name keeps its place (an upsert keeps `since`); new, it comes after every name that is everyone's, by name
+  within the assembly, or in the order the assembly gives (`places`, a list of its names, as a folder carried
+  gives it); taken away and written again, it comes in anew. Approval keeps where each of its names stood before
+  it (`assembly_code.since`), and a take-back carries those places, so a name it puts back stands where it stood.
+  A new name is always the newest, so an open page, which puts a new style after the others, has it where a page
+  opened fresh does. Migrations stay by name, as they run. A store from before puts every name at 0, by name, as
+  a fresh page drew them, and a name it took away is put back there.
+- **A page runs its web components by the plan** (`a-plan` in `code`, todo 223): each script's name, in its place,
+  with the assembly its code is from (each `a-component` says it too), and the app's turn. A doc's changes come a
+  thing at a time, so `catboat/code` runs nothing until the plan and every script it names, with that code, have
+  come; then it runs them as modules run (`docs/blank-spec.md`, section 3): each in its place, after what it
+  imports, in the order it imports them, and each once. One that doesn't read as a script, imports one that isn't
+  there, is in a circle of imports, or imports one that failed, doesn't run, and says why under its name. Told a
+  new plan, an open page runs only what follows what it ran, if what it ran is how the plan begins, unchanged;
+  any other (a script replaced, taken away, or imported in another order) loads the page again, once, and runs
+  none of it first (todo 224).
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
   `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)
@@ -403,9 +424,11 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **An assembly is written whole**, with one `says`, in one call: aisles is a column, what is said of it and how
   an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the
   same assembly, a version on; only whoever wrote it writes it again or takes it away.
-- **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything): as
-  approving it would, and a start after it. It is tried once its write is answered (the server's next turn, never
-  inside the write), and again only when its code changes or another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
+- **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything, in a
+  child process off the server's thread so a query that never ends is killed after a few seconds and never blocks the
+  server or a restart: `src/try.ts`, todo 242; Try refuses any assembly still being tried or that failed): as approving it would, and a start after it. It is tried once its
+  write is answered (the server's next turn, never inside the write), and again only when its code changes or
+  another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
   fails; any rows lost; the tables it makes; and how each doc view is asked (`health` in `src/touched.ts`): its parts,
   `sort`, the clock, each table a part reads row by row for one doc (by SQLite's plan, its tables' sizes
   forgotten), and what a write to each table costs, timed on the copy: one
@@ -425,21 +448,36 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   with the assembly made, made again when it is written again and let go when the frame closes or the page goes. What is written in
   the frame is kept only in the copy; who's in is read there, as the page will have it, and not written; the assemblies are not in it. It reads a file by a pass
   of its own, through the copy's docs, and keeps none. Any member may try any assembly (a guest by an app's own link
-  may not), and the frame says whether the page runs, or what failed.
+  may not), and the frame says whether the page runs, or what failed, and the order its scripts ran in (`order`
+  in `catboat/code`), which Try shows.
 - **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s
   are, and its views, triggers and rules made again), and every open page has it. Approve names the version it
-  was shown: one written since is refused. Approving is a person's, never an agent's; which person is the app's
+  was shown, and the app's turn it was shown on (`seen`, a name the row doesn't have, as an update's fields are
+  patched over the row's: a page from before sends none, and is asked to load again). One written since, or shown
+  before another was approved, is refused. Each assembly keeps the turn it was last written against (`against`),
+  and its number is never given again (`autoincrement`), so a frame open on one taken away approves nothing. The
+  app moved past it, it is approved by a person the store has seen try it on the app as it is: `assembly_seen`,
+  kept when the server makes their copy. Its row says what it adds, replaces (`replaces`) and takes away, what has
+  changed since (`changed`), and whether whoever reads it has tried it (`yours`). An open frame is let go on
+  approval and answered no until it is shut; the page says why and offers Try again. Written again while it is
+  open, it is shut and drawn again; a frame not drawn by the time another is approved, or closed, isn't drawn at
+  all; and a doc the frame is refused is said as a failure, not as a page that runs. Approving is a person's,
+  never an agent's; which person is the app's
   to say, by a view of its own, `approvers (member)` (blank's: the first member; with none, any person). The
   assemblies doc says it to each (`approves`), so Approve is offered to nobody it would refuse.
-- **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it,
-  approved as any is. What its steps made of the tables stays.
+- **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it, each
+  name where it stood, approved as any is. What its steps made of the tables stays.
 - Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
   (`assembly`, `assembly_code`); what is everyone's is `assembly_live`.
 - On the page, `<catboat-doc doc="code">` holds the code that is everyone's (`catboat/code` places the page's
-  element, draws an `a-style` as its look, and runs an `a-component`), and `<catboat-doc doc="assemblies">`
-  lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Try, Approve, ×). `serve` answers
-  the routes the frame needs (`/_try.js`, its script). Styles change where they stand; what a web
-  component runs changes by loading the page again, which it does.
+  element, draws an `a-style` as its look, and runs each `a-component` as `a-plan` says), and
+  `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Try,
+  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). Styles change where they stand;
+  what runs changes by loading the page again, which it does, where it can't run only what is new.
+- **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each name that is
+  everyone's, and `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with
+  those places, so its styles and scripts stand in the same order there. A folder without `places.json` is
+  written in by name.
 
 ```mermaid
 sequenceDiagram
@@ -463,8 +501,8 @@ sequenceDiagram
   S-->>Fr: Stream docs + { opened: 1 }
   Fr->>Hu: Report "It runs on the page." (or runtime errors)
 
-  Hu->>S: Click "Approve" -> { approved: version }
-  Note over S,Live: Refused if agent, stale version, failed tried, or combined with edit
+  Hu->>S: Click "Approve" -> { approved: version, seen: turn }
+  Note over S,Live: Refused if agent, stale version or turn, untried on a turn moved past, failed tried, or combined with edit
   S->>Live: Single TX: approve + *.step.sql + remake SQL views & triggers + FK check
   S->>Live: Re-run tried on remaining pending assemblies
   S-->>Hu: Live pages update; door skill updates
@@ -518,7 +556,10 @@ page hears it. A refusal is in the app's words.
 The skill an agent reads is `src/door.md`, served by the door's `read_skill`. An app adds its own
 words about its docs: `door(s, words)`. What is written for the member the link stands for is a
 doc of its SQL, `skill`, read as that member reads it (each thing's `text`) and given first: the agent is
-told whom it works for and what they may do, not what someone might.
+told whom it works for and what they may do, not what someone might. A server may also give references by name,
+`door(s, { said, named })`, each listed in `read_skill`'s first answer by its first `#` heading and read whole with
+`read_skill` (`{"name": "…"}`). Blank keeps `src/assemblies.md` in that first answer and lists `modelling`, `query`,
+`writes`, `elements`, `page` and `patterns` by name, so an app's own words fit beside it.
 
 ## Routes
 

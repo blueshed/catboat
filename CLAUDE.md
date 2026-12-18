@@ -6,8 +6,9 @@ it keeps what its phase gives, and asks nothing new of an earlier phase or of th
 To build an app on catboat, in order, load the `catboat` skill (`.claude/skills/catboat/`). An agent
 using a running app through its door reads `src/door.md` instead (the door serves it as `read_skill`);
 it is a different reader, and the two aren't merged. An agent growing an app from blank has only the door, and
-blank's door serves it `src/assemblies.md` and the skill's query, writes, elements, page and patterns references:
-so those are written for a reader who has nothing else, in JavaScript, and say what the repository holds as its.
+blank's door serves it `src/assemblies.md` in `read_skill`, and the `modelling-catboat` skill and the `catboat`
+skill's query, writes, elements, page and patterns references by name: so those are written for a reader who has
+nothing else, in JavaScript, and say what the repository holds as its.
 
 ## How work is done here
 

@@ -22,10 +22,14 @@ const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySele
  * stands a moment after. */
 async function tried(told: string) {
   const [written] = JSON.parse(told) as { key: number }[];
-  await Bun.sleep(5);
-  const all = s.open(1, "assemblies");
-  s.close(1, ["assemblies"]);
-  return all.find((a) => a.key === written!.key)!.fields!;
+  for (let i = 0; i < 200; i++) {
+    const all = s.open(1, "assemblies");
+    s.close(1, ["assemblies"]);
+    const fields = all.find((a) => a.key === written!.key)!.fields!;
+    if (fields.tried != null) return fields;
+    await Bun.sleep(5);
+  }
+  throw new Error("timed out waiting for assembly trial");
 }
 
 beforeAll(async () => {
@@ -103,8 +107,11 @@ test("a customer, by their own link, reads the web components and styles, and no
     .get()!;
   const vinet = s.who(token)!;
   expect(vinet).toBe("customer/VINET");
-  const code = s.open(vinet, "code").map((v) => String(v.key));
+  const told = s.open(vinet, "code");
   s.close(vinet, ["code"]);
+  // and the plan its scripts run by
+  const code = told.filter((v) => v.kind !== "a-plan").map((v) => String(v.key));
+  expect(told.filter((v) => v.kind === "a-plan").length).toBe(1);
   expect(code).toEqual(expect.arrayContaining(["customer-page.js", "home-page.js", "customer.css", "route.js"]));
   expect(code.filter((v) => !/\.(css|js)$/.test(v))).toEqual([]);
   const [them] = s.open(vinet, "customer");
@@ -112,7 +119,7 @@ test("a customer, by their own link, reads the web components and styles, and no
   expect(them!.fields!.name).toBe("Vins et alcools Chevalier");
 });
 
-test("an agent at the door is told whom it works for, then how Northwind is worked", async () => {
+test("an agent at the door is told whom it works for, then how Northwind is worked, then what blank lists", async () => {
   const res = await fetch(door, {
     method: "POST",
     body: JSON.stringify({
@@ -126,5 +133,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
   const at = (words: string) => skill.indexOf(words);
   expect(at("You work there for Andrew Fuller, Vice President, Sales (`employee/2`).")).toBeGreaterThan(0);
   expect(at("## Doing things for your user")).toBeGreaterThan(at("You work there for Andrew Fuller"));
+  // blank's assemblies.md stays after the app's words, with the six references listed by name
   expect(at("## The app itself")).toBeGreaterThan(at("## Doing things for your user"));
+  expect(at("- `modelling`: Modelling a CatBoat app")).toBeGreaterThan(at("## The app itself"));
 });

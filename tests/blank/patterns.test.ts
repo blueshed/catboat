@@ -36,7 +36,9 @@ beforeAll(async () => {
     const { key } = (JSON.parse(await write(`${at}${writer}`, name)) as { key: number }[])[0]!;
     await until(() => tried(key)?.tried, `${name} tried`);
     expect(tried(key)!.tried).toStartWith("It runs on a copy of the store, and a start after it. No row is lost.");
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: 1 } });
+    // each written and approved in turn, on the app as it is
+    const { turn } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as { turn: number };
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: 1, seen: turn } });
   }
   s.close(1, ["assemblies"]);
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });

@@ -205,8 +205,8 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   // mark it tried and approve it: approval is logged inside made()'s transaction
   const id = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
   db.run(`update assembly set tried = 'It runs.' where id = ?`, [id]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
-  expect(entries(db).at(-1)!.fields).toBe('{"approved":1}');
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1, seen: 0 } });
+  expect(entries(db).at(-1)!.fields).toBe('{"approved":1,"seen":0}');
 
   // an approval whose step fails rolls back both the approval and the trail entry
   s.write(1, {
@@ -220,7 +220,9 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   const badId = db.query<{ id: number }, []>(`select max(id) id from assembly`).get()!.id;
   db.run(`update assembly set tried = 'It runs.', fails = null where id = ?`, [badId]);
   const countBefore = entries(db).length;
-  expect(() => s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approved: 1 } })).toThrow();
+  expect(() =>
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approved: 1, seen: 1 } }),
+  ).toThrow("bad.step.sql: no such table: nonexistent_table");
   expect(entries(db).length).toBe(countBefore);
   await Bun.sleep(5);
   db.close();

@@ -5,6 +5,68 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- A page runs the web components as modules run: the `code` doc holds a plan (`a-plan`: each script's name in its
+  place, the assembly its code is from, and the app's turn), and the page runs nothing until the plan and every
+  script it names, with that code, have come; then each in its place, after what it imports, in the order it
+  imports them, and each once. Before, a script ran as soon as what it imported had run, so a.js importing c.js,
+  then b.js, then c.js ran b, c, a, where modules run c, a, b. A script importing one that isn't there, in a
+  circle, or one that failed doesn't run, and says so. Try's bar shows the order the scripts ran in. An open page
+  told a new plan runs only what follows what it ran, unchanged; a script replaced, taken away or imported in
+  another order loads the page again, once, and runs none of the new plan first, where before a script taken away
+  left what it did and new scripts ran on a page already being loaded again. A take-back puts each name back where
+  it stood (`assembly_code.since`, kept at approval), where before it came in last; an assembly may give its names'
+  order (`places`), and `blank:out` writes it beside the files (`places.json`), so `blank:in` carries z.css before
+  a.css into a fresh blank; a folder without it comes in by name. A name's place is now after every name
+  everyone's, by name within an assembly, one view (`assembly_place`) saying it for approval and Try alike. A store
+  from before is brought forward by a step, a name it took away put back where every name then stood. The page
+  tests load a page again in a window of its own (`tests/dom.ts`, `loaded`), as a browser does. Review 040: todos
+  223, 224 and 225 fixed.
+- Review 043, of the library whole and the blank template: todos 240 to 242 fixed, 243 to 247 open.
+  `write_assembly` and `undo_assembly` now require the writer to be in `asks`, so a non-member link (a customer's or
+  guest's) cannot inject code into a waiting assembly (240); `made()` and `serve()`'s approval wrapper run steps,
+  remakes and trial resets only when an actual pending assembly was approved, so a non-member or bogus key runs no
+  step and bumps no schema version (241); and assembly trials run in a child process (`src/try.ts`) killed with
+  `SIGKILL` on timeout (5 s default, scheduled asynchronously at start, with `Try` refusing untried or failed
+  assemblies and `fit()` redacting doc-evaluation errors), so a non-terminating query fails cleanly without burning
+  CPU or hanging the server or restarts (242). Open: frame egress policy
+  (243), post-write query errors (244), reused agent `who` (245), `.pid` cleanup on signal (246), and release edges
+  (247).
+- The [modelling skill](.claude/skills/modelling-catboat/SKILL.md) starts from people's stories, the map and the
+  Words, covers editable structure definitions and walking both write orders of concurrent edits (tested on PDB's
+  1997 brief through Blank's door), and `read_skill` takes an optional `name` for references the server lists by `#`
+  heading. Blank keeps `src/assemblies.md` in `read_skill`'s first answer and lists `modelling`, `query`, `writes`,
+  `elements`, `page` and `patterns` by name (stripping YAML frontmatter and repository-only paragraphs), leaving room
+  for an app's own words; named app skills in `doc_skill` are deferred (`docs/deferred.md`, 239). Review 042: todos
+  233 to 238 fixed.
+
+- An approval is of what was shown, on the app as it was shown. An assembly keeps the app's turn it was written
+  against (`against`); Approve sends the turn it was shown on (`seen`) and is refused where another was approved
+  since, where before a person's old approval of a proposal went through once its retry passed and replaced what had
+  just been approved. One the app has moved past is approved only by a person who has tried it in a frame on the
+  app as it is (`assembly_seen`). A frame open when another is approved says so, approves nothing, and offers Try
+  again. An assembly's number is never given to another (`autoincrement`, by a step that makes the table again),
+  as a withdrawn one's was given to the next written. Its row says what it adds, replaces (and from which),
+  takes away and runs once, and what has changed since it was written. An agent is told a step runs on the rows
+  there are when it is approved. Review 040 (of `docs/blank-spec.md`): todos 220, 221, 226 and 227 fixed; 223 to
+  225 (imports first, an open page after an approval, positions through a take-back and a folder) open.
+- Styles and web components stand in the order their names came in, then by name within a turn: a page opened
+  fresh and a page open through the approvals draw the same sheets in the same order and run the same scripts in
+  the same order, where a fresh page put them by name (`z.css` approved before `a.css` came after it). A name
+  replaced keeps its place; one taken away and written again comes in anew. Migrations still run by name. A store
+  from before keeps its order by name until the next approval (`assembly_live.since`, by a step). The page tests'
+  happy-dom upgraded waiting elements in reverse, where a browser upgrades them in the page's order: they are put
+  in order. Todo 222.
+- The `code` doc says each thing's place (`sort`), as does `assemblies`: asked for three or more pages at once, a
+  doc lost the order its view gave, and a new script was told before a new style. A style's sheet is drawn inside
+  its `a-style`, so a page back after a style was taken away and written again draws the sheets in the doc's
+  order, where moving the elements drew them in another; and the place is in the doc's `rev`, so such a page is
+  told it. An assembly written again while its frame is open lets go of its copy before it is drawn again, where
+  its frame was answered no; a frame counts a doc it is refused as a failure, where it said the page runs over
+  nothing; a frame closed, or out of date, before its script came isn't drawn. The step that makes `assembly`
+  anew quotes the names it drops; `changed` reads an unknown `against` as 0; `assembly_seen` is cleared with its
+  assembly or member as `assembly_code` is. The frame's page has a test of its own. Review 041: todos 228 to 232
+  fixed.
+
 ## [0.3.15] - 2026-12-17
 
 - A file a doc comes to hold while a sweep waits on its store is kept: the sweep copies its bytes to a staging key and

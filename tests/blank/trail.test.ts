@@ -51,6 +51,10 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
     $("#trail > a-write").getAttribute("target"),
   ]).toEqual(["Root", "via Writer", "1"]);
 
+  await until(
+    () => (db.query<{ tried: string | null }, []>(`select tried from assembly where id = 1`).get() ?? {}).tried,
+    "the assembly trial",
+  );
   // a Try frame copy starts with an empty trail and writes inside it never touch the live trail
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);

@@ -1,7 +1,8 @@
 // The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-component` (`an-item.js`) is run,
-// once, with `catboat` (all of `catboat/thing`, `catboat/route`, `catboat/said` and `catboat/qr`) in reach, and once the web components it
-// imports from have run, with what they export (`catboat/script`). What the page holds is a web component's: the
+// once, with `catboat` (all of `catboat/thing`, `catboat/route`, `catboat/said` and `catboat/qr`) in reach, after the
+// web components it imports from, with what they export (`catboat/script`), once every one the plan (`a-plan`) names
+// has come, as modules run (docs/blank-spec.md, section 3). What the page holds is a web component's: the
 // page at `/` places `<home-page>` and the page at `/customer` places `<customer-page>`, before the doc that holds
 // the code, and whichever web component defines it draws what the page holds, as the body's own. An `a-migration`
 // (`lists.sql`) is the store's, and drawn as nothing. The last assembly approved, for a day after (`a-change`), is
@@ -16,11 +17,108 @@ import * as thing from "./thing.ts";
 /** What a web component's script has in reach, as `catboat`. */
 const catboat = { ...thing, ...route, ...said, ...qr };
 
-/** What has been run, by name: a browser can't take back what it ran, or name an element twice. */
+/** What has been settled, by name, in order, with its code (for reload checks), and those that actually ran. */
 const ran = new Map<string, string>();
-/** What each script that has run exports, by its name; and those waiting for one they import from to run. */
+const executed: string[] = [];
+/** What each script that has run exports, by its name; and each that failed, so what imports from it doesn't run. */
 const made = new Map<string, Record<string, unknown>>();
-const waiting = new Map<string, () => void>();
+const failed = new Set<string>();
+/** The plan (`a-plan`): each script's name, in its place, and the assembly its code is from. */
+let plan: [string, number][] | undefined;
+/** Each script on the page, by its name. */
+const scripts = new Map<string, Part>();
+/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
+let reloading = false;
+
+/** The scripts the page has actually run, in the order it ran them: what Try shows. */
+export const order = () => [...executed];
+
+/** The order scripts run in, as modules run (docs/blank-spec.md, section 3): each in its place, after what it imports,
+ * in the order it imports them, and each once. One in a circle of imports is said with the names in it. */
+function sequence(names: string[], imports: (name: string) => string[]) {
+  const runs: string[] = [];
+  const circles = new Map<string, string>();
+  const path: string[] = [];
+  const visit = (name: string) => {
+    if (runs.includes(name) || !names.includes(name)) return;
+    const at = path.indexOf(name);
+    if (at >= 0) {
+      const circle = [...path.slice(at), name].join(" imports from ");
+      for (const there of path.slice(at)) circles.set(there, circle);
+      return;
+    }
+    path.push(name);
+    for (const there of imports(name)) visit(there);
+    path.pop();
+    runs.push(name);
+  };
+  for (const name of names) visit(name);
+  return { runs, circles };
+}
+
+/** Run what the plan says, once every script it names has come with the code it names: if what ran so far is how the
+ * plan begins, unchanged, the rest, in order; if not (a script replaced, taken away, or imported in another order),
+ * the page is loaded again, once, and runs nothing of it first (todo 224). */
+function settle() {
+  if (!plan || reloading) return;
+  const code = new Map<string, string>();
+  for (const [name, from] of plan) {
+    const it = scripts.get(name)?.getAttribute("code");
+    if (it == null || scripts.get(name)!.getAttribute("assembly") !== String(from)) return;
+    code.set(name, it);
+  }
+  const read = new Map<string, Script | Error>();
+  for (const [name, text] of code)
+    try {
+      read.set(name, script(text));
+    } catch (e) {
+      read.set(name, e as Error);
+    }
+  const from = (name: string) => {
+    const it = read.get(name)!;
+    return it instanceof Error ? [] : it.from;
+  };
+  const { runs: next, circles } = sequence([...code.keys()], from);
+  const had = [...ran];
+  if (had.some(([name, text], i) => next[i] !== name || code.get(name) !== text)) {
+    reloading = true;
+    return location.reload();
+  }
+  for (const name of next.slice(had.length)) {
+    ran.set(name, code.get(name)!);
+    const it = read.get(name)!;
+    const missing = from(name).find((there) => !code.has(there));
+    const down = from(name).find((there) => failed.has(there));
+    if (it instanceof Error) fault(name, it);
+    else if (circles.has(name)) fault(name, new Error(`${circles.get(name)}, in a circle: none of them runs`));
+    else if (missing) fault(name, new Error(`it imports from ${missing}, and there is no such web component`));
+    else if (down) fault(name, new Error(`it imports from ${down}, which failed`));
+    else
+      try {
+        const given = it.given.map(({ from, name: there }) => {
+          const theirs = made.get(from)!;
+          if (!(there in theirs)) throw new Error(`${from} exports no ${there}`);
+          return theirs[there];
+        });
+        const names = it.given.map((g) => g.as);
+        executed.push(name);
+        made.set(name, new Function("catboat", ...names, `${it.body}\n//# sourceURL=${name}`)(catboat, ...given));
+      } catch (e) {
+        fault(name, e);
+      }
+  }
+}
+
+/** Said where a refusal is, by the script of that name, and in the console under its name, for whoever wrote it. */
+function fault(name: string, e: unknown) {
+  failed.add(name);
+  console.error(name, e);
+  scripts
+    .get(name)!
+    .dispatchEvent(
+      new CustomEvent("no", { detail: `${name}: ${e instanceof Error ? e.message : String(e)}`, bubbles: true }),
+    );
+}
 
 /** The element the page is drawn by: named for its path, `home-page` at `/`, `customer-page` at `/customer`. A
  * frame that tries an assembly is told which page it is (`data-page`: a frame's own address is none). */
@@ -31,9 +129,9 @@ export function page() {
 
 /** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */
 export class Part extends HTMLElement {
-  static observedAttributes = ["code"];
-  /** What it has put in the page, and the code that was. */
-  #made: ChildNode[] = [];
+  static observedAttributes = ["code", "assembly"];
+  /** A style's sheet, and the code that was drawn. */
+  #sheet?: HTMLStyleElement;
   #drawn?: string;
 
   connectedCallback() {
@@ -47,71 +145,48 @@ export class Part extends HTMLElement {
     }
     this.draw();
   }
-  disconnectedCallback() {
-    for (const node of this.#made.splice(0)) node.remove();
-    this.#drawn = undefined;
-  }
   attributeChangedCallback() {
     if (this.isConnected) this.draw();
   }
+  disconnectedCallback() {
+    const name = this.getAttribute("key") ?? "";
+    if (scripts.get(name) === this) scripts.delete(name);
+  }
   draw() {
     const name = this.getAttribute("key") ?? "";
+    // a script is run as the plan says, once every one it names has come (todo 223)
+    if (name.endsWith(".js")) {
+      scripts.set(name, this);
+      return settle();
+    }
     const code = this.getAttribute("code");
     // a thing is put in its doc before it is told what it holds: until then there is nothing to draw
-    if (code == null || code === this.#drawn || !/\.(css|js)$/.test(name)) return;
+    if (code == null || code === this.#drawn || !name.endsWith(".css")) return;
     this.#drawn = code;
-    if (name.endsWith(".js")) return this.run(name, code);
-    // a style changed where it stands, so it comes where it did among the others (review 019)
-    if (this.#made[0]) return void (this.#made[0].textContent = renamed(code));
-    const made = Object.assign(document.createElement("style"), { textContent: renamed(code) });
-    this.#made = [made];
-    this.closest("catboat-doc")!.before(made);
-  }
-  /** Run it. What ran before under its name can't be taken back: the page is loaded again, and runs this. */
-  run(name: string, code: string) {
-    if (ran.get(name) === code) return;
-    if (ran.has(name)) {
-      reloading = true;
-      return location.reload();
-    }
-    ran.set(name, code);
-    let it: Script;
-    try {
-      it = script(code);
-    } catch (e) {
-      return this.#fault(name, e);
-    }
-    const go = () => {
-      if (!it.from.every((there) => made.has(there))) return waiting.set(name, go);
-      waiting.delete(name);
-      try {
-        const given = it.given.map(({ from, name: there }) => {
-          const theirs = made.get(from)!;
-          if (!(there in theirs)) throw new Error(`${from} exports no ${there}`);
-          return theirs[there];
-        });
-        const names = it.given.map((g) => g.as);
-        made.set(name, new Function("catboat", ...names, `${it.body}\n//# sourceURL=${name}`)(catboat, ...given));
-      } catch (e) {
-        // what imports from it is told so, not left waiting
-        made.set(name, {});
-        this.#fault(name, e);
-      }
-      // each still waiting: one that ran as another did isn't run again
-      for (const [there, next] of [...waiting]) if (waiting.has(there)) next();
-    };
-    go();
-  }
-  /** Said where a refusal is, and in the console under its name, for whoever wrote it. */
-  #fault(name: string, e: unknown) {
-    console.error(name, e);
-    this.dispatchEvent(new CustomEvent("no", { detail: `${name}: ${(e as Error).message}`, bubbles: true }));
+    // its sheet is inside it, so the sheets stand in the doc's order, however its things are moved (review 041); a
+    // style changed where it stands comes where it did among the others (review 019)
+    this.#sheet ??= this.appendChild(document.createElement("style"));
+    this.#sheet.textContent = renamed(code);
   }
 }
 for (const kind of ["a-style", "a-component"]) catboat.define(kind, class extends Part {});
 
-/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
-let reloading = false;
+/** The plan of the scripts, as the code doc says it: each name, in its place, and the assembly its code is from. */
+catboat.define(
+  "a-plan",
+  class extends HTMLElement {
+    static observedAttributes = ["scripts"];
+    connectedCallback() {
+      this.attributeChangedCallback();
+    }
+    attributeChangedCallback() {
+      const said = this.getAttribute("scripts");
+      if (!this.isConnected || said == null) return;
+      plan = JSON.parse(said);
+      settle();
+    }
+  },
+);
 
 /** Whether this browser was told it already; if not, it is now. */
 function told(notice: string) {

@@ -54,6 +54,7 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | step        | a change to the store's tables, run once and kept with its record                                                                                                                                                                  | a whole migration                 |
 | migration   | an assembly's SQL, many statements as one: its steps, run once, and its queries, triggers and rules, run at every start                                                                                                            | a step                            |
 | code        | migrations, web components and styles, each by its name: what an assembly holds, and, approved, what is everyone's (the doc `code`)                                                                                                | the library                       |
+| plan        | the web components that are everyone's, each by its name, in its place, with the assembly its code is from, and the app's turn: one thing in `code`, by which a page runs them                                                     | SQLite's query plan               |
 | blank       | catboat with nothing of an app's own: who's in, and a page with nothing on it, where assemblies are written                                                                                                                        |                                   |
 | approve     | what only a person does, to make an assembly everyone's                                                                                                                                                                            | accept                            |
 | assembly    | the unit an app is grown from blank by: chiefly a migration, web components and a description of the change for agents, tried, approved and taken back as one                                                                      | the delta; the browser's `change` |
@@ -202,14 +203,14 @@ typing in keeps what they type until they leave it, and then shows what the doc 
 >
 > — Peter, 12 December 2026
 
-| #   | Phase                | `phase`     | Takes                                                                                     | Gives                                                                                                                                                                                                       |
-| --- | -------------------- | ----------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The app as it stands | `stands`    | blank, and every assembly approved, in turn                                               | the migrations, web components and styles that are everyone's, each by its name, and the store's tables, as SQLite keeps them                                                                               |
-| 2   | The assembly         | `assembly`  | the app as it stands, and what someone wants of it                                        | an assembly, with what it does in words: one write to `assemblies`, by a member or their agent                                                                                                              |
-| 3   | The trial            | `trial`     | the assembly                                                                              | what it did on a copy of the store, as approving it would, and at a start after it: that it runs, or how it fails, in words; the rows each table lost or gained, and the tables new                         |
-| 4   | The frame            | `frame`     | an assembly tried, and a person who asks to see it                                        | the page as it would be with it, in a frame, from a copy of the store of their own; and whether it runs there, or what failed                                                                               |
-| 5   | The approval         | `approve`   | a person's word, naming the version they were shown, of an assembly that passed its trial | in one transaction: its migration run, its steps once each and kept, its queries, triggers and rules made again; its web components and styles everyone's; and its turn; or a refusal in words, and nothing |
-| 6   | The app, again       | `app-again` | what is everyone's now                                                                    | to every open page, the web components and styles that are everyone's now; to every agent at the door, what the migrations say of the app; and every assembly waiting, tried again on them                  |
+| #   | Phase                | `phase`     | Takes                                                                                                                                                                                                        | Gives                                                                                                                                                                                                                      |
+| --- | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The app as it stands | `stands`    | blank, and every assembly approved, in turn                                                                                                                                                                  | the migrations, web components and styles that are everyone's, each by its name, and the store's tables, as SQLite keeps them                                                                                              |
+| 2   | The assembly         | `assembly`  | the app as it stands, and what someone wants of it                                                                                                                                                           | an assembly, with what it does in words, and the app's turn it was written against: one write to `assemblies`, by a member or their agent                                                                                  |
+| 3   | The trial            | `trial`     | the assembly                                                                                                                                                                                                 | what it did on a copy of the store, as approving it would, and at a start after it: that it runs, or how it fails, in words; the rows each table lost or gained, and the tables new                                        |
+| 4   | The frame            | `frame`     | an assembly tried, and a person who asks to see it                                                                                                                                                           | the page as it would be with it, in a frame, from a copy of the store of their own; and whether it runs there, or what failed, and the order its web components ran in; and that they tried that version on the app's turn |
+| 5   | The approval         | `approve`   | a person's word, naming the version they were shown and the app's turn they were shown it on, of an assembly that passed its trial and, where the app has moved past it, that they tried on the app as it is | in one transaction: its migration run, its steps once each and kept, its queries, triggers and rules made again; its web components and styles everyone's; and its turn; or a refusal in words, and nothing                |
+| 6   | The app, again       | `app-again` | what is everyone's now                                                                                                                                                                                       | to every open page, the web components and styles that are everyone's now, and their plan; to every agent at the door, what the migrations say of the app; and every assembly waiting, tried again on them                 |
 
 The building loop rides the runtime loop: an assembly written (2) and its approval (5) are writes to
 `assemblies` (runtime 6 to 8), and what is everyone's reaches each page by the publish of `code` (runtime 10 to
@@ -220,7 +221,12 @@ tables, web components and their styles, which the runtime loop takes of any app
 
 On the first turn it is blank. Each turn after, it is blank and every assembly approved, in the order they were
 approved: each migration, web component and style by its name, the last approved of that name, and the
-store's tables as SQLite keeps them. It is read as `code`, by whoever would write the next assembly.
+store's tables as SQLite keeps them. Its styles, then its web components, stand in the order their names came in,
+and by name within a turn, unless the assembly gave their order: one replaced keeps its place, one taken away and
+written again comes in anew, and one taken back is where it stood. Its migrations are run by name. It is read as
+`code`, by whoever would write the next assembly, with its plan; and every page, however long it has been open, is
+drawn in that order, and runs its web components as modules run: each in its place, after what it imports, in the
+order it imports them, and each once.
 
 ### 2. The assembly
 
@@ -236,11 +242,15 @@ by its name:
   web component that defines it draws what the page holds.
 - **a style** (`lists.css`), for how the page looks.
 
-It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it.
-Written again, it is the same assembly, a version on; only whoever wrote it writes it again or takes it away. A name
+It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it, and
+the app's turn it was written against (the last turn approved, 0 on blank). It is known by a number never given
+to another, though it is taken away. Written again, it is the same assembly, a version on, written against the app
+as it is then; only whoever wrote it writes it again or takes it away. Beside it is said what it adds, replaces
+(and what the assembly it replaces says), takes away and runs once, and what of its names has changed since it was
+written. A name
 given nothing (`""`) is taken from what is everyone's when it is approved. It is on nobody's page until it is
 approved. The last assembly approved is taken back by an assembly that puts back what was everyone's before it,
-approved as any is; what its steps made of the tables stays. There is none to take back until one is approved,
+each name where it stood, approved as any is; what its steps made of the tables stays. There is none to take back until one is approved,
 and one that had only steps is not taken back.
 
 ### 3. The trial
@@ -266,20 +276,28 @@ A person who asks sees the page as it would be with the assembly, in a frame wit
 own page. The frame's websocket is the page holding it, and the server answers it from a copy of the store of that
 page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
 copy; who's in is read there, and not written, and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
-or what failed.
+or what failed, a doc refused included, and the order its web components ran in. The copy made, the store keeps that this person tried this version on the app's turn. Another
+approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is
+answered no until it is tried again, on a copy of the app as it is. Written again while the frame is open, it is
+tried again so.
 
 ### 5. The approval
 
 Only a person approves, never an agent, and which person is the app's to say, by a view of its own (`approvers`). The
-approval names the version it was shown, and one written since is refused, as is one that failed its trial. In one
+approval names the version it was shown and the app's turn it was shown on: one written since is refused, as is one
+shown before another was approved, and one that failed its trial. One the app has moved past since it was written
+is approved only by a person who has tried it, in a frame, on the app as it is (4). Two approving on one turn, one
+is approved and the other refused. In one
 transaction, its migration is run: its steps, each once and kept with its record, and its queries, triggers and
 rules made again. Its web components and styles become everyone's, in its turn. Any of it failing is a
 refusal in words, and none of it is done.
 
 ### 6. The app, again
 
-Every open page has what is everyone's now: its styles change where they stand, a new web component runs where it
-is, and a changed one by loading the page again. An agent at the door reads what its migrations say of the app as
+Every open page has what is everyone's now: its styles change where they stand, and a new style comes after the
+rest, as a page opened now has them. Once the plan and every web component it names have come, a page whose web
+components run so far as the plan begins, unchanged, runs the rest, in order; any other (one replaced, taken away,
+or imported in another order) is loaded again, once, and runs none of it first. An agent at the door reads what its migrations say of the app as
 any doc (runtime 2). Every assembly waiting is tried again (3) on what is everyone's
 now, and the app as it stands (1) is the app the next assembly is written against.
 

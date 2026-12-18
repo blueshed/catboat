@@ -66,7 +66,11 @@ export function enter(url: string) {
 
   // happy-dom upgrades pre-existing custom elements without calling attributeChangedCallback for observed attributes
   const define = customElements.define.bind(customElements);
+  // and it keeps the elements waiting to be upgraded newest first, so it upgrades them in reverse: a browser upgrades
+  // them in the page's order (where an order of styles and scripts is the page's, todo 222)
+  const waiting = Object.getOwnPropertySymbols(customElements).find((s) => s.description === "callbacks");
   customElements.define = (name, kind, options) => {
+    (customElements as unknown as Record<symbol, Map<string, unknown[]>>)[waiting!]?.get(name)?.reverse();
     define(name, kind, options);
     const observed = (kind as unknown as { observedAttributes?: string[] }).observedAttributes ?? [];
     for (const el of document.querySelectorAll(name))
@@ -87,6 +91,19 @@ export async function leave() {
   globalThis.WebSocket = Native;
   await GlobalRegistrator.unregister();
   if (asked.length) throw new Error(`the page asked by ${asked.join(", ")}: it asks in a <dialog> of its own`);
+}
+
+/** The page loaded again, as a browser does it: a window of its own, its body as the server gives it, and its script
+ * (`entry`) run anew, bundled, so nothing that ran on the page before is kept. An open page is loaded again where
+ * what ran can't be taken back (todo 224); a test's modules are run once, so the page's are bundled here. */
+export async function loaded(url: string, entry: string) {
+  const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "iife" });
+  const script = await built.outputs[0]!.text();
+  await leave();
+  enter(url);
+  const html = await (await fetch(url, { headers: { cookie: `link=${browser.link}` } })).text();
+  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
+  new Function(script)();
 }
 
 /** Wait until it's so: a page hears by a socket, a moment after it asks. */

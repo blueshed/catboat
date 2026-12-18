@@ -16,6 +16,9 @@ work in this repo, and the gate, are `CLAUDE.md`'s. Northwind (`examples/northwi
 
 ## The steps
 
+For a new activity or a change to who can do or see what, use [Modelling a CatBoat app](../modelling-catboat/SKILL.md)
+to work out the stories and the docs for the map.
+
 Copy this, and tick each step as it passes:
 
 ```
@@ -63,5 +66,5 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
 - **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): things holding things, a move and an
   event, what is said once, a phone.
 
-Blank's door serves the query, writes, elements, page and patterns references to an agent writing an assembly,
-after `src/assemblies.md`: write them for a reader who has only the door.
+Blank's door serves `src/assemblies.md` in `read_skill`, and the `modelling-catboat` skill and the query, writes,
+elements, page and patterns references by name (`modelling`, `query`…): write them for a reader who has only the door.

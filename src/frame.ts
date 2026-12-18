@@ -3,9 +3,9 @@
 // marked as the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the
 // assembly made, and its docs and their elements are catboat's as anywhere.
 import "./relay.ts";
-import "./catboat-doc.ts";
+import { CatboatDoc } from "./catboat-doc.ts";
 import "./said.ts";
-import { Part } from "./code.ts";
+import { order, Part } from "./code.ts";
 import "./the-members.ts";
 
 // A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
@@ -19,8 +19,8 @@ addEventListener("click", (e) => {
 });
 
 // What fails as the page runs with the assembly: a script that throws, a promise refused, a web component that
-// won't run. Once every doc it opened is said whole, and then at the page's first idle, it is said to the assembly: it
-// runs, or what failed. Nothing said means the page never got so far.
+// won't run, a doc refused (its copy gone: review 041). Once every doc it opened is said whole, and then at the page's first idle, it is said to the assembly: it
+// runs, or what failed, and the order its scripts ran in. Nothing said means the page never got so far.
 const failed: string[] = [];
 addEventListener("error", (e) => {
   const { message, filename } = e as ErrorEvent;
@@ -32,7 +32,10 @@ addEventListener("unhandledrejection", (e) => {
   const why = (e as PromiseRejectionEvent).reason;
   failed.push(String(why?.message ?? why));
 });
-addEventListener("no", (e) => e.target instanceof Part && failed.push((e as CustomEvent).detail));
+addEventListener(
+  "no",
+  (e) => (e.target instanceof Part || e.target instanceof CatboatDoc) && failed.push((e as CustomEvent).detail),
+);
 let said = false;
 const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
 addEventListener("opened", () =>
@@ -42,6 +45,6 @@ addEventListener("opened", () =>
     // each once, and how often, as one thing that fails for every row it draws is one fault
     const times = new Map<string, number>();
     for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
-    parent.postMessage({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)) }, "*");
+    parent.postMessage({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: order() }, "*");
   }),
 );

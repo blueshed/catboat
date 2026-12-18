@@ -14,7 +14,7 @@ import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
-import { browser, enter, leave, part, sockets, type, until } from "../dom.ts";
+import { browser, enter, leave, loaded, part, sockets, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
@@ -34,15 +34,23 @@ async function agent(name: string, args: object) {
   });
   return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
 }
+/** The page loaded again, where it was. */
+const again = () =>
+  loaded(`http://localhost:${server.port}/${location.hash}`, `${import.meta.dir}/../../examples/blank/page.ts`);
 /** An assembly written through the door is answered before it is tried: read again a moment after, as an agent
  * does, it says what it did. */
 async function tried(told: string) {
   type Said = { key: number; fields: { tried: string | null } };
   const [written] = JSON.parse(told) as [Said];
   expect(written.fields.tried).toBeNull();
-  await Bun.sleep(5);
-  return (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find((a) => a.key === written.key)!
-    .fields.tried;
+  for (let i = 0; i < 200; i++) {
+    const got = (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find(
+      (a) => a.key === written.key,
+    )?.fields.tried;
+    if (got != null) return got;
+    await Bun.sleep(5);
+  }
+  throw new Error("timed out waiting for assembly trial");
 }
 
 beforeAll(async () => {
@@ -134,6 +142,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   ]);
   expect(db.query(`select 1 from sqlite_master where name = 'trail_entry'`).get()).toBeNull();
   expect($("#new-list")).toBeNull();
+  await until(() => part($("an-assembly"), "tried").textContent, "tried on page");
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
@@ -158,7 +167,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // invited from the corner, before the page has anything else
   type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
-  const theirs = (me: number) => mine(me, "code").filter((v) => v.kind !== "a-table" && v.kind !== "a-change");
+  const theirs = (me: number) => mine(me, "code").filter((v) => !["a-table", "a-change", "a-plan"].includes(v.kind));
   expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
   // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
@@ -201,12 +210,14 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle. Its doc views",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
-  // is loaded again to run it (a browser does; here, it is asked for)
+  // is loaded again to run it, once, and runs none of it first (todo 224)
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#assemblies > an-assembly"), "approve").click();
-  await until(() => !$("#assemblies > an-assembly") && customElements.get("an-aisle"), "aisles, approved");
-  expect(reload).toHaveBeenCalledTimes(1);
+  await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, "aisles, approved");
+  expect([reload.mock.calls.length, customElements.get("an-aisle")]).toEqual([1, undefined]);
   reload.mockRestore();
+  await again();
+  await until(() => customElements.get("an-aisle") && $("#list > an-item"), "the page, loaded again");
   // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it
   const milk = $("#list > an-item");
   s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { aisle: "dairy" } });
@@ -251,12 +262,15 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   ).toContain("an-aisle.js");
   // lists written again takes aisles off the page, and aisles written again puts them back: its step ran once,
   // and isn't in it again; milk is still in its aisle
+  // each replaces what ran, so the page is loaded again
   const approved = async (told: string, what: string) => {
     expect(await tried(told)).toStartWith("It runs on a copy of the store");
-    const again = spyOn(location, "reload").mockImplementation(() => {});
+    const reload = spyOn(location, "reload").mockImplementation(() => {});
     part($("#assemblies > an-assembly"), "approve").click();
-    await until(() => !$("#assemblies > an-assembly"), what);
-    again.mockRestore();
+    await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, what);
+    reload.mockRestore();
+    await again();
+    await until(() => $("#assemblies-btn"), "the page, loaded again");
   };
   await approved(await write(door), "lists, again");
   expect(JSON.stringify(mine(1, "list/1"))).not.toContain("an-aisle");
@@ -529,7 +543,7 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   while ((await ask(pass)) !== 401) await Bun.sleep(5);
 
   // approved, a leaflet a member puts there is anyone's, whatever they come with; taken away, it is nobody's
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: fields.version } });
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: fields.version, seen: fields.turn } });
   expect(await ask()).toBe(401);
   s.write(1, { doc: "library", kind: "a-resource", fields: { file, name: "Autumn term" } });
   expect((await asked()).headers.get("content-disposition")).toBe(named);
