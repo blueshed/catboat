@@ -5,6 +5,15 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Fenced remote snapshot persistence (`src/snapshot.ts`, `package.json`):** Added standalone `openSnapshotStore()`
+  and `gcsObjectStore()` (`catboat/snapshot`) using Bun built-ins only (`bun:sqlite` `serialize`/`deserialize` and
+  `fetch`). Acquires an exclusive `store.lease` with a hard renewal deadline timer, lands a takeover barrier `PUT` on
+  `store.sqlite` so delayed writes from an old owner fail with 412, runs synchronous mutations on deserialized staging
+  copies before swapping `db`, handles ambiguous `PUT` outcomes with backoff retry and abort barriers (never claiming
+  rollback when unsettled), caches metadata-server OAuth tokens, and uses GCS JSON API `uploadType=multipart` with
+  `ifGenerationMatch` and `metadata.opId`. Added `tests/core/snapshot.test.ts`; wiring into `write`, `sign-in`,
+  `files`, and assembly approval is tracked in todo 297.
+
 - **Shared Preview + MCP trial ID (`src/catboat.ts`, `src/assemblies.ts`, `src/mcp.ts`, `src/an-assembly.ts`, `src/app.ts`, `src/page.css`, `examples/blank/server.ts`):**
   Added an optional `relay` callback on `catboat()` (replacing `server.publish`) and exposed `s.current(ws)`. Active
   Preview copies now carry a UUID `trial` ID shown in a collapsible `Agent` disclosure in the preview bar (stripped

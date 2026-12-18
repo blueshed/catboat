@@ -37,6 +37,7 @@
     "./mcp": "./src/mcp.ts",
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
+    "./snapshot": "./src/snapshot.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
     "./sign-in": "./src/sign-in.ts",
