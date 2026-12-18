@@ -42,7 +42,7 @@ An app's own link (a customer's, a guest's) belongs to a who that isn't a member
   `encrypt(lower(hex(randomblob(16))))` (in an encrypted store, temp triggers refuse plaintext writes to every table
   behind `link`).
 - Define `link (token, who, agent)` in your SQL (no `drop view if exists link` needed — catboat defines the default
-  `link` view last if your SQL didn't define one), with `agent = 0` for guest links so they never open `/mcp/:link`:
+  `link` view last if your SQL didn't define one), with `agent = 0` for guest links so they never open `/mcp/:token`:
 
 ```sql
 create view link (token, who, agent) as
@@ -51,8 +51,8 @@ union all
 select token, 'customer/' || id, 0 from customer;
 ```
 
-- Its who is `customer/VINET`. Give it docs of its own (Northwind's `customer`), and a page that carries its
-  link (`carried: true`).
+- Its who is `customer/VINET`. Give it docs of its own (Northwind's `customer`), and a guest page that carries its
+  link (`guest: true`).
 - Say a link with `decrypt(token)`: `'/customer?link=' || decrypt(c.token)`.
 - Tell an agent no link by checking `agent`, never by pattern-matching `who`: `'path', iif(u.agent, null, …)`.
 - No link is `anyone`'s, the who a public file is said to ([query](query.md#a-docs-view)): one said to be opens nothing.

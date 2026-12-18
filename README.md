@@ -98,7 +98,7 @@ assemblies, each a migration, web components and a description of the change for
   synced over WebSockets.
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
   sign-up forms. Optional at-rest link encryption via `LINK_KEY`.
-- **First-class AI agents (MCP).** Every app exposes a stateless MCP endpoint (`/mcp/<token>`). Agents
+- **First-class AI agents (MCP).** Any app can expose a stateless MCP endpoint (`/mcp/<token>`) via `app(..., { mcp })`. Agents
   read and write through the exact same SQL rules as humans, but cannot see private links, invite
   members, or approve assemblies.
 - **Apps grown live, an assembly at a time.** With assemblies kept in the store (`catboat/assemblies`), an agent

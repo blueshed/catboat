@@ -61,13 +61,13 @@ export function every<T extends Held>(list: T[], into: [T, Split][] = []): [T, S
 }
 
 /** Its element's attributes: its `key`, and each of its own fields (`split`) that says something as `data-<field>`
- * (lowercased to match HTML attribute names). */
+ * (lowercased to match HTML attribute names, deduplicated last-wins so server HTML and live updates match). */
 export function attrs(key: string | number, own: Fields): [string, string][] {
-  const out: [string, string][] = [["key", String(key)]];
+  const out = new Map<string, string>([["key", String(key)]]);
   for (const [name, value] of Object.entries(own))
     if (value != null && named(name))
-      out.push([`data-${name.toLowerCase()}`, typeof value === "object" ? JSON.stringify(value) : String(value)]);
-  return out;
+      out.set(`data-${name.toLowerCase()}`, typeof value === "object" ? JSON.stringify(value) : String(value));
+  return [...out];
 }
 
 /** A thing a doc says twice, at any depth, with fields that differ: which it is would be whichever came last, so

@@ -1010,9 +1010,15 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
           return;
         }
         // a write may carry a mark of the page's own (a number): it is answered with it, done or refused, to the
-        // page alone. What changed is published, as to every page, before it is answered done
+        // page alone. What changed is published, as to every page, before it is answered done. Require explicit
+        // `fields` and known write keys so an old/malformed edit (`id`/`body`) never becomes an insert (review 055)
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
+          if (
+            !("fields" in m) ||
+            Object.keys(m).some((k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "mark")
+          )
+            throw new No("a write names doc, kind and fields (and key when editing or deleting)");
           write(me, m as Write, ws);
           if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
         } catch (e) {

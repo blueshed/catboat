@@ -128,6 +128,9 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "a-share.js",
     "home-page.js",
   ]);
+  // review 055, finding 3: blank's avatar owns member & agent-link invitations, so neither form survives into Lists' home-page.js
+  expect(code["home-page.js"]).not.toContain("new-member");
+  expect(code["home-page.js"]).not.toContain("new-link");
   // what an agent is told of lists is all of lists' own words, its quoted names and examples with it: its
   // instructions doc
   expect(said(code["instructions.sql"])).toEqual([["lists", words]]);

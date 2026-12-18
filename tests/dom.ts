@@ -122,13 +122,39 @@ export const drawn = () => new Promise<void>((done) => queueMicrotask(done));
 export const part = <T extends HTMLElement = HTMLElement>(thing: Element | null | undefined, name: string) =>
   thing!.shadowRoot!.querySelector(`[part~="${name}"]`) as T;
 
+/** Whether a form qualifies for native HTML implicit submission on Enter (HTML §4.10.21.2): either it has an enabled
+ * submit button, or at most one text-like input control. */
+const canImplicitSubmit = (form: HTMLFormElement) => {
+  const inputs = [...form.querySelectorAll("input, button")];
+  if (
+    inputs.some(
+      (el) =>
+        !(el as HTMLButtonElement).disabled &&
+        ((el.tagName === "BUTTON" && (!el.getAttribute("type") || el.getAttribute("type") === "submit")) ||
+          (el.tagName === "INPUT" && (el.getAttribute("type") === "submit" || el.getAttribute("type") === "image"))),
+    )
+  )
+    return true;
+  const textInputs = form.querySelectorAll(
+    'input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="tel"], input[type="email"], input[type="password"], input[type="date"], input[type="month"], input[type="week"], input[type="time"], input[type="datetime-local"], input[type="number"]',
+  );
+  return textInputs.length <= 1;
+};
+
 /** Type into a field and press a key (`composing`: while a word is still being composed, as an IME does). When
- * pressing Enter (not composing) inside a `<form>`, emulates native browser implicit form submission (respecting
- * `required` / constraint validation). */
+ * pressing Enter (not composing) inside a `<form>` that qualifies for native implicit submission, emulates browser
+ * implicit form submission (respecting `required` / constraint validation). */
 export function type(field: HTMLInputElement, words: string, key = "Enter", composing = false) {
   field.value = words;
   const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: composing });
   field.dispatchEvent(e);
-  if (key === "Enter" && !composing && !e.defaultPrevented && field.form?.checkValidity())
+  if (
+    key === "Enter" &&
+    !composing &&
+    !e.defaultPrevented &&
+    field.form &&
+    canImplicitSubmit(field.form) &&
+    field.form.checkValidity()
+  )
     field.form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }

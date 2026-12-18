@@ -48,7 +48,7 @@ routes:
 ```js
 import { route } from "catboat/route";
 const beside = { order: { list: "orders", row: "an-order" }, customer: { list: "customers", row: "a-customer" } };
-route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
+route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* what goes with it */ } });
 ```
 
 - A list opens in `list`. A thing's own doc (`order/11074`) opens in `here`, with its list beside it in
@@ -66,8 +66,8 @@ route({ here, list }, "orders", beside, (doc) => { /* what goes with it */ });
 
 ## Writing, and the line of words
 
-- A form writes through its doc: `list.write("an-order", null, { customer })`. That is
-  `write(kind, key, fields)`: no key adds, `null` fields remove.
+- A form writes through its doc: `list.add("an-order", { customer })` to add, or `write(kind, key, fields)` to edit
+  (`null` fields remove).
 - `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
   refusal's words.
 - A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
@@ -100,14 +100,14 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
 - Name a thing's main action, where it has one, `part="action"` (the café's next step for an order): page.css fills
   it in the page's blue, and the app gives it its shape (its border, padding and size).
 - Hide a control from those it isn't for, by who's in:
-  `body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses { display: none; }`. The trigger still refuses
+  `body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses { display: none; }`. The trigger still refuses
   the rest. A page grown from blank does the same: who's in is in its light DOM, and in Try too. A control on a
   thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
-- A field in the page (`body > * > input`) has page.css's look; one in a thing's display starts plain, as the words
+- A field in the page (`body > * > form > input`) has page.css's look; one in a thing's display starts plain, as the words
   it is, and is the app's to draw by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
   page's own look is said where its element is, `:root:has(customer-page) { … }`: the page draws before its element,
   so nothing is inside it.
-- Mark a thing with an attribute of the page's own (`aria-current`), or a style rule where it may not be drawn
-  yet, as the router marks the open row. A drawing takes away only the attributes it drew. Never mark it with
-  a field's name: the next drawing says what the field says.
+- Mark UI state on a thing with a class (`.selected`, `.picked`) or a non-`data-*` attribute (`aria-current`), or a
+  style rule where it may not be drawn yet, as the router marks the open row. Server fields own all `data-*` attributes
+  and leave non-`data-*` attributes untouched.

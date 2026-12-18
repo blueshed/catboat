@@ -39,7 +39,7 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
   (`{"at": 105}`), and its `instead of insert` trigger does what a blow does; a log line says what came of it.
 - Never a field that isn't kept, written to make something happen (`{"attack": 1}` on a monster): an edit says
   what a thing is now, and which trigger heard it should be plain from the kind and the field.
-- A thing writes itself (`this.write(…)`); a page adds through its doc (`<catboat-doc>`'s `write(kind, null, …)`).
+- A thing writes itself (`this.write(…)`); a page adds through its doc (`<catboat-doc>`'s `add(kind, …)`).
   One thing's element doesn't write another thing: the page, which knows what a tap or a key means, writes each
   through its doc (`board.write("a-piece", key, { x, y })`).
 - A key the page listens for is its own only outside a field: read the event's `composedPath()`, not its `target`,
@@ -62,8 +62,8 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
   `where l.id >= coalesce((select id from line order by id desc limit 1 offset 49), 0)`. Never `limit` on the view's
   rows: many readers' docs may be asked together, and a limit would cut across them. A doc is sent whole to whoever
   opens it.
-- A field is never named as an HTML attribute (`hidden`, `title`, `style`, `slot`): on the element it is that
-  attribute ([The query](query.md), A thing's fields).
+- Every field maps to a lowercase `data-<field>` attribute (`key` stays `key`), so field names never collide with
+  HTML attributes (`hidden`, `title`, `style`, `slot`, or `on*`).
 
 ## The look, and a phone
 

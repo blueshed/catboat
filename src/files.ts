@@ -146,7 +146,7 @@ export type FilesOptions = {
 export function files(
   s: Catboat,
   store: Store,
-  { max = 8 * 1024 * 1024, guest = false, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
+  { max = 8 * 1024 * 1024, guest, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
 ) {
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
@@ -363,7 +363,7 @@ export function files(
       const held = given == null ? undefined : passes(s).get(given);
       const me =
         given == null
-          ? s.who(s.credential(req, guest || s.guest()))
+          ? s.who(s.credential(req, guest ?? s.guest()))
           : // what gave it gone (a link taken away, a frame closed), the pass opens nothing either
             held && held.until > Date.now() && held.holds()
             ? held.who

@@ -54,14 +54,49 @@ export type EditOptions = {
 /** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display` (todo 281). */
 const HIDDEN = `<style>[hidden]{display:none!important}</style>`;
 
+/** Report a component hook error without aborting sibling updates or hiding it from Try preview frames (review 055). */
+function fail(el: Thing, e: unknown) {
+  console.error(el.localName, e);
+  const win = el.ownerDocument.defaultView!;
+  win.dispatchEvent(new win.ErrorEvent("error", { error: e, message: e instanceof Error ? e.message : String(e) }));
+}
+
+function deliver(records: MutationRecord[]) {
+  for (const r of records) {
+    if (!r.attributeName?.startsWith("data-")) continue;
+    const thing = r.target as Thing;
+    dirty.add(thing);
+    try {
+      thing._changed(r.attributeName.slice(5), r.oldValue, thing.getAttribute(r.attributeName));
+    } catch (e) {
+      fail(thing, e);
+    }
+  }
+}
+
 /** Pending `Thing` instances to render on the current microtask batch, shared across every Thing (todo 251). */
 const dirty = new Set<Thing>();
 let scheduled = false;
 function flush() {
   scheduled = false;
+  // Drain pending mutation records first so connecting an element and immediately setting fields coalesces into
+  // a single render (review 055, finding 5).
+  const drained = new Set<MutationObserver>();
+  for (const el of dirty) {
+    const obs = observers.get(el.ownerDocument.defaultView!);
+    if (obs && !drained.has(obs)) {
+      drained.add(obs);
+      deliver(obs.takeRecords());
+    }
+  }
   for (const el of dirty) {
     dirty.delete(el);
-    if (el.isConnected) el._render();
+    if (!el.isConnected) continue;
+    try {
+      el._render();
+    } catch (e) {
+      fail(el, e);
+    }
   }
 }
 function schedule(el: Thing) {
@@ -80,12 +115,7 @@ function observerFor(el: Thing) {
   let obs = observers.get(win);
   if (!obs) {
     obs = new win.MutationObserver((records) => {
-      for (const r of records) {
-        if (!r.attributeName?.startsWith("data-")) continue;
-        const thing = r.target as Thing;
-        thing._changed(r.attributeName.slice(5), r.oldValue, thing.getAttribute(r.attributeName));
-        dirty.add(thing);
-      }
+      deliver(records);
       if (dirty.size) flush();
     });
     observers.set(win, obs);

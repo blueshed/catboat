@@ -271,11 +271,11 @@ everyone below me in a tree of bosses (a recursive view, as Northwind's below); 
 
 ## 0.4.0 Stage 7 — Shared `MutationObserver` vs `attributeChangedCallback` (todo 251)
 
-Measured in real headless Google Chrome (applying a 1,000-thing × 3-field delta after initial mount, median across 10 runs after warmup):
+Measured in real headless Google Chrome via `bun tests/bench/observer.ts` (applying a 1,000-thing × 3-field delta after initial mount, median across 10 rounds; each round batches all 3 attribute updates into exactly 1,000 renders):
 
-| Things on page | Old `attributeChangedCallback` (mount / delta) | Shared `MutationObserver` (mount / delta) | Ratio (delta) |
-| -------------: | ---------------------------------------------: | ----------------------------------------: | ------------: |
-|          1,000 |                               1.1 ms / 30.5 ms |                          1.5 ms / 29.9 ms |         0.98× |
-|          5,000 |                               5.0 ms / 30.0 ms |                          5.9 ms / 29.6 ms |         0.99× |
+| Things on page | Old `attributeChangedCallback` (mount / delta / renders) | Shared `MutationObserver` (mount / delta / renders) | Ratio (delta) |
+| -------------: | -------------------------------------------------------: | --------------------------------------------------: | ------------: |
+|          1,000 |                     1.4 ms / 30.3 ms (1,000 / 1,000/rnd) |                1.7 ms / 29.5 ms (1,000 / 1,000/rnd) |         0.97× |
+|          5,000 |                     5.0 ms / 30.0 ms (5,000 / 1,000/rnd) |                5.9 ms / 29.9 ms (5,000 / 1,000/rnd) |         1.00× |
 
 Well under the 1.5× ceiling at both 1,000 and 5,000 elements.

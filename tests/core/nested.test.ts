@@ -384,3 +384,31 @@ test("a thing inside another asks where it stands, by its own kind and key", () 
   const [kind, key, fields, by] = asked[0] as unknown[];
   expect([kind, key, fields, by === milk, asked.length]).toEqual(["an-item", "1", { text: "skimmed" }, true, 1]);
 });
+
+test("review 055 finding 7: case-colliding field names deduplicate identically on server HTML and live DOM", async () => {
+  const { attrs } = await import("../../src/attrs.ts");
+  expect(attrs(1, { Title: "A", title: "B" })).toEqual([
+    ["key", "1"],
+    ["data-title", "B"],
+  ]);
+  const caseDb = new Database(":memory:");
+  members(
+    caseDb,
+    `create view doc_case (who, doc, kind, key, fields) as
+      select 1, 'case', 'a-card', 1, json_object('Title', 'A', 'title', 'B')`,
+    { root: "foo" },
+  );
+  const cs = catboat(caseDb);
+  const srv = Bun.serve({
+    port: 0,
+    routes: { ...cs.page("/", () => new Response(`<catboat-doc doc="case"></catboat-doc>`)), ...cs.routes },
+    websocket: cs.websocket,
+  });
+  const html = await (await fetch(`http://localhost:${srv.port}/`, { headers: { cookie: "link=foo" } })).text();
+  srv.stop(true);
+  caseDb.close();
+  expect(html).toContain(`<a-card key="1" data-title="B"></a-card>`);
+  doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: { Title: "A", title: "B" } });
+  expect(doc.querySelector(`a-card[key="1"]`)!.getAttribute("data-title")).toBe("B");
+  doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: null });
+});

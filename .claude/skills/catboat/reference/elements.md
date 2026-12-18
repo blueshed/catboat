@@ -15,8 +15,8 @@ are `fields.ts`.
 
 ## A kind's element
 
-Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts, and its
-fields are its attributes:
+Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts (with
+`[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes:
 
 ```js
 import { define, template, Thing } from "catboat/thing";
@@ -24,24 +24,22 @@ import { money, to } from "./fields.js";
 
 const display = template(`<a part="open"><span part="words"></span><span part="figure"></span></a>`);
 export class ASum extends Thing {
-  static observedAttributes = ["employee", "name", "total"];
   constructor() { super(display); }
   render() {
-    this.$("open").href = to(`employee/${this.getAttribute("employee")}`);
-    this.$("words").textContent = this.getAttribute("name");
-    this.$("figure").textContent = money(this.getAttribute("total"));
+    this.$("open").href = to(`employee/${this.field("employee")}`);
+    this.$("words").textContent = this.field("name") ?? "";
+    this.$("figure").textContent = money(this.field("total"));
   }
 }
 define("a-sum", ASum);
 ```
 
-- List every field it draws in `observedAttributes`, and `key` where it uses its key. A field not listed never
-  draws it again.
-- `render()` draws it from its attributes, once after all that change together: a line told its qty and its
-  subtotal draws once. Override `render`, not `attributeChangedCallback`.
-- An element that needs the change itself (which attribute, what it was) overrides
-  `attributeChangedCallback(name, was, now)` and calls `super.attributeChangedCallback()` first, as
-  `<a-member>` does.
+- Do not declare `observedAttributes`: one shared `MutationObserver` watches every connected `Thing` for any
+  `data-*` attribute change automatically.
+- `render()` draws it from its `data-*` attributes, once per microtask batch after all that change together: a line
+  told its qty and its subtotal draws once. Override `render()`, not `attributeChangedCallback`.
+- An element that needs the change itself (which field, what it was, what it is now) overrides
+  `changed(name, was, now)`, as `<a-member>` does.
 - Off the page, it doesn't draw: it is in no doc. It draws when it is put on the page. An element with its
   own `connectedCallback` calls `super.connectedCallback()` first, as `<a-member>` does.
 - `this.$("words")` is a part of its display, by name: one name among the part's (`part="does drop"` is
@@ -53,12 +51,14 @@ define("a-sum", ASum);
 
 ## From fields to element
 
-- Each of its fields is an attribute, as text. Read a truth as `this.yes("open")` (it says `1`: `"0"` is text,
-  and true) and a number as `this.number("qty")` (null where it says nothing).
-- Its key is its `key` attribute.
-- A field that is null or absent has no attribute: read `this.getAttribute(k) ?? …`. Each drawing takes away an
-  attribute it drew that its fields no longer say, and leaves any other: the page's, or the element's own.
-- An object or a list that isn't things is JSON text: `JSON.parse(this.getAttribute("shippers") ?? "[]")`.
+- Each of its fields is a lowercase `data-<field>` attribute, as text. Read text with `this.field("name")` (returns
+  `string | null`), a truth as `this.yes("open")` (it says `1`: `"0"` is text, and true), and a number as
+  `this.number("qty")` (`null` where it says nothing).
+- Its identity stays on the `key` attribute (`this.getAttribute("key")`).
+- A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. Each update removes any stale
+  `data-*` attribute no longer in the thing's fields and leaves every non-`data-*` attribute (classes, `style`,
+  `hidden`, `key`) untouched.
+- An object or a list that isn't things is JSON text: `JSON.parse(this.field("shippers") ?? "[]")`.
 - A thing it holds (or a growing, item-edited list) is a child element, drawn by its own element, shown with `<slot>`
   (unseen without).
 
@@ -66,16 +66,15 @@ define("a-sum", ASum);
 
 - `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone is typing in it.
   When they leave the input, it shows what the doc says.
-- `this.names(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
-  number. Return writes; Escape puts it back. What isn't one writes nothing. Both are `this.edits(input, name, read,
-  shown)`: what the input says is `read` (`undefined` writes nothing, `null` empties the field), and what the doc says
-  is `shown` in it.
-- `this.named(input, mine, name)` shows a name, read-only unless `mine`.
+- `this.setName(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
+  number. Return writes; Escape puts it back. What isn't one writes nothing. Both are
+  `this.edits({ field, name, read, shown })`: what the input says is `read` (`undefined` writes nothing, `null`
+  empties the field), and what the doc says is `shown` in it.
+- `this.nameOf(input, mine, name)` shows a name, read-only unless `mine`.
 - Northwind's `Fields` does this for a form of inputs: `field(key, label, as)` in the display, and
   `this.fill(mine)` in `render`, each input by `this.edits`. Money is typed in dollars and written in cents.
-- `typed(input, write)` (`catboat/thing`) adds what's typed, on Return: `write` is given the words and answers the
-  write, and the input is emptied once it is done (`sent`). `typed($("new-list"), (name) => lists.write("a-list", null,
-  { name }))`.
+- Text entry uses a native HTML `<form>` with `required` inputs, a `submit` listener reading `FormData`, and
+  `sent(doc.add("a-list", { name }), input)` to clear the input once the write succeeds.
 
 ## Writing, and asking first
 
@@ -106,9 +105,9 @@ doc says to them: a field such as `mine` or `open`, said in the view for each wh
 by the element's attribute, in the stylesheet:
 
 ```css
-an-order-line:not([open="1"])::part(drop) { display: none; }
+an-order-line:not([data-open="1"])::part(drop) { display: none; }
 ```
 
-Not by `hidden`: page.css gives each `does` part its `display`, which `hidden` doesn't
-override. Grey a field in the element, `input.readOnly = !this.yes("open")`. A refusal is for what slips past,
-never for what the page offered.
+`Thing`'s shadow root also enforces `[hidden] { display: none !important }`, so `part.hidden = true` works on any
+part even when a stylesheet gives it a `display`. Grey a field in the element, `input.readOnly = !this.yes("open")`.
+A refusal is for what slips past, never for what the page offered.

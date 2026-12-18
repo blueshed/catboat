@@ -350,3 +350,85 @@ test("todo 177: an inline edit holds its value while the write is in flight, acr
 
   el.remove();
 });
+
+test("review 055 finding 5: throwing hooks isolate per component and connect + sync field writes coalesce to one render", async () => {
+  const { Thing, define, template } = await import("catboat/thing");
+  let siblingChanged = 0;
+  let siblingRenders = 0;
+  class Flaky extends Thing {
+    constructor() {
+      super(template(`<span part="v"></span>`));
+    }
+    protected override changed(name: string) {
+      if (this.field("boom") === "changed" && name === "x") throw new Error("changed boom");
+    }
+    protected override render() {
+      if (this.field("boom") === "render") throw new Error("render boom");
+      if (this.field("boom") === "nonerror") throw "string boom";
+      this.$("v").textContent = this.field("x") ?? "";
+    }
+  }
+  class Sibling extends Thing {
+    renders = 0;
+    constructor() {
+      super(template(`<span part="v"></span>`));
+    }
+    protected override changed(name: string) {
+      if (name === "x") siblingChanged++;
+    }
+    protected override render() {
+      this.renders++;
+      siblingRenders++;
+      this.$("v").textContent = this.field("x") ?? "";
+    }
+  }
+  define("a-flaky", Flaky);
+  define("a-sibling", Sibling);
+
+  const errors: string[] = [];
+  const onError = (e: Event) => errors.push((e as ErrorEvent).message);
+  addEventListener("error", onError);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    // Connect + synchronous attribute writes coalesce into a single render
+    const fresh = document.createElement("a-sibling") as Sibling;
+    document.body.append(fresh);
+    fresh.setAttribute("data-x", "one");
+    fresh.setAttribute("data-y", "two");
+    await drawn();
+    expect([fresh.renders, part(fresh, "v").textContent]).toEqual([1, "one"]);
+
+    // Throwing in changed() and render() does not block a sibling's changed() or render()
+    const badChange = document.createElement("a-flaky");
+    badChange.setAttribute("data-boom", "changed");
+    const badRender = document.createElement("a-flaky");
+    badRender.setAttribute("data-boom", "render");
+    const badStr = document.createElement("a-flaky");
+    badStr.setAttribute("data-boom", "nonerror");
+    const good = document.createElement("a-sibling") as Sibling;
+    document.body.append(badChange, badRender, badStr, good);
+    await drawn();
+    expect(errors).toContain("render boom");
+    expect(errors).toContain("string boom");
+    const rendersBefore = good.renders;
+    const changedBefore = siblingChanged;
+    badChange.setAttribute("data-x", "1");
+    badRender.setAttribute("data-x", "1");
+    good.setAttribute("data-x", "ok");
+    await drawn();
+    expect(errors).toContain("changed boom");
+    expect([siblingChanged - changedBefore, good.renders - rendersBefore, part(good, "v").textContent]).toEqual([
+      1,
+      1,
+      "ok",
+    ]);
+    badChange.remove();
+    badRender.remove();
+    badStr.remove();
+    good.remove();
+    fresh.remove();
+  } finally {
+    removeEventListener("error", onError);
+    logged.mockRestore();
+  }
+});

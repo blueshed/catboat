@@ -20,7 +20,7 @@ step("northwind tables", () => {                              // tables & indexe
   db.run(SECRET ? tables : plain(tables));
   if (existing) record(db, "northwind seed");                 // existing store (even empty): never re-seed
 });
-const { s } = app(db, sql);                                  // views & triggers inside who's in, then catboat
+const { s } = app(db, sql, { mcp: words });                  // views & triggers inside who's in, then catboat + MCP
 step("northwind seed", () => {                               // a genuinely new store's rows, once
   db.run(data);
 });
@@ -28,16 +28,16 @@ Bun.serve({
   port,
   routes: {
     ...s.page("/", page, { fresh: dev }),
-    ...s.page("/customer", customerPage, { fresh: dev, carried: true }),
+    ...s.page("/customer", customerPage, { fresh: dev, guest: true }),
     ...s.routes,
-    "/mcp/:link": door(s, words),
   },
   websocket: s.websocket,
 });
 ```
 
-- `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members` and then `catboat`, both with the same
-  secret, and reads `ROOT_TOKEN` and `LINK_KEY` unless it is told them: `app(db, sql, { root, secret, said })`.
+- `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members`, then `catboat`, and optionally wires
+  `trail`, `files`, and `mcp` into `s.routes`, reading `ROOT_TOKEN` and `LINK_KEY` unless told them:
+  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp })`.
 - Run table-creation and schema-change steps (`forward`) between `database` and `app`, because they create or update
   the tables the views and triggers in `sql` read.
 - Put a genuinely new store's seed rows in a `forward` step after `app` (when `member` 1 and `encrypt()` are ready).
@@ -50,21 +50,24 @@ Bun.serve({
 
 ## Pages
 
-- `s.page(path, html, { fresh, carried })` gives the routes for one page. Each `<catboat-doc doc>` in it arrives
+- `s.page(path, html, { fresh, guest })` gives the routes for one page. Each `<catboat-doc doc>` in it arrives
   filled with that doc's things, for whoever opens it.
 - `fresh: dev` reads the page again at each request. Without it, the page is read once.
-- `carried: true` is a page opened by `?link=…`: a customer's page. It comes in by that link first, by the
-  browser's own link (its cookie) when the address has none, and never sets the cookie. It has its own websocket and sends no referrer.
+- `guest: true` is a page opened by `?link=…`: a customer's page (`<catboat-doc guest>`). It comes in by that link
+  first, by the browser's own link (its cookie) when the address has none, and never sets the cookie. It has its own
+  websocket, sends no referrer, and automatically enables `?link=…` auth on `files()` unless overridden.
 - `s.routes` is `/in/:link` (signs a browser in by a person's link, then goes to `/`), `/out` (signs it out; POST,
-  from the page) and `/live` (the page's websocket).
+  from the page), `/live` (the page's websocket), plus `/file/:name` and `/mcp/:token` when `files` or `mcp` are passed
+  to `app()`.
 
-## The door and files
+## MCP and files
 
-- `door(s, words)`: `words` is the app's `.md` as text.
-- To keep files, spread `...files(s, store)` (the `/file/:name` route) into the routes, with `folder(path)` or a
-  bucket as the store. A file is at most 8 MiB, unless you say: `files(s, store, { max })`, in bytes, or, where
-  `blank()` starts the app, `blank(file, port, undefined, store, undefined, undefined, { max })`. Give the door
-  `paths(s)` too, so an agent can keep one: `door(s, words, paths(s))`.
+- Pass `mcp: words` to `app()` (or mount `...mcp(s, words)` from `catboat/mcp`, which exposes `/mcp/:token`): `words`
+  is the app's `.md` as text.
+- Pass `files: { store, max }` to `app()` (or spread `...files(s, store, { max })`), with `folder(path)` or a bucket as
+  the store. A file is at most 8 MiB unless `max` (in bytes) says otherwise; for `blank()`, pass
+  `blank(file, { port, root, store, writer, trail, max, signIn })`. Passing both `files` and `mcp` to `app()` wires
+  `paths(s)` automatically so agents can keep files.
 - A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
 
 ## A store

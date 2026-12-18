@@ -692,6 +692,20 @@ test("a socket is held to what a page may send", async () => {
   });
   for (const fields of ["milk", ["milk"], 7])
     expect(await peter.say({ ...milk, fields })).toEqual({ doc, no: "fields are a set of named values" });
+  // review 055, finding 2: legacy/ambiguous write shapes (`id`/`body`, missing `fields`, extra keys) are rejected
+  // even against a view accepting empty inserts, so an old edit can never become an insert
+  db.run(`create table empty_ok (id integer primary key, note text default 'added');
+    create view doc_empty (who, doc, kind, key, fields) as select 1, 'empty', 'an-entry', id, json_object('note', note) from empty_ok;
+    create trigger add_empty instead of insert on doc_empty begin insert into empty_ok (note) values ('added'); end;`);
+  const badShape = "a write names doc, kind and fields (and key when editing or deleting)";
+  for (const bad of [
+    { doc: "empty", kind: "an-entry", id: 1, body: { note: "edit" } },
+    { doc: "empty", kind: "an-entry", id: 1 },
+    { doc: "empty", kind: "an-entry", key: 1 },
+    { doc: "empty", kind: "an-entry", fields: {}, id: 1 },
+  ])
+    expect(await peter.say(bad)).toEqual({ doc: "empty", no: badShape });
+  expect(db.query(`select count(*) n from empty_ok`).get()).toEqual({ n: 0 });
 
   // a refusal the app has no words for is never said in the store's
   db.run(

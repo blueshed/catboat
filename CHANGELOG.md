@@ -5,6 +5,22 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 055 (`feedback/055-1599270.md`, `diff` lens on stage 7): findings 2–8 mended (finding 1's retained JS/CSS
+  upgrade handling remains tracked on open todo 288 for stage 8):
+  - Socket writes now require explicit `fields` and reject unknown top-level keys (`id`, `body`, etc.) before dispatch
+    so a legacy/malformed edit can never become an empty insert (`src/catboat.ts`).
+  - `examples/assemblies/lists.ts` strips multi-line `<input\n id="new-link">` invitation forms from Blank's Lists
+    assembly and tests assert neither `new-member` nor `new-link` survives.
+  - Updated MCP-served skill references (`.claude/skills/catboat/reference/{elements,page-and-routes,patterns,server,members-and-links}.md`),
+    `docs/guide.md`, and `README.md` to match Stage 7's `data-*`, shared observer, `<form>`, `route()`, `app()`,
+    `guest`, and `catboat/mcp` APIs.
+  - `src/thing.ts` isolates `changed()` and `render()` exceptions per component (logging and dispatching `ErrorEvent`
+    so Try preview frames still capture faults while sibling updates proceed) and drains pending `MutationObserver`
+    records before flushing so connect + synchronous attribute writes coalesce into a single render.
+  - `src/files.ts` uses `guest ?? s.guest()` so an explicit `guest: false` opts out even after a guest page registers.
+  - `src/attrs.ts` deduplicates case-colliding field names last-wins so server HTML and live DOM updates match.
+  - `tests/dom.ts` checks HTML implicit-submission rules (`canImplicitSubmit`) before dispatching `submit` on Enter, and
+    `tests/bench/observer.ts` provides a reproducible Chrome benchmark with render counts (`tests/bench/results.md`).
 - Stage 7 of 0.4.0 (todos 249, 251, 252, 254, 260, 267, 274, 281 fixed; non-stored JS/TS APIs part of 253 and forms
   part of 284):
   - **DOM `data-*` fields & single shared `MutationObserver`:** Every server field now maps to `data-<field>` (`key`

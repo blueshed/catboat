@@ -857,3 +857,56 @@ test("concurrent identical uploads share one reservation while distinct uploads 
   expect((await Promise.all(pair)).map((res) => res.status).sort()).toEqual([201, 500]);
   expect([await r.there(retryRaw), r.recorded(retryName)]).toEqual([true, true]);
 });
+
+test("review 055 finding 6: explicit guest: false on files() overrides s.guest() inheritance", async () => {
+  const g = new Database(":memory:");
+  g.run(`create table box (id integer primary key, file, token)`);
+  members(
+    g,
+    `create view doc_box (who, doc, kind, key, fields) as
+       select 'guest/' || id, 'box', 'a-box', id, json_object('file', file) from box;
+     create view link (token, who, agent) as
+       select token, who, agent from member_links
+       union all
+       select token, 'guest/' || id, 0 from box where token is not null;`,
+    { root: "root-tok" },
+  );
+  const cs = catboat(g);
+  const fstore = folder(`${dir}/guest-opt`);
+  // Register a guest page so cs.guest() becomes true
+  cs.page("/guest", () => new Response("<catboat-doc guest></catboat-doc>"), { guest: true });
+  expect(cs.guest()).toBe(true);
+  const inherited = Bun.serve({ port: 0, routes: files(cs, fstore, { after: 1e15 }), websocket: cs.websocket });
+  const optedOut = Bun.serve({
+    port: 0,
+    routes: files(cs, fstore, { guest: false, after: 1e15 }),
+    websocket: cs.websocket,
+  });
+  const forcedOn = Bun.serve({
+    port: 0,
+    routes: files(cs, fstore, { guest: true, after: 1e15 }),
+    websocket: cs.websocket,
+  });
+  stops.push(() => {
+    inherited.stop(true);
+    optedOut.stop(true);
+    forcedOn.stop(true);
+  });
+  // Root uploads a file; only guest/1 (not root!) sees doc_box
+  const up = await fetch(`${inherited.url.origin}/file/g.png`, {
+    method: "PUT",
+    headers: { cookie: "link=root-tok" },
+    body: new Uint8Array([137, 80, 78, 71]),
+  });
+  expect(up.status).toBe(201);
+  const fname = await up.text();
+  g.run(`insert into box (id, file, token) values (1, ?, 'guest-tok')`, [fname]);
+  // Sending BOTH root cookie (cannot read box) and ?link=guest-tok (can read box):
+  // inherited (omitted) and guest: true honor ?link=guest-tok (200); guest: false ignores ?link= and uses cookie (404)
+  const req = (srv: typeof inherited) =>
+    fetch(`${srv.url.origin}/file/${fname}?doc=box&link=guest-tok`, { headers: { cookie: "link=root-tok" } });
+  expect([(await req(inherited)).status, (await req(forcedOn)).status, (await req(optedOut)).status]).toEqual([
+    200, 200, 404,
+  ]);
+  g.close();
+});

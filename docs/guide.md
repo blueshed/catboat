@@ -450,9 +450,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   draws what the page holds just before itself, as the body's own, where `page.css` lays it out, so
   its docs are found by their ids and styled by the app's stylesheet. One assembly can put its own beside
   another's page by a script that imports it (`import "./home-page.js"`), as blank's tasks do beside lists.
-- **What an agent is told is the migration's**: a doc, `skill`, each thing's `text`, as the one who asks reads
-  it, read by the door after its own words. A store from before may hold what the library took then and takes no more, a page's html or an
-  agent's words (`a-leftover` in `code`), until an assembly takes it away (blank's `forward.ts` writes one).
+- **What an agent is told is the migration's**: a doc, `instructions` (`doc_instructions`), each thing's `text`, as
+  the one who asks reads it, read through `/mcp/:token` after its own words. Pre-0.2.0 `.html` and `.md` leftovers
+  are no longer supported in 0.4.0 and are refused on upgrade.
 - **An assembly is written whole**, with one `says`, in one call: aisles is a column, what is said of it and how
   an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the
   same assembly, a version on; only whoever wrote it writes it again or takes it away.
