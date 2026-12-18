@@ -1,5 +1,5 @@
 // The page at /dungeon: me, the board, a pad to move by, and the tale, with what to say at its foot.
-import { define, typed } from "catboat/thing";
+import { define, sent } from "catboat/thing";
 
 import { spriteUrl } from "./dungeon-art.js";
 const HTML = `<main class="dungeon">
@@ -12,7 +12,7 @@ const HTML = `<main class="dungeon">
   </div>
   <div class="table"><button id="roll" aria-keyshortcuts="R"><img alt="" src="${spriteUrl("d20")}" />Roll a d20</button><button id="again">Begin again</button></div>
   <catboat-doc id="tale" doc="tale"></catboat-doc>
-  <input id="say" placeholder="Say something" aria-label="Say something" />
+  <form id="say-form"><input id="say" name="text" placeholder="Say something" aria-label="Say something" required /></form>
   <label id="secret"><input type="checkbox" id="whisper" /> Whisper it to the master</label>
   <dialog id="sure" aria-labelledby="sure-asks"><form method="dialog"><p id="sure-asks">Begin again? The dungeon goes back as it was, and every hero to the stairs, with nothing.</p>
     <p class="answers"><button value="">Not now</button><button value="yes" class="sure" autofocus>Begin again</button></p></form></dialog>
@@ -28,8 +28,8 @@ const KEYS = {
   a: [-1, 0],
   d: [1, 0],
 };
-/** A thing's field as a number, read as the page reads any element's attribute. */
-const at = (el, name) => Number(el.getAttribute(name));
+/** A thing's key or field as a number. */
+const at = (el, name) => Number(el.getAttribute(name === "key" ? "key" : `data-${name}`));
 define(
   "dungeon-page",
   class extends HTMLElement {
@@ -44,7 +44,7 @@ define(
        * worked out from where the last left me, once it is answered. */
       let busy = false;
       const go = async (dx, dy) => {
-        const me = board.querySelector('a-piece[mine="1"]');
+        const me = board.querySelector('a-piece[data-mine="1"]');
         if (!me || busy) return;
         busy = true;
         try {
@@ -58,11 +58,11 @@ define(
         const x = at(me, "x") + dx;
         const y = at(me, "y") + dy;
         const square = board.querySelector(`a-square[key="${x},${y}"]`);
-        const monster = square?.querySelector('a-piece[what="monster"]');
-        const fallen = square?.querySelector('a-piece[down="1"]');
-        if (monster) return board.write("a-blow", null, { at: at(monster, "key") });
-        if (fallen) return board.write("a-hand", null, { at: at(fallen, "key") });
-        if (["door", "chest"].includes(square?.getAttribute("ground")) && square.getAttribute("open") !== "1")
+        const monster = square?.querySelector('a-piece[data-what="monster"]');
+        const fallen = square?.querySelector('a-piece[data-down="1"]');
+        if (monster) return board.add("a-blow", { at: at(monster, "key") });
+        if (fallen) return board.add("a-hand", { at: at(fallen, "key") });
+        if (["door", "chest"].includes(square?.getAttribute("data-ground")) && square.getAttribute("data-open") !== "1")
           return board.write("a-square", square.getAttribute("key"), { open: 1 });
         return board.write("a-piece", at(me, "key"), { x, y });
       };
@@ -73,7 +73,7 @@ define(
       // a tap on a square beside me is a step that way
       board.addEventListener("click", (e) => {
         const square = e.target.closest("a-square");
-        const me = board.querySelector('a-piece[mine="1"]');
+        const me = board.querySelector('a-piece[data-mine="1"]');
         if (!square || !me) return;
         const dx = at(square, "x") - at(me, "x");
         const dy = at(square, "y") - at(me, "y");
@@ -88,14 +88,18 @@ define(
         const typing = e.composedPath().some((n) => n instanceof Element && n.matches("input, textarea, dialog"));
         if ((!to && !roll) || typing || e.metaKey || e.ctrlKey || e.altKey) return;
         e.preventDefault();
-        if (roll) tale.write("a-roll", null, {});
+        if (roll) tale.add("a-roll", {});
         else go(...to);
       });
-      typed($("say"), (text) => tale.write("a-line", null, $("whisper").checked ? { text, whisper: 1 } : { text }));
-      $("roll").addEventListener("click", () => tale.write("a-roll", null, {}));
+      $("say-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = $("say").value.trim();
+        if (text) void sent(tale.add("a-line", $("whisper").checked ? { text, whisper: 1 } : { text }), $("say"));
+      });
+      $("roll").addEventListener("click", () => tale.add("a-roll", {}));
       $("again").addEventListener("click", () => $("sure").showModal());
       $("sure").addEventListener("close", () => {
-        if ($("sure").returnValue === "yes") tale.write("a-start", null, {});
+        if ($("sure").returnValue === "yes") tale.add("a-start", {});
       });
     }
   },

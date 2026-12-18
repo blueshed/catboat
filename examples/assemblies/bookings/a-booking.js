@@ -10,16 +10,15 @@ const at = (wall) => new Date(`${wall}:00Z`);
 define(
   "a-booking",
   class extends Thing {
-    static observedAttributes = ["starts", "ends", "by", "mine", "clash"];
     constructor() {
       super(display);
     }
     render() {
-      const [s, e] = [at(this.getAttribute("starts")), at(this.getAttribute("ends"))];
+      const [s, e] = [at(this.field("starts")), at(this.field("ends"))];
       const same = day.format(s) === day.format(e);
       this.$("when").textContent =
         `${day.format(s)} ${time.format(s)}–${same ? "" : `${day.format(e)} `}${time.format(e)}`;
-      this.$("by").textContent = this.getAttribute("by");
+      this.$("by").textContent = this.field("by");
     }
   },
 );

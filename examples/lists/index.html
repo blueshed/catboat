@@ -11,20 +11,30 @@
   <body>
     <nav>
       <catboat-doc id="lists" doc="lists"></catboat-doc>
-      <input id="new-list" placeholder="New list" aria-label="New list" />
+      <form><input id="new-list" name="name" placeholder="New list" aria-label="New list" required /></form>
       <catboat-doc
         id="members"
         doc="members"
         data-asks="Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them."
       ></catboat-doc>
-      <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
-      <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
+      <form>
+        <input id="new-member" name="name" placeholder="Invite" aria-label="Invite someone by name" required />
+      </form>
+      <form>
+        <input
+          id="new-link"
+          name="name"
+          placeholder="Link for an agent"
+          aria-label="Name a link for an agent"
+          required
+        />
+      </form>
     </nav>
     <main hidden>
       <a class="back" href="#">Lists</a>
       <catboat-doc id="list"></catboat-doc>
-      <input id="new-item" placeholder="Add" aria-label="Add an item" />
-      <input id="new-share" placeholder="Share with" aria-label="Share with" />
+      <form><input id="new-item" name="text" placeholder="Add" aria-label="Add an item" required /></form>
+      <form><input id="new-share" name="name" placeholder="Share with" aria-label="Share with" required /></form>
     </main>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

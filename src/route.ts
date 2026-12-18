@@ -20,18 +20,20 @@ export function mark() {
   }
 }
 
+export type RouteOptions = {
+  places: { here: HTMLElement; list?: HTMLElement };
+  home: string;
+  beside?: Beside;
+  opened?: (doc: string) => void;
+};
+
 /** Open the route's doc, the page's own (`home`) where the address names none. A list opens in `list`; a
  * thing's own doc in `here`, and its list beside it in `list`, its row marked (`--open-row`, on its
  * `open` part). A page with no `list` opens every doc in `here`. Where a page has `a.back`, it is the way
  * back to the list a thing was opened from (on a phone, where the two don't fit side by side). The page is told
  * which doc is open (`body[data-doc]`) and its route (`body[data-route]`: the first word of its name), for
  * what goes with it, and `opened(doc)`. */
-export function route(
-  places: { here: HTMLElement; list?: HTMLElement },
-  home: string,
-  beside: Beside = {},
-  opened: (doc: string) => void = () => {},
-) {
+export function route({ places, home, beside = {}, opened = () => {} }: RouteOptions) {
   const { here, list } = places;
   const back = document.querySelector<HTMLAnchorElement>("a.back");
   // its own words, where the page gives it some

@@ -84,10 +84,10 @@ main form {
 #lists:has(> #list[doc="orders"]) #take-order,
 #lists:has(> #list[doc="customers"]) #add-customer,
 #lists:has(> #list[doc="suppliers"]) #add-supplier,
-#open:has(> #here > the-order[open="1"]) #add-line {
+#open:has(> #here > the-order[data-open="1"]) #add-line {
   display: flex;
 }
-body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses {
+body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses {
   display: none !important;
 }
 #add-line {
@@ -95,7 +95,7 @@ body:not(:has(the-members a-member[me="1"][boss="1"])) .bosses {
 }
 /* the products an order's lines are chosen from are open beside it, never shown */
 #catalogue,
-an-order-line:not([open="1"])::part(drop) {
+an-order-line:not([data-open="1"])::part(drop) {
   display: none;
 }
 main form input,

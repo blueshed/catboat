@@ -22,7 +22,7 @@ export function page(tag: string, html: string, js = "") {
     .replace(IMPORT, "")
     .trim()
     .replace(/^(?=.)/gm, "    ");
-  const text = html.replace(/[\\`]|\$\{/g, (c) => `\\${c}`);
+  const text = html.replace(/[\\`]|\$\{/g, "\\$&");
   return [
     ...imports,
     `const HTML = \`${text}\`;`,

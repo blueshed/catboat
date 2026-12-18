@@ -16,12 +16,11 @@ const display = template(
 define(
   "a-step",
   class extends Thing {
-    static observedAttributes = ["name", "how", "done", "ready", "by", "at", "waits", "then", "can"];
     #state = this.attachInternals().states;
     constructor() {
       super(display);
-      this.names(this.$("name"));
-      this.names(this.$("how"), "how", true);
+      this.setName(this.$("name"));
+      this.setName(this.$("how"), "how", true);
       this.$("toggle").addEventListener("click", () => this.write({ done: this.yes("done") ? 0 : 1 }));
       const join = this.$("join");
       join.addEventListener("change", () => {
@@ -40,14 +39,14 @@ define(
       this.$("toggle").click();
     }
     render() {
-      const said = (name) => this.getAttribute(name) ?? "";
+      const said = (name) => this.field(name) ?? "";
       const list = (name) => JSON.parse(said(name) || "[]");
       const done = this.yes("done");
       const now = done ? "done" : this.yes("ready") ? "ready" : "waiting";
       for (const s of ["done", "ready", "waiting"]) s === now ? this.#state.add(s) : this.#state.delete(s);
       this.$("words").textContent = said("name");
-      this.named(this.$("name"), true);
-      this.named(this.$("how"), true, "how");
+      this.nameOf(this.$("name"), true);
+      this.nameOf(this.$("how"), true, "how");
       this.$("toggle").ariaChecked = String(done);
       this.$("toggle").ariaLabel = `${said("name")}: ${now}`;
       // how it's done, said under its name while it is run

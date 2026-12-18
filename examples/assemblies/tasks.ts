@@ -29,20 +29,6 @@ const [TABLES, SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = awai
   ].map(own),
 );
 
-/** What lists' page held of tasks when tasks were put in its html (a store from before, `forward.ts`): its name over
- * lists, and the tasks under them, and where the open task and the wall stood after it. Taken out: tasks' own
- * script puts them in now. */
-const LISTS = `<h2>Lists</h2>`;
-const TASKS = `<h2>Tasks</h2>
-      <catboat-doc id="tasks" doc="tasks"></catboat-doc>
-      <input id="new-task" placeholder="New task" aria-label="New task" />`;
-export const apart = (html: string) => {
-  const at = html.indexOf(`\n    <main id="task" hidden>`);
-  return (at >= 0 ? html.slice(0, at) : html)
-    .replace(`<nav>\n      ${LISTS}`, "<nav>")
-    .replace(`  ${TASKS}\n    </nav>`, "</nav>");
-};
-
 /** The assembly, from what an agent is told of lists, as it is everyone's now; and, where tasks were kept before the
  * wall (tasks.sql), each step moved onto it. */
 export function tasks(said: string, before?: string) {

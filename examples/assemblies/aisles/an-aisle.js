@@ -4,13 +4,12 @@ const display = template(`<input part="name" aria-label="Aisle" /><slot></slot>`
 define(
   "an-aisle",
   class extends Thing {
-    static observedAttributes = ["name"];
     constructor() {
       super(display);
-      this.names(this.$("name"));
+      this.setName(this.$("name"));
     }
     render() {
-      this.named(this.$("name"), true);
+      this.nameOf(this.$("name"), true);
     }
   },
 );

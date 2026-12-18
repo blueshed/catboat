@@ -17,9 +17,9 @@ afterAll(leave);
 /** A members' doc filled as the server would: Sam (me), Root, and a link for an agent. */
 const fill = (doc: Element) => {
   doc.innerHTML =
-    `<a-member key="1" name="Root" colour="1" by=""></a-member>` +
-    `<a-member key="2" name="sam" colour="2" me="1" path="/in/s"></a-member>` +
-    `<a-link key="3" name="claude" colour="2" path="/mcp/x"></a-link>`;
+    `<a-member key="1" data-name="Root" data-colour="1" data-by=""></a-member>` +
+    `<a-member key="2" data-name="sam" data-colour="2" data-me="1" data-path="/in/s"></a-member>` +
+    `<a-link key="3" data-name="claude" data-colour="2" data-path="/mcp/x"></a-link>`;
 };
 
 test("as an avatar: my initial in my colour, that opens the panel; it holds the page's document if it gave one", async () => {
@@ -34,7 +34,7 @@ test("as an avatar: my initial in my colour, that opens the panel; it holds the 
   expect(part(them, "trigger").getAttribute("part")).toBe("trigger");
   expect(part(them, "avatar").outerHTML).toContain("--hue: var(--m2)");
   // renamed, it says so
-  doc.querySelector(`[me="1"]`)!.setAttribute("name", "Ann");
+  doc.querySelector(`[data-me="1"]`)!.setAttribute("data-name", "Ann");
   await until(() => part(them, "avatar").textContent === "A", "the new initial");
 
   const panel = part(them, "panel");
@@ -73,6 +73,16 @@ test("where it invites: Return writes who's named, into who's in", async () => {
   done("");
   await Bun.sleep(0);
   expect(invite.value).toBe("Jon");
+  // form submission respects native `required` and works via form submit / requestSubmit (todo 252)
+  const form = invite.form!;
+  expect(invite.required).toBe(true);
+  invite.value = "";
+  expect(form.checkValidity()).toBe(false);
+  const submitWrite = mock(async () => "");
+  doc.write = submitWrite;
+  invite.value = "Ada";
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  expect(submitWrite.mock.calls as unknown[]).toEqual([["a-member", null, { name: "Ada" }]]);
 });
 
 test("as a strip: everyone's initial, mine first; an invite may be an agent's, and no agent's link is made here", async () => {
@@ -86,7 +96,7 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   expect(part(them, "trigger").getAttribute("part")).toBe("trigger strip");
   expect([...part(them, "trigger").children].map((c) => c.getAttribute("part"))).toEqual(["avatar", "avatar more"]);
   // online presence marks the member's chip as `present`
-  doc.querySelector(`[key="1"]`)!.setAttribute("present", "1");
+  doc.querySelector(`[key="1"]`)!.setAttribute("data-present", "1");
   await until(() => part(them, "trigger").children[1]?.getAttribute("part") === "avatar more present", "online chip");
   expect(part(doc.querySelector(`[key="1"]`)!, "present").getAttribute("aria-label")).toBe("Present");
 
@@ -167,7 +177,8 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
 
   // my own link replaced by me: this browser goes in by the new one
   const assign = spyOn(location, "assign").mockImplementation(() => {});
-  me!.setAttribute("path", "/in/new");
+  me!.setAttribute("data-path", "/in/new");
+  await drawn();
   expect(assign.mock.calls).toEqual([["/in/new"]]);
   assign.mockRestore();
 });
@@ -183,7 +194,7 @@ test("an agent invited is drawn as one, apart from a person, and its name copies
     const { name, agent } = fields as { name: string; agent: number };
     doc.insertAdjacentHTML(
       "beforeend",
-      `<a-member key="4" name="${name}" colour="3" agent="${agent}" path="/mcp/0123"></a-member>`,
+      `<a-member key="4" data-name="${name}" data-colour="3" data-agent="${agent}" data-path="/mcp/0123"></a-member>`,
     );
     return "";
   });
@@ -192,10 +203,10 @@ test("an agent invited is drawn as one, apart from a person, and its name copies
   type(part<HTMLInputElement>(them, "invite"), "Claude");
   expect(write.mock.calls as unknown[]).toEqual([["a-member", null, { name: "Claude", agent: 1 }]]);
   const claude = doc.querySelector(`a-member[key="4"]`)!;
-  expect([claude.getAttribute("agent"), claude.getAttribute("path")!.slice(0, 5)]).toEqual(["1", "/mcp/"]);
+  expect([claude.getAttribute("data-agent"), claude.getAttribute("data-path")!.slice(0, 5)]).toEqual(["1", "/mcp/"]);
   await drawn();
   // each row begins with what they are, said and drawn: a person, or an agent
-  const sam = doc.querySelector(`a-member[me="1"]`)!;
+  const sam = doc.querySelector(`a-member[data-me="1"]`)!;
   expect([sam, claude].map((m) => part(m, "kind").getAttribute("aria-label"))).toEqual(["Person", "Agent"]);
   expect(part(claude, "kind").innerHTML).not.toBe(part(sam, "kind").innerHTML);
   expect(part(claude, "kind").innerHTML).toContain("<rect");
@@ -211,15 +222,15 @@ test("an agent invited is drawn as one, apart from a person, and its name copies
 test("what an app says of its members' rows, on their doc: the question before one is removed, and their roles", async () => {
   document.body.innerHTML =
     `<catboat-doc doc="members" data-asks="Remove {name}? Their lists pass on." data-roles="front kitchen">` +
-    `<a-member key="1" name="Ana" front="1" kitchen="1" path="/in/a"></a-member>` +
-    `<a-member key="2" name="quill" agent="1" front="0"></a-member></catboat-doc>`;
+    `<a-member key="1" data-name="Ana" data-front="1" data-kitchen="1" data-path="/in/a"></a-member>` +
+    `<a-member key="2" data-name="quill" data-agent="1" data-front="0"></a-member></catboat-doc>`;
   const [ana, quill] = [...document.querySelectorAll("a-member")];
   await drawn();
   expect([part(ana, "role").textContent, part(ana, "role").hidden]).toEqual(["front, kitchen", false]);
   expect([part(quill, "role").textContent, part(quill, "role").hidden]).toEqual(["", true]);
   // a role changed alone, live, is drawn (todo 126)
-  ana!.setAttribute("kitchen", "0");
-  quill!.setAttribute("front", "1");
+  ana!.setAttribute("data-kitchen", "0");
+  quill!.setAttribute("data-front", "1");
   await drawn();
   expect([part(ana, "role").textContent, part(quill, "role").textContent]).toEqual(["front", "front"]);
   // an agent is drawn as one

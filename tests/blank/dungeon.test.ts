@@ -13,16 +13,16 @@ import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, states, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-dungeon-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const at = `http://localhost:${server.port}`;
 const $ = (q: string) => document.querySelector(q) as HTMLElement;
 /** My hero on the board, and where it stands. */
-const me = () => $(`#board a-piece[mine="1"]`);
-const where = () => `${me()?.getAttribute("x")},${me()?.getAttribute("y")}`;
+const me = () => $(`#board a-piece[data-mine="1"]`);
+const where = () => `${me()?.getAttribute("data-x")},${me()?.getAttribute("data-y")}`;
 const key = (name: string, from: EventTarget = window) =>
   from.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, composed: true }));
 /** The tale's lines, newest first. */
-const tale = () => [...document.querySelectorAll("#tale > a-line")].map((l) => l.getAttribute("text"));
+const tale = () => [...document.querySelectorAll("#tale > a-line")].map((l) => l.getAttribute("data-text"));
 
 beforeAll(async () => {
   const told = await write(`${at}${writer}`, "dungeon");
@@ -51,7 +51,7 @@ afterAll(async () => {
 
 test("before I step in, the callings to choose from, and nothing on the board; one chosen, I am at the stairs", async () => {
   const hero = $("#hero > my-hero");
-  expect(hero.getAttribute("in")).toBe("0");
+  expect(hero.getAttribute("data-in")).toBe("0");
   expect(part(hero, "sprite").hasAttribute("src")).toBe(false);
   expect(document.querySelectorAll("#board > a-square")).toHaveLength(0);
   part(hero, "choose").querySelector<HTMLButtonElement>(`button[value="knight"]`)!.click();
@@ -88,15 +88,15 @@ test("stepping into a shut door opens it; R rolls; a whisper is the master's alo
   const door = $(`#board a-square[key="5,2"]`);
   expect(door.title).toBe("A shut door: step into it to open it");
   key("ArrowRight");
-  await until(() => door.getAttribute("open") === "1", "the door open");
+  await until(() => door.getAttribute("data-open") === "1", "the door open");
   expect(where()).toBe("4,2");
   key("r");
   await until(() => tale()[0]?.startsWith("Peter rolls a d20: "), "a roll");
-  expect($("#tale > a-line").getAttribute("tone")).toBe("roll");
+  expect($("#tale > a-line").getAttribute("data-tone")).toBe("roll");
   ($("#whisper") as HTMLInputElement).click();
   type($("#say") as HTMLInputElement, "I listen at the door");
   await until(() => tale()[0] === "Peter, to the master: I listen at the door", "the whisper");
-  expect($("#tale > a-line").getAttribute("whisper")).toBe("1");
+  expect($("#tale > a-line").getAttribute("data-whisper")).toBe("1");
 });
 
 test("beginning again is asked in the page's own dialog, and done only if so answered", async () => {

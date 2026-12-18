@@ -23,14 +23,13 @@ beforeAll(async () => {
       asks("Remove {name}?", "Remove"),
   );
   class Named extends Thing {
-    static observedAttributes = ["name", "mine"];
     constructor() {
       super(display);
-      this.names(this.$("name"));
+      this.setName(this.$("name"));
       this.$("words").addEventListener("click", () => this.copy());
     }
     render() {
-      this.named(this.$("name"), this.yes("mine"));
+      this.nameOf(this.$("name"), this.yes("mine"));
     }
   }
   class Plain extends Thing {
@@ -43,7 +42,6 @@ beforeAll(async () => {
     }
   }
   class Custom extends Thing {
-    static observedAttributes = ["label"];
     constructor() {
       super(
         template(
@@ -51,16 +49,15 @@ beforeAll(async () => {
             asks("Void {name}?", "Void"),
         ),
       );
-      this.names(this.$("label"), "label", true);
-      this.$("link").addEventListener("click", () => this.copy(this.getAttribute("label") || "Order #1"));
-      this.ask(this.$("void"), { status: "void" }, () => this.getAttribute("label") || "order #1");
+      this.setName(this.$("label"), "label", true);
+      this.$("link").addEventListener("click", () => this.copy(this.field("label") || "Order #1"));
+      this.ask(this.$("void"), { status: "void" }, () => this.field("label") || "order #1");
     }
     render() {
-      this.named(this.$("label"), true, "label");
+      this.nameOf(this.$("label"), true, "label");
     }
   }
   class Counted extends Thing {
-    static observedAttributes = ["qty", "price"];
     renders = 0;
     /** What its fields come to: none where it says no price. */
     get cost() {
@@ -73,7 +70,7 @@ beforeAll(async () => {
     }
     render() {
       this.renders++;
-      this.fillIn(this.$<HTMLInputElement>("qty"), this.getAttribute("qty") ?? "");
+      this.fillIn(this.$<HTMLInputElement>("qty"), this.field("qty") ?? "");
     }
   }
   class Twice extends Thing {
@@ -88,7 +85,7 @@ beforeAll(async () => {
   define("a-named", Plain); // named once: the second is left be
   define("a-plain", Plain);
   define("a-custom", Custom);
-  document.body.innerHTML = `<a-named name="$& Sam" mine="1" path="/in/abc"></a-named><a-plain></a-plain><a-custom label="Window" path="/order?link=1"></a-custom><a-counted qty="6" price="2325"></a-counted><a-twice></a-twice>`;
+  document.body.innerHTML = `<a-named data-name="$& Sam" data-mine="1" data-path="/in/abc"></a-named><a-plain></a-plain><a-custom data-label="Window" data-path="/order?link=1"></a-custom><a-counted data-qty="6" data-price="2325"></a-counted><a-twice></a-twice>`;
   [named, plain, custom, counted, twice] = [
     document.querySelector("a-named")!,
     document.querySelector("a-plain")!,
@@ -130,7 +127,7 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   expect([field.value, asked.splice(0)]).toEqual(["Sam", [{ name: "Sam" }]]);
   await drawn();
   expect(field.value).toBe("$& Sam");
-  named.setAttribute("mine", "0");
+  named.setAttribute("data-mine", "0");
   await drawn();
   expect(field.readOnly).toBe(true);
 
@@ -242,14 +239,18 @@ test("it is drawn once for all that changes together, and a field someone is in 
   const qty = part<HTMLInputElement>(counted, "qty");
   // made with two attributes, drawn once; told two more, once more
   expect([counted.renders, qty.value]).toEqual([1, "6"]);
-  counted.setAttribute("qty", "7");
-  counted.setAttribute("price", "2400");
+  counted.setAttribute("data-qty", "7");
+  counted.setAttribute("data-price", "2400");
   await drawn();
   expect([counted.renders, qty.value]).toEqual([2, "7"]);
+  // non-data attributes (e.g. class) never trigger a re-render (todo 249, 251)
+  counted.setAttribute("class", "selected");
+  await drawn();
+  expect(counted.renders).toBe(2);
   // someone is typing in it when another's change comes: what they typed stays, and shows the doc's once left
   qty.focus();
   qty.value = "1";
-  counted.setAttribute("qty", "8");
+  counted.setAttribute("data-qty", "8");
   await drawn();
   expect(qty.value).toBe("1");
   qty.blur();
@@ -257,15 +258,17 @@ test("it is drawn once for all that changes together, and a field someone is in 
   expect(qty.value).toBe("8");
   // told something and taken off the page in the same moment, it draws nothing: it is in no doc now (review 016)
   const was = counted.renders;
-  counted.setAttribute("qty", "9");
+  counted.setAttribute("data-qty", "9");
   counted.remove();
   await drawn();
   expect(counted.renders).toBe(was);
   // put back, it draws what it was told while off the page
-  counted.setAttribute("qty", "8");
+  counted.setAttribute("data-qty", "8");
   document.body.append(counted);
-  expect([counted.renders, part<HTMLInputElement>(counted, "qty").value]).toEqual([was + 1, "8"]);
   await drawn();
+  expect([counted.renders, part<HTMLInputElement>(counted, "qty").value]).toEqual([was + 1, "8"]);
+  // shadow root includes [hidden]{display:none!important} (todo 281)
+  expect(counted.shadowRoot?.querySelector("style")?.textContent).toContain("[hidden]{display:none!important}");
   // a thing that draws nothing is drawn as nothing when a part of it is left
   part(plain, "drop").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   await drawn();
@@ -281,27 +284,26 @@ test("a whole number is written; anything else, or the same, writes nothing", as
   expect([asked.splice(0), qty.value]).toEqual([[{ qty: 9 }, { qty: 9 }], "8"]);
   // a number is read from its field as one, and a field saying nothing is none
   expect(counted.cost).toBe(8 * 2400);
-  counted.setAttribute("price", "");
+  counted.setAttribute("data-price", "");
   expect(counted.cost).toBeNull();
-  counted.removeAttribute("price");
+  counted.removeAttribute("data-price");
   expect(counted.cost).toBeNull();
 });
 
 test("todo 177: an inline edit holds its value while the write is in flight, across blur, refusal and overlap", async () => {
   const { define, template, Thing } = await import("catboat/thing");
   class Nullable extends Thing {
-    static observedAttributes = ["note"];
     constructor() {
       super(template(`<input part="note" />`));
-      this.edits(this.$("note"), "note", (w) => (w ? w : null));
+      this.edits({ field: this.$("note"), name: "note", read: (w) => (w ? w : null) });
     }
     render() {
-      this.fillIn(this.$<HTMLInputElement>("note"), this.getAttribute("note") ?? "");
+      this.fillIn(this.$<HTMLInputElement>("note"), this.field("note") ?? "");
     }
   }
   define("a-nullable", Nullable);
   const el = document.body.appendChild(document.createElement("a-nullable"));
-  el.setAttribute("note", "old");
+  el.setAttribute("data-note", "old");
   await drawn();
   const field = part<HTMLInputElement>(el, "note");
 
@@ -319,7 +321,7 @@ test("todo 177: an inline edit holds its value while the write is in flight, acr
   await drawn();
   expect(field.value).toBe("fresh");
   // Server accepts and updates attribute before resolving
-  el.setAttribute("note", "fresh");
+  el.setAttribute("data-note", "fresh");
   resolvers.shift()!("");
   await drawn();
   expect(field.value).toBe("fresh");
@@ -341,7 +343,7 @@ test("todo 177: an inline edit holds its value while the write is in flight, acr
   resolvers.shift()!(""); // first settles while second is still pending
   await drawn();
   expect(field.value).toBe("second");
-  el.setAttribute("note", "second");
+  el.setAttribute("data-note", "second");
   resolvers.shift()!("");
   await drawn();
   expect(field.value).toBe("second");

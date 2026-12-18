@@ -106,7 +106,7 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   // how many, and any discount: written as they're changed; Return is done with the field
   const qty = part<HTMLInputElement>(line, "qty");
   change(qty, "12");
-  await until(() => line.getAttribute("qty") === "12", "twelve");
+  await until(() => line.getAttribute("data-qty") === "12", "twelve");
   change(qty, "twelve");
   expect(qty.value).toBe("12");
   type(qty, "12", "Enter");
@@ -123,7 +123,7 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   // by when, at what freight: as dollars, kept as cents; Escape leaves a field as it was
   const freight = field(order, "freight");
   change(freight, "12.5");
-  await until(() => order.getAttribute("freight") === "1250", "freight");
+  await until(() => order.getAttribute("data-freight") === "1250", "freight");
   expect(freight.value).toBe("12.50");
   change(freight, "a lot");
   expect(freight.value).toBe("12.50");
@@ -133,10 +133,10 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   type(freight, "12.50", "Enter", true);
   const wanted = field(order, "required");
   change(wanted, "2027-01-31");
-  await until(() => order.getAttribute("required") === "2027-01-31", "wanted by");
+  await until(() => order.getAttribute("data-required") === "2027-01-31", "wanted by");
   change(wanted, "soon");
   change(wanted, "");
-  await until(() => !order.hasAttribute("required"), "wanted whenever");
+  await until(() => !order.hasAttribute("data-required"), "wanted whenever");
 
   // asked before it ships: not until someone ships it
   const ship = part<HTMLDialogElement>(order, "ask");
@@ -147,16 +147,16 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   const by = order.shadowRoot!.querySelector("select")!;
   expect([...by.options].map((o) => o.textContent)).toContain("Federal Shipping");
   change(by, "3");
-  await until(() => order.getAttribute("shipper") === "Federal Shipping", "who ships it");
+  await until(() => order.getAttribute("data-shipper") === "Federal Shipping", "who ships it");
   change(by, "");
-  await until(() => !order.hasAttribute("ship_via"), "nobody yet");
+  await until(() => !order.hasAttribute("data-ship_via"), "nobody yet");
   change(by, "3");
-  await until(() => order.getAttribute("ship_via") === "3", "who ships it");
+  await until(() => order.getAttribute("data-ship_via") === "3", "who ships it");
   part(order, "ship").click();
   ship.close("");
   part(order, "ship").click();
   ship.close("sure");
-  await until(() => order.hasAttribute("shipped"), "shipped");
+  await until(() => order.hasAttribute("data-shipped"), "shipped");
   // shipped, it is only read
   expect([part(order, "ship").hidden, freight.readOnly, by.disabled, qty.readOnly]).toEqual([true, true, true, true]);
   expect(part(order, "state").textContent).toStartWith("Shipped ");
@@ -185,9 +185,9 @@ test("customers: added by a code; one opened, kept, and their own link copied", 
   ]);
   expect(here().querySelectorAll("an-order").length).toBe(6);
   change(field(vinet, "contact"), "Paul");
-  await until(() => vinet.getAttribute("contact") === "Paul", "contact");
+  await until(() => vinet.getAttribute("data-contact") === "Paul", "contact");
   change(field(vinet, "contact"), "");
-  await until(() => !vinet.hasAttribute("contact"), "nobody to ask for");
+  await until(() => !vinet.hasAttribute("data-contact"), "nobody to ask for");
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
   part(vinet, "copy").click();
@@ -212,7 +212,10 @@ test("products: in their categories; one added, priced, stocked and discontinued
   type(add, "Tea", "Enter", true);
   type(add, " ", "Enter");
   type(add, "Tea", "Enter");
-  await until(() => [...drinks.querySelectorAll("a-product")].some((p) => p.getAttribute("name") === "Tea"), "added");
+  await until(
+    () => [...drinks.querySelectorAll("a-product")].some((p) => p.getAttribute("data-name") === "Tea"),
+    "added",
+  );
 
   await go("#/product/11", "the-product");
   const queso = $("#here > the-product");
@@ -222,18 +225,18 @@ test("products: in their categories; one added, priced, stocked and discontinued
   ]);
   expect(part<HTMLAnchorElement>(queso, "supplier").getAttribute("href")).toBe("#/supplier/5");
   change(field(queso, "price"), "22.50");
-  await until(() => queso.getAttribute("price") === "2250", "priced");
+  await until(() => queso.getAttribute("data-price") === "2250", "priced");
   change(field(queso, "stock"), "30");
-  await until(() => queso.getAttribute("stock") === "30", "stocked");
+  await until(() => queso.getAttribute("data-stock") === "30", "stocked");
   change(field(queso, "stock"), "some");
   expect(field(queso, "stock").value).toBe("30");
   const gone = part<HTMLInputElement>(queso, "check");
   gone.checked = true;
   gone.dispatchEvent(new Event("change"));
-  await until(() => queso.getAttribute("discontinued") === "1", "discontinued");
+  await until(() => queso.getAttribute("data-discontinued") === "1", "discontinued");
   gone.checked = false;
   gone.dispatchEvent(new Event("change"));
-  await until(() => queso.getAttribute("discontinued") === "0", "sold again");
+  await until(() => queso.getAttribute("data-discontinued") === "0", "sold again");
 
   // the one added has no supplier yet
   const tea = db.query<{ id: number }, []>(`select id from product where name = 'Tea'`).get()!.id;
@@ -248,11 +251,11 @@ test("products: in their categories; one added, priced, stocked and discontinued
   expect([choose.closest("label")!.hidden, choose.value, choose.options[0]!.text]).toEqual([false, "", "Nobody yet"]);
   choose.value = "5";
   choose.dispatchEvent(new Event("change"));
-  await until(() => it.getAttribute("supplier") === "5", "a supplier");
+  await until(() => it.getAttribute("data-supplier") === "5", "a supplier");
   expect(part<HTMLAnchorElement>(it, "supplier").getAttribute("href")).toBe("#/supplier/5");
   choose.value = "";
   choose.dispatchEvent(new Event("change"));
-  await until(() => !it.hasAttribute("supplier"), "nobody again");
+  await until(() => !it.hasAttribute("data-supplier"), "nobody again");
 });
 
 test("suppliers: one added; one kept, and what they supply", async () => {
@@ -261,15 +264,15 @@ test("suppliers: one added; one kept, and what they supply", async () => {
   expect(part($(`#list > a-supplier[key="13"]`), "state").textContent).toBe("1 product");
   expect(getComputedStyle($("#add-supplier")).display).not.toBe("none");
   submit("add-supplier", { name: "Bristol Teas", country: "" });
-  await until(() => [...list().children].some((s) => s.getAttribute("name") === "Bristol Teas"), "added");
+  await until(() => [...list().children].some((s) => s.getAttribute("data-name") === "Bristol Teas"), "added");
   submit("add-supplier", { name: "Bath Teas", country: "UK" });
-  await until(() => [...list().children].some((s) => s.getAttribute("name") === "Bath Teas"), "added");
+  await until(() => [...list().children].some((s) => s.getAttribute("data-name") === "Bath Teas"), "added");
 
   await go("#/supplier/5", "the-supplier");
   const cabras = $("#here > the-supplier");
   expect(here().querySelectorAll("a-product").length).toBe(2);
   change(field(cabras, "phone"), "(98) 598 76 55");
-  await until(() => cabras.getAttribute("phone") === "(98) 598 76 55", "kept");
+  await until(() => cabras.getAttribute("data-phone") === "(98) 598 76 55", "kept");
 });
 
 test("an employee: who reports to whom, the VP's to say; invited from their own page", async () => {
@@ -291,12 +294,12 @@ test("an employee: who reports to whom, the VP's to say; invited from their own 
   const boss = part<HTMLSelectElement>(suyama, "choice");
   expect([boss.hidden, boss.value, boss.options.length]).toEqual([false, "5", 8]);
   change(boss, "2");
-  await until(() => suyama.getAttribute("reports_to") === "2", "reports to the VP");
+  await until(() => suyama.getAttribute("data-reports_to") === "2", "reports to the VP");
   change(boss, "5");
-  await until(() => suyama.getAttribute("reports_to") === "5", "reports to Buchanan again");
+  await until(() => suyama.getAttribute("data-reports_to") === "5", "reports to Buchanan again");
   // invited from here, and then a member
   part(suyama, "invite").click();
-  await until(() => suyama.getAttribute("member") === "1", "a member");
+  await until(() => suyama.getAttribute("data-member") === "1", "a member");
   expect(part(suyama, "invite").hidden).toBe(true);
   expect(db.query(`select name from member where id = 2`).get()).toEqual({ name: "Michael Suyama" });
   await go("#/employee/5", "the-employee");

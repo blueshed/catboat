@@ -1,6 +1,6 @@
 // The page at /search: what I ask, the notes found for it, and a note to add.
-import { typed } from "catboat/thing";
-const HTML = `<main class="search"><catboat-doc id="search" doc="search"></catboat-doc><input id="new-note" placeholder="A note for everyone" aria-label="A note for everyone" /></main>`;
+import { sent } from "catboat/thing";
+const HTML = `<main class="search"><catboat-doc id="search" doc="search"></catboat-doc><form id="add-note"><input id="new-note" name="text" placeholder="A note for everyone" aria-label="A note for everyone" required /></form></main>`;
 catboat.define(
   "search-page",
   class extends HTMLElement {
@@ -8,9 +8,12 @@ catboat.define(
       if (this.drawn) return;
       this.drawn = true;
       this.insertAdjacentHTML("beforebegin", HTML);
-      typed(document.getElementById("new-note"), (text) =>
-        document.getElementById("search").write("a-note", null, { text }),
-      );
+      document.getElementById("add-note").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = document.getElementById("new-note");
+        const text = input.value.trim();
+        if (text) void sent(document.getElementById("search").add("a-note", { text }), input);
+      });
     }
   },
 );

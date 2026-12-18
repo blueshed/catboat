@@ -6,7 +6,6 @@ const display = template(
 define(
   "my-score",
   class extends Thing {
-    static observedAttributes = ["points", "place"];
     constructor() {
       super(display);
       this.counts(this.$("name"), "points");
@@ -15,11 +14,11 @@ define(
       this.$("more").addEventListener("click", by(1));
     }
     render() {
-      const place = this.getAttribute("place");
+      const place = this.field("place");
       this.$("place").textContent = place
         ? `You are ${place}${place === "1" ? ", the top" : ""}`
         : "You have no score yet";
-      this.fillIn(this.$("name"), this.getAttribute("points") ?? "0");
+      this.fillIn(this.$("name"), this.field("points") ?? "0");
     }
   },
 );

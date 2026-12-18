@@ -13,7 +13,7 @@ import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, loaded, sockets, states, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-order-${process.pid}`;
-const { db, server, s } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const at = `http://localhost:${server.port}`;
 const page = `${import.meta.dir}/../../examples/blank/page.ts`;
 const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);

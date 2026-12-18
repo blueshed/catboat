@@ -6,16 +6,15 @@ const display = template(
 define(
   "a-letter",
   class extends Thing {
-    static observedAttributes = ["from", "text", "at", "read"];
     constructor() {
       super(display);
       this.$("toggle").addEventListener("click", () => this.write({ read: this.yes("read") ? 0 : 1 }));
     }
     render() {
-      this.$("from").textContent = this.getAttribute("from");
-      this.$("text").textContent = this.getAttribute("text");
+      this.$("from").textContent = this.field("from");
+      this.$("text").textContent = this.field("text");
       this.$("toggle").title = this.yes("read") ? "Mark unread" : "Mark read";
-      this.title = this.getAttribute("at") ?? "";
+      this.title = this.field("at") ?? "";
     }
   },
 );

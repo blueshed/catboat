@@ -16,27 +16,6 @@ const display = template(
 /** The order itself: who it's for, who took it, how and when it ships, and what it comes to. Ours to change
  * until it ships; to its customer, only read. */
 export class TheOrder extends Fields {
-  static observedAttributes = [
-    "key",
-    "customer",
-    "company",
-    "employee",
-    "by",
-    "ordered",
-    "required",
-    "shipped",
-    "ship_via",
-    "shipper",
-    "freight",
-    "ship_name",
-    "ship_city",
-    "ship_country",
-    "total",
-    "us",
-    "open",
-    "shippers",
-  ];
-
   constructor() {
     super(display);
     this.root.querySelector("select")!.addEventListener("change", (e) => {
@@ -45,10 +24,10 @@ export class TheOrder extends Fields {
     this.ask(this.$("ship"), { shipped: 1 }, () => `order ${this.getAttribute("key")}`);
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
+    const a = (k: string) => this.field(k);
     const us = this.yes("us");
     const open = this.yes("open");
-    this.$("title").textContent = `Order ${a("key")}`;
+    this.$("title").textContent = `Order ${this.getAttribute("key")}`;
     const customer = this.$<HTMLAnchorElement>("customer");
     customer.textContent = a("company");
     link(customer, us ? `customer/${a("customer")}` : "customer");

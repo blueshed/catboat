@@ -12,24 +12,11 @@ const display = template(
 
 /** A supplier: who to ask for and where, kept by the VP and a manager. */
 export class TheSupplier extends Fields {
-  static observedAttributes = [
-    "name",
-    "contact",
-    "title",
-    "address",
-    "city",
-    "postal",
-    "country",
-    "phone",
-    "homepage",
-    "mine",
-  ];
-
   constructor() {
     super(display);
   }
   render() {
-    this.$("title").textContent = this.getAttribute("name");
+    this.$("title").textContent = this.field("name");
     this.fill(this.yes("mine"));
   }
 }

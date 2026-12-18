@@ -266,3 +266,16 @@ everyone below me in a tree of bosses (a recursive view, as Northwind's below); 
 | move someone to another boss |    100 |  100 |        1.21 |        4.17 |         1.57 (616) |       31 (616) |      1.51 (616) |         1 of 1 |               1 / 38 |        0 / 0 |
 | retitle someone              |   1000 | 1000 |          17 |          43 |          43 (8987) |    7052 (8987) |       26 (8987) |         1 of 1 |               1 / 10 |     0 / null |
 | move someone to another boss |   1000 | 1000 |          28 |          63 |          25 (9475) |    7339 (9475) |       24 (9475) |         1 of 1 |              1 / 490 |     0 / null |
+
+---
+
+## 0.4.0 Stage 7 — Shared `MutationObserver` vs `attributeChangedCallback` (todo 251)
+
+Measured in real headless Google Chrome (applying a 1,000-thing × 3-field delta after initial mount, median across 10 runs after warmup):
+
+| Things on page | Old `attributeChangedCallback` (mount / delta) | Shared `MutationObserver` (mount / delta) | Ratio (delta) |
+| -------------: | ---------------------------------------------: | ----------------------------------------: | ------------: |
+|          1,000 |                               1.1 ms / 30.5 ms |                          1.5 ms / 29.9 ms |         0.98× |
+|          5,000 |                               5.0 ms / 30.0 ms |                          5.9 ms / 29.6 ms |         0.99× |
+
+Well under the 1.5× ceiling at both 1,000 and 5,000 elements.

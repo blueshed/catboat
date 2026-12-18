@@ -7,8 +7,8 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
-import { door } from "catboat/door";
 import { files, fileTables, folder, paths } from "catboat/files";
+import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
 import listsSql from "../../examples/lists/lists.sql" with { type: "text" };
@@ -74,7 +74,7 @@ test("a file is kept by what's in it, and let out through a document that holds 
   expect((await fetch(`${at}/file/${name}?doc=list/1`)).status).toBe(401);
   const carrying = Bun.serve({
     port: 0,
-    routes: { ...files(catboat(db), folder(dir), { carried: true }) },
+    routes: { ...files(catboat(db), folder(dir), { guest: true }) },
   });
   stops.push(() => carrying.stop(true));
   const by = (link: string) => fetch(`${carrying.url.origin}/file/${name}?doc=list/1&link=${link}`);
@@ -227,7 +227,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   const s = catboat(db, "a key");
   const late = Bun.serve({
     port: 0,
-    routes: { ...files(s, folder(dir)), "/mcp/:link": door(s, "", paths(s, -1)) },
+    routes: { ...files(s, folder(dir)), "/mcp/:token": mcp(s, "", paths(s, -1)) },
   });
   stops.push(() => late.stop(true));
   const old = (await (
@@ -244,7 +244,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   const gone = JSON.parse(old.result.content[0].text);
   expect((await fetch(gone.keep, { method: "PUT", body: label })).status).toBe(401);
   // a door told of no files offers no such tool
-  const bare = Bun.serve({ port: 0, routes: { "/mcp/:link": door(s) } });
+  const bare = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s) } });
   stops.push(() => bare.stop(true));
   const none = (await (
     await fetch(`${bare.url.origin}/mcp/sams-agent`, {
@@ -466,8 +466,8 @@ const reading = Bun.serve({
   routes: {
     ...shelf.page("/", () => new Response(`<catboat-doc doc="public"></catboat-doc>`)),
     ...shelf.routes,
-    ...files(shelf, folder(dir), { carried: true }),
-    "/mcp/:link": door(shelf),
+    ...files(shelf, folder(dir), { guest: true }),
+    "/mcp/:token": mcp(shelf),
   },
   websocket: shelf.websocket,
 });

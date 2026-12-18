@@ -37,9 +37,9 @@ import {
   upgradeRetained,
 } from "./assembly-sql.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
-import type { Said } from "./door.ts";
 import { pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
+import type { Instructions } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
 import { remade } from "./sql.ts";
@@ -545,9 +545,9 @@ const served = (reference: string) =>
  * modelled, and how each part of one is written, from the `catboat` and `modelling-catboat` skills, the same words an
  * app built in a repo reads. */
 const words = {
-  said: served(assembly),
+  instructions: served(assembly),
   named: Object.fromEntries(
     Object.entries({ modelling, query, writes, elements, page, patterns }).map(([name, text]) => [name, served(text)]),
   ),
-} satisfies Said;
+} satisfies Instructions;
 assemblies.words = words;

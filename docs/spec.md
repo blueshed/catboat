@@ -83,15 +83,15 @@ theirs, but for one: a link, which is never `<a>` or `<link>`.
 | 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                           | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                             |
 | 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                         |
 | 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top, each thing holding its own in its fields                                                                                                                          |
-| 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields attributes, what it holds its children, in order                                                         |
-| 5   | The web component        | `component`       | its element: attributes and children                                                    | what a person sees and uses, drawn in its own shadow root, styled by its parts                                                                                                   |
-| 6   | The write                | `write`           | a person's action on a component                                                        | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                                 |
+| 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, what it holds its children, in order                                                |
+| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                           | what a person sees and uses, drawn in its own shadow root, styled by its parts                                                                                                   |
+| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                 | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                                 |
 | 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the store has that table); and back, whatever is published to the page |
 | 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                    |
 | 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                                                                                   |
 | 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                         |
-| 11  | The DOM change           | `dom-change`      | those messages                                                                          | the same elements, changed in place: added, their attributes and children set, or removed                                                                                        |
-| 12  | The web component, again | `component-again` | its attributes and children changed                                                     | drawn again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
+| 11  | The DOM change           | `dom-change`      | those messages                                                                          | the same elements, changed in place: added, their `data-*` attributes and children set, or removed                                                                               |
+| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                            | drawn again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
 
 ### 1. The subscribe
 
@@ -119,21 +119,23 @@ compared, hashed and published: nothing else stands for it.
 ### 4. The DOM
 
 One mapping makes elements from the JSON, on the server for the page that arrives filled and on the page for each
-message published. A field that is words or a number is an attribute; one that is a thing, or a list of them, is
-children; any other is an attribute of its JSON text. A kind that isn't a custom element's name makes no element;
-a field named as a handler (`on` and letters, as `onclick`) makes no attribute, and nor does a field named `key`,
-which is the thing's key.
+message published. Every field maps to a lowercase `data-<name>` attribute: words and numbers directly, and any
+other non-nested value as JSON text; a field that is a thing, or a list of them, is children. The thing's identity
+stays on `key`, so server fields never collide with HTML's own attributes (including `key`, `style`, `hidden`, `slot`,
+or `on*` handlers). A kind that isn't a custom element's name makes no element.
 
 ### 5. The web component
 
-An app's own element draws its thing from its attributes, in its own shadow root, named by parts that a
-stylesheet styles. What it holds shows where its display has a `<slot>`. It never writes to the server itself.
+An app's own element draws its thing from its `data-*` attributes (`dataset` / `Thing`'s field readers), in its own
+shadow root (with `[hidden] { display: none !important }` enforced), named by parts that a stylesheet styles. What it
+holds shows where its display has a `<slot>`. It never writes to the server itself.
 
 ### 6. The write
 
-A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. The doc's
+A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. Text entry
+uses native HTML `<form>` elements with `submit` and `required` (cleared with `sent()` once done). The doc's
 element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's name. An
-add is asked of the doc's element itself, with no key. While the doc's websocket is lost or the page is shut out
+add is asked of the doc's element itself (`doc.add()`), with no key. While the doc's websocket is lost or the page is shut out
 (7), its element can't be used, and a write is refused in words, never kept to be sent later. A write carries a
 mark of the page's own, and is answered with it, to that page alone: done, once what it changed has been
 published (10) to the writer's own open docs, and to others' where 32 or fewer are behind (more are published to
@@ -150,7 +152,7 @@ signing out is closed with nobody writing. Only the page whose own write replace
 A close says nothing about whether a write was kept. A page told `4401` gives the reason and tries no more.
 A page that loses its connection tries again and subscribes to its docs again (1).
 
-A page carried by a link in its address (`?link=…`) is let in by that link first, and
+A guest page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) carrying a link in its address (`?link=…`) is let in by that link first, and
 by the browser's cookie when its address has none; the link is sent nowhere (`no-referrer`). Where the store holds a
 `catboat_present (who)` table (made by `members`, or by an app of its own), who has a page open is kept there: added on
 their first open websocket, removed on their last close, and cleared at each start, then published to every open doc
@@ -188,16 +190,18 @@ is asked of the app.
 ### 11. The DOM change
 
 A message changes the elements of its thing wherever they stand in the doc: a new thing is added, a changed one
-has its attributes and children set as the mapping (4) says, and one gone is removed. An attribute that says what
-it said is not touched; one drawn from a field no longer said is taken away, and any other (the page's, the
-element's own) is left. A new thing at the doc's top is put where the publish says it stands, and
+has its `data-*` attributes and children set as the mapping (4) says, and one gone is removed. A `data-*` attribute that says what
+it said is not touched; a `data-*` attribute no longer in the thing's fields is taken away, and every non-`data-*` attribute (the page's classes, `style`, `hidden`, `key`, or the
+element's own) is left untouched. A new thing at the doc's top is put where the publish says it stands, and
 last where it says nothing; one already there that it says stands elsewhere now is moved there. A doc sent whole is put right by key, in place: each thing kept where it can be and
 drawn, in the order it says, and one no longer there removed. Nothing is emptied, so what someone is typing, a
 dialog and where the page is scrolled stay.
 
 ### 12. The web component, again
 
-A component told that its attributes changed draws once, after all that changed together. An input someone is
+One shared `MutationObserver` per window watches every connected `Thing` for `data-*` attribute changes, so subclasses
+never declare `observedAttributes`. All changes in a turn flush once in a single microtask batch (with an optional
+`changed(name, was, now)` hook for elements that react to specific field transitions). An input someone is
 typing in keeps what they type until they leave it, and then shows what the doc says.
 
 ## The building loop

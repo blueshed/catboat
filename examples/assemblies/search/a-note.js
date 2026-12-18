@@ -4,12 +4,11 @@ const display = template(`<span part="words"></span>${drop("Take the note away")
 define(
   "a-note",
   class extends Thing {
-    static observedAttributes = ["text", "mine"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("words").textContent = this.getAttribute("text");
+      this.$("words").textContent = this.field("text");
     }
   },
 );

@@ -6,15 +6,13 @@ const display = template(`<a part="open"><span part="words"></span><small part="
 
 /** Someone who reports to the employee whose doc it is. */
 export class AReport extends Thing {
-  static observedAttributes = ["key", "name", "title"];
-
   constructor() {
     super(display);
   }
   render() {
     this.$<HTMLAnchorElement>("open").href = to(`employee/${this.getAttribute("key")}`);
-    this.$("words").textContent = this.getAttribute("name");
-    this.$("whose").textContent = this.getAttribute("title");
+    this.$("words").textContent = this.field("name");
+    this.$("whose").textContent = this.field("title");
   }
 }
 define("a-report", AReport);

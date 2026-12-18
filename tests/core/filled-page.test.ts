@@ -23,7 +23,7 @@ beforeAll(async () => {
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
 
   // before page.ts runs: the HTML already holds the things, with quotes and angle brackets as text, not markup
-  expect(all("#lists > a-list").map((e) => e.getAttribute("name"))).toEqual([tricky, "Gone soon"]);
+  expect(all("#lists > a-list").map((e) => e.getAttribute("data-name"))).toEqual([tricky, "Gone soon"]);
   expect(all("#lists > a-list")[0]!.children.length).toBe(0);
   expect($("b")).toBeNull();
   ssrMember = $("#members > a-member");
@@ -48,11 +48,11 @@ test("matching rev keeps SSR children, stale rev puts them right in place, and q
   await until(() => all("#lists > a-list").length === 1, "stale list to be put right");
   const surviving = $("#lists > a-list");
   expect([surviving, gone]).toEqual([ssrList, [{ kind: "a-list", key: "2" }]]);
-  expect([surviving.getAttribute("name"), part(surviving, "words").textContent, surviving.children.length]).toEqual([
-    tricky,
-    tricky,
-    0,
-  ]);
+  expect([
+    surviving.getAttribute("data-name"),
+    part(surviving, "words").textContent,
+    surviving.children.length,
+  ]).toEqual([tricky, tricky, 0]);
   expect($("b")).toBeNull();
   // it keeps the rev it was told, to ask with when its socket comes back
   expect($("#lists").getAttribute("rev")).not.toBe(ssrRev);
@@ -63,14 +63,14 @@ test("matching rev keeps SSR children, stale rev puts them right in place, and q
   expect($("#members").hasAttribute("rev")).toBe(true);
 
   // an attribute that arrived from SSR (never heard before) and later becomes null is removed by hear()
-  expect(ssrMember.hasAttribute("path")).toBe(true);
+  expect(ssrMember.hasAttribute("data-path")).toBe(true);
   ($("#members") as any).hear({
     doc: "members",
     kind: "a-member",
     key: 1,
     fields: { name: "Peter", me: 1, path: null },
   });
-  expect(ssrMember.hasAttribute("path")).toBe(false);
+  expect(ssrMember.hasAttribute("data-path")).toBe(false);
 
   // a stale rev on a doc that is now empty still empties its stale SSR children
   db.run(`delete from list`);
@@ -79,7 +79,7 @@ test("matching rev keeps SSR children, stale rev puts them right in place, and q
   staleEmpty.setAttribute("rev", "old");
   const ghost = document.createElement("a-list");
   ghost.setAttribute("key", "99");
-  ghost.setAttribute("name", "Ghost");
+  ghost.setAttribute("data-name", "Ghost");
   staleEmpty.append(ghost);
   document.body.append(staleEmpty);
   await until(() => staleEmpty.children.length === 0, "stale empty doc to clear");

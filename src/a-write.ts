@@ -14,16 +14,14 @@ const display = template(
 /** One audit trail row: person or agent icon in the member's colour, who and by which agent, op and target thing in
  * its doc, timestamp, and expandable JSON fields. */
 export class AWrite extends Thing {
-  static observedAttributes = ["at", "who", "by", "via", "op", "doc", "kind", "target", "fields"];
-
   constructor() {
     super(display);
   }
 
   render() {
-    const by = this.getAttribute("by") ?? "";
-    const who = this.getAttribute("who") ?? "";
-    const via = this.getAttribute("via") ?? "";
+    const by = this.field("by") ?? "";
+    const who = this.field("who") ?? "";
+    const via = this.field("via") ?? "";
     const kind = this.$("kind");
     kind.innerHTML = via ? AGENT : PERSON;
     kind.setAttribute("aria-label", via ? "Agent" : "Person");
@@ -31,20 +29,20 @@ export class AWrite extends Thing {
     const hand = this.$("via");
     hand.hidden = !via;
     hand.textContent = via && via !== by ? `via ${via}` : via ? "agent" : "";
-    const at = this.getAttribute("at") ?? "";
+    const at = this.field("at") ?? "";
     const time = this.$<HTMLTimeElement>("at");
     time.dateTime = at;
     time.title = at;
     const d = at ? new Date(at) : null;
     time.textContent =
       d && !Number.isNaN(d.getTime()) ? d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : at;
-    const op = this.getAttribute("op") ?? "";
+    const op = this.field("op") ?? "";
     this.$("op").textContent = OPS[op] ?? op;
-    const item = this.getAttribute("kind") ?? "";
-    const target = this.getAttribute("target");
-    const doc = this.getAttribute("doc") ?? "";
+    const item = this.field("kind") ?? "";
+    const target = this.field("target");
+    const doc = this.field("doc") ?? "";
     this.$("target").textContent = `${item}${target != null ? ` #${target}` : ""} in ${doc}`;
-    const raw = this.getAttribute("fields");
+    const raw = this.field("fields");
     const details = this.$<HTMLDetailsElement>("fields");
     details.hidden = !raw;
     if (!raw) return;

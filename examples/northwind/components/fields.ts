@@ -48,13 +48,13 @@ export abstract class Fields extends Thing {
     super(display);
     for (const input of this.inputs) {
       const as = input.dataset.as as As;
-      this.edits(input, input.dataset.key!, read[as], shown[as]);
+      this.edits({ field: input, name: input.dataset.key!, read: read[as], shown: shown[as] });
     }
   }
 
   /** What a field shows of what the doc says. */
   #says(input: HTMLInputElement) {
-    const v = this.getAttribute(input.dataset.key!);
+    const v = this.field(input.dataset.key!);
     return v == null ? "" : shown[input.dataset.as as As](v);
   }
 

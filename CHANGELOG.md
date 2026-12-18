@@ -5,6 +5,28 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 7 of 0.4.0 (todos 249, 251, 252, 254, 260, 267, 274, 281 fixed; non-stored JS/TS APIs part of 253 and forms
+  part of 284):
+  - **DOM `data-*` fields & single shared `MutationObserver`:** Every server field now maps to `data-<field>` (`key`
+    stays `key`, removing the `on*`/`key` exclusions in `src/attrs.ts` and the `drawn` WeakMap in
+    `src/catboat-doc.ts` — stale `data-*` attributes are removed while non-`data-*` attributes stay untouched). `Thing`
+    watches every connected instance with one shared `MutationObserver` per `Window`, flushing all dirty elements once
+    per microtask batch with a `changed(name, was, now)` hook and no `observedAttributes` on any `Thing` subclass.
+    Benchmarked in headless Chrome before building (`tests/bench/results.md`: 1,000 things 29.9 ms vs 30.5 ms = 0.98×;
+    5,000 things 29.6 ms vs 30.0 ms = 0.99×).
+  - **Native `<form>` submissions & shadow `[hidden]`:** Removed `typed()` from `catboat/thing`; replaced all call sites
+    in `src/` and `examples/` with `<form>` + `submit` + `required` + `FormData` + `sent()`. Added
+    `<style>[hidden]{display:none!important}</style>` to `Thing`'s shadow root and removed all six per-element copies.
+  - **Unified library TS APIs:** Renamed `catboat/door` (`src/door.ts`) to `catboat/mcp` (`src/mcp.ts`, export
+    `mcp(s, instructions, file)` at `/mcp/:token`), `carried` to `guest` (`<catboat-doc guest>`, `s.page(..., { guest: true })`,
+    automatically inherited by `files()` — fixing Japan's guest-photo 401), `members` option `said` to `owner`,
+    `Thing.names`/`named` to `setName`/`nameOf`, and switched `app()`, `route()`, `Thing.edits()`, and `blank()` to
+    options objects (`app(db, sql, { root, secret, owner, signIn, trail, files, mcp })` auto-wires trail, files, and
+    MCP into `s.routes`). Added `doc.add(kind, fields, by?)`.
+  - **Removed legacy shims & fixed README SSR phrasing:** Deleted `renamed()` / `lightsail` rewrites, the old
+    `"id" in m || "body" in m` socket shim, `a-leftover` (pre-0.4 `.html`/`.md` leftovers are now refused on upgrade),
+    and `blank:forward`; updated `README.md` to describe pre-filled `<catboat-doc>` elements rendered once in the
+    browser by Web Components.
 - Review 054 (`feedback/054-567a749.md`, `diff` lens on stage 6): all 8 findings mended:
   - Waiting DDL-only `.sql` files whose name is currently live keep `name = ''` in `catboat_assembly_code` alongside
     `<stem>.migration.sql` so approving removes old live views/triggers and reverting restores them.

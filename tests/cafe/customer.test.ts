@@ -46,7 +46,7 @@ test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and
   const theOrder = $("#order > the-order");
   const line = $("#order > an-order-line");
   expect([
-    theOrder.hasAttribute("path"),
+    theOrder.hasAttribute("data-path"),
     part(theOrder, "title").textContent,
     part(theOrder, "status").textContent,
     part(theOrder, "total").textContent,
@@ -62,7 +62,7 @@ test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and
 
   // Ben fires and bumps the ticket; customer page updates to Ready without asking
   await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", key: 1, fields: { status: "fired" } });
-  await until(() => theOrder.getAttribute("status") === "fired", "fired");
+  await until(() => theOrder.getAttribute("data-status") === "fired", "fired");
   expect(part(theOrder, "status").textContent).toBe("Preparing");
 
   await doorCall("ben-bot", { doc: "kitchen", kind: "a-ticket", key: 1, fields: { status: "up" } });
@@ -77,5 +77,5 @@ test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and
   await until(() => $("#no").textContent === "nothing changed", "customer write refused");
   expect(browser.link).toBe("foo");
   const anaPage = await (await fetch(`${at}/`, { headers: { cookie: `link=${browser.link}` } })).text();
-  expect(anaPage).toContain(`name="Root"`);
+  expect(anaPage).toContain(`data-name="Root"`);
 });

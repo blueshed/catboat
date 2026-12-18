@@ -14,7 +14,7 @@ catboat.define(
         e.preventDefault();
         // a time of the reader's clock, kept as the moment it is
         const due = new Date($("due").value).toISOString();
-        void sent($("reminders").write("a-reminder", null, { text: $("text").value.trim(), due }), $("text"), $("due"));
+        void sent($("reminders").add("a-reminder", { text: $("text").value.trim(), due }), $("text"), $("due"));
       });
     }
   },

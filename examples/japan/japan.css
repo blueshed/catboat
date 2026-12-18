@@ -210,7 +210,7 @@ a-plan::part(open) {
   text-decoration: none;
   color: inherit;
 }
-a-plan[done="1"]::part(words) {
+a-plan[data-done="1"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
@@ -424,14 +424,14 @@ a-card {
     box-shadow 140ms ease,
     border-color 140ms ease;
 }
-a-card[opt="1"] {
+a-card[data-opt="1"] {
   border-style: dashed;
   opacity: 0.88;
 }
-a-card[done="1"] {
+a-card[data-done="1"] {
   opacity: 0.65;
 }
-a-card[data-picked="1"] {
+a-card.picked {
   border-color: var(--mode, var(--blue));
   box-shadow: 0 0 0 2px var(--mode, var(--blue));
 }
@@ -444,7 +444,7 @@ a-card::part(hero) {
   flex-direction: column;
   justify-content: space-between;
 }
-a-card:is([photo], [file])::part(hero) {
+a-card:is([data-photo], [data-file])::part(hero) {
   aspect-ratio: 16 / 10;
 }
 a-card::part(pic) {
@@ -500,7 +500,7 @@ a-card::part(tick) {
   cursor: pointer;
   flex: none;
 }
-a-card[done="1"]::part(tick) {
+a-card[data-done="1"]::part(tick) {
   background: var(--mode, var(--blue));
 }
 a-card::part(words) {
@@ -508,7 +508,7 @@ a-card::part(words) {
   font-size: 0.98rem;
   flex: 1;
 }
-a-card[done="1"]::part(words) {
+a-card[data-done="1"]::part(words) {
   text-decoration: line-through;
 }
 a-card::part(ext) {
@@ -595,13 +595,13 @@ a-card::part(editor-actions) {
   flex-direction: column;
   gap: 0.7rem;
 }
-#open[data-view="timeline"] #here > a-card[opt="0"] {
+#open[data-view="timeline"] #here > a-card[data-opt="0"] {
   position: relative;
   margin-inline-start: 1.5rem;
   border-inline-start: 4px solid var(--mode, var(--blue));
   overflow: visible;
 }
-#open[data-view="timeline"] #here > a-card[opt="0"]::before {
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::before {
   content: "";
   position: absolute;
   inset-inline-start: -1.35rem;
@@ -612,7 +612,7 @@ a-card::part(editor-actions) {
   background: var(--mode, var(--blue));
   box-shadow: 0 0 0 3px var(--bg);
 }
-#open[data-view="timeline"] #here > a-card[opt="0"]::after {
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::after {
   content: "";
   position: absolute;
   inset-inline-start: -1.03rem;
@@ -621,31 +621,31 @@ a-card::part(editor-actions) {
   inline-size: 2px;
   background: var(--line);
 }
-#open[data-view="timeline"] #here > a-card[opt="0"]::part(hero) {
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::part(hero) {
   min-block-size: 0;
   aspect-ratio: auto;
   background: var(--wash);
   border-bottom: 1px solid var(--line);
 }
-#open[data-view="timeline"] #here > a-card[opt="0"]::part(pic),
-#open[data-view="timeline"] #here > a-card[opt="0"]::part(credit) {
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::part(pic),
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::part(credit) {
   display: none;
 }
-#open[data-view="timeline"] #here > a-card[opt="0"]::part(body) {
+#open[data-view="timeline"] #here > a-card[data-opt="0"]::part(body) {
   padding: 0.55rem 0.85rem 0.65rem;
 }
-#open[data-view="timeline"] #here > a-card[opt="1"] {
+#open[data-view="timeline"] #here > a-card[data-opt="1"] {
   margin-inline-start: 1.5rem;
   border-style: dashed;
 }
-#open[data-view="timeline"] #here > a-card[opt="1"]::part(hero) {
+#open[data-view="timeline"] #here > a-card[data-opt="1"]::part(hero) {
   min-block-size: 0;
   aspect-ratio: auto;
   background: var(--wash);
   border-bottom: 1px solid var(--line);
 }
-#open[data-view="timeline"] #here > a-card[opt="1"]::part(pic),
-#open[data-view="timeline"] #here > a-card[opt="1"]::part(credit) {
+#open[data-view="timeline"] #here > a-card[data-opt="1"]::part(pic),
+#open[data-view="timeline"] #here > a-card[data-opt="1"]::part(credit) {
   display: none;
 }
 

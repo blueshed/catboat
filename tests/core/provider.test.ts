@@ -5,8 +5,8 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { ANYONE, catboat, type Provider, secure, type Who } from "catboat";
-import { door } from "catboat/door";
 import { files, fileTables, folder } from "catboat/files";
+import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
@@ -66,9 +66,9 @@ function start(links = false, over: Partial<Provider> = {}) {
     routes: {
       ...s.routes,
       ...s.page("/", shell),
-      ...s.page("/carry", shell, { carried: true }),
-      ...files(s, folder(dir), { carried: true }),
-      "/mcp/:link": door(s),
+      ...s.page("/carry", shell, { guest: true }),
+      ...files(s, folder(dir)),
+      "/mcp/:token": mcp(s),
     },
     websocket: s.websocket,
   });

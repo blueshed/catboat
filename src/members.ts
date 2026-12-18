@@ -16,8 +16,8 @@ export type Options = {
   secret?: string;
   /** The first member's link: it is said, not made. */
   root: string;
-  /** What the first member's invitation would have said, where an app makes something of it. */
-  said?: object;
+  /** Initial JSON fields stored in `member.said` for the first member (e.g. `{ front: 1 }`). */
+  owner?: object;
 };
 
 /** `catboat_*` tables owned by the library and their required columns. */
@@ -218,7 +218,7 @@ export type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */
-export function members(db: Database, sql: SQL, { secret, root, said = {} }: Options) {
+export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, secret ?? "");
   // with no secret said the SQL is as it reads without `encrypt` and `decrypt`: plain SQLite
@@ -347,7 +347,7 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
       `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`,
     );
 
-  db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(said)]);
+  db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
   // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere, as a replaced link does
   db.run(
     `delete from catboat_session where member = 1

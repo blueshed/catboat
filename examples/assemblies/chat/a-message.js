@@ -4,14 +4,13 @@ const display = template(`<span part="by"></span><span part="words"></span>`);
 define(
   "a-message",
   class extends Thing {
-    static observedAttributes = ["by", "text", "at"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("by").textContent = this.getAttribute("by");
-      this.$("words").textContent = this.getAttribute("text");
-      this.title = this.getAttribute("at") ?? "";
+      this.$("by").textContent = this.field("by");
+      this.$("words").textContent = this.field("text");
+      this.title = this.field("at") ?? "";
     }
   },
 );

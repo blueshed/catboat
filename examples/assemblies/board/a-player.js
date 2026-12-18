@@ -4,14 +4,13 @@ const display = template(`<span part="place"></span><span part="words"></span><s
 define(
   "a-player",
   class extends Thing {
-    static observedAttributes = ["name", "points", "place"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("place").textContent = this.getAttribute("place");
-      this.$("words").textContent = this.getAttribute("name");
-      this.$("points").textContent = this.getAttribute("points");
+      this.$("place").textContent = this.field("place");
+      this.$("words").textContent = this.field("name");
+      this.$("points").textContent = this.field("points");
     }
   },
 );

@@ -19,9 +19,7 @@ for (const btn of open.querySelectorAll<HTMLButtonElement>(".views button"))
   });
 
 const highlight = (key: string) => {
-  for (const el of here.querySelectorAll("a-card"))
-    if (el.getAttribute("key") === key) el.setAttribute("data-picked", "1");
-    else el.removeAttribute("data-picked");
+  for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);
 };
 map.addEventListener("pick-card", (e) => highlight((e as CustomEvent<string>).detail));
 here.addEventListener("focus-card", (e) => {

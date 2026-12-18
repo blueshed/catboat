@@ -12,8 +12,6 @@ const display = template(
 /** A link I made for an agent, begun with a robot in my colour: its name copies it; ↻ replaces it; × takes it
  * away, asked first; and beneath, the last day it opens (none: it doesn't end). */
 export class ALink extends Thing {
-  static observedAttributes = ["name", "until"];
-
   constructor() {
     super(display);
     this.$("words").addEventListener("click", () => this.copy());
@@ -23,8 +21,8 @@ export class ALink extends Thing {
     until.addEventListener("change", () => this.write({ until: until.value ? `${until.value}T23:59:59Z` : null }));
   }
   render() {
-    this.$("words").textContent = this.getAttribute("name");
-    this.fillIn(this.$<HTMLInputElement>("until"), (this.getAttribute("until") ?? "").slice(0, 10));
+    this.$("words").textContent = this.field("name");
+    this.fillIn(this.$<HTMLInputElement>("until"), (this.field("until") ?? "").slice(0, 10));
   }
 }
 define("a-link", ALink);

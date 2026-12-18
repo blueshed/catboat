@@ -60,7 +60,6 @@ function* swiss(zone) {
 define(
   "a-clock",
   class extends Thing {
-    static observedAttributes = ["zone"];
     #frames;
     #timer;
     constructor() {
@@ -71,6 +70,7 @@ define(
       this.#start();
     }
     disconnectedCallback() {
+      super.disconnectedCallback();
       clearTimeout(this.#timer);
       this.#frames = undefined;
     }
@@ -80,7 +80,7 @@ define(
     }
     #start() {
       clearTimeout(this.#timer);
-      this.#frames = swiss(() => this.getAttribute("zone"));
+      this.#frames = swiss(() => this.field("zone"));
       this.#tick();
     }
     #tick() {

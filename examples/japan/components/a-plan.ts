@@ -9,24 +9,22 @@ const display = template(
 
 /** One planned stop in the whole-trip `calendar` view: links straight into its deck. */
 export class APlan extends Thing {
-  static observedAttributes = ["deck", "deck_name", "name", "mode", "day", "start", "end", "mins", "area", "done"];
-
   constructor() {
     super(display);
   }
   render() {
-    const modeKey = this.getAttribute("mode") ?? "see";
+    const modeKey = this.field("mode") ?? "see";
     const mode = MODES[modeKey] ?? MODES.see!;
     this.style.setProperty("--mode", mode.color);
-    this.$<HTMLAnchorElement>("open").href = to(`deck/${this.getAttribute("deck") ?? ""}`);
-    this.$("day").textContent = dayLabel(this.getAttribute("day"));
-    const start = this.getAttribute("start");
-    const end = this.getAttribute("end");
-    this.$("time").textContent = start ? `${start}${end ? `–${end}` : ""}` : duration(this.getAttribute("mins"));
+    this.$<HTMLAnchorElement>("open").href = to(`deck/${this.field("deck") ?? ""}`);
+    this.$("day").textContent = dayLabel(this.field("day"));
+    const start = this.field("start");
+    const end = this.field("end");
+    this.$("time").textContent = start ? `${start}${end ? `–${end}` : ""}` : duration(this.field("mins"));
     this.$("mode").textContent = mode.label;
-    this.$("words").textContent = this.getAttribute("name") ?? "";
-    const deck = this.getAttribute("deck_name") ?? "";
-    const area = this.getAttribute("area") ?? "";
+    this.$("words").textContent = this.field("name") ?? "";
+    const deck = this.field("deck_name") ?? "";
+    const area = this.field("area") ?? "";
     this.$("whose").textContent = [deck, area].filter(Boolean).join(" · ");
   }
 }

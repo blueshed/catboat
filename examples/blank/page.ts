@@ -33,7 +33,7 @@ trail();
 // with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
 // be made here (`catboat/assemblies`' words)
 const start = () => {
-  const path = document.querySelector("#members > a-link:not([ended])")?.getAttribute("path");
+  const path = document.querySelector("#members > a-link:not([data-ended])")?.getAttribute("data-path");
   const made = document.querySelector("#code > :is(a-migration, a-component, a-style)");
   $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
   $("start").hidden = !path || made !== null;

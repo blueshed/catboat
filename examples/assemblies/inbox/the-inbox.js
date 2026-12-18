@@ -4,7 +4,6 @@ const display = template(`<h2 part="words"></h2>`);
 define(
   "the-inbox",
   class extends Thing {
-    static observedAttributes = ["unread"];
     constructor() {
       super(display);
     }

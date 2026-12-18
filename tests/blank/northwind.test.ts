@@ -15,7 +15,7 @@ import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, sockets, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-northwind-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 /** An assembly written through the door, as the door answers it and then, tried once its write is answered, as it

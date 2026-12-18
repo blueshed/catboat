@@ -1,4 +1,4 @@
-// The door: `/mcp/:link`, an agent's way in. Named verbs over the one message a page sends.
+// The MCP endpoint: `/mcp/:token`, an agent's way in. Named verbs over the one message a page sends.
 import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
@@ -45,18 +45,18 @@ const FILE = tool(
 
 /** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
  * read by its name (blank's `query`), listed there by its first `#` heading. */
-export type Said = string | { said: string; named: Record<string, string> };
+export type Instructions = string | { instructions: string; named: Record<string, string> };
 
 const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
 
 /** The app's own words for an agent go after the endpoint's: first its `instructions` doc, as the member the link
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
- * do, not what someone might; then what is `said` to everyone, and any server references listed by their `#` heading
- * and read by name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and
- * the endpoint has one more tool. */
-export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, link: string) => object) {
+ * do, not what someone might; then `instructions`, and any server references listed by their `#` heading and read by
+ * name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and the endpoint
+ * has one more tool. */
+export function mcp(s: Catboat, instructions: Instructions = "", file?: (me: Who, at: string, link: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
-  const { said: words, named } = typeof said === "string" ? { said, named: {} } : said;
+  const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const references = new Map(
     Object.entries(named).map(([name, text]) => {
       const about = heading(text);
@@ -126,7 +126,7 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
     }
   }
 
-  return async function mcp(req: BunRequest<"/mcp/:link">) {
+  return async function handle(req: BunRequest<"/mcp/:token">) {
     const rpc = (id: unknown, answer: object, status = 200) =>
       Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
     const fail = (id: unknown, code: number, message: string, status = 200) =>
@@ -134,12 +134,13 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
     if (req.method !== "POST")
       return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
     // an agent's link alone opens the door: a person's own is for their page
-    const me = s.who(req.params.link, true);
+    const token = req.params.token;
+    const me = s.who(token, true);
     if (me == null) return fail(null, -32001, "That link opens nothing.", 401);
     const m = await req.json().catch(() => null);
     // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
     // finding 4)
-    if (s.who(req.params.link, true) !== me) return fail(null, -32001, "That link opens nothing.", 401);
+    if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 401);
     if (!m || typeof m !== "object" || Array.isArray(m))
       return fail(null, -32700, "one JSON-RPC message at a time", 400);
     if (m.id === undefined) return new Response(null, { status: 202 });
@@ -162,7 +163,7 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
           // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
           const here = new URL(req.url);
           const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
-          const answer = call(me, m.params?.name, m.params?.arguments ?? {}, at, req.params.link);
+          const answer = call(me, m.params?.name, m.params?.arguments ?? {}, at, token);
           return done({
             content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }],
           });

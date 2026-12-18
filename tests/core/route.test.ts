@@ -34,7 +34,7 @@ test("a list, and a thing's own document beside it: its row marked, the way back
     <a class="back"></a><section id="list"><an-order key="1107"></an-order><an-order key="11078"></an-order><a-thing key="11078"></a-thing></section><section id="here"></section>`;
   const opened: string[] = [];
   const beside = { order: { list: "orders", row: "an-order" }, thing: { list: "things", row: "a-thing" } };
-  route({ here: $("here"), list: $("list") }, "orders", beside, (doc) => opened.push(doc));
+  route({ places: { here: $("here"), list: $("list") }, home: "orders", beside, opened: (doc) => opened.push(doc) });
   // where the address names none, the page's own: a list, and nothing beside it
   expect([$("list").getAttribute("doc"), $("here").hasAttribute("doc"), document.body.dataset.route]).toEqual([
     "orders",
@@ -80,7 +80,7 @@ test("a list, and a thing's own document beside it: its row marked, the way back
 test("a page of one place opens every document there", () => {
   document.body.innerHTML = `<section id="one"></section>`;
   at("");
-  route({ here: $("one") }, "customer");
+  route({ places: { here: $("one") }, home: "customer" });
   expect($("one").getAttribute("doc")).toBe("customer");
   at("#/order/10248");
   expect([$("one").getAttribute("doc"), document.body.dataset.route]).toEqual(["order/10248", "order"]);

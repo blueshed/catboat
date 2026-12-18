@@ -12,7 +12,7 @@ CatBoat turns a single SQLite file, its store, into a live, multiplayer web app 
 uploads, and a built-in MCP server for AI agents. There is no build pipeline, no ORM, and zero runtime
 dependencies — just [Bun](https://bun.sh), SQLite, and standard Web Components.
 
-It was named lightsail until 0.2.0; what a store kept under that name still runs.
+It was named lightsail until 0.2.0.
 
 Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
 app while you use it. Every schema and UI change is tested on an in-memory copy of your store,
@@ -56,7 +56,7 @@ assemblies, each a migration, web components and a description of the change for
 
   Ask it to build whatever you want (_"a shared shopping list"_, _"a project board with steps that wait
   on each other"_). Each assembly it writes appears in the **Assemblies** menu at the top right — click
-  **Try** to preview against a copy of your data, then **Approve** to push it live to everyone.
+  **Preview** to preview against a copy of your data, then **Approve** to push it live to everyone.
 
 - **Without an MCP client (built-in demo scripts):**
   Run these three scripts one by one (clicking **Approve** in the browser after each) to watch an empty
@@ -80,10 +80,6 @@ assemblies, each a migration, web components and a description of the change for
   bun run blank:pattern chat <door>
   bun run blank:dungeon <door>   # /dungeon: each person a hero, an agent its master
   ```
-  A blank page written before each doc was a view of its own shows its lists and tasks again after one assembly:
-  ```bash
-  bun run blank:forward <door>
-  ```
   A store's code, taken out to files, and written into another as one assembly:
   ```bash
   bun run blank:out <store> <folder>
@@ -97,8 +93,9 @@ assemblies, each a migration, web components and a description of the change for
 - **SQL is your entire backend.** Define a SQLite view for each doc, saying who can see what, and
   `INSTEAD OF` triggers on it for who can change what. Reads, writes, permissions, validation messages, and
   realtime deltas all come from those views.
-- **Realtime by default, no frontend framework.** Pages arrive server-side rendered and stay synced
-  over WebSockets via standard Web Components (`<catboat-doc>`).
+- **Realtime by default, no frontend framework.** Pages arrive with their `<catboat-doc>` elements
+  already filled on the server; standard Web Components render that data once in the browser and stay
+  synced over WebSockets.
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
   sign-up forms. Optional at-rest link encryption via `LINK_KEY`.
 - **First-class AI agents (MCP).** Every app exposes a stateless MCP endpoint (`/mcp/<token>`). Agents

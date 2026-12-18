@@ -1,11 +1,12 @@
 // One mapping from a thing's key and fields to its element, used on the server and in the page (`docs/spec.md`,
 // runtime 3 and 4, its JSON and the DOM):
-// - a field that is words or a number is an attribute;
+// - a field that is words or a number is a `data-<field>` attribute;
 // - a field that is a thing (it says its `kind` and `key`) is a child element;
 // - a field that is a list of things is children, in the list's order;
-// - any other value (a bag of pairs, a list of words) is an attribute of its JSON text.
+// - any other value (a bag of pairs, a list of words) is a `data-<field>` attribute of its JSON text.
 // An empty list holds nothing, and is no attribute. A thing's kind must read as a custom element's name, and a
-// field's name as an attribute's, never a handler's (`on…`): what doesn't is JSON text, or is left out.
+// field's name as an attribute's: `key` stays `key`, and every field becomes `data-<field>`, so no field ever
+// collides with HTML's own attributes (`id`, `class`, `style`, `hidden`, `on*`, etc.).
 
 /** A thing's fields. */
 export type Fields = Record<string, unknown>;
@@ -23,8 +24,8 @@ export const element = (kind: unknown): kind is string =>
 const isThing = (v: unknown): v is Held =>
   typeof v === "object" && v !== null && element((v as Held).kind) && (v as Held).key != null && "fields" in v;
 
-/** A field that can be an attribute: a plain name, and never a handler's (`on` and letters), whoever wrote it. */
-const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name) && !/^on[a-z]+$/i.test(name);
+/** A field that can be a `data-*` attribute: a plain attribute-safe name. */
+const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name);
 
 /** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
 const things = (v: unknown): Held[] | null =>
@@ -59,12 +60,13 @@ export function every<T extends Held>(list: T[], into: [T, Split][] = []): [T, S
   return into;
 }
 
-/** Its element's attributes: its key, and each of its own fields (`split`) that says something. */
+/** Its element's attributes: its `key`, and each of its own fields (`split`) that says something as `data-<field>`
+ * (lowercased to match HTML attribute names). */
 export function attrs(key: string | number, own: Fields): [string, string][] {
   const out: [string, string][] = [["key", String(key)]];
   for (const [name, value] of Object.entries(own))
-    if (name !== "key" && value != null && named(name))
-      out.push([name, typeof value === "object" ? JSON.stringify(value) : String(value)]);
+    if (value != null && named(name))
+      out.push([`data-${name.toLowerCase()}`, typeof value === "object" ? JSON.stringify(value) : String(value)]);
   return out;
 }
 

@@ -5,7 +5,10 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 
-import { database } from "catboat/app";
+import { app, database } from "catboat/app";
+import { folder } from "catboat/files";
+
+import page from "../../examples/lists/index.html";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-app-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -174,5 +177,69 @@ test("an app listening for the signal itself says when it ends, and how: its sto
   } finally {
     kill.mockRestore();
     process.off("SIGINT", app);
+  }
+});
+
+test("unified app() wires owner, trail, files (inheriting guest from s.page), and mcp (todos 260, 267)", async () => {
+  const db = database(":memory:");
+  db.run(`create table note (id integer primary key, text, file, token)`);
+  const sql = `
+    create view doc_note (who, doc, kind, key, fields) as
+    select a.who, 'note/' || n.id, 'a-note', n.id, json_object('text', n.text, 'file', n.file)
+    from asks a, note n where a.who = 1
+    union all
+    select 'guest/' || n.id, 'note/' || n.id, 'a-note', n.id, json_object('text', n.text, 'file', n.file)
+    from note n;
+    create trigger add_note instead of insert on doc_note when new.kind = 'a-note' begin
+      insert into note (text, file, token) values (new.fields ->> 'text', new.fields ->> 'file', encrypt('guest-tok'));
+    end;
+    create view link (token, who, agent) as
+      select token, who, agent from member_links
+      union all
+      select token, 'guest/' || id, 0 from note where token is not null;
+  `;
+  const filesDir = `${dir}/unified-files`;
+  const { s } = app(db, sql, {
+    root: "root-tok",
+    owner: { role: "admin" },
+    trail: true,
+    files: { store: folder(filesDir) },
+    mcp: "Notes app instructions.",
+  });
+  // owner sets the first member's initial `said` JSON
+  expect(db.query<{ said: string }, []>(`select said from member where id = 1`).get()).toEqual({
+    said: '{"role":"admin"}',
+  });
+  // s.page(..., { guest: true }) automatically enables guest file reads without passing guest: true to files()
+  const guestRoute = s.page("/guest", page, { guest: true });
+  const server = Bun.serve({ port: 0, routes: { ...guestRoute, ...s.routes }, websocket: s.websocket });
+  const at = `http://localhost:${server.port}`;
+  try {
+    // trail records two writes automatically with no extra serve() call
+    const uploaded = await fetch(`${at}/file/pic.png`, {
+      method: "PUT",
+      headers: { cookie: "link=root-tok" },
+      body: new Uint8Array([137, 80, 78, 71]),
+    });
+    expect(uploaded.status).toBe(201);
+    const file = await uploaded.text();
+    s.write(1, { doc: "note/1", kind: "a-note", fields: { text: "first", file } });
+    s.write(1, { doc: "members", kind: "a-link", fields: { name: "bot" } });
+    expect(db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()).toEqual({ n: 2 });
+
+    // guest reads the file using ?link=guest-tok because s.page(..., { guest: true }) marked the store
+    expect((await fetch(`${at}/file/${file}?doc=note%2F1&link=guest-tok`)).status).toBe(200);
+    // mcp endpoint opens at /mcp/:token with a valid agent token and lists file_path tool
+    const agentPath = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+    const res = await fetch(`${at}${agentPath}`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(res.status).toBe(200);
+    const tools = ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+    expect(tools).toContain("file_path");
+  } finally {
+    server.stop(true);
+    db.close();
   }
 });

@@ -19,7 +19,6 @@
     "blank:japan": "bun examples/assemblies/write.ts japan",
     "blank:pattern": "bun examples/assemblies/write.ts pattern",
     "blank:dungeon": "bun examples/assemblies/write.ts pattern dungeon",
-    "blank:forward": "bun examples/assemblies/write.ts forward",
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:in": "bun examples/assemblies/write.ts in",
     "test": "bun test --isolate",
@@ -35,7 +34,7 @@
   "exports": {
     ".": "./src/catboat.ts",
     "./app": "./src/app.ts",
-    "./door": "./src/door.ts",
+    "./mcp": "./src/mcp.ts",
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
     "./forward": "./src/forward.ts",

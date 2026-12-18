@@ -13,17 +13,14 @@ catboat.define(
       // who a letter can go to: who's in, as the page's corner has them, but me and the agents
       $("to").addEventListener("focus", () =>
         $("people").replaceChildren(
-          ...[...document.querySelectorAll(`a-member:not([me="1"]):not([agent="1"])`)].map((m) =>
-            Object.assign(new Option(), { value: m.getAttribute("name") }),
+          ...[...document.querySelectorAll(`a-member:not([data-me="1"]):not([data-agent="1"])`)].map((m) =>
+            Object.assign(new Option(), { value: m.getAttribute("data-name") }),
           ),
         ),
       );
       $("send").addEventListener("submit", (e) => {
         e.preventDefault();
-        void sent(
-          $("inbox").write("a-letter", null, { to: $("to").value.trim(), text: $("text").value.trim() }),
-          $("text"),
-        );
+        void sent($("inbox").add("a-letter", { to: $("to").value.trim(), text: $("text").value.trim() }), $("text"));
       });
     }
   },

@@ -7,17 +7,16 @@ const display = template(`<img part="sprite" alt="" /><span part="hp"></span>`);
 define(
   "a-piece",
   class extends Thing {
-    static observedAttributes = ["what", "name", "sprite", "hp", "max_hp"];
     constructor() {
       super(display);
     }
     render() {
       const hp = this.number("hp") ?? 0;
       const max = this.number("max_hp") ?? 1;
-      this.$("sprite").src = spriteUrl(this.getAttribute("sprite") ?? "");
+      this.$("sprite").src = spriteUrl(this.field("sprite") ?? "");
       this.$("hp").style.inlineSize = `${(100 * hp) / max}%`;
-      const fights = ["hero", "monster"].includes(this.getAttribute("what"));
-      this.title = fights ? `${this.getAttribute("name")}, ${hp} of ${max}` : (this.getAttribute("name") ?? "");
+      const fights = ["hero", "monster"].includes(this.field("what"));
+      this.title = fights ? `${this.field("name")}, ${hp} of ${max}` : (this.field("name") ?? "");
       this.setAttribute("aria-label", this.title);
     }
   },

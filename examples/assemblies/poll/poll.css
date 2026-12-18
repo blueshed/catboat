@@ -6,7 +6,7 @@ a-choice::part(votes) {
   opacity: 0.6;
   font-size: 0.85rem;
 }
-a-poll:not([mine="1"])::part(drop) {
+a-poll:not([data-mine="1"])::part(drop) {
   display: none;
 }
 the-poll {
@@ -29,10 +29,10 @@ a-choice::part(bar) {
   background: color-mix(in srgb, currentColor 25%, transparent);
   transition: inline-size 0.3s;
 }
-a-choice[mine="1"]::part(text) {
+a-choice[data-mine="1"]::part(text) {
   font-weight: 600;
   color: var(--blue);
 }
-a-choice[mine="1"]::part(bar) {
+a-choice[data-mine="1"]::part(bar) {
   background: var(--blue);
 }

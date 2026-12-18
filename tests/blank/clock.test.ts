@@ -12,7 +12,7 @@ import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-clock-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const at = `http://localhost:${server.port}`;
 const clock = () => document.querySelector("a-clock")!;
 const face = (it = clock()) => it.shadowRoot!.querySelector("svg")!;
@@ -36,7 +36,7 @@ beforeAll(async () => {
   await until(() => clock()?.shadowRoot?.querySelector("svg title"), "the clock");
   // and the page's docs are in, including the `members` presence update from opening the socket (todo 174)
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
-  await until(() => document.querySelector('#members > a-member[present="1"]'), "present");
+  await until(() => document.querySelector('#members > a-member[data-present="1"]'), "present");
 });
 afterAll(async () => {
   await leave();
@@ -47,7 +47,7 @@ afterAll(async () => {
 });
 
 test("at /clock, a Swiss railway clock, telling Zurich's time", () => {
-  expect(clock().getAttribute("zone")).toBe("Europe/Zurich");
+  expect(clock().getAttribute("data-zone")).toBe("Europe/Zurich");
   const now = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Zurich",
     hourCycle: "h23",
@@ -77,9 +77,9 @@ test("it ticks by itself: the page's socket sends and hears nothing", async () =
 });
 
 test("its zone is an attribute: another redraws it", async () => {
-  clock().setAttribute("zone", "Asia/Tokyo");
+  clock().setAttribute("data-zone", "Asia/Tokyo");
   await until(() => said()?.endsWith(" in Asia/Tokyo"), "Tokyo's time");
-  clock().setAttribute("zone", "Europe/Zurich");
+  clock().setAttribute("data-zone", "Europe/Zurich");
   await until(() => said()?.endsWith(" in Europe/Zurich"), "Zurich's again");
 });
 

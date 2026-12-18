@@ -7,8 +7,7 @@ const MODE_OPTIONS = Object.entries(MODES)
   .join("");
 
 const display = template(
-  `<style>[hidden]{display:none!important}</style>` +
-    `<div part="hero"><img part="pic" alt="" loading="lazy" hidden />` +
+  `<div part="hero"><img part="pic" alt="" loading="lazy" hidden />` +
     `<div part="badges"><span part="seq"></span><span part="mode"></span><span part="time"></span></div>` +
     `<small part="credit" hidden></small></div>` +
     `<div part="body"><div part="head"><button part="tick" role="checkbox" aria-label="Mark visited"></button>` +
@@ -37,28 +36,6 @@ const display = template(
 
 /** One travel stop card: renders as a photo card (Deck), a timed block (Timeline), or a pinned detail (Map). */
 export class ACard extends Thing {
-  static observedAttributes = [
-    "key",
-    "seq",
-    "name",
-    "mode",
-    "day",
-    "start",
-    "end",
-    "mins",
-    "lat",
-    "lng",
-    "area",
-    "notes",
-    "photo",
-    "credit",
-    "url",
-    "file",
-    "opt",
-    "done",
-    "edit",
-  ];
-
   constructor() {
     super(display);
     this.$("tick").addEventListener("click", (e) => {
@@ -117,37 +94,37 @@ export class ACard extends Thing {
   }
 
   render() {
-    const modeKey = this.getAttribute("mode") ?? "see";
+    const modeKey = this.field("mode") ?? "see";
     const mode = MODES[modeKey] ?? MODES.see!;
     const opt = this.yes("opt");
     const done = this.yes("done");
     const editable = this.yes("edit");
 
     // Set CSS custom properties so Timeline view positions and sizes this element purely in CSS
-    const startMin = minutesOf(this.getAttribute("start"));
-    const mins = Number(this.getAttribute("mins") ?? 60);
+    const startMin = minutesOf(this.field("start"));
+    const mins = Number(this.field("mins") ?? 60);
     this.style.setProperty("--mode", mode.color);
     this.style.setProperty("--start", String(Math.max(0, (startMin ?? 540) - 360)));
     this.style.setProperty("--span", String(Math.max(30, mins)));
 
-    const seq = this.getAttribute("seq");
+    const seq = this.field("seq");
     this.$("seq").textContent = opt ? "Option" : seq ? `#${seq}` : "";
     this.$("mode").textContent = mode.label;
-    const start = this.getAttribute("start");
-    const end = this.getAttribute("end");
+    const start = this.field("start");
+    const end = this.field("end");
     const dur = duration(mins);
     this.$("time").textContent = start ? `${start}${end ? `–${end}` : ""} · ${dur}` : dur;
 
-    const file = this.getAttribute("file");
-    const photo = this.getAttribute("photo");
+    const file = this.field("file");
+    const photo = this.field("photo");
     const src = file ? this.doc.href(file) : photo;
     const img = this.$<HTMLImageElement>("pic");
     img.hidden = !src;
     if (src) {
       img.src = src;
-      img.alt = this.getAttribute("name") ?? "";
+      img.alt = this.field("name") ?? "";
     } else img.removeAttribute("src");
-    const credit = this.getAttribute("credit") ?? "";
+    const credit = this.field("credit") ?? "";
     const creditEl = this.$("credit");
     creditEl.textContent = !file && credit ? credit : "";
     creditEl.hidden = !creditEl.textContent;
@@ -155,23 +132,23 @@ export class ACard extends Thing {
     const tick = this.$("tick");
     tick.ariaChecked = String(done);
     tick.hidden = !editable && !done;
-    this.$("words").textContent = this.getAttribute("name") ?? "";
+    this.$("words").textContent = this.field("name") ?? "";
 
-    const url = this.getAttribute("url");
+    const url = this.field("url");
     const ext = this.$<HTMLAnchorElement>("ext");
     ext.hidden = !url;
     if (url) ext.href = url;
 
-    const area = this.getAttribute("area") ?? "";
+    const area = this.field("area") ?? "";
     const areaEl = this.$("area");
     areaEl.textContent = area;
     areaEl.hidden = !area;
-    const geo = coords(this.getAttribute("lat"), this.getAttribute("lng"));
+    const geo = coords(this.field("lat"), this.field("lng"));
     const geoEl = this.$("geo");
     geoEl.textContent = geo;
     geoEl.hidden = !geo;
 
-    const notes = this.getAttribute("notes") ?? "";
+    const notes = this.field("notes") ?? "";
     const notesEl = this.$("notes");
     notesEl.textContent = notes;
     notesEl.hidden = !notes;
@@ -182,14 +159,14 @@ export class ACard extends Thing {
     if (!editable) this.$("editor").hidden = true;
 
     // Keep editor inputs in sync without overwriting what someone is typing
-    this.fillIn(this.$("f-name"), this.getAttribute("name") ?? "");
+    this.fillIn(this.$("f-name"), this.field("name") ?? "");
     this.fillIn(this.$("f-mode"), modeKey);
-    this.fillIn(this.$("f-day"), this.getAttribute("day") ?? "");
+    this.fillIn(this.$("f-day"), this.field("day") ?? "");
     this.fillIn(this.$("f-start"), start ?? "");
     this.fillIn(this.$("f-mins"), String(mins));
     this.fillIn(this.$("f-area"), area);
-    this.fillIn(this.$("f-lat"), this.getAttribute("lat") ?? "");
-    this.fillIn(this.$("f-lng"), this.getAttribute("lng") ?? "");
+    this.fillIn(this.$("f-lat"), this.field("lat") ?? "");
+    this.fillIn(this.$("f-lng"), this.field("lng") ?? "");
     this.fillIn(this.$("f-notes"), notes);
     this.fillIn(this.$("f-photo"), photo ?? "");
   }

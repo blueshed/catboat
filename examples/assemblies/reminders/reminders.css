@@ -8,10 +8,10 @@ a-reminder::part(when) {
   opacity: 0.6;
   font-variant-numeric: tabular-nums;
 }
-a-reminder[now="1"]::part(words) {
+a-reminder[data-now="1"]::part(words) {
   font-weight: 600;
 }
-a-reminder[now="1"]::part(when) {
+a-reminder[data-now="1"]::part(when) {
   opacity: 1;
   color: light-dark(#b3261e, #ff8a80);
 }

@@ -15,7 +15,6 @@ const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
  * it) and × beside it to take it off, tapped twice (todo 38), a paperclip that gives it one in place of any it
  * has, and × to take the item away. */
 export class AnItem extends Thing {
-  static observedAttributes = ["text", "done", "file"];
   /** Where its file opens, and what takes it off: in its row only while it holds one. */
   readonly #file = this.$<HTMLAnchorElement>("file");
   readonly #unclip = this.$("unclip");
@@ -40,10 +39,10 @@ export class AnItem extends Thing {
     return this.yes("done");
   }
   render() {
-    const text = this.getAttribute("text") ?? "";
+    const text = this.field("text") ?? "";
     this.$("words").textContent = text;
     this.$("toggle").ariaChecked = String(this.done);
-    const file = this.getAttribute("file");
+    const file = this.field("file");
     if (!file) return void (this.#file.remove(), this.#unclip.remove());
     const [picture, kind] = [this.#file.querySelector("img")!, this.#file.querySelector("span")!];
     const at = this.doc.href(file);

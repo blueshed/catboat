@@ -11,7 +11,7 @@ import { blank } from "../../examples/blank/server.ts";
 
 const dir = `${tmpdir()}/catboat-blank-sign-in-${process.pid}`;
 const signIn: SignIn = { routes: () => ({ "/sign-in": () => new Response("signing in") }) };
-const { db, server } = blank(`${dir}.sqlite`, 0, "foo", folder(dir), undefined, false, { signIn });
+const { db, server } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir), signIn });
 
 afterAll(() => {
   server.stop(true);

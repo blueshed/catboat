@@ -1,5 +1,4 @@
 import { app, database, dev } from "catboat/app";
-import { door } from "catboat/door";
 import { forward, has } from "catboat/forward";
 
 import sql from "./cafe.sql" with { type: "text" };
@@ -60,15 +59,14 @@ export function cafe(
     db.run(tables);
   });
   // the first member is front of house
-  const { s } = app(db, sql, { root, secret, said: { front: 1 } });
+  const { s } = app(db, sql, { root, secret, owner: { front: 1 }, mcp: words });
 
   const server = Bun.serve({
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
-      ...s.page("/order", orderPage, { fresh: dev, carried: true }),
+      ...s.page("/order", orderPage, { fresh: dev, guest: true }),
       ...s.routes,
-      "/mcp/:link": door(s, words),
     },
     websocket: s.websocket,
   });

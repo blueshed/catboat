@@ -5,7 +5,7 @@ the-room::part(people) {
   opacity: 0.6;
   font-size: 0.85rem;
 }
-a-room:not([in="1"])::part(open) {
+a-room:not([data-in="1"])::part(open) {
   cursor: default;
 }
 the-room::part(words) {
@@ -20,7 +20,7 @@ a-message {
   max-inline-size: 80%;
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
-a-message[mine="1"] {
+a-message[data-mine="1"] {
   align-self: end;
   background: color-mix(in srgb, var(--blue) 14%, transparent);
 }
@@ -28,6 +28,6 @@ a-message::part(by) {
   font-size: 0.75rem;
   opacity: 0.6;
 }
-a-message[mine="1"]::part(by) {
+a-message[data-mine="1"]::part(by) {
   display: none;
 }

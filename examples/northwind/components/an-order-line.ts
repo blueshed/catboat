@@ -12,8 +12,6 @@ const display = template(
 /** A line on an order: a product, at its price when it was ordered, how many, any discount, and what it comes
  * to. Ours to change until the order ships. */
 export class AnOrderLine extends Thing {
-  static observedAttributes = ["key", "name", "price", "qty", "discount", "subtotal", "us", "open"];
-
   constructor() {
     super(display);
     for (const key of ["qty", "discount"]) this.counts(this.$(key), key);
@@ -21,16 +19,16 @@ export class AnOrderLine extends Thing {
   render() {
     const open = this.yes("open");
     const name = this.$<HTMLAnchorElement>("words");
-    name.textContent = this.getAttribute("name");
+    name.textContent = this.field("name");
     // a product is ours to look into; to the customer it's a name
     link(name, this.yes("us") ? `product/${this.getAttribute("key")}` : null);
-    this.$("price").textContent = money(this.getAttribute("price"));
+    this.$("price").textContent = money(this.field("price"));
     for (const key of ["qty", "discount"]) {
       const input = this.$<HTMLInputElement>(key);
-      this.fillIn(input, this.getAttribute(key) ?? "");
+      this.fillIn(input, this.field(key) ?? "");
       input.readOnly = !open;
     }
-    this.$("figure").textContent = money(this.getAttribute("subtotal"));
+    this.$("figure").textContent = money(this.field("subtotal"));
     this.$("drop").hidden = !open;
   }
 }

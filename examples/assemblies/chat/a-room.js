@@ -6,7 +6,6 @@ const display = template(
 define(
   "a-room",
   class extends Thing {
-    static observedAttributes = ["key", "name", "people", "in"];
     constructor() {
       super(display);
       this.$("join").addEventListener("click", () => this.write({ in: this.yes("in") ? 0 : 1 }));
@@ -15,8 +14,8 @@ define(
       const open = this.$("open");
       if (this.yes("in")) open.href = `#/room/${this.getAttribute("key")}`;
       else open.removeAttribute("href");
-      this.$("words").textContent = this.getAttribute("name");
-      this.$("people").textContent = `${this.getAttribute("people")} in`;
+      this.$("words").textContent = this.field("name");
+      this.$("people").textContent = `${this.field("people")} in`;
       this.$("join").textContent = this.yes("in") ? "Leave" : "Join";
     }
   },

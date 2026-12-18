@@ -692,12 +692,6 @@ test("a socket is held to what a page may send", async () => {
   });
   for (const fields of ["milk", ["milk"], 7])
     expect(await peter.say({ ...milk, fields })).toEqual({ doc, no: "fields are a set of named values" });
-  // a page from before key and fields would add where it means to change: it is told to load again (todo 91)
-  for (const old of [{ id: 1 }, { body: { text: "x" } }])
-    expect(await peter.say({ doc, kind: "an-item", ...old })).toEqual({
-      doc,
-      no: "This page is from before an update: load it again.",
-    });
 
   // a refusal the app has no words for is never said in the store's
   db.run(
@@ -1031,7 +1025,7 @@ test("a secret is said once for a store: asked again it is the same, and said tw
 
 test("an app's words for its door are its `instructions` document, as the asker reads it, then what is said to all", async () => {
   const { members } = await import("catboat/members");
-  const { door } = await import("catboat/door");
+  const { mcp } = await import("catboat/mcp");
   // instructions are written for their reader: here, by their name; a member named Nobody is told nothing of their own
   const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
     select a.who, 'instructions', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
@@ -1046,7 +1040,7 @@ test("an app's words for its door are its `instructions` document, as the asker 
   const path = s.open(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
   s.close(1, ["members"]);
   const skill = async (said: string) => {
-    const server = Bun.serve({ port: 0, routes: { "/mcp/:link": door(s, said) } });
+    const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s, said) } });
     try {
       const res = await fetch(`${server.url.origin}${path}`, {
         method: "POST",
@@ -1075,7 +1069,7 @@ test("an app's words for its door are its `instructions` document, as the asker 
 
 test("review 042: read_instructions lists server references by heading and returns each whole by name", async () => {
   const { members } = await import("catboat/members");
-  const { door } = await import("catboat/door");
+  const { mcp } = await import("catboat/mcp");
   const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
     select a.who, 'instructions', 'a-word', 'notes', json_object('text', 'Notes, kept by each.') from asks a;`;
   const db = new Database(":memory:");
@@ -1087,8 +1081,8 @@ test("review 042: read_instructions lists server references by heading and retur
   const server = Bun.serve({
     port: 0,
     routes: {
-      "/mcp/:link": door(s, { said: "To everyone.", named: { one: reference } }),
-      "/plain/:link": door(s, "Plain words."),
+      "/mcp/:token": mcp(s, { instructions: "To everyone.", named: { one: reference } }),
+      "/plain/:token": mcp(s, "Plain words."),
     },
   });
   const rpc = async (url: string, method: string, params: object) =>
@@ -1134,7 +1128,7 @@ test("review 042: read_instructions lists server references by heading and retur
     server.stop(true);
   }
   // a reference is listed by its heading
-  expect(() => door(s, { said: "", named: { x: "No heading." } })).toThrow(
+  expect(() => mcp(s, { instructions: "", named: { x: "No heading." } })).toThrow(
     "a reference is listed by its # heading, and x has none",
   );
 });
@@ -1360,7 +1354,7 @@ test("three lists open are asked of their own view together, and a name no view 
 
 test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption (todos 259, 261, 263, 266)", async () => {
   const { members } = await import("catboat/members");
-  const { door } = await import("catboat/door");
+  const { mcp } = await import("catboat/mcp");
   const { assemblies } = await import("catboat/assemblies");
   const { trail } = await import("catboat/trail");
 
@@ -1420,7 +1414,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   // guest link (agent = 0) opens a page, never /mcp/:link (todo 261)
   const s = catboat(db, "a key");
   expect([s.who("guest-tok"), s.who("guest-tok", true)]).toEqual(["guest/1", null]);
-  const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:link": door(s) }, websocket: s.websocket });
+  const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:token": mcp(s) }, websocket: s.websocket });
   stops.push(() => (server.stop(true), db.close()));
   expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(401);
 

@@ -20,7 +20,7 @@ const list = $<CatboatDoc>("list");
 const open = $("open");
 const map = $<JapanMap>("map");
 
-route({ here, list }, "decks", { deck: { list: "decks", row: "a-deck" } });
+route({ places: { here, list }, home: "decks", beside: { deck: { list: "decks", row: "a-deck" } } });
 
 // Deleted deck: return cleanly to the decks list
 here.addEventListener("gone", (e) => {
@@ -38,9 +38,7 @@ for (const btn of open.querySelectorAll<HTMLButtonElement>(".views button"))
 
 // Synchronise card selection between the map pins and the live `<a-card>` elements
 const highlight = (key: string) => {
-  for (const el of here.querySelectorAll("a-card"))
-    if (el.getAttribute("key") === key) el.setAttribute("data-picked", "1");
-    else el.removeAttribute("data-picked");
+  for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);
 };
 map.addEventListener("pick-card", (e) => highlight((e as CustomEvent<string>).detail));
 here.addEventListener("focus-card", (e) => {
@@ -56,7 +54,7 @@ deckForm.addEventListener("submit", async (e) => {
   const data = new FormData(deckForm);
   const str = (k: string) => String(data.get(k) ?? "").trim();
   if (!str("name")) return;
-  const no = await list.write("a-deck", null, {
+  const no = await list.add("a-deck", {
     name: str("name"),
     place: str("place") || null,
     day: str("day") || null,
@@ -72,7 +70,7 @@ cardForm.addEventListener("submit", async (e) => {
   const str = (k: string) => String(data.get(k) ?? "").trim();
   const num = (k: string) => (str(k) === "" ? null : Number(str(k)));
   if (!str("name")) return;
-  const no = await here.write("a-card", null, {
+  const no = await here.add("a-card", {
     name: str("name"),
     mode: str("mode") || "see",
     start: str("start") || null,

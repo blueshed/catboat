@@ -1,6 +1,5 @@
 import { app, database, dev, SECRET } from "catboat/app";
-import { door } from "catboat/door";
-import { files, fileTables, folder, paths, type Store } from "catboat/files";
+import { fileTables, folder, type Store } from "catboat/files";
 import { forward, has, record } from "catboat/forward";
 import { plain } from "catboat/seal";
 
@@ -26,7 +25,7 @@ export function japan(
     db.run((secret ?? SECRET) ? tables : plain(tables));
     if (existing) record(db, "japan seed");
   });
-  const { s } = app(db, sql, { root, secret });
+  const { s } = app(db, sql, { root, secret, files: kept, mcp: words });
   step("japan seed", () => {
     db.run(data);
   });
@@ -34,10 +33,8 @@ export function japan(
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
-      ...s.page("/deck", deckPage, { fresh: dev, carried: true }),
-      ...files(s, kept),
+      ...s.page("/deck", deckPage, { fresh: dev, guest: true }),
       ...s.routes,
-      "/mcp/:link": door(s, words, paths(s)),
     },
     websocket: s.websocket,
   });

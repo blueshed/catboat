@@ -8,19 +8,18 @@ const display = template(
 
 /** A customer among the others: their name, who to ask for, where they are, and their code. */
 export class ACustomer extends Thing {
-  static observedAttributes = ["key", "name", "contact", "city", "country"];
-
   constructor() {
     super(display);
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
-    this.$<HTMLAnchorElement>("open").href = to(`customer/${a("key")}`);
+    const a = (k: string) => this.field(k);
+    const key = this.getAttribute("key");
+    this.$<HTMLAnchorElement>("open").href = to(`customer/${key}`);
     this.$("words").textContent = a("name");
     this.$("whose").textContent = [a("contact"), [a("city"), a("country")].filter(Boolean).join(", ")]
       .filter(Boolean)
       .join(" · ");
-    this.$("state").textContent = a("key");
+    this.$("state").textContent = key;
   }
 }
 define("a-customer", ACustomer);

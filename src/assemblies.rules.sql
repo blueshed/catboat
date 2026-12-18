@@ -5,9 +5,6 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
   and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code'));
-  select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the instructions doc of its migration')
-    where exists (select 1 from json_each(new.fields, '$.code') where (key glob '*.html' or key glob '*.md')
-      and (coalesce(value, '') <> '' or key not in (select name from catboat_assembly_live)));
   select raise(abort, 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]')
     where json_type(new.fields, '$.places') not in ('array', 'null')
       or (json_type(new.fields, '$.places') = 'array'
@@ -28,9 +25,6 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is null
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where new.fields -> 'code' is not old.fields -> 'code'
       and (json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code')));
-  select raise(abort, 'an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the instructions doc of its migration')
-    where exists (select 1 from json_each(new.fields, '$.code') where (key glob '*.html' or key glob '*.md')
-      and (coalesce(value, '') <> '' or key not in (select name from catboat_assembly_live)));
   select raise(abort, 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]')
     where json_type(new.fields, '$.places') not in ('array', 'null')
       or (json_type(new.fields, '$.places') = 'array'
@@ -98,11 +92,6 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
   select raise(abort, 'the last assembly approved had only migrations, and what they made of the tables stays')
     where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql'
       and assembly = (select id from catboat_assembly where version = (select max(version) from catboat_assembly)));
-  select raise(abort, 'reverting it would put back a page''s html or an agent''s words, and an assembly holds neither now: write one that does what it did')
-    where exists (select 1 from (select id, version from catboat_assembly where version = (select max(version) from catboat_assembly)) l
-      join catboat_assembly_code c on c.assembly = l.id and (c.name glob '*.html' or c.name glob '*.md')
-      where coalesce((select p.code from catboat_assembly_code p join catboat_assembly d on d.id = p.assembly
-        where p.name = c.name and d.version < l.version order by d.version desc limit 1), '') <> '');
   insert into catboat_assembly (says, by, via, against)
     select 'Reverts: ' || coalesce(l.says, 'an assembly') ||
         iif(exists (select 1 from catboat_assembly_code where assembly = l.id and name glob '*.migration.sql'), ' (what its migrations made of the tables stays)', ''),

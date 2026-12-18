@@ -27,13 +27,12 @@ const PROP = { torch: "A torch", campfire: "The campfire" };
 define(
   "a-square",
   class extends Thing {
-    static observedAttributes = ["x", "y", "ground", "open", "locked", "prop"];
     constructor() {
       super(display);
     }
     render() {
-      const ground = this.getAttribute("ground") ?? "floor";
-      const prop = this.getAttribute("prop");
+      const ground = this.field("ground") ?? "floor";
+      const prop = this.field("prop");
       const open = this.yes("open");
       const layers = [prop, SPRITE[ground]?.(open) ?? ground].filter(Boolean);
       this.style.gridArea = `${(this.number("y") ?? 0) + 1} / ${(this.number("x") ?? 0) + 1}`;

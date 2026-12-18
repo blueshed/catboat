@@ -98,22 +98,22 @@ export class JapanMap extends HTMLElement {
     if (!this.#target) return [];
     const out: Pin[] = [];
     for (const el of this.#target.querySelectorAll("a-card")) {
-      const lat = el.getAttribute("lat");
-      const lng = el.getAttribute("lng");
+      const lat = el.getAttribute("data-lat");
+      const lng = el.getAttribute("data-lng");
       if (lat == null || lng == null || lat === "" || lng === "") continue;
-      const start = el.getAttribute("start") ?? "";
-      const end = el.getAttribute("end") ?? "";
+      const start = el.getAttribute("data-start") ?? "";
+      const end = el.getAttribute("data-end") ?? "";
       out.push({
         key: el.getAttribute("key") ?? "",
-        seq: el.getAttribute("seq") ?? "",
-        name: el.getAttribute("name") ?? "",
-        mode: el.getAttribute("mode") ?? "see",
+        seq: el.getAttribute("data-seq") ?? "",
+        name: el.getAttribute("data-name") ?? "",
+        mode: el.getAttribute("data-mode") ?? "see",
         time: start ? `${start}${end ? `–${end}` : ""}` : "",
         lat: Number(lat),
         lng: Number(lng),
-        opt: el.getAttribute("opt") === "1",
-        done: el.getAttribute("done") === "1",
-        notes: el.getAttribute("notes") ?? "",
+        opt: el.getAttribute("data-opt") === "1",
+        done: el.getAttribute("data-done") === "1",
+        notes: el.getAttribute("data-notes") ?? "",
       });
     }
     return out;

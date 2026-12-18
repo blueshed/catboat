@@ -130,15 +130,23 @@ export const paths =
     };
   };
 
-/** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })`. `max` is the most bytes one file
- * may be. `carried`: an app with a page whose link is in its address (`s.page(…, { carried: true })`) says
- * so, and only then is a link taken from this route's address too. `unheld` is the most bytes one person may
- * have kept that no doc holds yet, and `after` how long (ms) a file no doc holds is kept before it is swept, at a start
- * and every hour after: as SWEEP_FILES says, unless said here. */
+/** Options for `files()`. */
+export type FilesOptions = {
+  max?: number;
+  guest?: boolean;
+  unheld?: number;
+  after?: number;
+};
+
+/** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })` (or pass via `app(db, sql, { files })`).
+ * `max` is the most bytes one file may be. `guest` defaults to `s.guest()` (set automatically whenever any page calls
+ * `s.page(..., { guest: true })`), so `?link=…` only needs to be configured once (todo 267). `unheld` is the most
+ * bytes one person may have kept that no doc holds yet, and `after` how long (ms) a file no doc holds is kept before
+ * it is swept, at a start and every hour after: as SWEEP_FILES says, unless said here. */
 export function files(
   s: Catboat,
   store: Store,
-  { max = 8 * 1024 * 1024, carried = false, unheld = 64 * 1024 * 1024, after = wait() } = {},
+  { max = 8 * 1024 * 1024, guest = false, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
 ) {
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
@@ -355,7 +363,7 @@ export function files(
       const held = given == null ? undefined : passes(s).get(given);
       const me =
         given == null
-          ? s.who(s.credential(req, carried))
+          ? s.who(s.credential(req, guest || s.guest()))
           : // what gave it gone (a link taken away, a frame closed), the pass opens nothing either
             held && held.until > Date.now() && held.holds()
             ? held.who

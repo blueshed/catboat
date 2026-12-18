@@ -12,7 +12,7 @@ a-player::part(place) {
 a-player::part(points) {
   font-variant-numeric: tabular-nums;
 }
-a-player[me="1"] {
+a-player[data-me="1"] {
   color: var(--blue);
   font-weight: 600;
 }

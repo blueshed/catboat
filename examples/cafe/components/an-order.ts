@@ -8,18 +8,16 @@ const display = template(
 
 /** An order among the open orders: a link to work it, showing its label, status, count of dishes, and total. */
 export class AnOrder extends Thing {
-  static observedAttributes = ["key", "label", "status", "total", "dishes"];
-
   constructor() {
     super(display);
   }
   render() {
     const key = this.getAttribute("key") ?? "";
-    const label = this.getAttribute("label") ?? "";
+    const label = this.field("label") ?? "";
     this.$<HTMLAnchorElement>("open").href = `#/order/${key}`;
     this.$("words").textContent = label || `Order #${key}`;
-    this.$("status").textContent = this.getAttribute("status");
-    this.$("whose").textContent = `${this.getAttribute("dishes") ?? 0} · ${money(this.getAttribute("total"))}`;
+    this.$("status").textContent = this.field("status");
+    this.$("whose").textContent = `${this.field("dishes") ?? 0} · ${money(this.field("total"))}`;
   }
 }
 define("an-order", AnOrder);

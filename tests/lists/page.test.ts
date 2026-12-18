@@ -29,7 +29,7 @@ const stands = (doc: string | Element) => {
   return [...states.get(d)!].join() + (d.inert ? "!" : "");
 };
 const things = (doc: string) =>
-  all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
+  all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("data-name") ?? t.getAttribute("data-text")}`);
 /** The delays the page asked to wait, and each wait's end, held until the test runs it. */
 const waits: { ms: number; run: () => void }[] = [];
 let waiting: ReturnType<typeof spyOn> | undefined;
@@ -68,12 +68,12 @@ test("a member names themself by the pencil, and Escape leaves the name be", asy
   type(field, "Nobody", "Escape");
   field.dispatchEvent(new Event("change"));
   field.dispatchEvent(new Event("blur"));
-  expect([words.hidden, field.hidden, me.getAttribute("name")]).toEqual([false, true, "Root"]);
+  expect([words.hidden, field.hidden, me.getAttribute("data-name")]).toEqual([false, true, "Root"]);
 
   part(me, "rename").click();
   type(field, "Peter");
   field.dispatchEvent(new Event("change"));
-  await until(() => me.getAttribute("name") === "Peter", "the name to be heard");
+  await until(() => me.getAttribute("data-name") === "Peter", "the name to be heard");
   expect(words.textContent).toBe("Peter");
 });
 
@@ -109,8 +109,8 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   expect([
     part(sam, "kind").innerHTML.includes("<circle"),
     part(sam, "kind").getAttribute("aria-label"),
-    sam.getAttribute("colour"),
-    link.getAttribute("colour"),
+    sam.getAttribute("data-colour"),
+    link.getAttribute("data-colour"),
   ]).toEqual([true, "Person", "2", "1"]);
 
   // copied: said as a notice, at the page's top; refused by the browser: said as a refusal, on its line
@@ -118,20 +118,20 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));
   part(sam, "words").click();
   await until(() => $("#said").textContent === "Sam’s link is copied", "the notice");
-  expect(copied[0]).toBe(location.origin + sam.getAttribute("path"));
+  expect(copied[0]).toBe(location.origin + sam.getAttribute("data-path"));
   clipboard.mockImplementation(() => Promise.reject(new Error("not allowed")));
   part(link, "words").click();
   await until(() => said() === "claude’s link couldn’t be copied here", "the refusal");
   clipboard.mockRestore();
 
   // replaced: both a member's and an agent's link change in place (the agent's id stays the same)
-  const was = sam.getAttribute("path");
+  const was = sam.getAttribute("data-path");
   part(sam, "replace").click();
-  await until(() => sam.getAttribute("path") !== was, "Sam's new link");
-  const agentWas = link.getAttribute("path");
+  await until(() => sam.getAttribute("data-path") !== was, "Sam's new link");
+  const agentWas = link.getAttribute("data-path");
   const agentKey = link.getAttribute("key");
   part(link, "replace").click();
-  await until(() => link.getAttribute("path") !== agentWas, "the agent's new link");
+  await until(() => link.getAttribute("data-path") !== agentWas, "the agent's new link");
   expect([$("#members > a-link"), link.getAttribute("key")]).toEqual([link, agentKey]);
   // taking a link away is asked first, as deleting a list is: it can't be got back
   const again = $("#members > a-link");
@@ -186,10 +186,10 @@ test("a list is made, opened by its link, and worked", async () => {
   $("#no").textContent = "old words";
   tick.click();
   expect(said()).toBe("");
-  await until(() => milk.getAttribute("done") === "1", "the tick");
+  await until(() => milk.getAttribute("data-done") === "1", "the tick");
   expect(tick.ariaChecked).toBe("true");
   tick.click();
-  await until(() => milk.getAttribute("done") === "0", "the tick taken off");
+  await until(() => milk.getAttribute("data-done") === "0", "the tick taken off");
 
   // a file for it: the paperclip asks the browser for one; it is kept, and then the item holds it
   const pick = part<HTMLInputElement>(milk, "pick");
@@ -203,10 +203,10 @@ test("a list is made, opened by its link, and worked", async () => {
   give(); // none chosen after all: nothing is asked
   expect(part(milk, "file")).toBeNull();
   give(new File([new Uint8Array([137, 80, 78, 71])], "carton.png"));
-  await until(() => milk.hasAttribute("file"), "the picture");
+  await until(() => milk.hasAttribute("data-file"), "the picture");
   // a picture is shown small, named by the item's words, and opens: read through the list, which holds it
   const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
-  const at = `/file/${milk.getAttribute("file")!}?doc=list%2F1`;
+  const at = `/file/${milk.getAttribute("data-file")!}?doc=list%2F1`;
   expect([file.getAttribute("href"), picture.hidden, picture.getAttribute("src"), picture.getAttribute("alt")]).toEqual(
     [at, false, at, "milk"],
   );
@@ -218,25 +218,25 @@ test("a list is made, opened by its link, and worked", async () => {
   ]);
   // given another, that takes its place: what isn't a picture says what kind of thing it is
   give(new File(["oat, not soya"], "which.txt"));
-  await until(() => milk.getAttribute("file")?.endsWith(".txt"), "the note");
+  await until(() => milk.getAttribute("data-file")?.endsWith(".txt"), "the note");
   expect([picture.hidden, picture.hasAttribute("src"), kind.textContent]).toEqual([true, false, "txt"]);
   // a file that can't be kept is said, and the item holds what it did
   give(new File([], "nothing.png"));
   await until(() => said() === "there is nothing in that file", "the refusal");
-  expect(milk.getAttribute("file")).toEndWith(".txt");
+  expect(milk.getAttribute("data-file")).toEndWith(".txt");
   // an item holds only a file that was kept here
   const list = $<CatboatDoc>("#list");
   list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
   // × beside the file takes it off, tapped twice (todo 38): once, it asks
   unclip.click();
-  expect([unclip.textContent, unclip.getAttribute("part"), milk.hasAttribute("file")]).toEqual([
+  expect([unclip.textContent, unclip.getAttribute("part"), milk.hasAttribute("data-file")]).toEqual([
     "Take off?",
     "does unclip armed",
     true,
   ]);
   unclip.click();
-  await until(() => !milk.hasAttribute("file"), "the file to go");
+  await until(() => !milk.hasAttribute("data-file"), "the file to go");
   expect(part(milk, "file")).toBeNull();
   expect(part(milk, "unclip")).toBeNull();
 
@@ -250,12 +250,12 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => !$("#list > a-share"), "the share to go");
   // reset, tapped twice, unticks everything on the list
   part(milk, "toggle").click();
-  await until(() => milk.getAttribute("done") === "1", "the tick");
+  await until(() => milk.getAttribute("data-done") === "1", "the tick");
   const reset = part($("#list > the-list"), "reset");
   reset.click();
-  expect([reset.textContent, milk.getAttribute("done")]).toEqual(["Reset?", "1"]);
+  expect([reset.textContent, milk.getAttribute("data-done")]).toEqual(["Reset?", "1"]);
   reset.click();
-  await until(() => milk.getAttribute("done") === "0", "the list reset");
+  await until(() => milk.getAttribute("data-done") === "0", "the list reset");
   expect(reset.textContent).toBe("Reset");
   // an item's × asks by a second tap: the first only says so
   part(milk, "drop").click();
@@ -326,19 +326,20 @@ test("another's list says whose it is, and offers no name to change", async () =
   await drawn();
   expect(part(all("#lists > a-list").at(-1), "whose").textContent).toBe("Sam");
   const head = document.body.appendChild(document.createElement("the-list"));
-  for (const [name, value] of Object.entries({ name: "Walks", by: "Sam", mine: "0" })) head.setAttribute(name, value);
+  for (const [name, value] of Object.entries({ "data-name": "Walks", "data-by": "Sam", "data-mine": "0" }))
+    head.setAttribute(name, value);
   await drawn();
   expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
   // a name is asked about as it's written, whatever is in it
   const odd = document.body.appendChild(document.createElement("the-list"));
-  odd.setAttribute("name", "US$$ & $&");
+  odd.setAttribute("data-name", "US$$ & $&");
   part(odd, "drop").click();
   expect(part(odd, "asks").textContent).toBe("Delete “US$$ & $&” and everything on it?");
   part(odd, "keep").click();
   odd.remove();
   // a member whose link isn't mine to see is only a name
   const other = document.body.appendChild(document.createElement("a-member"));
-  other.setAttribute("name", "Luke");
+  other.setAttribute("data-name", "Luke");
   await drawn();
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
   other.remove();
@@ -360,7 +361,7 @@ test("a store from before an item could hold a file is brought forward", () => {
   rmSync(file, { force: true });
 });
 
-test("my own link replaced by me, the browser goes in by the new one", () => {
+test("my own link replaced by me, the browser goes in by the new one", async () => {
   const go = spyOn(location, "assign").mockImplementation(() => {});
   const members = $<CatboatDoc>("#members");
   const hear = (id: number, me: number, path: string | null) =>
@@ -372,13 +373,18 @@ test("my own link replaced by me, the browser goes in by the new one", () => {
     });
   // told as it is, and told again: nowhere to go
   hear(8, 1, "/in/old");
+  await drawn();
   hear(8, 1, "/in/old");
+  await drawn();
   expect(go).not.toHaveBeenCalled();
   hear(8, 1, "/in/new");
+  await drawn();
   expect(go.mock.calls).toEqual([["/in/new"]]);
   // another's link, replaced by me, is theirs to go in by
   hear(9, 0, "/in/old");
+  await drawn();
   hear(9, 0, "/in/new");
+  await drawn();
   expect(go.mock.calls.length).toBe(1);
   hear(8, 1, null);
   hear(9, 0, null);

@@ -10,10 +10,9 @@ const display = template(
 define(
   "the-task",
   class extends Thing {
-    static observedAttributes = ["name", "started"];
     constructor() {
       super(display);
-      this.names(this.$("name"));
+      this.setName(this.$("name"));
       this.$("again").addEventListener("click", () => this.write({ again: 1 }));
       for (const mode of ["run", "edit"])
         this.$(mode).addEventListener("click", () =>
@@ -28,7 +27,7 @@ define(
       }
     }
     render() {
-      this.named(this.$("name"), true);
+      this.nameOf(this.$("name"), true);
     }
   },
 );

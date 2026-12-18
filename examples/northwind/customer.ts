@@ -3,4 +3,4 @@ import type { CatboatDoc } from "catboat/doc";
 
 import { $, route } from "./route.ts";
 
-route({ here: $<CatboatDoc>("here") }, "customer");
+route({ places: { here: $<CatboatDoc>("here") }, home: "customer" });

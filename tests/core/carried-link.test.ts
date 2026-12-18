@@ -33,16 +33,16 @@ const server = Bun.serve({
   port: 0,
   routes: {
     ...s.page("/", shell, { fresh: true }),
-    ...s.page("/carry", shell, { fresh: true, carried: true }),
+    ...s.page("/carry", shell, { fresh: true, guest: true }),
     ...s.routes,
-    ...files(s, folder(dir), { carried: true }),
+    ...files(s, folder(dir)),
   },
   websocket: s.websocket,
 });
 const rootCarried = Bun.serve({
   port: 0,
   routes: {
-    ...s.page("/", shell, { carried: true }),
+    ...s.page("/", shell, { guest: true }),
     ...s.routes,
   },
   websocket: s.websocket,
@@ -82,7 +82,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   const normalHtml = await normal.text();
   expect(normalHtml).toContain(`name="Root list"`);
   expect(normalHtml).not.toContain(`name="Sam list"`);
-  expect(normalHtml).not.toContain("carried");
+  expect(normalHtml).not.toContain("guest");
 
   const normalWs = new WebSocket(`ws://localhost:${server.port}/live?link=sam-token`, {
     // @ts-expect-error Bun’s WebSocket takes headers
@@ -102,16 +102,16 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   const html = await res.text();
   expect(html).toContain(`name="Sam list"`);
   expect(html).not.toContain(`name="Root list"`);
-  expect(html).toContain(`carried=""`);
-  // even a <catboat-doc> without an initial `doc` attribute gets `carried` on a carried page (todo 179)
-  expect(html).toContain(`<catboat-doc id="later" carried="">`);
+  expect(html).toContain(`guest=""`);
+  // even a <catboat-doc> without an initial `doc` attribute gets `guest` on a guest page (todo 179)
+  expect(html).toContain(`<catboat-doc id="later" guest="">`);
 
   // A link in the address that opens nothing opens nothing, whatever the cookie
   const badRes = await fetch(`${at}/carry?link=nope`, { headers: { cookie: "link=foo" } });
   expect(badRes.headers.get("referrer-policy")).toBe("no-referrer");
   const badHtml = await badRes.text();
   expect(badHtml).not.toContain("<a-list");
-  expect(badHtml).toContain(`carried=""`);
+  expect(badHtml).toContain(`guest=""`);
   const closed = (path: string, headers: Record<string, string>) => {
     // @ts-expect-error Bun’s WebSocket takes headers
     const ws = new WebSocket(`ws://localhost:${server.port}${path}`, { headers });
@@ -128,7 +128,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   // With none in the address, a carried page is the cookie's, as `/` is
   const plain = await (await fetch(`${at}/carry`, { headers: { cookie: "link=foo" } })).text();
   expect(plain).toContain(`name="Root list"`);
-  expect(plain).toContain(`carried=""`);
+  expect(plain).toContain(`guest=""`);
   const plainWs = new WebSocket(`ws://localhost:${server.port}/_live/carry`, {
     // @ts-expect-error Bun’s WebSocket takes headers
     headers: { cookie: "link=foo" },
@@ -149,10 +149,10 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   // Through <catboat-doc carried> in happy-dom: dials `/_live/carry?link=sam-token` even when browser cookie is `foo`
   browser.link = "foo";
   enter(`${at}/carry?link=sam-token`);
-  document.body.innerHTML = `<catboat-doc id="lists" doc="lists" carried></catboat-doc>`;
+  document.body.innerHTML = `<catboat-doc id="lists" doc="lists" guest></catboat-doc>`;
   await import("catboat/doc");
   await until(() => document.querySelector("#lists > a-list"), "Sam's list via carried link");
-  expect(document.querySelector("#lists > a-list")!.getAttribute("name")).toBe("Sam list");
+  expect(document.querySelector("#lists > a-list")!.getAttribute("data-name")).toBe("Sam list");
   expect([...states.get(document.querySelector("#lists")!)!]).toEqual(["in"]);
 
   // its files go by the link it carries too: kept as Sam, and read from an address that says so

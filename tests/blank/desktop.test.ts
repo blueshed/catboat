@@ -10,7 +10,7 @@ import { browser, enter, leave, loaded, until } from "../dom.ts";
 
 test("I gain Count words while writing a note and find it once when I return", async () => {
   const dir = mkdtempSync(tmpdir() + "/desktop-");
-  const { db, server, s } = blank(dir + "/test.sqlite", 0, "foo", folder(dir + "/files"));
+  const { db, server, s } = blank(dir + "/test.sqlite", { port: 0, root: "foo", store: folder(dir + "/files") });
   const url = "http://localhost:" + server.port + "/";
   const page = import.meta.dir + "/../../examples/blank/page.ts";
   async function install(name: string) {

@@ -167,8 +167,8 @@ test("the filled page draws what a thing holds inside it", async () => {
       .sort(),
   ).toEqual(["a-shelf:1", "an-aisle:1"]);
   expect(html).toContain(
-    `<a-shelf key="1"><an-aisle key="2" name="bread"><an-item key="2" text="cheese"></an-item>` +
-      `<an-item key="3" text="rye"></an-item></an-aisle></a-shelf>`,
+    `<a-shelf key="1"><an-aisle key="2" data-name="bread"><an-item key="2" data-text="cheese"></an-item>` +
+      `<an-item key="3" data-text="rye"></an-item></an-aisle></a-shelf>`,
   );
 });
 
@@ -190,7 +190,7 @@ test("the filled page makes no element for a thing at the top whose kind isn't a
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
   server.stop(true);
-  expect(html).toContain(`><a-good key="1" text="x"><an-item key="2"></an-item></a-good></catboat-doc>`);
+  expect(html).toContain(`><a-good key="1" data-text="x"><an-item key="2"></an-item></a-good></catboat-doc>`);
   expect(html).not.toMatch(/<script key|<img/);
 });
 
@@ -223,8 +223,8 @@ test("told, a thing is drawn with what it holds, in the order it says; its own f
   );
   doc.hear({ doc: "shop", kind: "an-item", key: 3, fields: { text: "bread", bag: { n: 1 }, none: [] } });
   expect(doc.innerHTML).toBe(
-    `<an-aisle key="1" name="dairy"><an-item key="1" text="milk"></an-item><an-item key="2" text="cheese"></an-item>` +
-      `</an-aisle><an-item key="3" text="bread" bag="{&quot;n&quot;:1}"></an-item>`,
+    `<an-aisle key="1" data-name="dairy"><an-item key="1" data-text="milk"></an-item><an-item key="2" data-text="cheese"></an-item>` +
+      `</an-aisle><an-item key="3" data-text="bread" data-bag="{&quot;n&quot;:1}"></an-item>`,
   );
   const milk = doc.querySelector(`an-item[key="1"]`);
   // what is in it that isn't a thing is its own, and stays
@@ -249,7 +249,7 @@ test("told, a thing is drawn with what it holds, in the order it says; its own f
   const bread = doc.querySelector(`an-item[key="3"]`)!;
   bread.setAttribute("aria-current", "true");
   doc.hear({ doc: "shop", kind: "an-item", key: 3, fields: { text: "rye" } });
-  expect(bread.outerHTML).toBe(`<an-item key="3" text="rye" aria-current="true"></an-item>`);
+  expect(bread.outerHTML).toBe(`<an-item key="3" data-text="rye" aria-current="true"></an-item>`);
 });
 
 test("a thing new at the top goes where the doc says: first, after the one it names, or last", () => {
@@ -267,14 +267,14 @@ test("a thing new at the top goes where the doc says: first, after the one it na
   const empty = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   empty.append(document.createElement("hr"));
   empty.hear({ doc: "", kind: "an-item", key: 1, fields: { text: "one" }, after: null });
-  expect(empty.innerHTML).toBe(`<hr><an-item key="1" text="one"></an-item>`);
+  expect(empty.innerHTML).toBe(`<hr><an-item key="1" data-text="one"></an-item>`);
   empty.remove();
 });
 
 test("a held thing is told where it stands, every place, and never put at the top; gone, its holder says so", () => {
   doc.hear(aisle(2, "fridge", [[1, "milk"]]));
   doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: { text: "oat milk" }, held: 1 });
-  expect([...doc.querySelectorAll(`an-item[key="1"]`)].map((e) => e.getAttribute("text"))).toEqual([
+  expect([...doc.querySelectorAll(`an-item[key="1"]`)].map((e) => e.getAttribute("data-text"))).toEqual([
     "oat milk",
     "oat milk",
   ]);
@@ -288,7 +288,7 @@ test("a held thing is told where it stands, every place, and never put at the to
   // a doc inside a thing keeps its own
   doc.querySelector(`an-aisle[key="2"]`)!.innerHTML = `<catboat-doc><an-item key="1"></an-item></catboat-doc>`;
   doc.hear({ doc: "shop", kind: "an-item", key: 1, fields: { text: "milk" }, held: 1 });
-  expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("text")).toBe(false);
+  expect(doc.querySelector(`an-aisle[key="2"] an-item`)!.hasAttribute("data-text")).toBe(false);
 });
 
 test("a thing at the top, now held, is moved into what holds it: the same element, never gone", () => {
@@ -319,9 +319,9 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
   customElements.define(
     "a-pic",
     class extends HTMLElement {
-      static observedAttributes = ["file"];
+      static observedAttributes = ["data-file"];
       attributeChangedCallback() {
-        read.push(`${this.closest("catboat-doc")!.getAttribute("doc")}/${this.getAttribute("file")}`);
+        read.push(`${this.closest("catboat-doc")!.getAttribute("doc")}/${this.getAttribute("data-file")}`);
       }
     },
   );
@@ -334,7 +334,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
   expect(read).toEqual(["shop/file:cat.png"]);
 });
 
-test("a person's JSON, said through as JSON, makes no other element and no handler", async () => {
+test("a person's JSON, said through as JSON, makes no other element and maps every field to data-* (todo 249)", async () => {
   const { attrs, split } = await import("../../src/attrs.ts");
   const body = {
     pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
@@ -342,14 +342,28 @@ test("a person's JSON, said through as JSON, makes no other element and no handl
     tag: { kind: "foo-bar", key: 1 },
     onclick: "alert(2)",
     ONLOAD: "alert(3)",
+    hidden: 1,
+    style: "display:none",
+    key: "shadowed",
     "a b": 1,
     words: "fine",
     on_order: 5,
-    // on alone is no handler's name: on and letters is
     on: "yes",
   };
   expect(split(body).inside).toEqual([]);
-  expect(attrs(1, split(body).own).map(([k]) => k)).toEqual(["key", "pic", "tag", "words", "on_order", "on"]);
+  expect(attrs(1, split(body).own).map(([k]) => k)).toEqual([
+    "key",
+    "data-pic",
+    "data-tag",
+    "data-onclick",
+    "data-onload",
+    "data-hidden",
+    "data-style",
+    "data-key",
+    "data-words",
+    "data-on_order",
+    "data-on",
+  ]);
 });
 
 test("a thing at a document's top whose kind isn't an element's makes none, as one held doesn't", () => {

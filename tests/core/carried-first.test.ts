@@ -20,7 +20,7 @@ afterAll(async () => {
 
 test("a carried page's first socket goes by its own address, whichever the browser tells it first", async () => {
   const doc = document.createElement("catboat-doc");
-  doc.setAttribute("carried", "");
+  doc.setAttribute("guest", "");
   // in the page, and not yet told so
   Object.defineProperty(doc, "isConnected", { value: true, configurable: true });
   doc.setAttribute("doc", "order");

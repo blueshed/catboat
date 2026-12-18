@@ -33,20 +33,13 @@ function pairs(list: string) {
     });
 }
 
-/** Code written by catboat's first name, lightsail (before 0.2.0), as it reads now: `<lightsail-doc>` is
- * `<catboat-doc>`, and `lightsail/thing` `catboat/thing`. A store keeps what was approved as it was written; this
- * runs it. */
-export function renamed(code: string) {
-  return code.replaceAll("lightsail-doc", "catboat-doc").replace(/(["'])lightsail\//g, "$1catboat/");
-}
-
 /** Read a web component's script. An import is from `catboat/…` (what the page has in reach as `catboat`) or
  * from a script beside it (`./fields.js`); anything else is said. An export is a declaration's name, or `export { … }`. */
 export function script(code: string): Script {
   const from: string[] = [];
   const given: Script["given"] = [];
   const reach: string[] = [];
-  let body = renamed(code).replace(IMPORT, (_, list: string | undefined, at: string) => {
+  let body = code.replace(IMPORT, (_, list: string | undefined, at: string) => {
     const them = pairs(list ?? "");
     if (at.startsWith("catboat/")) reach.push(...them.map(([a, b]) => (a === b ? a : `${a}: ${b}`)));
     else if (/^\.\/[\w.-]+\.js$/.test(at)) {
@@ -78,8 +71,6 @@ export function script(code: string): Script {
     });
   const left = body.match(/^[ \t]*(import|export)\b.*$/m);
   if (left) throw new Error(`a web component ${left[1]}s by name, as \`${left[1]} { … }\`: not ${left[0].trim()}`);
-  // and one that says the old name itself has it, as the same
-  const old = /\blightsail\b/.test(body) ? `const lightsail = catboat;\n` : "";
-  const head = old + (reach.length ? `const { ${reach.join(", ")} } = catboat;\n` : "");
+  const head = reach.length ? `const { ${reach.join(", ")} } = catboat;\n` : "";
   return { from, given, exports: named, body: `${head}${body}\nreturn { ${exports.join(", ")} };` };
 }

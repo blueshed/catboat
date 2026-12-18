@@ -15,37 +15,24 @@ const display = template(
 define(
   "my-hero",
   class extends Thing {
-    static observedAttributes = [
-      "in",
-      "name",
-      "sprite",
-      "hp",
-      "max_hp",
-      "atk",
-      "keys",
-      "gold",
-      "chamber",
-      "lore",
-      "explored",
-    ];
     constructor() {
       super(display);
       this.$("choose").addEventListener("click", (e) => {
         const sprite = e.target.closest("button")?.value;
-        if (sprite) this.doc.write("a-hero", null, { sprite });
+        if (sprite) this.doc.add("a-hero", { sprite });
       });
     }
     render() {
       const n = (k) => this.number(k) ?? 0;
       // before I step in I have no sprite, and an <img> with an empty src would ask for the page again
-      const sprite = spriteUrl(this.getAttribute("sprite") ?? "");
+      const sprite = spriteUrl(this.field("sprite") ?? "");
       if (sprite) this.$("sprite").src = sprite;
       else this.$("sprite").removeAttribute("src");
-      this.$("words").textContent = this.getAttribute("name");
+      this.$("words").textContent = this.field("name");
       this.$("stats").textContent = `♥ ${n("hp")}/${n("max_hp")} · ⚔ ${n("atk")} · ⚷ ${n("keys")} · ${n("gold")} gold`;
-      this.$("chamber").textContent = this.getAttribute("chamber") ?? "Between chambers";
+      this.$("chamber").textContent = this.field("chamber") ?? "Between chambers";
       this.$("seen").textContent = `${n("explored")} of 192 squares seen`;
-      this.$("lore").textContent = this.getAttribute("lore");
+      this.$("lore").textContent = this.field("lore");
     }
   },
 );

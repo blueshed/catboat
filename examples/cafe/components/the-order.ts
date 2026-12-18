@@ -19,8 +19,7 @@ const NEXT: Record<string, [string, string]> = {
 };
 
 const display = template(
-  `<style>[hidden]{display:none!important}</style>` +
-    `<div part="head"><span part="title"></span><input part="name" aria-label="Order label" />` +
+  `<div part="head"><span part="title"></span><input part="name" aria-label="Order label" />` +
     `<span part="status"></span><span part="total"></span></div>` +
     `<div part="actions"><button part="action"></button><button part="link">Customer link</button>` +
     `<button part="qr">QR</button><button part="void">Void</button></div>` +
@@ -31,36 +30,30 @@ const display = template(
 
 /** The order itself: editable and actionable for front of house (when it carries `path`), read-only for the customer. */
 export class TheOrder extends Thing {
-  static observedAttributes = ["key", "label", "status", "total", "path"];
-
   constructor() {
     super(display);
-    this.names(this.$("name"), "label", true);
+    this.setName(this.$("name"), "label", true);
     this.$("action").addEventListener("click", () => {
-      const next = NEXT[this.getAttribute("status") ?? ""];
+      const next = NEXT[this.field("status") ?? ""];
       if (next) this.write({ status: next[1] });
     });
     this.$("link").addEventListener("click", () =>
-      this.copy(this.getAttribute("label") || `Order #${this.getAttribute("key")}`),
+      this.copy(this.field("label") || `Order #${this.getAttribute("key")}`),
     );
     this.$("qr").addEventListener("click", () => {
-      const name = this.getAttribute("label") || `Order #${this.getAttribute("key")}`;
-      const href = new URL(this.getAttribute("path")!, location.origin).href;
+      const name = this.field("label") || `Order #${this.getAttribute("key")}`;
+      const href = new URL(this.field("path")!, location.origin).href;
       this.$("qr-title").textContent = `${name} — scan to follow live`;
       this.$("qr-code").innerHTML = qr(href, `QR code for ${name}`);
       this.$<HTMLDialogElement>("qr-dialog").showModal();
     });
-    this.ask(
-      this.$("void"),
-      { status: "void" },
-      () => this.getAttribute("label") || `order #${this.getAttribute("key")}`,
-    );
+    this.ask(this.$("void"), { status: "void" }, () => this.field("label") || `order #${this.getAttribute("key")}`);
   }
   render() {
-    const staff = this.hasAttribute("path");
+    const staff = this.field("path") != null;
     const key = this.getAttribute("key") ?? "";
-    const label = this.getAttribute("label") ?? "";
-    const status = this.getAttribute("status") ?? "open";
+    const label = this.field("label") ?? "";
+    const status = this.field("status") ?? "open";
     const editable = staff && (status === "open" || status === "in");
     const title = this.$("title");
     const field = this.$<HTMLInputElement>("name");
@@ -68,9 +61,9 @@ export class TheOrder extends Thing {
     title.textContent = label || `Order #${key}`;
     field.hidden = !staff;
     field.placeholder = `Order #${key}`;
-    this.named(field, editable, "label");
+    this.nameOf(field, editable, "label");
     this.$("status").textContent = staff ? status : (CUSTOMER[status] ?? status);
-    this.$("total").textContent = money(this.getAttribute("total"));
+    this.$("total").textContent = money(this.field("total"));
     this.$("actions").hidden = !staff;
     this.$("link").hidden = !staff;
     this.$("qr").hidden = !staff;

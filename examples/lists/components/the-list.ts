@@ -10,16 +10,14 @@ const display = template(
  * it's shared with resets it, tapping twice, where anything on it is ticked. Its maker deletes it there, asked
  * first: it takes everything on it. */
 export class TheList extends Thing {
-  static observedAttributes = ["name", "by", "mine"];
-
   constructor() {
     super(display);
-    this.names(this.$("name"));
+    this.setName(this.$("name"));
     this.twice(this.$("reset"), { reset: 1 }, "Reset?");
   }
   render() {
-    this.named(this.$("name"), this.yes("mine"));
-    this.$("whose").textContent = `${this.getAttribute("by")}’s`;
+    this.nameOf(this.$("name"), this.yes("mine"));
+    this.$("whose").textContent = `${this.field("by")}’s`;
   }
 }
 define("the-list", TheList);

@@ -7,7 +7,6 @@ const display = template(
 define(
   "a-task",
   class extends Thing {
-    static observedAttributes = ["key", "name", "steps", "by", "at"];
     #state = this.attachInternals().states;
     #here = () => (location.hash === this.$("open").hash ? this.#state.add("here") : this.#state.delete("here"));
     constructor() {
@@ -19,15 +18,16 @@ define(
       this.#here();
     }
     disconnectedCallback() {
+      super.disconnectedCallback();
       removeEventListener("hashchange", this.#here);
     }
     render() {
-      const steps = JSON.parse(this.getAttribute("steps") || "[]");
-      const at = this.getAttribute("at");
+      const steps = JSON.parse(this.field("steps") || "[]");
+      const at = this.field("at");
       const all = steps.length > 0 && steps.every((s) => s.done);
       this.$("open").href = `#task/${this.getAttribute("key")}`;
-      this.$("words").textContent = this.getAttribute("name");
-      const by = this.getAttribute("by");
+      this.$("words").textContent = this.field("name");
+      const by = this.field("by");
       this.$("when").textContent = at ? (by ? `${by}, ${when(at)}` : when(at)) : "";
       this.$("pips").replaceChildren(
         ...steps.map((s) => {

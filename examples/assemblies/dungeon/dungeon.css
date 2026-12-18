@@ -114,7 +114,7 @@ main.dungeon .table {
   background-size: cover;
   image-rendering: pixelated;
 }
-#board a-square:not([lit="1"]) {
+#board a-square:not([data-lit="1"]) {
   filter: brightness(0.35) grayscale(0.7);
 }
 #board a-piece {
@@ -135,21 +135,21 @@ a-piece::part(hp) {
   block-size: 10%;
   background: #d33;
 }
-a-piece:not([what="hero"]):not([what="monster"])::part(hp) {
+a-piece:not([data-what="hero"]):not([data-what="monster"])::part(hp) {
   display: none;
 }
-a-piece[mine="1"] {
+a-piece[data-mine="1"] {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
-a-piece[mine="1"]::part(hp) {
+a-piece[data-mine="1"]::part(hp) {
   background: #3b3;
 }
-a-piece[down="1"]::part(sprite) {
+a-piece[data-down="1"]::part(sprite) {
   rotate: 90deg;
   opacity: 0.6;
 }
-a-piece[unseen="1"]::part(sprite) {
+a-piece[data-unseen="1"]::part(sprite) {
   opacity: 0.4;
 }
 /* me: before I'm in, the callings; once in, who I am and where */
@@ -157,10 +157,10 @@ a-piece[unseen="1"]::part(sprite) {
   display: block;
   padding: 0;
 }
-my-hero[in="1"]::part(choose),
-my-hero:not([in="1"])::part(me),
-my-hero:not([in="1"])::part(here),
-my-hero:not([in="1"])::part(lore) {
+my-hero[data-in="1"]::part(choose),
+my-hero:not([data-in="1"])::part(me),
+my-hero:not([data-in="1"])::part(here),
+my-hero:not([data-in="1"])::part(lore) {
   display: none;
 }
 my-hero::part(choose) {
@@ -269,7 +269,7 @@ main.dungeon .table button {
   flex: 1;
   padding-inline: 0.75rem;
 }
-:root:has(my-hero:not([in="1"])) :is(#pad, main.dungeon .table, #say, #secret) {
+:root:has(my-hero:not([data-in="1"])) :is(#pad, main.dungeon .table, #say-form, #secret) {
   display: none;
 }
 /* the tale, newest first */
@@ -289,16 +289,16 @@ a-line {
   border-inline-start: 3px solid transparent;
   border-radius: 0;
 }
-a-line[tone="combat"] {
+a-line[data-tone="combat"] {
   border-color: light-dark(#b3261e, #ff8a80);
 }
-a-line[tone="loot"] {
+a-line[data-tone="loot"] {
   border-color: light-dark(#a06a00, #f2c14e);
 }
-a-line[tone="roll"] {
+a-line[data-tone="roll"] {
   border-color: var(--blue);
 }
-a-line[whisper="1"] {
+a-line[data-whisper="1"] {
   font-style: italic;
   color: var(--blue);
 }

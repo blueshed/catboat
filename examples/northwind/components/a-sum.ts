@@ -9,13 +9,11 @@ const display = template(
 
 /** What one of those I see sold in a month: how many orders, and what they came to. Read, never written. */
 export class ASum extends Thing {
-  static observedAttributes = ["employee", "name", "month", "orders", "total"];
-
   constructor() {
     super(display);
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
+    const a = (k: string) => this.field(k);
     this.$<HTMLAnchorElement>("open").href = to(`employee/${a("employee")}`);
     this.$("state").textContent = a("month");
     this.$("words").textContent = a("name");

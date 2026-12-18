@@ -14,7 +14,7 @@ import { browser, enter, leave, part, sockets, until } from "../dom.ts";
 const dir = `${tmpdir()}/catboat-blank-trail-${process.pid}`;
 const prev = process.env.TRAIL;
 process.env.TRAIL = "1";
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 if (prev === undefined) delete process.env.TRAIL;
 else process.env.TRAIL = prev;
 
@@ -48,7 +48,7 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
   expect([
     part($("#trail > a-write"), "who").textContent,
     part($("#trail > a-write"), "via").textContent,
-    $("#trail > a-write").getAttribute("target"),
+    $("#trail > a-write").getAttribute("data-target"),
   ]).toEqual(["Root", "via Writer", "1"]);
 
   await until(
@@ -81,7 +81,7 @@ test("TRAIL values other than '1' (such as 'false' or 'off') leave blank's trail
   try {
     for (const value of ["false", "off", "0", ""]) {
       process.env.TRAIL = value;
-      const run = blank(":memory:", 0, "foo", folder(`${dir}-${value || "empty"}`));
+      const run = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}-${value || "empty"}`) });
       expect(run.db.query(`select 1 from sqlite_master where name = 'catboat_trail'`).get()).toBeNull();
       run.server.stop(true);
       run.db.close();

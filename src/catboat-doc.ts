@@ -1,5 +1,5 @@
-// <catboat-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its fields as
-// attributes (and `key`, its key: no field is named so). A page's own custom elements are the view.
+// <catboat-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its `key` attribute,
+// and its fields as `data-*` attributes. A page's own custom elements are the view.
 import { attrs, element, type Fields, type Held, split } from "./attrs.ts";
 
 type Said = {
@@ -54,8 +54,8 @@ const connect = () => (socket ??= new Promise(dial));
 
 /** Try for a socket, and when it opens give it to whoever waits for one (`ready`). */
 function dial(ready: (ws: WebSocket) => void) {
-  const carried = [...docs].some((d) => d.hasAttribute("carried"));
-  const at = carried ? `/_live${location.pathname === "/" ? "" : location.pathname}${location.search}` : "/live";
+  const guest = [...docs].some((d) => d.hasAttribute("guest"));
+  const at = guest ? `/_live${location.pathname === "/" ? "" : location.pathname}${location.search}` : "/live";
   const ws = new WebSocket(`${location.origin.replace("http", "ws")}${at}`);
   let opened = false;
   ws.onopen = () => {
@@ -122,8 +122,6 @@ export class CatboatDoc extends HTMLElement {
     });
   }
   connectedCallback() {
-    // what the server drew is drawn: a page's script, run after, marks things with attributes of its own
-    for (const el of this.querySelectorAll("[key]")) if (!drawn.has(el)) drawn.set(el, new Set(el.getAttributeNames()));
     docs.add(this);
     says(this);
     this.open();
@@ -161,6 +159,10 @@ export class CatboatDoc extends HTMLElement {
     if (was) send(ws, { close: was });
     if (doc) send(ws, rev === null ? { open: doc } : { open: doc, rev });
   }
+  /** Add a new thing to this doc (convenience wrapper over `write(kind, null, fields)`). */
+  add(kind: string, fields: Fields, by?: Element) {
+    return by ? this.write(kind, null, fields, by) : this.write(kind, null, fields);
+  }
   /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. Answers once the
    * server has: "" when it is written (and what changed is heard), or why it isn't, said as a `no` by `by`, the
    * thing that asked (or the doc), so it may know its own write was refused. */
@@ -192,7 +194,7 @@ export class CatboatDoc extends HTMLElement {
   get #link() {
     const pass = document.documentElement.dataset.pass;
     if (pass) return `pass=${encodeURIComponent(pass)}`;
-    const link = [...docs].some((d) => d.hasAttribute("carried")) && new URLSearchParams(location.search).get("link");
+    const link = [...docs].some((d) => d.hasAttribute("guest")) && new URLSearchParams(location.search).get("link");
     return link ? `link=${encodeURIComponent(link)}` : "";
   }
   /** Keep a file, and answer its name (`file:…`) for a thing's fields to hold; or nothing, and say why. */
@@ -268,18 +270,13 @@ const made = (kind: string, key: string | number) => {
   return el;
 };
 
-/** The attributes each thing's fields were last drawn as: only those are taken away when its fields no longer say
- * them, so a page or an element may mark a thing with attributes of its own. */
-const drawn = new WeakMap<Element, Set<string>>();
-
-/** Draw a thing on its element: its own fields its attributes, and what it holds its children, as many and in
- * the order it says, each drawn so in turn. What else is on it or in it (an attribute it wasn't drawn with; no
- * key: not a thing) is left as it is. */
+/** Draw a thing on its element: its own fields as `data-*` attributes, and what it holds as its children, as many
+ * and in the order it says, each drawn so in turn. Every non-`data-*` attribute (`class`, `id`, `hidden`, `aria-*`,
+ * etc.) and any child without `key` is left as it is (todo 249). */
 function draw(el: Element, key: string | number, fields: Fields) {
   const { own, inside } = split(fields);
   const next = new Map(attrs(key, own));
-  for (const name of drawn.get(el) ?? []) if (!next.has(name)) el.removeAttribute(name);
-  drawn.set(el, new Set(next.keys()));
+  for (const name of el.getAttributeNames()) if (name.startsWith("data-") && !next.has(name)) el.removeAttribute(name);
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   hold(el, inside);
 }

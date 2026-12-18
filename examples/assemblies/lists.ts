@@ -32,7 +32,7 @@ export async function written() {
     html
       .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
       .replace(/\n\s*<catboat-doc\s+id="members"[^>]*><\/catboat-doc>/, "")
-      .replace(/\n\s*<input id="new-(member|link)"[^\n]*/g, "")
+      .replace(/\n\s*<form>\s*<input id="new-(member|link)"[\s\S]*?<\/form>/g, "")
       .trim(),
     (await js("page.ts")).replace(/^adds\("new-(member|link)".*\n?/gm, "").trim(),
   );

@@ -7,19 +7,17 @@ const display = template(`<span part="words"></span><span part="status"></span><
 
 /** A ticket on the kitchen screen: waiting to be fired, fired to be bumped, or up on the pass. */
 export class ATicket extends Thing {
-  static observedAttributes = ["key", "label", "status"];
-
   constructor() {
     super(display);
     this.$("action").addEventListener("click", () => {
-      const next = NEXT[this.getAttribute("status") ?? ""];
+      const next = NEXT[this.field("status") ?? ""];
       if (next) this.write({ status: next[1] });
     });
   }
   render() {
     const key = this.getAttribute("key") ?? "0";
-    const label = this.getAttribute("label") ?? "";
-    const status = this.getAttribute("status") ?? "in";
+    const label = this.field("label") ?? "";
+    const status = this.field("status") ?? "in";
     this.style.order = String(Number(key) * 2);
     this.$("words").textContent = label ? `#${key} · ${label}` : `Order #${key}`;
     this.$("status").textContent = LABELS[status] ?? status;

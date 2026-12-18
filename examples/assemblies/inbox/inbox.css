@@ -41,6 +41,6 @@ a-letter::part(from) {
   font-size: 0.8rem;
   opacity: 0.6;
 }
-a-letter:not([read="1"])::part(text) {
+a-letter:not([data-read="1"])::part(text) {
   font-weight: 600;
 }

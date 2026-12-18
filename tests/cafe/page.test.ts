@@ -53,12 +53,12 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
   type(dishName, "Butter Croissant");
   dishName.dispatchEvent(new Event("change"));
   dishName.dispatchEvent(new Event("blur"));
-  await until(() => dish.getAttribute("name") === "Butter Croissant", "renamed dish");
+  await until(() => dish.getAttribute("data-name") === "Butter Croissant", "renamed dish");
   part(dish, "rename").click();
   type(dishName, "Croissant");
   dishName.dispatchEvent(new Event("change"));
   dishName.dispatchEvent(new Event("blur"));
-  await until(() => dish.getAttribute("name") === "Croissant", "restored dish name");
+  await until(() => dish.getAttribute("data-name") === "Croissant", "restored dish name");
 
   part(dish, "price").click();
   const pence = part<HTMLInputElement>(dish, "pence");
@@ -79,11 +79,11 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
   expect(count.value).toBe("2");
   count.value = "0";
   count.dispatchEvent(new Event("change"));
-  await until(() => dish.getAttribute("count") === "0", "86'd");
+  await until(() => dish.getAttribute("data-count") === "0", "86'd");
   expect(part(dish, "eighty-six").hidden).toBe(false);
   count.value = "4";
   count.dispatchEvent(new Event("change"));
-  await until(() => dish.getAttribute("count") === "4", "count 4");
+  await until(() => dish.getAttribute("data-count") === "4", "count 4");
 
   // Add a second dish and test <dialog> removal (cancel with Escape, then confirm)
   $<HTMLInputElement>("#dish-name").value = "Muffin";
@@ -128,9 +128,9 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   ]);
   // + increases qty, - decreases qty
   part(line, "more").click();
-  await until(() => line.getAttribute("qty") === "2", "qty 2");
+  await until(() => line.getAttribute("data-qty") === "2", "qty 2");
   part(line, "less").click();
-  await until(() => line.getAttribute("qty") === "1", "qty 1");
+  await until(() => line.getAttribute("data-qty") === "1", "qty 1");
 
   // Rename order inline (Escape reverts, Enter writes), copy customer link (success & failure)
   const theOrder = $("#order > the-order");
@@ -140,7 +140,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   expect(nameField.value).toBe("Window");
   nameField.value = "Patio";
   nameField.dispatchEvent(new Event("change"));
-  await until(() => theOrder.getAttribute("label") === "Patio", "renamed to Patio");
+  await until(() => theOrder.getAttribute("data-label") === "Patio", "renamed to Patio");
 
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
@@ -174,17 +174,17 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
     Number(ticket.style.order) < Number(tline.style.order),
   ]).toEqual(["#1 · Patio", "Waiting", "Fire", "1×", "Croissant", true]);
   part(ticket, "action").click();
-  await until(() => ticket.getAttribute("status") === "fired", "fired");
+  await until(() => ticket.getAttribute("data-status") === "fired", "fired");
   expect(part(ticket, "action").textContent).toBe("Bump");
   part(ticket, "action").click();
-  await until(() => ticket.getAttribute("status") === "up", "up");
+  await until(() => ticket.getAttribute("data-status") === "up", "up");
   expect(part(ticket, "action").hidden).toBe(true);
 
   await until(() => part(theOrder, "action").textContent === "Run", "Run button");
   part(theOrder, "action").click();
   await until(() => part(theOrder, "action").textContent === "Take money", "Take money button");
   part(theOrder, "action").click();
-  await until(() => theOrder.getAttribute("status") === "paid", "paid");
+  await until(() => theOrder.getAttribute("data-status") === "paid", "paid");
   expect(all("#orders > an-order").length).toBe(0);
 
   // Voiding an order asks in <dialog> (Escape cancels, repeat key ignored, sure voids); "-" on qty 1 voids line
@@ -206,10 +206,10 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   askVoid.dispatchEvent(held);
   expect(held.defaultPrevented).toBe(true);
   askVoid.close(""); // Escape cancels
-  expect(order2.getAttribute("status")).toBe("open");
+  expect(order2.getAttribute("data-status")).toBe("open");
   part(order2, "void").click();
   askVoid.close("sure");
-  await until(() => order2.getAttribute("status") === "void", "Order #2 voided");
+  await until(() => order2.getAttribute("data-status") === "void", "Order #2 voided");
   // Leaving the hash hides the order pane
   location.hash = "";
   await until(() => $("#order-pane").hidden, "order pane hidden");
@@ -224,7 +224,7 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   type(field, "Ana M");
   field.dispatchEvent(new Event("change"));
   field.dispatchEvent(new Event("blur"));
-  await until(() => ana.getAttribute("name") === "Ana M", "renamed self");
+  await until(() => ana.getAttribute("data-name") === "Ana M", "renamed self");
 
   // Invite Ben (kitchen only)
   $<HTMLInputElement>("#new-member").value = "Ben";
@@ -238,9 +238,9 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   part(ben, "words").click();
   await until(() => $("#said").textContent === "Ben’s link is copied", "Ben link copied");
-  const wasPath = ben.getAttribute("path");
+  const wasPath = ben.getAttribute("data-path");
   part(ben, "replace").click();
-  await until(() => ben.getAttribute("path") !== wasPath, "Ben link replaced");
+  await until(() => ben.getAttribute("data-path") !== wasPath, "Ben link replaced");
   // Remove Ben asks in <dialog> (Escape cancels, sure removes)
   part(ben, "drop").click();
   const askBen = part<HTMLDialogElement>(ben, "ask");
@@ -260,9 +260,9 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   await until(() => $("#said").textContent === "pos-agent’s link is copied", "agent link copied");
   clipboard.mockRestore();
   const oldKey = alink.getAttribute("key");
-  const oldPath = alink.getAttribute("path");
+  const oldPath = alink.getAttribute("data-path");
   part(alink, "replace").click();
-  await until(() => alink.getAttribute("path") !== oldPath, "agent link replaced");
+  await until(() => alink.getAttribute("data-path") !== oldPath, "agent link replaced");
   expect(alink.getAttribute("key")).toBe(oldKey);
   const freshLink = $("#members > a-link");
   part(freshLink, "drop").click();

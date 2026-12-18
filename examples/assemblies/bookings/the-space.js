@@ -4,12 +4,11 @@ const display = template(`<h2 part="words"></h2>`);
 define(
   "the-space",
   class extends Thing {
-    static observedAttributes = ["name"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("words").textContent = this.getAttribute("name");
+      this.$("words").textContent = this.field("name");
     }
   },
 );

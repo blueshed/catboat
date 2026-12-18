@@ -11,10 +11,10 @@ afterAll(leave);
 
 test("renders human, agent link, agent member, guest, remove, and fields edge cases", async () => {
   document.body.innerHTML = `
-    <a-write id="human" key="1" at="2026-12-13T23:16:05Z" who="1" by="Peter" colour="1" op="add" doc="list/1" kind="an-item" fields='{"text":"bread"}'></a-write>
-    <a-write id="via" key="2" at="2026-12-13T23:17:00Z" who="agent/3" by="Peter" via="Writer" colour="1" op="edit" doc="list/1" kind="an-item" target="2" fields='{}'></a-write>
-    <a-write id="bot" key="3" at="not-a-date" who="4" by="Bot" via="Bot" colour="4" op="remove" doc="list/1" kind="an-item" target="2"></a-write>
-    <a-write id="guest" key="4" who="customer/ALFKI" op="custom" doc="order/1" kind="a-line" fields="not-json"></a-write>
+    <a-write id="human" key="1" data-at="2026-12-13T23:16:05Z" data-who="1" data-by="Peter" data-colour="1" data-op="add" data-doc="list/1" data-kind="an-item" data-fields='{"text":"bread"}'></a-write>
+    <a-write id="via" key="2" data-at="2026-12-13T23:17:00Z" data-who="agent/3" data-by="Peter" data-via="Writer" data-colour="1" data-op="edit" data-doc="list/1" data-kind="an-item" data-target="2" data-fields='{}'></a-write>
+    <a-write id="bot" key="3" data-at="not-a-date" data-who="4" data-by="Bot" data-via="Bot" data-colour="4" data-op="remove" data-doc="list/1" data-kind="an-item" data-target="2"></a-write>
+    <a-write id="guest" key="4" data-who="customer/ALFKI" data-op="custom" data-doc="order/1" data-kind="a-line" data-fields="not-json"></a-write>
   `;
   await Promise.resolve();
   const [human, via, bot, guest] = ["human", "via", "bot", "guest"].map((id) => document.getElementById(id)!);

@@ -1,5 +1,5 @@
 import "./home-page.js";
-import { typed } from "catboat/thing";
+import { sent } from "catboat/thing";
 const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
 // list is, or the wall. Where there is no lists' page, there is no wall.
@@ -9,17 +9,17 @@ if (!nav) throw new Error("there is no lists' page to put tasks beside");
 nav.insertAdjacentHTML("afterbegin", "<h2>Lists</h2>");
 nav.insertAdjacentHTML(
   "beforeend",
-  '<h2>Tasks</h2>\n      <catboat-doc id="tasks" doc="tasks"></catboat-doc>\n      <input id="new-task" placeholder="New task" aria-label="New task" />',
+  '<h2>Tasks</h2>\n      <catboat-doc id="tasks" doc="tasks"></catboat-doc>\n      <form><input id="new-task" name="name" placeholder="New task" aria-label="New task" required /></form>',
 );
 home.insertAdjacentHTML(
   "beforebegin",
-  '\n    <main id="task" hidden>\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <catboat-doc id="the-task"></catboat-doc>\n      </div>\n      <input id="new-step" placeholder="First step" aria-label="Add a step" />\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <catboat-doc id="wall-tasks" doc="wall"></catboat-doc>\n    </section>',
+  '\n    <main id="task" hidden>\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <catboat-doc id="the-task"></catboat-doc>\n      </div>\n      <form><input id="new-step" name="name" placeholder="First step" aria-label="Add a step" required /></form>\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <catboat-doc id="wall-tasks" doc="wall"></catboat-doc>\n    </section>',
 );
 const task = $("the-task");
 const main = $("task");
 const bricks = () => [...task.querySelectorAll("a-step")];
 const key = (b) => b?.getAttribute("key") ?? null;
-const waits = (b) => JSON.parse(b.getAttribute("waits") || "[]").map((w) => String(w.id));
+const waits = (b) => JSON.parse(b.getAttribute("data-waits") || "[]").map((w) => String(w.id));
 // The one selected, and how a step is added from it: next (waits on it) or while (waits on what it waits on).
 let selected = null;
 let mode = "next";
@@ -28,11 +28,11 @@ const chosen = () => bricks().find((b) => key(b) === selected);
 function show() {
   const c = chosen();
   for (const b of bricks()) {
-    b.toggleAttribute("data-selected", b === c);
-    b.toggleAttribute("data-while", b === c && mode === "while");
+    b.classList.toggle("selected", b === c);
+    b.classList.toggle("while", b === c && mode === "while");
   }
   task.querySelector("the-task")?.shows?.(main.dataset.mode);
-  const name = c?.getAttribute("name");
+  const name = c?.getAttribute("data-name");
   $("new-step").placeholder = c
     ? mode === "next"
       ? `Next after “${name}”`
@@ -190,7 +190,7 @@ const watch = new MutationObserver((changes) => {
   if (fresh && task.querySelector("the-task")) {
     // how many steps it has, as the column says: its own may not all be drawn yet
     const row = $("tasks").querySelector(`a-task[key="${task.getAttribute("doc").slice(5)}"]`);
-    const steps = JSON.parse(row?.getAttribute("steps") || "[]").length || bricks().length;
+    const steps = JSON.parse(row?.getAttribute("data-steps") || "[]").length || bricks().length;
     fresh = false;
     main.dataset.mode = steps ? (kept() ?? "run") : "edit";
   }
@@ -204,8 +204,17 @@ addEventListener("toggle", draw, true);
 task.addEventListener("gone", (e) => {
   if (e.detail.kind === "the-task") location.hash = "";
 });
-typed($("new-task"), (name) => $("tasks").write("a-task", null, { name }));
-typed($("new-step"), (name) => {
+function adds(id, send) {
+  const input = $(id);
+  const form = input.form;
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = String(new FormData(form).get("name") ?? "").trim();
+    if (name) void sent(send(name), input);
+  });
+}
+adds("new-task", (name) => $("tasks").add("a-task", { name }));
+adds("new-step", (name) => {
   adding = true;
-  return task.write("a-step", null, selected && chosen() ? { name, [mode]: Number(selected) } : { name });
+  return task.add("a-step", selected && chosen() ? { name, [mode]: Number(selected) } : { name });
 });

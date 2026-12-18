@@ -1,8 +1,8 @@
 /* Lists' own things, over catboat/page.css. */
 @import "catboat/page.css";
 /* sharing is its maker's: offered once the list is here and says it's mine */
-main:not(:has(the-list[mine="1"])) #new-share,
-main:not(:has(the-list)) #new-item {
+main:not(:has(the-list[data-mine="1"])) form:has(#new-share),
+main:not(:has(the-list)) form:has(#new-item) {
   display: none;
 }
 a-share {
@@ -43,10 +43,10 @@ the-list::part(reset) {
   font-size: 0.85rem;
   padding-inline: 0.5rem;
 }
-#list:not(:has(> an-item[done="1"])) > the-list::part(reset) {
+#list:not(:has(> an-item[data-done="1"])) > the-list::part(reset) {
   display: none;
 }
-#list:not(:has(> an-item[done="1"])) > the-list::part(drop) {
+#list:not(:has(> an-item[data-done="1"])) > the-list::part(drop) {
   margin-inline-start: auto;
 }
 an-item::part(toggle) {
@@ -63,11 +63,11 @@ an-item::part(tick) {
   border-radius: 50%;
   box-sizing: border-box;
 }
-an-item[done="1"]::part(tick) {
+an-item[data-done="1"]::part(tick) {
   background: currentColor;
   opacity: 0.6;
 }
-an-item[done="1"]::part(words) {
+an-item[data-done="1"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
@@ -89,9 +89,11 @@ an-item::part(picture) {
 an-item::part(file) {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   box-sizing: border-box;
+  min-inline-size: var(--target);
   min-block-size: var(--target);
-  padding: 0.1rem 0.15rem;
+  padding: 0.1rem 0.25rem;
   border: 1px solid var(--line);
   border-inline-end: 0;
   border-radius: 0.4rem 0 0 0.4rem;
@@ -130,11 +132,11 @@ a-share {
   flex: none;
   max-inline-size: 100%;
 }
-a-share:not([mine="1"]) {
+a-share:not([data-mine="1"]) {
   padding-inline-end: 0.6rem;
 }
-the-list:not([mine="1"])::part(drop),
-a-share:not([mine="1"])::part(does) {
+the-list:not([data-mine="1"])::part(drop),
+a-share:not([data-mine="1"])::part(does) {
   display: none;
 }
 an-item {
@@ -158,11 +160,11 @@ an-item::part(toggle) {
 
 /* Narrow (the shared width): "Add" keeps to the foot of the screen, so sharing sits above it, after the list. */
 @media (max-width: 42rem) {
-  #new-item {
+  form:has(#new-item) {
     order: 1;
   }
   /* sharing is the list's last thing, and stands clear of the field at the foot */
-  #new-share {
+  form:has(#new-share) {
     margin-block-end: 1.5rem;
   }
 }

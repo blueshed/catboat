@@ -20,7 +20,7 @@ beforeAll(async () => {
   enter(`http://localhost:${server.port}/deck?link=${token}`);
   const html = await Bun.file(new URL("../../examples/japan/deck.html", import.meta.url)).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("<script"));
-  $("#here").setAttribute("carried", "");
+  $("#here").setAttribute("guest", "");
   await import("../../examples/japan/deck.ts");
   await until(() => $("#here > the-deck") && all("#here > a-card").length === 10, "Osaka Harbour Ferry Loop loaded");
 });
@@ -53,7 +53,21 @@ test("pocket deck is read-only and switches live between Deck, Timeline and Map 
   const pins = [...map.shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="pin"]`)];
   expect(pins.length).toBe(10);
   pins[0]!.click();
-  expect(card.getAttribute("data-picked")).toBe("1");
+  expect(card.classList.contains("picked")).toBe(true);
   all("#here > a-card")[1]!.click();
-  expect(all("#here > a-card")[1]!.getAttribute("data-picked")).toBe("1");
+  expect(all("#here > a-card")[1]!.classList.contains("picked")).toBe(true);
+});
+
+test("guest pocket link reads uploaded card photos via /file/:name (todo 267)", async () => {
+  const { token } = db.query<{ token: string }, []>(`select decrypt(token) token from deck where id = 3`).get()!;
+  const at = `http://localhost:${server.port}`;
+  const up = await fetch(`${at}/file/ferry.png`, {
+    method: "PUT",
+    headers: { cookie: "link=foo" },
+    body: new Uint8Array([137, 80, 78, 71]),
+  });
+  expect(up.status).toBe(201);
+  const file = await up.text();
+  db.run(`update card set file = ? where deck = 3 and id = (select min(id) from card where deck = 3)`, [file]);
+  expect((await fetch(`${at}/file/${file}?doc=deck&link=${token}`)).status).toBe(200);
 });

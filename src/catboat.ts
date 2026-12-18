@@ -98,10 +98,10 @@ export const here = (req: Request) => {
 export const secure = (req: Request) =>
   new URL(req.url).protocol === "https:" || /^https\b/i.test(req.headers.get("x-forwarded-proto") ?? "");
 
-/** The link a request comes with: a carried page's own in its address (`?link=…`) first, then the browser's
- * cookie. A page that isn't carried has the cookie alone. */
-const linkOf = (req: BunRequest, carried: boolean) =>
-  (carried ? new URL(req.url).searchParams.get("link") : null) ?? req.cookies.get("link");
+/** The link a request comes with: a guest page's own in its address (`?link=…`) first, then the browser's
+ * cookie. A page that isn't a guest page has the cookie alone. */
+const linkOf = (req: BunRequest, guest: boolean) =>
+  (guest ? new URL(req.url).searchParams.get("link") : null) ?? req.cookies.get("link");
 
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
@@ -121,8 +121,10 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   }
   const { seal, unseal } = seals(db, secret);
   /** What a request comes with to say who it is: with a provider, its cookie alone; else the link (`linkOf`). */
-  const credential = (req: BunRequest, carried: boolean) =>
-    provider ? req.cookies.get(provider.cookie) : linkOf(req, carried);
+  const credential = (req: BunRequest, guest: boolean) =>
+    provider ? req.cookies.get(provider.cookie) : linkOf(req, guest);
+  /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` in its address (todo 267). */
+  let hasGuest = false;
   // who has a live page open right now: `members.sql` creates `catboat_present`, and catboat clears it at start
   // and updates it on first socket open and last close so `touched` notes transitions automatically
   const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get();
@@ -821,13 +823,13 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   }
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
-   * closed with 4401 and the words for why. A carried socket takes `?link=…` first, and the cookie with none. */
-  const upgrade = (carried: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
+   * closed with 4401 and the words for why. A guest socket takes `?link=…` first, and the cookie with none. */
+  const upgrade = (guest: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
     server = s;
     if (!here(req)) return new Response("not from here", { status: 403 });
     // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
     // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-    const link = credential(req, carried) ?? "";
+    const link = credential(req, guest) ?? "";
     // a socket holds its link as the store does, sealed
     const kept = seal(link)!;
     const me = whose(kept);
@@ -837,8 +839,9 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   };
 
   /** Routes for one page to spread into `Bun.serve({ routes })`: its shell bundle, the filled page at `path`
-   * (cached once, unless `fresh`), and — when `carried` — its own socket taking `?link=…` from the address. */
-  function page(path: string, html: Shell, { fresh = false, carried = false } = {}) {
+   * (cached once, unless `fresh`), and — when `guest` — its own socket taking `?link=…` from the address. */
+  function page(path: string, html: Shell, { fresh = false, guest = false } = {}) {
+    if (guest) hasGuest = true;
     const suffix = path === "/" ? "" : path;
     const from = `/_shell${suffix}`;
     let shell: Promise<string> | undefined;
@@ -855,14 +858,14 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
       const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
       if (raw instanceof Error) return new Response(raw.message, { status: 503 });
-      const me = who(credential(req, carried));
+      const me = who(credential(req, guest));
       const body =
-        me == null && !carried
+        me == null && !guest
           ? raw
           : new HTMLRewriter()
               .on("catboat-doc", {
                 element(el) {
-                  if (carried) el.setAttribute("carried", "");
+                  if (guest) el.setAttribute("guest", "");
                   if (me == null) return;
                   const doc = el.getAttribute("doc");
                   if (!doc) return;
@@ -879,14 +882,14 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
       };
-      if (carried) headers["referrer-policy"] = "no-referrer";
+      if (guest) headers["referrer-policy"] = "no-referrer";
       return new Response(body, { headers });
     };
     const routes: Record<string, Shell | typeof serve | ReturnType<typeof upgrade>> = {
       [from]: html,
       [path]: serve,
     };
-    if (carried) routes[`/_live${suffix}`] = upgrade(true);
+    if (guest) routes[`/_live${suffix}`] = upgrade(true);
     return routes;
   }
 
@@ -906,6 +909,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     who,
     /** What a request comes with to say who it is: a provider's cookie, or a link (`catboat/files` asks it so). */
     credential,
+    /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` (`catboat/files` reads this). */
+    guest: () => hasGuest,
     list,
     holds,
     called,
@@ -1004,9 +1009,6 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
           if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: top }));
           return;
         }
-        // a page loaded before the library said key and fields (todo 91) would add where it means to change
-        if ("id" in m || "body" in m)
-          return void ws.send(JSON.stringify({ doc: m.doc, no: "This page is from before an update: load it again." }));
         // a write may carry a mark of the page's own (a number): it is answered with it, done or refused, to the
         // page alone. What changed is published, as to every page, before it is answered done
         const mark = typeof m.mark === "number" ? m.mark : undefined;

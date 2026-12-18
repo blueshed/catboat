@@ -19,11 +19,6 @@ const display = template(
  * where it's mine to see, and their roles stand beside it; ↻ replaces it; ✎ is for my own name, and ⇥ beside it signs
  * this browser out; × removes one of those I may, asked first. */
 export class AMember extends Thing {
-  static observedAttributes = ["name", "path", "agent"];
-  // its roles are the fields its doc names, so they are watched once it is in one: one changed alone is drawn
-  // (todo 126)
-  #roles = new MutationObserver(() => super.attributeChangedCallback());
-
   constructor() {
     super(display);
     const words = this.$("words");
@@ -33,27 +28,18 @@ export class AMember extends Thing {
     // my name is changed in a field that takes its place while I type
     const naming = (on: boolean) => ((field.hidden = !on), (words.hidden = on));
     this.$("rename").addEventListener("click", () => {
-      this.named(field, true);
+      this.nameOf(field, true);
       naming(true);
       field.select();
     });
-    this.names(field);
+    this.setName(field);
     field.addEventListener("blur", () => naming(false));
-  }
-  connectedCallback() {
-    super.connectedCallback();
-    const roles = this.roles();
-    if (roles.length) this.#roles.observe(this, { attributeFilter: roles });
-  }
-  disconnectedCallback() {
-    this.#roles.disconnect();
   }
   /** The fields its doc shows by name beside a member's (`data-roles`). */
   private roles() {
     return (this.doc?.dataset.roles ?? "").split(" ").filter(Boolean);
   }
-  attributeChangedCallback(name: string, was: string | null, now: string | null) {
-    super.attributeChangedCallback();
+  protected override changed(name: string, was: string | null, now: string | null) {
     // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
     if (name === "path" && was && now && was !== now && this.yes("me")) location.assign(now);
   }
@@ -63,8 +49,8 @@ export class AMember extends Thing {
     kind.innerHTML = agent ? AGENT : PERSON;
     kind.setAttribute("aria-label", agent ? "Agent" : "Person");
     const words = this.$<HTMLButtonElement>("words");
-    words.textContent = this.getAttribute("name");
-    words.disabled = !this.hasAttribute("path");
+    words.textContent = this.field("name");
+    words.disabled = this.field("path") == null;
     // what the app says of its members' rows, on their doc
     const role = this.$("role");
     role.textContent = this.roles()

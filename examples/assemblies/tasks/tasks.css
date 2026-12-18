@@ -169,7 +169,7 @@ the-task::part(on) {
 /* running, the task is done: started again, not renamed or deleted; editing, it is built */
 #task[data-mode="edit"] the-task::part(again),
 #task[data-mode="run"] the-task::part(drop),
-#task[data-mode="run"] #new-step,
+#task[data-mode="run"] form:has(#new-step),
 #task[data-mode="run"] a-step::part(add),
 #task[data-mode="run"] a-step::part(open) {
   display: none;
@@ -208,7 +208,7 @@ a-step {
   background: Canvas;
   cursor: pointer;
 }
-a-step[data-selected] {
+a-step.selected {
   border-color: var(--blue);
   box-shadow: 0 0 0 1px var(--blue);
 }
@@ -326,7 +326,7 @@ a-step::part(add) {
   background: Canvas;
   cursor: pointer;
 }
-a-step[data-selected]::part(add) {
+a-step.selected::part(add) {
   display: block;
 }
 a-step::part(add-next) {
@@ -338,8 +338,8 @@ a-step::part(add-while) {
   inset: 0.4rem auto auto calc(100% + 0.4rem);
   color: var(--m3);
 }
-a-step[data-selected]:not([data-while])::part(add-next),
-a-step[data-while]::part(add-while) {
+a-step.selected:not(.while)::part(add-next),
+a-step.while::part(add-while) {
   background: currentColor;
   box-shadow: inset 0 0 0 2rem color-mix(in srgb, Canvas 82%, transparent);
 }

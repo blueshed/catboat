@@ -13,28 +13,15 @@ const display = template(
 /** A customer: where they are and who to ask for, kept by us and by the customer. Their name is ours to say,
  * and their own link ours to give (`path`). */
 export class TheCustomer extends Fields {
-  static observedAttributes = [
-    "key",
-    "name",
-    "contact",
-    "title",
-    "address",
-    "city",
-    "postal",
-    "country",
-    "phone",
-    "path",
-  ];
-
   constructor() {
     super(display);
     this.$("copy").addEventListener("click", () => this.copy());
   }
   render() {
-    this.$("title").textContent = this.getAttribute("name");
+    this.$("title").textContent = this.field("name");
     this.$("code").textContent = this.getAttribute("key");
     // their link is ours alone to see (an agent is told none), and so is their name to change
-    const ours = this.hasAttribute("path");
+    const ours = this.field("path") != null;
     this.$("copy").hidden = !ours;
     this.fill(true);
     this.root.querySelector<HTMLInputElement>(`[data-key="name"]`)!.readOnly = !ours;

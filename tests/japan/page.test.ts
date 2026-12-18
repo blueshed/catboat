@@ -73,13 +73,13 @@ test("decks list, opening Kyoto, switching Deck / Timeline / Map views, map pins
   expect(pins.length).toBe(7);
   expect(map.shadowRoot!.querySelector(`[part~="line"]`)!.getAttribute("points")).not.toBe("");
   pins[0]!.click();
-  expect(firstCard.getAttribute("data-picked")).toBe("1");
+  expect(firstCard.classList.contains("picked")).toBe(true);
   expect(part(map, "picked").textContent).toContain("Fushimi Inari at dawn");
 
   const secondCard = all("#here > a-card")[1]!;
   secondCard.click();
-  expect(secondCard.getAttribute("data-picked")).toBe("1");
-  expect(firstCard.hasAttribute("data-picked")).toBe(false);
+  expect(secondCard.classList.contains("picked")).toBe(true);
+  expect(firstCard.classList.contains("picked")).toBe(false);
 
   part(map, "zoom-in").click();
   part(map, "zoom-out").click();
@@ -98,7 +98,7 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   $<HTMLInputElement>(`#add-deck input[name="day"]`).value = "2026-11-15";
   deckForm.dispatchEvent(new Event("submit", { cancelable: true }));
   await until(() => all("#list > a-deck").length === 4, "Uji deck added");
-  const uji = all("#list > a-deck").find((d) => d.getAttribute("name") === "Day in Uji")!;
+  const uji = all("#list > a-deck").find((d) => d.getAttribute("data-name") === "Day in Uji")!;
   const ujiKey = uji.getAttribute("key")!;
 
   location.hash = `#/deck/${ujiKey}`;
@@ -122,12 +122,12 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
 
   // Tick visited and toggle option
   part(card, "tick").click();
-  await until(() => card.getAttribute("done") === "1", "card visited");
+  await until(() => card.getAttribute("data-done") === "1", "card visited");
   part(card, "swap").click();
-  await until(() => card.getAttribute("opt") === "1", "moved to options");
+  await until(() => card.getAttribute("data-opt") === "1", "moved to options");
   expect(part(card, "seq").textContent).toBe("Option");
   part(card, "swap").click();
-  await until(() => card.getAttribute("opt") === "0", "back in plan");
+  await until(() => card.getAttribute("data-opt") === "0", "back in plan");
 
   // Open inline editor, cancel, then edit and save
   part(card, "toggle-edit").click();
@@ -138,10 +138,10 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   part<HTMLTextAreaElement>(card, "f-notes").value = "Phoenix Hall on the 10-yen coin.";
   part<HTMLInputElement>(card, "f-photo").value = "https://example.com/byodoin.jpg";
   part(card, "editor").dispatchEvent(new Event("submit", { cancelable: true }));
-  await until(() => card.getAttribute("notes") === "Phoenix Hall on the 10-yen coin.", "notes saved");
+  await until(() => card.getAttribute("data-notes") === "Phoenix Hall on the 10-yen coin.", "notes saved");
   expect(part(card, "unphoto").hidden).toBe(false);
   part(card, "unphoto").click();
-  await until(() => !card.hasAttribute("photo"), "photo cleared");
+  await until(() => !card.hasAttribute("data-photo"), "photo cleared");
 
   // Upload a photo file through `catboat/files`
   const pick = part<HTMLInputElement>(card, "pick");
@@ -149,7 +149,7 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   Object.defineProperty(pick, "files", { value: [fake], configurable: true });
   part(card, "attach").click();
   pick.dispatchEvent(new Event("change"));
-  await until(() => card.hasAttribute("file"), "file attached");
+  await until(() => card.hasAttribute("data-file"), "file attached");
   expect(part<HTMLImageElement>(card, "pic").src).toContain("/file/");
 
   // Remove card (tap twice)

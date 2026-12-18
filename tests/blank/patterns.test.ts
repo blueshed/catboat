@@ -13,7 +13,7 @@ import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, states, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-patterns-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const at = `http://localhost:${server.port}`;
 let sam = 0;
 
@@ -379,14 +379,14 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   await until(() => part(kitchen, "join").textContent === "Join", "out of the kitchen");
   expect(part<HTMLAnchorElement>(kitchen, "open").hasAttribute("href")).toBe(false);
   part(kitchen, "join").click();
-  await until(() => kitchen.getAttribute("in") === "1", "in again");
+  await until(() => kitchen.getAttribute("data-in") === "1", "in again");
   location.hash = "#/room/1";
   await until(() => $("#here > the-room"), "the kitchen open");
   expect($("#room").hidden).toBe(false);
   expect(part($("#here > the-room"), "words").textContent).toBe("Kitchen");
   type($("#say") as HTMLInputElement, "Who's cooking?");
   const said = () =>
-    [...document.querySelectorAll("#here > a-message")].find((m) => m.getAttribute("text") === "Who's cooking?");
+    [...document.querySelectorAll("#here > a-message")].find((m) => m.getAttribute("data-text") === "Who's cooking?");
   await until(said, "said");
   expect([...document.querySelectorAll("#here > a-message")].at(-1)).toBe(said()!);
   expect(part(said()!, "words").textContent).toBe("Who's cooking?");

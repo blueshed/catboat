@@ -16,7 +16,7 @@ import { blank } from "../../examples/blank/server.ts";
 
 const dir = `${tmpdir()}/catboat-blank-carry-${process.pid}`;
 const page = (name: string) => {
-  const p = blank(`${dir}-${name}.sqlite`, 0, "foo", folder(`${dir}-${name}`));
+  const p = blank(`${dir}-${name}.sqlite`, { port: 0, root: "foo", store: folder(`${dir}-${name}`) });
   return { ...p, door: `http://localhost:${p.server.port}${p.writer}` };
 };
 const one = page("one");
@@ -168,7 +168,7 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   pre.run(`delete from assembly_code where name = 'done.step.sql';
     delete from brought_forward where step = 'assembly 3: done.step.sql';`);
   pre.close();
-  const up = blank(upgraded, 0, "foo", folder(`${dir}-upgraded`));
+  const up = blank(upgraded, { port: 0, root: "foo", store: folder(`${dir}-upgraded`) });
   try {
     await waiting(up.db);
   } finally {

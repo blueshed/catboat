@@ -20,6 +20,7 @@ db.run(
 );
 db.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
 db.run(`insert into share (list, member) values (1, 2)`);
+db.run(`insert into catboat_file (name, who, size, at) values ('file:${"0".repeat(64)}.txt', 1, 4, 0)`);
 db.run(
   `insert into item (list, text, done, file) values (1, 'milk', 0, 'file:${"0".repeat(64)}.txt'), (1, 'bread', 1, null)`,
 );

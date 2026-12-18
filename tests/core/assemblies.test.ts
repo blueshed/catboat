@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 
 import { catboat, type Who } from "catboat";
 import { assemblies } from "catboat/assemblies";
-import { door } from "catboat/door";
 import { files, folder } from "catboat/files";
+import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
 import skill from "../../src/door.md" with { type: "text" };
@@ -120,18 +120,11 @@ test("an assembly holds its code by name, each named for what it is: a migration
     expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
   const named = "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css";
-  for (const name of ["Page.css", "page", ".js", "a b.css", "x.json"])
+  for (const name of ["Page.css", "page", ".js", "a b.css", "x.json", "page.html", "lists.md"]) {
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(named);
-  // a page's html and an agent's words are not an assembly's: a page is a web component, and the words its
-  // instructions doc
-  const only =
-    "an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the instructions doc of its migration";
-  for (const name of ["page.html", "lists.md"]) {
-    expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(only);
-    expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(only);
+    expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(named);
   }
-  // and in a store that never held one, there is none to take away
-  expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(only);
+  expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(named);
 });
 
 test("approving is a person's, of the draft shown; then every page has it", async () => {
@@ -645,13 +638,13 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
   // Sam approved the first: it is everyone's still, approved by nobody
   expect(db.query(`select id from catboat_assembly where by is null or approver is null`).all()).toEqual([{ id: 1 }]);
   // and the door tells an agent of them
-  const told = door(s, a.words);
-  expect(assemblies.words.said).toContain("add_thing");
+  const told = mcp(s, a.words);
+  expect(assemblies.words.instructions).toContain("add_thing");
   expect(told).toBeFunction();
 });
 
 test("review 042: blank's door keeps assemblies.md inline, lists its six references by name, and stays under budget", async () => {
-  const { said, named } = assemblies.words;
+  const { instructions: said, named } = assemblies.words;
   expect(Object.keys(named)).toEqual(["modelling", "query", "writes", "elements", "page", "patterns"]);
   const all = [said, ...Object.values(named)].join("\n");
   expect(named.patterns).toStartWith("# Patterns: a game, a board, a log");
@@ -680,7 +673,7 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   w.serve(t, r);
   t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   const path = t.read(1, "members").find((x) => x.kind === "a-link")!.fields!.path as string;
-  const server = Bun.serve({ port: 0, routes: { "/mcp/:link": door(t, w.words) } });
+  const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(t, w.words) } });
   const told = async (args: object) => {
     const res = await fetch(`${server.url.origin}${path}`, {
       method: "POST",
@@ -1380,14 +1373,14 @@ test("a store from before assemblies is brought forward: each name written an as
     create index view_name on view_code (name);
     create table view_try (member integer references member, name, draft integer references view_code,
       primary key (member, name));
-    insert into view_code (name, code, by, approved, approver) values ('page.html', '<p>1</p>', 1, 'then', 1),
-      ('page.html', '<p>2</p>', 1, 'then', 1), ('a.css', 'x', 1, 'then', 1), ('a.css', '', 1, 'then', 1),
+    insert into view_code (name, code, by, approved, approver) values ('home-page.js', '1', 1, 'then', 1),
+      ('home-page.js', '2', 1, 'then', 1), ('a.css', 'x', 1, 'then', 1), ('a.css', '', 1, 'then', 1),
       ('b.js', 'y', 1, null, null);
     insert into view_try values (1, 'b.js', 5);`);
   const w = assemblies(old, sql);
   members(old, w.sql, { root: "foo" });
   expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
-    { name: "page.html", assembly: 2 },
+    { name: "home-page.js", assembly: 2 },
   ]);
   expect(old.query(`select id, version from catboat_assembly`).all()).toEqual([
     { id: 1, version: 1 },
@@ -1400,42 +1393,36 @@ test("a store from before assemblies is brought forward: each name written an as
   expect(old.query(`select 1 from sqlite_master where name = 'view_try'`).get()).toBeNull();
 });
 
-test("a store from before assemblies, its document reading its code, is brought forward where SQLite checks a rename", async () => {
+test("a store from before assemblies, its document reading its code, is brought forward where SQLite checks a rename; .html/.md leftovers are refused (todo 274)", async () => {
   const old = new Database(":memory:");
   old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer,
     via, at, approved, approver integer);
     create table view_try (member integer, name, draft integer references view_code, primary key (member, name));
     create view views (who, doc, kind, id, body) as select null, 'views', 'a-view', name, '{}' from view_code;
-    insert into view_code (name, code, by, approved, approver) values ('page.html', '<p>1</p>', 1, 'then', 1);`);
+    insert into view_code (name, code, by, approved, approver) values ('home-page.js', '1', 1, 'then', 1);`);
   members(old, sql, { root: "foo" });
   const w = assemblies(old, sql);
   const made = members(old, w.sql, { root: "foo" });
   expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
-    { name: "page.html", assembly: 1 },
+    { name: "home-page.js", assembly: 1 },
   ]);
-  // a page's html the library took then, and takes no more, is left over, to be written as a web component and
-  // taken away
   const t = catboat(old);
   w.serve(t, made);
-  const left = () =>
-    t
-      .open(1, "code")
-      .filter((x) => !["a-table", "a-change", "a-plan"].includes(x.kind))
-      .map((x) => [x.kind, x.key]);
-  expect(left()).toEqual([["a-leftover", "page.html"]]);
-  t.write(1, assembly({ "page.html": "", "home-page.js": "1" }));
-  await settled(old);
-  t.write(1, edit(2, approve(1, version(t))));
-  await settled(old);
-  expect(left()).toEqual([["a-component", "home-page.js"]]);
-  // and taken back, it would be put back: it is refused
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
-    "reverting it would put back a page's html or an agent's words, and an assembly holds neither now: write one that does what it did",
-  );
   // its code is named as the library names it now, though the table it came from named nothing (review 019)
   expect(no(() => t.write(1, assembly({ "BAD NAME.txt": "x" })))).toBe(
     "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css",
   );
+  // a pre-0.4 store retaining .html or .md leftovers is refused on upgrade (todo 274)
+  for (const legacy of ["page.html", "lists.md"]) {
+    const stuck = new Database(":memory:");
+    members(stuck, sql, { root: "foo" });
+    stuck.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer,
+      via, at, approved, approver integer);
+      create table view_try (member integer, name, draft integer references view_code, primary key (member, name));
+      insert into view_code (name, code, by, approved, approver) values ('${legacy}', 'x', 1, 'then', 1);`);
+    expect(() => assemblies(stuck, sql)).toThrow(`${legacy}: pre-0.2.0 .html/.md leftover`);
+    stuck.close();
+  }
 });
 
 test("a store as views and drafts kept it is brought forward where SQLite checks a rename: what was written is kept", async () => {
@@ -1853,16 +1840,16 @@ const plan: string[] = [];
 const planned = (...names: string[]) => {
   plan.push(...names.filter((n) => !plan.includes(n)));
   const it = scripts.querySelector("a-plan") ?? scripts.appendChild(document.createElement("a-plan"));
-  it.setAttribute("scripts", JSON.stringify(plan.map((n) => [n, 1])));
+  it.setAttribute("data-scripts", JSON.stringify(plan.map((n) => [n, 1])));
 };
 const put = (name: string, code: string) => {
   // as a doc does: a thing is in it before it is told what it holds
   const js = name.endsWith(".js");
   const it = (js ? scripts : doc).appendChild(document.createElement(KIND[name.split(".").pop() as keyof typeof KIND]));
   it.setAttribute("key", name);
-  it.setAttribute("code", code);
+  it.setAttribute("data-code", code);
   if (!js) return it;
-  it.setAttribute("assembly", "1");
+  it.setAttribute("data-assembly", "1");
   // and the plan names it, as an approval tells the doc
   planned(name);
   return it;
@@ -1886,18 +1873,18 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   // style's sheet is inside it (review 041)
   expect(document.body.innerHTML).toBe(
     `<home-page style="display: contents"></home-page><catboat-doc>` +
-      `<a-style key="lists.css" code="nav { color: red }"><style>nav { color: red }</style></a-style></catboat-doc>` +
+      `<a-style key="lists.css" data-code="nav { color: red }"><style>nav { color: red }</style></a-style></catboat-doc>` +
       `<footer></footer>`,
   );
   // changed, what it made is made again; told the same, it isn't
   const style = document.querySelector("style");
-  css.setAttribute("code", `nav { color: red }`);
+  css.setAttribute("data-code", `nav { color: red }`);
   expect(document.querySelector("style")).toBe(style);
-  css.setAttribute("code", `nav { color: blue }`);
+  css.setAttribute("data-code", `nav { color: blue }`);
   expect([...document.querySelectorAll("style")].map((s) => s.textContent)).toEqual(["nav { color: blue }"]);
   // changed, a style stays where it stood among the others, as the doc orders them (review 019)
   const after = put("more.css", `nav { color: green }`);
-  css.setAttribute("code", `nav { color: red }`);
+  css.setAttribute("data-code", `nav { color: red }`);
   const sheets = () => [...document.querySelectorAll("style")].map((s) => s.textContent);
   expect(sheets()).toEqual(["nav { color: red }", "nav { color: green }"]);
   expect(document.querySelector("style")).toBe(style);
@@ -1958,19 +1945,19 @@ test("the last assembly approved says what it does as a notice, once in a browse
   addEventListener("said", hear);
   const change = doc.appendChild(document.createElement("a-change"));
   change.setAttribute("key", "3");
-  change.setAttribute("says", "Items go in aisles");
+  change.setAttribute("data-says", "Items go in aisles");
   change.remove();
   // made with its words before it is put on the page, or drawn from the page's own text, it says them once it is
   // there, and once: moved, it doesn't again (review 023)
   const made = document.createElement("a-change");
-  made.setAttribute("says", "Steps wait on steps");
+  made.setAttribute("data-says", "Steps wait on steps");
   doc.append(made);
   doc.append(made);
   made.remove();
-  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.innerHTML = `<a-change key="5" data-says="Orders ring in"></a-change>`;
   doc.replaceChildren();
   // told it in this browser, it isn't told again: the page loaded again, or another page
-  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.innerHTML = `<a-change key="5" data-says="Orders ring in"></a-change>`;
   doc.replaceChildren();
   // a frame of no origin of its own has no storage, and is refused it: there, it is said each time it is drawn
   const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
@@ -1980,7 +1967,7 @@ test("the last assembly approved says what it does as a notice, once in a browse
       throw new DOMException("The document is sandboxed", "SecurityError");
     },
   });
-  doc.innerHTML = `<a-change key="5" says="Orders ring in"></a-change>`;
+  doc.innerHTML = `<a-change key="5" data-says="Orders ring in"></a-change>`;
   doc.replaceChildren();
   Object.defineProperty(globalThis, "localStorage", storage);
   removeEventListener("said", hear);
@@ -1998,7 +1985,7 @@ test("what is run is run once, with catboat in reach", async () => {
   expect(part(thing, "words").textContent).toBe("drawn");
   // told again (the doc cleared, and filled), it isn't run again, nor the page loaded again
   js.remove();
-  put("a-thing.js", js.getAttribute("code")!);
+  put("a-thing.js", js.getAttribute("data-code")!);
   expect(reload).not.toHaveBeenCalled();
   reload.mockRestore();
 
@@ -2014,25 +2001,6 @@ test("what is run is run once, with catboat in reach", async () => {
   put("after-null.js", "globalThis.__afterNull = true;");
   expect([said, (globalThis as { __afterNull?: boolean }).__afterNull]).toEqual([["null-throw.js: null"], true]);
   error.mockRestore();
-});
-
-test("what a store kept from before 0.2.0, written as lightsail, runs and is drawn as it was approved", () => {
-  said.length = 0;
-  put(
-    "an-old.js",
-    `import { define, template } from "lightsail/thing";
-const { Thing } = lightsail;
-define("an-old", class extends Thing { constructor() { super(template("<lightsail-doc part='list'></lightsail-doc>")); } });`,
-  );
-  const old = doc.appendChild(document.createElement("an-old"));
-  expect([said, part(old, "list").localName]).toEqual([[], "catboat-doc"]);
-  old.remove();
-  // a style for the old element is one for the new
-  put("old.css", "lightsail-doc { outline: 1px solid teal }");
-  const style = [...document.querySelectorAll("style")].find((s) => s.textContent!.includes("teal"))!;
-  expect(style.textContent).toBe("catboat-doc { outline: 1px solid teal }");
-  doc.querySelector("a-style[key='old.css']")!.setAttribute("code", "lightsail-doc { outline: 2px solid teal }");
-  expect(style.textContent).toBe("catboat-doc { outline: 2px solid teal }");
 });
 
 test("a web component imports from catboat and from the scripts beside it, by name, and runs once every one the plan names has come, after what it imports", async () => {
@@ -2122,21 +2090,24 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
   // a plan naming a script replaced, from another assembly, and one new after it: until the replaced one's code has
   // come, neither runs
   const told = scripts.querySelector("a-plan")!;
-  told.setAttribute("scripts", JSON.stringify([...plan.map((n) => [n, n === "a-thing.js" ? 2 : 1]), ["six.js", 1]]));
+  told.setAttribute(
+    "data-scripts",
+    JSON.stringify([...plan.map((n) => [n, n === "a-thing.js" ? 2 : 1]), ["six.js", 1]]),
+  );
   const six = scripts.appendChild(document.createElement("a-component"));
   for (const [name, value] of [
     ["key", "six.js"],
-    ["code", `globalThis.runs.push("six")`],
-    ["assembly", "1"],
+    ["data-code", `globalThis.runs.push("six")`],
+    ["data-assembly", "1"],
   ])
     six.setAttribute(name!, value!);
   expect([runs, reload.mock.calls.length]).toEqual([["five", "four"], 0]);
   // come, what ran is not how the plan begins now: the page is loaded again, once, and six.js isn't run first
   const thing = scripts.querySelector("a-component[key='a-thing.js']")!;
-  thing.setAttribute("code", `// another`);
-  thing.setAttribute("assembly", "2");
+  thing.setAttribute("data-code", `// another`);
+  thing.setAttribute("data-assembly", "2");
   expect([runs, reload.mock.calls.length]).toEqual([["five", "four"], 1]);
-  told.setAttribute("scripts", JSON.stringify([["six.js", 1]]));
+  told.setAttribute("data-scripts", JSON.stringify([["six.js", 1]]));
   expect(reload).toHaveBeenCalledTimes(1);
   reload.mockRestore();
   // the change that came with it is said by the page loaded again, not kept as told by this one (review 024)
@@ -2144,7 +2115,7 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
   const notices: string[] = [];
   const hear = (e: Event) => notices.push((e as CustomEvent).detail);
   addEventListener("said", hear);
-  doc.insertAdjacentHTML("beforeend", `<a-change key="7" says="A thing, drawn again"></a-change>`);
+  doc.insertAdjacentHTML("beforeend", `<a-change key="7" data-says="A thing, drawn again"></a-change>`);
   removeEventListener("said", hear);
   expect([notices, localStorage.getItem("catboat-said")]).toEqual([[], null]);
   doc.querySelector("a-change")!.remove();
@@ -2154,9 +2125,9 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
 });
 
 test("an assembly's row: what it says, whose it is, what it did on a copy, and what it asks", async () => {
-  document.body.innerHTML = `<an-assembly key="4" says="Ticks are green." by="Peter" via="claude" draft="3"
-    tested="It runs." fails="0" code='{"an-item.js":"1 + 1","old.css":""}' mine="1" against="0" version="0"></an-assembly>
-    <an-assembly key="5" by="Sam" code="not json" against="0"></an-assembly>`;
+  document.body.innerHTML = `<an-assembly key="4" data-says="Ticks are green." data-by="Peter" data-via="claude" data-draft="3"
+    data-tested="It runs." data-fails="0" data-code='{"an-item.js":"1 + 1","old.css":""}' data-mine="1" data-against="0" data-version="0"></an-assembly>
+    <an-assembly key="5" data-by="Sam" data-code="not json" data-against="0"></an-assembly>`;
   const [mine, sams] = [...document.querySelectorAll("an-assembly")];
   await drawn();
   const shown = (d: Element | undefined) =>
@@ -2176,9 +2147,9 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
 });
 
 test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
-  document.body.innerHTML = `<an-assembly key="6" says="A desk." draft="2" against="1" version="3"
-    changed="home-page.js, old.css" replaces='{"home-page.js":"Workings.","old.css":""}'
-    code='{"home-page.js":"1","cal.js":"2","old.css":"","dates.migration.sql":"create table d (x)"}'></an-assembly>`;
+  document.body.innerHTML = `<an-assembly key="6" data-says="A desk." data-draft="2" data-against="1" data-version="3"
+    data-changed="home-page.js, old.css" data-replaces='{"home-page.js":"Workings.","old.css":""}'
+    data-code='{"home-page.js":"1","cal.js":"2","old.css":"","dates.migration.sql":"create table d (x)"}'></an-assembly>`;
   const row = document.querySelector("an-assembly")!;
   await drawn();
   const approveBtn = part<HTMLButtonElement>(row, "approve");
@@ -2191,7 +2162,7 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
     "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. Try it on the app as it is before approving it.",
     true,
   ]);
-  row.setAttribute("seen", "3");
+  row.setAttribute("data-seen", "3");
   await drawn();
   expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
     "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. You have tried it on the app as it is.",
@@ -2200,13 +2171,13 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   approveBtn.click();
   expect(asked.splice(0)).toEqual([approve(2, 3)]);
   // written on the app as it is, it says only that it was tried by whoever asks; with nothing to say, nothing shows
-  row.setAttribute("against", "3");
+  row.setAttribute("data-against", "3");
   await drawn();
   expect([part(row, "version").textContent, part(row, "version").hidden]).toEqual([
     "You have tried it on the app as it is.",
     false,
   ]);
-  row.setAttribute("seen", "2");
+  row.setAttribute("data-seen", "2");
   await drawn();
   expect([part(row, "version").hidden, approveBtn.disabled]).toEqual([true, false]);
 });
@@ -2219,8 +2190,8 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   const sheet = (nodeName: string, cssText: string) => ({ ownerNode: { nodeName }, cssRules: [{ cssText }] });
   const styleSheets = [sheet("LINK", "body { margin: 0 }"), sheet("STYLE", "nav { color: red }")];
   Object.defineProperty(document, "styleSheets", { value: styleSheets, configurable: true });
-  document.body.innerHTML = `<catboat-doc><an-assembly key="4" says="Ticks." draft="1" code="{}"></an-assembly>
-    <an-assembly key="5" draft="1" code="{}"></an-assembly></catboat-doc>`;
+  document.body.innerHTML = `<catboat-doc><an-assembly key="4" data-says="Ticks." data-draft="1" data-code="{}"></an-assembly>
+    <an-assembly key="5" data-draft="1" data-code="{}"></an-assembly></catboat-doc>`;
   const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
   // the page's doc says it on its socket: here, it is heard
   const said = mock(async (_m: object) => true);
@@ -2287,17 +2258,19 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(posted.mock.calls as unknown[]).toEqual([[{ said: { doc: "code", kind: "a-style", key: "a.css" } }, "*"]]);
 
   // written again while open, it is drawn again, its copy let go first; closed, nothing more is passed either way
-  const drawn = spyOn(row, "draw");
-  row.setAttribute("draft", "2");
-  row.setAttribute("draft", "2");
-  expect([drawn.mock.calls.length, said.mock.calls.at(-1)]).toEqual([1, [{ try: 4, shut: 1 }]]);
+  const drawSpy = spyOn(row, "draw");
+  row.setAttribute("data-draft", "2");
+  row.setAttribute("data-draft", "2");
+  await drawn();
+  expect([drawSpy.mock.calls.length, said.mock.calls.at(-1)]).toEqual([1, [{ try: 4, shut: 1 }]]);
   const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 0)]);
   // another approved while it is open: what it shows is an app that is no longer, and isn't approved from it, nor
   // is what it says of that app heard; tried again, it is drawn anew, its copy let go first (review 040)
   expect(part(row, "again").hidden).toBe(true);
-  row.setAttribute("version", "1");
+  row.setAttribute("data-version", "1");
+  await drawn();
   expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent]).toEqual([
     true,
     false,
@@ -2313,8 +2286,9 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 1)]);
   // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is (review 041)
-  row.setAttribute("version", "2");
-  row.setAttribute("draft", "3");
+  row.setAttribute("data-version", "2");
+  row.setAttribute("data-draft", "3");
+  await drawn();
   expect([said.mock.calls.at(-1), part(row, "again").hidden, framed.disabled]).toEqual([
     [{ try: 4, shut: 1 }],
     true,
@@ -2326,12 +2300,14 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect([dialog.open, frame.srcdoc]).toEqual([false, ""]);
   // closed, it says so, and the copy it was drawn from goes
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
-  other.setAttribute("draft", "2");
+  other.setAttribute("data-draft", "2");
+  await drawn();
   from(frame.contentWindow, { say: { open: "again" } });
   expect(said).toHaveBeenCalledTimes(5);
   // another approved, or it closed, while the frame is being drawn: it isn't drawn (review 041)
   part(row, "try").click();
-  row.setAttribute("version", "3");
+  row.setAttribute("data-version", "3");
+  await drawn();
   await Bun.sleep(0);
   expect([frame.srcdoc, part(row, "again").hidden]).toEqual(["", false]);
   part(row, "close").click();

@@ -24,7 +24,7 @@ const stands = (doc: string | Element) => {
   return [...states.get(d)!].join() + (d.inert ? "!" : "");
 };
 const things = (doc: string) =>
-  all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("name") ?? t.getAttribute("text")}`);
+  all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("data-name") ?? t.getAttribute("data-text")}`);
 /** The delays the page asked to wait, and each wait's end, held until the test runs it. */
 const waits: { ms: number; run: () => void }[] = [];
 let waiting: ReturnType<typeof spyOn> | undefined;
@@ -82,12 +82,20 @@ test("the server back, it opens what the page names, and draws each thing", asyn
 
 test("the document element: what it's told, what it asks, and what it leaves", async () => {
   const doc = $<CatboatDoc>("#list");
-  // a field a body no longer has is taken off; `key` is the thing's id, whatever a body says
+  // a field a body no longer has is taken off; `key` is the thing's id, and a `key` field becomes `data-key`
   doc.hear({ doc: doc.doc, kind: "an-item", key: 9, fields: { text: "tea", done: 1, key: "x", note: "hot" } });
   const tea = all("#list > an-item").at(-1)!;
-  expect([tea.getAttribute("key"), tea.getAttribute("note")]).toEqual(["9", "hot"]);
+  expect([tea.getAttribute("key"), tea.getAttribute("data-key"), tea.getAttribute("data-note")]).toEqual([
+    "9",
+    "x",
+    "hot",
+  ]);
   doc.hear({ doc: doc.doc, kind: "an-item", key: 9, fields: { text: "tea", done: null } });
-  expect([tea.hasAttribute("note"), tea.hasAttribute("done"), tea.getAttribute("text")]).toEqual([false, false, "tea"]);
+  expect([tea.hasAttribute("data-note"), tea.hasAttribute("data-done"), tea.getAttribute("data-text")]).toEqual([
+    false,
+    false,
+    "tea",
+  ]);
   // gone is said to the page, whether or not the thing was here
   const gone: object[] = [];
   doc.addEventListener("gone", (e) => gone.push((e as CustomEvent).detail));
@@ -102,7 +110,7 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   // a thing asks to be changed, and its doc writes it: the thing hears it back
   const milk = $("#list > an-item");
   milk.dispatchEvent(new CustomEvent("write", { detail: { text: "oat milk" }, bubbles: true }));
-  await until(() => milk.getAttribute("text") === "oat milk", "the item to be changed");
+  await until(() => milk.getAttribute("data-text") === "oat milk", "the item to be changed");
   // a write is answered: "" once done (what changed heard first), or why not, said on the thing that asked
   const nos: [EventTarget | null, string][] = [];
   const no = (e: Event) => nos.push([e.target, (e as CustomEvent).detail]);
@@ -112,7 +120,7 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   const made = (e: Event) => wrote.push(e.target);
   addEventListener("wrote", made);
   expect(await doc.write("an-item", milk.getAttribute("key"), { text: "soy milk" })).toBe("");
-  expect(milk.getAttribute("text")).toBe("soy milk");
+  expect(milk.getAttribute("data-text")).toBe("soy milk");
   const refused: Asked = new CustomEvent("write", { detail: { text: "" }, bubbles: true });
   milk.dispatchEvent(refused);
   expect([await refused.answered, nos]).toEqual(["an item needs words", [[milk, "an item needs words"]]]);

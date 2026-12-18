@@ -38,37 +38,73 @@ export async function sent(answer: Promise<string>, ...fields: HTMLInputElement[
   fields.forEach((f, n) => f.value === was[n] && (f.value = ""));
 }
 
-/** A field whose words are written on Return (not while a word is still being composed): `write` is given them,
- * and answers the write, or nothing where it writes nothing. Nothing typed writes nothing; written, the field is
- * emptied once it is done (`sent`). Leaving the field writes nothing. */
-export function typed(field: HTMLInputElement, write: (words: string) => Promise<string> | void) {
-  field.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
-    const words = field.value.trim();
-    const answer = words ? write(words) : undefined;
-    if (answer) void sent(answer, field);
-  });
-}
-
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);
 };
 
+/** Options for `Thing.edits()`. */
+export type EditOptions = {
+  field: HTMLInputElement;
+  name: string;
+  read: (words: string) => string | number | null | undefined;
+  shown?: (value: string) => string;
+};
+
+/** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display` (todo 281). */
+const HIDDEN = `<style>[hidden]{display:none!important}</style>`;
+
+/** Pending `Thing` instances to render on the current microtask batch, shared across every Thing (todo 251). */
+const dirty = new Set<Thing>();
+let scheduled = false;
+function flush() {
+  scheduled = false;
+  for (const el of dirty) {
+    dirty.delete(el);
+    if (el.isConnected) el._render();
+  }
+}
+function schedule(el: Thing) {
+  dirty.add(el);
+  if (!scheduled) {
+    scheduled = true;
+    queueMicrotask(flush);
+  }
+}
+
+/** One shared `MutationObserver` per document window, watching every connected `Thing` for `data-*` changes so no
+ * subclass needs `observedAttributes` (todo 251). */
+const observers = new WeakMap<Window, MutationObserver>();
+function observerFor(el: Thing) {
+  const win = el.ownerDocument.defaultView!;
+  let obs = observers.get(win);
+  if (!obs) {
+    obs = new win.MutationObserver((records) => {
+      for (const r of records) {
+        if (!r.attributeName?.startsWith("data-")) continue;
+        const thing = r.target as Thing;
+        thing._changed(r.attributeName.slice(5), r.oldValue, thing.getAttribute(r.attributeName));
+        dirty.add(thing);
+      }
+      if (dirty.size) flush();
+    });
+    observers.set(win, obs);
+  }
+  return obs;
+}
+
 export abstract class Thing extends HTMLElement {
   protected readonly root = this.attachShadow({ mode: "open" });
-  #due = false;
-  // told something while off the page: drawn when it is put on one
-  #owed = false;
   // inputs with a write in flight: keep what was submitted until the write settles (todo 177)
   #pending = new WeakMap<Element, number>();
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
     super();
+    this.root.innerHTML = HIDDEN;
     this.root.append(display.content.cloneNode(true));
     // a field left shows what the doc says, which may have changed while someone was in it (`fillIn`)
-    this.root.addEventListener("focusout", () => this.attributeChangedCallback());
+    this.root.addEventListener("focusout", () => schedule(this));
     // × takes it away: at once, asked first where its display has the question (`asks`), or tapped twice where
     // it says what it asks (`drop(label, sure)`)
     const drop = this.root.querySelector<HTMLElement>(`[part~="drop"]`);
@@ -79,29 +115,32 @@ export abstract class Thing extends HTMLElement {
     }
   }
 
-  /** Its attributes changed: it is drawn once (`render`), after all that change together, not once for each. A
-   * thing told two fields, or made with eight, draws once. One that needs the change itself (which attribute, what
-   * it was) says so here, and calls this too. */
-  attributeChangedCallback(_name?: string, _was?: string | null, _now?: string | null) {
-    if (this.#due) return;
-    this.#due = true;
-    queueMicrotask(() => {
-      this.#due = false;
-      // off the page, it is in no doc, and draws when it is put in one (review 016)
-      if (this.isConnected) this.render();
-      else this.#owed = true;
-    });
+  /** Put on the page: observed by the shared observer and scheduled for one render. An element with its own
+   * `connectedCallback` calls `super.connectedCallback()` first. */
+  connectedCallback() {
+    observerFor(this).observe(this, { attributes: true, attributeOldValue: true });
+    schedule(this);
   }
 
-  /** Put on the page: drawn, if it was told something while off it. An element with its own `connectedCallback`
-   * calls this first (`super.connectedCallback()`). */
-  connectedCallback() {
-    if (!this.#owed) return;
-    this.#owed = false;
+  /** Taken off the page: any pending render is cancelled until it connects again. */
+  disconnectedCallback() {
+    dirty.delete(this);
+  }
+
+  /** @internal Called by the shared observer before `render()` when a `data-*` attribute changes. */
+  _changed(name: string, was: string | null, now: string | null) {
+    this.changed(name, was, now);
+  }
+
+  /** @internal Called by the shared batch flusher. */
+  _render() {
     this.render();
   }
 
-  /** Draw it from its attributes, as they are now. */
+  /** Override when an element needs to react to a specific field's previous and new values (e.g. `path`, `draft`). */
+  protected changed(_name: string, _was: string | null, _now: string | null) {}
+
+  /** Draw it from its `data-*` field attributes, as they are now. */
   protected render() {}
 
   /** Show a value in a field, unless someone is in it or its own write is in flight: what they are typing stays until
@@ -110,14 +149,19 @@ export abstract class Thing extends HTMLElement {
     if (this.root.activeElement !== field && !this.#pending.has(field)) field.value = value;
   }
 
+  /** A field's raw string value (`data-<field>`), or null when absent. */
+  protected field(name: string) {
+    return this.getAttribute(`data-${name}`);
+  }
+
   /** Whether a field says yes: `1`, as a doc says a yes (`true` in SQL is 1). */
   protected yes(field: string) {
-    return this.getAttribute(field) === "1";
+    return this.field(field) === "1";
   }
 
   /** A field that is a number, as a number: none (null) where it says nothing. */
   protected number(field: string) {
-    const said = this.getAttribute(field);
+    const said = this.field(field);
     return said === null || said === "" ? null : Number(said);
   }
 
@@ -140,11 +184,7 @@ export abstract class Thing extends HTMLElement {
   }
 
   /** Wire `trigger` to ask in the thing's `<dialog part="ask">` and send `write` when answered sure. */
-  protected ask(
-    trigger: Element,
-    write: Record<string, unknown> | null,
-    label = () => this.getAttribute("name") ?? "",
-  ) {
+  protected ask(trigger: Element, write: Record<string, unknown> | null, label = () => this.field("name") ?? "") {
     const dialog = this.$<HTMLDialogElement>("ask");
     trigger.addEventListener("click", () => {
       this.$("asks").textContent = (dialog.dataset.asks ?? "").replace("{name}", label);
@@ -184,10 +224,10 @@ export abstract class Thing extends HTMLElement {
 
   /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed), or
    * have no clipboard (plain HTTP, a frame of no origin): that is said too, never thrown (review 024). */
-  protected copy(name = this.getAttribute("name")) {
+  protected copy(name = this.field("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
-    (navigator.clipboard?.writeText(location.origin + this.getAttribute("path")) ?? Promise.reject()).then(
+    (navigator.clipboard?.writeText(location.origin + this.field("path")) ?? Promise.reject()).then(
       () => tell("said", `${name}’s link is copied`),
       () => tell("no", `${name}’s link couldn’t be copied here`),
     );
@@ -195,32 +235,26 @@ export abstract class Thing extends HTMLElement {
 
   /** An input its name (or the field `name`) is written in, where it stands: a change of it asks for one write.
    * Until the doc says so, the input says what the doc says. */
-  protected names(field: HTMLInputElement, name = "name", blank = false) {
-    this.edits(field, name, (words) => (blank || words ? words : undefined));
+  protected setName(field: HTMLInputElement, name = "name", blank = false) {
+    this.edits({ field, name, read: (words) => (blank || words ? words : undefined) });
   }
 
-  /** A field a whole number is written in, as `names` is for words: what isn't one writes nothing. */
+  /** A field a whole number is written in, as `setName` is for words: what isn't one writes nothing. */
   protected counts(field: HTMLInputElement, name: string) {
-    this.edits(field, name, (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined));
+    this.edits({ field, name, read: (words) => (/^-?\d+$/.test(words) ? Number(words) : undefined) });
   }
 
   /** An input the field `name` is written in: what it says is `read` (nothing: not written; null: emptied), and
    * what the doc says is `shown` in it. A change of it asks for one write and holds what was submitted while the
    * write is in flight, restoring what the doc says once it settles (todo 177). */
-  protected edits(
-    field: HTMLInputElement,
-    name: string,
-    read: (words: string) => string | number | null | undefined,
-    shown = (value: string) => value,
-  ) {
+  protected edits({ field, name, read, shown = (value: string) => value }: EditOptions) {
     const says = () => {
-      const value = this.getAttribute(name);
+      const value = this.field(name);
       return value == null ? "" : shown(value);
     };
     field.addEventListener("change", () => {
       const value = read(field.value.trim());
-      if (value === undefined || String(value ?? "") === (this.getAttribute(name) ?? ""))
-        return void (field.value = says());
+      if (value === undefined || String(value ?? "") === (this.field(name) ?? "")) return void (field.value = says());
       const turn = (this.#pending.get(field) ?? 0) + 1;
       this.#pending.set(field, turn);
       field.value = value == null ? "" : shown(String(value));
@@ -239,8 +273,8 @@ export abstract class Thing extends HTMLElement {
   }
 
   /** Show its name (or the field `name`) in that input, to be changed only by who may. */
-  protected named(field: HTMLInputElement, mine: boolean, name = "name") {
-    this.fillIn(field, this.getAttribute(name) ?? "");
+  protected nameOf(field: HTMLInputElement, mine: boolean, name = "name") {
+    this.fillIn(field, this.field(name) ?? "");
     field.size = Math.max(field.value.length, field.placeholder.length, 1);
     field.readOnly = !mine;
   }

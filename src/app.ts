@@ -10,8 +10,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { catboat } from "./catboat.ts";
+import { files as makeFiles, type FilesOptions, paths, type Store } from "./files.ts";
+import { type Instructions, mcp as makeMcp } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
 import { sessions, type SignIn } from "./sign-in.ts";
+import { trail as makeTrail, type TrailOptions } from "./trail.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
  * is `foo` unless ROOT_TOKEN says. */
@@ -56,17 +59,41 @@ export function chosen(
   return signIn;
 }
 
-/** The members around the app's SQL, and catboat on them, sealing links with the same secret. `remake` makes
- * its docs and rules again, on the store or a copy (`catboat/assemblies` takes it). A `signIn` is how someone signs
+export type AppOptions = Partial<Options> & {
+  signIn?: SignIn;
+  /** Audit trail: `true` for defaults, or options (`catboat/trail`). Wired automatically; no separate `serve(s)` needed. */
+  trail?: boolean | TrailOptions;
+  /** File storage: a `Store` (`folder(...)` or `Bun.s3`), or `{ store, max, guest, unheld, after }`. Routes are merged
+   * into `s.routes`, and `file_path` is added to `/mcp/:token` when `mcp` is enabled. */
+  files?: Store | ({ store: Store } & FilesOptions);
+  /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`). Adds
+   * `/mcp/:token` to `s.routes`. */
+  mcp?: boolean | Instructions;
+};
+
+/** The members around the app's SQL, and catboat on them, encrypting links with the same secret. `remake` makes
+ * its docs and rules again, on the store or a copy (`catboat/assemblies` takes it). `signIn` is how someone signs
  * in with a browser in place of a link, as AUTH says unless it is given: its routes are in `s.routes`, and the
- * sessions it starts are kept in the store (`catboat/sign-in`). */
+ * sessions it starts are kept in the store (`catboat/sign-in`). Optional `trail`, `files`, and `mcp` are wired in one
+ * place (`s.routes` includes `/file/:name` and `/mcp/:token`, and `trail` records every write automatically; todo 267). */
 export function app(
   db: Database,
   sql: SQL,
-  { root = ROOT, secret = SECRET, said, signIn = chosen() }: Partial<Options> & { signIn?: SignIn } = {},
+  { root = ROOT, secret = SECRET, owner, signIn = chosen(), trail, files, mcp }: AppOptions = {},
 ) {
-  const remake = members(db, sql, { root, secret, said });
-  return { s: catboat(db, secret, signIn && sessions(db, signIn)), remake };
+  const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
+  const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
+  const s = catboat(db, secret, signIn && sessions(db, signIn));
+  audited?.serve(s);
+  if (files) {
+    const { store, ...opts } = "file" in files ? { store: files } : files;
+    Object.assign(s.routes, makeFiles(s, store, opts));
+  }
+  if (mcp) {
+    const words = mcp === true ? "" : mcp;
+    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, files ? paths(s) : undefined) });
+  }
+  return { s, remake, ...(audited && { trail: audited }) };
 }
 
 /** Two servers on one store would each step it forward and sweep its files, and a write through one would never

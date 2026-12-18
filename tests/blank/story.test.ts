@@ -17,7 +17,7 @@ import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, loaded, part, sockets, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
@@ -172,7 +172,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
   // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
-  expect($("#assemblies > an-assembly").getAttribute("approves")).toBe("1");
+  expect($("#assemblies > an-assembly").getAttribute("data-approves")).toBe("1");
   expect(() =>
     s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approve: { draft: 1, version: 0 } } }),
   ).toThrow("what is everyone's is approved by Root");
@@ -204,7 +204,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   type($<HTMLInputElement>("#new-item"), "milk");
   await until(() => $("#list > an-item"), "the item");
   part($("#list > an-item"), "toggle").click();
-  await until(() => $("#list > an-item").getAttribute("done") === "1", "the tick");
+  await until(() => $("#list > an-item").getAttribute("data-done") === "1", "the tick");
   // approved, it is drawn where it is: the page isn't loaded again
   expect(reload.mock.calls.length).toBe(0);
   reload.mockRestore();
@@ -232,24 +232,24 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   expect($("#list > an-item")).toBeNull();
   expect($("#list > an-aisle > an-item")).toBe(milk);
   expect([
-    $("#list > an-aisle").getAttribute("name"),
+    $("#list > an-aisle").getAttribute("data-name"),
     part<HTMLInputElement>($("#list > an-aisle"), "name").value,
   ]).toEqual(["dairy", "dairy"]);
   // ticked where it stands: milk alone is told, and the aisle stays as it is
   const aisle = $("#list > an-aisle");
   part($("#list > an-aisle > an-item"), "toggle").click();
-  await until(() => $("#list > an-aisle > an-item").getAttribute("done") === "0", "milk, unticked");
+  await until(() => $("#list > an-aisle > an-item").getAttribute("data-done") === "0", "milk, unticked");
   expect($("#list > an-aisle")).toBe(aisle);
   // the aisle named where it stands
   const name = part<HTMLInputElement>(aisle, "name");
   name.value = "Chilled";
   name.dispatchEvent(new Event("change"));
-  await until(() => aisle.getAttribute("name") === "Chilled", "the aisle, named");
+  await until(() => aisle.getAttribute("data-name") === "Chilled", "the aisle, named");
   // an agent reads it as the doc says it, and edits milk by its own kind and id
   const read = JSON.parse(await agent("read_doc", { doc: "list/1" })) as { kind: string; fields: any }[];
   expect(read.find((t) => t.kind === "an-aisle")!.fields.items.map((i: any) => i.fields.text)).toEqual(["milk"]);
   await agent("edit_thing", { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } });
-  await until(() => $("#list > an-aisle > an-item").getAttribute("text") === "oat milk", "oat milk");
+  await until(() => $("#list > an-aisle > an-item").getAttribute("data-text") === "oat milk", "oat milk");
   // the same again changes nothing, and the door says so of a held thing as of any: it is there
   expect(await agent("edit_thing", { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } })).toBe(
     "nothing changed: it is already so, or those fields are read, not written",
@@ -319,17 +319,18 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   location.hash = "#task/1";
   await until(() => $("#the-task > the-task"), "the task, open");
   const field = $<HTMLInputElement>("#new-step");
-  const brick = (name: string) => all("#the-task > a-step").find((s) => s.getAttribute("name") === name) as HTMLElement;
+  const brick = (name: string) =>
+    all("#the-task > a-step").find((s) => s.getAttribute("data-name") === name) as HTMLElement;
   const added = async (name: string) => {
     type(field, name);
-    await until(() => brick(name)?.hasAttribute("data-selected"), name);
+    await until(() => brick(name)?.classList.contains("selected"), name);
   };
   const where = (name: string) => [brick(name).style.gridRow, brick(name).style.gridColumn];
   const modes = (m: "run" | "edit") => part($("#the-task > the-task"), m).click();
   const mode = () => $<HTMLElement>("#task").dataset.mode;
   const ready = () =>
-    all("#the-task > a-step[ready='1']")
-      .map((s) => s.getAttribute("name"))
+    all("#the-task > a-step[data-ready='1']")
+      .map((s) => s.getAttribute("data-name"))
       .sort();
   // a task with no steps opens to be built
   await until(() => mode(), "a mode");
@@ -354,7 +355,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect([...join.options].map((o) => o.text)).toEqual(["Also waits on…", "Get pot", "Tea in pot"]);
   join.value = String(brick("Tea in pot").getAttribute("key"));
   join.dispatchEvent(new Event("change"));
-  await until(() => JSON.parse(water.getAttribute("waits")!).length === 2, "the join");
+  await until(() => JSON.parse(water.getAttribute("data-waits")!).length === 2, "the join");
   expect([...part(water, "needs").querySelectorAll("button")].map((b) => b.textContent)).toEqual([
     "Boil kettle ×",
     "Tea in pot ×",
@@ -381,7 +382,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // run: done as it is ready, in any order, a step tapped anywhere; nothing is selected, and none opens
   modes("run");
   expect(mode()).toBe("run");
-  expect(all("#the-task > a-step[data-selected]")).toEqual([]);
+  expect(all("#the-task > a-step.selected")).toEqual([]);
   // the water waits on the kettle and the pot
   expect(ready()).toEqual(["Fill kettle", "Get pot"]);
   part(brick("Water in pot"), "toggle").click();
@@ -392,16 +393,16 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   await until(() => ready().length === 2 && ready()[0] === "Boil kettle", "the kettle and the tea");
   expect(ready()).toEqual(["Boil kettle", "Tea in pot"]);
   part(brick("Boil kettle"), "toggle").click();
-  await until(() => brick("Boil kettle").getAttribute("done") === "1", "boiled");
+  await until(() => brick("Boil kettle").getAttribute("data-done") === "1", "boiled");
   expect(ready()).toEqual(["Tea in pot"]);
   // the wall of every task says who did the last, and what is ready now
   const wall = $("#wall-tasks > a-task");
   await until(() => part(wall, "now").textContent === "Now: Tea in pot", "the wall");
-  expect(wall.getAttribute("by")).toBe("Root");
+  expect(wall.getAttribute("data-by")).toBe("Root");
   // edit: let go of the tea, the water waits on the kettle alone, and is ready
   modes("edit");
   part(water, "unwait").parentElement!.querySelectorAll("button")[1]!.click();
-  await until(() => water.getAttribute("ready") === "1", "the water, ready");
+  await until(() => water.getAttribute("data-ready") === "1", "the water, ready");
   // the tea in the pot taken away: nothing waited on it now; the pot's lane holds
   part(brick("Tea in pot"), "drop").click();
   await until(() => !brick("Tea in pot"), "the tea, taken away");
@@ -421,7 +422,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   await until(() => all("#tasks > a-task").length === 2, "a second task");
   location.hash = "#task/2";
   await until(
-    () => !brick("Fill kettle") && $("#the-task > the-task")?.getAttribute("name") === "Tea again",
+    () => !brick("Fill kettle") && $("#the-task > the-task")?.getAttribute("data-name") === "Tea again",
     "it, open",
   );
   expect(mode()).toBe("edit");
@@ -434,7 +435,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   const again = part<HTMLSelectElement>(brick("Water in pot"), "join");
   again.value = String(brick("Tea in pot").getAttribute("key"));
   again.dispatchEvent(new Event("change"));
-  await until(() => JSON.parse(brick("Water in pot").getAttribute("waits")!).length === 2, "the join, last");
+  await until(() => JSON.parse(brick("Water in pot").getAttribute("data-waits")!).length === 2, "the join, last");
   await until(() => brick("Brew").style.gridRow === "5", "the wall, laid again");
   expect(["Fill kettle", "Get pot", "Boil kettle", "Tea in pot", "Water in pot", "Brew"].map(where)).toEqual([
     ["2", "1"],
@@ -444,7 +445,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     ["4", "1"],
     ["5", "1"],
   ]);
-  expect(brick("Tea in pot").hasAttribute("data-selected")).toBe(true);
+  expect(brick("Tea in pot").classList.contains("selected")).toBe(true);
   // the first, opened again, is run: as this device last had it
   location.hash = "#task/1";
   await until(() => brick("Get mugs"), "the first, again");
@@ -478,7 +479,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(db.query("select maker from task where id = ?").get(mow)).toEqual({ maker: 1 });
   expect(db.query("select done, done_by from brick where id = ?").get(kettle)).toEqual({ done: 1, done_by: null });
   await until(
-    () => brick("Fill kettle").getAttribute("done") === "1" && !brick("Fill kettle").hasAttribute("by"),
+    () => brick("Fill kettle").getAttribute("data-done") === "1" && !brick("Fill kettle").hasAttribute("data-by"),
     "done, by nobody",
   );
   const row = all("#wall-tasks > a-task").find((t) => t.getAttribute("key") === "1")!;
@@ -497,7 +498,7 @@ test("a file may be as big as the app says, where it starts blank: 8 MiB, unless
   const put = (port?: number) => fetch(`http://localhost:${port}/file/film.mp4?link=foo`, { method: "PUT", body });
   const refused = await put(server.port);
   expect([refused.status, await refused.text()]).toEqual([413, "that file is too big"]);
-  const roomy = blank(":memory:", 0, "foo", folder(`${dir}/roomy`), undefined, undefined, { max: body.length });
+  const roomy = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/roomy`), max: body.length });
   expect((await put(roomy.server.port)).status).toBe(201);
   roomy.server.stop(true);
   roomy.db.close();
@@ -566,7 +567,7 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", () => {
-  const again = blank(`${dir}.sqlite`, 0, "foo", folder(dir));
+  const again = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
   expect(again.writer).toBe(writer);
   expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
     name: "Chilled",
@@ -576,7 +577,7 @@ test("started again, the store has what was written, and the writer's link is th
   again.db.close();
   // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link
   const whose = [1, 2].map(() => {
-    const told = blank(`${dir}.sqlite`, 0, "foo", folder(dir), "quill");
+    const told = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir), writer: "quill" });
     told.server.stop(true);
     const who = [told.writer, told.s.who("quill", true)];
     told.db.close();
@@ -588,7 +589,7 @@ test("started again, the store has what was written, and the writer's link is th
 
 test("the writer's link said anew replaces the one before, and an end given it is taken away (review 024)", () => {
   const start = (token: string) => {
-    const told = blank(`${dir}-writer.sqlite`, 0, "foo", folder(`${dir}-writer`), token);
+    const told = blank(`${dir}-writer.sqlite`, { port: 0, root: "foo", store: folder(`${dir}-writer`), writer: token });
     told.server.stop(true);
     return told;
   };

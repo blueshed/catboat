@@ -10,14 +10,12 @@ const display = template(
 /** A product among others: what it is, how it's sold, its price, and how many are in stock, or that it is
  * discontinued. */
 export class AProduct extends Thing {
-  static observedAttributes = ["key", "name", "per_unit", "price", "stock", "discontinued"];
-
   constructor() {
     super(display);
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
-    this.$<HTMLAnchorElement>("open").href = to(`product/${a("key")}`);
+    const a = (k: string) => this.field(k);
+    this.$<HTMLAnchorElement>("open").href = to(`product/${this.getAttribute("key")}`);
     this.$("words").textContent = a("name");
     this.$("whose").textContent = a("per_unit");
     this.$("figure").textContent = money(a("price"));

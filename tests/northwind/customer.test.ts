@@ -45,7 +45,7 @@ test("their company and their orders; where they are is theirs to keep, its name
   const contact = field(vinet, "contact");
   contact.value = "Paul Henriot, owner";
   contact.dispatchEvent(new Event("change"));
-  await until(() => vinet.getAttribute("contact") === "Paul Henriot, owner", "kept");
+  await until(() => vinet.getAttribute("data-contact") === "Paul Henriot, owner", "kept");
   // a write that isn't theirs is refused in words
   (here() as any).write("the-customer", "VINET", { name: "Vins" });
   await until(() => $("#no").textContent === "only we rename a customer", "refused");

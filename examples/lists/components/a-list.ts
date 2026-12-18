@@ -4,15 +4,13 @@ const display = template(`<a part="open row"><span part="words"></span><small pa
 
 /** A list among my lists: a link to it, the whole of its row, saying whose it is when it's another's. */
 export class AList extends Thing {
-  static observedAttributes = ["key", "name", "by", "mine"];
-
   constructor() {
     super(display);
   }
   render() {
     this.$<HTMLAnchorElement>("open").href = `#/list/${this.getAttribute("key")}`;
-    this.$("words").textContent = this.getAttribute("name");
-    this.$("whose").textContent = this.yes("mine") ? "" : this.getAttribute("by");
+    this.$("words").textContent = this.field("name");
+    this.$("whose").textContent = this.yes("mine") ? "" : this.field("by");
   }
 }
 define("a-list", AList);

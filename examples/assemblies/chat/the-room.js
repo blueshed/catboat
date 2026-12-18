@@ -4,13 +4,12 @@ const display = template(`<h2 part="words"></h2><span part="people"></span>`);
 define(
   "the-room",
   class extends Thing {
-    static observedAttributes = ["name", "people"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("words").textContent = this.getAttribute("name");
-      this.$("people").textContent = `${this.getAttribute("people")} in`;
+      this.$("words").textContent = this.field("name");
+      this.$("people").textContent = `${this.field("people")} in`;
     }
   },
 );

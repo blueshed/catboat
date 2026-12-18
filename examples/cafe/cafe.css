@@ -22,11 +22,11 @@ section:first-child > h2 {
 }
 
 /* Each role sees only its own sections; someone with both roles sees both. */
-body:not(.customer):not(:has(a-member[me="1"])) nav > section,
-body:not(.customer):not(:has(a-member[me="1"][front="1"])) #orders-pane,
-body:not(.customer):not(:has(a-member[me="1"][front="1"])) #order-pane,
-body:not(.customer):not(:has(a-member[me="1"][front="1"])) #invite,
-body:not(.customer):not(:has(a-member[me="1"][kitchen="1"])) #kitchen-pane {
+body:not(.customer):not(:has(a-member[data-me="1"])) nav > section,
+body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #orders-pane,
+body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #order-pane,
+body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #invite,
+body:not(.customer):not(:has(a-member[data-me="1"][data-kitchen="1"])) #kitchen-pane {
   display: none;
 }
 body:has(catboat-doc:state(lost)) form,
@@ -161,7 +161,7 @@ a-dish::part(name) {
   flex: 1 1 7rem;
   min-inline-size: 4rem;
 }
-body:not(:has(the-order[status="open"], the-order[status="in"])) a-dish::part(words) {
+body:not(:has(the-order[data-status="open"], the-order[data-status="in"])) a-dish::part(words) {
   cursor: default;
 }
 a-dish::part(price) {
@@ -190,7 +190,7 @@ a-dish::part(pence) {
   padding: 0.15rem 0.35rem;
   text-align: right;
 }
-a-dish[count="0"]::part(words) {
+a-dish[data-count="0"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
@@ -222,7 +222,7 @@ the-order {
   padding-bottom: 0.75rem;
 }
 the-order::part(head),
-the-order[path]::part(actions) {
+the-order[data-path]::part(actions) {
   display: flex;
   align-items: baseline;
   gap: 0.5rem 0.6rem;
@@ -241,10 +241,10 @@ the-order::part(status) {
   color: var(--blue);
   white-space: nowrap;
 }
-the-order[status="up"]::part(status) {
+the-order[data-status="up"]::part(status) {
   color: light-dark(#0f6e56, #5dcaa5);
 }
-the-order[status="void"]::part(status) {
+the-order[data-status="void"]::part(status) {
   color: light-dark(#b3261e, #ff8a80);
 }
 the-order::part(total) {
@@ -271,7 +271,7 @@ an-order-line::part(subtotal) {
   white-space: nowrap;
 }
 catboat-doc[doc="order"] an-order-line::part(does),
-catboat-doc:not(:has(the-order[status="open"], the-order[status="in"])) an-order-line::part(does) {
+catboat-doc:not(:has(the-order[data-status="open"], the-order[data-status="in"])) an-order-line::part(does) {
   display: none;
 }
 /* Kitchen tickets */
@@ -367,7 +367,7 @@ body:not(.customer) > main,
     inline-size: 3.4rem;
   }
   /* who only cooks sees the tickets first */
-  body:not(:has(a-member[me="1"][front="1"])) #kitchen-pane {
+  body:not(:has(a-member[data-me="1"][data-front="1"])) #kitchen-pane {
     order: -1;
   }
   /* an order open: the order, and beneath it the menu, each dish a button to tap. The rest steps aside. */
@@ -425,14 +425,14 @@ body:not(.customer) > main,
   }
   /* the order's next step (Ring in, Run, Take money) keeps to the foot of the screen, under the thumb, and the
      line of words goes to the head, clear of it (todo 31) */
-  body:has(the-order[path]:is([status="open"], [status="up"], [status="run"])) {
+  body:has(the-order[data-path]:is([data-status="open"], [data-status="up"], [data-status="run"])) {
     padding-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px));
   }
-  body:has(the-order[path]:is([status="open"], [status="up"], [status="run"])) #no {
+  body:has(the-order[data-path]:is([data-status="open"], [data-status="up"], [data-status="run"])) #no {
     top: calc(0.75rem + env(safe-area-inset-top, 0px));
     bottom: auto;
   }
-  the-order[path]::part(action) {
+  the-order[data-path]::part(action) {
     position: fixed;
     z-index: 5;
     inset-inline: 0.75rem;

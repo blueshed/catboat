@@ -448,6 +448,10 @@ export function upgradeRetained(db: Database) {
   // 1. Pre-flight filename checks across every assembly AND live set (review 046 finding 9; review 054 finding 2):
   // pre-0.4 `*.migration.sql` files were ordinary re-run `.sql` files and would silently change semantics if kept.
   for (const r of rows) {
+    if (r.name.endsWith(".html") || r.name.endsWith(".md"))
+      issues.push(
+        `${labelOf(r)}: pre-0.2.0 .html/.md leftover is no longer supported in 0.4.0 — remove it before upgrading`,
+      );
     if (r.name.endsWith(".migration.sql"))
       issues.push(
         `${labelOf(r)}: pre-0.4.0 store already has a .migration.sql file (which becomes run-once in 0.4.0) — rename it before upgrading`,
@@ -555,7 +559,7 @@ export function upgradeRetained(db: Database) {
       assembly integer not null references catboat_assembly on delete cascade,
       name constraint "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css" check (
         name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
-        and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.html' or name glob '*?.md')),
+        and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql')),
       code text not null default '',
       since integer,
       primary key (assembly, name)

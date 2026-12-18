@@ -6,13 +6,12 @@ const display = template(
 define(
   "the-search",
   class extends Thing {
-    static observedAttributes = ["words", "notes"];
     constructor() {
       super(display);
-      this.edits(this.$("name"), "words", (words) => words);
+      this.edits({ field: this.$("name"), name: "words", read: (words) => words });
     }
     render() {
-      this.fillIn(this.$("name"), this.getAttribute("words") ?? "");
+      this.fillIn(this.$("name"), this.field("words") ?? "");
       const n = this.number("notes") ?? 0;
       this.$("notes").textContent = `of ${n} ${n === 1 ? "note" : "notes"}`;
     }

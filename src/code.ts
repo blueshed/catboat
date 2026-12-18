@@ -11,7 +11,7 @@
 import * as qr from "./qr.ts";
 import * as route from "./route.ts";
 import * as said from "./said.ts";
-import { renamed, type Script, script } from "./script.ts";
+import { type Script, script } from "./script.ts";
 import * as thing from "./thing.ts";
 
 /** What a web component's script has in reach, as `catboat`. */
@@ -63,8 +63,8 @@ function settle() {
   if (!plan || reloading) return;
   const code = new Map<string, string>();
   for (const [name, from] of plan) {
-    const it = scripts.get(name)?.getAttribute("code");
-    if (it == null || scripts.get(name)!.getAttribute("assembly") !== String(from)) return;
+    const it = scripts.get(name)?.getAttribute("data-code");
+    if (it == null || scripts.get(name)!.getAttribute("data-assembly") !== String(from)) return;
     code.set(name, it);
   }
   const read = new Map<string, Script | Error>();
@@ -129,7 +129,7 @@ export function page() {
 
 /** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */
 export class Part extends HTMLElement {
-  static observedAttributes = ["code", "assembly"];
+  static observedAttributes = ["data-code", "data-assembly"];
   /** A style's sheet, and the code that was drawn. */
   #sheet?: HTMLStyleElement;
   #drawn?: string;
@@ -159,14 +159,14 @@ export class Part extends HTMLElement {
       scripts.set(name, this);
       return settle();
     }
-    const code = this.getAttribute("code");
+    const code = this.getAttribute("data-code");
     // a thing is put in its doc before it is told what it holds: until then there is nothing to draw
     if (code == null || code === this.#drawn || !name.endsWith(".css")) return;
     this.#drawn = code;
     // its sheet is inside it, so the sheets stand in the doc's order, however its things are moved (review 041); a
     // style changed where it stands comes where it did among the others (review 019)
     this.#sheet ??= this.appendChild(document.createElement("style"));
-    this.#sheet.textContent = renamed(code);
+    this.#sheet.textContent = code;
   }
 }
 for (const kind of ["a-style", "a-component"]) catboat.define(kind, class extends Part {});
@@ -175,13 +175,13 @@ for (const kind of ["a-style", "a-component"]) catboat.define(kind, class extend
 catboat.define(
   "a-plan",
   class extends HTMLElement {
-    static observedAttributes = ["scripts"];
+    static observedAttributes = ["data-scripts"];
     connectedCallback() {
       this.attributeChangedCallback();
     }
     attributeChangedCallback() {
       if (!this.isConnected) return;
-      plan = JSON.parse(this.getAttribute("scripts") ?? "[]");
+      plan = JSON.parse(this.getAttribute("data-scripts") ?? "[]");
       settle();
     }
   },
@@ -203,14 +203,14 @@ function told(notice: string) {
 catboat.define(
   "a-change",
   class extends HTMLElement {
-    static observedAttributes = ["says"];
+    static observedAttributes = ["data-says"];
     /** What it said last: put on the page, or moved in it, it says it once (review 023). */
     #said: string | null = null;
     connectedCallback() {
       this.attributeChangedCallback();
     }
     attributeChangedCallback() {
-      const says = this.getAttribute("says");
+      const says = this.getAttribute("data-says");
       // a change comes after its code (`doc_code`'s order): code that loads the page again leaves it to that page
       if (!says || !this.isConnected || says === this.#said || reloading) return;
       this.#said = says;

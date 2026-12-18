@@ -1,6 +1,5 @@
 import { app, database, dev } from "catboat/app";
-import { door } from "catboat/door";
-import { files, fileTables, folder, paths, type Store } from "catboat/files";
+import { fileTables, folder, type Store } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import { dropViews } from "catboat/members";
 
@@ -63,15 +62,13 @@ export function lists(
   step("lists tables", () => {
     db.run(tables);
   });
-  const { s } = app(db, sql, { root, secret });
+  const { s } = app(db, sql, { root, secret, files: store, mcp: words });
 
   const server = Bun.serve({
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
       ...s.routes,
-      ...files(s, store),
-      "/mcp/:link": door(s, words, paths(s)),
     },
     websocket: s.websocket,
   });

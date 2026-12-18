@@ -13,24 +13,6 @@ const display = template(
 /** One of us: their title, where they are, and whom they report to, which is the VP's to change. One who
  * isn't a member yet is invited from here, by whoever is above them. */
 export class TheEmployee extends Thing {
-  static observedAttributes = [
-    "name",
-    "title",
-    "hired",
-    "city",
-    "country",
-    "phone",
-    "extension",
-    "notes",
-    "reports_to",
-    "boss",
-    "up",
-    "me",
-    "top",
-    "member",
-    "bosses",
-  ];
-
   constructor() {
     super(display);
     this.$<HTMLSelectElement>("choice").addEventListener("change", (e) => {
@@ -38,11 +20,11 @@ export class TheEmployee extends Thing {
     });
     // inviting is a write to who's in, as anywhere: the page writes it (`invite`)
     this.$("invite").addEventListener("click", () =>
-      this.dispatchEvent(new CustomEvent("invite", { detail: this.getAttribute("name"), bubbles: true })),
+      this.dispatchEvent(new CustomEvent("invite", { detail: this.field("name"), bubbles: true })),
     );
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
+    const a = (k: string) => this.field(k);
     this.$("title").textContent = a("name");
     this.$("role").textContent = a("title");
     const boss = this.$<HTMLAnchorElement>("boss");

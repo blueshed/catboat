@@ -18,6 +18,6 @@ the-search::part(notes) {
   font-size: 0.85rem;
   opacity: 0.6;
 }
-a-note:not([mine="1"])::part(drop) {
+a-note:not([data-mine="1"])::part(drop) {
   visibility: hidden;
 }

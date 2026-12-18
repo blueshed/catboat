@@ -9,19 +9,17 @@ const display = template(
 
 /** An order among others: who it's for, who took it and when, what it comes to, and whether it has shipped. */
 export class AnOrder extends Thing {
-  static observedAttributes = ["key", "company", "by", "ordered", "shipped", "total"];
-
   constructor() {
     super(display);
   }
   render() {
-    const shipped = this.getAttribute("shipped");
+    const shipped = this.field("shipped");
     this.$<HTMLAnchorElement>("open").href = to(`order/${this.getAttribute("key")}`);
-    this.$("words").textContent = this.getAttribute("company");
-    this.$("who").textContent = `#${this.getAttribute("key")} · ${this.getAttribute("by")} · `;
+    this.$("words").textContent = this.field("company");
+    this.$("who").textContent = `#${this.getAttribute("key")} · ${this.field("by")} · `;
     // a date is one word: it doesn't break at its hyphens
-    this.$("when").textContent = this.getAttribute("ordered");
-    this.$("figure").textContent = money(this.getAttribute("total"));
+    this.$("when").textContent = this.field("ordered");
+    this.$("figure").textContent = money(this.field("total"));
     this.$("state").textContent = shipped ? `shipped ${shipped}` : "not shipped";
   }
 }

@@ -4,13 +4,12 @@ const display = template(`<span part="at"></span><span part="words"></span>`);
 define(
   "a-line",
   class extends Thing {
-    static observedAttributes = ["at", "text"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("at").textContent = this.getAttribute("at");
-      this.$("words").textContent = this.getAttribute("text");
+      this.$("at").textContent = this.field("at");
+      this.$("words").textContent = this.field("text");
     }
   },
 );

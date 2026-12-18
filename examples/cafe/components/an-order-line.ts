@@ -12,8 +12,6 @@ const display = template(
 
 /** One dish on an order: its name, quantity, and subtotal; front of house adjusts or voids it before it is fired. */
 export class AnOrderLine extends Thing {
-  static observedAttributes = ["name", "qty", "subtotal"];
-
   constructor() {
     super(display);
     this.$("less").addEventListener("click", () => {
@@ -26,9 +24,9 @@ export class AnOrderLine extends Thing {
     });
   }
   render() {
-    this.$("words").textContent = this.getAttribute("name");
-    this.$("qty").textContent = this.getAttribute("qty");
-    this.$("subtotal").textContent = money(this.getAttribute("subtotal"));
+    this.$("words").textContent = this.field("name");
+    this.$("qty").textContent = this.field("qty");
+    this.$("subtotal").textContent = money(this.field("subtotal"));
   }
 }
 define("an-order-line", AnOrderLine);

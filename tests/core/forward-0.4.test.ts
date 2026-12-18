@@ -16,9 +16,9 @@ import { tmpdir } from "node:os";
 import type { Who } from "catboat";
 import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
-import { door } from "catboat/door";
 import { files, fileTables, folder, paths } from "catboat/files";
 import { forward, has } from "catboat/forward";
+import { mcp } from "catboat/mcp";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
@@ -73,7 +73,7 @@ function start(
   const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn });
   const tries = a.serve(s, remake);
   t?.serve(s);
-  const routes = { ...s.routes, ...tries, "/mcp/:link": door(s, a.words, paths(s)) };
+  const routes = { ...s.routes, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) };
   const server = Bun.serve({
     port: 0,
     routes: kept ? { ...routes, ...files(s, folder(`${dir}/files`)) } : routes,

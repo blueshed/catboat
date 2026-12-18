@@ -5,13 +5,12 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle
 define(
   "a-reminder",
   class extends Thing {
-    static observedAttributes = ["text", "due", "now"];
     constructor() {
       super(display);
     }
     render() {
-      this.$("words").textContent = this.getAttribute("text");
-      this.$("when").textContent = when.format(new Date(this.getAttribute("due")));
+      this.$("words").textContent = this.field("text");
+      this.$("when").textContent = when.format(new Date(this.field("due")));
     }
   },
 );

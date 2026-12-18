@@ -9,7 +9,7 @@ a-booking::part(when) {
   flex: 1;
   font-variant-numeric: tabular-nums;
 }
-a-booking:not([clash="1"])::part(clash) {
+a-booking:not([data-clash="1"])::part(clash) {
   display: none;
 }
 a-booking::part(clash) {
@@ -19,7 +19,7 @@ a-booking::part(clash) {
   color: light-dark(#b3261e, #ff8a80);
   border: 1px solid currentColor;
 }
-a-booking:not([mine="1"])::part(drop) {
+a-booking:not([data-mine="1"])::part(drop) {
   visibility: hidden;
 }
 the-space::part(words) {

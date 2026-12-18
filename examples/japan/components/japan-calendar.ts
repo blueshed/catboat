@@ -119,18 +119,18 @@ export class JapanCalendar extends HTMLElement {
     if (!this.#target) return [];
     const out: Entry[] = [];
     for (const el of this.#target.querySelectorAll("a-plan")) {
-      const day = el.getAttribute("day");
+      const day = el.getAttribute("data-day");
       if (!day) continue;
       out.push({
-        deck: el.getAttribute("deck") ?? "",
-        deckName: el.getAttribute("deck_name") ?? "",
-        name: el.getAttribute("name") ?? "",
-        mode: el.getAttribute("mode") ?? "see",
+        deck: el.getAttribute("data-deck") ?? "",
+        deckName: el.getAttribute("data-deck_name") ?? "",
+        name: el.getAttribute("data-name") ?? "",
+        mode: el.getAttribute("data-mode") ?? "see",
         day,
-        start: el.getAttribute("start") ?? "09:00",
-        end: el.getAttribute("end") ?? "",
-        mins: Number(el.getAttribute("mins") ?? 60),
-        done: el.getAttribute("done") === "1",
+        start: el.getAttribute("data-start") ?? "09:00",
+        end: el.getAttribute("data-end") ?? "",
+        mins: Number(el.getAttribute("data-mins") ?? 60),
+        done: el.getAttribute("data-done") === "1",
       });
     }
     return out;

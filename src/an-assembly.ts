@@ -8,15 +8,14 @@ import { define, drop, template, Thing } from "./thing.ts";
 
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +
-    `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Try</button>` +
+    `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Preview</button>` +
     `<button part="does approve" title="Make it live: every page has it at once">Approve</button>` +
     drop("Take this assembly away") +
     `<small part="account"></small><small part="version"></small><small part="tested"></small>` +
     `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
-    // not a `does` part, whose display (`page.css`) would show it hidden
-    `<button part="again" type="button" hidden>Try again</button>` +
+    `<button part="again" type="button" hidden>Preview again</button>` +
     `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button><small part="trying-account"></small></form>` +
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
@@ -64,21 +63,6 @@ const looks = () =>
  * the page with it, in a frame; Approve, offered to whoever approves, makes the draft shown on the app version shown
  * live; × takes away one of mine; and beneath, the names of its code, which open it. */
 export class AnAssembly extends Thing {
-  static observedAttributes = [
-    "says",
-    "by",
-    "via",
-    "code",
-    "tested",
-    "fails",
-    "draft",
-    "approves",
-    "against",
-    "version",
-    "changed",
-    "seen",
-    "replaces",
-  ];
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
   /** Approve in the row, and in the frame's bar. */
@@ -103,23 +87,22 @@ export class AnAssembly extends Thing {
     // said after it closes: opened again since, it stays as it is
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
   }
-  attributeChangedCallback(name: string, was: string | null, now: string | null) {
-    super.attributeChangedCallback();
+  protected override changed(name: string, was: string | null, now: string | null) {
     // written again while it is open: the frame is drawn again, from a new copy with what it is now (review 041)
     if (name === "draft" && was != null && was !== now && this.#dialog.open) this.again();
     // another approved while it is open: what the frame shows is an app that is no longer
     if (name === "version" && this.#shown && this.#shown.version !== this.#now() && this.#dialog.open) this.#gone();
   }
   render() {
-    const [by, via] = [this.getAttribute("by") ?? "", this.getAttribute("via")];
+    const [by, via] = [this.field("by") ?? "", this.field("via")];
     let code: Record<string, string> = {};
     let replaces: Record<string, string> = {};
     try {
-      code = JSON.parse(this.getAttribute("code") ?? "{}");
-      replaces = JSON.parse(this.getAttribute("replaces") || "{}");
+      code = JSON.parse(this.field("code") ?? "{}");
+      replaces = JSON.parse(this.field("replaces") || "{}");
     } catch {}
     const names = Object.keys(code);
-    this.$("words").textContent = this.$("trying-words").textContent = this.getAttribute("says") || names.join(", ");
+    this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
     // each said where there is something to say, and taking no line where there isn't
     const does = account(code, replaces);
@@ -129,11 +112,15 @@ export class AnAssembly extends Thing {
       ["version", this.#version()],
     ] as const)
       Object.assign(this.$(part), { textContent: words, hidden: !words });
-    this.$("tested").textContent = this.getAttribute("tested") ?? "";
+    this.$("tested").textContent = this.field("tested") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
     // one the app has moved past is approved from here once it is tried on the app as it is
     this.#approves[0]!.disabled = this.#behind() && !this.#seen();
+  }
+  /** This assembly's numeric key. */
+  #key() {
+    return Number(this.getAttribute("key"));
   }
   /** The app's version, 0 before any assembly is approved. */
   #now() {
@@ -152,21 +139,22 @@ export class AnAssembly extends Thing {
   #version() {
     const seen = this.#seen() ? "You have tried it on the app as it is." : "";
     if (!this.#behind()) return seen;
-    const changed = this.getAttribute("changed");
+    const changed = this.field("changed");
     const against = this.number("against");
     return [
       `Since it was written, the app has moved ${against == null ? "" : `from version ${against} `}to version ${this.#now()}${changed ? `, changing ${changed}` : ""}.`,
       seen || "Try it on the app as it is before approving it.",
     ].join(" ");
   }
-  disconnectedCallback() {
+  override disconnectedCallback() {
+    super.disconnectedCallback();
     this.hide();
   }
 
   /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it. */
   readonly #heard = (e: MessageEvent) => {
     if (e.source !== this.#frame.contentWindow) return;
-    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.number("key") });
+    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
     // the page with it, settled: it runs, or what failed, and the order its scripts ran in; said of an app that is no
     // longer, it is not heard
     if (Array.isArray(e.data?.ran) && this.#shown?.version === this.#now()) {
@@ -223,7 +211,7 @@ export class AnAssembly extends Thing {
     this.$("again").hidden = false;
   }
   again() {
-    void this.#from?.say({ try: this.number("key"), shut: 1 });
+    void this.#from?.say({ try: this.#key(), shut: 1 });
     void this.draw();
   }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
@@ -231,7 +219,7 @@ export class AnAssembly extends Thing {
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
     if (this.#frame.srcdoc) {
-      void this.#from?.say({ try: this.number("key"), shut: 1 });
+      void this.#from?.say({ try: this.#key(), shut: 1 });
       this.#frame.srcdoc = "";
     }
     if (this.#dialog.open) this.#dialog.close();

@@ -11,7 +11,7 @@ import "catboat/a-member";
 import "catboat/a-link";
 import type { CatboatDoc } from "catboat/doc";
 import { route } from "catboat/route";
-import { sent, typed } from "catboat/thing";
+import { sent } from "catboat/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const orders = $<CatboatDoc>("orders");
@@ -20,20 +20,25 @@ const members = $<CatboatDoc>("members");
 const order = $<CatboatDoc>("order");
 
 // an order opens beside the orders, its row marked there
-route({ here: order, list: orders }, "orders", { order: { list: "orders", row: "an-order" } }, () => {
-  $("order-pane").hidden = !order.hasAttribute("doc");
+route({
+  places: { here: order, list: orders },
+  home: "orders",
+  beside: { order: { list: "orders", row: "an-order" } },
+  opened: () => {
+    $("order-pane").hidden = !order.hasAttribute("doc");
+  },
 });
 
 // Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
 menu.addEventListener("add-dish", (e) => {
   if (!order.doc) return;
-  order.write("an-order-line", null, { dish: (e as CustomEvent).detail.dish, qty: 1 });
+  order.add("an-order-line", { dish: (e as CustomEvent).detail.dish, qty: 1 });
 });
 
 $<HTMLFormElement>("open-order").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>("new-order");
-  void sent(orders.write("an-order", null, { label: input.value.trim() }), input);
+  void sent(orders.add("an-order", { label: input.value.trim() }), input);
 });
 
 $<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
@@ -42,7 +47,7 @@ $<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
   const price = $<HTMLInputElement>("dish-price");
   const count = $<HTMLInputElement>("dish-count");
   const dish = { name: name.value.trim(), price: Number(price.value || 0), count: Number(count.value || 0) };
-  void sent(menu.write("a-dish", null, dish), name, price, count);
+  void sent(menu.add("a-dish", dish), name, price, count);
 });
 
 $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
@@ -51,7 +56,12 @@ $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
   const front = $<HTMLInputElement>("role-front");
   const kitchen = $<HTMLInputElement>("role-kitchen");
   const member = { name: name.value.trim(), front: front.checked ? 1 : 0, kitchen: kitchen.checked ? 1 : 0 };
-  if (member.name) void sent(members.write("a-member", null, member), name);
+  if (member.name) void sent(members.add("a-member", member), name);
 });
 
-typed($<HTMLInputElement>("new-link"), (name) => members.write("a-link", null, { name }));
+$<HTMLFormElement>("add-link").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>("new-link");
+  const name = input.value.trim();
+  if (name) void sent(members.add("a-link", { name }), input);
+});

@@ -1,5 +1,4 @@
 import { app, database, dev, SECRET } from "catboat/app";
-import { door } from "catboat/door";
 import { forward, has, record } from "catboat/forward";
 import { plain } from "catboat/seal";
 
@@ -23,7 +22,7 @@ export function northwind(
     db.run((secret ?? SECRET) ? tables : plain(tables));
     if (existing) record(db, "northwind seed");
   });
-  const { s } = app(db, sql, { root, secret });
+  const { s } = app(db, sql, { root, secret, mcp: words });
   // a store that is new is given Northwind's rows, once; the first member is whoever is at the top of the tree
   step("northwind seed", () => {
     db.run(data);
@@ -35,9 +34,8 @@ export function northwind(
     port,
     routes: {
       ...s.page("/", page, { fresh: dev }),
-      ...s.page("/customer", customerPage, { fresh: dev, carried: true }),
+      ...s.page("/customer", customerPage, { fresh: dev, guest: true }),
       ...s.routes,
-      "/mcp/:link": door(s, words),
     },
     websocket: s.websocket,
   });

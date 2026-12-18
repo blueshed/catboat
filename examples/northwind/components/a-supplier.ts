@@ -8,14 +8,12 @@ const display = template(
 
 /** A supplier among others: where they are, and how many of our products they supply. */
 export class ASupplier extends Thing {
-  static observedAttributes = ["key", "name", "city", "country", "products"];
-
   constructor() {
     super(display);
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
-    this.$<HTMLAnchorElement>("open").href = to(`supplier/${a("key")}`);
+    const a = (k: string) => this.field(k);
+    this.$<HTMLAnchorElement>("open").href = to(`supplier/${this.getAttribute("key")}`);
     this.$("words").textContent = a("name");
     this.$("whose").textContent = [a("city"), a("country")].filter(Boolean).join(", ");
     this.$("state").textContent = this.number("products") === 1 ? "1 product" : `${a("products") ?? 0} products`;

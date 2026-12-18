@@ -40,7 +40,15 @@
           <label><input id="role-kitchen" type="checkbox" /> Kitchen</label>
           <button type="submit">Invite</button>
         </form>
-        <input id="new-link" placeholder="Link for an agent" aria-label="Name a link for an agent" />
+        <form id="add-link">
+          <input
+            id="new-link"
+            name="name"
+            placeholder="Link for an agent"
+            aria-label="Name a link for an agent"
+            required
+          />
+        </form>
       </section>
     </nav>
     <main id="order-pane" hidden>

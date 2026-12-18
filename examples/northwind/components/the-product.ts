@@ -13,20 +13,6 @@ const display = template(
 /** A product: its price and stock, its supplier, chosen from those its doc says (todo 69), and whether it's
  * discontinued, set by the VP and a manager. */
 export class TheProduct extends Fields {
-  static observedAttributes = [
-    "name",
-    "category",
-    "supplier",
-    "company",
-    "per_unit",
-    "price",
-    "stock",
-    "on_order",
-    "reorder",
-    "discontinued",
-    "mine",
-    "suppliers",
-  ];
   readonly #choose = this.root.querySelector<HTMLLabelElement>("[data-choose]")!;
   readonly #supplier = this.#choose.querySelector("select")!;
   /** The suppliers it was last drawn with, as the doc said them. */
@@ -39,7 +25,7 @@ export class TheProduct extends Fields {
     this.#supplier.addEventListener("change", () => this.write({ supplier: Number(this.#supplier.value) || null }));
   }
   render() {
-    const a = (k: string) => this.getAttribute(k);
+    const a = (k: string) => this.field(k);
     const mine = this.yes("mine");
     this.$("title").textContent = a("name");
     this.$("category").textContent = a("category");

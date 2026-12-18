@@ -6,13 +6,12 @@ const display = template(
 define(
   "a-poll",
   class extends Thing {
-    static observedAttributes = ["key", "question", "votes"];
     constructor() {
       super(display);
     }
     render() {
       this.$("open").href = `#/poll/${this.getAttribute("key")}`;
-      this.$("words").textContent = this.getAttribute("question");
+      this.$("words").textContent = this.field("question");
       this.$("votes").textContent = String(this.number("votes") ?? 0);
     }
   },

@@ -66,9 +66,6 @@ There is one `instructions` doc, and an assembly that adds words writes `instruc
 yours, or replace the one of your name. Never write it from what `read_doc` of `instructions` answers you: a word
 hidden from you would be lost.
 
-A store from before may hold in `code` what this library took then and takes no more: a page's html or an agent's
-words (`a-leftover`). Write what it says into a web component or the `instructions` doc, and take it away (`""`).
-
 A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `key`, `fields`) or a list
 of them is drawn as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
 holder says them with `json_object('kind', 'an-item', 'key', i.id, 'fields', json_object(…))` inside
@@ -98,7 +95,7 @@ assembly holds only the names it adds or changes, and a name whose code is `""` 
 - `remove_thing` of an an-assembly of yours takes it away.
 - Revert the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
 {"revert": 1}}`. It is an assembly that puts back what was live before; what its migrations made of the tables
-  stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
+  stays.
 - An assembly becomes live when a person approves it (`{"approve": {"draft": n, "version": m}}`), at their page. You
   can't.
 

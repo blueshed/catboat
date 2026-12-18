@@ -24,7 +24,7 @@ create table if not exists catboat_assembly_code (
   assembly integer not null references catboat_assembly on delete cascade,
   name constraint "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css" check (
     name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
-    and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.html' or name glob '*?.md')),
+    and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql')),
   code text not null default '',
   -- where the name stood before the assembly was approved, so reverting puts it there again; in a revert,
   -- where it puts the name back
