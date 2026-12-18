@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1144" width="100%" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1154" width="100%" role="img" aria-labelledby="t d">
 <title id="t">catboat's two loops (docs/spec.md), 12 phases and 6 phases, with the open todos on each</title>
 <desc id="d">The runtime loop: from The subscribe to The web component, again; The building loop: from The app as it stands to The app, again, four to a row; then what sits beside the loops.</desc>
 <style>
@@ -26,31 +26,31 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="130">The query</text>
 <text class="s" x="370.5" y="150">2 · query</text>
-<text class="n" x="370.5" y="172">154</text>
+<text class="n" x="370.5" y="172">154 259</text>
 </g>
 <path class="a" d="M478 156 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="130">Its JSON</text>
 <text class="s" x="603.5" y="150">3 · json</text>
-<text class="n" x="603.5" y="172">none open</text>
+<text class="n" x="603.5" y="172">250</text>
 </g>
 <path class="a" d="M711 156 H721" marker-end="url(#h)"/>
 <g class="ls"><rect x="729" y="108" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="130">The DOM</text>
 <text class="s" x="836.5" y="150">4 · dom</text>
-<text class="n" x="836.5" y="172">none open</text>
+<text class="n" x="836.5" y="172">249</text>
 </g>
 <path class="a" d="M836.5 204 V229 H137.5 V246" marker-end="url(#h)"/>
 <g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="276">The web component</text>
 <text class="s" x="137.5" y="296">5 · component</text>
-<text class="n" x="137.5" y="318">164</text>
+<text class="n" x="137.5" y="318">164 251 280 281</text>
 </g>
 <path class="a" d="M245 302 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="276">The write</text>
 <text class="s" x="370.5" y="296">6 · write</text>
-<text class="n" x="370.5" y="318">none open</text>
+<text class="n" x="370.5" y="318">252 276</text>
 </g>
 <path class="a" d="M478 302 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
@@ -62,13 +62,13 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="276">The query, again</text>
 <text class="s" x="836.5" y="296">8 · query-again</text>
-<text class="n" x="836.5" y="318">none open</text>
+<text class="n" x="836.5" y="318">283</text>
 </g>
 <path class="a" d="M836.5 350 V375 H137.5 V392" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="422">The delta</text>
 <text class="s" x="137.5" y="442">9 · delta</text>
-<text class="n" x="137.5" y="464">244</text>
+<text class="n" x="137.5" y="464">244 255</text>
 </g>
 <path class="a" d="M245 448 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
@@ -80,7 +80,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="422">The DOM change</text>
 <text class="s" x="603.5" y="442">11 · dom-change</text>
-<text class="n" x="603.5" y="464">none open</text>
+<text class="n" x="603.5" y="464">282</text>
 </g>
 <path class="a" d="M711 448 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>
@@ -93,25 +93,25 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="590">The app as it stands</text>
 <text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">none open</text>
+<text class="n" x="137.5" y="632">265 271</text>
 </g>
 <path class="a" d="M245 616 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="590">The assembly</text>
 <text class="s" x="370.5" y="610">2 · assembly</text>
-<text class="n" x="370.5" y="632">none open</text>
+<text class="n" x="370.5" y="632">268 269</text>
 </g>
 <path class="a" d="M478 616 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="590">The trial</text>
 <text class="s" x="603.5" y="610">3 · trial</text>
-<text class="n" x="603.5" y="632">none open</text>
+<text class="n" x="603.5" y="632">270 273</text>
 </g>
 <path class="a" d="M711 616 H721" marker-end="url(#h)"/>
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="590">The frame</text>
 <text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">243</text>
+<text class="n" x="836.5" y="632">243 258 272</text>
 </g>
 <path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
@@ -123,39 +123,41 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="736">The app, again</text>
 <text class="s" x="370.5" y="756">6 · app-again</text>
-<text class="n" x="370.5" y="778">none open</text>
+<text class="n" x="370.5" y="778">248</text>
 </g>
 <text class="s" style="text-anchor:end" x="944" y="834">↻ back to 1, the app as it stands, for the next assembly</text>
 <text class="s l" x="30" y="868">Beside the loops</text>
-<g class="side"><rect x="30" y="880" width="219.5" height="96" rx="8"/>
+<g class="side"><rect x="30" y="880" width="219.5" height="101" rx="8"/>
 <text class="h" x="139.75" y="902">Who and links</text>
 <text class="s" x="139.75" y="922">who</text>
 <text class="n" x="139.75" y="944">208 209 210 211 212 213 245</text>
+<text class="n" x="139.75" y="961">261 262 263 264 266</text>
 </g>
-<g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
+<g class="side"><rect x="261.5" y="880" width="219.5" height="101" rx="8"/>
 <text class="h" x="371.25" y="902">The door</text>
 <text class="s" x="371.25" y="922">door</text>
-<text class="n" x="371.25" y="944">none open</text>
+<text class="n" x="371.25" y="944">257 277</text>
 </g>
-<g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
+<g class="side"><rect x="493" y="880" width="219.5" height="101" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>
 <text class="s" x="602.75" y="922">files</text>
-<text class="n" x="602.75" y="944">none open</text>
+<text class="n" x="602.75" y="944">275 278</text>
 </g>
-<g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
+<g class="side"><rect x="724.5" y="880" width="219.5" height="101" rx="8"/>
 <text class="h" x="834.25" y="902">The trail</text>
 <text class="s" x="834.25" y="922">trail</text>
-<text class="n" x="834.25" y="944">none open</text>
+<text class="n" x="834.25" y="944">279</text>
 </g>
-<g class="side"><rect x="30" y="992" width="219.5" height="96" rx="8"/>
-<text class="h" x="139.75" y="1014">Routes</text>
-<text class="s" x="139.75" y="1034">routes</text>
-<text class="n" x="139.75" y="1056">none open</text>
+<g class="side"><rect x="30" y="997" width="219.5" height="101" rx="8"/>
+<text class="h" x="139.75" y="1019">Routes</text>
+<text class="s" x="139.75" y="1039">routes</text>
+<text class="n" x="139.75" y="1061">none open</text>
 </g>
-<g class="side"><rect x="261.5" y="992" width="219.5" height="96" rx="8"/>
-<text class="h" x="371.25" y="1014">Apps and process</text>
-<text class="s" x="371.25" y="1034">apps, process</text>
-<text class="n" x="371.25" y="1056">246 247</text>
+<g class="side"><rect x="261.5" y="997" width="219.5" height="101" rx="8"/>
+<text class="h" x="371.25" y="1019">Apps and process</text>
+<text class="s" x="371.25" y="1039">apps, process</text>
+<text class="n" x="371.25" y="1061">267 284 285 246 247 253 254</text>
+<text class="n" x="371.25" y="1078">260 274</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>
@@ -163,5 +165,5 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <text class="n l t" x="618" y="60">Purple: catboat does it</text>
 <g class="side"><rect x="790" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="818" y="60">Grey: beside the loops</text>
-<text class="s l" x="30" y="1120">The numbers on each are its open todos, from todo.jsonl.</text>
+<text class="s l" x="30" y="1130">The numbers on each are its open todos, from todo.jsonl.</text>
 </svg>

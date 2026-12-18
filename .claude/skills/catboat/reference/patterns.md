@@ -6,6 +6,7 @@
 - [A move, and an event](#a-move-and-an-event)
 - [What is said once](#what-is-said-once)
 - [The look, and a phone](#the-look-and-a-phone)
+- [A command joins an open desktop](#a-command-joins-an-open-desktop)
 
 Learnt from a dungeon grown in blank (13 Dec 2026), and from what it had to work around. Each is how catboat is
 meant to be used, not a new part of it.
@@ -85,3 +86,51 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
 - Squares of a board on a phone are smaller than a thumb: what is tapped is at least 44 px (a pad of four
   buttons), and what a key does a tap does too. On a phone page.css makes `main` a column as tall as the screen; a
   `main` laid out as a grid says `align-content: start`. Try it on a phone before it is offered.
+
+## A command joins an open desktop
+
+I am writing a note when someone adds Count words. I can count the words I have already typed.
+
+The first assembly's `home-page.js` owns the note and the bar. It offers each command the current text
+when clicked. The bar exists as soon as the module runs, so a button can join it before or after the
+page connects.
+
+```js
+const bar = document.createElement("div");
+const note = document.createElement("textarea");
+note.setAttribute("aria-label", "Note");
+const answer = document.createElement("output");
+
+export function register(label, run) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.onclick = () => {
+    answer.value = run(note.value);
+  };
+  bar.append(button);
+}
+
+customElements.define(
+  "home-page",
+  class extends HTMLElement {
+    connectedCallback() {
+      this.append(note, bar, answer);
+    }
+  },
+);
+```
+
+Once that assembly is approved, the second needs just a new name, `words.js`.
+
+```js
+import { register } from "./home-page.js";
+
+register("Count words", (text) => String(text.match(/\S+/g)?.length ?? 0));
+```
+
+The new command imports the desktop. Leave the approved script unchanged so the open page can run
+just the addition. Replacing that script reloads the page. Check that the same note still has its text
+and the button counts it. Open a fresh page and check that one button appears and counts a new note.
+Here the note lives only on the page. The app chooses what `register` offers a command.
+
+In catboat's repository, the two assemblies are `examples/assemblies/desktop` and `examples/assemblies/words`.

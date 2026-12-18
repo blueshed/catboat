@@ -97,6 +97,11 @@ Peter changes his order from three chairs to twelve while Nora is looking at the
 
 ## Put the model to work
 
+When growing a running app, ask “Can this change be expressed as an addition to what is already running?
+What would the application need to expose to make that possible?” Name what someone might have in hand
+when the change arrives and check that story on an open page and again on a fresh one. For an example,
+see the desktop in `patterns`.
+
 For a design request, give the smallest useful account of the story, the docs and what leads from one to
 another, the facts, who may do what, and what each person sees change. Surface unresolved choices with an
 example of how each changes what someone sees. Stop at the design when that is what was asked for.

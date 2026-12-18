@@ -594,6 +594,8 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   expect(Object.keys(named)).toEqual(["modelling", "query", "writes", "elements", "page", "patterns"]);
   const all = [said, ...Object.values(named)].join("\n");
   expect(named.patterns).toStartWith("# Patterns: a game, a board, a log");
+  expect(named.patterns).toContain('import { register } from "./home-page.js"');
+  expect(named.modelling).toContain("Can this change be expressed as an addition");
   expect(all).not.toContain("## Contents");
   expect(all).not.toContain("](");
   // the repository's own paragraphs go, and only they: what follows a contents list is the reference's

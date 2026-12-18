@@ -412,6 +412,13 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   new plan, an open page runs only what follows what it ran, if what it ran is how the plan begins, unchanged;
   any other (a script replaced, taken away, or imported in another order) loads the page again, once, and runs
   none of it first (todo 224).
+- **Adding a command to an open desktop.** In a fresh blank, use `bun run blank:in <door> examples/assemblies/desktop`
+  and approve it. Start typing a note. With the page still open, bring in `examples/assemblies/words` the same way
+  and approve it. Count words now works on the unfinished note. The new script imports the desktop's
+  `register` function and adds a button to the existing bar. The desktop knows nothing about word counting.
+  Editing the desktop script to import each new command would reload the page and lose the note.
+  A fresh page gets both commands and layout from the approved scripts, with an empty note. See
+  [the story test](../tests/blank/desktop.test.ts) and the desktop example in the door's `patterns` reference.
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
   `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)

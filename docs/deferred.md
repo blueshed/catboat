@@ -346,3 +346,19 @@ fetched on demand through `read_skill`, read as the caller on each call so per-w
 
 **When:** an app's own words in `doc_skill` no longer fit in one `read_skill()` answer beside `src/door.md` and
 `src/assemblies.md`.
+
+---
+
+# Addendum (18 Dec 2026): what is known only by an error's words
+
+## N. SQLite's words, and Bun's, for an error (256)
+
+Two things are known only by the words of an error. A write to a doc whose view has no trigger for it is answered
+as nothing changed, by SQLite's "cannot modify doc\_… because it is a view" (`src/catboat.ts`, where a write is
+run); and a store closed with docs still open is passed by, by Bun's "Database has closed" (`stored`). SQLite gives
+the first the code it gives a table that isn't there (`SQLITE_ERROR`), and Bun gives the second none (review 044,
+finding 9), so the words are all that tells them apart. The gate runs both lines on the SQLite and the Bun it is
+given, so a wording changed fails it before a release.
+
+**When:** SQLite or Bun gives either a code of its own, or a write is found that says the view's words for another
+reason.

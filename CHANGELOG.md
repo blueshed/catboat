@@ -5,6 +5,44 @@ What each version of lightsail changes, newest first; how a line is written is [
 
 ## [Unreleased]
 
+- Todo 285 open: align the examples portfolio with current capabilities (`sort`, public `anyone` and named file downloads, `catboat/trail`, `AUTH` sign-in, presence, `blank` assemblies showcase, and `japan` in `docs/guide.md`) and resolve `spec`'s overlap with `lists`.
+- The guide and the door's modelling and patterns references show how a command can join an open desktop.
+  A story test counts words in an unfinished note across approval and checks the command again on a fresh page.
+- Review 045 records a preview reporting failure while the revised draft is still being tried (todo 258 open).
+
+- Review 044, of each layer against the platform's own way (`approach`): todos 248 to 254 open. A script kept in the
+  store is read by a reader of catboat's own where the browser has modules (248, deferred 82 brought back); a field
+  named as one of HTML's own attributes acts as it, and nothing says so (249); a holder says again what it holds
+  (250); a field left out of `observedAttributes` never draws its thing again, and nothing says so (251);
+  `typed()` beside a form's submit (252); catboat's own words in a builder's references (253); and the README's
+  "server-side rendered" (254). Each todo says its direction: a field as a `data-` attribute, a thing drawn again
+  when any of them changes, and a form in place of `typed()`, as one change (249, 251, 252); a script kept in the
+  store as a module the browser reads (248); a holder naming what it holds by kind and key (250); one word for one
+  thing in the guide and the skill (253); and the README saying what arrives (254). Read after for the same fault
+  elsewhere: the tables a view's part reads are worked out from SQLite's bytecode where `tables_used()` says them
+  (255, open); what is known only by an error's words is a limit kept (`docs/deferred.md`, N, 256); and the skill's
+  references are trimmed by pattern before the door says them (257, open).
+- Review 044, part two: the same question asked of who's in, the building loop, files, the trail, the door, the
+  server's own interface, the five apps and the builder's references. Todos 259 to 284 open. Names with no fence:
+  an app's names share its store with about fifty of catboat's own, to be `catboat_…` where they are catboat's
+  alone and listed where an app speaks to them (259), and one name stands for several things in the library's own
+  interface (260). Said twice: a table and its step (265), a file's two names (275), an assembly as written and as
+  read (269), what joins the trail, files and the door to an app (267), the approval's code and the trial's (273).
+  Failing without a word: a link's `label` deciding whose it is (261), the table read for the view (262), a link
+  kept unsealed (263), another's words lost from `skill.sql` (268), a page whose names disagree (271), a page with
+  no line for a refusal (276), a control `hidden` doesn't hide (281). And the rest: a link replaced by any write to
+  `path` (264), a default view replaced two ways (266), a trial's failure said only in a sentence (270), Try's
+  frame made from text (272), what a store from before held handled at every read (274), the door beside MCP's own
+  (277), a public file sent whole each time (278), the trail's limit and the QR dialog (279), what the shared
+  stylesheet asks unsaid (280), two docs joined in script (282), a trigger counting letters and saying each field
+  twice (283), and the examples doing one thing several ways (284).
+- The words of review 044's finding 6 are settled, on todo 253: where a newcomer arrives with a word, the documents
+  and the code use it (database, MCP endpoint, render, migration as a change run once, sign-in link and token, test
+  and preview, revert, live, encrypted, the app's version and an assembly's draft, sort order, members, nested with
+  parent and child, owner, instructions, guest page); a refusal stays, said once as a validation error; doc, who,
+  thing, kind, key and fields stay, each said once with its nearest common word. Nothing is renamed yet: the spec's
+  Words, its body and the code change together, in the version that changes what a store keeps.
+
 ## [0.3.16] - 2026-12-18
 
 - A page runs the web components as modules run: the `code` doc holds a plan (`a-plan`: each script's name in its
