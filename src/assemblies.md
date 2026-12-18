@@ -94,7 +94,7 @@ assembly holds only the names it adds or changes, and a name whose code is `""` 
 
 - Written again, `edit_thing` of the an-assembly with `code` (merges changed files; `null` drops a file from the
   draft; `""` removes a live file on approval) or `says`, it is the same assembly, a draft on, against the app as it
-  is, and tested again if its code changed.
+  is, and tested again if its code changed, so a large change can be written a file at a time.
 - `remove_thing` of an an-assembly of yours takes it away.
 - Revert the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
 {"revert": 1}}`. It is an assembly that puts back what was live before; what its migrations made of the tables

@@ -44,7 +44,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="276">The web component</text>
 <text class="s" x="137.5" y="296">5 · component</text>
-<text class="n" x="137.5" y="318">164 280</text>
+<text class="n" x="137.5" y="318">164 280 302</text>
 </g>
 <path class="a" d="M245 302 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
@@ -62,7 +62,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="276">The query, again</text>
 <text class="s" x="836.5" y="296">8 · query-again</text>
-<text class="n" x="836.5" y="318">283</text>
+<text class="n" x="836.5" y="318">283 303 304</text>
 </g>
 <path class="a" d="M836.5 350 V375 H137.5 V392" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
@@ -111,13 +111,13 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="590">The frame</text>
 <text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">none open</text>
+<text class="n" x="836.5" y="632">301</text>
 </g>
 <path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="736">The approval</text>
 <text class="s" x="137.5" y="756">5 · approve</text>
-<text class="n" x="137.5" y="778">none open</text>
+<text class="n" x="137.5" y="778">299</text>
 </g>
 <path class="a" d="M245 762 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>
@@ -145,7 +145,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="834.25" y="902">The trail</text>
 <text class="s" x="834.25" y="922">trail</text>
-<text class="n" x="834.25" y="944">279</text>
+<text class="n" x="834.25" y="944">279 300</text>
 </g>
 <g class="side"><rect x="30" y="992" width="219.5" height="96" rx="8"/>
 <text class="h" x="139.75" y="1014">Routes</text>

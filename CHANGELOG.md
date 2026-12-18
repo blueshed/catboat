@@ -5,6 +5,25 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Artwork (`docs/artwork/catboat-artwork-v2/`):** Added mascot pose sheets, app icon, banner, and theme artwork.
+
+- **MCP door guidance for optional `name`, `code`, and incremental drafts (`src/mcp.ts`, `src/assemblies.md`, `tests/core/catboat.test.ts`, todo 305):**
+  Small tool-calling models sent `null`, `""`, or guessed names for `read_instructions`'s optional `name`, missed the
+  root instructions explaining `assemblies`, and tried adding migrations directly to `code`. `read_instructions` now
+  says in its schema to leave `name` out for the first answer, treats `null` and `""` as omitted (still refusing
+  non-string values), and tells unknown-name callers that omitting `name` says how the app works; `add_thing` on `code`
+  redirects to `assemblies` for callers who see it; and `src/assemblies.md` notes that a large change can be written a
+  file at a time with `edit_thing`.
+
+- **Store contract and CB-03 follow-ups (`docs/store-contract.md`, `docs/deferred.md`, `todo.jsonl`, `docs/spec.svg`):**
+  Recorded the proposed async `Store` contract and three-rung backend progression (fenced snapshot, local SQLite,
+  Postgres `Bun.SQL` with `LISTEN/NOTIFY`) in `docs/store-contract.md`, noting `docs/spec.md`'s current SQLite-only
+  `store` definition and separating implemented `src/snapshot.ts` invariants from open wiring work. Linked from
+  `docs/deferred.md` Addendum Q and `todo 297`. Added todos `299`–`302` from the CB-03 run (same-turn draft preview
+  requirement, undo/redo ledger, expired Preview pass UI flow, and CSS `[data-*]` reflection check) and todos
+  `303`–`304` (async `Store` commit-before-publish boundary and Postgres `Bun.SQL` adapter). Updated `docs/spec.svg`
+  for the new open todos.
+
 - **Docs and todo spring clean (`todo.jsonl`, `docs/archive/`, `docs/guide.md`, `docs/deferred.md`, `CLAUDE.md`, `.claude/skills/catboat/reference/elements.md`):**
   Moved the 233 closed todos out of `todo.jsonl` into `docs/archive/todo-closed.jsonl` (leaving the 23 open items in
   `todo.jsonl`, with `CLAUDE.md` updated so new todo numbers continue past the highest in either file). Archived

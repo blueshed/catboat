@@ -408,6 +408,6 @@ Patch writes) and a backend-independent element layer:
 Patterns deliberately avoided:
 
 - **App-side table-to-thing projection duplicated in TypeScript:** repeats what the doc query already declares once.
-- **Query-shape-specific SQLite micro-optimisations:** tied to one ownership/table shape and work against a uniform snapshot → SQLite → Postgres progression.
+- **Query-shape-specific SQLite micro-optimisations:** tied to one ownership/table shape and work against a uniform snapshot → SQLite → Postgres progression ([store-contract.md](store-contract.md)).
 
 **When:** revisiting `todo 294` (outgoing/incoming patch shape) or adding a backend-independent semantic element layer.

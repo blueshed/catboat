@@ -3,7 +3,7 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import { type Catboat, Unchanged, viewOf, type Who } from "./catboat.ts";
+import { both, type Catboat, Unchanged, viewOf, type Who } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, type Store } from "./files.ts";
@@ -60,7 +60,9 @@ const READ_INSTRUCTIONS = {
     "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
   inputSchema: {
     type: "object",
-    properties: { name: { type: "string", description: "a name read_instructions lists, as query" } },
+    properties: {
+      name: { type: "string", description: "a name its first answer lists; leave it out for the first answer" },
+    },
     required: [] as string[],
   },
   outputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -215,13 +217,12 @@ export function mcp(
   );
 
   function readInstructions(s: Catboat, me: Who, name: unknown) {
-    if (name !== undefined) {
-      if (typeof name !== "string" || !name)
-        throw new Error("read_instructions takes a name as its list says it, in words");
+    if (name !== undefined && name !== null && name !== "") {
+      if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
       const found = references.get(name);
       if (!found)
         throw new Error(
-          `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}`,
+          `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}; without a name it says how this app works`,
         );
       return found.text;
     }
@@ -272,6 +273,15 @@ export function mcp(
       const { doc, kind, key } = a;
       if (!things.length && !s.list(me).includes(doc))
         throw new Error(`no doc called ${doc} is yours to write: see list_docs`);
+      if (
+        name === "add_thing" &&
+        doc === "code" &&
+        s.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_assemblies'`).get() &&
+        s.db.query(`select 1 from asks where who in (?, ?)`).get(...both(me))
+      )
+        throw new Error(
+          "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies",
+        );
       if (name === "add_thing") throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`);
       // it may stand at the top, or be held inside a thing there
       if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
