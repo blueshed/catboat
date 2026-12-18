@@ -1,8 +1,8 @@
-// Lists, as one assembly: its migration (with its words for an agent, the `skill` doc), its web components (its page
-// among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a script is a module, run
-// once what it imports from has run). `write(door)` writes it through an agent's link, as an agent would: an
-// assembly, its writer's member's alone until approved.
-import { module, page, skill } from "./as-code.ts";
+// Lists, as one assembly: its migration, views and triggers (with its words for an agent, the `instructions` doc), its
+// web components (its page among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a
+// script is a module, run once what it imports from has run). `write(door)` writes it through an agent's link, as an
+// agent would: an assembly, its writer's member's alone until approved.
+import { instructions, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 /** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
@@ -19,9 +19,9 @@ export async function written() {
   // who's in is the blank page's own (`catboat/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
-    "lists.step.sql": await from("lists.tables.sql"),
+    "lists.migration.sql": await from("lists.tables.sql"),
     "lists.sql": await from("lists.sql"),
-    "skill.sql": skill([["lists", words]]),
+    "instructions.sql": instructions([["lists", words]]),
     "lists.css": (await from("lists.css")).replace(/^@import.*$/m, "").trim(),
   };
   for (const kind of kinds) code[`${kind}.js`] = await js(`components/${kind}.ts`);

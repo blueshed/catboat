@@ -9,7 +9,7 @@ import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
 import { plain, seals } from "./seal.ts";
-import { remade, retained } from "./sql.ts";
+import { remade } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -33,18 +33,18 @@ const OWNED_TABLES: Record<string, string[]> = {
     "by",
     "via",
     "at",
-    "version",
-    "tried",
+    "draft",
+    "tested",
     "fails",
     "approved",
     "approver",
-    "turn",
+    "version",
     "against",
     "places",
   ],
   catboat_assembly_code: ["assembly", "name", "code", "since"],
   catboat_assembly_live: ["name", "assembly", "since"],
-  catboat_assembly_seen: ["member", "assembly", "version", "turn"],
+  catboat_assembly_seen: ["member", "assembly", "draft", "version"],
   catboat_trail: ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
   catboat_file: ["name", "who", "size", "at", "unheld"],
   catboat_sweeping: ["name"],
@@ -68,7 +68,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_write_assembly: "trigger",
   catboat_write_assembly_again: "trigger",
   catboat_approve_assembly: "trigger",
-  catboat_undo_assembly: "trigger",
+  catboat_revert_assembly: "trigger",
   catboat_drop_assembly: "trigger",
   catboat_assembly_member_leaves: "trigger",
   catboat_link_member: "index",
@@ -288,12 +288,8 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
   step("a link may have an end", () => {
     if (!has(db, "catboat_link", "until")) db.run(`alter table catboat_link add column until`);
   });
-  const pass = typeof sql === "function" && retained.has(sql);
   const app = typeof sql === "string" ? () => sql : sql;
-  const appSql = (on: Database) => {
-    const own = said_(app(on));
-    return pass ? own : remade(own);
-  };
+  const appSql = (on: Database) => remade(said_(app(on)));
   const remake = Object.assign(
     (on: Database) =>
       on.transaction(() => {

@@ -1,14 +1,14 @@
 // Assemblies kept in the store, for an app to grow from blank by: the building loop (docs/spec.md). An assembly,
 // its migration, web components and styles, is written through the `assemblies` doc as anything is: by a member
-// at their page, or their agent at the door, and tried on a copy of the store when it is written. It is drawn in
+// at their page, or their agent at the door, and tested on a copy of the store when it is written. It is drawn in
 // nobody's page until a person approves it: whoever would see it first tries it in a frame
-// (`catboat/an-assembly`), fed from a copy of the store of their own, with it made. Approved, it is everyone's,
-// and its steps are run. The page's side is `catboat/code`.
+// (`catboat/an-assembly`), fed from a copy of the store of their own, with it made. Approved, it is live,
+// and its migrations are run. The page's side is `catboat/code`.
 //
 //   const a = assemblies(db, sql); // the app's SQL, with the assemblies' around it
 //   const remake = members(db, a.sql, { root });
 //   const s = catboat(db);
-//   const routes = a.serve(s, remake); // an assembly written is tried; one approved is run; a frame is fed
+//   const routes = a.serve(s, remake); // an assembly written is tested; one approved is run; a frame is fed
 //
 // Taking this is saying that what the store's rules let in is run in each member's page, as them, and in the
 // store, as the app.
@@ -24,16 +24,29 @@ import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
-import { twice as said } from "./attrs.ts";
-import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
+import {
+  checkGuards,
+  findTwice,
+  fit,
+  liveSql,
+  type Outcome,
+  runSteps,
+  runTrialStdin,
+  type Task,
+  trialSpawnArgs,
+  upgradeRetained,
+} from "./assembly-sql.ts";
+import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import type { Said } from "./door.ts";
 import { pass } from "./files.ts";
-import { forward, has, record } from "./forward.ts";
+import { forward, has } from "./forward.ts";
 import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
-import { plain, seals } from "./seal.ts";
-import { begins, remade, retained } from "./sql.ts";
-import type { Outcome, Task } from "./try.ts";
+import { remade } from "./sql.ts";
+
+// In a compiled single binary (`bun build --compile`, todo 293), trial child processes re-exec the binary with
+// CATBOAT_TRIAL=1 and finish here before the server opens its database or binds a port.
+if (process.env.CATBOAT_TRIAL === "1") await runTrialStdin(process.exit);
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
  * copy for its SQL first (its links sealed, and opened, as the store's are); `parts` and `seal` let a trial worker
@@ -63,45 +76,6 @@ function copy(db: Database, remake: Remake) {
     if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(trailTable))
       it.run(`delete from "${trailTable}"`);
   return it;
-}
-
-/** Whether words are written in the store's SQL or an assembly's code, quoted as SQL quotes them: a value read
- * from a row isn't, unless its writer knew it already. */
-const written = (on: Database, words: string) => {
-  const quoted = `'${words.replaceAll("'", "''")}'`;
-  return (
-    on
-      .query(
-        `select 1 from sqlite_master where instr(sql, ?1) union all select 1 from catboat_assembly_code where instr(code, ?1)`,
-      )
-      .get(quoted) != null
-  );
-};
-
-/** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
- * its store: a file beside it (the live store is one), or the server's SQLite, which a pragma may set for every store
- * it holds. A trial is of SQL nobody has approved. The `end` a trigger closes with isn't a statement (`begins`). */
-const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savepoint", "release", "pragma"];
-
-/** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of those, or a
- * comment is left open, which would take in what is run after it. */
-function own(code: string) {
-  const word = begins(code).find((w) => BARRED.includes(w));
-  if (word)
-    throw new Error(`an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`);
-  return code;
-}
-
-/** What SQLite said of a fault, in words a writer may read: a trial runs a draft's SQL over every member's rows,
- * and SQL can put any value it reads in a rule's words (`raise`) or in what SQLite quotes back (a JSON path), so
- * those are said only where its SQL says them (todo 88). */
-function fit(on: Database, e: unknown) {
-  const { code, message } = e as { code?: string; message: string };
-  if (code === "SQLITE_CONSTRAINT_TRIGGER")
-    return written(on, message) ? message : "a rule refused it, in words its SQL doesn't say";
-  return message.replace(/'((?:[^']|'')*)'/g, (all, words: string) =>
-    written(on, words.replaceAll("''", "'")) ? all : "'…'",
-  );
 }
 
 /** The tables as they were when each name written was an assembly of its own, for a store brought forward from before
@@ -148,7 +122,7 @@ function faults(code: Map<string, string>) {
   return said;
 }
 
-const TRY = new URL("./try.ts", import.meta.url).pathname;
+const TRY = new URL("./try.ts", import.meta.url).href;
 
 /** Run a trial in a separate process, killing it immediately (SIGKILL) if it runs past `timeout` ms. */
 async function runTrial(task: Task, timeout: number): Promise<Outcome> {
@@ -156,41 +130,39 @@ async function runTrial(task: Task, timeout: number): Promise<Outcome> {
   const header = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(4);
   new DataView(head.buffer).setUint32(0, header.length);
-  const proc = Bun.spawn([process.execPath, TRY], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    proc.kill("SIGKILL");
-  }, timeout);
+  const proc = Bun.spawn(trialSpawnArgs(TRY), {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+    env: { ...process.env, CATBOAT_TRIAL: "1" },
+    timeout,
+    killSignal: "SIGKILL",
+  });
   proc.stdin.write(head);
   proc.stdin.write(header);
   proc.stdin.write(bytes);
   void proc.stdin.end();
-  const text = await new Response(proc.stdout).text();
-  clearTimeout(timer);
-  if (!timedOut && text) return JSON.parse(text) as Outcome;
-  const why = timedOut ? `it didn't end in ${timeout / 1000} seconds` : "its trial ended unexpectedly";
+  const [text] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  if (proc.exitCode === 0 && text) return JSON.parse(text) as Outcome;
+  const why =
+    proc.signalCode === "SIGKILL" ? `it didn't end in ${timeout / 1000} seconds` : "its trial ended unexpectedly";
   return { words: `It fails on a copy of the store: ${why}`, fails: 1 };
 }
 
-/** The app's SQL, and the assemblies' around it: their tables and docs before, what is everyone's of their
- * migrations after it (in the order of their names), and their rules last. A store from before is brought
- * forward first. `timeout` bounds how long one trial may run in its worker (default 5 seconds, todo 242). */
+/** The app's SQL, and the assemblies' around it: their views before, what is live of their SQL after it (in the order
+ * of their names), and their rules last. A store from before is brought forward first. `timeout` bounds how long one
+ * trial may run in its worker (default 5 seconds, todo 242). */
 export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { timeout?: number } = {}) {
   const step = forward(db);
   // a step's name is kept in every store that ran it, so it stays as it was said
   step("views are kept as changes", () => {
     if (!has(db, "view_code", "approved")) return;
-    // what was made of the old shape goes, to be made again of the new; what was written is kept
     for (const t of ["write_view", "change_view", "drop_view", "try_draft", "approve_draft", "drop_draft"])
       db.run(`drop trigger if exists ${t}`);
-    // `document` (as `docs` was called) reads the views, and is made again at every start: it goes first, or a
-    // rename beneath it fails
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
       drop view if exists document; drop view if exists docs; drop view if exists views; drop index if exists view_draft; drop index if exists view_name;
       alter table view_code rename to view_was; drop table if exists view_try`);
     db.run(WAS);
-    // each name written then was an assembly of its own; what is everyone's is the last of each name approved
     db.run(`insert into view_draft (id, says, by, via, at, approved, approver, turn)
       select id, says, by, via, at, approved, approver,
         iif(approved is null, null, row_number() over (partition by approved is null order by id))
@@ -205,7 +177,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   });
   step("assemblies, not views and drafts", () => {
     if (!has(db, "view_draft")) return;
-    // what was made of the old names goes, to be made again of the new; what was written is kept
     db.run(`drop trigger if exists view_member_leaves; drop trigger if exists first_member_approves;
       drop view if exists document; drop view if exists docs; drop view if exists doc_views; drop view if exists doc_drafts;
       drop view if exists views; drop view if exists view_mine; drop table if exists view_try;
@@ -215,11 +186,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       alter table view_live rename to assembly_live; alter table assembly_live rename column draft to assembly`);
   });
   step("code is named as the library names it", () => {
-    // code that says `since` was named so: a step after this one added it
     if (!has(db, "assembly_code") || has(db, "assembly_code", "since")) return;
-    // a rename keeps the constraint a table was made with: one from before says the names of then, or none. It is
-    // made again, as `assemblies.sql` makes it. Every doc's view goes first, as at every start, or a rename beneath
-    // one that reads it fails; each is made again at the start
     for (const { name } of db
       .query<{ name: string }, []>(`select name from sqlite_master where type = 'view' and name glob 'doc_*'`)
       .all())
@@ -236,25 +203,15 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       drop table assembly_code;
       alter table assembly_code_now rename to assembly_code`);
   });
-  // each assembly's code was said in the library's words as they are now (todo 91): run on every store there was,
-  // live's on 12 Dec, its code is gone (todo 116), and its name kept so it isn't run again
   step("things say key and fields", () => {});
   step("an assembly says it failed apart from its words", () => {
     if (!has(db, "assembly")) return;
-    // what was approved, or refused, by what `tried` said (todo 81)
     if (!has(db, "assembly", "fails")) db.run(`alter table assembly add column fails integer`);
     db.run(`update assembly set fails = 1 where tried glob 'It fails*'`);
   });
   step("an assembly's number is never given again, and it says the turn it was written against", () => {
     if (!has(db, "assembly") || has(db, "assembly", "against")) return;
-    // SQLite keeps a number from being given again only to a table made so (`autoincrement`): it is made again, and
-    // every view and trigger goes first, as each is made again at the start, so a rename checks none that reads it
-    for (const { type, name } of db
-      .query<{ type: string; name: string }, []>(
-        `select type, name from sqlite_master where type in ('view', 'trigger') and name not glob 'sqlite_*'`,
-      )
-      .all())
-      db.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
+    dropViews(db);
     db.run(`create table assembly_now (id integer primary key autoincrement, says, by integer references member, via,
         at default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), version integer not null default 1, tried, fails integer,
         approved, approver integer references member, turn integer, against integer);
@@ -262,13 +219,10 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         select id, says, by, via, at, version, tried, fails, approved, approver, turn from assembly;
       drop table assembly;
       alter table assembly_now rename to assembly`);
-    // one waiting was last written against the last turn approved before then (one approved in the same second may
-    // have come after it, so it is tried on the app as it is); where when isn't known, nor is that
     db.run(`update assembly set against = coalesce((select max(p.turn) from assembly p where p.approved < assembly.at), 0)
       where approved is null and at is not null`);
   });
   step("what is everyone's keeps the turn its name came in", () => {
-    // each name everyone's comes in at 0: by name, as a fresh page drew them, until the next is approved
     if (has(db, "assembly_live") && !has(db, "assembly_live", "since"))
       db.run(`alter table assembly_live add column since integer not null default 0`);
   });
@@ -276,7 +230,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     if (!has(db, "assembly_code")) return;
     if (!has(db, "assembly_code", "since")) db.run(`alter table assembly_code add column since integer`);
     if (!has(db, "assembly", "places")) db.run(`alter table assembly add column places`);
-    // a name taken away before this stood where every name did then, at 0: taken back, it is there again
     db.run(`update assembly_code set since = 0
       where code = '' and since is null and assembly in (select id from assembly where turn is not null)`);
   });
@@ -289,47 +242,23 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       alter table assembly_live rename to catboat_assembly_live;
       ${has(db, "assembly_seen") ? "alter table assembly_seen rename to catboat_assembly_seen;" : ""}`);
   });
-
   step("catboat's assembly tables", () => {
     db.run(tables);
   });
+  step("assemblies use draft, version, tested, and migrations", () => {
+    upgradeRetained(db);
+  });
 
-  /** What is everyone's of the assemblies' migrations, run at every start. When `liveMark` is set (to capture
-   * `remake.parts` for the trial subprocess), returns the placeholder so the subprocess re-reads `catboat_assembly_live`
-   * after steps run and again on its second start. */
+  /** What is live of the assemblies' SQL, run at every start. When `liveMark` is set (to capture `remake.parts` for
+   * the trial subprocess), returns a valid view-comment placeholder so `members`'s `remade()` check passes and the
+   * subprocess substitutes the post-migration live SQL at each remake. */
   let liveMark: string | undefined;
-  const live = (on: Database) =>
-    liveMark ??
-    on
-      .query<{ code: string }, []>(
-        `select c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-         where l.name glob '*.sql' order by l.name`,
-      )
-      .all()
-      .map((c) => c.code)
-      .join("\n;\n");
+  const live = (on: Database) => liveMark ?? liveSql(on);
 
-  /** An assembly's steps: run once, each kept with its record. */
-  function steps(on: Database, assembly: Who) {
-    for (const { name, code } of on
-      .query<{ name: string; code: string }, [Who]>(
-        `select name, code from catboat_assembly_code where assembly = ? and name glob '*.step.sql' and code <> '' order by name`,
-      )
-      .all(assembly)) {
-      try {
-        const text = own(code);
-        on.run(seals(on).sealed ? text : plain(text));
-      } catch (e) {
-        throw new No(`${name}: ${fit(on, e)}`);
-      }
-      record(on, `assembly ${assembly}: ${name}`);
-    }
-  }
-
-  /** Make what is said, and what a write means, again: an assembly's migration that fails is said by its name. */
+  /** Make what is said, and what a write means, again: an assembly's SQL that fails is said by its name. */
   function again(remake: Remake, on: Database) {
     try {
-      own(live(on));
+      liveSql(on);
       remake(on);
     } catch (e) {
       throw new No(`its SQL: ${fit(on, e)}`);
@@ -339,11 +268,9 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   /** Try an assembly on a copy of the store, as approving it would, and say what it did: whether it runs, and a
    * start after it; what each table holds before and after; and what it breaks of the web components there: one
    * that doesn't read as a script, imports from one that isn't there or a name it doesn't export, or in a circle. */
-  async function tried(remake: Remake, assembly: Who): Promise<Outcome> {
+  async function tested(remake: Remake, assembly: Who): Promise<Outcome> {
     const it = copy(db, remake);
     try {
-      // the code there is now, and once it is made: its own, and what it leaves as it was. What it breaks of the web
-      // components there is said; what was broken before it is not its own
       const code = (q: string, ...at: Who[]) =>
         new Map(
           it
@@ -371,7 +298,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
          where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
         [assembly],
       );
-      const mark = `__CATBOAT_LIVE_${crypto.randomUUID()}__`;
+      // valid SQL comment placeholder so `remake.parts()` passes `remade()` while allowing exact replacement in child
+      const mark = `/*__CATBOAT_LIVE_${crypto.randomUUID()}__*/`;
       liveMark = mark;
       let parts: string[];
       try {
@@ -387,27 +315,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     }
   }
 
-  /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. */
-  function twice(on: Database) {
-    const docs = on
-      .query<{ doc: string; things: string }, []>(
-        `select doc, json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
-         from docs group by who, doc`,
-      )
-      .all();
-    for (const { doc, things } of docs) {
-      const t = said(JSON.parse(things));
-      if (t) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
-    }
-  }
-
-  /** An assembly made everyone's on a copy of the store, as approving it would. */
+  /** An assembly made live on a copy of the store, as approving it would. */
   function apply(remake: Remake, on: Database, assembly: Who) {
     on.run(
       `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
       [assembly],
     );
-    // each name where approving it would put it (`catboat_assembly_place`)
     on.run(
       `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
        where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
@@ -416,30 +329,19 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     made(remake, on, assembly);
   }
 
-  /** An assembly made everyone's, on the store or a copy of it: its steps run, and what is said and what a write
-   * means made again, in one transaction (with the write that approves it, `run`), or none of it. If `run` answers
-   * false (no approval was written: review 043, finding 2), nothing more runs. While steps run, rows may point at
-   * ones that aren't there yet: what is asked is that none does once it is done. */
+  /** An assembly made live, on the store or a copy of it: its migrations run, and views and triggers are remade in one
+   * transaction (with the write that approves it, `run`), or none of it. If `run` answers false (no approval was
+   * written: review 043, finding 2), nothing more runs. */
   function made(remake: Remake, on: Database, assembly: Who, run: () => boolean | void = () => true) {
     const { foreign_keys } = on.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
     on.run(`pragma foreign_keys = off`);
-    // a rename checks every view, tried on a Mac as it runs on Linux (review 024): off is SQLite's own default
     on.run(`pragma legacy_alter_table = off`);
     try {
       on.transaction(() => {
         if (run() === false) return;
-        steps(on, assembly);
+        runSteps(on, assembly);
         again(remake, on);
-        if (on.query(`pragma foreign_key_check`).get())
-          throw new No("it leaves a row pointing at one that isn't there");
-        // the page holds who's in and the code, or nothing could be approved, or taken back, again
-        for (const doc of ["members", "code"])
-          if (!on.query(`select 1 from docs where who = 1 and doc = ?`).get(doc))
-            throw new No(`it takes ${doc} from the page`);
-        // and every assembly waiting, or one hidden could never be approved or taken back (review 016)
-        const shown = on.query<{ n: number }, []>(`select count(*) n from docs where who = 1 and doc = 'assemblies'`);
-        const waiting = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly where approved is null`);
-        if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes assemblies from the page");
+        checkGuards(on);
       })();
     } finally {
       on.run(`pragma foreign_keys = ${foreign_keys}`);
@@ -448,25 +350,30 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
 
   const composed = (on: Database) =>
     `${remade(views, "assemblies.sql")}\n${remade(sql)}\n;\n${live(on)}\n;\n${remade(rules, "assemblies.rules.sql")}`;
-  retained.add(composed);
 
   return {
     /** The app's SQL with the assemblies' around it, as `members` is given it. */
     sql: composed,
-    /** What an agent is told of assemblies. What it is told of the app is the app's: its migrations' `skill` doc. */
+    /** What an agent is told of assemblies. What it is told of the app is the app's: its `instructions` doc. */
     words,
-    /** An assembly written is tried on a copy of the store; one approved is run; and a frame trying one is fed, by
+    /** An assembly written is tested on a copy of the store; one approved is run; and a frame trying one is fed, by
      * what is said on its page's socket marked `try` (its key). Answers the route the frame's script is read from. */
     serve(s: Catboat, remake: Remake) {
-      // a doc that says a thing twice, differently, is said at the start, as an assembly that would is refused
-      const fault = twice(db);
+      const fault = findTwice(db);
       if (fault) console.warn(`catboat/assemblies: ${fault}`);
-      s.around((_me: Who, w: Write, run: () => void) => {
+      s.around((me: Who, w: Write, run: () => void) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
         const fields = (w.fields ?? {}) as Record<string, unknown>;
-        if (w.key != null && fields.approved != null) {
+        if (w.key != null && "approve" in fields) {
           const key = w.key;
           if (!db.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(key)) return run();
+          if (!db.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) return run();
+          if ("code" in fields || "says" in fields || "places" in fields)
+            throw new No("an assembly is approved, or written again: not both at once");
+          if (fields.approve == null)
+            throw new No(
+              'approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}',
+            );
           let approved = false;
           made(remake, db, key, () => {
             run();
@@ -475,8 +382,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
               .get(key));
           });
           if (!approved) return;
-          // what was tried before is tried again, on what is everyone's now
-          db.run(`update catboat_assembly set tried = null, fails = null where approved is null`);
+          // what was tested before is tested again, on what is live now
+          db.run(`update catboat_assembly set tested = null, fails = null where approved is null`);
           // and each copy someone is trying one on is let go: its frame shows an app that is no longer, and is
           // answered no until it is shut and tried again (review 019, review 040)
           for (const [ws, { on, assembly }] of trying) {
@@ -492,28 +399,28 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       const schedule = () => {
         due ??= setTimeout(() => {
           due = undefined;
-          void untried();
+          void untested();
         });
       };
-      // tried off the server's thread, one at a time, after the write or start returns (todo 242)
-      const untried = async () => {
+      // tested off the server's thread, one at a time, after the write or start returns (todo 242)
+      const untested = async () => {
         if (draining) return;
         draining = true;
         let ran = false;
         try {
           for (;;) {
             const next = db
-              .query<{ id: number; version: number; turn: number }, []>(
-                `select id, version, (select coalesce(max(turn), 0) from catboat_assembly) turn
-                 from catboat_assembly where tried is null and approved is null order by id limit 1`,
+              .query<{ id: number; draft: number; version: number }, []>(
+                `select id, draft, (select coalesce(max(version), 0) from catboat_assembly) version
+                 from catboat_assembly where tested is null and approved is null order by id limit 1`,
               )
               .get();
             if (!next) break;
-            const { words, fails } = await tried(remake, next.id);
+            const { words, fails } = await tested(remake, next.id);
             db.run(
-              `update catboat_assembly set tried = ?, fails = ?
-               where id = ? and version = ? and approved is null and (select coalesce(max(turn), 0) from catboat_assembly) = ?`,
-              [words, fails ?? null, next.id, next.version, next.turn],
+              `update catboat_assembly set tested = ?, fails = ?
+               where id = ? and draft = ? and approved is null and (select coalesce(max(version), 0) from catboat_assembly) = ?`,
+              [words, fails, next.id, next.draft, next.version],
             );
             ran = true;
           }
@@ -525,17 +432,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           draining = false;
         }
       };
-      // and what was written before this start, and not tried (scheduled so a hanging query never stops a start)
-      if (db.query(`select 1 from catboat_assembly where tried is null and approved is null`).get()) schedule();
+      // and what was written before this start, and not tested (scheduled so a hanging query never stops a start)
+      if (db.query(`select 1 from catboat_assembly where tested is null and approved is null`).get()) schedule();
 
-      // Each page trying an assembly has a copy of the store of its own, with it made: one at a time, made again
-      // when the assembly is written again, and let go when its frame closes, or the page goes. In it its person
-      // does what their agent may (no link opens anything there): who's in is read, as the page will have it, and
-      // never written; the assemblies are neither. Its frame, of no origin, sends no cookie: it reads a file by a
-      // pass of its own, through the copy's docs, good while the copy is its, and keeps none.
-      type Trying = { assembly: Who; version: number; on: Database; t: Catboat; pass: string };
+      type Trying = { assembly: Who; draft: number; on: Database; t: Catboat; pass: string };
       const trying = new Map<Socket, Trying>();
-      /** Pages whose frame was drawn before the app's last turn, and the assembly it tried, until it is shut. */
+      /** Pages whose frame was drawn before the app's last version, and the assembly it tried, until it is shut. */
       const gone = new Map<Socket, Who>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
@@ -544,22 +446,22 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       };
       // who tries one: a person who is a member, never a guest by an app's own link (a customer's) (review 023)
       const person = db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`);
-      const version = db.query<{ version: number; tried: string | null; fails: number | null }, [Who]>(
-        `select version, tried, fails from catboat_assembly where id = ? and approved is null`,
+      const current = db.query<{ draft: number; tested: string | null; fails: number | null }, [Who]>(
+        `select draft, tested, fails from catboat_assembly where id = ? and approved is null`,
       );
-      // what a person has tried, on which of the app's turns: an approval asks it of one the app moved past
+      // what a person has previewed, on which of the app's versions: an approval asks it of one the app moved past
       const seen = db.query(
-        `insert or replace into catboat_assembly_seen (assembly, member, version, turn)
-         values (?, ?, ?, (select coalesce(max(turn), 0) from catboat_assembly))`,
+        `insert or replace into catboat_assembly_seen (assembly, member, draft, version)
+         values (?, ?, ?, (select coalesce(max(version), 0) from catboat_assembly))`,
       );
       function copyFor(ws: Socket, assembly: Who, me: Who) {
         if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");
-        const at = version.get(assembly);
+        const at = current.get(assembly);
         if (!at) throw new No("that assembly isn't there to try: it is approved, or taken away");
-        if (at.tried == null) throw new No("it is being tried on a copy of the store: look again in a moment");
-        if (at.fails) throw new No(at.tried.replace(/^It fails on a copy of the store: /, ""));
+        if (at.tested == null) throw new No("it is being tested on a copy of the store: look again in a moment");
+        if (at.fails) throw new No(at.tested.replace(/^It fails on a copy of the store: /, ""));
         const had = trying.get(ws);
-        if (had && had.assembly === assembly && had.version === at.version) return had;
+        if (had && had.assembly === assembly && had.draft === at.draft) return had;
         letGo(ws);
         const on = copy(db, remake);
         try {
@@ -568,32 +470,25 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           on.close();
           throw e;
         }
-        seen.run(assembly, me, at.version);
+        seen.run(assembly, me, at.draft);
         s.changed();
         const t = catboat(on);
-        // a page whose link opens nothing now is shut, and its copy let go with it
         const holds = () => trying.get(ws)?.on === on;
-        const tried = { assembly, version: at.version, on, t, pass: pass(s, me, holds, 24 * 60, t).pass };
-        trying.set(ws, tried);
-        return tried;
+        const active = { assembly, draft: at.draft, on, t, pass: pass(s, me, holds, 24 * 60, t).pass };
+        trying.set(ws, active);
+        return active;
       }
       /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
       function trial(ws: Socket, m: Record<string, any>, me: Who) {
-        // its frame closed: its copy goes
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
         const open = typeof m.open === "string" ? m.open : undefined;
         const close = typeof m.close === "string" ? m.close : undefined;
-        // what neither opens nor closes a doc is a write (review 023)
         const writes = open === undefined && close === undefined;
         const doc = open ?? close ?? m.doc;
-        // the assemblies are not in a frame: opened, there is nothing. Who's in is read from the copy, so a page
-        // offers what it will to whom it will; neither is written there (todo 132)
         const kept = doc === "assemblies";
-        // each doc it opens is said to be open once all of it is said, so the frame knows when it has all
         const opened = () => open !== undefined && tell({ doc: open, opened: 1 });
         if (kept && !writes) return void opened();
-        // a write is answered by its mark, done or refused, as a page's is: its thing hears why (todo 113)
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
           if (writes && (kept || doc === "members"))
@@ -601,7 +496,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           const { t, pass } = copyFor(ws, m.try, me);
           if (close !== undefined) return t.close(me, [close]);
           if (open !== undefined) {
-            // its pass first, so what it draws of a file is read by it
             tell({ pass });
             for (const thing of t.open(me, open)) tell({ doc: open, ...thing });
             return void opened();
@@ -613,7 +507,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           opened();
         }
       }
-      // what a page says of a trial is the trial's, and tried only by a member: the rest is catboat's
       s.hear({
         message(ws, m, me) {
           if (m.try == null) return false;

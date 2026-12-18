@@ -9,6 +9,7 @@ export type Pattern = {
   name: string;
   /** What it stands for, in a line. */
   is: string;
+  tables: string;
   sql: string;
   /** Its store, for so many people (members 1 to `people`). */
   seed: (db: Database, people: number) => void;
@@ -18,17 +19,25 @@ export type Pattern = {
   writes: { name: string; by: (db: Database, people: number, i: number) => [number, Write] }[];
 };
 
-const lists = [
-  await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text(),
-  await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text(),
-].join("\n");
+const listsTables = await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text();
+const lists = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
 /** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/`), so what is measured is what
  * is grown. */
-const grown = (name: string) =>
-  Bun.file(new URL(`../../examples/assemblies/${name}/${name}.sql`, import.meta.url)).text();
+const grown = async (name: string): Promise<[string, string]> => [
+  await Bun.file(new URL(`../../examples/assemblies/${name}/${name}.migration.sql`, import.meta.url)).text(),
+  await Bun.file(new URL(`../../examples/assemblies/${name}/${name}.sql`, import.meta.url)).text(),
+];
 const [CHAT, INBOX, POLL, BOARD, BOOKINGS, REMINDERS, SEARCH] = (await Promise.all(
   ["chat", "inbox", "poll", "board", "bookings", "reminders", "search"].map(grown),
-)) as [string, string, string, string, string, string, string];
+)) as [
+  [string, string],
+  [string, string],
+  [string, string],
+  [string, string],
+  [string, string],
+  [string, string],
+  [string, string],
+];
 
 /** Members 1 to `n`, each invited by the first. */
 function people(db: Database, n: number) {
@@ -46,6 +55,7 @@ const all = (n: number, doc: (p: number) => string): [number, string][] =>
 const sharedList: Pattern = {
   name: "a list shared with everyone",
   is: "lists.sql: one list of 10 items, shared with every member, open on everyone's page",
+  tables: listsTables,
   sql: lists,
   seed(db, n) {
     people(db, n);
@@ -86,6 +96,7 @@ const sharedList: Pattern = {
 const ownLists = (open: "all" | number): Pattern => ({
   name: open === "all" ? "a list each, all open" : `a list each, ${open} open`,
   is: `lists.sql: every member has a list of 20 items; ${open === "all" ? "everyone has theirs" : `${open} people have theirs`} open`,
+  tables: listsTables,
   sql: lists,
   seed(db, n) {
     people(db, n);
@@ -118,7 +129,8 @@ const ownLists = (open: "all" | number): Pattern => ({
 const chat = (size: number | "all"): Pattern => ({
   name: size === "all" ? "chat, one room for everyone" : `chat, rooms of ${size}`,
   is: "a room's last 50 messages (a correlated limit), and how many are in it; post, and leave and come back",
-  sql: CHAT,
+  tables: CHAT[0],
+  sql: CHAT[1],
   seed(db, n) {
     people(db, n);
     const per = size === "all" ? n : size;
@@ -148,7 +160,8 @@ const chat = (size: number | "all"): Pattern => ({
 const inbox: Pattern = {
   name: "an inbox each",
   is: "notes to me, and how many are unread; send one to someone, read one",
-  sql: INBOX,
+  tables: INBOX[0],
+  sql: INBOX[1],
   seed(db, n) {
     people(db, n);
     const letter = db.query(`insert into letter (to_member, from_member, text) values (?, ?, ?)`);
@@ -178,7 +191,8 @@ const inbox: Pattern = {
 const poll: Pattern = {
   name: "a poll everyone sees",
   is: "a question and five choices, each with its count of votes (a sum by group), and mine; vote, change a vote",
-  sql: POLL,
+  tables: POLL[0],
+  sql: POLL[1],
   seed(db, n) {
     people(db, n);
     db.run(`insert into poll (id, question) values (1, 'which?')`);
@@ -197,7 +211,8 @@ const poll: Pattern = {
 const leaderboard: Pattern = {
   name: "a leaderboard everyone sees",
   is: "the top 50 by points (a window, rank()), and my own place; score a little, and into the top and out",
-  sql: BOARD,
+  tables: BOARD[0],
+  sql: BOARD[1],
   seed(db, n) {
     people(db, n);
     for (let p = 1; p <= n; p++) db.run(`insert into score values (?, ?)`, [p, (p * 7919) % 10000]);
@@ -222,7 +237,8 @@ const leaderboard: Pattern = {
 const bookings: Pattern = {
   name: "bookings, a space each open",
   is: "ten spaces of 200 bookings, each saying if it clashes with another (a row against its siblings); book, move one",
-  sql: BOOKINGS,
+  tables: BOOKINGS[0],
+  sql: BOOKINGS[1],
   seed(db, n) {
     people(db, n);
     const book = db.query(`insert into booking (space, by, starts, ends) values (?, ?, ?, ?)`);
@@ -269,7 +285,8 @@ const bookings: Pattern = {
 const reminders: Pattern = {
   name: "reminders, each their own",
   is: "my reminders, each saying if it is due (it reads the clock); add one, and take it away",
-  sql: REMINDERS,
+  tables: REMINDERS[0],
+  sql: REMINDERS[1],
   seed(db, n) {
     people(db, n);
     const add = db.query(`insert into reminder (member, due, text) values (?, ?, ?)`);
@@ -299,11 +316,11 @@ const reminders: Pattern = {
 const team: Pattern = {
   name: "a team below me",
   is: "everyone below me in a tree of bosses (a recursive view, as Northwind's below); retitle someone, move them",
-  sql: `
+  tables: `
 create table if not exists staff (member integer primary key references member, boss integer references staff,
   title text not null default '');
-create index if not exists staff_boss on staff (boss);
-
+create index if not exists staff_boss on staff (boss);`,
+  sql: `
 create view below (boss, member) as
 with recursive b (boss, member) as (
   select member, member from staff union all select b.boss, s.member from b join staff s on s.boss = b.member)
@@ -339,7 +356,8 @@ end;`,
 const search: Pattern = {
   name: "search, each their own words",
   is: "notes everyone reads, found by SQLite's full-text index (FTS5) for the words each person last asked; ask again, add a note",
-  sql: SEARCH,
+  tables: SEARCH[0],
+  sql: SEARCH[1],
   seed(db, n) {
     people(db, n);
     const words = ["kyoto", "osaka", "train", "temple", "noodle", "garden", "market", "river"];

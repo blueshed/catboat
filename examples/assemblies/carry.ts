@@ -39,7 +39,7 @@ const readStepped = (store: Database) =>
   store
     .query<{ name: string }, []>(
       `select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
-       where a.approved is not null and c.name glob '*.step.sql' and c.code <> '' order by a.turn, c.name`,
+       where a.approved is not null and c.name glob '*.migration.sql' and c.code <> '' order by a.version, c.name`,
     )
     .all()
     .map((c) => c.name);
@@ -73,7 +73,7 @@ export async function out(file: string, folder: string) {
   );
   if (steps.length)
     throw new Error(
-      `its code was made with steps (${steps.join(", ")}), each run once on the tables as they stood: it can't be carried as files`,
+      `its code was made with migrations (${steps.join(", ")}), each run once on the tables as they stood: it can't be carried as files`,
     );
   await mkdir(folder, { recursive: true });
   for (const [name, text] of Object.entries(code)) await Bun.write(join(folder, name), text);

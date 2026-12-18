@@ -28,17 +28,17 @@ const as = (who: number, doc: string, kind: string, fields: object | null, key?:
 };
 /** A doc's things of a kind, as who reads it. */
 const read = (who: number, doc: string, kind: string) => s.read(who, doc).filter((t) => t.kind === kind);
-const tried = (key: number) =>
-  db.query<{ tried: string }, [number]>(`select tried from catboat_assembly where id = ?`).get(key);
+const tested = (key: number) =>
+  db.query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`).get(key);
 
 beforeAll(async () => {
   for (const name of PATTERNS) {
     const { key } = (JSON.parse(await write(`${at}${writer}`, name)) as { key: number }[])[0]!;
-    await until(() => tried(key)?.tried, `${name} tried`);
-    expect(tried(key)!.tried).toStartWith("It runs on a copy of the store, and a start after it. No row is lost.");
+    await until(() => tested(key)?.tested, `${name} tested`);
+    expect(tested(key)!.tested).toStartWith("It runs on a copy of the store, and a start after it. No row is lost.");
     // each written and approved in turn, on the app as it is
-    const { turn } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as { turn: number };
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: 1, seen: turn } });
+    const { version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as { version: number };
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version } } });
   }
   s.close(1, ["assemblies"]);
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
@@ -56,7 +56,7 @@ afterAll(async () => {
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
   const live = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
   for (const name of PATTERNS) expect(live.map((l) => l.name)).toContain(`${name}.sql`);
-  const told = s.read(1, "skill").map((t) => t.key);
+  const told = s.read(1, "instructions").map((t) => t.key);
   expect(told).toEqual([...PATTERNS]);
   // written again, a pattern's words take the place of its own, beside the rest
   const again = await assembly(
@@ -64,11 +64,11 @@ test("each stands beside the others, and what an agent is told has the words of 
     db
       .query<{ code: string }, []>(
         `select code from catboat_assembly_code c
-    join catboat_assembly_live l on l.assembly = c.assembly and l.name = c.name where c.name = 'skill.sql'`,
+    join catboat_assembly_live l on l.assembly = c.assembly and l.name = c.name where c.name = 'instructions.sql'`,
       )
       .get()!.code,
   );
-  expect(again.code["skill.sql"]!.match(/'a-word'/g)).toHaveLength(8);
+  expect(again.code["instructions.sql"]!.match(/'a-word'/g)).toHaveLength(8);
   expect(await write(`${at}${writer}`, "calendar").catch((e: Error) => e.message)).toBe(
     "say one of chat, inbox, poll, board, bookings, reminders, search, dungeon",
   );

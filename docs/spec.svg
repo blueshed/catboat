@@ -93,19 +93,19 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="590">The app as it stands</text>
 <text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">265 271 288</text>
+<text class="n" x="137.5" y="632">271 288</text>
 </g>
 <path class="a" d="M245 616 H255" marker-end="url(#h)"/>
 <g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="370.5" y="590">The assembly</text>
 <text class="s" x="370.5" y="610">2 · assembly</text>
-<text class="n" x="370.5" y="632">268 269</text>
+<text class="n" x="370.5" y="632">none open</text>
 </g>
 <path class="a" d="M478 616 H488" marker-end="url(#h)"/>
 <g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="590">The trial</text>
 <text class="s" x="603.5" y="610">3 · trial</text>
-<text class="n" x="603.5" y="632">270 273</text>
+<text class="n" x="603.5" y="632">none open</text>
 </g>
 <path class="a" d="M711 616 H721" marker-end="url(#h)"/>
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
@@ -117,7 +117,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="736">The approval</text>
 <text class="s" x="137.5" y="756">5 · approve</text>
-<text class="n" x="137.5" y="778">287</text>
+<text class="n" x="137.5" y="778">none open</text>
 </g>
 <path class="a" d="M245 762 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>

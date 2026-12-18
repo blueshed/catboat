@@ -180,9 +180,8 @@ catboat.define(
       this.attributeChangedCallback();
     }
     attributeChangedCallback() {
-      const said = this.getAttribute("scripts");
-      if (!this.isConnected || said == null) return;
-      plan = JSON.parse(said);
+      if (!this.isConnected) return;
+      plan = JSON.parse(this.getAttribute("scripts") ?? "[]");
       settle();
     }
   },

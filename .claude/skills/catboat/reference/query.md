@@ -19,7 +19,7 @@ In catboat's repository, shown working in `examples/northwind/northwind.sql`. Th
 - **Persistent views and triggers only:** every-start SQL (string or callback) may contain only top-level persistent
   `create`/`drop` statements for views and triggers. Tables, indexes, temp views or triggers, `alter table`, and DML
   (`insert`/`update`/`delete`) are refused at startup — put them in run-once migrations (`forward(db)` for static
-  apps, e.g. `lists.tables.sql`; `.step.sql` for assemblies).
+  apps, e.g. `lists.tables.sql`; `.migration.sql` for assemblies).
 - catboat drops every view and trigger before this file runs, so define each again here without `drop view/trigger if exists`
   (an undone assembly's go with it). Tables and their rows stay.
 - **Reserved names:** internal catboat tables, views, triggers and indexes use the `catboat_` prefix (`catboat_forward`,

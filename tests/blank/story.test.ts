@@ -40,13 +40,13 @@ const again = () =>
 /** An assembly written through the door is answered before it is tried: read again a moment after, as an agent
  * does, it says what it did. */
 async function tried(told: string) {
-  type Said = { key: number; fields: { tried: string | null } };
+  type Said = { key: number; fields: { tested: string | null } };
   const [written] = JSON.parse(told) as [Said];
-  expect(written.fields.tried).toBeNull();
+  expect(written.fields.tested).toBeNull();
   for (let i = 0; i < 200; i++) {
     const got = (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find(
       (a) => a.key === written.key,
-    )?.fields.tried;
+    )?.fields.tested;
     if (got != null) return got;
     await Bun.sleep(5);
   }
@@ -84,7 +84,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   expect(s.list(1)).toEqual(["code", "members"]);
   $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
-  expect($("#no").textContent).toBe("code is named as lists.sql, aisles.step.sql, an-item.js or lists.css");
+  expect($("#no").textContent).toBe("code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css");
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
   await until(() => !$("#start").hidden, "the way in");
   expect($("#start-add").textContent).toBe(`claude mcp add --transport http blank ${door}`);
@@ -118,9 +118,9 @@ test("lists is written through the door in one call, and is on nobody's page unt
   await expect(tasks(door)).rejects.toThrow("there are no lists to put tasks beside");
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual([
-    "lists.step.sql",
+    "lists.migration.sql",
     "lists.sql",
-    "skill.sql",
+    "instructions.sql",
     "lists.css",
     "a-list.js",
     "the-list.js",
@@ -129,8 +129,8 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "home-page.js",
   ]);
   // what an agent is told of lists is all of lists' own words, its quoted names and examples with it: its
-  // migration's skill doc
-  expect(said(code["skill.sql"])).toEqual([["lists", words]]);
+  // instructions doc
+  expect(said(code["instructions.sql"])).toEqual([["lists", words]]);
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
@@ -143,7 +143,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   ]);
   expect(db.query(`select 1 from sqlite_master where name = 'catboat_trail'`).get()).toBeNull();
   expect($("#new-list")).toBeNull();
-  await until(() => part($("an-assembly"), "tried").textContent, "tried on page");
+  await until(() => part($("an-assembly"), "tested").textContent, "tested on page");
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);
@@ -156,12 +156,12 @@ test("lists is written through the door in one call, and is on nobody's page unt
     { try: 1, doc: "code", kind: "a-migration" },
   ]);
   removeEventListener("try", hear);
-  expect(part($("an-assembly"), "tried").textContent).toStartWith(
+  expect(part($("an-assembly"), "tested").textContent).toStartWith(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share. Its doc views",
   );
   // its SQL isn't everyone's yet: nothing of lists is kept, or said, until it is approved
   expect(db.query(`select 1 from sqlite_master where name = 'list'`).get()).toBeNull();
-  expect(await agent("read_skill", {})).not.toContain("Lists, shared by their maker.");
+  expect(await agent("read_instructions", {})).not.toContain("Lists, shared by their maker.");
 });
 
 test("nobody else has it, and nothing of it is kept, until the first member approves; then everyone has it", async () => {
@@ -173,12 +173,17 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
   expect($("#assemblies > an-assembly").getAttribute("approves")).toBe("1");
-  expect(() => s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toThrow(
-    "what is everyone's is approved by Root",
-  );
-  expect(await agent("edit_thing", { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approved: 1 } })).toBe(
-    "approving is a person's",
-  );
+  expect(() =>
+    s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approve: { draft: 1, version: 0 } } }),
+  ).toThrow("what is everyone's is approved by Root");
+  expect(
+    await agent("edit_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: 1,
+      fields: { approve: { draft: 1, version: 0 } },
+    }),
+  ).toBe("approving is a person's");
 
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   part($("#assemblies > an-assembly"), "approve").click();
@@ -189,7 +194,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // and what it says it does is said on the page, as a notice, at its top (todo 51)
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
-  expect(await agent("read_skill", {})).toContain("Lists, shared by their maker.");
+  expect(await agent("read_instructions", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
   type($<HTMLInputElement>("#new-list"), "Shopping");
   await until(() => $("#lists > a-list"), "the list");
@@ -289,12 +294,12 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // tasks say their own docs: lists' SQL is not touched
   const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];
   const code = (id: string) => kept.find((v) => v.key === id)!.fields.code;
-  const rewritten = assembly(code("skill.sql"), code("tasks.sql")).code;
+  const rewritten = assembly(code("instructions.sql"), code("tasks.sql")).code;
   expect(rewritten).not.toHaveProperty("lists.sql");
-  // nor lists' page: tasks' own script puts its places beside it; and written again, the skill doc has tasks'
+  // nor lists' page: tasks' own script puts its places beside it; and written again, the instructions doc has tasks'
   // words once
   expect(rewritten).not.toHaveProperty("home-page.js");
-  expect(said(rewritten["skill.sql"]).map(([name]) => name)).toEqual(["lists", "tasks"]);
+  expect(said(rewritten["instructions.sql"]).map(([name]) => name)).toEqual(["lists", "tasks"]);
   // an open task leads back to the wall at any width: the column has each task, but not the wall, and
   // page.css shows a place's way back only on a narrow page
   expect(rewritten["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
@@ -303,7 +308,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     () => !$("#assemblies > an-assembly") && $("#the-task")?.getAttribute("doc") === "",
     "tasks, approved, and run",
   );
-  expect(await agent("read_skill", {})).toContain("Tasks, kept to be done again");
+  expect(await agent("read_instructions", {})).toContain("Tasks, kept to be done again");
   // lists and tasks share the column; with nothing open, the wall stands beside it
   expect([...$("nav").querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
   location.hash = "";
@@ -507,8 +512,8 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   const ask = async (pass = "") => (await asked(pass)).status;
   const named = `attachment; filename="Autumn term.pdf"; filename*=UTF-8''Autumn%20term.pdf`;
   const code = {
+    "library.migration.sql": `create table if not exists resource (id integer primary key, file, name);`,
     "library.sql": `
-      create table if not exists resource (id integer primary key, file, name);
       create view doc_library (who, doc, kind, key, fields) as
       select m.id, 'library', 'a-resource', r.id, json_object('file', r.file, 'name', r.name)
         from resource r join member m;
@@ -544,7 +549,12 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   while ((await ask(pass)) !== 401) await Bun.sleep(5);
 
   // approved, a leaflet a member puts there is anyone's, whatever they come with; taken away, it is nobody's
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: fields.version, seen: fields.turn } });
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    key,
+    fields: { approve: { draft: fields.draft, version: fields.version } },
+  });
   expect(await ask()).toBe(401);
   s.write(1, { doc: "library", kind: "a-resource", fields: { file, name: "Autumn term" } });
   expect((await asked()).headers.get("content-disposition")).toBe(named);

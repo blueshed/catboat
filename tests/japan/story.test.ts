@@ -150,10 +150,10 @@ test("agent at the MCP door reads skill, adds a card live, and sees no pocket li
     });
     return ((await res.json()) as any).result.content[0].text as string;
   };
-  const skill = await call("read_skill", {});
-  expect(skill).toContain("Day in Kyoto");
-  expect(skill).toContain("Osaka Harbour Ferry Loop");
-  expect(skill).toContain("mode` is one of `see`, `bike`");
+  const instructions = await call("read_instructions", {});
+  expect(instructions).toContain("Day in Kyoto");
+  expect(instructions).toContain("Osaka Harbour Ferry Loop");
+  expect(instructions).toContain("mode` is one of `see`, `bike`");
 
   const deck = JSON.parse(await call("read_doc", { doc: "deck/1" })) as {
     kind: string;

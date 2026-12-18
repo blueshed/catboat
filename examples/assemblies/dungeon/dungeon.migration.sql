@@ -1,6 +1,5 @@
--- Where the dungeon begins, put in once, when it is approved: its chambers, its squares and what stands on them,
+-- Where the dungeon begins, put in once, when it is approved: its tables, chambers, squares and what stands on them,
 -- kept as they start (`start_square`, `start_piece`), and the board made from them. Beginning again reads them too.
--- Its tables are made here first, as `dungeon.sql` makes them, for this runs before it.
 create table if not exists chamber (id integer primary key, name text not null, x1 integer not null,
   y1 integer not null, x2 integer not null, y2 integer not null, lore text not null);
 create table if not exists start_square (x integer not null, y integer not null, ground text not null,
@@ -16,9 +15,18 @@ create table if not exists piece (id integer primary key, what text not null, na
   y integer not null, hp integer not null, max_hp integer not null, atk integer not null default 0,
   vision integer not null default 3, keys integer not null default 0, gold integer not null default 0,
   unseen integer not null default 0);
+create index if not exists piece_at on piece (x, y);
+create table if not exists seen (member integer not null references member on delete cascade,
+  x integer not null, y integer not null, primary key (member, x, y)) without rowid;
 create table if not exists line (id integer primary key, at text not null default (strftime('%H:%M', 'now')),
   by integer references member on delete set null, to_member integer references member on delete cascade,
   to_master integer not null default 0, tone text not null default 'event', text text not null);
+
+-- What a person asks of the game, each a row while it is done: a step, a blow, a hand up. Their triggers read
+-- what was asked once, as columns, and take the row away when it is done.
+create table if not exists stride (member integer not null, piece integer not null, x integer, y integer);
+create table if not exists blow (member integer not null, at integer, hurt integer not null);
+create table if not exists hand (member integer not null, at integer);
 
 insert or ignore into chamber (id, name, x1, y1, x2, y2, lore) values
   (1, 'Entry Hall', 1, 1, 4, 4, 'Worn stairs come down into a torchlit hall. Two oak doors lead on.'),

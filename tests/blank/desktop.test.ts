@@ -17,14 +17,14 @@ test("I gain Count words while writing a note and find it once when I return", a
     const code = await read(import.meta.dir + "/../../examples/assemblies/" + name);
     s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
     const draft = () => s.read(1, "assemblies")[0]!;
-    await until(() => draft()?.fields?.tried, "store trial for " + name);
+    await until(() => draft()?.fields?.tested, "store trial for " + name);
     const { key, fields } = draft();
     if (!fields) throw Error("Missing draft for " + name);
     s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key,
-      fields: { approved: fields.version, seen: fields.turn },
+      fields: { approve: { draft: fields.draft, version: fields.version } },
     });
   }
   const note = () => document.querySelector<HTMLTextAreaElement>("home-page textarea")!;

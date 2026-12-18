@@ -523,10 +523,10 @@ sequenceDiagram
   participant Fr as Sandboxed Frame (opaque origin)
   participant Live as Live SQLite DB
 
-  Ag->>S: add_thing(assemblies, { says, code: { *.step.sql, *.sql, *.css, *.js, ... } })
+  Ag->>S: add_thing(assemblies, { says, code: { *.migration.sql, *.sql, *.css, *.js, ... } })
   S->>Live: Store assembly + its code
-  S->>Mem: Copy DB (links scrubbed) -> parse *.js, run migration, restart check, row diff
-  S->>Live: Save tried report
+  S->>Mem: Copy DB (links scrubbed) -> parse *.js, run migrations, remake views/triggers, restart check, row & instructions diff
+  S->>Live: Save tested report & fails (0/1)
   S-->>Hu: Assemblies menu updates live
 
   Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandboxed iframe)
@@ -535,11 +535,11 @@ sequenceDiagram
   S-->>Fr: Stream docs + { opened: 1 }
   Fr->>Hu: Report "It runs on the page." (or runtime errors)
 
-  Hu->>S: Click "Approve" -> { approved: version, seen: turn }
-  Note over S,Live: Refused if agent, stale version or turn, untried on a turn moved past, failed tried, or combined with edit
-  S->>Live: Single TX: approve + *.step.sql + remake SQL views & triggers + FK check
-  S->>Live: Re-run tried on remaining pending assemblies
-  S-->>Hu: Live pages update; door skill updates
+  Hu->>S: Click "Approve" -> { approve: { draft, version } }
+  Note over S,Live: Refused if agent, stale draft or version, untried on a version moved past, pending/failed test, or combined with edit
+  S->>Live: Single TX: approve + *.migration.sql + remake SQL views & triggers + FK check
+  S->>Live: Re-run tests on remaining pending assemblies
+  S-->>Hu: Live pages update; door instructions update
 ```
 
 SQL can't change a store's shape from within a write, so catboat lets a module act around one
@@ -584,15 +584,15 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 `src/door.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
 requests. Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
-`remove_thing`, and `read_skill`. A write answers what changed in that doc, and every open
+`remove_thing`, and `read_instructions`. A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.
 
-The skill an agent reads is `src/door.md`, served by the door's `read_skill`. An app adds its own
+The instructions an agent reads are `src/door.md`, served by the door's `read_instructions`. An app adds its own
 words about its docs: `door(s, words)`. What is written for the member the link stands for is a
-doc of its SQL, `skill`, read as that member reads it (each thing's `text`) and given first: the agent is
+doc of its SQL, `instructions` (`doc_instructions`), read as that member reads it (each thing's `text`) and given first: the agent is
 told whom it works for and what they may do, not what someone might. A server may also give references by name,
-`door(s, { said, named })`, each listed in `read_skill`'s first answer by its first `#` heading and read whole with
-`read_skill` (`{"name": "…"}`). Blank keeps `src/assemblies.md` in that first answer and lists `modelling`, `query`,
+`door(s, { said, named })`, each listed in `read_instructions`'s first answer by its first `#` heading and read whole with
+`read_instructions` (`{"name": "…"}`). Blank keeps `src/assemblies.md` in that first answer and lists `modelling`, `query`,
 `writes`, `elements`, `page` and `patterns` by name, so an app's own words fit beside it.
 
 ## Routes

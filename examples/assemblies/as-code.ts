@@ -1,6 +1,6 @@
 // What the blank page's assemblies hold, as code: a page is a web component (`home-page.js` is the page at `/`,
 // `customer-page.js` the page at `/customer`), drawing its html and running its script once it has; and what
-// an agent is told of the app is the migration's `skill` doc, each assembly's words a thing of it, written so that
+// an agent is told of the app is the `instructions` doc, each assembly's words a thing of it, written so that
 // another assembly can read it back and put its own beside it, as tasks does beside lists.
 import { IMPORT } from "catboat/script";
 
@@ -39,21 +39,21 @@ export function page(tag: string, html: string, js = "") {
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-/** The `skill` doc, as a migration says it: each name's words, in order, to whoever asks. */
-export function skill(words: [string, string][]) {
+/** The `instructions` doc, as SQL says it: each name's words, in order, to whoever asks. */
+export function instructions(words: [string, string][]) {
   return [
-    "-- skill: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
-    "create view doc_skill (who, doc, kind, key, fields) as",
+    "-- instructions: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
+    "create view doc_instructions (who, doc, kind, key, fields) as",
     words
       .map(
         ([name, text]) =>
-          `select a.who, 'skill', 'a-word', ${quote(name)}, json_object('text', ${quote(text)}) from asks a`,
+          `select a.who, 'instructions', 'a-word', ${quote(name)}, json_object('text', ${quote(text)}) from asks a`,
       )
       .join("\nunion all\n") + ";",
   ].join("\n");
 }
 
-/** The words a `skill` doc of `skill()`'s says, by name, in order. */
+/** The words an `instructions` doc of `instructions()`'s says, by name, in order. */
 export const words = (sql = ""): [string, string][] =>
   [...sql.matchAll(/'a-word', '([^']*)', json_object\('text', '((?:[^']|'')*)'\)/g)].map((m) => [
     m[1]!,

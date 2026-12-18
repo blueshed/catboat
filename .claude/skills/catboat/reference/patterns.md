@@ -51,11 +51,11 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
 
 ## What is said once
 
-- Rows put in once, as a starting board, are a step: `<name>.step.sql`, run once when the assembly is approved.
-  Not the migration, which runs at every start, guarded by what happens to be there. The step runs before the
-  migration, so it makes the tables it fills first (`create table if not exists`, said as the migration says them).
-- A board that can begin again reads where it begins from one table (`start`), which the step fills, so the step
-  and the reset say it once between them.
+- Tables, indexes and rows put in once, as a starting board, are a migration: `<name>.migration.sql`, run once when the
+  assembly is approved, before views and triggers (`<name>.sql`, which holds only views and triggers and runs at every
+  start).
+- A board that can begin again reads where it begins from one table (`start`), which the migration fills, so the
+  migration and the reset say it once between them.
 - What several branches or triggers ask alike (who sees which square) is a view of its own, `sight (member, x, y)`,
   joined where it is needed.
 - A log that grows is said as its last 50 in the view, by the 50th id from the end:

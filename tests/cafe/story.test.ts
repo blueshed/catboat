@@ -68,7 +68,7 @@ function start() {
       const { result, error } = (await res.json()) as any;
       if (error) return { no: error.message };
       const text = result.content[0].text;
-      return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+      return result.isError ? { no: text } : name === "read_instructions" ? text : JSON.parse(text);
     };
   }
 
@@ -394,7 +394,7 @@ test("12: Ana's agent rings in an order through the door, and its write to fire 
   const link = await ana.say({ doc: "members", kind: "a-link", fields: { name: "till-bot" } });
   const bot = agent(link.fields!.path);
 
-  expect(await bot("read_skill")).toContain("The café: front of house, kitchen");
+  expect(await bot("read_instructions")).toContain("The café: front of house, kitchen");
   expect(await bot("list_docs")).toEqual(expect.arrayContaining(["menu", "members"]));
   expect(await bot("list_docs")).not.toContain("kitchen");
 

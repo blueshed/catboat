@@ -5,6 +5,29 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 6 of 0.4.0 (todos 265, 268, 269, 270, 273, 287 fixed; stored names part of 253, retained SQL part of 288, and
+  single-binary trial worker part of 293):
+  - Assemblies now use `draft`, `version`, `tested`, `fails` (`null` pending, `0` passed, `1` failed), `seen`,
+    `*.migration.sql`, `instructions.sql`, `{ approve: { draft, version } }` (rejecting omitted, `null`, non-object,
+    stale, behind, pending, failed, or edit-combined writes), and `{ revert: 1 }` (rejecting non-1 or combined code).
+  - `doc_assemblies` returns `code` and `replaces` as real JSON objects and `a-plan` returns `scripts` as a real JSON
+    array, giving read-write symmetry (`{ code: read.fields.code }` is unchanged, single-file edits merge, `null` drops
+    a file from the draft, `""` removes a live file on approval).
+  - Renamed MCP tool `read_skill` to `read_instructions` and doc `skill` (`doc_skill`) to `instructions`
+    (`doc_instructions`) across core, examples, tests, docs, and skills.
+  - Removed the transitional `retained` bypass in `src/sql.ts` and enforced per-file `remade()` validation on every
+    live assembly `*.sql` file in both trials and approvals (review 053, finding 6); split all example assembly tables
+    and indexes into `*.migration.sql` files.
+  - Extracted shared trial, guard, and upgrade logic into `src/assembly-sql.ts` (`src/try.ts` is now a 5-line
+    entrypoint), replaced manual timeout kills with native `Bun.spawn` `timeout` + `SIGKILL`, added single-binary
+    `CATBOAT_TRIAL=1` trial worker support (`/$bunfs/`), scoped `health()` in trials to app doc views and modified
+    built-ins (omitting unmodified built-in noise), and added safe lost-instructions reporting (`instructions no longer
+says: ...`, redacting non-literal keys).
+  - Added atomic `upgradeRetained()` migration for 0.3.16 stores: pre-flight scans every live, waiting, and
+    historical/revert-reachable assembly before mutating, refusing filename collisions, retired 0.3.x SQL (`member_link`,
+    `link (..., label)`, `member_links.label`, `doc_skill`, etc.), and unclassified DDL with an actionable report, while
+    splitting proven `create [unique] table/index if not exists` statements and renaming `*.step.sql` / `skill.sql`.
+  - Recorded the multi-view `doc_instructions` alternative in `docs/deferred.md` (O).
 - Review 053 (`feedback/053-e0133f1.md`, `diff` lens on stage 5): findings 1–5 and 7 mended (finding 6's per-file
   assembly boundary tracked on open todo 265 for stage 6). Japan and Northwind now distinguish an existing store
   (including an empty one whose starter rows were deleted) from a new store before creating tables, atomically

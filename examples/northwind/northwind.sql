@@ -202,10 +202,10 @@ select * from (
   order by substr(o.ordered, 1, 7) desc, min(o.taken_by)
 );
 
-create view doc_skill (who, doc, kind, key, fields) as
--- skill: what an agent at the door is told of whom it works for, and what only they may do (before Northwind's
+create view doc_instructions (who, doc, kind, key, fields) as
+-- instructions: what an agent at the door is told of whom it works for, and what only they may do (before Northwind's
 -- words for everyone, northwind.md)
-select u.who, 'skill', 'a-word', 1, json_object('text',
+select u.who, 'instructions', 'a-word', 1, json_object('text',
   'You work at Northwind, a trading company''s order desk: it sells food and drink to shops and restaurants. You ' ||
   'work there for ' || e.first || ' ' || e.last || ', ' || e.title || ' (`employee/' || e.id || '`). What you do ' ||
   'is done as ' || e.first || ': an order you take is taken by ' || e.first || ' ' || e.last || ', and you are ' ||
@@ -229,7 +229,7 @@ select u.who, 'skill', 'a-word', 1, json_object('text',
   iif(u.top, ' And they say who reports to whom.', ''))
 from us u join employee e on e.id = u.employee left join employee r on r.id = e.reports_to
 union all
-select u.who, 'skill', 'a-word', 2, json_object('text',
+select u.who, 'instructions', 'a-word', 2, json_object('text',
   '**Keep products.** `edit_thing` a `the-product` on `product/<id>`: `price` in cents, `stock`, `discontinued` ' ||
   '(`1` or `0`) and `supplier`, an `a-supplier`''s id (its `suppliers` says each, as [id, name]). Add one: `add_thing {"doc": "products", "kind": "a-product", "fields": {"name": "Earl Grey", ' ||
   '"category": 1}}`, where `category` is an `a-category`''s id.' || char(10, 10) ||
@@ -237,7 +237,7 @@ select u.who, 'skill', 'a-word', 2, json_object('text',
   '`the-supplier` on `supplier/<id>` for their details.')
 from us u where u.boss
 union all
-select u.who, 'skill', 'a-word', 3, json_object('text',
+select u.who, 'instructions', 'a-word', 3, json_object('text',
   '**Say who reports to whom.** `edit_thing` a `the-employee` on `employee/<id>` with `reports_to`, the id of ' ||
   'their new boss. Everyone but the VP reports to someone.')
 from us u where u.top;

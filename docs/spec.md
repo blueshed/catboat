@@ -235,42 +235,49 @@ order it imports them, and each once.
 ### 2. The assembly
 
 An assembly is what the app grows by. Chiefly, it migrates the store, adds a web component or several, and adds a
-description of the change to the `skill` doc, so that agents understand it; it may bring styles too. Each is held
-by its name:
+description of the change to the `instructions` doc, so that agents understand it; it may bring styles too. Each is
+held by its name:
 
-- **its migration**, its SQL: what is said and what a write means (`lists.sql`, run at every start), and its steps
-  (`aisles.step.sql`, each run once). Its description of the change is a thing of the `skill` doc it says, which an
-  agent at the door reads as the one who asks reads it (runtime 2).
+- **its SQL**: views and triggers (`lists.sql`, run at every start, validated per file so tables, indexes and DML are
+  refused there), and its run-once migrations (`aisles.migration.sql`, each run once when approved). Its description of
+  the change is a thing of the `instructions` doc (`doc_instructions`), which an agent at the door reads as the one who
+  asks reads it (runtime 2).
 - **a web component** (`an-item.js`), a script, which may import another of the app's. A page is a web component:
   the page at a path places the element named for it (`home-page` at `/`, `customer-page` at `/customer`), and the
   web component that defines it draws what the page holds.
 - **a style** (`lists.css`), for how the page looks.
 
 It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it, and
-the app's turn it was written against (the last turn approved, 0 on blank). It is known by a number never given
-to another, though it is taken away. Written again, it is the same assembly, a version on, written against the app
+the app's version it was written against (the last version approved, 0 on blank). It is known by a number never given
+to another, though it is taken away. Its `code` and `replaces` are real JSON objects (`a-plan`'s `scripts` a real JSON
+array): writing back the `code` just read changes nothing, editing one file merges into `code`, and setting a file to
+`null` drops it from the draft. Written again, it is the same assembly, a `draft` on, written against the app
 as it is then; only whoever wrote it writes it again or takes it away. Beside it is said what it adds, replaces
 (and what the assembly it replaces says), takes away and runs once, and what of its names has changed since it was
 written. A name
 given nothing (`""`) is taken from what is everyone's when it is approved. It is on nobody's page until it is
-approved. The last assembly approved is taken back by an assembly that puts back what was everyone's before it,
-each name where it stood, approved as any is; what its steps made of the tables stays. There is none to take back until one is approved,
-and one that had only steps is not taken back.
+approved. The last assembly approved is reverted (`{"revert": 1}`) by an assembly that puts back what was everyone's
+before it, each name where it stood, approved as any is; what its migrations made of the tables stays. There is none
+to revert until one is approved, and one that had only migrations is not reverted.
 
 ### 3. The trial
 
-Each version whose code is new is tried on a copy of the store once its write is answered, with no link that
-opens anything there: made everyone's as approving it would, then started again. What it did is told as any change
-is, and until then it isn't approved. What it did is said beside it (`tried`): that it runs, or
-how it fails, in words; the rows each table lost or gained, and the tables new. It fails on a web component that
+Each draft whose code is new is tested on a copy of the store in an isolated child process once its write is answered,
+with no link that opens anything there: made everyone's as approving it would, then started again. What it did is told
+as any change is, and until then it isn't approved. What it did is said beside it (`tested`, with `fails` `null` while
+pending, `0` when passed, `1` when failed): that it runs, or how it fails, in words; the rows each table lost or
+gained, the tables new, and any `instructions` keys the assembly dropped (`instructions no longer says: …`, redacting
+non-literal keys). It fails on a web component that
 doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
-circle; on SQL that would reach a file beside the store or the server's SQLite, end its transaction, or leave a comment open (an approval refuses it too); on a thing a
+circle; on SQL that would reach a file beside the store or the server's SQLite, end its transaction, leave a comment
+open, or put non-view/trigger statements in live `.sql` (an approval refuses it too); on a thing a
 doc says twice differently; on a row pointing at one that isn't there; and where the store
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
 fail it. The copy seals by a secret of its own, so nothing sealed in the store opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
 twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105). It
-says too how each doc's query is asked (9), and fails on none of it: its parts, or why it is one; that it gives no
+says too how the app's doc views (and any built-in doc views the assembly modifies, omitting unmodified built-ins) are
+asked (9), and fails on none of it: its parts, or why it is one; that it gives no
 place; that it may read the clock; each table a part reads row by row to be asked for one doc; and what a write to each table costs on the
 copy, timed: the write, and asking again for one doc each part it reaches.
 
@@ -280,7 +287,7 @@ A person who asks sees the page as it would be with the assembly, in a frame wit
 own page. The frame's websocket is the page holding it, and the server answers it from a copy of the store of that
 page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
 copy; who's in is read there, and not written, and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
-or what failed, a doc refused included, and the order its web components ran in. The copy made, the store keeps that this person tried this version on the app's turn. Another
+or what failed, a doc refused included, and the order its web components ran in. The copy made, the store keeps that this person saw this `draft` on the app's `version` (`seen`). Another
 approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is
 answered no until it is tried again, on a copy of the app as it is. Written again while the frame is open, it is
 tried again so.
@@ -288,12 +295,13 @@ tried again so.
 ### 5. The approval
 
 Only a person approves, never an agent, and which person is the app's to say, by a view of its own (`approvers`). The
-approval names the version it was shown and the app's turn it was shown on: one written since is refused, as is one
-shown before another was approved, and one that failed its trial. One the app has moved past since it was written
-is approved only by a person who has tried it, in a frame, on the app as it is (4). Two approving on one turn, one
+approval writes `{ approve: { draft, version } }`, naming the draft it was shown and the app's version it was shown on:
+one written since is refused, as is one shown before another was approved, one not yet tested, one that failed its
+trial, or an approval combined with edits (`code`, `says`, `places`). One the app has moved past since it was written
+is approved only by a person who has tried it, in a frame, on the app as it is (4). Two approving on one version, one
 is approved and the other refused. In one
-transaction, its migration is run: its steps, each once and kept with its record, and its queries, triggers and
-rules made again. Its web components and styles become everyone's, in its turn. Any of it failing is a
+transaction, its migrations run, each once and kept with its record in `catboat_forward`, and its queries, triggers and
+rules are made again. Its web components and styles become everyone's, in its version. Any of it failing is a
 refusal in words, and none of it is done.
 
 ### 6. The app, again

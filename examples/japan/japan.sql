@@ -100,9 +100,9 @@ select * from (
   order by coalesce(c.day, '9999-99-99'), coalesce(c.start, '99:99'), d.id, c.id
 );
 
--- Doc 4: `skill` — dynamic context for an AI agent at the door, naming the current decks.
-create view doc_skill (who, doc, kind, key, fields) as
-select a.who, 'skill', 'a-word', 1, json_object('text',
+-- Doc 4: `instructions` — dynamic context for an AI agent at the door, naming the current decks.
+create view doc_instructions (who, doc, kind, key, fields) as
+select a.who, 'instructions', 'a-word', 1, json_object('text',
   'You are co-planning a trip to Japan as live card decks. Each deck (`deck/<id>`) is viewed simultaneously as a photo card deck, a day timeline, and an interactive map — your writes appear live on the human''s screen.' || char(10, 10) ||
   coalesce('Current decks:' || char(10) || (select group_concat(line, char(10)) from (
     select '- `deck/' || id || '` **' || name || '**' ||

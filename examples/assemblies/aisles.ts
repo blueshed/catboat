@@ -8,7 +8,7 @@
  * lists' SQL's end, an aisle's web component, and its look. What it changes of lists' own is changed here. */
 const own = async (name: string) => (await Bun.file(new URL(`aisles/${name}`, import.meta.url)).text()).trimEnd();
 const [STEP, END, AISLE, CSS] = await Promise.all(
-  ["aisles.step.sql", "lists-end.sql", "an-aisle.js", "aisles.css"].map(own),
+  ["aisles.migration.sql", "lists-end.sql", "an-aisle.js", "aisles.css"].map(own),
 );
 
 /** Put in, beside what is there: and what isn't there, said. */
@@ -50,7 +50,7 @@ select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, '
   return {
     says: "A list has aisles, and an aisle holds its items: an item is put in one by its name.",
     code: {
-      ...(again ? {} : { "aisles.step.sql": STEP! }),
+      ...(again ? {} : { "aisles.migration.sql": STEP! }),
       "lists.sql": sql,
       // an item's aisle, written beside it: a name puts it in that aisle, and nothing takes it out
       "an-item.js": [

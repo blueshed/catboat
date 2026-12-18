@@ -4,8 +4,8 @@ Your link is a member's: you see and may change what that member does, no more.
 
 ## Read first
 
-- `read_skill` ends with what this app says, and may list more, each with a name (`query`):
-  `read_skill` with `{"name": "query"}` reads that one. Read the one for what you're asked to do.
+- `read_instructions` ends with what this app says, and may list more, each with a name (`query`):
+  `read_instructions` with `{"name": "query"}` reads that one. Read the one for what you're asked to do.
 - `list_docs` names the docs you can read. A doc you can't read isn't there for you:
   `read_doc` of it answers `[]`, as an empty one does. A name that is no doc's is refused.
 - `read_doc` answers a doc's things. Each is a `kind`, a `key` and its `fields`:

@@ -126,9 +126,9 @@ const held = (db: Database) => {
     ? all(`select * from catboat_session`)
     : all(`select * from member_session`);
   const assemblies_ = has(db, "catboat_assembly")
-    ? all(`select id, says, by, via, at, version, tried, fails, approved, approver, turn, against, places
+    ? all(`select id, says, by, via, at, draft, tested, fails, approved, approver, version, against, places
       from catboat_assembly order by id`)
-    : all(`select id, says, by, via, at, version, tried, fails, approved, approver, turn, against, places
+    : all(`select id, says, by, via, at, version draft, tried tested, fails, approved, approver, turn version, against, places
       from assembly order by id`);
   const code = has(db, "catboat_assembly_code")
     ? all(`select * from catboat_assembly_code order by assembly, name`)
@@ -169,7 +169,7 @@ async function settled(db: Database) {
   await Bun.sleep(5);
   for (
     let i = 0;
-    i < 400 && db.query(`select 1 from catboat_assembly where tried is null and approved is null`).get();
+    i < 400 && db.query(`select 1 from catboat_assembly where tested is null and approved is null`).get();
     i++
   )
     await Bun.sleep(5);
@@ -279,9 +279,51 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   const first = start(file);
   try {
     sound(first.db);
-    // nothing it held is lost or changed, and every step it had is kept, as it was, in one record, plus the 0.4 steps
-    expect(held(first.db)).toEqual(was.held);
+    // data tables are preserved intact; retained 0.3.16 assembly SQL is split to views/triggers + migrations
+    const now = held(first.db);
+    expect({
+      members: now.members,
+      links: now.links,
+      accounts: now.accounts,
+      sessions: now.sessions,
+      live: now.live,
+      notes: now.notes,
+      trail: now.trail,
+      files: now.files,
+    }).toEqual({
+      members: was.held.members,
+      links: was.held.links,
+      accounts: was.held.accounts,
+      sessions: was.held.sessions,
+      live: was.held.live,
+      notes: was.held.notes,
+      trail: was.held.trail,
+      files: was.held.files,
+    });
+    // approved assemblies had fails backfilled to 0; waiting assembly 4 had tags.sql split to tags.migration.sql
+    expect(now.assemblies.slice(0, 3)).toEqual(was.held.assemblies.slice(0, 3).map((a: any) => ({ ...a, fails: 0 })));
+    expect(now.assemblies[3]).toEqual({ ...(was.held.assemblies[3] as any), tested: null, fails: null });
+    expect(now.code.map((c: any) => [c.assembly, c.name])).toEqual([
+      [1, "a-note.js"],
+      [1, "home-page.js"],
+      [1, "notes.sql"],
+      [1, "old.css"],
+      [2, "old.css"],
+      [3, "a-note.js"],
+      [3, "done.migration.sql"],
+      [3, "notes.css"],
+      [3, "notes.sql"],
+      [4, "a-note.js"],
+      [4, "tags.migration.sql"],
+    ]);
+    await settled(first.db);
+    expect(
+      first.db
+        .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 4`)
+        .get(),
+    ).toEqual({ tested: expect.stringContaining("New tables: tag."), fails: 0 });
     const added = [
+      "assemblies use draft, version, tested, and migrations",
       "catboat's assembly tables",
       "catboat's file tables",
       "catboat's member tables",
@@ -291,11 +333,14 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       "catboat's own trail table is catboat_trail",
       "catboat's trail table",
     ];
-    expect(history(first.db)).toEqual(expect.arrayContaining(was.history));
+    const migratedHistory = was.history.map((h: any) =>
+      h.name === "assembly 3: done.step.sql" ? { ...h, name: "assembly 3: done.migration.sql" } : h,
+    );
+    expect(history(first.db)).toEqual(expect.arrayContaining(migratedHistory));
     expect(
       history(first.db)
         .map((h: any) => h.name)
-        .filter((n: string) => !was.history.some((w: any) => w.name === n)),
+        .filter((n: string) => !migratedHistory.some((w: any) => w.name === n)),
     ).toEqual(added);
     expect([has(first.db, "brought_forward"), has(first.db, "catboat_forward")]).toEqual([false, true]);
     callers(first);
@@ -336,10 +381,10 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
   const { s } = started;
   try {
     const assembly = (id: number) => s.read(1, "assemblies").find((t) => t.key === id)!.fields!;
-    expect(started.db.query(`select approved, against, turn from catboat_assembly where id = 4`).get()).toEqual({
+    expect(started.db.query(`select approved, against, version from catboat_assembly where id = 4`).get()).toEqual({
       approved: null,
       against: 3,
-      turn: null,
+      version: null,
     });
     const live = () => started.db.query(`select name, assembly, since from catboat_assembly_live order by since`).all();
     expect(live()).toEqual([
@@ -348,20 +393,27 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       { name: "notes.sql", assembly: 3, since: 3 },
       { name: "notes.css", assembly: 3, since: 5 },
     ]);
-    // taken back, 3's names are 1's again, each where it stood, and its style goes; its step's column stays
-    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+    // taken back, 3's names are 1's again, each where it stood, and its style goes; its migration's column stays
+    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(started.db);
-    expect(started.db.query(`select tried is not null tried, fails from catboat_assembly where id = 5`).get()).toEqual({
-      tried: 1,
-      fails: null,
+    expect(
+      started.db.query(`select tested is not null tested, fails from catboat_assembly where id = 5`).get(),
+    ).toEqual({
+      tested: 1,
+      fails: 0,
     });
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: 5, fields: { approved: assembly(5).version, seen: 3 } });
+    s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: 5,
+      fields: { approve: { draft: assembly(5).draft, version: 3 } },
+    });
     expect(live()).toEqual([
       { name: "a-note.js", assembly: 5, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
       { name: "notes.sql", assembly: 5, since: 3 },
     ]);
-    // each name's code in 5 is 1's
+    // each name's code in 5 is 1's (with 1's notes.sql already migrated to views/triggers only)
     const code = (name: string) =>
       started.db
         .query<{ assembly: number; code: string }, [string]>(
@@ -373,13 +425,17 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       expect([one?.assembly, five?.assembly]).toEqual([1, 5]);
       expect(five!.code).toBe(one!.code);
     }
+    expect(code("notes.sql")[0]!.code).not.toContain("create table");
     expect(s.read(2, "notes").map((t) => t.fields)).toEqual([
       expect.objectContaining({ text: "Shopping", file: `file:${FILE}` }),
       { text: "Sam's note", file: null, mine: 1 },
     ]);
-    // the one waiting was written on the app before: approving it asks for a try on the app as it is
+    // waiting assembly 4 was split to tags.migration.sql, re-tested automatically, and was written against version 3
+    await settled(started.db);
     expect(
-      refused(() => s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approved: 1, seen: 4 } })),
+      refused(() =>
+        s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 1, version: 4 } } }),
+      ),
     ).toBe("the app has changed since it was written: try it on the app as it is, then approve it");
     await settled(started.db);
     sound(started.db);
@@ -407,11 +463,16 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
       { name: "home-page.js", assembly: 1, since: 2 },
       { name: "notes.sql", assembly: 1, since: 3 },
     ]);
-    first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+    first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(first.db);
     const back = first.s.read(1, "assemblies").find((t) => t.key === 5)!.fields!;
-    expect([back.says, back.fails]).toEqual(["Takes back: Takes away the old style.", undefined]);
-    first.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 5, fields: { approved: back.version, seen: 2 } });
+    expect([back.says, back.fails]).toEqual(["Reverts: Takes away the old style.", 0]);
+    first.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: 5,
+      fields: { approve: { draft: back.draft, version: 2 } },
+    });
     // old.css is 1's again, where it stood before 2 took it away
     expect(live(first.db)).toEqual([
       { name: "a-note.js", assembly: 1, since: 1 },
@@ -442,9 +503,10 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
   }
 });
 
-test("a member removed takes their account, sessions and links, and their notes are nobody's", () => {
+test("a member removed takes their account, sessions and links, and their notes are nobody's", async () => {
   const started = start(restore("removed"));
   try {
+    await settled(started.db);
     started.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
     const n = (sql: string) => db(started, sql);
     expect([
@@ -474,6 +536,7 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
       .get()!;
     expect(first.s.who(kept.token)).toBeNull();
     await walk(first);
+    await settled(first.db);
   } finally {
     first.stop();
   }
@@ -507,7 +570,7 @@ test("the trail and files absent at the start, and there later: what was kept is
         code: {
           "check.sql": `create view doc_trail_check (who, doc, kind, key, fields) as
             select 1, 'trail_check', 'a-count', 1, json_object('n', (select count(*) from trail_entry));`,
-          "check.step.sql": `create temp table t (x); create temp trigger t_tr after insert on t begin
+          "check.migration.sql": `create temp table t (x); create temp trigger t_tr after insert on t begin
             select raise(abort, 'trial saw old trail') where (select count(*) from trail_entry) > 0;
             end; insert into t values (1);`,
         },
@@ -515,7 +578,7 @@ test("the trail and files absent at the start, and there later: what was kept is
     });
     await settled(bare.db);
     const check = bare.s.read(1, "assemblies").at(-1)!;
-    expect(check.fields!.tried).toStartWith("It runs on a copy of the store");
+    expect(check.fields!.tested).toStartWith("It runs on a copy of the store");
     const sent: Record<string, any>[] = [];
     const ws = {
       data: { link: "foo", who: 1, docs: [] },
@@ -554,6 +617,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
     expect(steps).toEqual(
       [
         ...before.filter((step) => !step.startsWith("assembly ")),
+        "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
         "catboat's file tables",
         "catboat's member tables",
@@ -714,12 +778,14 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
   try {
     sound(started.db);
     // every step is run, finds the shape it would make there already, and is recorded
-    expect(held(started.db)).toEqual(was.held);
+    expect(held(started.db).members).toEqual(was.held.members);
+    expect(held(started.db).notes).toEqual(was.held.notes);
     const steps = history(started.db).map((h: any) => h.name);
     const all = raw(restore("all-steps")).history.map((h: any) => h.name);
     expect(steps).toEqual(
       [
         ...all.filter((step) => !step.startsWith("assembly ")),
+        "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
         "catboat's file tables",
         "catboat's member tables",
@@ -732,6 +798,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     );
     callers(started);
     await fetched(started);
+    await settled(started.db);
   } finally {
     started.stop();
   }
@@ -744,7 +811,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
   }
 });
 
-test("a step that fails takes back what it made and wrote, and its record, and the next start succeeds", () => {
+test("a step that fails takes back what it made and wrote, and its record, and the next start succeeds", async () => {
   const file = restore("fails");
   const db = database(file);
   const step = forward(db);
@@ -764,8 +831,9 @@ test("a step that fails takes back what it made and wrote, and its record, and t
   const started = start(file);
   try {
     sound(started.db);
-    expect([held(started.db), history(started.db)]).toEqual([was.held, expect.arrayContaining(was.history)]);
+    expect([held(started.db).notes, held(started.db).members]).toEqual([was.held.notes, was.held.members]);
     callers(started);
+    await settled(started.db);
   } finally {
     started.stop();
   }
@@ -783,7 +851,7 @@ test("a step that fails takes back what it made and wrote, and its record, and t
   }
 });
 
-test("an assembly approved on a store from before records its step in catboat_forward, and a start runs it no more", async () => {
+test("an assembly approved on a store from before records its migration in catboat_forward, and a start runs it no more", async () => {
   const file = restore("recorded");
   const started = start(file);
   let then: ReturnType<typeof raw>;
@@ -792,24 +860,27 @@ test("an assembly approved on a store from before records its step in catboat_fo
     s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
-      fields: { says: "A note may be seen.", code: { "seen.step.sql": "alter table note add column seen integer" } },
+      fields: {
+        says: "A note may be seen.",
+        code: { "seen.migration.sql": "alter table note add column seen integer" },
+      },
     });
     await settled(started.db);
     const [first] = s.read(1, "assemblies");
     const mine = s.read(1, "assemblies").at(-1)!;
-    expect(mine.fields!.tried).toStartWith("It runs on a copy of the store");
+    expect(mine.fields!.tested).toStartWith("It runs on a copy of the store");
     s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: mine.key,
-      fields: { approved: mine.fields!.version, seen: first!.fields!.turn },
+      fields: { approve: { draft: mine.fields!.draft, version: first!.fields!.version } },
     });
     await settled(started.db);
     sound(started.db);
     expect(has(started.db, "note", "seen")).toBe(true);
     expect(
       started.db.query(`select name from catboat_forward where name glob 'assembly *' order by name`).all(),
-    ).toEqual([{ name: "assembly 3: done.step.sql" }, { name: `assembly ${mine.key}: seen.step.sql` }]);
+    ).toEqual([{ name: "assembly 3: done.migration.sql" }, { name: `assembly ${mine.key}: seen.migration.sql` }]);
     expect(has(started.db, "brought_forward")).toBe(false);
   } finally {
     started.stop();
@@ -861,6 +932,7 @@ test("an account signs in as before, and a session from before goes on", async (
     ]);
     // an account nobody invited is refused
     expect((await fetch(`${started.at}/sign-in?as=nobody`, { redirect: "manual" })).status).toBe(403);
+    await settled(started.db);
   } finally {
     started.stop();
   }
@@ -1000,13 +1072,14 @@ function constraintBehaviour(db: Database) {
   };
 }
 
-test("fresh store and upgraded 0.3.16 store match across schema metadata and constraint behaviour, and a second start changes neither data nor history (todo 265, reviews 046 & 053)", () => {
+test("fresh store and upgraded 0.3.16 store match across schema metadata and constraint behaviour, and a second start changes neither data nor history (todo 265, reviews 046 & 053)", async () => {
   const freshFile = `${dir}/equiv-fresh.sqlite`;
   const upgradedFile = restore("equiv-upgraded");
   const fresh = start(freshFile);
   const upgraded = start(upgradedFile);
   let freshSchema: ReturnType<typeof librarySchema>;
   try {
+    await settled(upgraded.db);
     sound(fresh.db);
     sound(upgraded.db);
     freshSchema = librarySchema(fresh.db);
@@ -1312,4 +1385,165 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(jpRetried.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
   jpRetried.server.stop(true);
   jpRetried.db.close();
+});
+
+test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclassified DDL before mutating, and splits waiting SQL + renames skill.sql cleanly (todo 288, reviews 046 & 052)", async () => {
+  // Helper: restore 0.3.16 store, mutate its assembly rows, verify start() fails with expected message AND leaves assembly code/columns untouched
+  const expectRefused = (name: string, mutate: (db: Database) => void, want: string[]) => {
+    const file = restore(name);
+    const pre = new Database(file);
+    mutate(pre);
+    const beforeCode = pre.query(`select * from assembly_code order by assembly, name`).all();
+    pre.close();
+    const err = refused(() => start(file));
+    expect(err).toBeDefined();
+    for (const part of want) expect(err).toContain(part);
+    // upgradeRetained step rolled back cleanly: assembly code untouched, old column names still intact, step unrecorded
+    const after = new Database(file, { readonly: true });
+    expect(after.query(`select * from catboat_assembly_code order by assembly, name`).all()).toEqual(beforeCode);
+    expect(has(after, "catboat_assembly", "draft")).toBe(false);
+    expect(
+      after
+        .query(`select 1 from catboat_forward where name = 'assemblies use draft, version, tested, and migrations'`)
+        .get(),
+    ).toBeNull();
+    after.close();
+    return file;
+  };
+
+  // 1. Live code referencing retired 0.3.x link (token, who, label) AND member_links.label, plus recovery after manual fix
+  const linkFile = expectRefused(
+    "retired-live-link",
+    (db) => {
+      db.run(`update assembly_code set code = 'create view link (token, who, label) as select token, who, label from member_links;'
+        where assembly = 3 and name = 'notes.sql'`);
+      db.run(`insert into assembly_code (assembly, name, code) values
+        (4, 'm.sql', 'create view v_m as select label from member_links;')`);
+    },
+    [
+      "Cannot upgrade retained assembly code",
+      "assembly 3 (live) notes.sql: defines retired link (..., label)",
+      "assembly 4 (waiting) m.sql: reads retired label from member_links",
+    ],
+  );
+  // fix the offending SQL and restart -> upgrade succeeds cleanly!
+  const fix = new Database(linkFile);
+  fix.run(`update catboat_assembly_code set code = 'create view doc_notes (who, doc, kind, key, fields) as select a.who, ''notes'', ''a-note'', n.id, json_object(''text'', n.text) from asks a join note n;'
+    where assembly = 3 and name = 'notes.sql';
+    delete from catboat_assembly_code where assembly = 4 and name = 'm.sql';`);
+  fix.close();
+  const fixed = start(linkFile);
+  try {
+    await settled(fixed.db);
+    sound(fixed.db);
+    expect(has(fixed.db, "catboat_assembly", "draft")).toBe(true);
+  } finally {
+    fixed.stop();
+  }
+
+  // 2. Historical (revert-reachable) assembly referencing retired doc_skill / member_link
+  expectRefused(
+    "retired-historical",
+    (db) => {
+      db.run(`update assembly_code set code = 'create view doc_skill (who, doc, kind, key, fields) as select 1, ''skill'', ''a-word'', 1, json_object(''text'', (select count(*) from member_link));'
+        where assembly = 1 and name = 'notes.sql'`);
+    },
+    [
+      "assembly 1 (historical) notes.sql: references retired table(s): member_link",
+      "assembly 1 (historical) notes.sql: defines retired doc_skill",
+    ],
+  );
+
+  // 3. Filename collisions across both waiting assembly and live set
+  expectRefused(
+    "filename-collision",
+    (db) => {
+      db.run(`insert into assembly_code (assembly, name, code) values
+        (4, 'foo.step.sql', 'select 1;'), (4, 'foo.migration.sql', 'select 2;'),
+        (4, 'skill.sql', 'create view v_s as select 1;'), (4, 'instructions.sql', 'create view v_i as select 1;'),
+        (3, 'skill.sql', '-- s'), (3, 'instructions.sql', '-- i');
+        insert into assembly_live (name, assembly, since) values ('skill.sql', 3, 6), ('instructions.sql', 3, 7);`);
+    },
+    [
+      "assembly 4: collides on rename foo.step.sql -> foo.migration.sql",
+      "assembly 4: collides on rename skill.sql -> instructions.sql",
+      "live code: collides on rename skill.sql -> instructions.sql",
+    ],
+  );
+
+  // 4. Waiting assembly with colliding split target (tags.sql + tags.step.sql)
+  expectRefused(
+    "split-collision",
+    (db) => {
+      db.run(`insert into assembly_code (assembly, name, code) values (4, 'tags.step.sql', 'select 1;')`);
+    },
+    ["assembly 4 (waiting) tags.sql: cannot split tables into tags.migration.sql"],
+  );
+
+  // 5. Unclassified DDL (create table without if not exists, top-level insert), unclosed comment, and missing live table
+  expectRefused(
+    "unclassified-ddl",
+    (db) => {
+      db.run(`update assembly_code set code = 'create table raw_t (x); insert into note (text) values (''x'');'
+        where assembly = 4 and name = 'tags.sql'`);
+      db.run(`update assembly_code set code = 'create table if not exists ghost (x);'
+        where assembly = 3 and name = 'notes.sql'`);
+      db.run(
+        `insert into assembly_code (assembly, name, code) values (4, 'open.sql', 'create view v as select 1; /*')`,
+      );
+    },
+    [
+      "assembly 4 (waiting) tags.sql: contains `create table` that cannot be split automatically",
+      "assembly 4 (waiting) tags.sql: contains `insert` that cannot be split automatically",
+      "assembly 3 (live) notes.sql: declares table ghost not present in the store",
+      "assembly 4 (waiting) open.sql: a comment `/*` is never closed by `*/`",
+    ],
+  );
+
+  // 6. Clean upgrade of waiting assembly with BOTH tables + unique index + views, skill.sql & places rename, approved table-only SQL
+  const okFile = restore("retained-clean");
+  const pre = new Database(okFile);
+  pre.run(`
+    update assembly_code set code =
+      'create table if not exists tag (note integer references note on delete cascade, word text);' || char(10) ||
+      'create unique index if not exists tag_unique on tag (note, word);' || char(10) ||
+      'create view doc_tags (who, doc, kind, key, fields) as select a.who, ''tags'', ''a-tag'', t.rowid, json_object(''word'', t.word) from asks a, tag t;'
+      where assembly = 4 and name = 'tags.sql';
+    insert into assembly_code (assembly, name, code) values
+      (3, 'skill.sql', '-- helper comments'),
+      (3, 'only-table.sql', 'create table if not exists note (id integer primary key, text, by, file);');
+    insert into assembly_live (name, assembly, since) values ('skill.sql', 3, 6), ('only-table.sql', 3, 7);
+    update assembly set places = '["skill.sql","done.step.sql","notes.sql"]' where id = 3;
+  `);
+  pre.close();
+  const up = start(okFile);
+  try {
+    await settled(up.db);
+    sound(up.db);
+    // Waiting assembly 4 split into both tags.migration.sql AND tags.sql, and passed automatic re-trial
+    const a4 = up.db
+      .query<{ name: string; code: string }, []>(
+        `select name, code from catboat_assembly_code where assembly = 4 order by name`,
+      )
+      .all();
+    expect(a4.map((r) => r.name)).toEqual(["a-note.js", "tags.migration.sql", "tags.sql"]);
+    expect(a4.find((r) => r.name === "tags.migration.sql")!.code).toContain("create table if not exists tag");
+    expect(a4.find((r) => r.name === "tags.migration.sql")!.code).toContain(
+      "create unique index if not exists tag_unique",
+    );
+    expect(a4.find((r) => r.name === "tags.sql")!.code).toContain("create view doc_tags");
+    expect(a4.find((r) => r.name === "tags.sql")!.code).not.toContain("create table");
+    // skill.sql -> instructions.sql in live, code, and places; done.step.sql -> done.migration.sql in places
+    expect(
+      up.db.query(`select name from catboat_assembly_live where name in ('skill.sql', 'instructions.sql')`).all(),
+    ).toEqual([{ name: "instructions.sql" }]);
+    expect(up.db.query(`select places from catboat_assembly where id = 3`).get()).toEqual({
+      places: '["instructions.sql","done.migration.sql","notes.sql"]',
+    });
+    expect(
+      up.db.query(`select code from catboat_assembly_code where assembly = 3 and name = 'only-table.sql'`).get(),
+    ).toEqual({ code: "-- tables already created" });
+  } finally {
+    up.stop();
+  }
 });

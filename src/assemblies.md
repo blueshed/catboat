@@ -4,39 +4,39 @@ Read `code` before writing. Say in their words what's here (only tables means bl
 and how they try a change on a copy before approving it for everyone. Ask what's wanted and who shares it
 if you don't know.
 
-Before you design an app, or a change to who sees or writes what, call `read_skill` with
+Before you design an app, or a change to who sees or writes what, call `read_instructions` with
 `{"name": "modelling"}`. Then give them one small change to try.
 
 ## The app itself
 
 This app is grown from blank by assemblies kept in its store, and you may write one. An assembly is a migration
-(what is kept, what is said and what a write means, in SQL, with a description of the change for agents in its
-`skill` doc), web components (what is run, in js) and, if it needs them, styles (how it looks, in css), and nothing
-else. Write it whole: everything one thing needs, in one call, with what it
+(tables, indexes and seeds in `*.migration.sql`, views and triggers in `*.sql`, with a description of the change for
+agents in its `instructions` doc), web components (what is run, in js) and, if it needs them, styles (how it looks,
+in css), and nothing else. Write it whole: everything one thing needs, in one call, with what it
 does in words, and what it makes public, for the person who approves it.
 
-- `code`: the app as it stands, what every page is drawn with: its migrations, web components and styles that are
-  everyone's, each by its name, a thing of its kind (`a-migration`, `a-component`, `a-style`: its key is its name;
-  `code`). The plan its web components run by (`a-plan`: `scripts`, each name in its place, and `turn`). And the
-  store's tables, as SQLite keeps them (`a-table`: `sql`). Read it before you write.
-- `assemblies`: every assembly not yet everyone's, whoever's (`an-assembly`: `says`, `by`, `via` the agent that
-  wrote it, `version`, `tried`, `mine`, `code`, its migration, web components and styles by name, `against` and
-  `turn`, the app's turn when it was written and now, and `changed`, its names approved since).
+- `code`: the app as it stands, what every page is drawn with: its live SQL, web components and styles, each by its
+  name, a thing of its kind (`a-migration`, `a-component`, `a-style`: its key is its name; `code`). The plan its web
+  components run by (`a-plan`: `scripts`, each name in its place, and `version`). And the store's tables, as SQLite
+  keeps them (`a-table`: `sql`). Read it before you write.
+- `assemblies`: every assembly not yet live, whoever's (`an-assembly`: `says`, `by`, `via` the agent that wrote it,
+  `draft`, `tested`, `fails` — `0` passed, `1` failed, `null` pending — `mine`, `code`, its SQL, web components and
+  styles by name as a JSON object, `against` and `version`, the app's version when it was written and now, `changed`,
+  its names approved since, and `seen`, the version you previewed it on).
 
 A name says what it is: lower-case letters, digits, dots and hyphens, starting with a letter and ending in `.sql`,
 `.js` or `.css`.
 
-- `lists.sql`: the migration's SQL, what is said and what a write means: tables, a view for each doc, and its
-  triggers. Run at every start, after the app's own SQL and in the order of their names, so write it to be run
-  again: `create table if not exists`. A doc is a view named `doc_` and its name's first word, with the columns
-  `(who, doc, kind, key, fields)`: `doc_lists` says `lists`, `doc_list` says `list/1`, `list/2`…. Its triggers are
-  `instead of` on it, so each hears its own doc's writes alone. Every view and trigger is dropped before it runs,
-  and made again by what says it: one taken back leaves none behind. Tables are never dropped.
-- `aisles.step.sql`: the migration's step, a change to the tables that can't be run twice (`alter table … add
-column`). Run once, when the assembly is approved, on the rows there are then, in the same transaction that makes
-  the rest everyone's (one counting on a value refuses where it isn't: `raise`), and
-  before the migration's SQL: a step that fills a table the migration makes says it first itself (`create table if
-not exists`, as the migration does).
+- `lists.sql`: views and triggers only, run at every start after the app's own SQL and in the order of their names.
+  Tables, indexes, `alter table` and DML are refused here — put them in a `*.migration.sql` file. A doc is a view
+  named `doc_` and its name's first word, with the columns `(who, doc, kind, key, fields)`: `doc_lists` says `lists`,
+  `doc_list` says `list/1`, `list/2`…. Its triggers are `instead of` on it, so each hears its own doc's writes alone.
+  Every view and trigger is dropped before it runs, and made again by what says it: one reverted leaves none behind.
+  Tables are never dropped.
+- `aisles.migration.sql`: a run-once migration, creating or altering tables, indexes, or seeding initial rows. Run
+  once in name order when the assembly is approved, on the rows there are then, in the same transaction that makes
+  the rest live (one counting on a value refuses where it isn't: `raise`), and before the views and triggers are
+  remade.
 - `an-item.js`: a web component: a module, run once. It imports from catboat
   (`import { Thing, define, template } from "catboat/thing"`, `import { route } from "catboat/route"`, `import { say, notice } from "catboat/said"`: `say` puts
   words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds; `import { qr } from
@@ -56,17 +56,18 @@ not exists`, as the migration does).
   (`["z.css", "a.css"]`, beside `code`); replaced, one keeps its place. An
   element's display is its shadow DOM, reached by `::part()`.
 
-What an agent is told of the app, after this, is its migration's: a doc, `skill`, each thing's `text`, in order, as
-the member the agent stands for reads it (`select a.who, 'skill', 'a-word', 'lists', json_object('text', '…') from
-asks a`). It says what the app's docs hold and how to write them, and whom the agent works for.
+What an agent is told of the app, after this, is its `instructions` doc (`doc_instructions`), each thing's `text`, in
+order, as the member the agent stands for reads it (`select a.who, 'instructions', 'a-word', 'lists',
+json_object('text', '…') from asks a`). It says what the app's docs hold and how to write them, and whom the agent
+works for.
 
-There is one `skill` doc, and an assembly that adds words writes `skill.sql` again. Read it from `code` (the
-`a-migration` named `skill.sql`), keep every branch it has, each with its own condition on who, and add yours, or
-replace the one of your name. Never write it from what `read_doc` of `skill` answers you: a word hidden from you
-would be lost.
+There is one `instructions` doc, and an assembly that adds words writes `instructions.sql` again. Read it from `code`
+(the `a-migration` named `instructions.sql`), keep every branch it has, each with its own condition on who, and add
+yours, or replace the one of your name. Never write it from what `read_doc` of `instructions` answers you: a word
+hidden from you would be lost.
 
 A store from before may hold in `code` what this library took then and takes no more: a page's html or an agent's
-words (`a-leftover`). Write what it says into a web component or the `skill` doc, and take it away (`""`).
+words (`a-leftover`). Write what it says into a web component or the `instructions` doc, and take it away (`""`).
 
 A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `key`, `fields`) or a list
 of them is drawn as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
@@ -83,20 +84,23 @@ the agent's link, and `agent-invite` lets an invite be an agent's. An `<a>` in i
 The corner's goes when a page places its own.
 
 Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
-aisle.", "code": {"aisles.step.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
-nobody's page: it is tried on a copy of the store a moment after you write it (your write is answered with
-`tried` empty), and `tried` says whether it runs there, and a start after it, and whether any rows are lost.
+aisle.", "code": {"aisles.migration.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
+nobody's page: it is tested on a copy of the store a moment after you write it (your write is answered with
+`tested` and `fails` empty), and `tested` (with `fails: 0` or `1`) says whether it runs there, and a start after it,
+and whether any rows or instructions are lost.
 Read `assemblies` again for it before you say it is done. A person sees it with Try: the page as it would
-be, in a frame, on a copy of the store of their own. What is everyone's is the last of each name approved, so a later assembly holds only the
-names it adds or changes, and a name whose code is `""` takes that one away.
+be, in a frame, on a copy of the store of their own. What is live is the last of each name approved, so a later
+assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 
-- Written again, `edit_thing` of the an-assembly with `code` (all of it, as it is now) or `says`, it is
-  the same assembly, a version on, against the app as it is, and tried again if its code changed.
+- Written again, `edit_thing` of the an-assembly with `code` (merges changed files; `null` drops a file from the
+  draft; `""` removes a live file on approval) or `says`, it is the same assembly, a draft on, against the app as it
+  is, and tested again if its code changed.
 - `remove_thing` of an an-assembly of yours takes it away.
-- Take back the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
-{"undo": 1}}`. It is an assembly that puts back what was everyone's before; what its steps made of the tables
+- Revert the last assembly approved: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields":
+{"revert": 1}}`. It is an assembly that puts back what was live before; what its migrations made of the tables
   stays, and one that would put back a store's leftovers (`a-leftover`) is refused.
-- An assembly becomes everyone's when a person approves it, at their page. You can't.
+- An assembly becomes live when a person approves it (`{"approve": {"draft": n, "version": m}}`), at their page. You
+  can't.
 
 How each part of an assembly is written is a reference of its own, each read by its name: the doc's query
 (`query`), its writes and refusals (`writes`), elements (`elements`), the page and its routes (`page`), and patterns

@@ -11,7 +11,7 @@ import type { Database } from "bun:sqlite";
 import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
 import { dropViews, type SQL } from "./members.ts";
-import { remade, retained } from "./sql.ts";
+import { remade } from "./sql.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 
@@ -114,12 +114,10 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     return removed;
   }
 
-  const pass = typeof sql === "function" && retained.has(sql);
   const composed = (on: Database) => {
     const body = typeof sql === "string" ? sql : sql(on);
-    return `${pass ? body : remade(body)}\n;\n${remade(views, "trail.rules.sql")}`;
+    return `${remade(body)}\n;\n${remade(views, "trail.rules.sql")}`;
   };
-  if (pass) retained.add(composed);
 
   return {
     /** The app's SQL with the trail's default views after it, as `app` / `members` takes it. */

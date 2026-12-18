@@ -1,33 +1,6 @@
 -- A dungeon of 16 by 12 squares, each holding what stands on it. Each person steps in as a hero, who sees as far
 -- as their vision, round, and remembers where they have been; what is out of sight is not said to them. An agent
--- is the game's master, and sees all. Where it begins is `dungeon.step.sql`'s, put in once.
-create table if not exists chamber (id integer primary key, name text not null, x1 integer not null,
-  y1 integer not null, x2 integer not null, y2 integer not null, lore text not null);
-create table if not exists start_square (x integer not null, y integer not null, ground text not null,
-  locked integer not null default 0, prop text, primary key (x, y)) without rowid;
-create table if not exists start_piece (id integer primary key, what text not null, name text not null,
-  sprite text not null, x integer not null, y integer not null, hp integer not null, atk integer not null,
-  unseen integer not null default 0);
-create table if not exists square (x integer not null, y integer not null, ground text not null,
-  open integer not null default 0, locked integer not null default 0, prop text, chamber integer references chamber,
-  primary key (x, y)) without rowid;
-create table if not exists piece (id integer primary key, what text not null, name text not null,
-  sprite text not null, member integer unique references member on delete cascade, x integer not null,
-  y integer not null, hp integer not null, max_hp integer not null, atk integer not null default 0,
-  vision integer not null default 3, keys integer not null default 0, gold integer not null default 0,
-  unseen integer not null default 0);
-create index if not exists piece_at on piece (x, y);
-create table if not exists seen (member integer not null references member on delete cascade,
-  x integer not null, y integer not null, primary key (member, x, y)) without rowid;
-create table if not exists line (id integer primary key, at text not null default (strftime('%H:%M', 'now')),
-  by integer references member on delete set null, to_member integer references member on delete cascade,
-  to_master integer not null default 0, tone text not null default 'event', text text not null);
-
--- What a person asks of the game, each a row while it is done: a step, a blow, a hand up. Their triggers read
--- what was asked once, as columns, and take the row away when it is done.
-create table if not exists stride (member integer not null, piece integer not null, x integer, y integer);
-create table if not exists blow (member integer not null, at integer, hurt integer not null);
-create table if not exists hand (member integer not null, at integer);
+-- is the game's master, and sees all. Its tables and start are `dungeon.migration.sql`'s, run once.
 
 -- A hero's calling, and what it starts with.
 create view calling (sprite, hp, atk, vision) as
@@ -329,4 +302,4 @@ create trigger begin_again instead of insert on doc_tale when new.kind = 'a-star
   insert into line (by, text) select member, 'The dungeon begins again.' from asks where who = new.who;
 end;
 
--- What an agent is told of the dungeon is its words, `dungeon.md`, in the app's `skill` doc.
+-- What an agent is told of the dungeon is its words, `dungeon.md`, in the app's `instructions` doc.

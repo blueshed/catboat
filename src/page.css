@@ -529,8 +529,8 @@ an-assembly::part(approve):disabled {
   cursor: not-allowed;
 }
 an-assembly::part(account),
-an-assembly::part(turn),
-an-assembly::part(tried) {
+an-assembly::part(version),
+an-assembly::part(tested) {
   flex: 1 0 100%;
   opacity: 0.75;
 }

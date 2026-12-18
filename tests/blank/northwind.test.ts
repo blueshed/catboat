@@ -26,7 +26,7 @@ async function tried(told: string) {
     const all = s.open(1, "assemblies");
     s.close(1, ["assemblies"]);
     const fields = all.find((a) => a.key === written!.key)!.fields!;
-    if (fields.tried != null) return fields;
+    if (fields.tested != null) return fields;
     await Bun.sleep(5);
   }
   throw new Error("timed out waiting for assembly trial");
@@ -57,7 +57,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   const { says, code } = await written();
   // its rows are a step, once; two pages, each a web component; a script imports from another by name
   expect(Object.keys(code)).toEqual(
-    expect.arrayContaining(["northwind.step.sql", "northwind.sql", "home-page.js", "customer-page.js"]),
+    expect.arrayContaining(["northwind.migration.sql", "northwind.sql", "home-page.js", "customer-page.js"]),
   );
   expect(Object.keys(code).filter((name) => !/\.(sql|css|js)$/.test(name))).toEqual([]);
   expect(code["an-order.js"]).toContain(`import { money, to } from "./fields.js";`);
@@ -68,7 +68,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(await tried(await write(door))).toMatchObject({
     says,
     by: "Root",
-    tried: expect.stringContaining(
+    tested: expect.stringContaining(
       "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
         "employee, order_line, orders, product, shipper, supplier. Its doc views",
     ),
@@ -94,8 +94,8 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
   reload.mockRestore();
 });
 
-test("written again, a fix, its step finds its tables and rows there and leaves them, its line included", async () => {
-  expect((await tried(await write(door))).tried).toStartWith(
+test("written again, a fix, its migration finds its tables and rows there and leaves them, its line included", async () => {
+  expect((await tried(await write(door))).tested).toStartWith(
     "It runs on a copy of the store, and a start after it. No row is lost. Its doc views",
   );
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
@@ -126,7 +126,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "read_skill", arguments: {} },
+      params: { name: "read_instructions", arguments: {} },
     }),
   });
   const skill = ((await res.json()) as any).result.content[0].text as string;

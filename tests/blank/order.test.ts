@@ -18,13 +18,13 @@ const at = `http://localhost:${server.port}`;
 const page = `${import.meta.dir}/../../examples/blank/page.ts`;
 const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);
 
-/** An assembly written and approved by the first member, as at their page: on the turn the page shows. */
+/** An assembly written and approved by the first member, as at their page: on the version the page shows. */
 async function approved(code: Record<string, string>) {
   s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
   const key = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tried is not null`).get(key), "tried");
-  const { version, turn } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, number>;
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approved: version, seen: turn } });
+  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
+  const { draft, version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, number>;
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
 }
 const style = (colour: string) => `p.said-by { color: ${colour} }`;
 const script = (name: string) => `globalThis.ran.push(${JSON.stringify(name)});`;

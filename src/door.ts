@@ -17,19 +17,19 @@ const tool = (name: string, description: string, properties: object) => ({
   description,
   inputSchema: { type: "object", properties, required: Object.keys(properties) },
 });
-// read_skill alone takes what it may be given: a name from the list its first answer ends with
-const READ_SKILL = {
-  name: "read_skill",
+// read_instructions alone takes what it may be given: a name from the list its first answer ends with
+const READ_INSTRUCTIONS = {
+  name: "read_instructions",
   description:
-    "How this door is used, and what this app is. Read it before a first write; a name its list gives reads that one.",
+    "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
   inputSchema: {
     type: "object",
-    properties: { name: { type: "string", description: "a name read_skill lists, as query" } },
+    properties: { name: { type: "string", description: "a name read_instructions lists, as query" } },
     required: [] as string[],
   },
 };
 const TOOLS = [
-  READ_SKILL,
+  READ_INSTRUCTIONS,
   tool("list_docs", "The docs you can read.", {}),
   tool("read_doc", "A doc as you see it: its things, each a kind, a key and its fields.", { doc }),
   tool("add_thing", "Add a thing to a doc. Answers what changed there.", { doc, kind, fields }),
@@ -43,17 +43,17 @@ const FILE = tool(
   {},
 );
 
-/** What a server tells every agent: words, said in `read_skill`'s first answer; or words and references, each read by
- * its name (blank's `query`), listed there by its first `#` heading. */
+/** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
+ * read by its name (blank's `query`), listed there by its first `#` heading. */
 export type Said = string | { said: string; named: Record<string, string> };
 
 const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
 
-/** The app's own words for an agent go after the door's: first its `skill` doc, as the member the link
+/** The app's own words for an agent go after the endpoint's: first its `instructions` doc, as the member the link
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
  * do, not what someone might; then what is `said` to everyone, and any server references listed by their `#` heading
  * and read by name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and
- * the door has one more tool. */
+ * the endpoint has one more tool. */
 export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, link: string) => object) {
   const tools = file ? [...TOOLS, FILE] : TOOLS;
   const { said: words, named } = typeof said === "string" ? { said, named: {} } : said;
@@ -65,20 +65,23 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
     }),
   );
 
-  function readSkill(me: Who, name: unknown) {
+  function readInstructions(me: Who, name: unknown) {
     if (name !== undefined) {
-      if (typeof name !== "string" || !name) throw new Error("read_skill takes a name as its list says it, in words");
+      if (typeof name !== "string" || !name)
+        throw new Error("read_instructions takes a name as its list says it, in words");
       const found = references.get(name);
       if (!found)
-        throw new Error(`no skill called ${name}: read_skill names ${[...references.keys()].join(", ") || "none"}`);
+        throw new Error(
+          `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}`,
+        );
       return found.text;
     }
     const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
     const told = [
-      ...s.read(me, "skill").map((t) => (t.fields as { text?: string } | null)?.text),
+      ...s.read(me, "instructions").map((t) => (t.fields as { text?: string } | null)?.text),
       words,
       index.length &&
-        `Each of these is read by its name (\`read_skill\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
+        `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -90,7 +93,7 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its key is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_skill") return readSkill(me, a.name);
+    if (name === "read_instructions") return readInstructions(me, a.name);
     if (name === "list_docs") return s.list(me);
     if (name === "file_path") return file!(me, at, link);
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
@@ -148,7 +151,7 @@ export function door(s: Catboat, said: Said = "", file?: (me: Who, at: string, l
           protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "catboat", version },
-          instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_skill: it says how this door is used and what this app is, and lists what more it says, each read by read_skill with its name.`,
+          instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`,
         });
       case "ping":
         return done({});

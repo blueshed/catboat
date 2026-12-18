@@ -5,18 +5,20 @@
 // wait on one more (a join). A step is ready once what it waits on is done, and is done in any order.
 //
 // Lists and tasks share the column; the open list or task stands beside it, or, with nothing open, the wall
-// of every task and how far it has got. Its migration is its own (`tasks.sql`), each doc a view of its own; its
-// script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an agent is
-// told of lists (`skill.sql`) is given its words.
-import { skill, words } from "./as-code.ts";
+// of every task and how far it has got. Its SQL is its own (`tasks.sql`, `tasks.migration.sql`), each doc a view of
+// its own; its script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an
+// agent is told of lists (`instructions.sql`) is given its words.
+import { instructions, words } from "./as-code.ts";
 
-/** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its migration (and, for a store
- * from before the wall, a step), its look, its page's script, its web components, and its words for an agent. */
+/** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its tables migration (and, for a store
+ * from before the wall, a migration moving `step`), its views and triggers, its look, its page's script, its web
+ * components, and its words for an agent. */
 const own = async (name: string) => (await Bun.file(new URL(`tasks/${name}`, import.meta.url)).text()).trimEnd();
-const [SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = await Promise.all(
+const [TABLES, SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = await Promise.all(
   [
+    "tasks.migration.sql",
     "tasks.sql",
-    "wall.step.sql",
+    "wall.migration.sql",
     "tasks.css",
     "tasks.js",
     "a-task.js",
@@ -47,9 +49,10 @@ export function tasks(said: string, before?: string) {
   return {
     says: "Tasks beside lists, each a wall of steps: select a step and add next of it, or while it; a step can wait on one more. What is ready is done in any order, and a wall shows how far each task has got.",
     code: {
-      ...(before?.includes("create table if not exists step (") ? { "wall.step.sql": MOVED! } : {}),
+      "tasks.migration.sql": TABLES!,
+      ...(before?.includes("create table if not exists step (") ? { "wall.migration.sql": MOVED! } : {}),
       "tasks.sql": SQL!,
-      "skill.sql": skill([...words(said).filter(([name]) => name !== "tasks"), ["tasks", MD!]]),
+      "instructions.sql": instructions([...words(said).filter(([name]) => name !== "tasks"), ["tasks", MD!]]),
       "tasks.css": CSS!,
       "tasks.js": PAGE!,
       "when.js": WHEN!,
@@ -70,7 +73,7 @@ export async function write(door: string) {
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
   const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
-  const [lists, home, said, before] = ["lists.sql", "home-page.js", "skill.sql", "tasks.sql"].map(
+  const [lists, home, said, before] = ["lists.sql", "home-page.js", "instructions.sql", "tasks.sql"].map(
     (id) => code.find((v) => v.key === id)?.fields.code,
   );
   if (!lists || !home)

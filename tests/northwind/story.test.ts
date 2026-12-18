@@ -340,10 +340,10 @@ test("an agent at the door acts for whoever made its link: told who they are and
     });
     const { result } = (await res.json()) as any;
     const text = result.content[0].text as string;
-    return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+    return result.isError ? { no: text } : name === "read_instructions" ? text : JSON.parse(text);
   };
   // it is told whom it works for, and only what Suyama may do: a rep keeps no products, and is told whose they are
-  const skill = await call("read_skill");
+  const skill = await call("read_instructions");
   expect(skill).toContain("## This app\n\nYou work at Northwind, a trading company's order desk");
   expect(skill).toContain("You work there for Michael Suyama, Sales Representative (`employee/6`).");
   expect(skill).toContain("Michael reports to Steven Buchanan.\n\nYou see Michael's own 67 orders.");
@@ -370,7 +370,7 @@ test("an agent at the door acts for whoever made its link: told who they are and
 test("the skill, what the door tells an agent, is written for whom it works for: the VP, a manager, and no one", () => {
   const { read, invite } = start();
   const say = (who: Who) =>
-    read(who, "skill")
+    read(who, "instructions")
       .map((t) => t.fields.text)
       .join("\n\n");
   // the VP: everyone below, by whom they report to, every task, and who reports to whom

@@ -194,35 +194,35 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
     fields: {
       says: "Add jots",
       code: {
-        "jots.sql": `create table if not exists jot (id integer primary key, body);`,
+        "jots.migration.sql": `create table if not exists jot (id integer primary key, body);`,
         "a-jot.js": `export const x = 1;`,
       },
     },
   });
   const written = entries(db).at(-1)!;
-  expect(JSON.parse(written.fields!)).toEqual({ says: "Add jots", code: ["jots.sql", "a-jot.js"] });
+  expect(JSON.parse(written.fields!)).toEqual({ says: "Add jots", code: ["jots.migration.sql", "a-jot.js"] });
 
-  // mark it tried and approve it: approval is logged inside made()'s transaction
+  // mark it tested and approve it: approval is logged inside made()'s transaction
   const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  db.run(`update catboat_assembly set tried = 'It runs.' where id = ?`, [id]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1, seen: 0 } });
-  expect(entries(db).at(-1)!.fields).toBe('{"approved":1,"seen":0}');
+  db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [id]);
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft: 1, version: 0 } } });
+  expect(entries(db).at(-1)!.fields).toBe('{"approve":{"draft":1,"version":0}}');
 
-  // an approval whose step fails rolls back both the approval and the trail entry
+  // an approval whose migration fails rolls back both the approval and the trail entry
   s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
-      says: "Bad step",
-      code: { "bad.step.sql": `insert into nonexistent_table values (1);` },
+      says: "Bad migration",
+      code: { "bad.migration.sql": `insert into nonexistent_table values (1);` },
     },
   });
   const badId = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  db.run(`update catboat_assembly set tried = 'It runs.', fails = null where id = ?`, [badId]);
+  db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [badId]);
   const countBefore = entries(db).length;
   expect(() =>
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approved: 1, seen: 1 } }),
-  ).toThrow("bad.step.sql: no such table: nonexistent_table");
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approve: { draft: 1, version: 1 } } }),
+  ).toThrow("bad.migration.sql: no such table: nonexistent_table");
   expect(entries(db).length).toBe(countBefore);
   await Bun.sleep(5);
   db.close();

@@ -26,7 +26,7 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
   waits for another review. If a review is still to come, say so, and wait.
 - What blank's door says has been read as it is served. If `src/door.md`, `src/assemblies.md` or the references it
   serves (`query`, `writes-and-rules`, `elements`, `page-and-routes`, `patterns`) changed since the last tag
-  (`git diff v<last> -- …`), start blank on a store of its own in the scratchpad, ask its door for `read_skill`,
+  (`git diff v<last> -- …`), start blank on a store of its own in the scratchpad, ask its door for `read_instructions`,
   and read it whole as an agent with nothing else would. Check each changed sentence against the code: what it
   says can be done, can be, at that point (a doc an assembly makes is written through the door only once it is
   approved); what it names, the door serves (no file of the repository, no command); and an example that is a
@@ -71,7 +71,7 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 - Walk it as a visitor, before it is pushed: a copy of its tracked files in a fresh folder in the scratchpad,
   `bun install --frozen-lockfile`, and docs/create.md's checklist: catboat at `<n>` and no `@happy-dom` in
   `node_modules`, `bun check`, started on a port of its own (its link and door are secret: never print them),
-  the door's `read_skill` saying what this version changed, and an assembly written through it
+  the door's `read_instructions` saying what this version changed, and an assembly written through it
   (`bun run blank:pattern <name> <door>` from this repo) that is tried and waits for a person. Stop the server you
   started.
 - Commit `Blank <n>, on catboat <n>` and nothing more (Railway shows it on every deploy made from the template), tag it `git tag -a v<n> -m "Blank <n>, on catboat <n>"`,

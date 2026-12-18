@@ -102,7 +102,7 @@ function start(key = "", file = ":memory:") {
       async call(name: string, args: object = {}) {
         const { result } = await rpc("tools/call", { name, arguments: args });
         const text = result.content[0].text;
-        return result.isError ? { no: text } : name === "read_skill" ? text : JSON.parse(text);
+        return result.isError ? { no: text } : name === "read_instructions" ? text : JSON.parse(text);
       },
     };
   }
@@ -550,12 +550,12 @@ test("an agent comes through the door by a link of its member's own", async () =
 
   const hello = await claude.rpc("initialize", { protocolVersion: "2025-06-18" });
   expect(hello.result.protocolVersion).toBe("2025-06-18");
-  // it says who you are and where to read the rest, once: the app's words are in the skill
+  // it says who you are and where to read the rest, once: the app's words are in instructions
   expect(hello.result.instructions).toBe(
-    `Docs, read and written by name. Your who here is agent/${link.key}. Before anything else, read_skill: it says how this door is used and what this app is, and lists what more it says, each read by read_skill with its name.`,
+    `Docs, read and written by name. Your who here is agent/${link.key}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`,
   );
   expect((await claude.rpc("tools/list")).result.tools.map((t: any) => t.name)).toEqual([
-    "read_skill",
+    "read_instructions",
     "list_docs",
     "read_doc",
     "add_thing",
@@ -563,8 +563,8 @@ test("an agent comes through the door by a link of its member's own", async () =
     "remove_thing",
     "file_path", // lists keeps files, so its door says where
   ]);
-  // the skill, and the app's own words after it
-  const skill = await claude.call("read_skill");
+  // the instructions, and the app's own words after them
+  const skill = await claude.call("read_instructions");
   expect(skill).toContain("# A catboat doc, through its door");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
@@ -1029,14 +1029,14 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   expect(plain("select seal(token from t")).toBe("select (token from t");
 });
 
-test("an app's words for its door are its `skill` document, as the asker reads it, then what is said to all", async () => {
+test("an app's words for its door are its `instructions` document, as the asker reads it, then what is said to all", async () => {
   const { members } = await import("catboat/members");
   const { door } = await import("catboat/door");
-  // the skill is written for its reader: here, by their name; a member named Nobody is told nothing of their own
-  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, key, fields) as
-    select a.who, 'skill', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
+  // instructions are written for their reader: here, by their name; a member named Nobody is told nothing of their own
+  const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
+    select a.who, 'instructions', 'a-word', 1, json_object('text', 'You work for ' || m.name || '.')
     from asks a join member m on m.id = a.member where m.name <> 'Nobody' union all
-    select a.who, 'skill', 'a-word', 2, json_object('text', 'They may do anything.')
+    select a.who, 'instructions', 'a-word', 2, json_object('text', 'They may do anything.')
     from asks a join member m on m.id = a.member where m.name <> 'Nobody';`;
   const db = new Database(":memory:");
   members(db, sql, { root: "foo" });
@@ -1054,7 +1054,7 @@ test("an app's words for its door are its `skill` document, as the asker reads i
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "read_skill", arguments: {} },
+          params: { name: "read_instructions", arguments: {} },
         }),
       });
       return ((await res.json()) as any).result.content[0].text as string;
@@ -1073,11 +1073,11 @@ test("an app's words for its door are its `skill` document, as the asker reads i
   expect(s.list(1)).toContain("members");
 });
 
-test("review 042: read_skill lists server references by heading and returns each whole by name", async () => {
+test("review 042: read_instructions lists server references by heading and returns each whole by name", async () => {
   const { members } = await import("catboat/members");
   const { door } = await import("catboat/door");
-  const sql = `drop view if exists doc_skill; create view doc_skill (who, doc, kind, key, fields) as
-    select a.who, 'skill', 'a-word', 'notes', json_object('text', 'Notes, kept by each.') from asks a;`;
+  const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
+    select a.who, 'instructions', 'a-word', 'notes', json_object('text', 'Notes, kept by each.') from asks a;`;
   const db = new Database(":memory:");
   members(db, sql, { root: "foo" });
   const s = catboat(db);
@@ -1099,31 +1099,37 @@ test("review 042: read_skill lists server references by heading and returns each
       })
     ).json()) as any;
   const read = async (url: string, args?: object) => {
-    const { result } = await rpc(url, "tools/call", { name: "read_skill", arguments: args });
+    const { result } = await rpc(url, "tools/call", { name: "read_instructions", arguments: args });
     return result.isError ? { no: result.content[0].text as string } : (result.content[0].text as string);
   };
   const plain = path.replace("/mcp/", "/plain/");
   try {
-    // name is optional on read_skill alone
+    // name is optional on read_instructions alone
     const tools = (await rpc(path, "tools/list", {})).result.tools;
     expect(tools[0].inputSchema).toEqual({
       type: "object",
-      properties: { name: { type: "string", description: "a name read_skill lists, as query" } },
+      properties: { name: { type: "string", description: "a name read_instructions lists, as query" } },
       required: [],
     });
     expect(await read(path)).toEndWith(
-      '## This app\n\nNotes, kept by each.\n\nTo everyone.\n\nEach of these is read by its name (`read_skill` with `{"name": "…"}`):\n\n- `one`: One reference\n',
+      '## This app\n\nNotes, kept by each.\n\nTo everyone.\n\nEach of these is read by its name (`read_instructions` with `{"name": "…"}`):\n\n- `one`: One reference\n',
     );
     expect(await read(path)).not.toContain("Its words, whole.");
     expect(await read(path, { name: "one" })).toBe(reference);
-    expect(await read(path, { name: "missing" })).toEqual({ no: "no skill called missing: read_skill names one" });
-    expect(await read(path, { name: "constructor" })).toEqual({
-      no: "no skill called constructor: read_skill names one",
+    expect(await read(path, { name: "missing" })).toEqual({
+      no: "no instructions called missing: read_instructions names one",
     });
-    expect(await read(plain, { name: "one" })).toEqual({ no: "no skill called one: read_skill names none" });
+    expect(await read(path, { name: "constructor" })).toEqual({
+      no: "no instructions called constructor: read_instructions names one",
+    });
+    expect(await read(plain, { name: "one" })).toEqual({
+      no: "no instructions called one: read_instructions names none",
+    });
     // a name is words: nothing else is matched to one
     for (const name of [null, 3, "", ["one"]])
-      expect(await read(path, { name })).toEqual({ no: "read_skill takes a name as its list says it, in words" });
+      expect(await read(path, { name })).toEqual({
+        no: "read_instructions takes a name as its list says it, in words",
+      });
   } finally {
     server.stop(true);
   }

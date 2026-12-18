@@ -334,18 +334,18 @@ each other.
 
 # Addendum (17 Dec 2026): an app's own words at the door
 
-## M. Named app skills at the door (239)
+## M. Named app instructions at the door (239)
 
-`read_skill` takes a `name` for references the server gives (`door(s, { said, named })`), which blank uses for
+`read_instructions` takes a `name` for references the server gives (`door(s, { said, named })`), which blank uses for
 `modelling`, `query`, `writes`, `elements`, `page` and `patterns` while keeping `src/assemblies.md` in its first
-answer. An app's own `skill` doc stays inline, every row of it, as before: Northwind's is the largest at 5.5 KB,
+answer. An app's own `instructions` doc stays inline, every row of it, as before: Northwind's is the largest at 5.5 KB,
 leaving more than 20 KB of headroom in a 40 KB budget.
 
-When an app grown across many assemblies has words of its own that no longer fit in one `read_skill` answer, each
-`a-word` row in `doc_skill` already has a key (`lists`, `tasks`, …) that could be listed by a short summary and
-fetched on demand through `read_skill`, read as the caller on each call so per-who SQL rules hold.
+When an app grown across many assemblies has words of its own that no longer fit in one `read_instructions` answer, each
+`a-word` row in `doc_instructions` already has a key (`lists`, `tasks`, …) that could be listed by a short summary and
+fetched on demand through `read_instructions`, read as the caller on each call so per-who SQL rules hold.
 
-**When:** an app's own words in `doc_skill` no longer fit in one `read_skill()` answer beside `src/door.md` and
+**When:** an app's own words in `doc_instructions` no longer fit in one `read_instructions()` answer beside `src/door.md` and
 `src/assemblies.md`.
 
 ---
@@ -363,3 +363,18 @@ given, so a wording changed fails it before a release.
 
 **When:** SQLite or Bun gives either a code of its own, or a write is found that says the view's words for another
 reason.
+
+---
+
+# Addendum (18 Dec 2026): composable app instructions across assemblies
+
+## O. A doc read from every view that says it (268)
+
+Each assembly that adds words to an app's `instructions` currently edits `instructions.sql` (`doc_instructions`), and
+the trial checks whether any previously present `instructions` keys disappeared (`instructions no longer says: …`).
+An alternative is letting multiple assemblies each define their own `doc_instructions_<feature>` view and having
+catboat union every view that says `doc = 'instructions'` into `docs`, so features never touch a shared
+`instructions.sql` file.
+
+**When:** apps routinely compose many independent assemblies that each contribute instructions and editing one shared
+`instructions.sql` causes frequent merge friction despite the trial's lost-instructions notice.

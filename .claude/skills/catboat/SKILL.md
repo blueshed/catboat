@@ -66,5 +66,5 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
 - **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): things holding things, a move and an
   event, what is said once, a phone.
 
-Blank's door serves `src/assemblies.md` in `read_skill`, and the `modelling-catboat` skill and the query, writes,
+Blank's door serves `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the query, writes,
 elements, page and patterns references by name (`modelling`, `query`…): write them for a reader who has only the door.

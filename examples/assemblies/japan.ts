@@ -1,5 +1,5 @@
-// Japan, as one assembly for `blank`: its migration (tables, seeded Kyoto & Osaka decks in a step, views, triggers
-// and agent skill), its web components (including `home-page.js` and `deck-page.js`), and styles.
+// Japan, as one assembly for `blank`: its migration (tables and seeded Kyoto & Osaka decks), views, triggers
+// and agent instructions, its web components (including `home-page.js` and `deck-page.js`), and styles.
 import { module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../japan/${path}`, import.meta.url)).text();
@@ -10,14 +10,14 @@ const body = (html: string, start: string) => html.slice(html.indexOf(start), ht
 export async function written() {
   const [tables, sql] = await Promise.all([from("japan.tables.sql"), from("japan.sql")]);
   const code: Record<string, string> = {
-    "japan.step.sql": [tables, (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into ")].join(
+    "japan.migration.sql": [tables, (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into ")].join(
       "\n",
     ),
     "japan.sql": sql.replace(
       "from asks a;",
       `from asks a
 union all
-select a.who, 'skill', 'a-word', 2, json_object('text', '${(await from("japan.md")).trim().replaceAll("'", "''")}')
+select a.who, 'instructions', 'a-word', 2, json_object('text', '${(await from("japan.md")).trim().replaceAll("'", "''")}')
 from asks a;`,
     ),
     "home-page.js": page("home-page", body(await from("index.html"), "<nav>"), await js("page.ts")),
@@ -30,7 +30,7 @@ from asks a;`,
   ))
     code[file.replace(/\.ts$/, ".js")] = await js(`components/${file}`);
   return {
-    says: "Japan: live travel card decks with Deck, Timeline and Map views, QR pocket links, seeded Kyoto and Osaka decks, and agent skill.",
+    says: "Japan: live travel card decks with Deck, Timeline and Map views, QR pocket links, seeded Kyoto and Osaka decks, and agent instructions.",
     code,
   };
 }

@@ -79,15 +79,15 @@ the same one. Then a copy of the store, without the secret, opens nothing.
 
 ## The door's words
 
-An agent comes in at `/mcp/<link>`. It reads `read_skill` first: the door's own words (`src/door.md`), then the
+An agent comes in at `/mcp/<link>`. It reads `read_instructions` first: the door's own words (`src/door.md`), then the
 app's, in two.
 
-1. **For whom it works**: the app's `skill` doc, each thing's `text` in the view's order. It is read as the
+1. **For whom it works**: the app's `instructions` doc (`doc_instructions`), each thing's `text` in the view's order. It is read as the
    agent's who (`agent/<id>`), so join `us` or `asks`, as every branch does. Northwind's says whom you work for, who
    they report to, who is below them with their orders, and the tasks only they may do, as worked calls:
 
    ```sql
-   select u.who, 'skill', 'a-word', 2, json_object('text', '**Keep products.** `edit_thing` a `the-product` …')
+   select u.who, 'instructions', 'a-word', 2, json_object('text', '**Keep products.** `edit_thing` a `the-product` …')
    from us u where u.boss
    ```
 

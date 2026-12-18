@@ -38,9 +38,10 @@ const assembly = (code: Record<string, string>, says?: string) => ({
 });
 const edit = (id: number, body: object | null) => ({ doc: "assemblies", kind: "an-assembly", key: id, fields: body });
 const last = (me: Who = 1) => read(me, "assemblies").at(-1)!;
-/** The app's turn, as a store's `assemblies` doc shows it to the root: what a page approving one sends (`seen`). */
-const turn = (t: { read: (me: Who, doc: string) => { fields?: Record<string, unknown> | null }[] }) =>
-  (t.read(1, "assemblies")[0]?.fields?.turn as number) ?? 0;
+/** The app's version, as a store's `assemblies` doc shows it to the root: what a page approving one sends. */
+const version = (t: { read: (me: Who, doc: string) => { fields?: Record<string, unknown> | null }[] }) =>
+  (t.read(1, "assemblies")[0]?.fields?.version as number) ?? 0;
+const approve = (draft: number, ver: number) => ({ approve: { draft, version: ver } });
 const no = (write: () => unknown) => {
   try {
     write();
@@ -50,14 +51,17 @@ const no = (write: () => unknown) => {
 };
 const AGENT = "agent/2";
 const RUNS = "It runs on a copy of the store, and a start after it.";
-/** What a trial says that ran: its words, then how each doc's view is asked (`health`). */
-const ran = (words: string) => expect.stringContaining(`${RUNS} ${words} Its doc views, as asked for one doc: `);
+/** What a trial says that ran with no app doc views: its words alone, with no built-in view noise (todo 270). */
+const ran = (words: string) => `${RUNS} ${words}`;
+/** What a trial says that ran with app doc views: its words, then how its doc views are asked (`health`). */
+const ranWithViews = (words: string) =>
+  expect.stringContaining(`${RUNS} ${words} Its doc views, as asked for one doc: `);
 // an assembly written is tried in a worker after its write is answered: a test waits for it
 const settled = async (on: Database = db) => {
   await Bun.sleep(5);
   for (
     let i = 0;
-    i < 200 && on.query(`select 1 from catboat_assembly where tried is null and approved is null`).get();
+    i < 200 && on.query(`select 1 from catboat_assembly where tested is null and approved is null`).get();
     i++
   )
     await Bun.sleep(5);
@@ -77,17 +81,18 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       says: "says hello",
       by: "Root",
       via: "claude",
-      version: 1,
-      tried: ran("No row is lost."),
+      draft: 1,
+      tested: ran("No row is lost."),
+      fails: 0,
       mine: 0,
       approves: 1,
       colour: 1,
-      code: JSON.stringify({ "hi.css": "p{}", "page.css": "<p>hi</p>" }),
+      code: { "hi.css": "p{}", "page.css": "<p>hi</p>" },
       against: 0,
-      turn: 0,
+      version: 0,
       changed: null,
-      yours: null,
-      replaces: "{}",
+      seen: null,
+      replaces: {},
       places: null,
     },
   ]);
@@ -97,13 +102,15 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       .filter((t) => t.sql)
       .map((t) => t.key),
   ).toEqual(["member"]);
-  // written again, by the person now, it is the same assembly, a version on: its code is what it says now
-  s.write(1, edit(1, { code: { "page.css": "<p>hello</p>" } }));
+  // writing back the code just read is unchanged (read-write symmetry, todo 269)
+  expect(no(() => s.write(1, edit(1, { code: last(2).code })))).toBe("nothing changed");
+  // written again, by the person now, it merges into `code` (null drops a file from the draft)
+  s.write(1, edit(1, { code: { "page.css": "<p>hello</p>", "hi.css": null } }));
   await settled();
-  expect(last(2)).toMatchObject({ key: 1, via: null, version: 2, code: '{"page.css":"<p>hello</p>"}' });
+  expect(last(2)).toMatchObject({ key: 1, via: null, draft: 2, code: { "page.css": "<p>hello</p>" } });
   s.write(1, edit(1, { says: "hello, said better" }));
   await settled();
-  expect(last()).toMatchObject({ says: "hello, said better", version: 3, mine: 1 });
+  expect(last()).toMatchObject({ says: "hello, said better", draft: 3, mine: 1 });
   expect(no(() => s.write(2, edit(1, { says: "mine now" })))).toBe("an assembly is written again by whoever wrote it");
 });
 
@@ -112,13 +119,13 @@ test("an assembly holds its code by name, each named for what it is: a migration
   for (const body of [{}, { code: "x" }, { code: {} }])
     expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
-  const named = "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css";
+  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css";
   for (const name of ["Page.css", "page", ".js", "a b.css", "x.json"])
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(named);
   // a page's html and an agent's words are not an assembly's: a page is a web component, and the words its
-  // migration's skill doc
+  // instructions doc
   const only =
-    "an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the skill doc of its migration";
+    "an assembly is a migration, web components and styles: a page is a web component (home-page.js), and what an agent is told is the instructions doc of its migration";
   for (const name of ["page.html", "lists.md"]) {
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(only);
     expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(only);
@@ -127,25 +134,26 @@ test("an assembly holds its code by name, each named for what it is: a migration
   expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(only);
 });
 
-test("approving is a person's, of the version shown; then every page has it", async () => {
-  expect(no(() => s.write(AGENT, edit(1, { approved: 3, seen: 0 })))).toBe("approving is a person's");
-  expect(no(() => s.write(2, edit(1, { approved: 2, seen: 0 })))).toBe(
-    "it has been written again since: look at it again",
-  );
+test("approving is a person's, of the draft shown; then every page has it", async () => {
+  expect(no(() => s.write(AGENT, edit(1, approve(3, 0))))).toBe("approving is a person's");
+  expect(no(() => s.write(2, edit(1, approve(2, 0))))).toBe("it has been written again since: look at it again");
   expect(no(() => s.write(2, edit(1, null)))).toBe("an assembly is taken away by whoever wrote it");
-  // and the app's turn it was shown on: a page from before says none, and is asked to load again (review 040)
-  expect(last(2)).toMatchObject({ against: 0, turn: 0, changed: null, yours: null, replaces: "{}" });
-  expect(no(() => s.write(2, edit(1, { approved: 3 })))).toBe("this page is older than the app: load it again");
-  expect(no(() => s.write(2, edit(1, { approved: 3, seen: 1 })))).toBe(
+  // approval requires { draft, version } as whole numbers
+  expect(last(2)).toMatchObject({ against: 0, version: 0, changed: null, seen: null, replaces: {} });
+  const badApprove = 'approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}';
+  for (const bad of [3, {}, { draft: 3 }, { version: 0 }, { draft: null, version: 0 }, { draft: "3", version: 0 }])
+    expect(no(() => s.write(2, edit(1, { approve: bad })))).toBe(badApprove);
+  expect(no(() => s.write(2, edit(1, { approve: null })))).toBe(badApprove);
+  expect(no(() => s.write(2, edit(1, approve(3, 1))))).toBe(
     "another assembly has been approved since it was shown: look at it again",
   );
 
-  s.write(2, edit(1, { approved: 3, seen: 0 }));
+  s.write(2, edit(1, approve(3, 0)));
   await settled();
   expect(read(1, "code").filter((t) => t.code)).toEqual([{ key: "page.css", code: "<p>hello</p>" }]);
   expect([page(2), read(1, "assemblies")]).toEqual([["page.css"], []]);
-  expect(db.query(`select by, approver, turn, approved is not null a from catboat_assembly`).all()).toEqual([
-    { by: 1, approver: 2, turn: 1, a: 1 },
+  expect(db.query(`select by, approver, version, approved is not null a from catboat_assembly`).all()).toEqual([
+    { by: 1, approver: 2, version: 1, a: 1 },
   ]);
   // and for a day, what the last approved says it does is said to every member's page (todo 51)
   const change = () => read(2, "code").filter((t) => t.says);
@@ -156,30 +164,39 @@ test("approving is a person's, of the version shown; then every page has it", as
 });
 
 test("its migrations come first, then its styles, and what is run last", async () => {
-  s.write(1, assembly({ "an-item.js": "1", "lists.css": "a{}", "a.js": "2", "b.sql": "select 1", "a.sql": "" }));
+  s.write(
+    1,
+    assembly({
+      "an-item.js": "1",
+      "lists.css": "a{}",
+      "a.js": "2",
+      "b.sql": "create view v_b as select 1;",
+      "a.sql": "",
+    }),
+  );
   await settled();
-  expect(no(() => s.write(1, edit(last().key, { approved: 1, seen: last().turn })))).toBeUndefined();
-  // each kind in the order its names came in, page.css a turn before lists.css; within a turn, by name
+  expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBeUndefined();
+  // each kind in the order its names came in, page.css a version before lists.css; within a version, by name
   expect(page(1)).toEqual(["b.sql", "page.css", "lists.css", "a.js", "an-item.js"]);
   // a name given '' takes it away, when it is everyone's too
   s.write(1, assembly({ "b.sql": "", "lists.css": "" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(page(2)).toEqual(["page.css", "a.js", "an-item.js"]);
 });
 
-test("an assembly's migration: its steps run once when it is approved, and what is everyone's of it at every start", async () => {
-  s.write(AGENT, assembly({ "notes.step.sql": "create table note (id integer primary key, text)" }, "notes"));
+test("an assembly's migration: its migrations run once when it is approved, and what is everyone's of it at every start", async () => {
+  s.write(AGENT, assembly({ "notes.migration.sql": "create table note (id integer primary key, text)" }, "notes"));
   await settled();
   const notes = last();
-  expect(notes.tried).toEqual(ran("No row is lost. New tables: note."));
+  expect(notes.tested).toEqual(ran("No row is lost. New tables: note."));
   // tried, nothing was made in the store itself
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
-  s.write(1, edit(notes.key, { approved: 1, seen: notes.turn }));
+  s.write(1, edit(notes.key, approve(1, notes.version)));
   await settled();
   expect(db.query(`select name from catboat_forward where name like 'assembly%'`).all()).toEqual([
-    { name: `assembly ${notes.key}: notes.step.sql` },
+    { name: `assembly ${notes.key}: notes.migration.sql` },
   ]);
 
   const said = `drop view if exists doc_notes;
@@ -188,10 +205,18 @@ test("an assembly's migration: its steps run once when it is approved, and what 
     create trigger add_note instead of insert on doc_notes begin
       insert into note (text) values (new.fields ->> 'text');
     end;`;
-  s.write(AGENT, assembly({ "notes.sql": said, "fill.step.sql": "insert into note (text) values ('one'), ('two')" }));
+  s.write(
+    AGENT,
+    assembly({ "notes.sql": said, "fill.migration.sql": "insert into note (text) values ('one'), ('two')" }),
+  );
   await settled();
-  expect(last().tried).toEqual(ran("No row is lost. Rows added: note 0 → 2."));
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  expect(last().tested).toEqual(ranWithViews("No row is lost. Rows added: note 0 → 2."));
+  // scoped health reports doc_notes and omits built-in views (todo 270)
+  expect(last().tested).toContain("doc_notes:");
+  expect(last().tested).not.toContain("doc_assemblies:");
+  expect(last().tested).not.toContain("doc_code:");
+  expect(last().tested).not.toContain("doc_members:");
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   s.write(2, { doc: "notes", kind: "a-note", fields: { text: "three" } });
   await settled();
@@ -201,9 +226,9 @@ test("an assembly's migration: its steps run once when it is approved, and what 
   expect(read(1, "notes").length).toBe(3);
 
   // one that loses rows says so, before anyone approves it
-  s.write(AGENT, assembly({ "trim.step.sql": "delete from note where id > 1" }));
+  s.write(AGENT, assembly({ "trim.migration.sql": "delete from note where id > 1" }));
   await settled();
-  expect(last().tried).toEqual(ran("Rows are lost: note 3 → 1."));
+  expect(last().tested).toEqual(ranWithViews("Rows are lost: note 3 → 1."));
   s.write(AGENT, edit(last().key, null));
   await settled();
 });
@@ -218,26 +243,26 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
     select raise(abort, 'one is not') where 1;
     end; insert into ask values (1);`;
   const tried = async (sql: string) => {
-    s.write(AGENT, assembly({ "tell.step.sql": sql }));
+    s.write(AGENT, assembly({ "tell.migration.sql": sql }));
     await settled();
-    const { key: id, tried } = last();
+    const { key: id, tested } = last();
     s.write(AGENT, edit(id, null));
     await settled();
-    return tried;
+    return tested;
   };
-  expect(await tried(tell)).toBe("It fails on a copy of the store: tell.step.sql: every link is the copy's");
+  expect(await tried(tell)).toBe("It fails on a copy of the store: tell.migration.sql: every link is the copy's");
   // and words a rule makes of what it reads are not said, nor what SQLite quotes back of it, but what its SQL says
   const said = (words: string) =>
     `create temp table ask (x); create temp trigger tell after insert on ask begin select ${words}; end;
      insert into ask values (1);`;
   expect(await tried(said(`raise(abort, (select group_concat(token) from guest))`))).toBe(
-    "It fails on a copy of the store: tell.step.sql: a rule refused it, in words its SQL doesn't say",
+    "It fails on a copy of the store: tell.migration.sql: a rule refused it, in words its SQL doesn't say",
   );
   expect(await tried(said(`json_extract('{}', (select token from guest))`))).toBe(
-    "It fails on a copy of the store: tell.step.sql: bad JSON path: '…'",
+    "It fails on a copy of the store: tell.migration.sql: bad JSON path: '…'",
   );
   expect(await tried(said(`json_extract('{}', 'nowhere')`))).toBe(
-    "It fails on a copy of the store: tell.step.sql: bad JSON path: 'nowhere'",
+    "It fails on a copy of the store: tell.migration.sql: bad JSON path: 'nowhere'",
   );
   db.run(`drop table guest`);
 });
@@ -247,10 +272,10 @@ test("review 016: an assembly that hides the assemblies waiting is refused", asy
     create view doc_assemblies (who, doc, kind, key, fields) as select 1, 'assemblies', 'an-assembly', 1, '{}' where 0;`;
   s.write(1, assembly({ "hide.sql": hide }));
   await settled();
-  const { key: id, tried } = last();
+  const { key: id, tested } = last();
   s.write(1, edit(id, null));
   await settled();
-  expect(tried).toBe("It fails on a copy of the store: it takes assemblies from the page");
+  expect(tested).toBe("It fails on a copy of the store: it takes assemblies from the page");
 });
 
 test("review 016: on a sealed store, a copy's links are sealed too, and open to the copy's own; nothing else", async () => {
@@ -269,10 +294,10 @@ test("review 016: on a sealed store, a copy's links are sealed too, and open to 
     [tell, "opens the copy's"],
     [tell.replace(/select raise\(abort, 'opens the copy''s'\)[^;]*;/, ""), "opens neither"],
   ]) {
-    t.write(1, assembly({ "tell.step.sql": sql! }));
+    t.write(1, assembly({ "tell.migration.sql": sql! }));
     await settled(on);
     const [d] = t.open(1, "assemblies");
-    expect(d!.fields!.tried).toBe(`It fails on a copy of the store: tell.step.sql: ${said}`);
+    expect(d!.fields!.tested).toBe(`It fails on a copy of the store: tell.migration.sql: ${said}`);
     t.write(1, edit(Number(d!.key), null));
     await settled(on);
   }
@@ -286,10 +311,13 @@ test("an assembly is tried after its write is answered, and what it did is told 
   expect(
     read(1, "assemblies")
       .slice(-2)
-      .map((t) => t.tried),
-  ).toEqual([null, null]);
+      .map((t) => [t.tested, t.fails]),
+  ).toEqual([
+    [null, null],
+    [null, null],
+  ]);
   await settled();
-  expect([last().tried, changed.mock.calls.length]).toEqual([ran("No row is lost."), 1]);
+  expect([last().tested, last().fails, changed.mock.calls.length]).toEqual([ranWithViews("No row is lost."), 0, 1]);
   changed.mockRestore();
   for (const t of read(1, "assemblies").slice(-2)) s.write(1, edit(t.key, null));
   await settled();
@@ -299,13 +327,13 @@ test("written again, an assembly is tried again only if its code changed: what i
   s.write(AGENT, assembly({ "x.css": "p{}" }, "a look"));
   await settled();
   const { key: id } = last();
-  db.run(`update catboat_assembly set tried = 'It runs, as it did.' where id = ?`, [id]);
+  db.run(`update catboat_assembly set tested = 'It runs, as it did.', fails = 0 where id = ?`, [id]);
   s.write(AGENT, edit(id, { says: "a look, said again" }));
   await settled();
-  expect([last().tried, last().version]).toEqual(["It runs, as it did.", 2]);
+  expect([last().tested, last().draft]).toEqual(["It runs, as it did.", 2]);
   s.write(AGENT, edit(id, { code: { "x.css": "p{color:red}" } }));
   await settled();
-  expect(last().tried).toStartWith("It runs on a copy");
+  expect(last().tested).toStartWith("It runs on a copy");
   s.write(AGENT, edit(id, null));
   await settled();
 });
@@ -314,10 +342,10 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   const fails = async (code: Record<string, string>) => {
     s.write(AGENT, assembly(code));
     await settled();
-    const { key: id, tried } = last();
+    const { key: id, tested } = last();
     s.write(AGENT, edit(id, null));
     await settled();
-    return tried;
+    return tested;
   };
   expect(await fails({ "x.js": "let (" })).toStartWith(
     "It fails on a copy of the store: x.js doesn’t read as a script:",
@@ -343,50 +371,55 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   expect(await fails({ "x.js": `import "./x.js";` })).toBe(
     "It fails on a copy of the store: x.js imports from x.js, in a circle: none of them would run",
   );
-  expect(await fails({ "x.step.sql": "alter table nope add column y" })).toBe(
-    "It fails on a copy of the store: x.step.sql: no such table: nope",
+  expect(await fails({ "x.migration.sql": "alter table nope add column y" })).toBe(
+    "It fails on a copy of the store: x.migration.sql: no such table: nope",
   );
   // a rename checks every view, on a Mac as on Linux, where it runs (review 024)
   db.run(`create table ra (x); create table rb (x); create view rab as select * from ra join rb using (x)`);
-  expect(await fails({ "x.step.sql": "drop table rb; alter table ra rename to ra_old" })).toBe(
-    "It fails on a copy of the store: x.step.sql: error in view rab: no such table: main.rb",
+  expect(await fails({ "x.migration.sql": "drop table rb; alter table ra rename to ra_old" })).toBe(
+    "It fails on a copy of the store: x.migration.sql: error in view rab: no such table: main.rb",
   );
   db.run(`drop view rab; drop table ra; drop table rb`);
+  // live *.sql holds only persistent views and triggers; tables/indexes/DML belong in *.migration.sql (todo 265)
   expect(await fails({ "x.sql": "create table twice (x)" })).toBe(
-    "It fails on a copy of the store: its SQL: table twice already exists",
+    "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `create table`: put tables, indexes and seeds in a run-once migration",
   );
   expect(
-    await fails({ "x.step.sql": "create table orphan (m integer references member); insert into orphan values (99)" }),
+    await fails({
+      "x.migration.sql": "create table orphan (m integer references member); insert into orphan values (99)",
+    }),
   ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
-  expect(await fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: no such table: main.note");
+  expect(await fails({ "x.sql": "drop table note" })).toBe(
+    "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `drop table`: put tables, indexes and seeds in a run-once migration",
+  );
   // trial worker enforces the same reserved-prefix check as approval (review 052, finding 5)
-  expect(await fails({ "x.step.sql": "create table catboat_bad (x);" })).toBe(
+  expect(await fails({ "x.migration.sql": "create table catboat_bad (x);" })).toBe(
     `It fails on a copy of the store: its SQL: "catboat_bad" uses the reserved catboat_ prefix`,
   );
   s.write(AGENT, assembly({ "x.js": "let (" }));
   // while it is tried, it isn't approved; tried and failed, it isn't either
-  expect(no(() => s.write(1, edit(last().key, { approved: 1, seen: last().turn })))).toBe(
-    "it is being tried on a copy of the store: look again in a moment",
+  expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(
+    "it is being tested on a copy of the store: look again in a moment",
   );
   await settled();
-  expect(no(() => s.write(1, edit(last().key, { approved: 1, seen: last().turn })))).toBe(
+  expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
   // written again, it is tried again
   s.write(AGENT, edit(last().key, { code: { "x.js": "let y = 1" } }));
   await settled();
-  expect(last().tried).toStartWith(RUNS);
+  expect(last().tested).toStartWith(RUNS);
   s.write(AGENT, edit(last().key, null));
   await settled();
 
   // and should the store itself refuse what the copy let in, nothing of it is kept
-  db.run(`insert into catboat_assembly (says, by, tried, against)
-    values ('untried', 1, 'said so', (select coalesce(max(turn), 0) from catboat_assembly))`);
+  db.run(`insert into catboat_assembly (says, by, tested, fails, against)
+    values ('untried', 1, 'said so', 0, (select coalesce(max(version), 0) from catboat_assembly))`);
   db.run(
-    `insert into catboat_assembly_code (assembly, name, code) values ((select max(id) from catboat_assembly), 'y.step.sql', 'select * from nope')`,
+    `insert into catboat_assembly_code (assembly, name, code) values ((select max(id) from catboat_assembly), 'y.migration.sql', 'select * from nope')`,
   );
   const id = (db.query(`select max(id) id from catboat_assembly`).get() as { id: number }).id;
-  expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe("y.step.sql: no such table: nope");
+  expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe("y.migration.sql: no such table: nope");
   expect(db.query(`select approved from catboat_assembly where id = ?`).get(id)).toEqual({ approved: null });
   s.write(1, edit(id, null));
 });
@@ -399,28 +432,34 @@ test("review 023: where the app's approvers are nobody yet, approving says so; a
   w.serve(t, r);
   t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   t.write(1, assembly({ "a.css": "a{}" }));
-  await settled();
-  expect(no(() => t.write(1, edit(1, { approved: 1, seen: 0 })))).toBe("nobody here approves what is everyone's yet");
+  await settled(none);
+  expect(no(() => t.write(1, edit(1, approve(1, 0))))).toBe("nobody here approves what is everyone's yet");
   expect(t.read(AGENT, "assemblies")[0]!.fields!.approves).toBe(0);
 });
 
 test("review 010: approve and write again aren't one write; an assembly written again still holds its code", async () => {
   s.write(1, assembly({ "safe.css": "a{}" }, "safe"));
   await settled();
-  const { key: id } = last();
-  // approving with a new version in the same breath approves nothing, and changes nothing
-  expect(no(() => s.write(1, edit(id, { approved: 1, code: { "nuke.step.sql": "drop table member" } })))).toBe(
+  const { key: id, version: ver } = last();
+  // approving with a new draft (or even unchanged code/says/places) in the same breath approves nothing
+  expect(
+    no(() => s.write(1, edit(id, { ...approve(1, ver), code: { "nuke.migration.sql": "drop table member" } }))),
+  ).toBe("an assembly is approved, or written again: not both at once");
+  expect(no(() => s.write(1, edit(id, { ...approve(1, ver), code: { "safe.css": "a{}" } })))).toBe(
     "an assembly is approved, or written again: not both at once",
   );
-  expect(no(() => s.write(1, edit(id, { approved: 1, says: "other" })))).toBe(
+  expect(no(() => s.write(1, edit(id, { ...approve(1, ver), says: "other" })))).toBe(
     "an assembly is approved, or written again: not both at once",
   );
-  expect(last()).toMatchObject({ key: id, version: 1, code: '{"safe.css":"a{}"}' });
-  // written again, it holds code by name, at least one
+  expect(no(() => s.write(1, edit(id, { ...approve(1, ver), places: ["safe.css"] })))).toBe(
+    "an assembly is approved, or written again: not both at once",
+  );
+  expect(last()).toMatchObject({ key: id, draft: 1, code: { "safe.css": "a{}" } });
+  // written again, it holds code by name, at least one (null drops a file; dropping the last is refused)
   const held = 'an assembly holds its code by name: {"lists.sql": "…"}';
-  expect(no(() => s.write(1, edit(id, { code: {} })))).toBe(held);
+  expect(no(() => s.write(1, edit(id, { code: { "safe.css": null } })))).toBe(held);
   expect(no(() => s.write(1, edit(id, { code: "garbage" })))).toBe(held);
-  expect(last()).toMatchObject({ version: 1 });
+  expect(last()).toMatchObject({ draft: 1 });
   s.write(1, edit(id, null));
   await settled();
 });
@@ -434,7 +473,7 @@ test("review 010: an assembly that takes the code from the page fails on the cop
     }),
   );
   await settled();
-  expect(last().tried).toStartWith("It fails on a copy of the store: it takes code from the page");
+  expect(last().tested).toStartWith("It fails on a copy of the store: it takes code from the page");
   s.write(1, edit(last().key, null));
   await settled();
 });
@@ -458,19 +497,23 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   const no_ = (word: string) =>
     `an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`;
   for (const [name, sql, word] of [
-    ["x.step.sql", `${attach}; ${change};`, "attach"],
-    ["x.step.sql", `commit; ${attach}; ${change}; detach live; begin`, "commit"],
-    ["x.step.sql", `rollback; ${attach}; ${change}; begin`, "rollback"],
-    ["x.step.sql", `end; ${attach}; ${change}; begin`, "end"],
-    ["x.step.sql", `vacuum into '${dir}/copy.sqlite'`, "vacuum"],
-    ["x.step.sql", `${mine}; begin`, "begin"],
+    ["x.migration.sql", `${attach}; ${change};`, "attach"],
+    ["x.migration.sql", `commit; ${attach}; ${change}; detach live; begin`, "commit"],
+    ["x.migration.sql", `rollback; ${attach}; ${change}; begin`, "rollback"],
+    ["x.migration.sql", `end; ${attach}; ${change}; begin`, "end"],
+    ["x.migration.sql", `vacuum into '${dir}/copy.sqlite'`, "vacuum"],
+    ["x.migration.sql", `${mine}; begin`, "begin"],
     // ended, what was written before is kept whatever comes after (review 034, finding 1)
-    ["x.step.sql", `${mine}; end; savepoint s`, "end"],
-    ["x.step.sql", `${mine}; end`, "end"],
-    ["x.step.sql", `create trigger t after insert on member begin select 1; end; end; savepoint s; ${mine}`, "end"],
-    ["x.sql", `create table trigger (x); end; savepoint s; ${mine}`, "end"],
-    ["x.step.sql", `savepoint s; ${mine}; release s`, "savepoint"],
-    ["x.step.sql", `release s`, "release"],
+    ["x.migration.sql", `${mine}; end; savepoint s`, "end"],
+    ["x.migration.sql", `${mine}; end`, "end"],
+    [
+      "x.migration.sql",
+      `create trigger t after insert on member begin select 1; end; end; savepoint s; ${mine}`,
+      "end",
+    ],
+    ["x.migration.sql", `create table trigger (x); end; savepoint s; ${mine}`, "end"],
+    ["x.migration.sql", `savepoint s; ${mine}; release s`, "savepoint"],
+    ["x.migration.sql", `release s`, "release"],
     // a pragma may set the server's SQLite, for the live store too (finding 2)
     ["x.sql", `pragma soft_heap_limit = 1024`, "pragma"],
     ["x.sql", `select 1; /* a word */ -- and another\n \ufeffAtTaCh '${dir}/live.sqlite' as live; ${change}`, "attach"],
@@ -480,13 +523,13 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { [name]: sql } } });
     await settled(live);
     const { key, fields } = s.read(1, "assemblies").at(-1)! as { key: number; fields: Record<string, unknown> };
-    expect([sql, fields.tried]).toEqual([
+    expect([sql, fields.tested]).toEqual([
       sql,
       `It fails on a copy of the store: ${name === "x.sql" ? "its SQL" : name}: ${no_(word)}`,
     ]);
     // one tried before this was so is refused as it is approved
-    live.run(`update catboat_assembly set tried = 'It runs', fails = null where id = ?`, [key]);
-    expect(no(() => s.write(1, edit(key, { approved: 1, seen: fields.turn })))).toEndWith(no_(word));
+    live.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
+    expect(no(() => s.write(1, edit(key, approve(1, fields.version as number))))).toEndWith(no_(word));
     s.write(1, edit(key, null));
     await settled(live);
     expect(root()).toEqual({ name: "Root" });
@@ -494,34 +537,44 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     expect(existsSync(`${dir}/copy.sqlite`)).toBe(false);
     expect(live.query(`pragma soft_heap_limit`).get()).toEqual({ soft_heap_limit: 0 });
   }
-  // two pieces, each harmless alone, are read as they are run: one after the other
+  // each live SQL file is checked individually: an unclosed comment in a.sql fails before b.sql is ever joined
   s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
-    fields: { code: { "a.sql": "select 1; /*", "b.sql": `*/ ${attach}; ${change}` } },
+    fields: { code: { "a.sql": "create view v as select 1; /*", "b.sql": `*/ ${attach}; ${change}` } },
   });
   await settled(live);
-  expect((s.read(1, "assemblies").at(-1)!.fields as { tried: string }).tried).toEndWith(no_("attach"));
+  expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
+    "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
+  );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
   // and a comment left open would take in what is run after it, the assemblies' own rules (finding 3)
-  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { "z.sql": "select 1; /*" } } });
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { code: { "z.sql": "create view v as select 1; /*" } },
+  });
   await settled(live);
-  expect((s.read(1, "assemblies").at(-1)!.fields as { tried: string }).tried).toBe(
+  expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
     "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
   );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
   // and the words are SQL's to use where they begin nothing: a name, a quoted word, a trigger's body
-  const fine = `create table if not exists log (id integer primary key, "commit", vacuum_at, note default '; attach ');
-    -- ; commit
+  const logTables = `create table if not exists log (id integer primary key, "commit", vacuum_at, note default '; attach ');`;
+  const logTrigger = `-- ; commit
     create trigger keep after insert on log begin
       update log set note = case when note = ';' then 'begin' else note end where id = new.id;
       select raise(rollback, 'no') where new.note = 'attach';
     end;`;
-  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { "log.sql": fine } } });
+  s.write(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { code: { "log.migration.sql": logTables, "log.sql": logTrigger } },
+  });
   await settled(live);
   const last = s.read(1, "assemblies").at(-1)!;
-  expect((last.fields as { tried: string }).tried).toStartWith(RUNS);
-  s.write(1, edit(last.key as number, { approved: 1, seen: (last.fields as { turn: number }).turn }));
+  expect((last.fields as { tested: string }).tested).toStartWith(RUNS);
+  s.write(1, edit(last.key as number, approve(1, (last.fields as { version: number }).version)));
   live.run(`insert into log (id) values (1)`);
   expect(live.query(`select note from log`).get()).toEqual({ note: "; attach " });
   await settled(live);
@@ -530,23 +583,23 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
 });
 
 test("review 010: approving one assembly tries the others again; a comment at the end of SQL ends there", async () => {
-  s.write(1, assembly({ "c1.step.sql": "create table clash (x)" }));
+  s.write(1, assembly({ "c1.migration.sql": "create table clash (x)" }));
   await settled();
   const first = last().key;
-  s.write(1, assembly({ "c2.step.sql": "create table clash (x)", "c2.sql": "-- the end, said in words" }));
+  s.write(1, assembly({ "c2.migration.sql": "create table clash (x)", "c2.sql": "-- the end, said in words" }));
   await settled();
   const second = last().key;
-  expect(last().tried).toStartWith("It runs");
-  s.write(1, edit(first, { approved: 1, seen: last().turn }));
+  expect(last().tested).toStartWith("It runs");
+  s.write(1, edit(first, approve(1, last().version)));
   await settled();
-  expect(last().tried).toBe("It fails on a copy of the store: c2.step.sql: table clash already exists");
-  s.write(1, edit(second, { code: { "c2.sql": "-- the end, said in words" } }));
+  expect(last().tested).toBe("It fails on a copy of the store: c2.migration.sql: table clash already exists");
+  s.write(1, edit(second, { code: { "c2.migration.sql": null } }));
   await settled();
-  s.write(1, edit(last().key, { approved: 2, seen: last().turn }));
+  s.write(1, edit(last().key, approve(2, last().version)));
   await settled();
-  s.write(1, assembly({ "c3.sql": "select 1" }));
+  s.write(1, assembly({ "c3.sql": "create view v_c3 as select 1;" }));
   await settled();
-  expect(last().tried).toStartWith("It runs");
+  expect(last().tested).toStartWith("It runs");
   s.write(1, edit(last().key, null));
   await settled();
 });
@@ -555,30 +608,30 @@ test("the last assembly approved is taken back by an assembly that puts back wha
   const before = page(2);
   s.write(1, assembly({ "page.css": "<p>new</p>", "new.css": "x{}" }, "a new page"));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(read(2, "code").find((t) => t.key === "page.css")!.code).toBe("<p>new</p>");
-  s.write(AGENT, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+  s.write(AGENT, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
   await settled();
-  expect(last()).toMatchObject({ says: "Takes back: a new page", code: '{"new.css":"","page.css":"<p>hello</p>"}' });
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  expect(last()).toMatchObject({ says: "Reverts: a new page", code: { "new.css": "", "page.css": "<p>hello</p>" } });
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(page(2)).toEqual(before);
-  // one with steps: what they made of the tables stays
-  s.write(1, assembly({ "t.step.sql": "create table t (x)" }));
+  // one with migrations: what they made of the tables stays
+  s.write(1, assembly({ "t.migration.sql": "create table t (x)" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
-  expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
-    "the last assembly approved had only steps, and what they made of the tables stays",
+  expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
+    "the last assembly approved had only migrations, and what they made of the tables stays",
   );
-  s.write(1, assembly({ "t2.step.sql": "create table t2 (x)", "t2.css": "t{}" }));
+  s.write(1, assembly({ "t2.migration.sql": "create table t2 (x)", "t2.css": "t{}" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
-  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
   await settled();
-  expect(last().says).toBe("Takes back: an assembly (what its steps made of the tables stays)");
+  expect(last().says).toBe("Reverts: an assembly (what its migrations made of the tables stays)");
   s.write(1, edit(last().key, null));
   await settled();
 });
@@ -619,8 +672,8 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   const fresh = new Database(":memory:");
   const w = assemblies(
     fresh,
-    `${sql}\ncreate view doc_skill (who, doc, kind, key, fields) as
-      select a.who, 'skill', 'a-word', 'northwind', json_object('text', '${northwindSkill.replaceAll("'", "''")}') from asks a;`,
+    `${sql}\ncreate view doc_instructions (who, doc, kind, key, fields) as
+      select a.who, 'instructions', 'a-word', 'northwind', json_object('text', '${northwindSkill.replaceAll("'", "''")}') from asks a;`,
   );
   const r = members(fresh, w.sql, { root: "foo" });
   const t = catboat(fresh);
@@ -635,7 +688,7 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "read_skill", arguments: args },
+        params: { name: "read_instructions", arguments: args },
       }),
     });
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
@@ -643,10 +696,10 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   try {
     const opening = await told({});
     expect(opening).toStartWith(skill);
-    // the app's skill doc comes before blank's assemblies.md, which stays in full in the first answer
+    // the app's instructions doc comes before blank's assemblies.md, which stays in full in the first answer
     expect(opening.indexOf(northwindSkill)).toBeGreaterThan(0);
     expect(opening.indexOf("## The app itself")).toBeGreaterThan(opening.indexOf(northwindSkill));
-    expect(opening).toContain('call `read_skill` with\n`{"name": "modelling"}`');
+    expect(opening).toContain('call `read_instructions` with\n`{"name": "modelling"}`');
     for (const [name, text] of Object.entries(named)) {
       // listed by its heading, and not given until asked for
       expect(opening).toContain(`- \`${name}\`: ${text.match(/^# (.+)$/m)![1]}\n`);
@@ -671,12 +724,12 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
   s.write(1, assembly({ "twice.sql": twice }));
   await settled();
   // tried, its kind is said, where its SQL says it, and the doc's view; never its key or the doc's name, read from rows
-  expect(last().tried).toBe("It fails on a copy of the store: a-box is said twice in a doc of doc_twice, differently");
+  expect(last().tested).toBe("It fails on a copy of the store: a-box is said twice in a doc of doc_twice, differently");
   s.write(1, edit(last().key, null));
   await settled();
   s.write(1, assembly({ "twice.sql": twice.replace(/'a-box'/g, "'a-' || 'box'").replace(/'twice'/g, "'nowhere'") }));
   await settled();
-  expect(last().tried).toBe("It fails on a copy of the store: a thing is said twice in a doc, differently");
+  expect(last().tested).toBe("It fails on a copy of the store: a thing is said twice in a doc, differently");
   s.write(1, edit(last().key, null));
   await settled();
   // a store whose doc says so already: said as it starts
@@ -690,19 +743,24 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
 });
 
 test("review 016: an assembly taken back takes its docs, and their rules, with it", async () => {
-  const said = `create table if not exists jot (id integer primary key, text);
-    create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
+  const said = `create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
       from asks a, jot j;
     create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.fields ->> 'text'); end;`;
-  s.write(1, assembly({ "jots.sql": said }));
+  s.write(
+    1,
+    assembly({
+      "jots.migration.sql": `create table if not exists jot (id integer primary key, text);`,
+      "jots.sql": said,
+    }),
+  );
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "one" } });
   await settled();
   s.write(1, assembly({ "jots.sql": "" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(s.list(1)).not.toContain("jots");
   expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "two" } }))).toBe("nothing changed");
@@ -717,20 +775,25 @@ test("review 010: an assembly taken back leaves none of its views or triggers, a
       .all()
       .map((o) => o.name);
   // a table, a view that is no doc's, and a trigger on a table that isn't its own
-  const said = `create table if not exists scrap (id integer primary key, who, text);
-    drop view if exists scrapped;
+  const said = `drop view if exists scrapped;
     create view scrapped (who, n) as select who, count(*) from scrap group by who;
     drop trigger if exists scrap_member_leaves;
     create trigger scrap_member_leaves before delete on member begin delete from scrap where who = old.id; end;`;
-  s.write(1, assembly({ "scraps.sql": said }));
+  s.write(
+    1,
+    assembly({
+      "scraps.migration.sql": `create table if not exists scrap (id integer primary key, who, text);`,
+      "scraps.sql": said,
+    }),
+  );
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   db.run(`insert into scrap (who, text) values (1, 'kept')`);
   expect(objects().sort()).toEqual(["scrap", "scrap_member_leaves", "scrapped"]);
   s.write(1, assembly({ "scraps.sql": "" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   // its view and its trigger are gone, as nothing says them; its table, and what it holds, stay
   expect(objects()).toEqual(["scrap"]);
@@ -748,12 +811,12 @@ test("review 016: a doc said alone takes no write under another name; an assembl
   // and were one in the store untried, it isn't approved
   db.run(`insert into catboat_assembly (says, by) values ('untried', 1)`);
   const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe(
+  expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe(
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
-  db.run(`update catboat_assembly set against = (select max(turn) from catboat_assembly) where id = ?`, [id]);
-  expect(no(() => s.write(1, edit(id, { approved: 1, seen: last().turn })))).toBe(
-    "it is being tried on a copy of the store: look again in a moment",
+  db.run(`update catboat_assembly set against = (select max(version) from catboat_assembly) where id = ?`, [id]);
+  expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe(
+    "it is being tested on a copy of the store: look again in a moment",
   );
   db.run(`delete from catboat_assembly where id = ?`, [id]);
 });
@@ -764,22 +827,22 @@ test("nothing approved, there is nothing to take back", async () => {
   const r = members(fresh, w.sql, { root: "foo" });
   const t = catboat(fresh);
   w.serve(t, r);
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
-    "nothing has been approved to take back",
+  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
+    "nothing has been approved to revert",
   );
   expect(w.words).toBe(assemblies.words);
-  // what an agent is told of the app is its migration's: the skill doc, as the one who asks reads it
+  // what an agent is told of the app is its instructions doc, as the one who asks reads it
   t.write(
     1,
     assembly({
-      "skill.sql": `create view doc_skill (who, doc, kind, key, fields) as
-      select a.who, 'skill', 'a-word', 'app', json_object('text', 'Words of the app.') from asks a`,
+      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+      select a.who, 'instructions', 'a-word', 'app', json_object('text', 'Words of the app.') from asks a`,
     }),
   );
   await settled(fresh);
-  t.write(1, edit(1, { approved: 1, seen: 0 }));
+  t.write(1, edit(1, approve(1, 0)));
   await settled(fresh);
-  expect(t.open(1, "skill").map((x) => x.fields)).toEqual([{ text: "Words of the app." }]);
+  expect(t.open(1, "instructions").map((x) => x.fields)).toEqual([{ text: "Words of the app." }]);
 });
 
 test("an assembly is tried for what it breaks of the web components there, not what was broken before it", async () => {
@@ -788,20 +851,20 @@ test("an assembly is tried for what it breaks of the web components there, not w
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  const tried = () => t.open(1, "assemblies").at(-1)!.fields!.tried as string;
+  const tested = () => t.open(1, "assemblies").at(-1)!.fields!.tested as string;
   t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
   await settled(on);
-  t.write(1, edit(1, { approved: 1, seen: 0 }));
+  t.write(1, edit(1, approve(1, 0)));
   await settled(on);
   // what another imports from is taken away, or no longer exports what it imports (review 019)
   t.write(1, assembly({ "fields.js": "" }));
   await settled(on);
-  expect(await tried()).toBe(
+  expect(await tested()).toBe(
     "It fails on a copy of the store: use.js imports from fields.js, and there is no such web component",
   );
   t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
   await settled(on);
-  expect(await tried()).toBe(
+  expect(await tested()).toBe(
     "It fails on a copy of the store: use.js imports x from fields.js, and fields.js exports no x",
   );
   t.write(1, edit(2, null));
@@ -813,29 +876,29 @@ test("an assembly is tried for what it breaks of the web components there, not w
   );
   t.write(1, assembly({ "new.css": "p{}" }));
   await settled(on);
-  expect(await tried()).toStartWith(RUNS);
+  expect(await tested()).toStartWith(RUNS);
   // and a circle there already hides no new one through the same web component (review 020)
   on.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
     insert into catboat_assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
   t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
   await settled(on);
-  expect(await tried()).toBe(
+  expect(await tested()).toBe(
     "It fails on a copy of the store: a.js imports from c.js imports from a.js, in a circle: none of them would run",
   );
 });
 
-test("review 010: on a store whose links are sealed, an assembly's steps read them on the copy", async () => {
+test("review 010: on a store whose links are sealed, an assembly's migrations read them on the copy", async () => {
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);
   const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
   const t = catboat(sealed, "a long key, said once");
   w.serve(t, r);
-  t.write(1, assembly({ "links.step.sql": "create table seen as select decrypt(token) link from catboat_link" }));
+  t.write(1, assembly({ "links.migration.sql": "create table seen as select decrypt(token) link from catboat_link" }));
   await settled(sealed);
-  expect(t.open(1, "assemblies")[0]!.fields!.tried).toStartWith("It runs");
+  expect(t.open(1, "assemblies")[0]!.fields!.tested).toStartWith("It runs");
 });
 
-test("review 052 finding 7: assembly steps with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
+test("review 052 finding 7: assembly migrations with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
   const on = new Database(":memory:");
   const w = assemblies(on, sql);
   const r = members(on, w.sql, { root: "foo" });
@@ -844,13 +907,14 @@ test("review 052 finding 7: assembly steps with encrypt() defaults stay plain SQ
   t.write(
     1,
     assembly({
-      "guest.step.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
+      "guest.migration.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
     }),
   );
   await settled(on);
   const [a] = t.read(1, "assemblies");
-  expect(a!.fields!.tried).toStartWith(RUNS);
-  t.write(1, edit(a!.key as number, { approved: a!.fields!.version, seen: a!.fields!.turn }));
+  expect(a!.fields!.tested).toStartWith(RUNS);
+  t.write(1, edit(a!.key as number, approve(a!.fields!.draft as number, a!.fields!.version as number)));
+  await settled(on);
   // open on a plain SQLite connection with no catboat functions registered and insert using the default
   const plainConn = Database.deserialize(on.serialize());
   try {
@@ -885,29 +949,29 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   t.write(1, assembly({ "home-page.js": "/* pdb */" }, "A"));
   t.write(1, assembly({ "home-page.js": "/* desk */" }, "B"));
   await settled(on);
-  // A is open in a frame, its copy made on turn 0, and so tried by its person on it
+  // A is open in a frame, its copy made on version 0, and so tried by its person on it
   say({ try: 1, open: "code" });
-  expect(row(1)).toMatchObject({ against: 0, turn: 0, yours: 0, changed: null, replaces: "{}" });
-  expect(row(1, 2)).toMatchObject({ yours: null });
+  expect(row(1)).toMatchObject({ against: 0, version: 0, seen: 0, changed: null, replaces: {} });
+  expect(row(1, 2)).toMatchObject({ seen: null });
   // B is approved first: only B is everyone's
-  t.write(2, edit(2, { approved: 1, seen: 0 }));
+  t.write(2, edit(2, approve(1, 0)));
   await settled(on);
   expect(live()).toEqual([{ name: "home-page.js", assembly: 2 }]);
   // A is waiting still, tried again on the app as it is, and says what has changed since it was written, and whose
   // it replaces
   expect(row(1)).toMatchObject({
-    tried: expect.stringContaining(RUNS),
+    tested: expect.stringContaining(RUNS),
     against: 0,
-    turn: 1,
+    version: 1,
     changed: "home-page.js",
-    yours: 0,
-    replaces: '{"home-page.js":"B"}',
+    seen: 0,
+    replaces: { "home-page.js": "B" },
   });
-  // its old approval fails, though its retry passed; so does one on the new turn, until it is tried on it
-  expect(no(() => t.write(1, edit(1, { approved: 1, seen: 0 })))).toBe(
+  // its old approval fails, though its retry passed; so does one on the new version, until it is tried on it
+  expect(no(() => t.write(1, edit(1, approve(1, 0))))).toBe(
     "another assembly has been approved since it was shown: look at it again",
   );
-  expect(no(() => t.write(1, edit(1, { approved: 1, seen: 1 })))).toBe(
+  expect(no(() => t.write(1, edit(1, approve(1, 1))))).toBe(
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
   // the frame open on it shows an app that is no longer: it is answered no until it is shut, and tried again
@@ -921,22 +985,22 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   say({ try: 1, open: "code" });
   expect(sent.at(-1)).toEqual({ try: 1, doc: "code", opened: 1 });
   // tried by its person on the app as it is: they may approve it, and nobody else on their word
-  expect([row(1).yours, row(1, 2).yours]).toEqual([1, null]);
-  expect(no(() => t.write(2, edit(1, { approved: 1, seen: 1 })))).toBe(
+  expect([row(1).seen, row(1, 2).seen]).toEqual([1, null]);
+  expect(no(() => t.write(2, edit(1, approve(1, 1))))).toBe(
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
-  // two approving on one turn: one is approved, and the other is told what changed
+  // two approving on one version: one is approved, and the other is told what changed
   t.write(1, assembly({ "c.css": "c{}" }, "C"));
   await settled(on);
-  t.write(1, edit(1, { approved: 1, seen: 1 }));
-  expect(no(() => t.write(2, edit(3, { approved: 1, seen: 1 })))).toBe(
+  t.write(1, edit(1, approve(1, 1)));
+  expect(no(() => t.write(2, edit(3, approve(1, 1))))).toBe(
     "another assembly has been approved since it was shown: look at it again",
   );
   expect(live()).toEqual([{ name: "home-page.js", assembly: 1 }]);
   await settled(on);
   // written again by its writer, it is written against the app as it is, and approved from the list
   t.write(1, edit(3, { says: "C, again" }));
-  expect(row(3)).toMatchObject({ against: 2, turn: 2, changed: null });
+  expect(row(3)).toMatchObject({ against: 2, version: 2, changed: null });
   // a number taken away isn't given again: a frame open on the one taken away tries nothing
   t.write(1, edit(3, null));
   t.write(1, assembly({ "d.css": "d{}" }, "D"));
@@ -965,17 +1029,17 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
     return t;
   };
   let t = start();
-  const approve = async (code: Record<string, string>) => {
+  const approveCode = async (code: Record<string, string>) => {
     t.write(1, assembly(code));
     await settled(on);
     const { key, fields } = t.read(1, "assemblies").at(-1)!;
-    return t.write(1, edit(key as number, { approved: fields!.version, seen: fields!.turn }));
+    return t.write(1, edit(key as number, approve(fields!.draft as number, fields!.version as number)));
   };
   const theirs = <T extends { kind: string }>(things: T[]) =>
     things.filter((x) => x.kind === "a-style" || x.kind === "a-component");
   const order = (things: { kind: string; key: string | number }[]) => theirs(things).map((x) => x.key);
-  await approve({ "z.css": "z{}", "z.js": "1" });
-  await approve({ "a.css": "a{}", "a.js": "2" });
+  await approveCode({ "z.css": "z{}", "z.js": "1" });
+  await approveCode({ "a.css": "a{}", "a.js": "2" });
   // a guest, by an app's own link, is told them in the same order
   expect([order(t.read(1, "code")), order(t.read("guest/1", "code"))]).toEqual([
     ["z.css", "a.css", "z.js", "a.js"],
@@ -1015,7 +1079,7 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
   // the scripts (a guest's last of all), as a fresh page has them (review 041, finding 1)
   const whos = [1, "guest/1", "guest/2", "guest/3"];
   for (const who of whos) t.open(who, "code");
-  const told = theirs(await approve({ "b.css": "b{}", "b.js": "4" }));
+  const told = theirs(await approveCode({ "b.css": "b{}", "b.js": "4" }));
   expect(whos.map((who) => told.filter((x) => x.who === who).map((x) => [x.key, x.after]))).toEqual(
     whos.map((who) => [
       ["b.css", ["a-style", "z.css"]],
@@ -1045,7 +1109,7 @@ function started(on: Database) {
     t.write(1, { doc: "assemblies", kind: "an-assembly", fields });
     await settled(on);
     const { key, fields: at } = t.read(1, "assemblies").at(-1)!;
-    return { key: key as number, fields: at as { version: number; turn: number } };
+    return { key: key as number, fields: at as { draft: number; version: number } };
   };
   return {
     t,
@@ -1059,7 +1123,7 @@ function started(on: Database) {
     written,
     approve: async (fields: object) => {
       const { key, fields: at } = await written(fields);
-      t.write(1, edit(key, { approved: at.version, seen: at.turn }));
+      t.write(1, edit(key, approve(at.draft, at.version)));
       await settled(on);
     },
   };
@@ -1068,31 +1132,31 @@ function started(on: Database) {
 test("todo 225: taken back, each name stands where it stood, in Try as once approved; a name new still comes in last", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
-  const { t, order, tried, written, approve } = started(on);
-  await approve({ code: { "p.css": "p{}", "q.css": "q{}", "p.js": "1" } });
+  const { t, order, tried, written, approve: approveAs } = started(on);
+  await approveAs({ code: { "p.css": "p{}", "q.css": "q{}", "p.js": "1" } });
   // p.css taken away, r.css new, p.js replaced where it stands
-  await approve({ code: { "p.css": "", "r.css": "r{}", "p.js": "2" } });
+  await approveAs({ code: { "p.css": "", "r.css": "r{}", "p.js": "2" } });
   expect(order()).toEqual(["q.css", "r.css", "p.js"]);
   // taken back: p.css where it stood, before q.css, as a frame trying it shows it; r.css gone; p.js as it was
-  const back = await written({ undo: 1 });
+  const back = await written({ revert: 1 });
   expect(tried(back.key)).toEqual(["p.css", "q.css", "p.js"]);
-  // rewriting an undo keeps each restored name's captured place
-  const backCode = JSON.parse(
-    t.read(1, "assemblies").find((x) => x.key === back.key)!.fields!.code as string,
-  ) as Record<string, string>;
-  t.write(1, edit(back.key, { code: { ...backCode, "p.js": "1 /* edited */" } }));
+  // rewriting a revert keeps each restored name's captured place
+  t.write(1, edit(back.key, { code: { "p.js": "1 /* edited */" } }));
   await settled(on);
-  const revised = t.read(1, "assemblies").find((x) => x.key === back.key)!.fields as { version: number; turn: number };
+  const revised = t.read(1, "assemblies").find((x) => x.key === back.key)!.fields as {
+    draft: number;
+    version: number;
+  };
   expect(tried(back.key)).toEqual(["p.css", "q.css", "p.js"]);
-  t.write(1, edit(back.key, { approved: revised.version, seen: revised.turn }));
+  t.write(1, edit(back.key, approve(revised.draft, revised.version)));
   await settled(on);
   const restored = t.read(1, "code").find((x) => x.key === "p.js")!.fields!.code;
   expect([order(), restored]).toEqual([["p.css", "q.css", "p.js"], "1 /* edited */"]);
   // the take-back taken back: r.css where it stood, after q.css
-  await approve({ undo: 1 });
+  await approveAs({ revert: 1 });
   expect(order()).toEqual(["q.css", "r.css", "p.js"]);
   // a name new comes in after every one, wherever a name taken back stands
-  await approve({ code: { "a.css": "a{}" } });
+  await approveAs({ code: { "a.css": "a{}" } });
   expect(order()).toEqual(["q.css", "r.css", "a.css", "p.js"]);
   on.close();
 });
@@ -1100,7 +1164,7 @@ test("todo 225: taken back, each name stands where it stood, in Try as once appr
 test("todo 225: an assembly may give its names' order, as a folder carried does; else they come in by name", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
-  const { t, order, tried, written, approve } = started(on);
+  const { t, order, tried, written, approve: approveAs } = started(on);
   expect(
     no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { "x.css": "x{}" }, places: "x" } })),
   ).toBe(`an assembly gives its names' order as a list of them: ["z.css", "a.css"]`);
@@ -1118,15 +1182,15 @@ test("todo 225: an assembly may give its names' order, as a folder carried does;
   t.write(1, edit(given.key, { places: ["m.css", "z.css", "b.js", "a.css"] }));
   await settled(on);
   const reordered = t.read(1, "assemblies").find((x) => x.key === given.key)!.fields as {
+    draft: number;
     version: number;
-    turn: number;
   };
   expect(tried(given.key)).toEqual(["m.css", "z.css", "a.css", "b.js", "a.js"]);
-  t.write(1, edit(given.key, { approved: reordered.version, seen: reordered.turn }));
+  t.write(1, edit(given.key, approve(reordered.draft, reordered.version)));
   await settled(on);
   expect(order()).toEqual(["m.css", "z.css", "a.css", "b.js", "a.js"]);
   // and one that gives none, by name, after the rest
-  await approve({ code: { "d.css": "d{}", "c.css": "c{}" } });
+  await approveAs({ code: { "d.css": "d{}", "c.css": "c{}" } });
   expect(order()).toEqual(["m.css", "z.css", "a.css", "c.css", "d.css", "b.js", "a.js"]);
   on.close();
 });
@@ -1145,16 +1209,16 @@ test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a ren
     insert into assembly_code (assembly, name, code) values
       (1, 'a.css', 'a{}'), (1, 'z.css', 'z{}'), (2, 'm.css', 'm{}'), (3, 'a.css', '');
     insert into assembly_live (name, assembly) values ('z.css', 1), ('m.css', 2);`);
-  const { order, approve } = started(on);
+  const { order, approve: approveAs } = started(on);
   expect(on.query(`select name, since from catboat_assembly_code where code = '' and since is not null`).all()).toEqual(
     [{ name: "a.css", since: 0 }],
   );
   // what is everyone's stands by name, as a fresh page drew it then
   expect(order()).toEqual(["m.css", "z.css"]);
   // taken back, a.css is where every name stood: by name, first
-  await approve({ undo: 1 });
+  await approveAs({ revert: 1 });
   expect(order()).toEqual(["a.css", "m.css", "z.css"]);
-  await approve({ code: { "b.css": "b{}" } });
+  await approveAs({ code: { "b.css": "b{}" } });
   expect(order()).toEqual(["a.css", "m.css", "z.css", "b.css"]);
   on.close();
 });
@@ -1203,7 +1267,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   say({ try: id, close: "assemblies" });
   expect(heard()).toEqual([{ try: id, doc: "assemblies", opened: 1 }]);
   say({ try: id, doc: "members", kind: "a-member", fields: { name: "Sam" } });
-  say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: 1 } });
+  say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: approve(1, 0) });
   // nor by a write that says it opens something it doesn't name (review 023)
   say({ try: id, doc: "members", open: 0, kind: "a-member", fields: { name: "Ghost" } });
   expect(heard()).toEqual([
@@ -1275,9 +1339,9 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard().length).toBe(5);
   say({ try: id, close: "notes" });
   // another approved, it is a new copy too, of what is everyone's now (review 019)
-  s.write(1, assembly({ "more.step.sql": "insert into note (text) values ('approved')" }));
+  s.write(1, assembly({ "more.migration.sql": "insert into note (text) values ('approved')" }));
   await settled();
-  s.write(1, edit(last().key, { approved: 1, seen: last().turn }));
+  s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   // once its frame is shut and tried again (review 040)
   say({ try: id, shut: 1 });
@@ -1289,11 +1353,11 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   ).toContain("approved");
   say({ try: id, close: "notes" });
   // one that fails on a copy says so in the frame
-  s.write(1, assembly({ "bad.step.sql": "select * from nowhere" }));
+  s.write(1, assembly({ "bad.migration.sql": "select * from nowhere" }));
   await settled();
   say({ try: last().key, open: "notes" });
   expect(heard()).toEqual([
-    { try: last().key, doc: "notes", no: "bad.step.sql: no such table: nowhere" },
+    { try: last().key, doc: "notes", no: "bad.migration.sql: no such table: nowhere" },
     { try: last().key, doc: "notes", opened: 1 },
   ]);
   s.write(1, edit(last().key, null));
@@ -1325,12 +1389,12 @@ test("a store from before assemblies is brought forward: each name written an as
   expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
     { name: "page.html", assembly: 2 },
   ]);
-  expect(old.query(`select id, turn from catboat_assembly`).all()).toEqual([
-    { id: 1, turn: 1 },
-    { id: 2, turn: 2 },
-    { id: 3, turn: 3 },
-    { id: 4, turn: 4 },
-    { id: 5, turn: null },
+  expect(old.query(`select id, version from catboat_assembly`).all()).toEqual([
+    { id: 1, version: 1 },
+    { id: 2, version: 2 },
+    { id: 3, version: 3 },
+    { id: 4, version: 4 },
+    { id: 5, version: null },
   ]);
   // what was tried on a page is tried in a frame now
   expect(old.query(`select 1 from sqlite_master where name = 'view_try'`).get()).toBeNull();
@@ -1361,16 +1425,16 @@ test("a store from before assemblies, its document reading its code, is brought 
   expect(left()).toEqual([["a-leftover", "page.html"]]);
   t.write(1, assembly({ "page.html": "", "home-page.js": "1" }));
   await settled(old);
-  t.write(1, edit(2, { approved: 1, seen: turn(t) }));
+  t.write(1, edit(2, approve(1, version(t))));
   await settled(old);
   expect(left()).toEqual([["a-component", "home-page.js"]]);
   // and taken back, it would be put back: it is refused
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
-    "taking it back would put back a page's html or an agent's words, and an assembly holds neither now: write one that does what it did",
+  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
+    "reverting it would put back a page's html or an agent's words, and an assembly holds neither now: write one that does what it did",
   );
   // its code is named as the library names it now, though the table it came from named nothing (review 019)
   expect(no(() => t.write(1, assembly({ "BAD NAME.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css",
+    "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css",
   );
 });
 
@@ -1403,16 +1467,16 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     {
       kind: "an-assembly",
       key: 2,
-      fields: { says: "waiting", code: '{"b.css":"b{}"}', tried: ran("No row is lost."), against: 0, turn: 1 },
+      fields: { says: "waiting", code: { "b.css": "b{}" }, tested: ran("No row is lost."), against: 0, version: 1 },
     },
   ]);
-  // written before the app's first turn was approved, the app has moved past it: its writer writes it again, on the
+  // written before the app's first version was approved, the app has moved past it: its writer writes it again, on the
   // app as it is
-  expect(no(() => t.write(1, edit(2, { approved: 1, seen: 1 })))).toBe(
+  expect(no(() => t.write(1, edit(2, approve(1, 1))))).toBe(
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
   t.write(1, edit(2, { says: "waiting, on the app as it is" }));
-  t.write(1, edit(2, { approved: 2, seen: 1 }));
+  t.write(1, edit(2, approve(2, 1)));
   await settled(old);
   expect(code()).toEqual([
     ["a-style", "a.css"],
@@ -1423,7 +1487,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     [],
   );
   expect(no(() => t.write(1, assembly({ "bad.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.step.sql, an-item.js or lists.css",
+    "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css",
   );
 });
 
@@ -1457,7 +1521,7 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
   const fails = () => on.query(`select id, fails from catboat_assembly order by id`).all();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
-    { id: 2, fails: null },
+    { id: 2, fails: 0 },
   ]);
   // as a store kept them before todo 81: what failed was said in its words alone
   const made = on.query<{ type: string; name: string }, []>(
@@ -1468,26 +1532,32 @@ test("todo 81: one that failed is known by what it is, not its words; a store fr
     alter table catboat_assembly_code rename to assembly_code;
     alter table catboat_assembly_live rename to assembly_live;
     alter table catboat_assembly_seen rename to assembly_seen;
+    alter table assembly rename column version to turn;
+    alter table assembly rename column draft to version;
+    alter table assembly rename column tested to tried;
+    alter table assembly_seen rename column version to turn;
+    alter table assembly_seen rename column draft to version;
     alter table assembly drop column fails;
     delete from catboat_forward where name in (
       'an assembly says it failed apart from its words',
-      'catboat''s own assembly tables are catboat_*'
+      'catboat''s own assembly tables are catboat_*',
+      'assemblies use draft, version, tested, and migrations'
     )`);
   t = start();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
-    { id: 2, fails: null },
+    { id: 2, fails: 0 },
   ]);
-  expect(no(() => t.write(1, edit(1, { approved: 1, seen: 0 })))).toBe(
+  expect(no(() => t.write(1, edit(1, approve(1, 0))))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
-  t.write(1, edit(2, { approved: 1, seen: 0 }));
+  t.write(1, edit(2, approve(1, 0)));
   // written again, it is tried again, and what it did said again
   t.write(1, edit(1, { code: { "x.js": "export const x = 1;" } }));
   await settled(on);
   expect(fails()).toEqual([
-    { id: 1, fails: null },
-    { id: 2, fails: null },
+    { id: 1, fails: 0 },
+    { id: 2, fails: 0 },
   ]);
 });
 
@@ -1500,10 +1570,19 @@ test("a bearer who isn't a member reads the web components and styles, which dra
   const t = catboat(on);
   // an assembly is tried as it is written, as any app's are
   w.serve(t, made);
-  t.write(1, assembly({ "guest-page.js": "1", "a.css": "p{}", "a.js": "1", "a.sql": "select 1", "b.sql": "" }));
+  t.write(
+    1,
+    assembly({
+      "guest-page.js": "1",
+      "a.css": "p{}",
+      "a.js": "1",
+      "a.sql": "create view v_a as select 1;",
+      "b.sql": "",
+    }),
+  );
   await settled(on);
   const [d] = t.open(1, "assemblies");
-  t.write(1, edit(d!.key as number, { approved: 1, seen: turn(t) }));
+  t.write(1, edit(d!.key as number, approve(1, version(t))));
   await settled(on);
   const names = (who: Who) =>
     t
@@ -1512,22 +1591,22 @@ test("a bearer who isn't a member reads the web components and styles, which dra
       .map((v) => v.key);
   expect(names("guest/1")).toEqual(["a.css", "scripts", "a.js", "guest-page.js"]);
   expect(names(1)).toEqual(["a.sql", "a.css", "scripts", "a.js", "guest-page.js"]);
-  // the plan of its scripts is theirs too: each in its place, with the assembly its code is from, and the app's turn
+  // the plan of its scripts is theirs too: each in its place, with the assembly its code is from, and the app's version
   // (todo 223); and each script says that assembly
   const guest = t.open("guest/1", "code");
   expect(guest.find((v) => v.kind === "a-plan")!.fields).toEqual({
-    scripts: JSON.stringify([
+    scripts: [
       ["a.js", d!.key],
       ["guest-page.js", d!.key],
-    ]),
-    turn: 1,
+    ],
+    version: 1,
   });
   expect(guest.find((v) => v.key === "a.js")!.fields).toEqual({ code: "1", assembly: d!.key });
   // and nothing of the tables, nor the assemblies
   expect([guest.length, t.open("guest/1", "assemblies").length]).toEqual([4, 0]);
 });
 
-test("review 043: a guest link can't add code to, undo, or run the steps of a waiting assembly (todos 240, 241)", async () => {
+test("review 043: a guest link can't add code to, revert, or run the migrations of a waiting assembly (todos 240, 241)", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on; create table if not exists note (id integer primary key, text);`);
   const app = `create view link (token, who, agent) as select * from member_links union all select 'cust', 'customer/1', 0;`;
@@ -1536,36 +1615,36 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   on.run(`insert into note values (1, 'kept')`);
   const t = catboat(on);
   w.serve(t, made);
-  // approve turn 1 so undo has a target, then leave a waiting assembly with a destructive step
+  // approve version 1 so revert has a target, then leave a waiting assembly with a destructive migration
   t.write(1, assembly({ "a.css": "p{}" }, "first"));
   await settled(on);
-  t.write(1, edit(1, { approved: 1, seen: 0 }));
+  t.write(1, edit(1, approve(1, 0)));
   await settled(on);
-  t.write(1, assembly({ "tidy.step.sql": "delete from note;", "b.css": "b{}" }, "waiting"));
+  t.write(1, assembly({ "tidy.migration.sql": "delete from note;", "b.css": "b{}" }, "waiting"));
   await settled(on);
   const waitingCode = () =>
     on.query(`select name, code from catboat_assembly_code where assembly = 2 order by name`).all();
   const before = waitingCode();
-  // todo 240: a non-member's add or undo changes nothing and injects nothing into assembly 2
+  // todo 240: a non-member's add or revert changes nothing and injects nothing into assembly 2
   expect(no(() => t.write("customer/1", assembly({ "evil.js": "alert(1)" })))).toBe("nothing changed");
-  expect(no(() => t.write("customer/1", { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } }))).toBe(
+  expect(no(() => t.write("customer/1", { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
     "nothing changed",
   );
   expect(waitingCode()).toEqual(before);
-  // todo 241: a non-member's approval runs no step, records no step, and leaves rows intact
+  // todo 241: a non-member's approval runs no migration, records no migration, and leaves rows intact
   const schemaBefore = on.query<{ schema_version: number }, []>(`pragma schema_version`).get()!.schema_version;
-  expect(no(() => t.write("customer/1", edit(2, { approved: 1, seen: 1 })))).toBe("nothing changed");
+  expect(no(() => t.write("customer/1", edit(2, approve(1, 1))))).toBe("nothing changed");
   expect(on.query(`select count(*) n from note`).get()).toEqual({ n: 1 });
   expect(on.query(`select 1 from catboat_forward where name like 'assembly 2:%'`).get()).toBeNull();
   // and approving a key that isn't pending (999, or already-approved 1) remakes nothing
-  expect(no(() => t.write(1, edit(999, { approved: 1, seen: 1 })))).toBe("nothing changed");
-  expect(no(() => t.write(1, edit(1, { approved: 1, seen: 1 })))).toBe("nothing changed");
+  expect(no(() => t.write(1, edit(999, approve(1, 1))))).toBe("nothing changed");
+  expect(no(() => t.write(1, edit(1, approve(1, 1))))).toBe("nothing changed");
   expect(on.query<{ schema_version: number }, []>(`pragma schema_version`).get()!.schema_version).toBe(schemaBefore);
   // the real member can still approve assembly 2 cleanly
-  t.write(1, edit(2, { approved: 1, seen: 1 }));
+  t.write(1, edit(2, approve(1, 1)));
   await settled(on);
   expect(on.query(`select count(*) n from note`).get()).toEqual({ n: 0 });
-  // multi-file write and multi-file undo on id > 1 attach every file to the new assembly, never an earlier one
+  // multi-file write and multi-file revert on id > 1 attach every file to the new assembly, never an earlier one
   t.write(1, assembly({ "m1.css": "a{}", "m2.css": "b{}", "m3.css": "c{}" }, "multi"));
   await settled(on);
   const multiId = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
@@ -1576,9 +1655,9 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
     { assembly: multiId, name: "m2.css" },
     { assembly: multiId, name: "m3.css" },
   ]);
-  t.write(1, edit(multiId, { approved: 1, seen: 2 }));
+  t.write(1, edit(multiId, approve(1, 2)));
   await settled(on);
-  t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { undo: 1 } });
+  t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
   await settled(on);
   const undoId = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
   expect(
@@ -1594,12 +1673,12 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
   const stamp = (code: Record<string, string>) => {
     t.write(1, assembly(code));
     const key = on.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-    on.run(`update catboat_assembly set tried = 'It runs', fails = null where id = ?`, [key]);
-    return { key, turn: on.query<{ t: number }, []>(`select max(turn) t from catboat_assembly`).get()!.t };
+    on.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
+    return { key, version: on.query<{ v: number }, []>(`select max(version) v from catboat_assembly`).get()!.v };
   };
   for (const [code, want] of [
     [
-      { "fk.step.sql": "create table child (n references note); insert into child values (999);" },
+      { "fk.migration.sql": "create table child (n references note); insert into child values (999);" },
       "it leaves a row pointing at one that isn't there",
     ],
     [
@@ -1611,24 +1690,30 @@ test("review 043: a guest link can't add code to, undo, or run the steps of a wa
     ],
     [
       {
-        "known.step.sql":
+        "known.migration.sql":
           "create table g (x); create trigger g_no before insert on g begin select raise(abort, 'known'); end; insert into g values (1);",
       },
-      "known.step.sql: known",
+      "known.migration.sql: known",
     ],
     [
       {
-        "secret.step.sql":
+        "secret.migration.sql":
           "create table g (x); create trigger g_no before insert on g begin select raise(abort, 's' || 'ecret'); end; insert into g values (1);",
       },
-      "secret.step.sql: a rule refused it, in words its SQL doesn't say",
+      "secret.migration.sql: a rule refused it, in words its SQL doesn't say",
     ],
-    [{ "path1.step.sql": "select json_extract('{}', 'badpath');" }, "path1.step.sql: bad JSON path: 'badpath'"],
-    [{ "path2.step.sql": "select json_extract('{}', 'bad' || 'path');" }, "path2.step.sql: bad JSON path: '…'"],
-    [{ "open.sql": "select 1; /*" }, "its SQL: a comment `/*` is never closed by `*/`"],
+    [
+      { "path1.migration.sql": "select json_extract('{}', 'badpath');" },
+      "path1.migration.sql: bad JSON path: 'badpath'",
+    ],
+    [
+      { "path2.migration.sql": "select json_extract('{}', 'bad' || 'path');" },
+      "path2.migration.sql: bad JSON path: '…'",
+    ],
+    [{ "open.sql": "create view v as select 1; /*" }, "its SQL: a comment `/*` is never closed by `*/`"],
   ] as [Record<string, string>, string][]) {
-    const { key, turn } = stamp(code);
-    expect(no(() => t.write(1, edit(key, { approved: 1, seen: turn })))).toBe(want);
+    const { key, version: ver } = stamp(code);
+    expect(no(() => t.write(1, edit(key, approve(1, ver))))).toBe(want);
     t.write(1, edit(key, null));
   }
   await settled(on);
@@ -1664,7 +1749,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   // Try refuses an assembly still being tried, without running its SQL on the server thread
   t.websocket.message(ws, JSON.stringify({ try: 1, open: "loop" }));
   expect(out.splice(0)).toEqual([
-    { try: 1, doc: "loop", no: "it is being tried on a copy of the store: look again in a moment" },
+    { try: 1, doc: "loop", no: "it is being tested on a copy of the store: look again in a moment" },
     { try: 1, doc: "loop", opened: 1 },
   ]);
   await Bun.sleep(20);
@@ -1679,17 +1764,17 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   t2.write(1, assembly({ "x.css": "x{}" }, "other"));
   await Promise.all([settled(on), settled(other)]);
   const rows = on
-    .query<{ id: number; tried: string; fails: number | null }, []>(
-      `select id, tried, fails from catboat_assembly order by id`,
+    .query<{ id: number; tested: string; fails: number | null }, []>(
+      `select id, tested, fails from catboat_assembly order by id`,
     )
     .all();
   expect(rows[0]).toEqual({
     id: 1,
-    tried: "It fails on a copy of the store: it didn't end in 0.12 seconds",
+    tested: "It fails on a copy of the store: it didn't end in 0.12 seconds",
     fails: 1,
   });
-  expect(rows[1]!.fails).toBeNull();
-  expect(rows[1]!.tried).toStartWith(RUNS);
+  expect(rows[1]!.fails).toBe(0);
+  expect(rows[1]!.tested).toStartWith(RUNS);
   // Try refuses a timed-out assembly without running its SQL on the server thread
   t.websocket.message(ws, JSON.stringify({ try: 1, open: "loop" }));
   expect(out.splice(0)).toEqual([
@@ -1707,36 +1792,36 @@ test("review 043: a trial that never ends is killed in its child process, Try re
       "leak",
     ),
   );
-  // a step that modifies assembly_code is seen when remake re-reads live SQL after steps run
+  // a migration that modifies catboat_assembly_code is seen when remake re-reads live SQL after migrations run
   t.write(
     1,
     assembly(
       {
         "a.sql": "create view doc_ok (who, doc, kind, key, fields) as select 1, 'ok', 'a-row', 1, '{}';",
-        "b.step.sql": "update catboat_assembly_code set code = 'pragma user_version = 1;' where name = 'a.sql';",
+        "b.migration.sql": "update catboat_assembly_code set code = 'pragma user_version = 1;' where name = 'a.sql';",
       },
       "mutates-code",
     ),
   );
   await settled(on);
   const leakRow = on
-    .query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 3`)
+    .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 3`)
     .get()!;
   expect(leakRow.fails).toBe(1);
-  expect(leakRow.tried).not.toContain("topsecret");
-  expect(leakRow.tried).toContain("'…'");
+  expect(leakRow.tested).not.toContain("topsecret");
+  expect(leakRow.tested).toContain("'…'");
   const mutRow = on
-    .query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 4`)
+    .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 4`)
     .get()!;
   expect(mutRow.fails).toBe(1);
-  expect(mutRow.tried).toContain("an assembly doesn't say `pragma`");
+  expect(mutRow.tested).toContain("an assembly doesn't say `pragma`");
   // defense-in-depth: a pre-stamped failing assembly still fails safely inside Try's copyFor
-  on.run(`update catboat_assembly set tried = 'It runs', fails = null where id = 4`);
+  on.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = 4`);
   t.websocket.message(ws, JSON.stringify({ try: 4, open: "ok" }));
   expect(out.splice(0)[0].no).toContain("an assembly doesn't say `pragma`");
   t.websocket.close(ws);
   // a restart with the untried hanging assembly in the store returns immediately and kills it in a child process
-  on.run(`update catboat_assembly set tried = null, fails = null where id = 1`);
+  on.run(`update catboat_assembly set tested = null, fails = null where id = 1`);
   const t0 = performance.now();
   const w3 = assemblies(on, "", { timeout: 120 });
   const made3 = members(on, w3.sql, { root: "foo" });
@@ -1745,9 +1830,9 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   expect(performance.now() - t0).toBeLessThan(80);
   await settled(on);
   expect(
-    on.query<{ tried: string; fails: number }, []>(`select tried, fails from catboat_assembly where id = 1`).get(),
+    on.query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 1`).get(),
   ).toEqual({
-    tried: "It fails on a copy of the store: it didn't end in 0.12 seconds",
+    tested: "It fails on a copy of the store: it didn't end in 0.12 seconds",
     fails: 1,
   });
   other.close();
@@ -2069,13 +2154,13 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
 });
 
 test("an assembly's row: what it says, whose it is, what it did on a copy, and what it asks", async () => {
-  document.body.innerHTML = `<an-assembly key="4" says="Ticks are green." by="Peter" via="claude" version="3"
-    tried="It runs." code='{"an-item.js":"1 + 1","old.css":""}' mine="1" against="0" turn="0"></an-assembly>
+  document.body.innerHTML = `<an-assembly key="4" says="Ticks are green." by="Peter" via="claude" draft="3"
+    tested="It runs." fails="0" code='{"an-item.js":"1 + 1","old.css":""}' mine="1" against="0" version="0"></an-assembly>
     <an-assembly key="5" by="Sam" code="not json" against="0"></an-assembly>`;
   const [mine, sams] = [...document.querySelectorAll("an-assembly")];
   await drawn();
   const shown = (d: Element | undefined) =>
-    ["words", "whose", "tried", "names", "lines"].map((p) => part(d, p).textContent);
+    ["words", "whose", "tested", "names", "lines"].map((p) => part(d, p).textContent);
   expect(shown(mine)).toEqual([
     "Ticks are green.",
     "Peter, by claude",
@@ -2087,43 +2172,43 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
   part(mine, "approve").click();
   part(sams, "approve").click();
   part(mine, "drop").click();
-  expect(asked.splice(0)).toEqual([{ approved: 3, seen: 0 }, { approved: 1, seen: 0 }, null]);
+  expect(asked.splice(0)).toEqual([approve(3, 0), approve(1, 0), null]);
 });
 
-test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's turn", async () => {
-  document.body.innerHTML = `<an-assembly key="6" says="A desk." version="2" against="1" turn="3"
+test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
+  document.body.innerHTML = `<an-assembly key="6" says="A desk." draft="2" against="1" version="3"
     changed="home-page.js, old.css" replaces='{"home-page.js":"Workings.","old.css":""}'
-    code='{"home-page.js":"1","cal.js":"2","old.css":"","dates.step.sql":"create table d (x)"}'></an-assembly>`;
+    code='{"home-page.js":"1","cal.js":"2","old.css":"","dates.migration.sql":"create table d (x)"}'></an-assembly>`;
   const row = document.querySelector("an-assembly")!;
   await drawn();
-  const approve = part<HTMLButtonElement>(row, "approve");
+  const approveBtn = part<HTMLButtonElement>(row, "approve");
   expect([part(row, "account").textContent, part(row, "trying-account").textContent]).toEqual([
-    "Adds cal.js. Replaces home-page.js, from “Workings”. Takes away old.css. Runs once: dates.step.sql.",
-    "Adds cal.js. Replaces home-page.js, from “Workings”. Takes away old.css. Runs once: dates.step.sql.",
+    "Adds cal.js. Replaces home-page.js, from “Workings”. Takes away old.css. Runs once: dates.migration.sql.",
+    "Adds cal.js. Replaces home-page.js, from “Workings”. Takes away old.css. Runs once: dates.migration.sql.",
   ]);
   // the app moved on since it was written: it is tried on the app as it is before it is approved from the list
-  expect([part(row, "turn").textContent, approve.disabled]).toEqual([
-    "Since it was written, the app has moved from turn 1 to turn 3, changing home-page.js, old.css. Try it on the app as it is before approving it.",
+  expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
+    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. Try it on the app as it is before approving it.",
     true,
   ]);
-  row.setAttribute("yours", "3");
+  row.setAttribute("seen", "3");
   await drawn();
-  expect([part(row, "turn").textContent, approve.disabled]).toEqual([
-    "Since it was written, the app has moved from turn 1 to turn 3, changing home-page.js, old.css. You have tried it on the app as it is.",
+  expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
+    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. You have tried it on the app as it is.",
     false,
   ]);
-  approve.click();
-  expect(asked.splice(0)).toEqual([{ approved: 2, seen: 3 }]);
+  approveBtn.click();
+  expect(asked.splice(0)).toEqual([approve(2, 3)]);
   // written on the app as it is, it says only that it was tried by whoever asks; with nothing to say, nothing shows
   row.setAttribute("against", "3");
   await drawn();
-  expect([part(row, "turn").textContent, part(row, "turn").hidden]).toEqual([
+  expect([part(row, "version").textContent, part(row, "version").hidden]).toEqual([
     "You have tried it on the app as it is.",
     false,
   ]);
-  row.setAttribute("yours", "2");
+  row.setAttribute("seen", "2");
   await drawn();
-  expect([part(row, "turn").hidden, approve.disabled]).toEqual([true, false]);
+  expect([part(row, "version").hidden, approveBtn.disabled]).toEqual([true, false]);
 });
 
 test("Try opens the page with it in a frame: what the frame says goes on the page's socket as the assembly's", async () => {
@@ -2134,8 +2219,8 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   const sheet = (nodeName: string, cssText: string) => ({ ownerNode: { nodeName }, cssRules: [{ cssText }] });
   const styleSheets = [sheet("LINK", "body { margin: 0 }"), sheet("STYLE", "nav { color: red }")];
   Object.defineProperty(document, "styleSheets", { value: styleSheets, configurable: true });
-  document.body.innerHTML = `<catboat-doc><an-assembly key="4" says="Ticks." version="1" code="{}"></an-assembly>
-    <an-assembly key="5" version="1" code="{}"></an-assembly></catboat-doc>`;
+  document.body.innerHTML = `<catboat-doc><an-assembly key="4" says="Ticks." draft="1" code="{}"></an-assembly>
+    <an-assembly key="5" draft="1" code="{}"></an-assembly></catboat-doc>`;
   const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
   // the page's doc says it on its socket: here, it is heard
   const said = mock(async (_m: object) => true);
@@ -2203,16 +2288,16 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
 
   // written again while open, it is drawn again, its copy let go first; closed, nothing more is passed either way
   const drawn = spyOn(row, "draw");
-  row.setAttribute("version", "2");
-  row.setAttribute("version", "2");
+  row.setAttribute("draft", "2");
+  row.setAttribute("draft", "2");
   expect([drawn.mock.calls.length, said.mock.calls.at(-1)]).toEqual([1, [{ try: 4, shut: 1 }]]);
   const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   framed.click();
-  expect(asked.splice(0)).toEqual([{ approved: 2, seen: 0 }]);
+  expect(asked.splice(0)).toEqual([approve(2, 0)]);
   // another approved while it is open: what it shows is an app that is no longer, and isn't approved from it, nor
   // is what it says of that app heard; tried again, it is drawn anew, its copy let go first (review 040)
   expect(part(row, "again").hidden).toBe(true);
-  row.setAttribute("turn", "1");
+  row.setAttribute("version", "1");
   expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent]).toEqual([
     true,
     false,
@@ -2226,27 +2311,27 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   await until(() => !framed.disabled, "drawn again");
   framed.click();
-  expect(asked.splice(0)).toEqual([{ approved: 2, seen: 1 }]);
+  expect(asked.splice(0)).toEqual([approve(2, 1)]);
   // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is (review 041)
-  row.setAttribute("turn", "2");
-  row.setAttribute("version", "3");
+  row.setAttribute("version", "2");
+  row.setAttribute("draft", "3");
   expect([said.mock.calls.at(-1), part(row, "again").hidden, framed.disabled]).toEqual([
     [{ try: 4, shut: 1 }],
     true,
     false,
   ]);
   framed.click();
-  expect(asked.splice(0)).toEqual([{ approved: 3, seen: 2 }]);
+  expect(asked.splice(0)).toEqual([approve(3, 2)]);
   part(row, "close").click();
   expect([dialog.open, frame.srcdoc]).toEqual([false, ""]);
   // closed, it says so, and the copy it was drawn from goes
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
-  other.setAttribute("version", "2");
+  other.setAttribute("draft", "2");
   from(frame.contentWindow, { say: { open: "again" } });
   expect(said).toHaveBeenCalledTimes(5);
   // another approved, or it closed, while the frame is being drawn: it isn't drawn (review 041)
   part(row, "try").click();
-  row.setAttribute("turn", "3");
+  row.setAttribute("version", "3");
   await Bun.sleep(0);
   expect([frame.srcdoc, part(row, "again").hidden]).toEqual(["", false]);
   part(row, "close").click();
@@ -2260,4 +2345,210 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   row.remove();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   fetched.mockRestore();
+});
+
+test("Stage 6: revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args (todos 265, 268, 269, 270, 287, 293)", async () => {
+  const { liveSql, runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-sql.ts");
+
+  // 1. Single-binary trial worker args and stdin runner (todo 293)
+  expect(trialSpawnArgs("file:///Users/me/catboat/src/try.ts", "/opt/bun")).toEqual([
+    "/opt/bun",
+    "/Users/me/catboat/src/try.ts",
+  ]);
+  expect(trialSpawnArgs("file:///$bunfs/root/try.ts", "/app/blank")).toEqual(["/app/blank"]);
+  const framePayload = (meta: object, bytes: Uint8Array) => {
+    const head = new TextEncoder().encode(JSON.stringify(meta));
+    const buf = new Uint8Array(4 + head.length + bytes.length);
+    new DataView(buf.buffer).setUint32(0, head.length);
+    buf.set(head, 4);
+    buf.set(bytes, 4 + head.length);
+    return buf;
+  };
+  const stdinSpy = spyOn(Bun.stdin, "bytes").mockResolvedValueOnce(
+    framePayload({ assembly: 1, parts: [], mark: "__MARK__" }, new Uint8Array()),
+  );
+  const stdoutChunks: string[] = [];
+  const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string) => {
+    stdoutChunks.push(chunk);
+    return true;
+  }) as typeof process.stdout.write);
+  let exited: number | undefined;
+  await runTrialStdin((code) => {
+    exited = code;
+  });
+  stdinSpy.mockRestore();
+  stdoutSpy.mockRestore();
+  expect(exited).toBe(0);
+  expect(JSON.parse(stdoutChunks.join(""))).toMatchObject({ fails: 1 });
+
+  // 2. Revert rejects non-1 values and combined code (todo 269)
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  const w = assemblies(on, "");
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  t.write(1, assembly({ "a.css": "p{}" }, "first"));
+  await settled(on);
+  t.write(1, edit(1, approve(1, 0)));
+  await settled(on);
+  for (const bad of [false, 0, 2, "1", null])
+    expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: bad } }))).toBe(
+      'a revert is written as {"revert": 1}, with no code',
+    );
+  expect(
+    no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1, code: { "b.css": "b{}" } } })),
+  ).toBe('a revert is written as {"revert": 1}, with no code');
+
+  // 3. Lost instructions notice (literal keys named, dynamic/non-literal keys redacted without leaking rows) & scoped health (todos 268, 270)
+  on.run(`create table secret_key (k text primary key); insert into secret_key values ('top-secret-key');`);
+  t.write(
+    1,
+    assembly({
+      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+        select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a
+        union all
+        select a.who, 'instructions', 'a-word', 'tasks', json_object('text', 'Tasks') from asks a
+        union all
+        select a.who, 'instructions', 'a-word', k.k, json_object('text', 'Dynamic') from asks a, secret_key k;`,
+    }),
+  );
+  await settled(on);
+  const inst = t.read(1, "assemblies").at(-1)!;
+  expect(inst.fields!.tested).toContain("doc_instructions:");
+  expect(inst.fields!.tested).not.toContain("doc_assemblies:");
+  t.write(1, edit(inst.key as number, approve(1, 1)));
+  await settled(on);
+  // drop 'tasks' (literal) and the dynamic secret key: reports literal key and redacts dynamic key
+  t.write(
+    1,
+    assembly({
+      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+        select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;`,
+    }),
+  );
+  await settled(on);
+  const dropped = t.read(1, "assemblies").at(-1)!;
+  expect(dropped.fields!.fails).toBe(0);
+  expect(dropped.fields!.tested).toContain("instructions no longer says: tasks, 1 other.");
+  expect(dropped.fields!.tested).not.toContain("top-secret-key");
+  // also run runTrialInMemory directly on a serialized copy (same engine as the trial worker) for direct unit verification
+  const mark = "/*__M__*/";
+  const curLive = liveSql(on);
+  const joinedParts = r.parts(on).map((p) => p.replace(curLive, mark));
+  const trialInProc = (code: Record<string, string>, seal?: string) => {
+    const tmp = Database.deserialize(on.serialize());
+    tmp.run(`insert into catboat_assembly (says, by, against) values ('direct', 1, 2)`);
+    const aid = tmp.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
+    for (const [k, v] of Object.entries(code)) {
+      tmp.run(`insert into catboat_assembly_code (assembly, name, code) values (?, ?, ?)`, [aid, k, v]);
+      if (!k.endsWith(".migration.sql"))
+        tmp.run(`insert or replace into catboat_assembly_live (name, assembly) values (?, ?)`, [k, aid]);
+    }
+    const copyBytes = tmp.serialize();
+    tmp.close();
+    return runTrialInMemory({ bytes: copyBytes, assembly: aid, parts: joinedParts, mark, seal });
+  };
+  // trial on a DB with no doc_instructions at all (covers the false branch of instructionKeys)
+  const plainDb = new Database(":memory:");
+  const pw = assemblies(plainDb, "");
+  const pr = members(plainDb, pw.sql, { root: "foo" });
+  plainDb.run(`insert into catboat_assembly (says, by, against) values ('plain', 1, 0)`);
+  expect(runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
+    words: "It runs on a copy of the store, and a start after it. No row is lost.",
+    fails: 0,
+  });
+  plainDb.close();
+  expect(
+    trialInProc({
+      "fresh.migration.sql": `create table fresh (id integer primary key, x); insert into fresh values (1, 'a'); delete from secret_key;`,
+      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+        select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;`,
+      "fresh.sql": `create view doc_fresh (who, doc, kind, key, fields) as select 1, 'fresh', 'a-fresh', id, json_object('x', x) from fresh;`,
+    }),
+  ).toEqual({
+    words: expect.stringContaining(
+      "Rows are lost: secret_key 1 → 0. New tables: fresh. instructions no longer says: tasks, 1 other.",
+    ),
+    fails: 0,
+  });
+  expect(
+    trialInProc({
+      "grow.migration.sql": `insert into secret_key values ('second-key');`,
+    }),
+  ).toEqual({
+    words: expect.stringContaining("No row is lost. Rows added: secret_key 1 → 2."),
+    fails: 0,
+  });
+  expect(
+    trialInProc(
+      {
+        "dup.sql": `create view doc_dup (who, doc, kind, key, fields) as
+          select 1, 'dup', 'a-box', 1, json_object('n', 1) union all select 1, 'dup', 'a-box', 1, json_object('n', 2);`,
+      },
+      "copy-secret",
+    ),
+  ).toEqual({
+    words: "It fails on a copy of the store: a-box is said twice in a doc of doc_dup, differently",
+    fails: 1,
+  });
+  expect(
+    trialInProc({
+      "bad.sql": `create view doc_bad (who, doc, kind, key, fields) as select 1, 'bad', 'a-box', 1, json_extract('{}', 'badpath');`,
+    }),
+  ).toEqual({
+    words: "It fails on a copy of the store: bad JSON path: 'badpath'",
+    fails: 1,
+  });
+  expect(
+    trialInProc({
+      "syntax.sql": `create view doc_syntax as select from;`,
+    }),
+  ).toEqual({
+    words: expect.stringContaining("It fails on a copy of the store: its SQL:"),
+    fails: 1,
+  });
+  t.write(1, edit(dropped.key as number, null));
+  await settled(on);
+  // modifying a built-in doc view (doc_members) includes that view in health (todo 270)
+  t.write(
+    1,
+    assembly({
+      "members-extra.sql": `create view doc_members (who, doc, kind, key, fields) as
+        select who, doc, kind, key, fields from members;`,
+    }),
+  );
+  await settled(on);
+  const mod = t.read(1, "assemblies").at(-1)!;
+  expect(mod.fields!.tested).toContain("doc_members:");
+  expect(mod.fields!.tested).not.toContain("doc_assemblies:");
+  t.write(1, edit(mod.key as number, null));
+  await settled(on);
+
+  // 4. Per-file remade() refuses non-view/trigger SQL and cross-file boundary tricks in both trial and approval (todo 265, review 053 finding 6)
+  for (const [code, fragment] of [
+    [{ "bad.sql": "create index idx on secret_key (k);" }, "not `create index`"],
+    [{ "bad.sql": "insert into secret_key values ('x');" }, "not `insert`"],
+    [{ "bad.sql": "create temp view tv as select 1;" }, "not `create temp view`"],
+    [
+      {
+        "a.sql": "create trigger t_split after insert on secret_key begin select 1;",
+        "b.sql": "end; insert into secret_key values ('y');",
+      },
+      "an assembly doesn't say `end`",
+    ],
+  ] as [Record<string, string>, string][]) {
+    t.write(1, assembly(code));
+    await settled(on);
+    const bad = t.read(1, "assemblies").at(-1)!;
+    expect(bad.fields!.fails).toBe(1);
+    expect(bad.fields!.tested).toContain(fragment);
+    on.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [bad.key]);
+    expect(no(() => t.write(1, edit(bad.key as number, approve(1, bad.fields!.version as number))))).toContain(
+      fragment,
+    );
+    t.write(1, edit(bad.key as number, null));
+    await settled(on);
+  }
+  on.close();
 });

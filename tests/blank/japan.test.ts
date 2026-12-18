@@ -20,7 +20,7 @@ async function tried(told: string) {
     const all = s.open(1, "assemblies");
     s.close(1, ["assemblies"]);
     const fields = all.find((a) => a.key === made!.key)!.fields!;
-    if (fields.tried != null) return fields;
+    if (fields.tested != null) return fields;
     await Bun.sleep(5);
   }
   throw new Error("timed out waiting for assembly trial");
@@ -46,11 +46,11 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket open");
   const { says, code } = await written();
   expect(Object.keys(code)).toEqual(
-    expect.arrayContaining(["japan.step.sql", "japan.sql", "home-page.js", "deck-page.js", "japan.css"]),
+    expect.arrayContaining(["japan.migration.sql", "japan.sql", "home-page.js", "deck-page.js", "japan.css"]),
   );
   expect(await tried(await write(door))).toMatchObject({
     says,
-    tried: expect.stringContaining(
+    tested: expect.stringContaining(
       "It runs on a copy of the store, and a start after it. No row is lost. New tables: card, deck. Its doc views",
     ),
   });

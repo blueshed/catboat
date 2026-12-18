@@ -37,6 +37,9 @@ const was = (name: string) => Bun.file(new URL(`../core/before/${name}`, import.
     "lists.md": "Lists, shared by their maker.",
     "tasks.md": "Tasks, as they were told.",
   };
+  // a real 7311fb3 store had already executed its approved tables and indexes
+  old.run(code["lists.sql"].slice(0, code["lists.sql"].indexOf("drop view if exists")));
+  old.run(code["tasks.sql"].slice(0, code["tasks.sql"].indexOf("drop view if exists")));
   for (const [name, text] of Object.entries(code)) {
     old.run(`insert into view_code (draft, name, code) values (1, ?, ?)`, [name, text]);
     old.run(`insert into view_live (name, draft) values (?, 1)`, [name]);
@@ -76,33 +79,34 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
   await write(door);
   // tried once its write is answered
   for (let i = 0; i < 200; i++) {
-    if (db.query(`select 1 from catboat_assembly where approved is null and tried is not null`).get()) break;
+    if (db.query(`select 1 from catboat_assembly where approved is null and tested is not null`).get()) break;
     await Bun.sleep(5);
   }
-  expect(db.query(`select tried from catboat_assembly where approved is null`).get()).toEqual({
-    tried: expect.stringContaining("It runs on a copy of the store"),
+  expect(db.query(`select tested from catboat_assembly where approved is null`).get()).toEqual({
+    tested: expect.stringContaining("It runs on a copy of the store"),
   });
-  const d = db.query<{ id: number; version: number }, []>(
-    `select id, version from catboat_assembly where approved is null`,
+  const d = db.query<{ id: number; draft: number }, []>(
+    `select id, draft from catboat_assembly where approved is null`,
   );
-  const { id, version } = d.get()!;
+  const { id, draft } = d.get()!;
   const names = db.query<{ name: string }, [number]>(
     `select name from catboat_assembly_code where assembly = ? order by name`,
   );
-  // tasks as written now, lists' SQL, the page a web component and the words the skill doc; what they were taken
-  // away; nothing else of the page
+  // tasks as written now, lists' SQL, the page a web component and the words the instructions doc; what they were
+  // taken away; nothing else of the page
   expect(names.all(id).map((n) => n.name)).toEqual([
     "a-step.js",
     "a-task.js",
     "home-page.js",
+    "instructions.sql",
     "lists.md",
     "lists.sql",
     "page.html",
     "page.js",
-    "skill.sql",
     "tasks.css",
     "tasks.js",
     "tasks.md",
+    "tasks.migration.sql",
     "tasks.sql",
     "the-task.js",
     "when.js",
@@ -117,13 +121,13 @@ test("brought forward by one assembly, approved: its lists and tasks are seen, a
   // lists' page holds what it held but tasks' places, which tasks' own script puts beside it now
   expect(held("home-page.js")).not.toContain("Tasks");
   expect(held("home-page.js")).toContain(`<catboat-doc id="lists" doc="lists">`);
-  expect(words(held("skill.sql"))).toEqual([
+  expect(words(held("instructions.sql"))).toEqual([
     ["lists", "Lists, shared by their maker."],
     ["tasks", expect.stringMatching(/^Tasks, kept to be done again/)],
   ]);
-  const { turn } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { turn: number };
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approved: version, seen: turn } });
-  expect(docs()).toEqual(["code", "list/1", "lists", "members", "skill", "task/1", "tasks", "wall"]);
+  const { version } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { version: number };
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
+  expect(docs()).toEqual(["code", "instructions", "list/1", "lists", "members", "task/1", "tasks", "wall"]);
   expect(mine("code").filter((t) => t.kind === "a-leftover")).toEqual([]);
   expect(mine("list/1").map((t) => t.fields?.text ?? t.fields?.name)).toEqual(["Food", "cheese @dairy"]);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "More" } } as never);
@@ -158,8 +162,8 @@ test("there is nothing to bring forward where it is as the library has it now", 
   // what a page holds is held as it was written, whatever it says
   const said = forward({ "page.html": "<p>`a` ${b} \\</p>" }).code["home-page.js"]!;
   expect(said).toContain("const HTML = `<p>\\`a\\` \\${b} \\\\</p>`;");
-  // words the app's migration says in a skill doc of its own are written there, not beside it
-  expect(() => forward({ "app.sql": "create view doc_skill", "app.md": "x" })).toThrow(
-    "app.sql says the skill doc already: write what app.md say there",
+  // words the app's migration says in an instructions doc of its own are written there, not beside it
+  expect(() => forward({ "app.sql": "create view doc_instructions", "app.md": "x" })).toThrow(
+    "app.sql says the instructions doc already: write what app.md say there",
   );
 });

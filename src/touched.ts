@@ -263,7 +263,7 @@ export type Part = { sql: string; reads: Set<string> | null; clock: boolean; sor
  * be asked for one doc, by SQLite's plan with what it knows of the tables' sizes forgotten (`sqlite_stat1`, on this
  * store: give it a copy), so a table of five rows hides no missing index. Then how many parts a write to each table
  * asks again. */
-export function health(db: Database): string {
+export function health(db: Database, only?: ReadonlySet<string>): string {
   if (db.query(`select 1 from sqlite_master where name = 'sqlite_stat1'`).get())
     db.run(`delete from sqlite_stat1; analyze sqlite_schema`);
   const since = touched(db);
@@ -271,7 +271,8 @@ export function health(db: Database): string {
     .query<{ name: string; sql: string }, []>(
       `select name, sql from sqlite_master where type = 'view' and name glob 'doc_[a-z]*' order by name`,
     )
-    .all();
+    .all()
+    .filter(({ name }) => !only || only.has(name));
   const asks = new Map<string, Part[]>();
   let blind = 0;
   const said = views.map(({ name, sql }) => {

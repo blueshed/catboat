@@ -114,7 +114,7 @@ In catboat's repository, the map is drawn by `docs/<app>/map.ts` (step 1 of the 
 `.claude/skills/catboat/SKILL.md`), and the building instructions are that skill and its references.
 
 For an implementation, translate the decisions directly into the docs' SQL views and triggers, web
-components and the app's `skill` doc. At the door, the references `read_skill` lists say how each part of
+components and the app's `instructions` doc. At the door, the references `read_instructions` lists say how each part of
 an assembly is written. The story and the map are enough to build from: nothing between them and the SQL.
 
 Try the story on a copy: check refusals, what the page displays, and what an agent reads. Because each

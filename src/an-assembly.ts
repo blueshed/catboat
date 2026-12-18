@@ -9,9 +9,9 @@ import { define, drop, template, Thing } from "./thing.ts";
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +
     `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Try</button>` +
-    `<button part="does approve" title="Make it everyone’s: every page has it at once">Approve</button>` +
+    `<button part="does approve" title="Make it live: every page has it at once">Approve</button>` +
     drop("Take this assembly away") +
-    `<small part="account"></small><small part="turn"></small><small part="tried"></small>` +
+    `<small part="account"></small><small part="version"></small><small part="tested"></small>` +
     `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
@@ -22,11 +22,11 @@ const display = template(
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
 
-/** What an assembly does to what is everyone's, in words: each name it adds, replaces (and what the assembly it is
+/** What an assembly does to what is live, in words: each name it adds, replaces (and what the assembly it is
  * from says it does), takes away, and runs once. */
 function account(code: Record<string, string>, replaces: Record<string, string>) {
   const names = Object.keys(code);
-  const once = names.filter((n) => n.endsWith(".step.sql") && code[n]);
+  const once = names.filter((n) => n.endsWith(".migration.sql") && code[n]);
   const kept = names.filter((n) => code[n] && !once.includes(n));
   // what the assembly says, quoted without the stop it ends with, as the sentence has its own
   const from = (n: string) => (replaces[n] ? `${n}, from “${replaces[n].replace(/[.!?]$/, "")}”` : n);
@@ -60,22 +60,23 @@ const looks = () =>
     .join("\n");
 
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
- * the app's turn it was written against, and what has changed since; what it did on a copy of the store; Try opens
- * the page with it, in a frame; Approve, offered to whoever approves, makes the version shown on the turn shown
- * everyone's; × takes away one of mine; and beneath, the names of its code, which open it. */
+ * the app's version it was written against, and what has changed since; what it did on a copy of the store; Try opens
+ * the page with it, in a frame; Approve, offered to whoever approves, makes the draft shown on the app version shown
+ * live; × takes away one of mine; and beneath, the names of its code, which open it. */
 export class AnAssembly extends Thing {
   static observedAttributes = [
     "says",
     "by",
     "via",
     "code",
-    "tried",
-    "version",
+    "tested",
+    "fails",
+    "draft",
     "approves",
     "against",
-    "turn",
+    "version",
     "changed",
-    "yours",
+    "seen",
     "replaces",
   ];
   readonly #dialog = this.$<HTMLDialogElement>("trying");
@@ -84,16 +85,18 @@ export class AnAssembly extends Thing {
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
   #from: CatboatDoc | null = null;
-  /** The version the frame was drawn with, and the app's turn it was drawn on: what its Approve names. */
-  #shown?: { version: number; turn: number };
+  /** The draft the frame was drawn with, and the app's version it was drawn on: what its Approve names. */
+  #shown?: { draft: number; version: number };
 
   constructor() {
     super(display);
-    // Approve names what the person was shown, never what has come since (review 040)
+    // Approve names what the person was shown, never what has come since (review 040, todo 287)
     const [listed, framed] = this.#approves;
-    listed!.addEventListener("click", () => this.write({ approved: this.number("version") ?? 1, seen: this.#now() }));
+    listed!.addEventListener("click", () =>
+      this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } }),
+    );
     framed!.addEventListener("click", () => {
-      if (this.#shown) this.write({ approved: this.#shown.version, seen: this.#shown.turn });
+      if (this.#shown) this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
@@ -103,9 +106,9 @@ export class AnAssembly extends Thing {
   attributeChangedCallback(name: string, was: string | null, now: string | null) {
     super.attributeChangedCallback();
     // written again while it is open: the frame is drawn again, from a new copy with what it is now (review 041)
-    if (name === "version" && was != null && was !== now && this.#dialog.open) this.again();
+    if (name === "draft" && was != null && was !== now && this.#dialog.open) this.again();
     // another approved while it is open: what the frame shows is an app that is no longer
-    if (name === "turn" && this.#shown && this.#shown.turn !== this.#now() && this.#dialog.open) this.#gone();
+    if (name === "version" && this.#shown && this.#shown.version !== this.#now() && this.#dialog.open) this.#gone();
   }
   render() {
     const [by, via] = [this.getAttribute("by") ?? "", this.getAttribute("via")];
@@ -123,37 +126,37 @@ export class AnAssembly extends Thing {
     for (const [part, words] of [
       ["account", does],
       ["trying-account", does],
-      ["turn", this.#turn()],
+      ["version", this.#version()],
     ] as const)
       Object.assign(this.$(part), { textContent: words, hidden: !words });
-    this.$("tried").textContent = this.getAttribute("tried") ?? "";
+    this.$("tested").textContent = this.getAttribute("tested") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
     // one the app has moved past is approved from here once it is tried on the app as it is
-    this.#approves[0]!.disabled = this.#behind() && !this.#yours();
+    this.#approves[0]!.disabled = this.#behind() && !this.#seen();
   }
-  /** The app's turn, 0 before any assembly is approved. */
+  /** The app's version, 0 before any assembly is approved. */
   #now() {
-    return this.number("turn") ?? 0;
+    return this.number("version") ?? 0;
   }
   /** Whether the app has moved on since it was written (or when it was written isn't known); whether the one who
    * asks has tried it on the app as it is. */
   #behind() {
     return this.number("against") !== this.#now();
   }
-  #yours() {
-    return this.number("yours") === this.#now();
+  #seen() {
+    return this.number("seen") === this.#now();
   }
-  /** Where it stands against the app: written on its turn, or before, and what has changed since; and whether the
+  /** Where it stands against the app: written on its version, or before, and what has changed since; and whether the
    * one who asks has tried it, as against its having run on a copy. */
-  #turn() {
-    const yours = this.#yours() ? "You have tried it on the app as it is." : "";
-    if (!this.#behind()) return yours;
+  #version() {
+    const seen = this.#seen() ? "You have tried it on the app as it is." : "";
+    if (!this.#behind()) return seen;
     const changed = this.getAttribute("changed");
     const against = this.number("against");
     return [
-      `Since it was written, the app has moved ${against == null ? "" : `from turn ${against} `}to turn ${this.#now()}${changed ? `, changing ${changed}` : ""}.`,
-      yours || "Try it on the app as it is before approving it.",
+      `Since it was written, the app has moved ${against == null ? "" : `from version ${against} `}to version ${this.#now()}${changed ? `, changing ${changed}` : ""}.`,
+      seen || "Try it on the app as it is before approving it.",
     ].join(" ");
   }
   disconnectedCallback() {
@@ -166,7 +169,7 @@ export class AnAssembly extends Thing {
     if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.number("key") });
     // the page with it, settled: it runs, or what failed, and the order its scripts ran in; said of an app that is no
     // longer, it is not heard
-    if (Array.isArray(e.data?.ran) && this.#shown?.turn === this.#now()) {
+    if (Array.isArray(e.data?.ran) && this.#shown?.version === this.#now()) {
       const fails = e.data.ran.length > 0;
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
       this.$("ran").textContent = [
@@ -198,11 +201,11 @@ export class AnAssembly extends Thing {
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
     this.$("again").hidden = true;
-    const shown = (this.#shown = { version: this.number("version") ?? 1, turn: this.#now() });
+    const shown = (this.#shown = { draft: this.number("draft") ?? 1, version: this.#now() });
     this.#approves[1]!.disabled = false;
     const js = (await framed()).replaceAll("</script", "<\\/script");
     // closed meanwhile, drawn again, or another approved: what it would show is no longer asked for (review 041)
-    if (!this.#dialog.open || this.#shown !== shown || shown.turn !== this.#now()) return;
+    if (!this.#dialog.open || this.#shown !== shown || shown.version !== this.#now()) return;
     this.#frame.srcdoc =
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
       `<catboat-doc id="code" doc="code"></catboat-doc>` +

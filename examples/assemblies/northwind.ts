@@ -1,8 +1,8 @@
-// Northwind, as one assembly: from Northwind's own files, its migration (what is kept and what a write means, its
-// rows as a step, and what an agent is told, its `skill` doc), its web components (a page of routes, `home-page.js`,
-// and a customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat,
-// and from each other, as `./fields.js`): a web component's script is a module, run once what it imports from has
-// run. `write(door)` writes it through an agent's link, as an agent would.
+// Northwind, as one assembly: from Northwind's own files, its migration (tables and seeded rows), views and triggers
+// (with what an agent is told, its `instructions` doc), its web components (a page of routes, `home-page.js`, and a
+// customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat, and from
+// each other, as `./fields.js`): a web component's script is a module, run once what it imports from has run.
+// `write(door)` writes it through an agent's link, as an agent would.
 import { module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.meta.url)).text();
@@ -13,24 +13,24 @@ const js = async (path: string) => module(await from(path));
 /** What a page holds: what its body holds, but its line of words and script, which the blank page has. */
 const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<p id="no"`)).trim();
 
-/** Northwind: its rows first (a step, with the tables they go in), then all the rest. Written again, a fix to a
- *  look or a script, the step finds its tables and rows there, and leaves them as they are. */
+/** Northwind: its tables and rows first (a migration), then all the rest. Written again, a fix to a
+ *  look or a script, the migration finds its tables and rows there, and leaves them as they are. */
 export async function written() {
   const [tables, sql] = await Promise.all([from("northwind.tables.sql"), from("northwind.sql")]);
   const code: Record<string, string> = {
-    "northwind.step.sql": [
+    "northwind.migration.sql": [
       tables,
       (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into "),
       // the first member is whoever is at the top of the tree: the VP
       `update member set name = (select first || ' ' || last from employee where reports_to is null)
         where id = 1 and name = 'Root';`,
     ].join("\n"),
-    // its words for everyone are its skill doc's too, after those of whom an agent works for
+    // its words for everyone are its instructions doc's too, after those of whom an agent works for
     "northwind.sql": sql.replace(
       "from us u where u.top;",
       `from us u where u.top
 union all
-select a.who, 'skill', 'a-word', 4, json_object('text', '${(await from("northwind.md")).trim().replaceAll("'", "''")}')
+select a.who, 'instructions', 'a-word', 4, json_object('text', '${(await from("northwind.md")).trim().replaceAll("'", "''")}')
 from asks a;`,
     ),
     "home-page.js": page("home-page", body(await from("index.html")), await js("page.ts")),

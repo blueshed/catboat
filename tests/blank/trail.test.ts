@@ -52,7 +52,8 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
   ]).toEqual(["Root", "via Writer", "1"]);
 
   await until(
-    () => (db.query<{ tried: string | null }, []>(`select tried from catboat_assembly where id = 1`).get() ?? {}).tried,
+    () =>
+      (db.query<{ tested: string | null }, []>(`select tested from catboat_assembly where id = 1`).get() ?? {}).tested,
     "the assembly trial",
   );
   // a Try frame copy starts with an empty trail and writes inside it never touch the live trail
