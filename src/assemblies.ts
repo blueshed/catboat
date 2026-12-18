@@ -28,7 +28,6 @@ import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
 import {
-  browserModules,
   checkGuards,
   findTwice,
   fit,
@@ -40,6 +39,7 @@ import {
   trialSpawnArgs,
   upgradeRetained,
 } from "./assembly-sql.ts";
+import { browserModules } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";

@@ -5,6 +5,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
+- **Load browser modules without macros (`src/browser-modules.ts`):** Removed the `with { type: "macro" }` import
+  (and `src/browser-sources.ts`), reading the browser `.ts` sources from disk beside `src/browser-modules.ts` at
+  startup instead. Bun forbids executing macros inside `node_modules`, which stopped consumers such as
+  `blueshed/blank` from starting on `v0.4.0`. Added a regression test checking every `src/` and `examples/` file
+  with `macro: false`, and reopened todo 293 for single-binary browser-module embedding without macros.
+
 ## [0.4.0] - 2026-12-18
 
 ### From 0.3.16 (breaking changes)

@@ -2490,6 +2490,15 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   // 1. /_catboat/:name serves bundled browser modules with CORS, ETag + no-cache on entrypoints, immutable on chunks,
   //    every relative chunk resolving cleanly, and transient build failure not poisoning the cache (review 056, finding 11)
   const { browserModules } = await import("../../src/browser-modules.ts");
+  // No library or example source file may use Bun macros: Bun refuses to run macros from inside `node_modules`,
+  // which breaks consumers such as `blueshed/blank`.
+  const noMacros = new Bun.Transpiler({ loader: "ts", macro: false as never });
+  for (const dir of ["src", "examples"]) {
+    for (const rel of new Bun.Glob("**/*.{ts,js}").scanSync({ cwd: `${import.meta.dir}/../../${dir}` })) {
+      const text = await Bun.file(`${import.meta.dir}/../../${dir}/${rel}`).text();
+      expect(() => noMacros.transformSync(text), `${dir}/${rel} uses a Bun macro`).not.toThrow();
+    }
+  }
   await expect(browserModules((async () => Promise.reject(new Error("transient"))) as never)).rejects.toThrow(
     "transient",
   );

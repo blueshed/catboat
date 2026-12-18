@@ -29,7 +29,7 @@ bun run dev
 ```
 
 `bun create` downloads the template, sets `"name"` in its `package.json` to `my-app`, runs `bun install`, and
-starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/catboat#v0.4.0"`, and an
+starts git. No npm publish is needed: Bun installs `"catboat": "github:blueshed/catboat#v0.4.1"`, and an
 import resolves through [package.json](../package.json)'s `"exports"` as TypeScript and CSS, with no build step.
 A fix to blank's page reaches an app when its tag is moved on; nothing of blank is copied into it.
 
@@ -123,14 +123,14 @@ From Railway's pricing pages (December 2026):
 
 ## Checklist before sharing
 
-Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.4.0`) is pushed:
+Walk this in a fresh folder as a visitor (not inside this repo), once its tag (`v0.4.1`) is pushed:
 
 1. Run `bun create blueshed/blank try-blank && cd try-blank`.
-2. Confirm `bun install` fetches `github:blueshed/catboat#v0.4.0`, and not catboat's `devDependencies`
+2. Confirm `bun install` fetches `github:blueshed/catboat#v0.4.1`, and not catboat's `devDependencies`
    (`@happy-dom/global-registrator`), which a folder install (`file:`) does bring.
 3. Run `bun run dev` and open the printed link; `bun check` finds no type errors.
 4. Give an MCP client the printed door (`claude mcp add --transport http blank <door>`), ask it to write an
-   assembly, click **Try** to see it in the frame, and click **Approve**.
+   assembly, click **Preview** to see it in the frame, and click **Approve**.
 5. Start it as production (`NODE_ENV=production ROOT_TOKEN=… WRITER_TOKEN=… bun run start`): it says only its
    address; without `ROOT_TOKEN` it won't start.
 6. Deploy it with the Railway template, sign in with `ROOT_TOKEN` from its Variables, and see the store kept on

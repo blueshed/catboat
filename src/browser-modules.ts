@@ -1,10 +1,31 @@
-// In-memory browser ES module bundler for `/_catboat/*` (import map targets and Try preview's `frame.js`).
-// Reads browser `.ts` sources via a build-time macro so `bun build --compile` single binaries serve every library
-// module and preview frame with zero disk access and no server-side import collision (todos 248, 272, 293).
-import { browserSources } from "./browser-sources.ts" with { type: "macro" };
+// In-memory browser ES module bundler for `/_catboat/*` (import map targets and Preview's `frame.js`).
+// Reads browser `.ts` sources from disk beside this module at startup rather than via a Bun macro, because Bun
+// refuses to execute macros from inside `node_modules` (todos 248, 272).
+import { readFileSync } from "node:fs";
 
-/** Embedded browser `.ts` sources (reused by trial validation so `catboat/*` library exports are checked). */
-export const BROWSER_SOURCES: Record<string, string> = browserSources();
+const FILES = [
+  "a-link.ts",
+  "a-member.ts",
+  "attrs.ts",
+  "catboat-doc.ts",
+  "code.ts",
+  "frame.ts",
+  "qr.ts",
+  "relay.ts",
+  "route.ts",
+  "said.ts",
+  "the-members.ts",
+  "thing.ts",
+] as const;
+
+function readSources(): Record<string, string> {
+  const out: Record<string, string> = { "/doc.ts": `export * from "./catboat-doc.ts";\n` };
+  for (const name of FILES) out[`/${name}`] = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+  return out;
+}
+
+/** Browser `.ts` sources (reused by trial validation so `catboat/*` library exports are checked). */
+export const BROWSER_SOURCES: Record<string, string> = readSources();
 
 /** Public `catboat/*` modules served under `/_catboat/` and allowed in assemblies. */
 export const PUBLIC_MODULES = ["thing", "route", "said", "qr", "doc", "a-member", "a-link", "the-members"] as const;

@@ -155,7 +155,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="261.5" y="992" width="219.5" height="96" rx="8"/>
 <text class="h" x="371.25" y="1014">Apps and process</text>
 <text class="s" x="371.25" y="1034">apps, process</text>
-<text class="n" x="371.25" y="1056">284 285 247 253</text>
+<text class="n" x="371.25" y="1056">284 285 247 253 293</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>

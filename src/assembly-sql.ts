@@ -4,8 +4,7 @@
 import { Database } from "bun:sqlite";
 
 import { twice as said } from "./attrs.ts";
-import { BROWSER_SOURCES, browserModules, PUBLIC_MODULES } from "./browser-modules.ts";
-export { browserModules };
+import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
