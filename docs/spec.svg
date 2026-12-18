@@ -56,7 +56,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
 <text class="h" x="603.5" y="276">The websocket</text>
 <text class="s" x="603.5" y="296">7 · socket</text>
-<text class="n" x="603.5" y="318">206</text>
+<text class="n" x="603.5" y="318">none open</text>
 </g>
 <path class="a" d="M711 302 H721" marker-end="url(#h)"/>
 <g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
@@ -68,7 +68,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
 <text class="h" x="137.5" y="422">The delta</text>
 <text class="s" x="137.5" y="442">9 · delta</text>
-<text class="n" x="137.5" y="464">244 255</text>
+<text class="n" x="137.5" y="464">255</text>
 </g>
 <path class="a" d="M245 448 H255" marker-end="url(#h)"/>
 <g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
@@ -156,8 +156,8 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="261.5" y="997" width="219.5" height="101" rx="8"/>
 <text class="h" x="371.25" y="1019">Apps and process</text>
 <text class="s" x="371.25" y="1039">apps, process</text>
-<text class="n" x="371.25" y="1061">267 284 285 246 247 253 254</text>
-<text class="n" x="371.25" y="1078">260 274 286</text>
+<text class="n" x="371.25" y="1061">267 284 285 247 253 254 260</text>
+<text class="n" x="371.25" y="1078">274 286</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>

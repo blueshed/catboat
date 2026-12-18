@@ -82,7 +82,16 @@ function held(file: string) {
   writeFileSync(at, mine);
   // a process that ends takes its own away, so none is left for a process given its number later (review 024)
   process.once("exit", () => existsSync(at) && readFileSync(at, "utf8") === mine && rmSync(at));
+  // and one ended by a signal does too: it exits, as it would have
+  if (!signalled) for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, ended);
+  signalled = true;
 }
+
+/** Whether the process has been told to exit when it is told to stop (`ended`): once, however many stores it holds. */
+let signalled = false;
+/** A process told to stop (SIGTERM: a deploy, `bun --watch`; SIGINT: ctrl-c) is ended by Bun without exiting, and
+ * nothing it would do as it exits is done: so it exits, and takes away the `.pid` of each store it holds (todo 246). */
+const ended = () => process.exit(0);
 
 /** Whether a process lives: asked by a signal that does nothing (0). Not ours to signal is alive too. */
 function alive(pid: number) {

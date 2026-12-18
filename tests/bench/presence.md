@@ -90,8 +90,9 @@ anyone's last page closed during this pass.
 
 - **After a write**, `tell` checks the live set of pages before `changed(writer)` calls `mark()`.
   The ordinary calculation will pick up Fred's departure alongside the write.
-- **When a doc is behind**, `drain()` and `join()` can ask `again(docs)` with earlier stamps and
-  docs chosen before the checks. Suppose a list is behind and a separate members doc is up to date.
+- **When a doc is behind**, `join()` can ask `again(docs)` with earlier stamps and
+  docs chosen before the checks. (`drain()` now checks the pages once a turn before it chooses its docs: see
+  [a write seen through ten views](#a-write-seen-through-ten-views).) Suppose a list is behind and a separate members doc is up to date.
   Fred leaves during the checks for the list. Looking for docs behind using the old stamps will
   miss the members doc. If presence changed in any pass, refresh the stamps with `mark()` first.
   Check the selected docs against the live open docs and arrange for any other docs now behind
@@ -124,9 +125,11 @@ writer's message handler returns, before the first delayed publish. At 256 pages
 heard the edit with 256 present, then heard the count fall to 128. The 127 other survivors
 heard the edit with the final count. The 128 departing pages heard neither change.
 
-That took 257 checks up front (the message and every page) and 512 later. The delayed publish
-checked all 256 pages, then the 128 survivors. Catching up the writer's doc checked the 128
-survivors again. The bench waits for all 129 changes, including the writer's second one.
+That took 257 checks up front (the message and every page) and 512 later: the delayed publish
+checked all 256 pages, then the 128 survivors, and catching up the writer's doc checked the 128
+survivors again. Since todo 206 the turn checks the pages before it chooses its docs, so the writer's
+doc is among them: 384 later, and the last change at 10.78 ms where it was 13.25 (with `--file`, below).
+The bench waits for all 129 changes, including the writer's second one.
 
 ## A write seen through ten views
 
@@ -135,3 +138,17 @@ checks before it returned and 2,560 more as the views caught up. All 2,560 chang
 On 17 December, `bun run bench presence` measured 0.60 ms to return and 26.55 ms to the last
 change on the same machine. The 2,816 checks are one pass over the pages during the write and
 one more per view during delayed delivery. Nobody left.
+
+Nothing runs between the views of one turn, so nobody can leave there: since todo 206, a turn checks
+the pages once, before its views, and marks what changed if anyone left. A turn gives way after
+10 ms, so the checks later are the pages once for each turn delivery takes. Measured on 18 December
+with `bun run bench presence --people 256 --file`, where the provider reads a file at each check
+(review 046, finding 21), medians of five runs:
+
+| Ten views, 256 pages              | Checks later | Total checks | Last change received |
+| --------------------------------- | -----------: | -----------: | -------------------: |
+| Before (a check per view)         |        2,560 |        2,816 |             54.82 ms |
+| After (a check per turn, 3 turns) |          768 |        1,024 |             35.00 ms |
+
+With the stand-in provider the same delivery took two turns: 512 checks later, 23.76 ms to the last
+change. All 2,560 changes arrived each time.

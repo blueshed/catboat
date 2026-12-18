@@ -1,10 +1,30 @@
 # Changelog
 
-What each version of lightsail changes, newest first; how a line is written is [CLAUDE.md](CLAUDE.md)'s. Before
+What each version of catboat changes, newest first; how a line is written is [CLAUDE.md](CLAUDE.md)'s. Before
 0.1.0, each change was kept day by day: that record is [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- The 0.4.0 upgrade's harness (review 046, findings 3 and 14, and its minimum migration acceptance tests):
+  `tests/core/before/store-0.3.16.sql` is a store as 0.3.16 left it (members, an agent member, agents' links and
+  one past its end, an account and a session, approved, replaced, taken-away and waiting assemblies with a step, a
+  file a note holds, and the trail), and `tests/core/forward-0.4.test.ts` starts it, fresh stores, the same with its
+  links sealed, and without the trail and files and then with them, each twice, as strict as Linux: whole, no row
+  pointing nowhere, every view read, no step run or recorded twice, and each caller reading, writing and refused as
+  before. The stages of 0.4.0 that change the store add to it.
+- Todo 206 fixed: a delayed turn checks the open pages once, before its views, and marks what changed if anyone left,
+  where it checked them once for each view. `bun run bench presence --file` has the provider read a file at each
+  check: a server write seen through ten views by 256 pages made 2,560 checks after its answer, and now 768 (the pages
+  once for each of three 10 ms turns), 2,816 to 1,024 in all, and its last change arrived at 35.00 ms where it was
+  54.82. The bench says the fewest and most checks later where runs take different numbers of turns.
+- Todo 244 fixed: a write the store has kept is answered done, never refused, whatever telling it meets. A view whose
+  query fails is logged by name and its docs are left behind, not stamped as asked, while other views' docs are told;
+  the next write asks it again, and a delayed turn doesn't in the turns that follow. What the turns after a write and
+  the tick ask logs what fails and goes on, where an error there ended the process.
+- Todo 246 fixed: a server told to stop by SIGTERM (a deploy, `bun --watch`) or SIGINT exits, so it takes its store's
+  `.pid` away, as one that exits does.
+- Todo 247 (open): the CHANGELOG's first line says catboat; the blank template's `packageManager` and `engines.bun`
+  wait for the release.
 - Review 047 (`feedback/047-de4b685.md`, `diff` lens on spec's retirement): both findings mended. Finding 1: the
   agent member's badge, tested only by spec's page, is tested again in core's member test: an agent invited is drawn
   with the label `Agent` and a drawing apart from a person's, and its name copies its whole `/mcp/` link and says so.

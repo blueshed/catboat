@@ -1,10 +1,15 @@
 // Presence and notifications over real local websockets (tests/bench/presence.md).
-// bun run bench presence [--people 16,64,256]
+// bun run bench presence [--people 16,64,256] [--file]
 import { Database } from "bun:sqlite";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
 
-import { machine, median, people } from "./options.ts";
+import { file, machine, median, people } from "./options.ts";
+
+// With --file, who is let in is read from a file at each check (todo 206).
+const signIns = `${tmpdir()}/catboat-presence-${process.pid}`;
 
 // No docs isolates the checks in s.changed(). One doc times a marked write from the first page.
 // Ten views of one note separate the checks during s.write() from those when each view catches up.
@@ -47,12 +52,17 @@ async function run(c: Case, n: number) {
   let checks = 0;
   let started = false;
   let admitted = n;
+  const admit = (k: number) => {
+    admitted = k;
+    if (file) writeFileSync(signIns, String(k));
+  };
+  admit(n);
   const s = catboat(db, undefined, {
     cookie: "link",
     who(session) {
       checks++;
       const id = Number(session);
-      return id > admitted ? null : c.tabs ? 1 : id;
+      return id > (file ? Number(readFileSync(signIns, "utf8")) : admitted) ? null : c.tabs ? 1 : id;
     },
   });
   let immediate = 0;
@@ -66,7 +76,7 @@ async function run(c: Case, n: number) {
         if (text === "end") return void ws.send("end");
         s.websocket.message(ws, text);
         immediate = checks;
-        if (started && later) admitted = stay;
+        if (started && later) admit(stay);
       },
     },
   });
@@ -158,7 +168,7 @@ async function run(c: Case, n: number) {
     const edit = { doc: "note0", kind: "a-note", key: 1, fields: { words: "new" } };
     checks = 0;
     started = true;
-    if (!later) admitted = stay;
+    if (!later) admit(stay);
     start = performance.now();
     if (c.views === 1) pages[0]!.send(JSON.stringify({ ...edit, mark: 1 }));
     else {
@@ -185,7 +195,9 @@ async function run(c: Case, n: number) {
   }
 }
 
-console.log(`\n## Presence and notifications\n\n${machine} Medians of five runs.\n`);
+console.log(
+  `\n## Presence and notifications\n\n${machine} Medians of five runs${file ? ", the provider reading a file" : ""}.\n`,
+);
 console.log(
   "| case | pages | views per page | closed | checks now | checks later | total checks | changes received | answer ms | last change ms |",
 );
@@ -194,10 +206,17 @@ for (const n of people ?? [16, 64, 256]) {
   for (const c of cases) {
     // At most 32 docs besides the writer's are told before the answer (AT_ONCE in src/catboat.ts).
     if (c.half === "later" && n <= 33) continue;
-    const runs = [];
+    const runs: Awaited<ReturnType<typeof run>>[] = [];
     for (let i = 0; i < 5; i++) runs.push(await run(c, n));
-    const { closed, received, immediate, delayed, checks } = runs[0]!;
-    if (runs.some((r) => r.immediate !== immediate || r.delayed !== delayed)) throw new Error("provider counts varied");
+    const { closed, received, immediate } = runs[0]!;
+    if (runs.some((r) => r.immediate !== immediate)) throw new Error("provider counts varied");
+    // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TURN in
+    // src/catboat.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
+    const spread = (k: "delayed" | "checks") => {
+      const [least, most] = [Math.min(...runs.map((r) => r[k])), Math.max(...runs.map((r) => r[k]))];
+      return least === most ? `${least}` : `${least}–${most}`;
+    };
+    const [delayed, checks] = [spread("delayed"), spread("checks")];
     const answer = median(runs.map((r) => r.answer)).toFixed(2);
     const last = c.views ? median(runs.map((r) => r.last)).toFixed(2) : "—";
     console.log(
@@ -205,3 +224,4 @@ for (const n of people ?? [16, 64, 256]) {
     );
   }
 }
+if (file) rmSync(signIns, { force: true });

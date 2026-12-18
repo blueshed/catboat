@@ -133,11 +133,13 @@ for (const join of [false, true]) {
     if (join) s.open(2, "note");
     expect(await fred()).toEqual(shut);
     while (s.behind()) await Bun.sleep(0);
-    const note = await sam();
-    expect([note.doc, note.fields]).toEqual(["note", edit.fields]);
-    const left = await sam({ open: "members" });
-    expect([left.doc, left.key, left.fields.present]).toEqual(["members", 3, null]);
-    expect((await sam()).rev).toBe(left.rev);
+    // the turn that tells the note checks the pages first: Fred's going may be told before it
+    const heard = [await sam(), await sam()];
+    const note = heard.find((m) => m.doc === "note")!;
+    const left = heard.find((m) => m.doc === "members")!;
+    expect(note.fields).toEqual(edit.fields);
+    expect([left.key, left.fields.present]).toEqual([3, null]);
+    expect((await sam({ open: "members" })).rev).toBe(left.rev);
     expect((await sam({ open: "note" })).rev).toBe(note.rev);
     expect(db.query("select 1 from heard where who = 3").get()).toBeNull();
   });
@@ -178,3 +180,29 @@ for (const stay of [true, false]) {
     }
   });
 }
+
+test("a delayed turn checks each page once, however many views it tells (todo 206)", async () => {
+  let checks = 0;
+  const { page, s, db } = start((link) => (checks++, Number(link)));
+  for (let id = 4; id <= 20; id++) db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [id, `p${id}`]);
+  for (const n of [2, 3])
+    db.run(`create view doc_note${n} (who, doc, kind, key, fields) as
+      select id, 'note${n}', 'a-note', 1, json_object('text', text) from member, note`);
+  const docs = ["note", "note2", "note3"];
+  const pages = [];
+  for (let i = 1; i <= 20; i++) {
+    const next = await page(String(i));
+    for (const open of docs) await next({ open });
+    pages.push(next);
+  }
+  checks = 0;
+  // the writer's three docs are told at once; the 57 others, three views of them, in a turn after
+  s.write(1, edit);
+  expect([checks, s.behind()]).toEqual([20, 57]);
+  while (s.behind()) await Bun.sleep(0);
+  expect(checks).toBe(40);
+  for (const next of pages) {
+    const heard = [await next(), await next(), await next()];
+    expect(heard.map((m) => [m.doc, m.fields]).sort()).toEqual(docs.map((doc) => [doc, edit.fields]));
+  }
+});

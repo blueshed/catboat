@@ -41,7 +41,11 @@ be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
 published to the writer's own open docs (and others', where 32 or fewer are behind; more are told after it, a
-view at a time for 10 ms a turn, and `s.behind()` says how many are still to be told), or `{ "doc", "no", "mark": 7 }`. So `doc.write()` and a thing's `this.write()` answer `""` when it's
+view at a time for 10 ms a turn, the pages checked once a turn, and `s.behind()` says how many are still to be
+told), or `{ "doc", "no", "mark": 7 }`. A write the store has kept is answered done whatever telling it meets: a
+doc whose view's query fails then (the app's: words read as JSON that aren't) is logged, by its view's name, and
+left behind, and the next write asks it again, while the other docs are told; what a timer asks (the turns after
+a write, the tick) logs what fails, and goes on. So `doc.write()` and a thing's `this.write()` answer `""` when it's
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
 in its one line of words, `<p id="no">`, until something is written; a thing's notice (`said`) it says at its top,
 in `#said`, for a few seconds, and then it fades and goes.
@@ -229,9 +233,9 @@ const { s } = app(db, sql); // the members around the app's SQL, then catboat, b
 `app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
 kept sealed) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
 `database` lets one server at a time have a store: it says which process has it, and on which machine, in `<file>.pid`
-beside it, and refuses a second while that process lives. A process that ends takes its own away; one left by a
-process that has gone (stopped by a signal), or by another machine (a container before this one), is taken over; a
-store in memory has none. In a store it opens, a rename checks every view, on a Mac as on Linux.
+beside it, and refuses a second while that process lives. A process that ends takes its own away, and one told to
+stop by SIGTERM (a deploy, `bun --watch`) or SIGINT exits, so it does too; one left by a process that has gone
+(killed outright), or by another machine (a container before this one), is taken over; a store in memory has none. In a store it opens, a rename checks every view, on a Mac as on Linux.
 
 Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say
 its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,

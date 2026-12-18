@@ -1,7 +1,7 @@
 // `catboat/app`'s store, held by one server at a time: started twice on one store, the second is refused in
 // words; one left by a process that has gone, or by another machine, is taken over.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 
@@ -109,4 +109,32 @@ test("a store's process that ends takes its own away, and leaves one another has
   const db = database(":memory:");
   expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
   db.close();
+});
+
+test("a server told to stop by a signal exits, and takes its own away; started again, it has the store (todo 246)", async () => {
+  const file = `${dir}/signalled.sqlite`;
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    const server = Bun.spawn(["bun", "examples/blank/main.ts"], {
+      env: { ...process.env, BLANK: file, PORT: "0" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await server.stdout.getReader().read();
+    expect(said(file)).toBe(`${server.pid} ${hostname()}\n`);
+    server.kill(signal);
+    expect(await server.exited).toBe(0);
+    expect(existsSync(`${file}.pid`)).toBe(false);
+  }
+  // here: each signal is listened for once, however many stores are held, and its listener exits
+  database(`${dir}/one.sqlite`).close();
+  const listening = [process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")];
+  database(`${dir}/two.sqlite`).close();
+  expect([process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")]).toEqual(listening);
+  const exit = spyOn(process, "exit").mockImplementation((() => {}) as never);
+  try {
+    for (const signal of ["SIGTERM", "SIGINT"]) (process.listeners(signal).at(-1) as () => void)();
+    expect(exit.mock.calls).toEqual([[0], [0]]);
+  } finally {
+    exit.mockRestore();
+  }
 });

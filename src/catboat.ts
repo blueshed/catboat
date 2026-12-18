@@ -412,19 +412,23 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     return told;
   }
   let draining = false;
-  /** Whether what is asked after a write, later, was asked: not when the store has been closed with docs still
-   * open (a server stopped), when nothing more is asked of it. */
+  /** Whether the store is still there for what is asked after a write, or later (a timer's): not once it has been
+   * closed with docs still open (a server stopped), when nothing more is asked of it. Anything else that fails is
+   * logged, and what asked goes on: a timer's error is nobody's to catch, and would end the process, and a write
+   * already kept is answered done (todo 244). */
   function stored(f: () => unknown) {
     try {
       f();
-      return true;
     } catch (e) {
-      if (!/closed database|database has closed/i.test(String(e))) throw e;
-      return false;
+      if (/closed database|database has closed/i.test(String(e))) return false;
+      console.error("what changed couldn't be told:", (e as Error).message);
     }
+    return true;
   }
-  /** Docs behind told a view at a time, after what else is waiting, until none is behind. */
-  function drain() {
+  /** Docs behind told a view at a time, after what else is waiting, until none is behind. The pages are checked once
+   * a turn, before its views: nothing runs between them, so nobody could leave there (todo 206). A view whose asking
+   * fails (`failed`) is left behind, and not asked again in the turns that follow: the next write asks it. */
+  function drain(failed = new Set<string>()) {
     if (draining) return;
     draining = true;
     setTimeout(() => {
@@ -432,12 +436,17 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       // a view at a time, its docs asked once together (a view's asking costs much the same however many it is
       // asked for), for a few ms at most: then what else is waiting goes first
       const until = performance.now() + TURN;
-      // which are behind is asked of the store too (a view's parts), so not once it is closed
+      // which are behind is asked of the store too (a view's parts), so not once it is closed. Anyone gone changes
+      // who's present, and docs that read it are behind too
       let late: Open[] = [];
-      if (!stored(() => (late = [...opened.values()].filter(behind)))) return;
+      const behindNow = () => {
+        if (checkPages()) mark();
+        late = [...opened.values()].filter((o) => behind(o) && !failed.has(o.view));
+      };
+      if (!stored(behindNow)) return;
       for (const docs of Map.groupBy(late, (o) => o.view).values()) {
-        if (!stored(() => tell({ late: docs }))) return;
-        if (performance.now() > until) return drain();
+        if (!stored(() => publish(again(docs, failed)))) return;
+        if (performance.now() > until) return drain(failed);
       }
     });
   }
@@ -446,9 +455,28 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
   // what a gen's asking has read, kept for its next turn: each is known by its texts' hashes, so it is good
   // whatever was asked since, and is let go at the next gen
   let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
-  const again = db.transaction((late: Open[]) => {
+  const again = db.transaction((late: Open[], failed?: Set<string>) => {
     const told: Told[] = [];
     if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+    for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
+      // a view whose query fails (the app's: words read as JSON that aren't) is logged and left as it was, its docs
+      // behind, not stamped as asked: the next asking tries it again, and the other views' docs are told (todo 244)
+      const was = docs.map((o) => ({ ...o }));
+      const n = told.length;
+      try {
+        viewAgain(view, docs, told);
+      } catch (e) {
+        docs.forEach((o, i) => Object.assign(o, was[i]));
+        told.length = n;
+        failed?.add(view);
+        console.error(`${view} couldn't be asked:`, (e as Error).message);
+      }
+    }
+    return told;
+  });
+  /** One view's docs, asked again: in a transaction of its own (inside `again`'s), so one that fails takes back
+   * what it kept of them. */
+  const viewAgain = db.transaction((view: string, docs: Open[], told: Told[]) => {
     // a part's text read once, however many docs say it; and a doc that read as another did, before and now, is
     // told as it was: one list shared by many is worked out once
     const { seen, worked } = reading;
@@ -461,70 +489,67 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       db.run(`update heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
       news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
     };
-    for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
-      const parts = partsOf(view);
-      const stamp = stamps.get(view)!;
-      const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
-      for (const o of docs) o.gen = gen;
-      const asked = ask(view, dirty, docs);
-      // where a thing holds another, or the view's parts have changed, the doc is asked whole
-      const wholly: Open[] = [];
-      for (const o of docs) {
-        if (o.parts.length !== parts.length) {
-          wholly.push(o);
-          continue;
-        }
-        const texts = asked.get(at(o.who, o.doc));
-        // a part that reads as it did is known so by its text's hash, and read no further
-        const now = new Map<number, Got>();
-        for (const i of dirty) {
-          const text = texts?.get(i) ?? "[]";
-          const h = BigInt(Bun.hash(text));
-          if (h !== o.parts[i]!.text) now.set(i, got(text, seen, h));
-        }
-        const moved = [...now.keys()];
-        if (!moved.length) continue;
-        if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => r.fields?.includes('"kind":')))) {
-          wholly.push(o);
-          continue;
-        }
-        const next = o.parts.map((p, i) => now.get(i)?.part ?? p);
-        const both = `${o.parts.map((p) => p.text)} ${next.map((p) => p.text)}`;
-        if (!worked.has(both)) {
-          const was = new Map(moved.flatMap((i) => [...o.parts[i]!.kept]));
-          const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
-          worked.set(
-            both,
-            plain(was, is, () => placed(o.view, next), places(o.view, o.parts, next)),
-          );
-        }
-        tell(o, worked.get(both)!, next);
+    const parts = partsOf(view);
+    const stamp = stamps.get(view)!;
+    const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
+    for (const o of docs) o.gen = gen;
+    const asked = ask(view, dirty, docs);
+    // where a thing holds another, or the view's parts have changed, the doc is asked whole
+    const wholly: Open[] = [];
+    for (const o of docs) {
+      if (o.parts.length !== parts.length) {
+        wholly.push(o);
+        continue;
       }
-      if (!wholly.length) continue;
-      const all = ask(view, [...parts.keys()], wholly);
-      for (const o of wholly) {
-        const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
-        const top = tops(now.things);
-        if (o.kept || top.nested) {
-          // a doc that held another, kept as `delta` keeps it; one that didn't, kept by its names alone (each is told)
-          const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
-          const p = places(o.view, o.parts, now.parts);
-          const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)));
-          o.kept = kept.top ? kept : undefined;
-          tell(o, news, now.parts);
-          continue;
-        }
-        const is = new Map<string, [bigint, Row]>();
-        for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
-        const was = new Map(o.parts.flatMap((p) => [...p.kept]));
-        tell(
-          o,
-          plain(was, is, () => placed(o.view, now.parts), places(o.view, o.parts, now.parts)),
-          now.parts,
+      const texts = asked.get(at(o.who, o.doc));
+      // a part that reads as it did is known so by its text's hash, and read no further
+      const now = new Map<number, Got>();
+      for (const i of dirty) {
+        const text = texts?.get(i) ?? "[]";
+        const h = BigInt(Bun.hash(text));
+        if (h !== o.parts[i]!.text) now.set(i, got(text, seen, h));
+      }
+      const moved = [...now.keys()];
+      if (!moved.length) continue;
+      if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => r.fields?.includes('"kind":')))) {
+        wholly.push(o);
+        continue;
+      }
+      const next = o.parts.map((p, i) => now.get(i)?.part ?? p);
+      const both = `${o.parts.map((p) => p.text)} ${next.map((p) => p.text)}`;
+      if (!worked.has(both)) {
+        const was = new Map(moved.flatMap((i) => [...o.parts[i]!.kept]));
+        const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
+        worked.set(
+          both,
+          plain(was, is, () => placed(o.view, next), places(o.view, o.parts, next)),
         );
       }
+      tell(o, worked.get(both)!, next);
     }
-    return told;
+    if (!wholly.length) return;
+    const all = ask(view, [...parts.keys()], wholly);
+    for (const o of wholly) {
+      const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
+      const top = tops(now.things);
+      if (o.kept || top.nested) {
+        // a doc that held another, kept as `delta` keeps it; one that didn't, kept by its names alone (each is told)
+        const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
+        const p = places(o.view, o.parts, now.parts);
+        const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)));
+        o.kept = kept.top ? kept : undefined;
+        tell(o, news, now.parts);
+        continue;
+      }
+      const is = new Map<string, [bigint, Row]>();
+      for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
+      const was = new Map(o.parts.flatMap((p) => [...p.kept]));
+      tell(
+        o,
+        plain(was, is, () => placed(o.view, now.parts), places(o.view, o.parts, now.parts)),
+        now.parts,
+      );
+    }
   });
 
   // Closing a last page during the checks changes who's present. Finish the pass before checking the
@@ -561,7 +586,10 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
       mark();
       drain();
     }
-    const said = late ? again(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer);
+    return publish(late ? again(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer));
+  }
+  /** What is told, sent to each page that has its doc open. */
+  function publish(said: Told[]) {
     for (const { who, doc, ...t } of said) server?.publish(at(who, doc), JSON.stringify({ doc, ...t }));
     return said;
   }
@@ -736,7 +764,10 @@ export function catboat(db: Database, secret?: string, provider?: Provider) {
     }
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (!wrote) throw new Unchanged();
-    return tell({ writer: me, by });
+    // it is kept: whatever telling it meets, the writer is answered done (todo 244)
+    let said: Told[] = [];
+    stored(() => (said = tell({ writer: me, by })));
+    return said;
   }
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
