@@ -73,13 +73,13 @@ select a.who, 'menu', 'a-dish', d.id, json_object('name', d.name, 'price', d.pri
 -- orders: front of house sees orders not yet paid or void
 create view doc_orders (who, doc, kind, key, fields) as
 select a.who, 'orders', 'an-order', o.id,
-  json_object('label', o.label, 'status', o.status, 'total', o.total, 'dishes', o.dishes, 'path', o.path)
+  json_object('label', o.label, 'status', o.status, 'total', o.total, 'dishes', o.dishes, 'path', iif(a.agent, null, o.path))
   from asks a join staff m on m.id = a.member join an_order o where m.front and o.status not in ('paid', 'void');
 
 -- order/<id>: front of house works one order
 create view doc_order (who, doc, kind, key, fields) as
 select a.who, 'order/' || o.id, 'the-order', o.id,
-  json_object('label', o.label, 'status', o.status, 'total', o.total, 'path', o.path)
+  json_object('label', o.label, 'status', o.status, 'total', o.total, 'path', iif(a.agent, null, o.path))
   from asks a join staff m on m.id = a.member join an_order o where m.front
 union all
 select a.who, 'order/' || l.ord, 'an-order-line', l.id,

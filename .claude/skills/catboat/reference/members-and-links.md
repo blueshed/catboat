@@ -68,7 +68,8 @@ the same one. Then a copy of the store, without the secret, opens nothing.
 - `encrypt()` and `decrypt()` are SQL functions with or without a secret. With no secret, they give back what they are
   given, and `plain()` strips them when installing views and triggers so an unencrypted database stays plain SQLite.
 - A secret said for the first time encrypts every link the `link` view says, where it stands (its table's `token`):
-  a member's, and the app's own. Temp triggers on every table behind `link` refuse unencrypted inserts or updates.
+  a member's, and the app's own. Temp triggers on every table read by `link` that carries a `token` column (never
+  `catboat_session`) refuse unencrypted inserts or updates.
 - Once a store is encrypted, every start needs that secret, and says so for any link it doesn't open.
 
 ## Agents

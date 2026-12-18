@@ -399,10 +399,26 @@ test("12: Ana's agent rings in an order through the door, and its write to fire 
   expect(await bot("list_docs")).not.toContain("kitchen");
 
   const [opened] = await bot("add_thing", { doc: "orders", kind: "an-order", fields: { label: "Counter" } });
+  // an agent is never told a customer's link, on add, in orders, or in order/<id> (review 052, finding 8)
+  expect(opened.fields.path).toBeNull();
   const doc = `order/${opened.key}`;
   await bot("add_thing", { doc, kind: "an-order-line", fields: { dish: 1, qty: 2 } });
   const [rung] = await bot("edit_thing", { doc, kind: "the-order", key: opened.key, fields: { status: "in" } });
-  expect(rung.fields.status).toBe("in");
+  expect([rung.fields.status, rung.fields.path]).toEqual(["in", null]);
+  expect((await bot("read_doc", { doc: "orders" })).map((t: Said) => t.fields!.path)).toEqual([null]);
+  expect((await bot("read_doc", { doc })).find((t: Said) => t.kind === "the-order")!.fields!.path).toBeNull();
+  // an agent member with front-of-house role is also told no customer link, while Ana (person) still gets it
+  const agentMember = await ana.say({
+    doc: "members",
+    kind: "a-member",
+    fields: { name: "FrontBot", agent: 1, front: 1 },
+  });
+  const frontBot = agent(agentMember.fields!.path);
+  expect((await frontBot("read_doc", { doc: "orders" })).map((t: Said) => t.fields!.path)).toEqual([null]);
+  expect((await frontBot("read_doc", { doc })).find((t: Said) => t.kind === "the-order")!.fields!.path).toBeNull();
+  ana.send({ open: "orders" });
+  expect((await ana.next())[0]!.fields!.path).toMatch(/^\/order\?link=[0-9a-f]{32}$/);
+  await ana.say({ doc: "members", kind: "a-member", key: agentMember.key, fields: null });
   expect(
     await bot("edit_thing", { doc: "kitchen", kind: "a-ticket", key: opened.key, fields: { status: "fired" } }),
   ).toEqual({ no: "no doc called kitchen is yours to write: see list_docs" });
@@ -701,8 +717,13 @@ test("a store from when the café's members were its own is brought forward: rol
       ).result.content[0].text,
     );
   const [opened] = await bot("add_thing", { doc: "orders", kind: "an-order", fields: { label: "Door" } });
-  expect(opened.fields.path).toMatch(/^\/order\?link=[0-9a-f]{32}$/);
-  expect(await (await fetch(at + opened.fields.path)).text()).toContain(`label="Door"`);
+  // an agent isn't told the customer's link, while the store keeps it encrypted and it opens the customer's page
+  expect(opened.fields.path).toBeNull();
+  const doorToken = db
+    .query<{ token: string }, [number]>(`select decrypt(token) token from orders where id = ?`)
+    .get(opened.key)!.token;
+  expect(doorToken).toMatch(/^[0-9a-f]{32}$/);
+  expect(await (await fetch(`${at}/order?link=${doorToken}`)).text()).toContain(`label="Door"`);
   // an invitation is refused, and made, as it is in a new store
   const page = new WebSocket(`ws://localhost:${new URL(at).port}/live`, {
     // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so

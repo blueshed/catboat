@@ -17,8 +17,8 @@ type Seal = (link: string | null) => string | null;
 export function plain(sql: string) {
   // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is (review 024)
   return sql.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b(?:(?:en|de)crypt|(?:un)?seal)\(/g,
-    (m) => (/^(?:(?:en|de)crypt|(?:un)?seal)\($/.test(m) ? "(" : m),
+    /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b(?:(?:en|de)crypt|(?:un)?seal)\s*\(/gi,
+    (m) => (/^(?:(?:en|de)crypt|(?:un)?seal)\s*\($/i.test(m) ? "(" : m),
   );
 }
 

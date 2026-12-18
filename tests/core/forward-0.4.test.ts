@@ -17,7 +17,7 @@ import type { Who } from "catboat";
 import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { door } from "catboat/door";
-import { files, folder, paths } from "catboat/files";
+import { files, fileTables, folder, paths } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
@@ -60,6 +60,8 @@ function start(
   }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
 ) {
   const db = database(file);
+  // run in Blank's production order: file tables first when files are enabled (review 052, finding 10)
+  if (kept) fileTables(db);
   const a = assemblies(db, `create view approvers (member) as select 1;`);
   const t = audited ? trail(db, a.sql) : null;
   forward(db)("lists' SQL is a change of its own", () => {});
@@ -487,6 +489,36 @@ test("the trail and files absent at the start, and there later: what was kept is
     await walk(bare, false);
     // without the trail, nothing is added to it
     expect(db(bare, `select count(*) n from trail_entry`)).toBe(was.held.trail.length);
+    // and trial + frame copies clear the historical trail_entry table too (review 052, finding 3 / todo 295)
+    bare.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Checks trail_entry is cleared in trial copies.",
+        code: {
+          "check.sql": `create view doc_trail_check (who, doc, kind, key, fields) as
+            select 1, 'trail_check', 'a-count', 1, json_object('n', (select count(*) from trail_entry));`,
+          "check.step.sql": `create temp table t (x); create temp trigger t_tr after insert on t begin
+            select raise(abort, 'trial saw old trail') where (select count(*) from trail_entry) > 0;
+            end; insert into t values (1);`,
+        },
+      },
+    });
+    await settled(bare.db);
+    const check = bare.s.read(1, "assemblies").at(-1)!;
+    expect(check.fields!.tried).toStartWith("It runs on a copy of the store");
+    const sent: Record<string, any>[] = [];
+    const ws = {
+      data: { link: "foo", who: 1, docs: [] },
+      send: (text: string) => sent.push(JSON.parse(text)),
+      subscribe() {},
+      unsubscribe() {},
+    } as unknown as Parameters<typeof bare.s.websocket.message>[0];
+    bare.s.websocket.message(ws, JSON.stringify({ try: check.key, open: "trail_check" }));
+    bare.s.websocket.message(ws, JSON.stringify({ try: check.key, shut: 1 }));
+    expect(sent.find((m) => m.kind === "a-count")?.fields).toEqual({ n: 0 });
+    bare.s.write(1, { doc: "assemblies", kind: "an-assembly", key: check.key, fields: null });
+    await settled(bare.db);
   } finally {
     bare.stop();
   }

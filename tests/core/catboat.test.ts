@@ -1015,6 +1015,7 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   expect(plain("values (encrypt(lower(hex(randomblob(16)))), 1); select decrypt(l.token), reencrypt(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reencrypt(x) from t",
   );
+  expect(plain("values (ENCRYPT (x), DECRYPT(y), SEAL (z), UnSeal(w))")).toBe("values ((x), (y), (z), (w))");
   expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
   );
@@ -1347,6 +1348,25 @@ test("three lists open are asked of their own view together, and a name no view 
 test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption (todos 259, 261, 263, 266)", async () => {
   const { members } = await import("catboat/members");
   const { door } = await import("catboat/door");
+  const { assemblies } = await import("catboat/assemblies");
+  const { trail } = await import("catboat/trail");
+
+  // an app's own 1-column `present (who)` table keeps its rows untouched (review 052, finding 2)
+  const oneCol = new Database(":memory:");
+  oneCol.run(`create table present (who); insert into present values (1), (2);`);
+  members(oneCol, `create table if not exists present (who);`, { root: "foo" });
+  catboat(oneCol);
+  expect(oneCol.query(`select who from present order by who`).all()).toEqual([{ who: 1 }, { who: 2 }]);
+  oneCol.close();
+
+  // an ambiguous `present (who not null primary key) without rowid` without old member tables is refused in words
+  const ambig = new Database(":memory:");
+  ambig.run(`create table present (who not null primary key) without rowid; insert into present values (1), (2);`);
+  expect(() => members(ambig, "", { root: "foo" })).toThrow(
+    `"present" has the same shape as catboat's old presence table: rename or drop it before starting`,
+  );
+  expect(ambig.query(`select who from present order by who`).all()).toEqual([{ who: 1 }, { who: 2 }]);
+  ambig.close();
 
   // an app's own `present` table (with rows) and `invite` trigger coexist cleanly with catboat
   const db = new Database(":memory:");
@@ -1359,9 +1379,10 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
      create trigger invite instead of insert on doc_present begin
        insert into present (gift) values (new.fields ->> 'gift');
      end;
-     -- no drop view link needed (todo 266): default link is created last if absent
+     -- no drop view link needed (todo 266): default link is created last if absent;
+     -- reading catboat_session inside link must never attach link-encryption triggers to catboat_session (review 052, finding 6)
      create view link (token, who, agent) as
-       select token, who, agent from member_links
+       select token, who, agent from member_links where not exists (select 1 from catboat_session where token = 'never')
        union all
        select token, 'guest/' || id, 0 from guest;`,
     { root: "foo", secret: "a key" },
@@ -1370,6 +1391,13 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   expect(db.query(`select * from present`).all()).toEqual([{ id: 1, gift: "scarf" }]);
   // encrypted store refuses plaintext tokens on BOTH `catboat_link` and the app's guest table,
   // while `catboat_session` (which holds hashes, not encrypted links) stays unaffected
+  expect(
+    db
+      .query(
+        `select name from temp.sqlite_master where type = 'trigger' and name glob 'catboat_encrypted_catboat_session*'`,
+      )
+      .all(),
+  ).toEqual([]);
   expect(() => db.run(`insert into guest (token) values ('plain-guest')`)).toThrow("a link is kept encrypted");
   db.run(`insert into guest (token) values (encrypt('guest-tok'))`);
   expect(() => db.run(`update guest set token = 'plain-guest' where id = 1`)).toThrow("a link is kept encrypted");
@@ -1382,23 +1410,73 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   stops.push(() => (server.stop(true), db.close()));
   expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(401);
 
-  // app SQL defining any unknown `catboat_*` object is refused in words
-  for (const [label, bad] of [
-    ["table", "create table catboat_x (id integer primary key);"],
-    ["view", "create view catboat_x as select 1;"],
-    ["trigger", "create trigger catboat_x after insert on member begin select 1; end;"],
+  // app SQL defining any unknown, mixed-case, or malformed `catboat_*` object is refused in words (review 052, finding 5)
+  for (const [label, bad, expected] of [
+    ["table", "create table catboat_x (id integer primary key);", `"catboat_x" uses the reserved catboat_ prefix`],
+    ["uppercase table", "create table CATBOAT_X (x);", `"CATBOAT_X" uses the reserved catboat_ prefix`],
+    ["wrong-shape owned table", "create table catboat_trail (x);", `"catboat_trail" uses the reserved catboat_ prefix`],
+    [
+      "wrong-type owned name",
+      "create view catboat_file as select 1;",
+      `"catboat_file" uses the reserved catboat_ prefix`,
+    ],
+    ["view", "create view catboat_x as select 1;", `"catboat_x" uses the reserved catboat_ prefix`],
+    [
+      "trigger",
+      "create trigger catboat_x after insert on member begin select 1; end;",
+      `"catboat_x" uses the reserved catboat_ prefix`,
+    ],
   ] as const) {
     const on = new Database(":memory:");
-    expect(() => members(on, bad, { root: "foo" }), label).toThrow(`"catboat_x" uses the reserved catboat_ prefix`);
+    expect(() => members(on, bad, { root: "foo" }), label).toThrow(expected);
     on.close();
   }
 
-  // malformed shared view (`link` missing `agent`) is refused in words
-  const badLink = new Database(":memory:");
-  expect(() =>
-    members(badLink, `create view link (token, who, label) as select token, who, null from member_links;`, {
-      root: "foo",
-    }),
-  ).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
-  badLink.close();
+  // malformed shared views (`link`, `members`, `approvers`, `auditors`, `trail`) are refused in words (review 052, finding 4)
+  for (const [label, bad, expected] of [
+    [
+      "link",
+      `create view link (token, who, label) as select token, who, null from member_links;`,
+      `"link" does not have the columns catboat expects (token, who, agent)`,
+    ],
+    [
+      "members",
+      `drop view members; create view members (x) as select 1;`,
+      `"members" does not have the columns catboat expects (who, doc, kind, key, fields)`,
+    ],
+    [
+      "approvers",
+      `create view approvers (x) as select 1;`,
+      `"approvers" does not have the columns catboat expects (member)`,
+    ],
+    [
+      "auditors",
+      `create view auditors (x) as select 1;`,
+      `"auditors" does not have the columns catboat expects (member)`,
+    ],
+    [
+      "trail",
+      `create view trail (x) as select 1;`,
+      `"trail" does not have the columns catboat expects (who, doc, kind, key, fields, sort)`,
+    ],
+  ] as const) {
+    const on = new Database(":memory:");
+    expect(() => members(on, bad, { root: "foo" }), label).toThrow(expected);
+    on.close();
+  }
+
+  // malformed approvers/auditors with modules enabled are also caught at startup
+  const modDb = new Database(":memory:");
+  const aMod = assemblies(modDb, `create view approvers (x) as select 1;`);
+  const tMod = trail(modDb, aMod.sql);
+  expect(() => members(modDb, tMod.sql, { root: "foo" })).toThrow(
+    `"approvers" does not have the columns catboat expects (member)`,
+  );
+  modDb.close();
+
+  // bare catboat() without a provider checks `link (token, who, agent)` in words (review 052, finding 4)
+  const bare = new Database(":memory:");
+  bare.run(`create view link (token, who, label) as select 't', 1, null`);
+  expect(() => catboat(bare)).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
+  bare.close();
 });

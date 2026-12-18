@@ -5,6 +5,16 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 052 (`feedback/052-03b69b5.md`, `diff` lens on stage 4): findings 2–10 mended (finding 1 tracked on open todo
+  288 for stage 6). `present` migration now requires both the exact 0.3.x shape (`who not null primary key without
+rowid`) and an existing pre-0.4 member store (refusing ambiguous bare tables and leaving app `present (who)` tables
+  untouched); `checkNames()` validates `catboat_*` case-insensitively with object kind and owned-table columns, checks
+  `members`/`approvers`/`auditors`/`trail`, runs inside trial workers (`src/try.ts`), and bare `catboat()` checks
+  `link (token, who, agent)`; `linkTables()` explicitly excludes `catboat_session`; `plain()` handles case-insensitive
+  and spaced calls and runs on unencrypted assembly steps; `copy()` clears both `catboat_trail` and historical
+  `trail_entry` (todo 295 fixed); the café withholds customer links from front-of-house agents (todo 296 fixed);
+  `src/door.ts`'s `file_path` description advertises the full `file:<sha256>.<ext>` name; and the upgrade harness runs
+  in Blank's production startup order alongside Lists upgrade recovery tests.
 - Stage 4 of 0.4.0 (todos 245, 259, 261, 262, 263, 264, 266, 275 fixed; SQL `encrypt`/`decrypt` part of 253):
   internal catboat tables, views, triggers, indexes and temp tables are now prefixed `catboat_*` (with migration steps
   from 0.3.16), while `member` and shared views (`asks`, `member_links`, `link`, `members`, `approvers`, `auditors`)

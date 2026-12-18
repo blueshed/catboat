@@ -18,62 +18,92 @@ export type Options = {
   said?: object;
 };
 
-/** `catboat_*` objects owned by the library; any other `catboat_*` object in `main` is refused at startup. */
-const OWNED = new Set([
-  // tables
-  "catboat_forward",
-  "catboat_link",
-  "catboat_account",
-  "catboat_session",
-  "catboat_present",
-  "catboat_assembly",
-  "catboat_assembly_code",
-  "catboat_assembly_live",
-  "catboat_assembly_seen",
-  "catboat_trail",
-  "catboat_file",
-  "catboat_sweeping",
-  // views
-  "catboat_member_colour",
-  "catboat_agent_name",
-  "catboat_assembly_place",
-  // triggers
-  "catboat_member_gone",
-  "catboat_invite",
-  "catboat_name_member",
-  "catboat_replace_member_link",
-  "catboat_remove_member",
-  "catboat_agent_link",
-  "catboat_name_link",
-  "catboat_end_link",
-  "catboat_replace_link",
-  "catboat_drop_link",
-  "catboat_write_assembly",
-  "catboat_write_assembly_again",
-  "catboat_approve_assembly",
-  "catboat_undo_assembly",
-  "catboat_drop_assembly",
-  "catboat_assembly_member_leaves",
-  // indexes
-  "catboat_link_member",
-  "catboat_member_inviter",
-  "catboat_link_own",
-  "catboat_link_agent",
-  "catboat_session_member",
-  "catboat_assembly_by",
-  "catboat_assembly_live_assembly",
-  "catboat_trail_doc",
-  "catboat_trail_who",
-  "catboat_file_who",
-]);
+/** `catboat_*` tables owned by the library and their required columns. */
+const OWNED_TABLES: Record<string, string[]> = {
+  catboat_forward: ["name", "at"],
+  catboat_link: ["id", "token", "member", "label", "until"],
+  catboat_account: ["issuer", "subject", "member"],
+  catboat_session: ["token", "member", "made"],
+  catboat_present: ["who"],
+  catboat_assembly: [
+    "id",
+    "says",
+    "by",
+    "via",
+    "at",
+    "version",
+    "tried",
+    "fails",
+    "approved",
+    "approver",
+    "turn",
+    "against",
+    "places",
+  ],
+  catboat_assembly_code: ["assembly", "name", "code", "since"],
+  catboat_assembly_live: ["name", "assembly", "since"],
+  catboat_assembly_seen: ["member", "assembly", "version", "turn"],
+  catboat_trail: ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
+  catboat_file: ["name", "who", "size", "at", "unheld"],
+  catboat_sweeping: ["name"],
+};
 
-/** Required columns on shared tables and views that the library reads. */
-const SHARED: [string, string[]][] = [
-  ["member", ["id", "name", "inviter", "agent", "said"]],
-  ["asks", ["who", "member", "agent"]],
-  ["member_links", ["token", "who", "agent"]],
-  ["link", ["token", "who", "agent"]],
+/** Non-table `catboat_*` objects owned by the library and their exact SQLite kind. */
+const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
+  catboat_member_colour: "view",
+  catboat_agent_name: "view",
+  catboat_assembly_place: "view",
+  catboat_member_gone: "trigger",
+  catboat_invite: "trigger",
+  catboat_name_member: "trigger",
+  catboat_replace_member_link: "trigger",
+  catboat_remove_member: "trigger",
+  catboat_agent_link: "trigger",
+  catboat_name_link: "trigger",
+  catboat_end_link: "trigger",
+  catboat_replace_link: "trigger",
+  catboat_drop_link: "trigger",
+  catboat_write_assembly: "trigger",
+  catboat_write_assembly_again: "trigger",
+  catboat_approve_assembly: "trigger",
+  catboat_undo_assembly: "trigger",
+  catboat_drop_assembly: "trigger",
+  catboat_assembly_member_leaves: "trigger",
+  catboat_link_member: "index",
+  catboat_member_inviter: "index",
+  catboat_link_own: "index",
+  catboat_link_agent: "index",
+  catboat_session_member: "index",
+  catboat_assembly_by: "index",
+  catboat_assembly_live_assembly: "index",
+  catboat_trail_doc: "index",
+  catboat_trail_who: "index",
+  catboat_file_who: "index",
+};
+
+/** Required shared objects and their expected columns when `members()` runs. */
+const SHARED: [string, "table" | "any", string[]][] = [
+  ["member", "table", ["id", "name", "inviter", "agent", "said"]],
+  ["asks", "any", ["who", "member", "agent"]],
+  ["member_links", "any", ["token", "who", "agent"]],
+  ["link", "any", ["token", "who", "agent"]],
+  ["members", "any", ["who", "doc", "kind", "key", "fields"]],
 ];
+
+/** Optional shared views validated whenever present in the store. */
+const OPTIONAL_SHARED: [string, string[]][] = [
+  ["approvers", ["member"]],
+  ["auditors", ["member"]],
+  ["trail", ["who", "doc", "kind", "key", "fields", "sort"]],
+];
+
+const colsOf = (on: Database, name: string) =>
+  new Set(
+    on
+      .query<{ name: string }, [string]>(`select name from pragma_table_info(?)`)
+      .all(name)
+      .map((c) => c.name.toLowerCase()),
+  );
 
 /** Drop every view and trigger in `main`: used before strict table renames and at each remake. */
 export function dropViews(on: Database) {
@@ -83,21 +113,39 @@ export function dropViews(on: Database) {
   for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
 }
 
-/** Check that no app SQL defined an unknown `catboat_*` object and that shared objects keep their expected shape. */
-function checkNames(on: Database) {
-  for (const { name } of on
-    .query<{ name: string }, []>(`select name from sqlite_master where name glob 'catboat_*' order by name`)
-    .all())
-    if (!OWNED.has(name)) throw new Error(`"${name}" uses the reserved catboat_ prefix`);
-  for (const [name, cols] of SHARED) {
-    const have = new Set(
-      on
-        .query<{ name: string }, [string]>(`select name from pragma_table_info(?)`)
-        .all(name)
-        .map((c) => c.name),
-    );
-    const missing = cols.filter((c) => !have.has(c));
-    if (missing.length) throw new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
+/** Check that no app SQL defined an unknown or malformed `catboat_*` object and that shared objects keep their shape. */
+export function checkNames(on: Database) {
+  for (const { type, name } of on
+    .query<{ type: string; name: string }, []>(
+      `select type, name from sqlite_master where lower(name) glob 'catboat_*' order by name`,
+    )
+    .all()) {
+    const key = name.toLowerCase();
+    const cols = OWNED_TABLES[key];
+    if (cols) {
+      if (type !== "table" || cols.some((c) => !colsOf(on, name).has(c)))
+        throw new Error(`"${name}" uses the reserved catboat_ prefix`);
+    } else if (OWNED_OTHER[key] !== type) {
+      throw new Error(`"${name}" uses the reserved catboat_ prefix`);
+    }
+  }
+  for (const [name, kind, cols] of SHARED) {
+    const row = on
+      .query<{ type: string; name: string }, [string]>(
+        `select type, name from sqlite_master where lower(name) = ? and type in ('table', 'view')`,
+      )
+      .get(name);
+    if (!row || (kind === "table" && row.type !== "table") || cols.some((c) => !colsOf(on, row.name).has(c)))
+      throw new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
+  }
+  for (const [name, cols] of OPTIONAL_SHARED) {
+    const row = on
+      .query<{ name: string }, [string]>(
+        `select name from sqlite_master where lower(name) = ? and type in ('table', 'view')`,
+      )
+      .get(name);
+    if (row && cols.some((c) => !colsOf(on, row.name).has(c)))
+      throw new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
   }
 }
 
@@ -117,7 +165,7 @@ function linkTables(on: Database) {
     for (const op of stmt.all()) {
       if ((op.opcode !== "OpenRead" && op.opcode !== "ReopenIdx") || op.p3 !== 0) continue;
       const tbl = roots.get(op.p2);
-      if (tbl && has(on, tbl, "token")) found.add(tbl);
+      if (tbl && tbl.toLowerCase() !== "catboat_session" && has(on, tbl, "token")) found.add(tbl);
     }
   } finally {
     stmt.finalize();
@@ -182,13 +230,30 @@ export function members(db: Database, sql: SQL, { secret, root, said = {} }: Opt
     const oldLink = has(db, "member_link") && !has(db, "catboat_link");
     const oldAccount = has(db, "member_account") && !has(db, "catboat_account");
     const oldSession = has(db, "member_session") && !has(db, "catboat_session");
-    const presentCols = has(db, "present")
+    const oldMembersStore = oldLink || oldAccount || oldSession;
+    const presentRow = db
+      .query<{ sql: string | null }, []>(
+        `select sql from sqlite_master where type = 'table' and lower(name) = 'present'`,
+      )
+      .get();
+    const presentCols = presentRow
       ? db
-          .query<{ name: string }, []>(`select name from pragma_table_info('present')`)
+          .query<{ name: string; notnull: number; pk: number }, []>(
+            `select name, "notnull", pk from pragma_table_info('present')`,
+          )
           .all()
-          .map((c) => c.name)
       : [];
-    const oldPresent = presentCols.length === 1 && presentCols[0] === "who" && !has(db, "catboat_present");
+    const looksLikeCatboatPresent =
+      presentCols.length === 1 &&
+      presentCols[0]!.name === "who" &&
+      presentCols[0]!.notnull === 1 &&
+      presentCols[0]!.pk === 1 &&
+      /\bwithout\s+rowid\s*$/i.test(presentRow?.sql ?? "");
+    if (looksLikeCatboatPresent && !has(db, "catboat_present") && !oldMembersStore)
+      throw new Error(
+        `"present" has the same shape as catboat's old presence table: rename or drop it before starting`,
+      );
+    const oldPresent = looksLikeCatboatPresent && oldMembersStore && !has(db, "catboat_present");
     if (!oldLink && !oldAccount && !oldSession && !oldPresent) return;
     dropViews(db);
     if (oldLink) {

@@ -359,6 +359,10 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     await fails({ "x.step.sql": "create table orphan (m integer references member); insert into orphan values (99)" }),
   ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
   expect(await fails({ "x.sql": "drop table note" })).toBe("It fails on a copy of the store: no such table: main.note");
+  // trial worker enforces the same reserved-prefix check as approval (review 052, finding 5)
+  expect(await fails({ "x.step.sql": "create table catboat_bad (x);" })).toBe(
+    `It fails on a copy of the store: its SQL: "catboat_bad" uses the reserved catboat_ prefix`,
+  );
   s.write(AGENT, assembly({ "x.js": "let (" }));
   // while it is tried, it isn't approved; tried and failed, it isn't either
   expect(no(() => s.write(1, edit(last().key, { approved: 1, seen: last().turn })))).toBe(
@@ -829,6 +833,34 @@ test("review 010: on a store whose links are sealed, an assembly's steps read th
   t.write(1, assembly({ "links.step.sql": "create table seen as select decrypt(token) link from catboat_link" }));
   await settled(sealed);
   expect(t.open(1, "assemblies")[0]!.fields!.tried).toStartWith("It runs");
+});
+
+test("review 052 finding 7: assembly steps with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
+  const on = new Database(":memory:");
+  const w = assemblies(on, sql);
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  t.write(
+    1,
+    assembly({
+      "guest.step.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
+    }),
+  );
+  await settled(on);
+  const [a] = t.read(1, "assemblies");
+  expect(a!.fields!.tried).toStartWith(RUNS);
+  t.write(1, edit(a!.key as number, { approved: a!.fields!.version, seen: a!.fields!.turn }));
+  // open on a plain SQLite connection with no catboat functions registered and insert using the default
+  const plainConn = Database.deserialize(on.serialize());
+  try {
+    plainConn.run(`insert into guest default values`);
+    const row = plainConn.query<{ token: string }, []>(`select token from guest`).get()!;
+    expect(row.token).toMatch(/^[0-9a-f]{32}$/);
+  } finally {
+    plainConn.close();
+    on.close();
+  }
 });
 
 test("review 040: an approval is of what was shown, on the app as it was shown; a number is never given again", async () => {

@@ -315,7 +315,7 @@ These take part in the loops at the phases named, and give no phase anything it 
   never a page. One of the app's own links (a customer's, `agent = 0`) is carried in a page's address (`?link=…`, runtime 7),
   beside the browser's own. An agent is told no links, invites no one, and gives no link. Internal catboat tables,
   views, triggers and indexes use the reserved `catboat_` prefix; shared objects (`member`, `asks`, `member_links`,
-  `link`, `members`, `approvers`, `auditors`) stay unprefixed.
+  `link`, `members`, `approvers`, `auditors`, `trail`) stay unprefixed.
 - **The door** (`door`): over HTTP, not the websocket, an agent reads a doc's JSON (runtime 2, 3), writes the same
   message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
   writes an assembly (building 2), and never approves one (building 5).

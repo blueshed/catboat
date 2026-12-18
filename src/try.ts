@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { twice as said } from "./attrs.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
-import { docs, dropViews, enforceEncrypted } from "./members.ts";
+import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
 import { plain, seals } from "./seal.ts";
 import { begins } from "./sql.ts";
 import { health } from "./touched.ts";
@@ -83,6 +83,7 @@ function remake(on: Database, parts: string[], mark: string, seal?: string) {
         if (text.trim()) on.run(text);
       }
       docs(on);
+      checkNames(on);
       enforceEncrypted(on);
     })();
   } catch (e) {
@@ -97,7 +98,8 @@ function steps(on: Database, assembly: Who) {
     )
     .all(assembly)) {
     try {
-      on.run(own(code));
+      const text = own(code);
+      on.run(seals(on).sealed ? text : plain(text));
     } catch (e) {
       throw new No(`${name}: ${fit(on, e)}`);
     }

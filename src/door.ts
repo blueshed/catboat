@@ -39,7 +39,7 @@ const TOOLS = [
 
 const FILE = tool(
   "file_path",
-  "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept, to write into a thing's field. GET `read` (NAME as kept, without `file:`; DOC the doc that holds it).",
+  "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept (`file:<sha256>.<ext>`), to write into a thing's field. GET `read` (NAME as returned by `keep`; DOC the doc that holds it).",
   {},
 );
 

@@ -30,6 +30,7 @@ import { pass } from "./files.ts";
 import { forward, has, record } from "./forward.ts";
 import { dropViews } from "./members.ts";
 import { type Script, script } from "./script.ts";
+import { plain, seals } from "./seal.ts";
 import { begins } from "./sql.ts";
 import type { Outcome, Task } from "./try.ts";
 
@@ -57,8 +58,9 @@ function copy(db: Database, remake: Remake) {
   );
   for (const { name } of kept.all())
     it.run(`update "${name}" set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
-  if (it.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_trail'`).get())
-    it.run(`delete from catboat_trail`);
+  for (const trailTable of ["catboat_trail", "trail_entry"])
+    if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(trailTable))
+      it.run(`delete from "${trailTable}"`);
   return it;
 }
 
@@ -312,7 +314,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       )
       .all(assembly)) {
       try {
-        on.run(own(code));
+        const text = own(code);
+        on.run(seals(on).sealed ? text : plain(text));
       } catch (e) {
         throw new No(`${name}: ${fit(on, e)}`);
       }

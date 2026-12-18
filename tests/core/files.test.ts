@@ -182,6 +182,16 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   };
   // its link keeps no file: a link isn't put in another address
   expect((await fetch(`${at}/file/a.png?link=sams-agent`, { method: "PUT", body: picture })).status).toBe(401);
+  // the door's tool description advertises passing the kept file name unchanged (review 052, finding 9)
+  const listed = (await (
+    await fetch(`${at}/mcp/sams-agent`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    })
+  ).json()) as any;
+  const fileTool = listed.result.tools.find((t: any) => t.name === "file_path");
+  expect(fileTool.description).not.toContain("without `file:`");
+  expect(fileTool.description).toContain("NAME as returned by `keep`");
   // the door says where, for ten minutes: a path that says who asks, and not their link
   const path = await ask("file_path");
   expect(path).toEqual({
@@ -377,19 +387,44 @@ test("a store from before a kept file said since when nothing holds it is brough
   old.close();
 });
 
-test("lists upgrade refuses unkept item files without silently discarding them (todo 275)", () => {
+test("lists upgrade refuses unkept item files without silently discarding them, and recovers once repaired (todo 275, review 052)", async () => {
   const file = `${tmpdir()}/catboat-lists-unkept-${process.pid}.sqlite`;
+  const filesDir = `${tmpdir()}/catboat-lists-unkept-files-${process.pid}`;
+  const raw = `${sha(picture)}.png`;
+  await Bun.write(`${filesDir}/${raw}`, picture);
   const old = new Database(file);
+  old.run(
+    `create table kept_file (name text primary key, who not null, size integer not null, at integer not null, unheld integer)`,
+  );
+  old.run(`insert into kept_file values (?, 1, ?, 0, null)`, [raw, picture.length]);
   old.run(`create table list (id integer primary key, name, maker integer)`);
   old.run(`insert into list values (1, 'Food', 1)`);
   old.run(`create table item (id integer primary key, list integer, text, done integer default 0, file)`);
-  old.run(`insert into item (list, text, file) values (1, 'milk', 'file:zz.zz')`);
+  old.run(`insert into item (list, text, file) values (1, 'good', ?), (1, 'milk', 'file:zz.zz')`, [`file:${raw}`]);
   old.close();
-  expect(() => lists(file, 0, "foo", "a key", folder(dir))).toThrow("items hold unkept files (file:zz.zz)");
-  // row is preserved untouched when upgrade refuses
-  const check = new Database(file);
-  expect(check.query(`select text, file from item`).all()).toEqual([{ text: "milk", file: "file:zz.zz" }]);
-  check.close();
+  expect(() => lists(file, 0, "foo", "a key", folder(filesDir))).toThrow("items hold unkept files (file:zz.zz)");
+  // row is preserved untouched when upgrade refuses; repair by clearing the unkept file and restart twice
+  const repair = new Database(file);
+  expect(repair.query(`select text, file from item order by id`).all()).toEqual([
+    { text: "good", file: `file:${raw}` },
+    { text: "milk", file: "file:zz.zz" },
+  ]);
+  repair.run(`update item set file = null where file = 'file:zz.zz'`);
+  repair.close();
+  for (const _ of [1, 2]) {
+    const up = lists(file, 0, "foo", "a key", folder(filesDir));
+    try {
+      expect(() => up.db.run(`insert into item (list, text, file) values (1, 'bad', 'file:zz.zz')`)).toThrow();
+      const got = await fetch(`${up.server.url.origin}/file/file:${raw}?doc=list/1`, {
+        headers: { cookie: "link=foo" },
+      });
+      expect([got.status, await got.bytes()]).toEqual([200, picture]);
+    } finally {
+      up.server.stop(true);
+      up.db.close();
+    }
+  }
+  rmSync(filesDir, { recursive: true, force: true });
   rmSync(file, { force: true });
 });
 

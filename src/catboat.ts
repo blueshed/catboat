@@ -109,6 +109,16 @@ const linkOf = (req: BunRequest, carried: boolean) =>
 export function catboat(db: Database, secret?: string, provider?: Provider) {
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
   if (provider) new Bun.Cookie(provider.cookie, "");
+  else {
+    const cols = new Set(
+      db
+        .query<{ name: string }, []>(`select name from pragma_table_info('link')`)
+        .all()
+        .map((c) => c.name.toLowerCase()),
+    );
+    if (["token", "who", "agent"].some((c) => !cols.has(c)))
+      throw new Error(`"link" does not have the columns catboat expects (token, who, agent)`);
+  }
   const { seal, unseal } = seals(db, secret);
   /** What a request comes with to say who it is: with a provider, its cookie alone; else the link (`linkOf`). */
   const credential = (req: BunRequest, carried: boolean) =>
