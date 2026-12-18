@@ -5,6 +5,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-18
+
 - Reviews 061 and 062 (`feedback/061-d9331f2.md`, `diff` lens on a sealed 0.3.16 store brought to 0.4.1, with its
   addendum; `feedback/062-5fd87c4.md`, `diff` lens on passing `secret` to `database()`):
   - **A store sealed under 0.3.x starts (061 finding 1, 062 finding 1; `src/seal.ts`, `src/forward.ts`):** a store
