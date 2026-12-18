@@ -37,14 +37,15 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   once in name order when the assembly is approved, on the rows there are then, in the same transaction that makes
   the rest live (one counting on a value refuses where it isn't: `raise`), and before the views and triggers are
   remade.
-- `an-item.js`: a web component: a module, run once. It imports from catboat
+- `an-item.js`: a web component: a native browser ES module, run once. It imports from catboat
   (`import { Thing, define, template } from "catboat/thing"`, `import { route } from "catboat/route"`, `import { say, notice } from "catboat/said"`: `say` puts
   words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds; `import { qr } from
-"catboat/qr"`; all four are in reach without an import too, as `catboat`: `catboat.define(…)`) and
-  from the scripts beside it, by name (`import { Fields } from "./fields.js"`), and runs after those, as modules
-  do: what it imports first, in the order it imports them, and each once; what it exports is theirs. A script that
-  needs another to have run imports it (`import "./workings.js"`). One left importing what isn't there, or in a circle, fails on the copy. A kind of thing is drawn by the element of its name: `define("an-item", …)`. `route` opens
-  the doc a route names (`#/order/11074`) in the page's place for it, and a thing's own beside its list.
+"catboat/qr"`; there is no global `catboat`) and from sibling scripts (`import { Fields } from "./fields.js"`,
+  including default imports, namespace imports, `export default`, and re-exports). Relative imports resolve across
+  assemblies in the same app version. A script that needs another to have run imports it (`import "./workings.js"`).
+  One left importing what isn't there, a missing export, or in a circle fails on the copy. A kind of thing is drawn by
+  the element of its name: `define("an-item", …)`. `route` opens the doc a route names (`#/order/11074`) in the page's
+  place for it, and a thing's own beside its list.
 - `home-page.js`: the web component the page at `/` is: the page places `<home-page>`, and the web component that
   defines it draws what the page holds just before itself, as the body's own (no shadow root: the page's
   stylesheet lays it out), where a doc is
@@ -85,8 +86,10 @@ aisle.", "code": {"aisles.migration.sql": "…", "lists.sql": "…", "an-item.js
 nobody's page: it is tested on a copy of the store a moment after you write it (your write is answered with
 `tested` and `fails` empty), and `tested` (with `fails: 0` or `1`) says whether it runs there, and a start after it,
 and whether any rows or instructions are lost.
-Read `assemblies` again for it before you say it is done. A person sees it with Try: the page as it would
-be, in a frame, on a copy of the store of their own. What is live is the last of each name approved, so a later
+Read `assemblies` again for it before you say it is done. A person sees it with Preview: the page as it would
+be, in a CSP-locked opaque-origin frame (`connect-src 'none'`, `form-action 'none'`; external fetches, tiles, and
+external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, and a custom page shell is
+previewed in blank's shell), on a copy of the store of their own. What is live is the last of each name approved, so a later
 assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 
 - Written again, `edit_thing` of the an-assembly with `code` (merges changed files; `null` drops a file from the

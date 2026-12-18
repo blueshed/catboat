@@ -5,6 +5,30 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Stage 8 of 0.4.0 (todos 243, 248, 258, 272, 288, 289, 293 fixed; preview check part of 271):
+  - **Native browser ES modules & versioned snapshot routes:** Deleted the regex module parser (`src/script.ts`),
+    `new Function()` script runner, and global `catboat`. Stored web components now run as native browser ES modules
+    served from immutable version-snapshot URLs (`/code/v/<version>/<name>` with live hot-append fallback when a new
+    script joins an open page, `/code/p/<pass>/v/<version>/<name>` for `?link=` guest pages via socket `codePass`, and
+    `/code/try/<pass>/<name>` with CORS + `no-store` for Preview). Library modules and `frame.js` are bundled once in
+    memory (`src/browser-modules.ts` + build-time `src/browser-sources.ts` macro) and served at `/_catboat/:name` via
+    an import map, working identically in dev and `bun build --compile` single binaries with zero disk access (verified
+    end-to-end with a compiled `blank` binary). Trial static checks use `Bun.Transpiler().scan()`, cycle detection, and
+    in-memory `Bun.build()`, supporting default imports/exports, namespace imports, re-exports, and `import` inside
+    template strings.
+  - **Hardened Preview frame & pending-trial progress:** Preview (`src/an-assembly.ts`) renders in an opaque-origin
+    `<iframe sandbox="allow-scripts allow-forms">` with a strict CSP (`default-src 'none'`, hashed import map,
+    `script-src` restricted to `/_catboat/` and `/code/`, host stylesheets loaded by `<link>`, images/media restricted
+    to `/file/` and `data:`, `connect-src 'none'`, `form-action 'none'`). Opening Preview while a draft's store trial
+    is pending shows progress and disables Approve until settled; `src/frame.ts` installs `Relay` before dynamically
+    importing `catboat-doc`, awaits both `opened` and module settlement, and reports undefined `<*-page>` elements.
+    Verified in headless Google Chrome across hot-append (`desktop` + `words` without reload), `/dungeon`, script
+    replacement reload, relative ES imports in Preview, and CSP blocking external `fetch()`.
+  - **Retained 0.3.16 JS/CSS upgrade carry (`todo 288`, review 055 finding 1):** `upgradeRetained()` in
+    `src/assembly-sql.ts` pre-flight refuses un-carriable pre-0.4 JS/CSS (`lightsail`, `Thing.names()/named()`,
+    positional `route()`, positional `edits()`) before mutating, and automatically carries retained 0.3.16 `typed`
+    imports (local shim), global `catboat`, bare `getAttribute`/`hasAttribute` doc field reads, and CSS `[field]`
+    selectors to `data-*` — verified live against `store-0.3.16.sql` on `blank()`.
 - Review 055 (`feedback/055-1599270.md`, `diff` lens on stage 7): findings 2–8 mended (finding 1's retained JS/CSS
   upgrade handling remains tracked on open todo 288 for stage 8):
   - Socket writes now require explicit `fields` and reject unknown top-level keys (`id`, `body`, etc.) before dispatch

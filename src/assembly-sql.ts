@@ -415,10 +415,107 @@ function retiredReasons(code: string) {
   return reasons;
 }
 
+/** Collect field names emitted by `json_object('field', ...)` in retained SQL files (excluding `key`, which stays `key`). */
+function sqlFieldNames(sqlTexts: string[]) {
+  const fields = new Set<string>(["me", "colour", "present", "yours", "ended"]);
+  for (const sql of sqlTexts) {
+    let i = 0;
+    const lower = sql.toLowerCase();
+    while ((i = lower.indexOf("json_object(", i)) >= 0) {
+      i += "json_object(".length;
+      let depth = 1;
+      let arg = 0;
+      while (i < sql.length && depth > 0) {
+        const ch = sql[i]!;
+        if (ch === "'" || ch === '"') {
+          const end = past(sql, i);
+          if (depth === 1 && arg % 2 === 0 && ch === "'") {
+            const name = sql.slice(i + 1, end - 1).replaceAll("''", "'");
+            if (/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name) && name.toLowerCase() !== "key") fields.add(name);
+          }
+          i = end;
+          continue;
+        }
+        if (ch === "(") depth++;
+        else if (ch === ")") depth--;
+        else if (ch === "," && depth === 1) arg++;
+        i++;
+      }
+    }
+  }
+  return fields;
+}
+
+const TYPED_SHIM =
+  `\nfunction typed(field, write) {\n` +
+  `  field.addEventListener("keydown", (e) => {\n` +
+  `    if (e.key !== "Enter" || e.isComposing) return;\n` +
+  `    const words = field.value.trim();\n` +
+  `    if (words) void _catboat_sent(write(words), field);\n` +
+  `  });\n` +
+  `}\n`;
+
+/** Pre-flight scan and proven-safe carry for a retained pre-0.4 JS or CSS file (todo 288; review 055 finding 1). */
+function carryClientCode(name: string, code: string, fields: Set<string>): { next: string; issues: string[] } {
+  const issues: string[] = [];
+  if (/\blightsail\b/i.test(code)) issues.push(`uses retired lightsail name — update to catboat before upgrading`);
+  if (name.endsWith(".css")) {
+    let next = code;
+    for (const f of fields)
+      next = next.replaceAll(new RegExp(`\\[${f}(?=[\\]~=|^$*])`, "g"), `[data-${f.toLowerCase()}`);
+    return { next, issues };
+  }
+  if (/\.\b(?:names|named)\s*\(/.test(code))
+    issues.push(`uses retired Thing.names()/named() — update to setName()/nameOf() before upgrading`);
+  if (/\broute\s*\(\s*\{(?!\s*places\b)/.test(code))
+    issues.push(`uses positional route() — update to route({ places, home, beside, opened }) before upgrading`);
+  if (/\.\bedits\s*\((?!\s*\{)/.test(code))
+    issues.push(`uses positional Thing.edits() — update to edits({ field, name, read, shown }) before upgrading`);
+  if (issues.length) return { next: code, issues };
+
+  let next = code;
+  const prepends: string[] = [];
+  let needsTyped = false;
+  next = next.replace(
+    /^[ \t]*import\s*\{([^}]*)\}\s*from\s*["']catboat\/thing["'];?[ \t]*\n?/gm,
+    (full, list: string) => {
+      const specs = list
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const kept = specs.filter((s) => !/^typed(?:\s+as\s+\w+)?$/.test(s));
+      if (kept.length === specs.length) return full;
+      needsTyped = true;
+      return kept.length ? `import { ${kept.join(", ")} } from "catboat/thing";\n` : "";
+    },
+  );
+  if (needsTyped) {
+    prepends.push(`import { sent as _catboat_sent } from "catboat/thing";`);
+    next = `${next.trimEnd()}\n${TYPED_SHIM}`;
+  }
+  if (/\bcatboat\b/.test(next.replace(/["']catboat\/[^"']*["']/g, ""))) {
+    prepends.push(
+      `import * as _ct from "catboat/thing";`,
+      `import * as _cr from "catboat/route";`,
+      `import * as _cs from "catboat/said";`,
+      `import * as _cq from "catboat/qr";`,
+      `const catboat = { ..._ct, ..._cr, ..._cs, ..._cq };`,
+    );
+  }
+  for (const f of fields)
+    next = next.replaceAll(
+      new RegExp(`\\b(getAttribute|hasAttribute)\\(\\s*(["'])${f}\\2\\s*\\)`, "g"),
+      `$1($2data-${f.toLowerCase()}$2)`,
+    );
+  if (prepends.length) next = `${prepends.join("\n")}\n${next}`;
+  return { next, issues };
+}
+
 /** Upgrade 0.3.16 assembly tables and retained code (live, waiting, and historical/revert-reachable) to 0.4.0's
- * `draft`/`version`/`tested`/`.migration.sql`/`instructions.sql` contract. Validates collisions, retired SQL, and
- * unclassified DDL/DML across every assembly BEFORE changing anything; throws an actionable report if any code needs
- * manual attention (todo 288; review 046 findings 8 & 9; review 052 finding 1). */
+ * `draft`/`version`/`tested`/`.migration.sql`/`instructions.sql` contract. Validates collisions, retired SQL, retired
+ * or ambiguous JS/CSS, and unclassified DDL/DML across every assembly BEFORE changing anything; throws an actionable
+ * report if any code needs manual attention (todo 288; review 046 findings 8 & 9; review 052 finding 1; review 055
+ * finding 1). */
 export function upgradeRetained(db: Database) {
   if (has(db, "catboat_assembly", "draft")) return;
   const rows = db
@@ -464,8 +561,11 @@ export function upgradeRetained(db: Database) {
   if (liveNames.has("skill.sql") && liveNames.has("instructions.sql"))
     issues.push(`live code: collides on rename skill.sql -> instructions.sql`);
 
-  // 2. Inspect every retained *.sql file for retired 0.3.x SQL and proven-safe DDL splitting
+  // 2. Inspect every retained *.sql file for retired 0.3.x SQL and proven-safe DDL splitting, and every retained
+  // *.js/*.css file for retired APIs and proven-safe 0.4 carries (data-*, typed shim, global catboat -> ES imports)
+  const docFields = sqlFieldNames(rows.filter((r) => r.name.endsWith(".sql") && r.code).map((r) => r.code));
   const updates: { assembly: number; name: string; code: string }[] = [];
+  const clientUpdates: { assembly: number; name: string; code: string }[] = [];
   const waitingSplits: {
     assembly: number;
     oldName: string;
@@ -477,6 +577,15 @@ export function upgradeRetained(db: Database) {
   for (const r of rows) {
     if (r.approved == null && (r.name.endsWith(".step.sql") || r.name === "skill.sql"))
       rewrittenWaiting.add(r.assembly);
+    if (r.code && (r.name.endsWith(".js") || r.name.endsWith(".css"))) {
+      const carried = carryClientCode(r.name, r.code, docFields);
+      for (const reason of carried.issues) issues.push(`${labelOf(r)}: ${reason}`);
+      if (carried.next !== r.code) {
+        clientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });
+        if (r.approved == null) rewrittenWaiting.add(r.assembly);
+      }
+      continue;
+    }
     if (!r.code || !r.name.endsWith(".sql") || r.name.endsWith(".migration.sql")) continue;
     try {
       for (const reason of retiredReasons(r.code)) issues.push(`${labelOf(r)}: ${reason}`);
@@ -570,12 +679,14 @@ export function upgradeRetained(db: Database) {
     alter table catboat_assembly_code_now rename to catboat_assembly_code;
   `);
 
-  // Apply proven DDL splits before filename renames; record stripped approved tables so `blank:out` refuses export
-  // (review 054, finding 7).
+  // Apply proven DDL splits and carried JS/CSS updates before filename renames; record stripped approved tables so
+  // `blank:out` refuses export (review 054, finding 7).
   for (const u of updates) {
     db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
     record(db, `assembly ${u.assembly}: ${u.name} (tables)`);
   }
+  for (const u of clientUpdates)
+    db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
   for (const s of waitingSplits) {
     if (s.restCode != null) {
       db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [

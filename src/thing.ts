@@ -54,6 +54,20 @@ export type EditOptions = {
 /** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display` (todo 281). */
 const HIDDEN = `<style>[hidden]{display:none!important}</style>`;
 
+/** Shared state across module instances (e.g. bundled shell + `/_catboat/thing.js`) so every connected `Thing` in a
+ * window shares ONE `MutationObserver` and ONE microtask batch flusher (todos 248, 251). */
+type ThingState = {
+  dirty: Set<Thing>;
+  scheduled: boolean;
+  observers: WeakMap<Document, MutationObserver>;
+};
+const KEY = Symbol.for("catboat.thing");
+const state: ThingState = ((globalThis as Record<symbol, ThingState>)[KEY] ??= {
+  dirty: new Set<Thing>(),
+  scheduled: false,
+  observers: new WeakMap<Document, MutationObserver>(),
+});
+
 /** Report a component hook error without aborting sibling updates or hiding it from Try preview frames (review 055). */
 function fail(el: Thing, e: unknown) {
   console.error(el.localName, e);
@@ -65,7 +79,7 @@ function deliver(records: MutationRecord[]) {
   for (const r of records) {
     if (!r.attributeName?.startsWith("data-")) continue;
     const thing = r.target as Thing;
-    dirty.add(thing);
+    state.dirty.add(thing);
     try {
       thing._changed(r.attributeName.slice(5), r.oldValue, thing.getAttribute(r.attributeName));
     } catch (e) {
@@ -74,23 +88,20 @@ function deliver(records: MutationRecord[]) {
   }
 }
 
-/** Pending `Thing` instances to render on the current microtask batch, shared across every Thing (todo 251). */
-const dirty = new Set<Thing>();
-let scheduled = false;
 function flush() {
-  scheduled = false;
+  state.scheduled = false;
   // Drain pending mutation records first so connecting an element and immediately setting fields coalesces into
   // a single render (review 055, finding 5).
   const drained = new Set<MutationObserver>();
-  for (const el of dirty) {
-    const obs = observers.get(el.ownerDocument.defaultView!);
+  for (const el of state.dirty) {
+    const obs = state.observers.get(el.ownerDocument);
     if (obs && !drained.has(obs)) {
       drained.add(obs);
       deliver(obs.takeRecords());
     }
   }
-  for (const el of dirty) {
-    dirty.delete(el);
+  for (const el of state.dirty) {
+    state.dirty.delete(el);
     if (!el.isConnected) continue;
     try {
       el._render();
@@ -100,25 +111,25 @@ function flush() {
   }
 }
 function schedule(el: Thing) {
-  dirty.add(el);
-  if (!scheduled) {
-    scheduled = true;
+  state.dirty.add(el);
+  if (!state.scheduled) {
+    state.scheduled = true;
     queueMicrotask(flush);
   }
 }
 
-/** One shared `MutationObserver` per document window, watching every connected `Thing` for `data-*` changes so no
+/** One shared `MutationObserver` per document, watching every connected `Thing` for `data-*` changes so no
  * subclass needs `observedAttributes` (todo 251). */
-const observers = new WeakMap<Window, MutationObserver>();
 function observerFor(el: Thing) {
-  const win = el.ownerDocument.defaultView!;
-  let obs = observers.get(win);
+  const doc = el.ownerDocument;
+  let obs = state.observers.get(doc);
   if (!obs) {
+    const win = doc.defaultView!;
     obs = new win.MutationObserver((records) => {
       deliver(records);
-      if (dirty.size) flush();
+      if (state.dirty.size) flush();
     });
-    observers.set(win, obs);
+    state.observers.set(doc, obs);
   }
   return obs;
 }
@@ -154,7 +165,7 @@ export abstract class Thing extends HTMLElement {
 
   /** Taken off the page: any pending render is cancelled until it connects again. */
   disconnectedCallback() {
-    dirty.delete(this);
+    state.dirty.delete(this);
   }
 
   /** @internal Called by the shared observer before `render()` when a `data-*` attribute changes. */

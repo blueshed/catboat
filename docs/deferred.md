@@ -201,7 +201,7 @@ at its moment (39), a dropped read seen in production (40), a file that must be 
 filled by agents' files no doc holds (135), a way for `anyone` to read more than files (191), strangers' asking seen to
 slow an app (193), people who would read a PDF and not keep it (195).
 
-## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 71, 82, 105, 106)
+## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 105, 106)
 
 - **Whoever approves an assembly runs it as themself to see it (44).** Try puts another's draft on my page, as
   me: among people who trust each other, the look before yes. Not built: a link that reads and can't write to try
@@ -211,11 +211,6 @@ slow an app (193), people who would read a PDF and not keep it (195).
   when one changes.
 - **A holder with no `<slot>` shows none of what it holds, and nothing says so (60).** A trial doesn't run an
   assembly's scripts, so it can't see. `src/assemblies.md` says it.
-- **Web components kept from before 11 Dec draw once for each attribute (71).** Their `attributeChangedCallback`
-  overrides `Thing`'s; written again with `render`, they draw once. Blank's live store holds such.
-- **A script kept in the store is read as a module by regular expression (82).** Default imports and exports are
-  refused, an import line inside a template string is misread, and it needs `new Function`. Better: Blob URLs
-  and an import map, modules as the browser reads them.
 - **Whether a draft runs on the copy says one bit of any row (105).** A step that fails only where a row says
   something tells its writer so, one bit a draft (todo 88 took out the values). Better: a trial on a copy that
   holds only what the writer's member may read, where the app can say which. Accepted among people who trust
@@ -225,7 +220,7 @@ slow an app (193), people who would read a PDF and not keep it (195).
   that read them.
 
 **When:** people who don't trust each other write assemblies (44, 105), long forms on a page that changes (52),
-a module a script can't be read as (82), or a trial that holds up a server (106).
+or a trial that holds up a server (106).
 
 ## H. A trick kept (todo 87)
 

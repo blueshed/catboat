@@ -502,10 +502,15 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
   (`catboat_assembly`, `catboat_assembly_code`); what is everyone's is `catboat_assembly_live`.
 - On the page, `<catboat-doc doc="code">` holds the code that is everyone's (`catboat/code` places the page's
-  element, draws an `a-style` as its look, and runs each `a-component` as `a-plan` says), and
-  `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Try,
-  Approve, ×). `serve` answers the routes the frame needs (`/_try.js`, its script). Styles change where they stand;
-  what runs changes by loading the page again, which it does, where it can't run only what is new.
+  element, draws an `a-style` as its look, and imports each planned module from `/code/v/<version>/<name>` or
+  `/code/p/<pass>/v/<version>/<name>` via the page's import map to `/_catboat/*.js`), and
+  `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Preview,
+  Approve, ×). `serve` answers the module and preview routes (`/_catboat/:name`, `/code/v/:version/:name`,
+  `/code/p/:pass/v/:version/:name`, `/code/try/:pass/:name`). Preview runs in a CSP-locked opaque-origin frame
+  (`connect-src 'none'`, `form-action 'none'`, `<link>` stylesheets, hashed import map; external fetches/tiles/fonts
+  are blocked, `localStorage` throws, and the frame's address is `about:srcdoc`). Styles change where they stand;
+  appended modules hot-load against the pinned version without reloading, while replaced or removed modules reload
+  the page once.
 - **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each name that is
   everyone's, and `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with
   those places, so its styles and scripts stand in the same order there. A folder without `places.json` is

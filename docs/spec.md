@@ -232,9 +232,11 @@ store's tables as SQLite keeps them. Tables, indexes and initial rows are create
 steps; what runs at every start is views and triggers alone (dropped and remade on each start). Its styles, then its web components, stand in the order their names came in,
 and by name within a turn, unless the assembly gave their order: one replaced keeps its place, one taken away and
 written again comes in anew, and one taken back is where it stood. Its migrations are run by name. It is read as
-`code`, by whoever would write the next assembly, with its plan; and every page, however long it has been open, is
-drawn in that order, and runs its web components as modules run: each in its place, after what it imports, in the
-order it imports them, and each once.
+`code`, by whoever would write the next assembly, with its plan (`scripts` and `version`). Every page loads its
+planned web components as native browser ES modules from version-snapshot URLs (`/code/v/<version>/<name>`, or
+`/code/p/<pass>/v/<version>/<name>` for `?link=` guest pages), resolving `catboat/*` via the page's import map
+(`/_catboat/*.js`) and sibling `./*.js` imports across assembly boundaries: the browser handles module order,
+single evaluation, default/namespace imports, and re-exports.
 
 ### 2. The assembly
 
@@ -287,14 +289,7 @@ copy, timed: the write, and asking again for one doc each part it reaches.
 
 ### 4. The frame
 
-A person who asks sees the page as it would be with the assembly, in a frame with no origin of its own, over their
-own page. The frame's websocket is the page holding it, and the server answers it from a copy of the store of that
-page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the
-copy; who's in is read there, and not written, and the assemblies are not in it. Once the page has settled, the frame says whether it runs there,
-or what failed, a doc refused included, and the order its web components ran in. The copy made, the store keeps that this person saw this `draft` on the app's `version` (`seen`). Another
-approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is
-answered no until it is tried again, on a copy of the app as it is. Written again while the frame is open, it is
-tried again so.
+A person who asks previews the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">` locked down by a strict Content Security Policy (`default-src 'none'`, scripts only from `/_catboat/`, `/code/`, and the hashed import map, host stylesheets by `<link>`, images and media only from `/file/` or `data:`, `connect-src 'none'`, `form-action 'none'`). While a draft's store trial is still running (`tested` empty), the preview shows progress and disables Approve until the trial settles, then draws the frame or reports the trial's failure. The frame's websocket is relayed through the page holding it (`/_catboat/frame.js`), and the server answers its docs and preview modules (`/code/try/<pass>/<name>`) from a copy of the store of that page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. What is written there is kept only in the copy; who's in is read there, and not written, and the assemblies are not in it. Once its docs open and planned ES modules settle, the frame reports whether it runs there, or what failed — including a doc refused or a page element (`<*-page>`) never defined — and the order its web components loaded in. The copy made, the store keeps that this person saw this `draft` on the app's `version` (`seen`). Another approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is answered no until previewed again on a copy of the app as it is. Written again while the frame is open, it shuts the old copy and waits or draws anew.
 
 ### 5. The approval
 
@@ -311,9 +306,10 @@ refusal in words, and none of it is done.
 ### 6. The app, again
 
 Every open page has what is everyone's now: its styles change where they stand, and a new style comes after the
-rest, as a page opened now has them. Once the plan and every web component it names have come, a page whose web
-components run so far as the plan begins, unchanged, runs the rest, in order; any other (one replaced, taken away,
-or imported in another order) is loaded again, once, and runs none of it first. An agent at the door reads what its migrations say of the app as
+rest, as a page opened now has them. When `a-plan` publishes a new plan whose prefix matches every module already
+loaded on the page, only the appended modules are imported (resolving relative imports against the pinned version
+URL so existing module instances stay live without reloading); if any already-loaded module was replaced, taken away,
+or reordered, the page reloads once without running the new plan first. An agent at the door reads what its migrations say of the app as
 any doc (runtime 2). Every assembly waiting is tried again (3) on what is everyone's
 now, and the app as it stands (1) is the app the next assembly is written against.
 

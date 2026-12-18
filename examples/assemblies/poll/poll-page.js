@@ -1,9 +1,9 @@
 // The page at /poll: the polls in the column, and the open one beside it, its choices and their votes.
 import { route } from "catboat/route";
-import { sent } from "catboat/thing";
+import { define, sent } from "catboat/thing";
 const HTML = `<nav><h2>Polls</h2><catboat-doc id="list"></catboat-doc><form id="add-poll"><input id="new-poll" name="question" placeholder="Ask something" aria-label="Ask something" required /></form></nav>
 <main id="poll" hidden><a class="back">Polls</a><catboat-doc id="here"></catboat-doc><form id="add-choice"><input id="new-choice" name="text" placeholder="Another choice" aria-label="Another choice" required /></form></main>`;
-catboat.define(
+define(
   "poll-page",
   class extends HTMLElement {
     connectedCallback() {

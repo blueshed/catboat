@@ -356,8 +356,16 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     await fails({ "x.js": `import { b } from "./y.js";`, "y.js": "const a = 1;\nexport { a as b, a };" }),
   ).not.toContain("fails");
   expect(await fails({ "x.js": `import { b } from "./y.js";`, "y.js": "export const a = 1;" })).toBe(
-    "It fails on a copy of the store: x.js imports b from y.js, and y.js exports no b",
+    `It fails on a copy of the store: x.js: No matching export in "y.js" for import "b"`,
   );
+  // default imports/exports, namespace imports, re-exports, and `import` inside template literals all work (todo 248)
+  expect(
+    await fails({
+      "x.js": `import def from "./y.js";\nimport * as all from "./z.js";\nexport { def };\nexport const s = \`import nope from "../bad.js"\`;\nvoid all;`,
+      "y.js": `export default 42;`,
+      "z.js": `export { default as v } from "./y.js";`,
+    }),
+  ).not.toContain("fails");
   expect(await fails({ "x.js": `import "./y.js";`, "y.js": `import "./x.js";`, "z.js": `import "./x.js";` })).toBe(
     "It fails on a copy of the store: x.js imports from y.js imports from x.js, in a circle: none of them would run",
   );
@@ -858,7 +866,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
   await settled(on);
   expect(await tested()).toBe(
-    "It fails on a copy of the store: use.js imports x from fields.js, and fields.js exports no x",
+    `It fails on a copy of the store: use.js: No matching export in "fields.js" for import "x"`,
   );
   t.write(1, edit(2, null));
   await settled(on);
@@ -1359,8 +1367,9 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   await settled();
   // the page gone, its copy goes too
   s.websocket.close(ws);
-  // and the frame's script is read from here, to be put in the frame
-  const script = await (await routes["/_try.js"]()).text();
+  // and the frame's script is served as a browser ES module from `/_catboat/frame.js`
+  const frameReq = Object.assign(new Request("http://localhost/_catboat/frame.js"), { params: { name: "frame.js" } });
+  const script = await (await routes["/_catboat/:name"](frameReq as never)).text();
   expect(script).toContain("postMessage");
 });
 
@@ -1835,29 +1844,44 @@ const KIND = { css: "a-style", js: "a-component", sql: "a-migration" } as const;
 const CODE = Object.values(KIND).join(", ");
 /** The scripts' own doc: a script run stays on the page, as the plan names it, while the styles beside it come and go. */
 let scripts: HTMLElement;
+/** Mock module server for ES module imports in happy-dom (todos 248, 289). */
+const modules = new Map<string, string>();
+let modServer: ReturnType<typeof Bun.serve>;
+let lastModPath = "";
 /** What the plan names, in order: each script put, after those before it, its code from assembly 1. */
 const plan: string[] = [];
 const planned = (...names: string[]) => {
   plan.push(...names.filter((n) => !plan.includes(n)));
   const it = scripts.querySelector("a-plan") ?? scripts.appendChild(document.createElement("a-plan"));
+  it.setAttribute("data-version", "1");
   it.setAttribute("data-scripts", JSON.stringify(plan.map((n) => [n, 1])));
 };
 const put = (name: string, code: string) => {
-  // as a doc does: a thing is in it before it is told what it holds
-  const js = name.endsWith(".js");
-  const it = (js ? scripts : doc).appendChild(document.createElement(KIND[name.split(".").pop() as keyof typeof KIND]));
+  if (name.endsWith(".js")) {
+    modules.set(name, code);
+    planned(name);
+    return scripts.querySelector("a-plan")!;
+  }
+  const it = doc.appendChild(document.createElement(KIND[name.split(".").pop() as keyof typeof KIND]));
   it.setAttribute("key", name);
   it.setAttribute("data-code", code);
-  if (!js) return it;
-  it.setAttribute("data-assembly", "1");
-  // and the plan names it, as an approval tells the doc
-  planned(name);
   return it;
 };
 
 beforeAll(async () => {
-  enter("http://localhost/");
-  await import("catboat/code");
+  modServer = Bun.serve({
+    port: 0,
+    fetch(req) {
+      lastModPath = new URL(req.url).pathname;
+      const name = lastModPath.split("/").pop()!;
+      const body = modules.get(name);
+      if (body == null) return new Response("not found", { status: 404 });
+      return new Response(body, { headers: { "content-type": "text/javascript; charset=utf-8" } });
+    },
+  });
+  enter(`http://localhost:${modServer.port}/`);
+  const { resetCode } = await import("catboat/code");
+  resetCode();
   await import("catboat/an-assembly");
   document.body.innerHTML = `<catboat-doc></catboat-doc><footer></footer>`;
   doc = document.querySelector("catboat-doc")!;
@@ -1865,9 +1889,13 @@ beforeAll(async () => {
   addEventListener("no", (e) => said.push((e as CustomEvent).detail));
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
 });
-afterAll(leave);
+afterAll(async () => {
+  await leave();
+  modServer.stop(true);
+});
 
 test("code is drawn as its name says: a style as its look, a web component run, the page a web component's; a migration, not at all", async () => {
+  const { ready } = await import("catboat/code");
   const css = put("lists.css", `nav { color: red }`);
   // the page's own element is placed before the doc, for a web component to draw, taking no place of its own; a
   // style's sheet is inside it (review 041)
@@ -1892,11 +1920,14 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   doc.prepend(after);
   expect([sheets(), css.querySelector("style")]).toEqual([["nav { color: green }", "nav { color: red }"], style]);
   after.remove();
-  // the web component that defines it draws what the page holds
+  // the web component that defines it draws what the page holds (as a native ES module)
   put(
     "home-page.js",
-    `catboat.define("home-page", class extends HTMLElement { connectedCallback() { this.insertAdjacentHTML("beforebegin", "<main>home</main>"); } });`,
+    `import { define } from "catboat/thing";
+     define("home-page", class extends HTMLElement { connectedCallback() { this.insertAdjacentHTML("beforebegin", "<main>home</main>"); } });`,
   );
+  await Bun.sleep(0);
+  await ready();
   expect(document.querySelector("body > main + home-page")).not.toBeNull();
   document.querySelector("main")!.remove();
   const sql = put("lists.sql", `<b>not drawn</b>`);
@@ -1974,140 +2005,157 @@ test("the last assembly approved says what it does as a notice, once in a browse
   expect(notices).toEqual(["Items go in aisles", "Steps wait on steps", "Orders ring in", "Orders ring in"]);
 });
 
-test("what is run is run once, with catboat in reach", async () => {
+test("what is run is run once as a native ES module, with no global catboat", async () => {
+  const { ready } = await import("catboat/code");
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  const js = put(
+  put(
     "a-thing.js",
-    `const { Thing, define, template } = catboat;
+    `import { Thing, define, template } from "catboat/thing";
+     globalThis.__hasGlobalCatboat = "catboat" in globalThis;
      define("a-thing", class extends Thing { constructor() { super(template("<b part='words'>drawn</b>")); } });`,
   );
+  await Bun.sleep(0);
+  await ready();
   const thing = doc.appendChild(document.createElement("a-thing"));
-  expect(part(thing, "words").textContent).toBe("drawn");
-  // told again (the doc cleared, and filled), it isn't run again, nor the page loaded again
-  js.remove();
-  put("a-thing.js", js.getAttribute("data-code")!);
+  expect([
+    part(thing, "words").textContent,
+    (globalThis as { __hasGlobalCatboat?: boolean }).__hasGlobalCatboat,
+  ]).toEqual(["drawn", false]);
+  // told the same plan again, it isn't run again nor reloaded
+  planned("a-thing.js");
+  await Bun.sleep(0);
+  await ready();
   expect(reload).not.toHaveBeenCalled();
   reload.mockRestore();
 
-  // one that fails says so, under its name
+  // one that fails says so, under its name; throwing a non-Error value reports it cleanly without stopping others
   const error = spyOn(console, "error").mockImplementation(() => {});
   put("broken.js", `nothing.here()`);
-  expect(said).toEqual(["broken.js: nothing is not defined"]);
+  await Bun.sleep(0);
+  await ready();
+  expect(said).toEqual([expect.stringContaining("broken.js:")]);
   expect(error.mock.calls[0]![0]).toBe("broken.js");
-  // throwing a non-Error value (e.g. null) reports it cleanly without stopping independent scripts
   said.length = 0;
+  modules.set("null-throw.js", "throw null;");
+  modules.set("after-null.js", "globalThis.__afterNull = true;");
   planned("null-throw.js", "after-null.js");
-  put("null-throw.js", "throw null;");
-  put("after-null.js", "globalThis.__afterNull = true;");
+  await Bun.sleep(0);
+  await ready();
   expect([said, (globalThis as { __afterNull?: boolean }).__afterNull]).toEqual([["null-throw.js: null"], true]);
+  // native import() fallback when __catboatImport hook is absent (real browser path)
+  const savedImport = (globalThis as { __catboatImport?: unknown }).__catboatImport;
+  delete (globalThis as { __catboatImport?: unknown }).__catboatImport;
+  try {
+    said.length = 0;
+    planned("native-fallback.js");
+    await Bun.sleep(0);
+    await ready();
+    expect(said).toEqual([expect.stringContaining("native-fallback.js:")]);
+  } finally {
+    (globalThis as { __catboatImport?: unknown }).__catboatImport = savedImport;
+  }
   error.mockRestore();
 });
 
-test("a web component imports from catboat and from the scripts beside it, by name, and runs once every one the plan names has come, after what it imports", async () => {
+test("a web component imports from catboat and from the scripts beside it (named, default, namespace, re-export) in ES module order", async () => {
   said.length = 0;
-  const { order } = await import("catboat/code");
+  const { order, ready } = await import("catboat/code");
   const before = order().length;
-  // the plan names three; none runs until all three have come
-  planned("routed.js", "an-entry.js", "fields.js");
-  // the router is in reach, as catboat/thing is
-  put("routed.js", `import { route, mark } from "catboat/route";\nexport const both = [typeof route, typeof mark];`);
-  expect(order().length).toBe(before);
-  // an element made from what another script exports: it is put first, and waits for what it imports from to run
-  put(
-    "an-entry.js",
-    `import { define, template } from "catboat/thing";
-import { Fields, money as cash } from "./fields.js";
-import "./routed.js";
-define("an-entry", class extends Fields { constructor() { super(template("<b part='words'></b>")); this.$("words").textContent = cash(250); } });`,
-  );
-  expect(customElements.get("an-entry")).toBeUndefined();
-  put(
+  modules.set("routed.js", `import { route, mark } from "catboat/route";\nexport default [typeof route, typeof mark];`);
+  modules.set(
     "fields.js",
     `import { Thing as Base } from "catboat/thing";
 export class Fields extends Base {}
 const money = (cents) => "$" + (cents / 100).toFixed(2);
 export { money };`,
   );
+  modules.set(
+    "an-entry.js",
+    `import { define, template } from "catboat/thing";
+import * as F from "./fields.js";
+import routed from "./routed.js";
+globalThis.__routedTypes = routed;
+define("an-entry", class extends F.Fields { constructor() { super(template("<b part='words'></b>")); this.$("words").textContent = F.money(250); } });`,
+  );
+  planned("routed.js", "an-entry.js", "fields.js");
+  await Bun.sleep(0);
+  await ready();
   const entry = doc.appendChild(document.createElement("an-entry"));
-  expect(part(entry, "words").textContent).toBe("$2.50");
-  // each in its place, what it imports first: fields.js before an-entry.js, though the plan names it after
-  expect(order().slice(before)).toEqual(["routed.js", "fields.js", "an-entry.js"]);
-  // what it imports and isn't there, or isn't said as a web component says it, is said under its name
+  expect([part(entry, "words").textContent, (globalThis as { __routedTypes?: string[] }).__routedTypes]).toEqual([
+    "$2.50",
+    ["function", "function"],
+  ]);
+  expect(order().slice(before)).toEqual(["routed.js", "an-entry.js", "fields.js"]);
+
+  // a failing module or missing relative import is reported under its name without stopping independent scripts
   const error = spyOn(console, "error").mockImplementation(() => {});
-  put("asks.js", `import { nothing } from "./fields.js";`);
-  put("far.js", `import { x } from "../far.js";`);
-  put("whole.js", `import * as all from "./fields.js";`);
-  put("default.js", `export default 1;`);
-  put("odd.js", `import { a-b } from "./fields.js";`);
-  // one that fails gives nothing, and what imports from it, for a name or for its having run, doesn't run
-  put("fails.js", `export const it = nothing.here;`);
-  put("after.js", `import { it } from "./fails.js";`);
-  put("also.js", `import "./fails.js";\nglobalThis.also = 1;`);
-  // one that imports a script that isn't there, or in a circle, runs none of them, and says the names
-  put("lost.js", `import "./gone.js";`);
-  planned("ring-a.js", "ring-b.js");
-  put("ring-a.js", `import "./ring-b.js";`);
-  put("ring-b.js", `import "./ring-a.js";`);
-  expect(said).toEqual([
-    "asks.js: fields.js exports no nothing",
-    "far.js: a web component imports from catboat/… or from a script beside it, as ./fields.js: not ../far.js",
-    'whole.js: a web component imports by name, as `import { … }`: not import * as all from "./fields.js";',
-    "default.js: a web component exports by name, as `export { … }`: not export default 1;",
-    "odd.js: a name can't be a-b",
-    "fails.js: nothing is not defined",
-    "after.js: it imports from fails.js, which failed",
-    "also.js: it imports from fails.js, which failed",
-    "lost.js: it imports from gone.js, and there is no such web component",
-    "ring-b.js: ring-a.js imports from ring-b.js imports from ring-a.js, in a circle: none of them runs",
-    "ring-a.js: ring-a.js imports from ring-b.js imports from ring-a.js, in a circle: none of them runs",
-  ]);
-  expect((globalThis as { also?: number }).also).toBeUndefined();
+  modules.set("fails.js", `export const it = nothing.here;`);
+  modules.set("lost.js", `import "./gone.js";`);
+  planned("fails.js", "lost.js");
+  await Bun.sleep(0);
+  await ready();
+  expect(said).toEqual([expect.stringContaining("fails.js:"), expect.stringContaining("lost.js:")]);
   error.mockRestore();
-  // imports first, in the order each says them, as modules run (docs/blank-spec.md, section 3): in the plan's order
-  // a.js importing c.js, then b.js, then c.js runs c.js, a.js, b.js; a script two import runs once, before both
+
+  // native ES module evaluation order: shared dependency runs once before every importer
   const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
-  const at = order().length;
+  modules.set("three.js", `globalThis.runs.push("three");`);
+  modules.set("one.js", `import "./three.js";\nglobalThis.runs.push("one");`);
+  modules.set("two.js", `import "./three.js";\nglobalThis.runs.push("two");`);
   planned("one.js", "two.js", "three.js");
-  put("two.js", `import "./three.js";\nglobalThis.runs.push("two");`);
-  put("three.js", `globalThis.runs.push("three");`);
-  expect(runs).toEqual([]);
-  put("one.js", `import "./three.js";\nglobalThis.runs.push("one");`);
-  expect([runs, order().slice(at)]).toEqual([
-    ["three", "one", "two"],
-    ["three.js", "one.js", "two.js"],
+  await Bun.sleep(0);
+  await ready();
+  expect(runs).toEqual(["three", "one", "two"]);
+
+  // guest ?link= page awaits codePass and requests /code/p/<pass>/v/<version>/<name> (todo 289)
+  history.pushState({}, "", "/?link=guest-tok");
+  modules.set("guest-mod.js", `globalThis.__guestLoaded = true;`);
+  planned("guest-mod.js");
+  await Bun.sleep(5);
+  expect((globalThis as { __guestLoaded?: boolean }).__guestLoaded).toBeUndefined();
+  document.documentElement.dataset.codePass = "live-code-pass";
+  dispatchEvent(new Event("code-pass"));
+  await ready();
+  expect([(globalThis as { __guestLoaded?: boolean }).__guestLoaded, lastModPath]).toEqual([
+    true,
+    "/code/p/live-code-pass/v/1/guest-mod.js",
   ]);
+  // a subsequent guest module reuses the already-stored codePass immediately
+  modules.set("guest-mod2.js", `globalThis.__guestLoaded2 = true;`);
+  planned("guest-mod2.js");
+  await Bun.sleep(0);
+  await ready();
+  expect((globalThis as { __guestLoaded2?: boolean }).__guestLoaded2).toBe(true);
+  delete document.documentElement.dataset.codePass;
+  history.pushState({}, "", "/");
+
   for (const it of doc.querySelectorAll(CODE)) it.remove();
 });
 
 test("an open page told a new plan runs only what follows what ran, unchanged; else it is loaded again, once, running none of it first (todo 224)", async () => {
+  const { ready } = await import("catboat/code");
   const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  // what is new after what ran, unchanged, runs: what it imports first
+  // what is new after what ran, unchanged, runs: what it imports first, with no reload
+  modules.set("five.js", `globalThis.runs.push("five");`);
+  modules.set("four.js", `import "./five.js";\nglobalThis.runs.push("four");`);
   planned("four.js", "five.js");
-  put("five.js", `globalThis.runs.push("five");`);
-  put("four.js", `import "./five.js";\nglobalThis.runs.push("four");`);
+  await Bun.sleep(0);
+  await ready();
   expect([runs, reload.mock.calls.length]).toEqual([["five", "four"], 0]);
-  // a plan naming a script replaced, from another assembly, and one new after it: until the replaced one's code has
-  // come, neither runs
+  // a plan naming a script replaced, from another assembly, and one new after it: reloads once and never loads six.js
+  modules.set("six.js", `globalThis.runs.push("six");`);
   const told = scripts.querySelector("a-plan")!;
   told.setAttribute(
     "data-scripts",
     JSON.stringify([...plan.map((n) => [n, n === "a-thing.js" ? 2 : 1]), ["six.js", 1]]),
   );
-  const six = scripts.appendChild(document.createElement("a-component"));
-  for (const [name, value] of [
-    ["key", "six.js"],
-    ["data-code", `globalThis.runs.push("six")`],
-    ["data-assembly", "1"],
-  ])
-    six.setAttribute(name!, value!);
-  expect([runs, reload.mock.calls.length]).toEqual([["five", "four"], 0]);
-  // come, what ran is not how the plan begins now: the page is loaded again, once, and six.js isn't run first
-  const thing = scripts.querySelector("a-component[key='a-thing.js']")!;
-  thing.setAttribute("data-code", `// another`);
-  thing.setAttribute("data-assembly", "2");
+  told.setAttribute("data-version", "2");
+  await Bun.sleep(0);
+  await ready();
   expect([runs, reload.mock.calls.length]).toEqual([["five", "four"], 1]);
   told.setAttribute("data-scripts", JSON.stringify([["six.js", 1]]));
+  await Bun.sleep(0);
   expect(reload).toHaveBeenCalledTimes(1);
   reload.mockRestore();
   // the change that came with it is said by the page loaded again, not kept as told by this one (review 024)
@@ -2182,45 +2230,42 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   expect([part(row, "version").hidden, approveBtn.disabled]).toEqual([true, false]);
 });
 
-test("Try opens the page with it in a frame: what the frame says goes on the page's socket as the assembly's", async () => {
-  const fetched = spyOn(globalThis, "fetch").mockImplementation(
-    (async () => new Response("frame(); // </script> in words")) as unknown as typeof fetch,
-  );
-  // the page's look is its stylesheets; the styles an assembly put in it are the frame's own to draw
-  const sheet = (nodeName: string, cssText: string) => ({ ownerNode: { nodeName }, cssRules: [{ cssText }] });
-  const styleSheets = [sheet("LINK", "body { margin: 0 }"), sheet("STYLE", "nav { color: red }")];
-  Object.defineProperty(document, "styleSheets", { value: styleSheets, configurable: true });
-  document.body.innerHTML = `<catboat-doc><an-assembly key="4" data-says="Ticks." data-draft="1" data-code="{}"></an-assembly>
+test("Preview opens a CSP-locked frame with link stylesheets and import map, and shows trial progress while waiting (todos 243, 258, 272)", async () => {
+  // host page's external stylesheet is forwarded as a `<link rel="stylesheet">` (todo 272)
+  const linkEl = document.head.appendChild(document.createElement("link"));
+  linkEl.setAttribute("rel", "stylesheet");
+  linkEl.setAttribute("href", "/style.css");
+  document.body.innerHTML = `<catboat-doc><an-assembly key="4" data-says="Ticks." data-draft="1" data-tested="It runs." data-fails="0" data-code="{}"></an-assembly>
     <an-assembly key="5" data-draft="1" data-code="{}"></an-assembly></catboat-doc>`;
   const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
-  // the page's doc says it on its socket: here, it is heard
   const said = mock(async (_m: object) => true);
   doc.say = said;
   type Row = HTMLElement & { draw(): Promise<void> };
-  const [row, other] = [...document.querySelectorAll("an-assembly")] as [Row, Row];
+  const [row, pending] = [...document.querySelectorAll("an-assembly")] as [Row, Row];
   const frame = part<HTMLIFrameElement>(row, "page");
   const dialog = part<HTMLDialogElement>(row, "trying");
-  // the frame's script not given once (a deploy half done), it is asked for again, not kept failed (review 024)
-  fetched.mockImplementationOnce((async () => new Response("", { status: 502 })) as unknown as typeof fetch);
-  await expect(row.draw()).rejects.toThrow("the frame's script isn't given: 502");
+  const origin = location.origin;
+
   part(row, "try").click();
   await until(() => frame.getAttribute("srcdoc"), "the frame, drawn");
   expect(dialog.open).toBe(true);
   expect(part(row, "trying-words").textContent).toBe("Ticks.");
-  // the frame has the page's look, a doc for the code, and its script, said so it ends where it does
+  // strict CSP with importmap SHA-256 hash, <link> stylesheet, import map, and /_catboat/frame.js (todos 243, 272)
+  expect(frame.srcdoc).toContain(
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
+  );
+  expect(frame.srcdoc).toContain(
+    `style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,
+  );
+  expect(frame.srcdoc).toContain(`<link rel="stylesheet" href="${origin}/style.css">`);
+  expect(frame.srcdoc).toContain(`<script type="importmap">`);
+  expect(frame.srcdoc).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);
+  expect(frame.srcdoc).toContain(`<script type="module" src="${origin}/_catboat/frame.js"></script>`);
   expect(frame.srcdoc).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
-  // and who's in, in the corner, as blank's page has them, so a page that offers a control by who's in shows it
-  // there as it will (review 023)
   expect(frame.srcdoc).toContain(
     `<the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members>`,
   );
-  // it tries the page it was opened on
-  expect(frame.srcdoc).toContain(`<html lang="en" data-page="/">`);
-  expect(frame.srcdoc).toContain("frame(); // <\\/script> in words</script>");
-  expect(fetched).toHaveBeenCalledTimes(2);
-  expect(frame.srcdoc).toContain("<style>body { margin: 0 }</style>");
-  expect(frame.srcdoc).not.toContain("nav { color: red }");
-  delete (document as { styleSheets?: unknown }).styleSheets;
+  expect(frame.srcdoc).toContain(`<html lang="en" data-page="/" data-origin="${origin}">`);
 
   // what the frame says is said as the assembly's; what anything else says isn't
   const from = (source: unknown, data: unknown) =>
@@ -2262,6 +2307,7 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   row.setAttribute("data-draft", "2");
   row.setAttribute("data-draft", "2");
   await drawn();
+  await until(() => frame.getAttribute("srcdoc"), "redrafted frame drawn");
   expect([drawSpy.mock.calls.length, said.mock.calls.at(-1)]).toEqual([1, [{ try: 4, shut: 1 }]]);
   const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   framed.click();
@@ -2274,7 +2320,7 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent]).toEqual([
     true,
     false,
-    "Another assembly has been approved since this was drawn. Try again to see it on the app as it is: what you did here goes.",
+    "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.",
   ]);
   framed.click();
   from(frame.contentWindow, { ran: [] });
@@ -2282,13 +2328,14 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect(part(row, "ran").textContent).toStartWith("Another");
   part(row, "again").click();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
-  await until(() => !framed.disabled, "drawn again");
+  await until(() => frame.getAttribute("srcdoc") && !framed.disabled, "drawn again");
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 1)]);
   // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is (review 041)
   row.setAttribute("data-version", "2");
   row.setAttribute("data-draft", "3");
   await drawn();
+  await until(() => frame.getAttribute("srcdoc"), "drawn on version 2");
   expect([said.mock.calls.at(-1), part(row, "again").hidden, framed.disabled]).toEqual([
     [{ try: 4, shut: 1 }],
     true,
@@ -2300,27 +2347,188 @@ test("Try opens the page with it in a frame: what the frame says goes on the pag
   expect([dialog.open, frame.srcdoc]).toEqual([false, ""]);
   // closed, it says so, and the copy it was drawn from goes
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
-  other.setAttribute("data-draft", "2");
+  pending.setAttribute("data-draft", "2");
   await drawn();
   from(frame.contentWindow, { say: { open: "again" } });
-  expect(said).toHaveBeenCalledTimes(5);
+  const closedCalls = said.mock.calls.length;
+  expect(closedCalls).toBe(5);
   // another approved, or it closed, while the frame is being drawn: it isn't drawn (review 041)
   part(row, "try").click();
   row.setAttribute("data-version", "3");
   await drawn();
-  await Bun.sleep(0);
+  await Bun.sleep(5);
   expect([frame.srcdoc, part(row, "again").hidden]).toEqual(["", false]);
   part(row, "close").click();
   part(row, "try").click();
   part(row, "close").click();
-  await Bun.sleep(0);
-  expect([frame.srcdoc, said.mock.calls.length]).toEqual(["", 5]);
+  await Bun.sleep(5);
+  expect([frame.srcdoc, said.mock.calls.length]).toEqual(["", closedCalls]);
   // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
   part(row, "try").click();
   await until(() => frame.getAttribute("srcdoc"), "the frame, drawn again");
   row.remove();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
-  fetched.mockRestore();
+
+  // pending-trial progress UI (todo 258): opening Preview before `tested` arrives waits without drawing a broken frame
+  const pFrame = part<HTMLIFrameElement>(pending, "page");
+  const pApprove = pending.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
+  part(pending, "try").click();
+  await drawn();
+  expect([part(pending, "ran").textContent, pApprove.disabled, pFrame.srcdoc]).toEqual([
+    "Testing on a copy of the store…",
+    true,
+    "",
+  ]);
+  // failed trial arrives: shows the trial error, leaves Approve disabled and frame empty
+  pending.setAttribute("data-fails", "1");
+  pending.setAttribute("data-tested", "It fails on a copy of the store: bad sql");
+  await drawn();
+  expect([
+    part(pending, "ran").textContent,
+    part(pending, "ran").getAttribute("part"),
+    pApprove.disabled,
+    pFrame.srcdoc,
+  ]).toEqual(["It fails on a copy of the store: bad sql", "ran fails", true, ""]);
+  // redrafted & pending again, then succeeds: frame draws automatically
+  pending.removeAttribute("data-tested");
+  pending.removeAttribute("data-fails");
+  pending.setAttribute("data-draft", "3");
+  await drawn();
+  expect([part(pending, "ran").textContent, pApprove.disabled, pFrame.srcdoc]).toEqual([
+    "Testing on a copy of the store…",
+    true,
+    "",
+  ]);
+  pending.setAttribute("data-fails", "0");
+  pending.setAttribute("data-tested", "It runs.");
+  await until(() => pFrame.getAttribute("srcdoc"), "pending frame draws when trial finishes");
+  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
+  part(pending, "close").click();
+  linkEl.remove();
+});
+
+test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:version/:name, and /code/try/:pass/:name (todos 248, 272, 289, 293)", async () => {
+  const on = new Database(":memory:");
+  const w = assemblies(on, sql);
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  const routes = w.serve(t, r);
+  const srv = Bun.serve({ port: 0, routes });
+  const base = `http://localhost:${srv.port}`;
+
+  // 1. /_catboat/:name serves bundled browser modules with CORS and cache headers; every relative chunk resolves cleanly
+  const { browserModules } = await import("../../src/browser-modules.ts");
+  const allMods = await browserModules();
+  for (const [modName, src] of allMods) {
+    expect(src).not.toMatch(/["']\/chunk-/);
+    for (const [, rel] of src.matchAll(/["']\.\/([^"']+\.js)["']/g)) {
+      expect(allMods.has(rel!)).toBe(true);
+      expect(modName).toBeTruthy();
+    }
+  }
+  const modRes = await fetch(`${base}/_catboat/frame.js`);
+  expect([
+    modRes.status,
+    modRes.headers.get("access-control-allow-origin"),
+    modRes.headers.get("cache-control"),
+    modRes.headers.get("content-type"),
+  ]).toEqual([200, "*", "public, max-age=3600", "text/javascript; charset=utf-8"]);
+  expect(await modRes.text()).toContain("Relay");
+  expect((await fetch(`${base}/_catboat/missing.js`)).status).toBe(404);
+
+  // Approve assembly 1 (a.js) and assembly 2 (replaces a.js, adds b.js), plus draft assembly 3 (c.js)
+  t.write(1, assembly({ "a.js": "export const v = 1;" }));
+  await settled(on);
+  t.write(1, edit(1, approve(1, 0)));
+  await settled(on);
+  t.write(1, assembly({ "a.js": "export const v = 2;", "b.js": "export const b = 2;" }));
+  await settled(on);
+  t.write(1, edit(2, approve(1, 1)));
+  await settled(on);
+  t.write(1, assembly({ "c.js": "export const c = 3;" }));
+  await settled(on);
+
+  // 2. /code/v/:version/:name requires auth; serves immutable historical snapshots and live hot-append fallback
+  expect((await fetch(`${base}/code/v/1/a.js`)).status).toBe(401);
+  const auth = { headers: { cookie: "link=foo" } };
+  const snap1 = await fetch(`${base}/code/v/1/a.js`, auth);
+  expect([snap1.status, snap1.headers.get("cache-control"), await snap1.text()]).toEqual([
+    200,
+    "private, max-age=31536000, immutable",
+    "export const v = 1;",
+  ]);
+  const snap2 = await fetch(`${base}/code/v/2/a.js`, auth);
+  expect([snap2.status, await snap2.text()]).toEqual([200, "export const v = 2;"]);
+  // hot-append fallback: b.js did not exist at version 1, so /code/v/1/b.js falls back to live with private, no-cache
+  const hot = await fetch(`${base}/code/v/1/b.js`, auth);
+  expect([hot.status, hot.headers.get("cache-control"), await hot.text()]).toEqual([
+    200,
+    "private, no-cache",
+    "export const b = 2;",
+  ]);
+  // missing, non-.js, or invalid version return 404; removed script returns 404 at new version while old snapshot stays 200
+  expect((await fetch(`${base}/code/v/2/missing.js`, auth)).status).toBe(404);
+  expect((await fetch(`${base}/code/v/2/lists.css`, auth)).status).toBe(404);
+  expect((await fetch(`${base}/code/v/bad/a.js`, auth)).status).toBe(404);
+  t.write(1, assembly({ "a.js": "" }));
+  await settled(on);
+  t.write(1, edit(4, approve(1, 2)));
+  await settled(on);
+  expect((await fetch(`${base}/code/v/3/a.js`, auth)).status).toBe(404);
+  expect([
+    (await fetch(`${base}/code/v/2/a.js`, auth)).status,
+    await (await fetch(`${base}/code/v/2/a.js`, auth)).text(),
+  ]).toEqual([200, "export const v = 2;"]);
+
+  // 3. /code/p/:pass/v/:version/:name uses live socket codePass; rejects unknown/copy pass and revokes on close
+  const liveMsg: Record<string, unknown>[] = [];
+  const liveWs = {
+    data: { link: "foo", who: 1, docs: [] },
+    send: (m: string) => void liveMsg.push(JSON.parse(m)),
+    close() {},
+    subscribe() {},
+    unsubscribe() {},
+  };
+  t.websocket.open(liveWs as never);
+  t.websocket.message(liveWs as never, JSON.stringify({ open: "code" }));
+  const codePass = liveMsg.find((m) => typeof m.codePass === "string")!.codePass as string;
+  expect((await fetch(`${base}/code/p/bogus/v/1/a.js`)).status).toBe(401);
+  const byPass = await fetch(`${base}/code/p/${codePass}/v/1/a.js`);
+  expect([byPass.status, await byPass.text()]).toEqual([200, "export const v = 1;"]);
+
+  // 4. /code/try/:pass/:name uses Try copy pass; rejects live pass and serves draft modules with CORS + no-store
+  const tryMsg: Record<string, unknown>[] = [];
+  const tryWs = {
+    data: { link: "foo", who: 1, docs: [] },
+    send: (m: string) => void tryMsg.push(JSON.parse(m)),
+    close() {},
+    subscribe() {},
+    unsubscribe() {},
+  };
+  t.websocket.open(tryWs as never);
+  t.websocket.message(tryWs as never, JSON.stringify({ open: "code", try: 3 }));
+  const tryPass = tryMsg.find((m) => typeof m.pass === "string")!.pass as string;
+  // cross-route isolation: live codePass is rejected on /code/try, and tryPass is rejected on /code/p
+  expect((await fetch(`${base}/code/try/${codePass}/c.js`)).status).toBe(401);
+  expect((await fetch(`${base}/code/p/${tryPass}/v/2/a.js`)).status).toBe(401);
+  const tryRes = await fetch(`${base}/code/try/${tryPass}/c.js`);
+  expect([
+    tryRes.status,
+    tryRes.headers.get("access-control-allow-origin"),
+    tryRes.headers.get("cache-control"),
+    await tryRes.text(),
+  ]).toEqual([200, "*", "no-store", "export const c = 3;"]);
+  expect((await fetch(`${base}/code/try/${tryPass}/missing.js`)).status).toBe(404);
+  expect((await fetch(`${base}/code/try/${tryPass}/bad.css`)).status).toBe(404);
+
+  // closing sockets revokes both passes immediately
+  t.websocket.close(liveWs as never);
+  t.websocket.close(tryWs as never);
+  expect((await fetch(`${base}/code/p/${codePass}/v/1/a.js`)).status).toBe(401);
+  expect((await fetch(`${base}/code/try/${tryPass}/c.js`)).status).toBe(401);
+
+  srv.stop(true);
+  on.close();
 });
 
 test("Stage 6: revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args (todos 265, 268, 269, 270, 287, 293)", async () => {

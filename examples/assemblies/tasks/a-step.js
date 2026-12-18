@@ -1,5 +1,6 @@
+import { define, drop, template, Thing } from "catboat/thing";
+
 import { when } from "./when.js";
-const { define, drop, template, Thing } = catboat;
 const display = template(
   `<button part="toggle" role="checkbox"><i part="tick"></i></button>` +
     `<details part="detail"><summary part="words"></summary><div part="open">` +

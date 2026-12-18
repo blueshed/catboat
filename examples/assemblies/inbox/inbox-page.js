@@ -1,8 +1,8 @@
 // The page at /inbox: the letters sent to me, the newest first; and who to write to (who's in) and what.
-import { sent } from "catboat/thing";
+import { define, sent } from "catboat/thing";
 const HTML = `<main class="inbox"><catboat-doc id="inbox" doc="inbox"></catboat-doc>
 <form id="send"><input id="to" list="people" placeholder="To" aria-label="To" required /><datalist id="people"></datalist><input id="text" placeholder="Write to them" aria-label="What to write" required /><button>Send</button></form></main>`;
-catboat.define(
+define(
   "inbox-page",
   class extends HTMLElement {
     connectedCallback() {

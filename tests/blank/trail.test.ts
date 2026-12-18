@@ -25,7 +25,7 @@ const all = (q: string) => [...document.querySelectorAll(q)];
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
   const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
   browser.link = "foo";
   await import("../../examples/blank/page.ts");
 });

@@ -1,8 +1,10 @@
-// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Try opens
-// the page as it would be with the assembly, in a frame: a frame of no origin of its own (`sandbox`), so what the
-// assembly runs there can't reach this page, its link, or its socket. The frame's socket is this page's
-// (`src/frame.ts`): what it says goes on this page's socket marked as the assembly's, and the server answers
-// from a copy of the store of this person's own, with the assembly made. Nothing in this page runs it.
+// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens
+// the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">`
+// locked down with a strict Content Security Policy (todo 243): its scripts and library modules come only from this
+// server's `/_catboat/` and `/code/` routes via an import map, stylesheets load by `<link>` (todo 272), images/media
+// load only from `/file/` or `data:`, and all network exfiltration (`connect-src 'none'`, `form-action 'none'`) is
+// blocked. The frame's socket is relayed through this page (`src/frame.ts`), backed by an isolated in-memory copy of
+// the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { define, drop, template, Thing } from "./thing.ts";
 
@@ -40,28 +42,40 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
     .join(" ");
 }
 
-/** The frame's script, from this page's server, read once: a frame of no origin can't fetch it itself. Not given
- * (a deploy half done), it is asked for again the next time (review 024). */
-let script: Promise<string> | undefined;
-const framed = () =>
-  (script ??= fetch("/_try.js")
-    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`the frame's script isn't given: ${r.status}`))))
-    .catch((e) => {
-      script = undefined;
-      throw e;
-    }));
+const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
-/** How this page looks, by its stylesheets (not the styles an assembly has put in it: the frame draws its own). */
-const looks = () =>
-  [...document.styleSheets]
-    .filter((sheet) => sheet.ownerNode?.nodeName === "LINK")
-    .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
-    .join("\n");
+/** Absolute URLs of this page's external stylesheets (`<link rel="stylesheet">`), loaded directly by `<link>` in the
+ * preview frame instead of copying CSS rules as text (todo 272). */
+const stylesheetLinks = () =>
+  [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')]
+    .map((el) => new URL(el.getAttribute("href")!, location.href).href)
+    .map((href) => `<link rel="stylesheet" href="${escapeAttr(href)}">`)
+    .join("");
+
+/** Build the preview frame's import map JSON (absolute URLs because `srcdoc` has an opaque origin) and its SHA-256
+ * CSP hash so `script-src` needs neither `'unsafe-inline'` nor `'unsafe-eval'` (todos 243, 248, 272). */
+async function importMapFor(origin: string) {
+  const json = JSON.stringify({
+    imports: {
+      "catboat/thing": `${origin}/_catboat/thing.js`,
+      "catboat/route": `${origin}/_catboat/route.js`,
+      "catboat/said": `${origin}/_catboat/said.js`,
+      "catboat/qr": `${origin}/_catboat/qr.js`,
+      "catboat/doc": `${origin}/_catboat/doc.js`,
+      "catboat/a-member": `${origin}/_catboat/a-member.js`,
+      "catboat/a-link": `${origin}/_catboat/a-link.js`,
+      "catboat/the-members": `${origin}/_catboat/the-members.js`,
+    },
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
+  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  return { json, hash };
+}
 
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
- * the app's version it was written against, and what has changed since; what it did on a copy of the store; Try opens
- * the page with it, in a frame; Approve, offered to whoever approves, makes the draft shown on the app version shown
- * live; × takes away one of mine; and beneath, the names of its code, which open it. */
+ * the app's version it was written against, and what has changed since; what it did on a copy of the store; Preview
+ * opens the page with it, in a sandboxed frame; Approve, offered to whoever approves, makes the draft shown on the
+ * app version shown live; × takes away one of mine; and beneath, the names of its code, which open it. */
 export class AnAssembly extends Thing {
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   readonly #frame = this.$<HTMLIFrameElement>("page");
@@ -71,6 +85,8 @@ export class AnAssembly extends Thing {
   #from: CatboatDoc | null = null;
   /** The draft the frame was drawn with, and the app's version it was drawn on: what its Approve names. */
   #shown?: { draft: number; version: number };
+  /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
+  #waiting = false;
 
   constructor() {
     super(display);
@@ -88,10 +104,13 @@ export class AnAssembly extends Thing {
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
   }
   protected override changed(name: string, was: string | null, now: string | null) {
-    // written again while it is open: the frame is drawn again, from a new copy with what it is now (review 041)
-    if (name === "draft" && was != null && was !== now && this.#dialog.open) this.again();
-    // another approved while it is open: what the frame shows is an app that is no longer
-    if (name === "version" && this.#shown && this.#shown.version !== this.#now() && this.#dialog.open) this.#gone();
+    if (!this.#dialog.open) return;
+    // written again while open: shut the old copy and either wait for the new store trial or draw anew (todo 258, review 041)
+    if (name === "draft" && was != null && was !== now) return void this.again();
+    // another approved while open: what the frame shows is an app that is no longer
+    if (name === "version" && this.#shown && this.#shown.version !== this.#now()) return void this.#gone();
+    // store trial finished while preview was waiting: draw the frame (or show its failure) now (todo 258)
+    if ((name === "tested" || name === "fails") && this.#waiting && this.field("tested") != null) void this.draw();
   }
   render() {
     const [by, via] = [this.field("by") ?? "", this.field("via")];
@@ -174,6 +193,14 @@ export class AnAssembly extends Thing {
     if (String(key) === this.getAttribute("key")) this.#frame.contentWindow?.postMessage({ said }, "*");
   };
 
+  /** Release any currently drawn preview copy and clear the iframe. */
+  #clearFrame() {
+    if (this.#frame.srcdoc) {
+      void this.#from?.say({ try: this.#key(), shut: 1 });
+      this.#frame.srcdoc = "";
+    }
+  }
+
   /** Open the page with this assembly, in its frame. */
   async show() {
     this.#from = this.closest<CatboatDoc>("catboat-doc");
@@ -182,46 +209,83 @@ export class AnAssembly extends Thing {
     this.#dialog.showModal();
     await this.draw();
   }
-  /** Draw the frame anew: a page of this one's look, its code as the copy says, who's in as blank's corner has them
-   * (`examples/blank/index.html`), and the frame's script; the page it tries is the one it was opened on
-   * (`data-page`: a frame's own address is none). */
+  /** Draw the frame anew: waits while the store trial is pending (todo 258), reports a failed trial without opening
+   * a broken frame, and otherwise builds a CSP-locked srcdoc with `<link>` stylesheets, an import map, and
+   * `/_catboat/frame.js` (todos 243, 248, 272). */
   async draw() {
+    this.$("again").hidden = true;
+    const tested = this.field("tested");
+    if (tested == null) {
+      this.#clearFrame();
+      this.#waiting = true;
+      this.#shown = undefined;
+      this.#approves[1]!.disabled = true;
+      this.$("ran").textContent = "Testing on a copy of the store…";
+      this.$("ran").setAttribute("part", "ran");
+      return;
+    }
+    if (this.yes("fails")) {
+      this.#clearFrame();
+      this.#waiting = false;
+      this.#shown = undefined;
+      this.#approves[1]!.disabled = true;
+      this.$("ran").textContent = tested;
+      this.$("ran").setAttribute("part", "ran fails");
+      return;
+    }
+    this.#waiting = false;
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
-    this.$("again").hidden = true;
     const shown = (this.#shown = { draft: this.number("draft") ?? 1, version: this.#now() });
     this.#approves[1]!.disabled = false;
-    const js = (await framed()).replaceAll("</script", "<\\/script");
-    // closed meanwhile, drawn again, or another approved: what it would show is no longer asked for (review 041)
-    if (!this.#dialog.open || this.#shown !== shown || shown.version !== this.#now()) return;
+    const origin = location.origin;
+    const { json, hash } = await importMapFor(origin);
+    // closed meanwhile, drawn again, redrafted, or another approved: what it would show is no longer asked for
+    if (
+      !this.#dialog.open ||
+      this.#shown !== shown ||
+      shown.version !== this.#now() ||
+      (this.number("draft") ?? 1) !== shown.draft
+    )
+      return;
+    const csp = [
+      `default-src 'none'`,
+      `script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-${hash}'`,
+      `style-src ${origin} 'unsafe-inline'`,
+      `img-src ${origin}/file/ data:`,
+      `media-src ${origin}/file/ data:`,
+      `connect-src 'none'`,
+      `form-action 'none'`,
+    ].join("; ");
     this.#frame.srcdoc =
-      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}"><meta charset="utf-8"><style>${looks()}</style><body>` +
+      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}">` +
+      `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
+      `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
       `<catboat-doc id="code" doc="code"></catboat-doc>` +
       `<header class="shell"><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
       `<p id="no" role="status"></p>` +
-      `<script type="module">${js}</script></body></html>`;
+      `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`;
   }
   /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
-   * Tried again, it is drawn anew, from a copy of the app as it is. */
+   * Previewed again, it is drawn anew, from a copy of the app as it is. */
   #gone() {
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent =
-      "Another assembly has been approved since this was drawn. Try again to see it on the app as it is: what you did here goes.";
+      "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.";
     this.$("ran").setAttribute("part", "ran fails");
     this.$("again").hidden = false;
   }
   again() {
-    void this.#from?.say({ try: this.#key(), shut: 1 });
+    this.#clearFrame();
     void this.draw();
   }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
   hide() {
+    this.#waiting = false;
+    this.#shown = undefined;
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
-    if (this.#frame.srcdoc) {
-      void this.#from?.say({ try: this.#key(), shut: 1 });
-      this.#frame.srcdoc = "";
-    }
+    this.#clearFrame();
     if (this.#dialog.open) this.#dialog.close();
   }
 }

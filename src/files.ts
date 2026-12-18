@@ -115,6 +115,12 @@ export function pass(s: Catboat, me: Who, holds: () => boolean, minutes = 10, co
   return { pass: p, until };
 }
 
+/** Look up a still-valid pass issued for `s`, or undefined if unknown, expired, or no longer held. */
+export function heldPass(s: Catboat, token: string) {
+  const held = passes(s).get(token);
+  return held && held.until > Date.now() && held.holds() ? held : undefined;
+}
+
 /** For the door (`door(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
  * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
  * link: a link is never put in another address. In it `NAME` is the file's name (`file:…`) and `DOC` the doc that holds it. */

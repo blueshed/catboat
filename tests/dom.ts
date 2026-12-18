@@ -29,10 +29,50 @@ export const browser = { link: "", down: false };
  * left having asked one is refused (`leave`). */
 export const asked: string[] = [];
 
+// Register one Bun plugin to load HTTP ES modules (`/code/...`) in happy-dom tests with per-page cache isolation,
+// mirroring a real browser's native `<script type="module">` + `<script type="importmap">` loader (todo 248).
+let pageGen = 0;
+let pluginRegistered = false;
+function ensureModulePlugin() {
+  if (pluginRegistered) return;
+  pluginRegistered = true;
+  Bun.plugin({
+    name: "catboat-http-modules",
+    setup(build) {
+      build.onResolve({ filter: /^catboat-mod:/ }, (args) => ({
+        path: args.path.slice("catboat-mod:".length),
+        namespace: "catboat-mod",
+      }));
+      build.onResolve({ filter: /^\.\.?\// }, (args) => {
+        if (!args.importer.startsWith("catboat-mod:")) return undefined;
+        const rest = args.importer.slice("catboat-mod:".length);
+        const sep = rest.indexOf("|");
+        const gen = rest.slice(0, sep);
+        const base = rest.slice(sep + 1);
+        return { path: `${gen}|${new URL(args.path, base).href}`, namespace: "catboat-mod" };
+      });
+      build.onLoad({ filter: /.*/, namespace: "catboat-mod" }, async (args) => {
+        const sep = args.path.indexOf("|");
+        const target = args.path.slice(sep + 1);
+        const res = await fetch(target, { headers: browser.link ? { cookie: `link=${browser.link}` } : {} });
+        if (!res.ok) throw new Error(`HTTP ${res.status} loading ${target}`);
+        return { contents: await res.text(), loader: "js" };
+      });
+    },
+  });
+}
+
 export function enter(url: string) {
+  ensureModulePlugin();
+  const gen = ++pageGen;
+  (globalThis as { __catboatImport?: (u: string) => Promise<unknown> }).__catboatImport = (u: string) =>
+    import(`catboat-mod:${gen}|${u}`);
   const kept = NATIVE.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
   // a frame is a page of its own (a change is tried in one): loaded, as a browser would, from what it holds
-  GlobalRegistrator.register({ url, settings: { enableIframePageLoading: true } });
+  GlobalRegistrator.register({
+    url,
+    settings: { enableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
+  });
   for (const [name, was] of kept) Object.defineProperty(globalThis, name, was);
   asked.length = 0;
   for (const name of ["confirm", "alert", "prompt"])
@@ -88,6 +128,7 @@ export async function leave() {
   for (const ws of sockets.splice(0)) ws.close();
   // what the sockets closing sets going on the page ends while there is still a page (review 016)
   await Bun.sleep(10);
+  delete (globalThis as { __catboatImport?: unknown }).__catboatImport;
   globalThis.WebSocket = Native;
   await GlobalRegistrator.unregister();
   if (asked.length) throw new Error(`the page asked by ${asked.join(", ")}: it asks in a <dialog> of its own`);

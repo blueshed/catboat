@@ -6,6 +6,8 @@ coverageThreshold = { lines = 1.0, functions = 1.0 }
 coveragePathIgnorePatterns = [
   # what the tests share is not what they test
   "tests/**",
+  # virtual assembly modules served dynamically over HTTP by the happy-dom test plugin
+  "catboat-mod:*/**",
 ]
 
 [fmt]

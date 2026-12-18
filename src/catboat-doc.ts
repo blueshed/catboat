@@ -18,6 +18,8 @@ type Said = {
    * last, or, for one already there, where it is). */
   after?: [string, string | number] | null;
   no?: string;
+  /** A guest page's live code pass so relative ES module imports carry auth in the path (todo 289). */
+  codePass?: string;
   /** A write of this page's, by its mark: done, or (with `no`) refused. */
   done?: number;
   mark?: number;
@@ -69,6 +71,11 @@ function dial(ready: (ws: WebSocket) => void) {
     const said: Said = JSON.parse(e.data);
     // what is said to a frame trying an assembly is its own, not this page's docs' (`catboat/an-assembly`)
     if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
+    // a guest page's live code pass so relative ES module imports carry auth in the path (todo 289)
+    if (said.codePass) {
+      document.documentElement.dataset.codePass = said.codePass;
+      return void dispatchEvent(new Event("code-pass"));
+    }
     // a write of this page's, answered: done, or refused
     const mark = said.done ?? said.mark;
     const answer = mark === undefined ? undefined : asked.get(mark);

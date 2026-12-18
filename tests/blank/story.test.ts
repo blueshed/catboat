@@ -56,7 +56,7 @@ async function tried(told: string) {
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
   const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
+  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
   browser.link = "foo";
   await import("../../examples/blank/page.ts");
 });
@@ -359,6 +359,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   join.value = String(brick("Tea in pot").getAttribute("key"));
   join.dispatchEvent(new Event("change"));
   await until(() => JSON.parse(water.getAttribute("data-waits")!).length === 2, "the join");
+  await until(() => part(water, "needs").querySelectorAll("button").length === 2, "the join rendered");
   expect([...part(water, "needs").querySelectorAll("button")].map((b) => b.textContent)).toEqual([
     "Boil kettle ×",
     "Tea in pot ×",

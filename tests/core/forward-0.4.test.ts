@@ -23,10 +23,12 @@ import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
 
+import { blank } from "../../examples/blank/server.ts";
 import { cafe } from "../../examples/cafe/server.ts";
 import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
+import { browser, enter, leave, part, until } from "../dom.ts";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-forward-0.4-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -1651,7 +1653,114 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
       fields: { approve: { draft: rev.fields!.draft, version: 4 } },
     });
     expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
+    await settled(rep.db);
   } finally {
     rep.stop();
+  }
+});
+
+test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS carries forward live, and un-carriable pre-0.4 JS/CSS refuses before mutating", async () => {
+  // 1. Pre-flight refuses un-carriable pre-0.4 JS/CSS patterns across live, waiting, and historical assemblies
+  //    before mutating the store (leaving brought_forward intact and catboat_forward absent).
+  const refusals: [string, string, string][] = [
+    ["a-note.js", `import { define } from "lightsail/thing";`, "lightsail"],
+    ["notes.css", `lightsail-doc { display: block; }`, "lightsail"],
+    ["a-note.js", `const n = this.names();`, "Thing.names()"],
+    ["a-note.js", `const n = this.named("x");`, "Thing.names()"],
+    ["a-note.js", `import { route } from "catboat/route"; route({ "/a": () => {} }, "/a");`, "positional route()"],
+    ["a-note.js", `this.edits(el, fn);`, "positional Thing.edits()"],
+  ];
+  for (const [idx, [name, code, expected]] of refusals.entries()) {
+    const f = restore(`refuse-${idx}`);
+    const pre = new Database(f);
+    pre.run(`update assembly_code set code = ? where assembly = 4 and name = ?`, [code, name]);
+    if (!pre.query(`select changes() n`).get() || pre.query<{ n: number }, []>(`select changes() n`).get()!.n === 0)
+      pre.run(`insert into assembly_code (assembly, name, code) values (4, ?, ?)`, [name, code]);
+    pre.close();
+    expect(() => start(f)).toThrow(expected);
+    const check = new Database(f, { readonly: true });
+    expect(has(check, "catboat_assembly", "draft")).toBe(false);
+    expect(
+      check
+        .query(`select 1 from catboat_forward where name = 'assemblies use draft, version, tested, and migrations'`)
+        .get(),
+    ).toBeNull();
+    check.close();
+  }
+
+  // 2. Upgraded 0.3.16 Notes store runs live on a real blank() server: carried typed() shim, carried catboat.define,
+  //    carried getAttribute/hasAttribute -> data-*, carried notes.css a-note[data-done], and revert to assembly 1!
+  const file = restore("notes-live");
+  const srv = blank(file, { root: "foo", store: folder(`${dir}/files`), port: 0 });
+  const base = `http://localhost:${srv.server.port}`;
+  try {
+    await settled(srv.db);
+    // Verify carried notes.css uses [data-done] and carried home-page.js shims typed() + imports catboat
+    const css = srv.db
+      .query<{ code: string }, []>(`select code from catboat_assembly_code where assembly = 3 and name = 'notes.css'`)
+      .get()!.code;
+    const home = srv.db
+      .query<{ code: string }, []>(
+        `select code from catboat_assembly_code where assembly = 1 and name = 'home-page.js'`,
+      )
+      .get()!.code;
+    expect(css).toContain("a-note[data-done]::part(text)");
+    expect(home).toContain("function typed(");
+    expect(home).toContain("const catboat = { ..._ct");
+    expect(home).not.toContain(`import { typed }`);
+
+    // Open live page in happy-dom via blank()'s HTML and native ES module routes
+    const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
+    browser.link = "foo";
+    enter(`${base}/`);
+    try {
+      const { resetCode } = await import("catboat/code");
+      resetCode();
+      document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
+      await import("../../examples/blank/page.ts");
+      await until(() => document.querySelectorAll("a-note").length === 2, "two 0.3.16 notes rendered");
+      const texts = () => [...document.querySelectorAll("a-note")].map((el) => part(el, "text").textContent);
+      expect(texts()).toEqual(["Shopping", "Sam's note"]);
+      // Existing note 1 has file, note 2 is done
+      const [n1, n2] = [...document.querySelectorAll("a-note")];
+      expect([part(n1, "file").hidden, part(n1, "done").getAttribute("aria-pressed")]).toEqual([false, "false"]);
+      expect([part(n2, "file").hidden, part(n2, "done").getAttribute("aria-pressed")]).toEqual([true, "true"]);
+
+      // Add a 3rd note using carried typed() shim on #new-note (pressing Enter)
+      const input = document.getElementById("new-note") as HTMLInputElement;
+      input.value = "Carried forward";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await until(() => document.querySelectorAll("a-note").length === 3, "third note added via typed() shim");
+      expect(texts()).toEqual(["Shopping", "Sam's note", "Carried forward"]);
+
+      // Toggle done on the 3rd note via carried hasAttribute("data-done")
+      const n3 = document.querySelectorAll("a-note")[2]!;
+      expect(part(n3, "done").getAttribute("aria-pressed")).toBe("false");
+      part(n3, "done").click();
+      await until(() => part(n3, "done").getAttribute("aria-pressed") === "true", "third note marked done");
+      expect(n3.hasAttribute("data-done")).toBe(true);
+    } finally {
+      await leave();
+    }
+
+    // Revert assembly 3 -> assembly 1's carried a-note.js renders all 3 notes without error
+    srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await settled(srv.db);
+    const rev = srv.s.read(1, "assemblies").at(-1)!;
+    srv.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: rev.key as number,
+      fields: { approve: { draft: rev.fields!.draft, version: 3 } },
+    });
+    await settled(srv.db);
+    const revNoteJs = srv.db
+      .query<{ code: string }, []>(`select code from catboat_assembly_code where assembly = 5 and name = 'a-note.js'`)
+      .get()!.code;
+    expect(revNoteJs).toContain(`getAttribute("data-text")`);
+    expect(revNoteJs).toContain(`getAttribute("data-file")`);
+  } finally {
+    srv.server.stop(true);
+    srv.db.close();
   }
 });

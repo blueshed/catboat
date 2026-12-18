@@ -1,8 +1,8 @@
 // The page at /reminders: mine, the soonest first, those due marked; and a form to add one, at a time of my clock.
-import { sent } from "catboat/thing";
+import { define, sent } from "catboat/thing";
 const HTML = `<main class="reminders"><h2>Reminders</h2><catboat-doc id="reminders" doc="reminders"></catboat-doc>
 <form id="remind"><input id="text" placeholder="Remind me to…" aria-label="Remind me to" required /><input id="due" type="datetime-local" aria-label="When" required /><button>Add</button></form></main>`;
-catboat.define(
+define(
   "reminders-page",
   class extends HTMLElement {
     connectedCallback() {

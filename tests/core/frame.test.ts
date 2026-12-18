@@ -1,5 +1,7 @@
 // The page inside a frame trying an assembly (`src/frame.ts`), in happy-dom: its socket is the page that holds it
-// (`src/relay.ts`), here the window itself, and once its docs are said whole it says whether it runs, or what failed.
+// (`src/relay.ts`), here the window itself, and once its docs are said whole and all planned ES modules settle, it
+// reports whether it runs, what failed (including an undefined page element, todo 271), and the order its scripts
+// loaded in.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { enter, leave, until } from "../dom.ts";
@@ -10,44 +12,57 @@ const heard: Record<string, unknown>[] = [];
 const say = (said: object, source: unknown = parent) =>
   dispatchEvent(new MessageEvent("message", { source: source as Window, data: { said } }));
 
+const modules = new Map<string, string>();
+let modServer: ReturnType<typeof Bun.serve>;
+
 beforeAll(async () => {
-  enter("http://localhost/");
+  modServer = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const name = new URL(req.url).pathname.split("/").pop()!;
+      const body = modules.get(name);
+      if (body == null) return new Response("not found", { status: 404 });
+      return new Response(body, { headers: { "content-type": "text/javascript; charset=utf-8" } });
+    },
+  });
+  enter(`http://localhost:${modServer.port}/`);
+  document.documentElement.dataset.origin = `http://localhost:${modServer.port}`;
   document.body.innerHTML = `<catboat-doc id="code" doc="code"></catboat-doc><a href="#/list/1">a list</a>
     <a href="/away">away</a>`;
   spyOn(parent, "postMessage").mockImplementation((data: Record<string, unknown>) => void heard.push(data));
   await import("../../src/frame.ts");
 });
 afterAll(async () => {
-  // its doc closed while there is a page to say so to
   document.body.replaceChildren();
   await leave();
+  modServer.stop(true);
 });
 
 test("what it asks is said to the page that holds it, and what that says back is its socket's", async () => {
   await until(() => heard.length, "the doc asked for");
   expect(heard.splice(0)).toEqual([{ say: { open: "code" } }]);
   say({ pass: "not this" }, null);
-  say({ pass: "a pass" });
-  expect(document.documentElement.dataset.pass).toBe("a pass");
+  say({ pass: "a-pass" });
+  expect(document.documentElement.dataset.pass).toBe("a-pass");
 });
 
-/** A thing of the code doc, told to the frame as its socket tells it. */
 const told = (kind: string, key: string, fields: object) => say({ doc: "code", kind, key, fields });
 const plan = (...names: string[]) =>
-  told("a-plan", "scripts", { scripts: JSON.stringify(names.map((n) => [n, 1])), turn: 1 });
+  told("a-plan", "scripts", { scripts: JSON.stringify(names.map((n) => [n, 1])), version: 1 });
 const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
-const script = (name: string, code: string) =>
-  told("a-component", name, { code: `${code}\nglobalThis.runs.push(${JSON.stringify(name)});`, assembly: 1 });
+const putMod = (name: string, code: string) =>
+  modules.set(name, `${code}\nglobalThis.runs.push(${JSON.stringify(name)});`);
 
-test("once its docs are said whole, it says what failed: a script, a promise, a doc refused (review 041); and the order its scripts ran in, imports first (todo 223)", async () => {
-  // in the plan's order, a.js imports c.js, then b.js, then c.js: c.js runs first; b.js imports one that isn't there
+test("once its docs are said whole and modules settle, it reports faults (including undefined page element) and module order", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
-  plan("a.js", "b.js", "c.js");
-  script("a.js", `import "./c.js";`);
-  script("b.js", `import "./d.js";`);
-  expect(runs).toEqual([]);
-  script("c.js", "");
-  expect(runs).toEqual(["c.js", "a.js"]);
+  // a.js imports c.js (so c.js runs before a.js); b.js imports missing d.js; home-page.js forgets to define <home-page> (todo 271)
+  putMod("a.js", `import "./c.js";`);
+  putMod("b.js", `import "./d.js";`);
+  putMod("c.js", "");
+  putMod("home-page.js", `// forgot customElements.define("home-page", ...)`);
+  plan("a.js", "b.js", "c.js", "home-page.js");
+  await until(() => runs.length === 3, "a, c, home-page loaded");
+  expect(runs).toEqual(["c.js", "a.js", "home-page.js"]);
   error.mockRestore();
   dispatchEvent(
     new ErrorEvent("error", { message: "Uncaught x is not defined", filename: "http://localhost/an-item.js" }),
@@ -57,28 +72,35 @@ test("once its docs are said whole, it says what failed: a script, a promise, a 
   say({ doc: "code", no: "another assembly has been approved since: try it again" });
   say({ doc: "code", opened: 1 });
   await until(() => heard.length, "what ran");
-  expect(heard.splice(0)).toEqual([
-    {
-      ran: [
-        "b.js: it imports from d.js, and there is no such web component",
-        "an-item.js: x is not defined",
-        "refused",
-        "another assembly has been approved since: try it again",
-      ],
-      order: ["c.js", "a.js"],
-    },
+  const report = heard.splice(0)[0] as { ran: string[]; order: string[] };
+  expect(report.order).toEqual(["a.js", "c.js", "home-page.js"]);
+  expect(report.ran).toEqual([
+    expect.stringContaining("b.js:"),
+    "an-item.js: x is not defined",
+    "refused",
+    "another assembly has been approved since: try it again",
+    "nothing defined <home-page> for this page",
   ]);
 });
 
-test("told a plan that what ran isn't how it begins, the page is loaded again, once, and runs none of it first (todo 224)", () => {
+test("told a plan that what ran isn't how it begins, the page is loaded again, once, and runs none of it first (todo 224)", async () => {
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  // d.js comes: b.js imports it, so it runs before b.js, where b.js ran (and failed) before
-  plan("a.js", "b.js", "c.js", "d.js");
-  expect(reload).not.toHaveBeenCalled();
-  script("d.js", "");
-  plan("a.js", "b.js", "c.js", "d.js", "e.js");
-  script("e.js", "");
-  expect([reload.mock.calls.length, runs]).toEqual([1, ["c.js", "a.js"]]);
+  // Replacing a.js (assembly 2) triggers reload once; appending e.js after reload doesn't run e.js
+  told("a-plan", "scripts", {
+    scripts: JSON.stringify([
+      ["a.js", 2],
+      ["b.js", 1],
+      ["c.js", 1],
+      ["home-page.js", 1],
+      ["e.js", 2],
+    ]),
+    version: 2,
+  });
+  await until(() => reload.mock.calls.length === 1, "reload triggered");
+  putMod("e.js", "");
+  told("a-plan", "scripts", { scripts: JSON.stringify([["e.js", 2]]), version: 3 });
+  await Bun.sleep(10);
+  expect([reload.mock.calls.length, runs]).toEqual([1, ["c.js", "a.js", "home-page.js"]]);
   reload.mockRestore();
 });
 

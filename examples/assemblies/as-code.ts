@@ -2,7 +2,9 @@
 // `customer-page.js` the page at `/customer`), drawing its html and running its script once it has; and what
 // an agent is told of the app is the `instructions` doc, each assembly's words a thing of it, written so that
 // another assembly can read it back and put its own beside it, as tasks does beside lists.
-import { IMPORT } from "catboat/script";
+
+/** Leading ES module import statements (including multi-line named/default/namespace imports) to hoist above `page()`. */
+const IMPORT = /^[ \t]*import(?:\s+[\s\S]*?\s+from\s*|\s*)["'][^"']+["'];?[ \t]*(?:\/\/[^\n]*)?$/gm;
 
 /** A script as an assembly keeps it: its types gone, and what it imports of its own (`./components/a-list.ts`)
  * named as it is kept (`./a-list.js`). What it imports is read as the page reads it (`catboat/script`). */
@@ -24,9 +26,10 @@ export function page(tag: string, html: string, js = "") {
     .replace(/^(?=.)/gm, "    ");
   const text = html.replace(/[\\`]|\$\{/g, "\\$&");
   return [
+    `import { define as _define } from "catboat/thing";`,
     ...imports,
     `const HTML = \`${text}\`;`,
-    `catboat.define("${tag}", class extends HTMLElement {`,
+    `_define("${tag}", class extends HTMLElement {`,
     `  connectedCallback() {`,
     `    if (this.drawn) return;`,
     `    this.drawn = true;`,

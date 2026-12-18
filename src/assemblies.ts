@@ -1,3 +1,5 @@
+import { Database } from "bun:sqlite";
+
 // Assemblies kept in the store, for an app to grow from blank by: the building loop (docs/spec.md). An assembly,
 // its migration, web components and styles, is written through the `assemblies` doc as anything is: by a member
 // at their page, or their agent at the door, and tested on a copy of the store when it is written. It is drawn in
@@ -12,7 +14,7 @@
 //
 // Taking this is saying that what the store's rules let in is run in each member's page, as them, and in the
 // store, as the app.
-import { Database } from "bun:sqlite";
+import type { BunRequest } from "bun";
 
 import elements from "../.claude/skills/catboat/reference/elements.md" with { type: "text" };
 import page from "../.claude/skills/catboat/reference/page-and-routes.md" with { type: "text" };
@@ -36,12 +38,12 @@ import {
   trialSpawnArgs,
   upgradeRetained,
 } from "./assembly-sql.ts";
+import { browserModules, IMPORT_MAP_ENTRIES } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
-import { pass } from "./files.ts";
+import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions } from "./mcp.ts";
 import { dropViews } from "./members.ts";
-import { type Script, script } from "./script.ts";
 import { remade } from "./sql.ts";
 
 // In a compiled single binary (`bun build --compile`, todo 293), trial child processes re-exec the binary with
@@ -87,37 +89,86 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
     code text not null default '', primary key (draft, name));
   create table if not exists view_live (name primary key, draft integer not null references view_draft);`;
 
-/** What is wrong with the web components of some code, in words: each that doesn't read as a script, imports from one
- * that isn't there or a name it doesn't export, or imports in a circle (none of which would ever run). */
-function faults(code: Map<string, string>) {
-  const read = new Map<string, Script>();
+const ALLOWED_CATBOAT = new Set(Object.keys(IMPORT_MAP_ENTRIES));
+const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
+const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
+const transpiler = new Bun.Transpiler({ loader: "js" });
+
+/** What is wrong with the web components of some code, in words: each that doesn't parse as a JS module, imports
+ * from an unknown specifier or missing sibling, imports a name a sibling doesn't export, or imports in a circle
+ * (using Bun's native JS parser and bundler instead of regexes, todo 248). */
+async function faults(code: Map<string, string>) {
+  const from = new Map<string, string[]>();
+  const valid = new Map<string, string>();
   const said: string[] = [];
   for (const [name, text] of code) {
     if (!name.endsWith(".js")) continue;
     try {
-      const it = script(text);
-      new Function("catboat", ...it.given.map((g) => g.as), it.body);
-      read.set(name, it);
+      const scanned = transpiler.scan(text);
+      const siblings: string[] = [];
+      let bad = false;
+      for (const { path } of scanned.imports) {
+        if (ALLOWED_CATBOAT.has(path)) continue;
+        const m = SIBLING.exec(path);
+        if (m) {
+          if (!siblings.includes(m[1]!)) siblings.push(m[1]!);
+        } else {
+          said.push(
+            `${name} doesn’t read as a script: a web component imports from catboat/… or from a script beside it, as ./fields.js: not ${path}`,
+          );
+          bad = true;
+        }
+      }
+      from.set(name, siblings);
+      if (!bad) valid.set(name, text);
     } catch (e) {
       said.push(`${name} doesn’t read as a script: ${(e as Error).message}`);
     }
   }
-  for (const [name, it] of read) {
-    for (const there of it.from)
-      if (!code.has(there)) said.push(`${name} imports from ${there}, and there is no such web component`);
-    for (const g of it.given)
-      if (read.get(g.from)?.exports.includes(g.name) === false)
-        said.push(`${name} imports ${g.name} from ${g.from}, and ${g.from} exports no ${g.name}`);
+  const missing = new Set<string>();
+  for (const [name, siblings] of from) {
+    for (const there of siblings)
+      if (!code.has(there)) {
+        said.push(`${name} imports from ${there}, and there is no such web component`);
+        missing.add(name);
+      }
   }
   // every circle, each said once, from the first of its names: one already broken hides no other through it
-  for (const start of [...read.keys()].sort()) {
+  const inCircle = new Set<string>();
+  for (const start of [...from.keys()].sort()) {
     const walk = (name: string, path: string[]) => {
-      for (const there of read.get(name)!.from)
-        if (there === start)
+      for (const there of from.get(name)!)
+        if (there === start) {
           said.push(`${[...path, start].join(" imports from ")}, in a circle: none of them would run`);
-        else if (there > start && read.has(there) && !path.includes(there)) walk(there, [...path, there]);
+          for (const n of path) inCircle.add(n);
+        } else if (there > start && from.has(there) && !path.includes(there)) walk(there, [...path, there]);
     };
     walk(start, [start]);
+  }
+  // Verify named/default/re-export bindings across all valid non-missing, non-cyclic modules with Bun.build
+  const checkFiles: Record<string, string> = {};
+  const entrypoints: string[] = [];
+  for (const [name, text] of valid) {
+    checkFiles[`/${name}`] = text;
+    if (!missing.has(name) && !inCircle.has(name) && from.get(name)!.every((s) => valid.has(s) && !missing.has(s)))
+      entrypoints.push(`/${name}`);
+  }
+  if (entrypoints.length) {
+    const built = await Bun.build({
+      entrypoints,
+      files: checkFiles,
+      target: "browser",
+      format: "esm",
+      external: [...ALLOWED_CATBOAT],
+      throw: false,
+    });
+    if (!built.success) {
+      for (const err of built.logs) {
+        const raw = err.message.replaceAll(/["'](?:\.\.\/)+/g, '"');
+        const file = err.position?.file?.replace(/^.*\//, "");
+        said.push(file ? `${file}: ${raw}` : raw);
+      }
+    }
   }
   return said;
 }
@@ -279,14 +330,16 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             .map((c) => [c.name, c.code]),
         );
       const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
-      const was = new Set(faults(code(`${LIVE} order by l.name`)));
-      const broken = faults(
-        code(
-          `select name, code from catboat_assembly_code where assembly = ? and code <> ''
-           union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
-          assembly,
-          assembly,
-        ),
+      const was = new Set(await faults(code(`${LIVE} order by l.name`)));
+      const broken = (
+        await faults(
+          code(
+            `select name, code from catboat_assembly_code where assembly = ? and code <> ''
+             union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
+            assembly,
+            assembly,
+          ),
+        )
       ).find((f) => !was.has(f));
       if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
       it.run(
@@ -507,26 +560,101 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           opened();
         }
       }
+      const livePasses = new Map<Socket, string>();
       s.hear({
         message(ws, m, me) {
-          if (m.try == null) return false;
-          if (person.get(me)) trial(ws, m, me);
-          else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
-          return true;
+          if (m.try != null) {
+            if (person.get(me)) trial(ws, m, me);
+            else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
+            return true;
+          }
+          // Issue a path-embeddable live code pass when opening `code` so guest pages resolve relative ES module
+          // imports without relying on cookies or leaking tokens (todo 289)
+          if (m.open === "code") {
+            let p = livePasses.get(ws);
+            if (!p) {
+              p = pass(s, me, () => livePasses.has(ws), 24 * 60).pass;
+              livePasses.set(ws, p);
+            }
+            ws.send(JSON.stringify({ codePass: p }));
+          }
+          return false;
         },
-        close: letGo,
+        close(ws) {
+          livePasses.delete(ws);
+          letGo(ws);
+        },
       });
 
-      // the frame's script, read by its page and put in the frame itself: a frame of no origin can't fetch one
-      let script: Promise<string> | undefined;
+      const jsRes = (body: string, cache: string, cors = false) =>
+        new Response(body, {
+          headers: {
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": cache,
+            "x-content-type-options": "nosniff",
+            ...(cors ? { "access-control-allow-origin": "*" } : {}),
+          },
+        });
+
+      const liveModule = (versionStr: string, name: string) => {
+        if (!JS_NAME.test(name) || !/^\d+$/.test(versionStr)) return new Response("not found", { status: 404 });
+        const version = Number(versionStr);
+        const atVersion = db
+          .query<{ code: string }, [string, number]>(
+            `select c.code from catboat_assembly_code c join catboat_assembly a on a.id = c.assembly
+             where c.name = ? and a.version <= ? and a.approved is not null
+             order by a.version desc limit 1`,
+          )
+          .get(name, version);
+        if (atVersion)
+          return atVersion.code
+            ? jsRes(atVersion.code, "private, max-age=31536000, immutable")
+            : new Response("not found", { status: 404 });
+        // Newly added script hot-appended onto an open page pinned at an earlier baseVersion (todo 289)
+        const appended = db
+          .query<{ code: string }, [string]>(
+            `select c.code from catboat_assembly_live l join catboat_assembly_code c
+             on c.assembly = l.assembly and c.name = l.name where l.name = ?`,
+          )
+          .get(name);
+        if (!appended?.code) return new Response("not found", { status: 404 });
+        return jsRes(appended.code, "private, no-cache");
+      };
+
       return {
-        "/_try.js": async () =>
-          new Response(
-            await (script ??= Bun.build({ entrypoints: [`${import.meta.dir}/frame.ts`], target: "browser" }).then(
-              (built) => built.outputs[0]!.text(),
-            )),
-            { headers: { "content-type": "text/javascript; charset=utf-8" } },
-          ),
+        // Library ES modules (import map targets + Try preview's frame.js), bundled in memory for single-binary safety (todo 293)
+        "/_catboat/:name": async (req: BunRequest<"/_catboat/:name">) => {
+          const mods = await browserModules();
+          const body = mods.get(req.params.name);
+          if (!body) return new Response("not found", { status: 404 });
+          return jsRes(body, "public, max-age=3600", true);
+        },
+        // Live app modules keyed by immutable app version (with hot-append fallback for newly added modules, todo 289)
+        "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => {
+          if (s.who(s.credential(req, false)) == null) return new Response("That link opens nothing.", { status: 401 });
+          return liveModule(req.params.version, req.params.name);
+        },
+        // Guest live app modules with path-embedded pass so relative imports preserve auth (todo 289)
+        "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => {
+          const held = heldPass(s, req.params.pass);
+          if (!held || held.copy) return new Response("That link opens nothing.", { status: 401 });
+          return liveModule(req.params.version, req.params.name);
+        },
+        // Isolated Try preview snapshot modules with CORS for opaque-origin srcdoc iframes (todos 248, 272, 289)
+        "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => {
+          const held = heldPass(s, req.params.pass);
+          if (!held?.copy) return new Response("That link opens nothing.", { status: 401 });
+          const { name } = req.params;
+          if (!JS_NAME.test(name)) return new Response("not found", { status: 404 });
+          const row = held.copy.db
+            .query<{ code: string }, [string]>(
+              `select c.code from catboat_assembly_live l join catboat_assembly_code c
+               on c.assembly = l.assembly and c.name = l.name where l.name = ?`,
+            )
+            .get(name);
+          if (!row?.code) return new Response("not found", { status: 404 });
+          return jsRes(row.code, "no-store", true);
+        },
       };
     },
   };
