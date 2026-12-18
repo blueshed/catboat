@@ -5,6 +5,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Review 051 (`feedback/051-6848607.md`, `diff` lens on stage 3): both findings mended. `docs/guide.md` now shows a
+  guarded `forward()` step and notes the pre-0.4 fresh-store guard obligation (todo 265), and
+  `tests/core/forward-0.4.test.ts` covers rollback and recovery when bootstrap copying fails mid-transaction (todo 286).
 - Stage 3 of 0.4.0 (todo 286 fixed; runner half of todo 265): `forward()` bootstraps a single `catboat_forward`
   history table atomically from `brought_forward` (preserving step names and timestamps, refusing a store with both
   tables), exports `record()` so assembly steps and trials write to the same history, and runs every guarded step once

@@ -283,13 +283,16 @@ what was written when they were another shape. A change to them is a step (`catb
 
 ```ts
 const step = forward(db); // asked before anything is made
-step("an item may hold a file", `alter table item add column file`);
+step("an item may hold a file", () => {
+  if (has(db, "item") && !has(db, "item", "file")) db.run(`alter table item add column file`);
+});
 ```
 
 A step is named, and run once on every store, a new one too: in one transaction with the record that it was, so a store says how
 far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Where a
 table is also created by `create table if not exists`, a step checks the store's shape (`has`) so it is a safe no-op
-when that shape is already there. While a step runs, a row may point at one that
+when that shape is already there; an app upgrading pre-0.4 steps must guard any step that relied on being skipped on a
+new store. While a step runs, a row may point at one that
 isn't there yet, so a table can be made again (another made, and named as the first was); once it is
 done none may. `members` brings its own tables forward so, and an app whose members were once its
 own has a step before it: the café's stores from then keep their members, links and all

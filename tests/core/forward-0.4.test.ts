@@ -574,6 +574,28 @@ test("a store kept steps twice, in brought_forward and catboat_forward, isn't st
   expect(db.query(`select step from brought_forward`).all()).toEqual([{ step: "one" }]);
 });
 
+test("a bootstrap that fails mid-copy rolls back catboat_forward, leaves brought_forward whole, and recovers once mended", () => {
+  const db = new Database(":memory:");
+  // a malformed legacy history with duplicate step names forces the copy into catboat_forward's primary key to fail
+  db.run(`create table brought_forward (step text, at text not null default (datetime('now')));
+    insert into brought_forward values ('first', '2026-01-01 00:00:00'), ('first', '2026-01-02 00:00:00')`);
+  const was = db.query(`select rowid, step, at from brought_forward order by rowid`).all();
+  expect(() => forward(db)).toThrow();
+  expect(record(db)).toEqual({ tables: ["brought_forward"], columns: [], rows: [] });
+  expect(db.query(`select rowid, step, at from brought_forward order by rowid`).all()).toEqual(was);
+  // remove the duplicate and bootstrap succeeds cleanly
+  db.run(`delete from brought_forward where rowid = 2`);
+  forward(db)("second", () => {});
+  expect(record(db)).toEqual({
+    tables: ["catboat_forward"],
+    columns: ["name", "at"],
+    rows: [
+      { name: "first", at: "2026-01-01 00:00:00" },
+      { name: "second", at: expect.any(String) },
+    ],
+  });
+});
+
 test("a store with the tables 0.3.16 made and no record of its steps: each step asks its shape, and changes nothing", async () => {
   const file = restore("unrecorded");
   const bare = new Database(file);
