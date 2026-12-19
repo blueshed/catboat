@@ -41,16 +41,19 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 
 ### Files in the template repo
 
-- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), and on
-  your own machine says the first member's link and the agent's door, as `examples/blank/main.ts` does.
+- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), or
+  `blankSnapshot()` on Google Cloud Storage when `GCS_BUCKET` is set, and on your own machine says the first member's
+  link and the agent's door, as `examples/blank/main.ts` does.
 - `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), its
   `version` and catboat at the same tag, and `@types/bun`.
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
   (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `AUTH`, `TRAIL`, `PORT`, `BLANK`,
-  `FILES`, `SWEEP_FILES`, `NODE_ENV`). Blank keeps files in a folder: it reads no `S3_BUCKET`.
+  `FILES`, `GCS_BUCKET`, `GCS_PREFIX`, `SWEEP_FILES`, `NODE_ENV`).
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
-- `README.md`: starting it, giving an agent the door, and getting in on Railway.
+- `app.json`, `gcp/Dockerfile`, `gcp/setup.sh`, `google.md`: Google Cloud Run Button configuration (container file kept
+  under `gcp/` and built via `app.json`'s `prebuild` hook so Railway never switches off its `package.json` builder).
+- `README.md`: starting it, giving an agent the door, and getting in on Railway or Google Cloud.
 
 `"private": true` in [package.json](../package.json) only stops `npm publish`; it doesn't stop a GitHub install.
 
@@ -120,6 +123,16 @@ From Railway's pricing pages (December 2026):
 - A deploy runs from the template's repo until the visitor ejects it (**Upstream Repo** in the service's
   settings) into a copy of their own.
 - A published open-source template earns a share of what its deploys spend (Railway's kickback program).
+
+## Try it on Google Cloud Run
+
+The template repo also carries a **Run on Google Cloud** button (`https://deploy.cloud.run?git_repo=https://github.com/blueshed/blank`) beside Railway's. Clicking it opens Cloud Shell, prompts for a project and region, builds `gcp/Dockerfile` (leaving Railway's zero-config `package.json` build untouched), and runs `gcp/setup.sh`:
+
+- Enables `storage.googleapis.com`, `secretmanager.googleapis.com`, and `iam.googleapis.com`.
+- Creates a private GCS bucket (`gs://<project>-<service>-data`) with uniform bucket-level access and public access prevention, and a dedicated runtime service account granted only `roles/storage.objectUser` on that bucket and `roles/secretmanager.secretAccessor` on its secrets.
+- Generates URL-safe `ROOT_TOKEN`, `WRITER_TOKEN`, and `LINK_KEY` in Secret Manager (reusing existing secrets on re-deploy, avoiding `cloud-run-button`'s standard-base64 secret generator which emits `/` in URL paths).
+- Deploys Cloud Run with `--max-instances=1` (explicitly via `gcloud`, working around `cloud-run-button`'s `autoscaling.knative.devmaxScale` typo), `--no-use-http2`, `/_ready` startup/liveness probes, `GCS_BUCKET`, and Secret Manager bindings.
+- Re-clicking the button rolls out a new revision with cooperative `K_REVISION` lease handoff so the GCS store and uploaded files survive unchanged.
 
 ## Checklist before sharing
 

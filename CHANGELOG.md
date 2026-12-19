@@ -6,6 +6,9 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Google Cloud Run + GCS Blank support and cooperative lease handoff (`src/{snapshot,app}.ts`, `examples/blank/{server,main}.ts`, `.env.example`, `docs/{create,store-contract}.md`, `tests/{core,blank}/snapshot.test.ts`, todo 321):**
+  Added revision-aware cooperative lease handoff (`revision` / Cloud Run `K_REVISION`, `handoffTimeoutMs`, `handoffPollMs`) to `openSnapshotStore()` so rolling Cloud Run deploys drain the warm predecessor and hand over `store.lease` without deadlocking while same-revision instances stay fenced. Added keyless GCS credential discovery (`STORAGE_EMULATOR_HOST`, `GOOGLE_APPLICATION_CREDENTIALS` / gcloud ADC `authorized_user` and `service_account` JWT, and Cloud Run metadata server) and `gcsFileStore()` for `catboat/files` over the same GCS JSON API and IAM role. Exported `blankSnapshot()` from `catboat/blank` (keeping local/Railway `blank()` synchronous and untouched) and wired `GCS_BUCKET` / `GCS_PREFIX` into `examples/blank/main.ts`.
+
 - **Deterministic test gate and async test waits (`package.json`, `tests/dom.ts`, `tests/core/{undo,assemblies-order,snapshot-wired,snapshot,sign-in,files,nested}.test.ts`):**
   Switched `test` and `verify` from `--parallel` to `--isolate` to eliminate multi-worker CPU contention on constrained
   CI runners while keeping per-file global isolation. Added missing `!undoBtn.disabled`/`!redoBtn.disabled` waits in

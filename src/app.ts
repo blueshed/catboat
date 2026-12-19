@@ -180,6 +180,7 @@ export async function snapshotApp(
   let draining = false;
   const holder: { server?: Catboat } = {};
   const snap = await openSnapshotStore(objects, {
+    revision: process.env.K_REVISION,
     ...snapshotOpts,
     configure: (db) => {
       db.run(`pragma foreign_keys = on; pragma legacy_alter_table = off`);

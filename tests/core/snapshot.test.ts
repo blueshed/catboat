@@ -1,9 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { createVerify, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   AbortedError,
   ConflictError,
   FencedError,
+  gcsFileStore,
   gcsObjectStore,
   type ObjectMeta,
   type ObjectStore,
@@ -560,7 +565,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
     return Response.json({ generation: "12", metadata: { opId: "op-1" } });
   }) as typeof globalThis.fetch;
 
-  const gcs = gcsObjectStore({ bucket: "b", prefix: "app/", fetch: fakeFetch });
+  const gcs = gcsObjectStore({ bucket: "b", prefix: "app/", credentials: null, fetch: fakeFetch });
   expect(await gcs.head("store.sqlite")).toEqual({ generation: "12", opId: "op-1" });
   const got = await gcs.get("store.sqlite");
   expect([...got!.bytes]).toEqual([9, 8, 7]);
@@ -604,7 +609,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
 
   // Metadata token failure surfaces status and body; unreadable error body still formats status cleanly.
   tokenOk = false;
-  const badToken = gcsObjectStore({ bucket: "b", fetch: fakeFetch });
+  const badToken = gcsObjectStore({ bucket: "b", credentials: null, fetch: fakeFetch });
   await expect(badToken.head("x")).rejects.toThrow("denied");
   const badBody = gcsObjectStore({
     bucket: "b",
@@ -626,5 +631,339 @@ test("commit() discards staging if mutate() leaves an open transaction (review 0
     expect(s.fenced).toBe(false);
   } finally {
     await s.release();
+  }
+});
+
+const savedEnv = {
+  STORAGE_EMULATOR_HOST: process.env.STORAGE_EMULATOR_HOST,
+  GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  K_SERVICE: process.env.K_SERVICE,
+  HOME: process.env.HOME,
+};
+afterEach(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
+test("cooperative revision handoff drains predecessor without deadlocking while same-revision stays fenced", async () => {
+  // 1. Same-revision overshoot still throws FencedError immediately.
+  const mem = memoryObjects();
+  let fencedA: Error | undefined;
+  const a = await openSnapshotStore(mem.store, {
+    owner: "a",
+    revision: "blank-00001-aaa",
+    leaseTtlMs: 10_000,
+    renewEveryMs: 25,
+    onFence: (e) => (fencedA = e),
+  });
+  await expect(
+    openSnapshotStore(mem.store, {
+      owner: "a2",
+      revision: "blank-00001-aaa",
+      leaseTtlMs: 10_000,
+      renewEveryMs: 60_000,
+    }),
+  ).rejects.toBeInstanceOf(FencedError);
+
+  // Queue an in-flight commit on A, then start revision 2 concurrently: A drains its commit and hands off cleanly.
+  let unblockCommit!: () => void;
+  const commitGate = new Promise<void>((r) => (unblockCommit = r));
+  let commitStarted!: () => void;
+  const commitBegan = new Promise<void>((r) => (commitStarted = r));
+  mem.setBeforePut((key) => {
+    if (key === "store.sqlite") {
+      commitStarted();
+      return commitGate;
+    }
+  });
+  const pendingCommit = a.commit((db) => {
+    db.run(`create table items (name text)`);
+    db.run(`insert into items values ('from-rev-1')`);
+  });
+  await commitBegan;
+
+  const bootingB = openSnapshotStore(mem.store, {
+    owner: "b",
+    revision: "blank-00002-bbb",
+    leaseTtlMs: 10_000,
+    renewEveryMs: 60_000,
+    handoffPollMs: 15,
+    handoffTimeoutMs: 5_000,
+  });
+
+  // Let A's renewal hit the handoffTo conflict, then unblock A's in-flight commit so B sees it.
+  for (let i = 0; i < 200 && !fencedA; i++) await Bun.sleep(10);
+  expect(fencedA).toBeInstanceOf(FencedError);
+  mem.setBeforePut(undefined);
+  unblockCommit();
+  await pendingCommit;
+
+  const b = await bootingB;
+  expect(b.db.query<{ name: string }, []>(`select name from items`).get()?.name).toBe("from-rev-1");
+  await a.release();
+
+  // 2. release() after a handoff request also deletes the lease cleanly on ConflictError.
+  const bBootingC = openSnapshotStore(mem.store, {
+    owner: "c",
+    revision: "blank-00003-ccc",
+    leaseTtlMs: 10_000,
+    renewEveryMs: 60_000,
+    handoffPollMs: 15,
+    handoffTimeoutMs: 5_000,
+  });
+  // Wait for C to stamp handoffTo onto B's lease, then release B (simulating SIGTERM before B's next renewal).
+  for (let i = 0; i < 200; i++) {
+    const raw = mem.map.get("store.lease");
+    if (raw && new TextDecoder().decode(raw.bytes).includes('"handoffTo":"c"')) break;
+    await Bun.sleep(10);
+  }
+  await b.release();
+  const c = await bBootingC;
+  expect(c.fenced).toBe(false);
+
+  // 3. ConflictError during handoffTo write retries, non-conflict error propagates, and timeout throws FencedError.
+  let conflictedOnce = false;
+  mem.setBeforePut((key) => {
+    if (key === "store.lease" && !conflictedOnce) {
+      conflictedOnce = true;
+      throw new ConflictError();
+    }
+  });
+  let t = Date.now();
+  await expect(
+    openSnapshotStore(mem.store, {
+      owner: "d",
+      revision: "blank-00004-ddd",
+      leaseTtlMs: 60_000,
+      renewEveryMs: 60_000,
+      handoffTimeoutMs: 20,
+      handoffPollMs: 10,
+      now: () => t,
+      sleep: async (ms) => {
+        t += ms;
+      },
+    }),
+  ).rejects.toThrow("timed out waiting for lease handoff");
+
+  mem.setBeforePut((key) => {
+    if (key === "store.lease") throw new Error("storage unreachable");
+  });
+  await expect(
+    openSnapshotStore(mem.store, {
+      owner: "e",
+      revision: "blank-00005-eee",
+      leaseTtlMs: 60_000,
+      renewEveryMs: 60_000,
+      handoffTimeoutMs: 5_000,
+    }),
+  ).rejects.toThrow("storage unreachable");
+  mem.setBeforePut(undefined);
+  await c.release();
+
+  // 4. Renewal throwing FencedError fences immediately, and deleteHandoff swallows storage errors cleanly.
+  const fMem = memoryObjects();
+  let fencedOnErr: Error | undefined;
+  const fStore = await openSnapshotStore(fMem.store, {
+    owner: "f",
+    leaseTtlMs: 5_000,
+    renewEveryMs: 15,
+    onFence: (e) => (fencedOnErr = e),
+  });
+  fMem.setBeforePut((key) => {
+    if (key === "store.lease") throw new FencedError("revoked");
+  });
+  for (let i = 0; i < 200 && !fencedOnErr; i++) await Bun.sleep(10);
+  expect(fencedOnErr?.message).toBe("revoked");
+  await fStore.release();
+
+  const errHandoff: ObjectStore = {
+    ...fMem.store,
+    get: (key) => (key === "store.lease" ? Promise.reject(new Error("get boom")) : fMem.store.get(key)),
+    delete: () => Promise.reject(new ConflictError()),
+  };
+  const gMem = memoryObjects();
+  const gWrapped: ObjectStore = {
+    ...gMem.store,
+    get: (key) => (gFailing ? errHandoff.get(key) : gMem.store.get(key)),
+    delete: (key, gen) => (gFailing ? errHandoff.delete(key, gen) : gMem.store.delete(key, gen)),
+  };
+  let gFailing = false;
+  const gStore = await openSnapshotStore(gWrapped, { owner: "g", leaseTtlMs: 5_000, renewEveryMs: 60_000 });
+  gFailing = true;
+  await gStore.release();
+});
+
+test("gcsObjectStore & gcsFileStore support ADC (authorized_user, service_account), K_SERVICE, STORAGE_EMULATOR_HOST, and full blob lifecycle", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "catboat-gcs-"));
+  try {
+    // 1. STORAGE_EMULATOR_HOST without scheme: uses http:// and sends no Authorization header.
+    process.env.STORAGE_EMULATOR_HOST = "127.0.0.1:4443";
+    const emuHeaders: (string | null)[] = [];
+    const emuUrls: string[] = [];
+    const blobs = new Map<string, { bytes: Uint8Array; type: string }>();
+    const emuFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      emuUrls.push(url);
+      emuHeaders.push(new Headers(init?.headers).get("authorization"));
+      const method = init?.method ?? "GET";
+      if (url.includes("uploadType=media")) {
+        const name = new URL(url).searchParams.get("name")!;
+        blobs.set(name, {
+          bytes: new Uint8Array(init?.body as Uint8Array),
+          type: new Headers(init?.headers).get("content-type") ?? "",
+        });
+        return Response.json({ name });
+      }
+      const match = /\/o\/([^?]+)/.exec(url);
+      const name = decodeURIComponent(match![1]!);
+      if (method === "DELETE") {
+        if (!blobs.delete(name)) return new Response(null, { status: 404 });
+        return new Response(null, { status: 204 });
+      }
+      const found = blobs.get(name);
+      if (!found) return new Response(null, { status: 404 });
+      if (url.includes("alt=media")) return new Response(new Uint8Array(found.bytes));
+      return Response.json({ name, generation: "1" });
+    }) as typeof globalThis.fetch;
+
+    const fsStore = gcsFileStore({ bucket: "test-b", prefix: "files/", fetch: emuFetch });
+    const f = fsStore.file("abc.txt");
+    expect(await f.exists()).toBe(false);
+    expect(await f.write(new TextEncoder().encode("hello gcs"), { type: "text/plain" })).toBe(9);
+    expect(await f.exists()).toBe(true);
+    expect(await new Response(f.stream()).text()).toBe("hello gcs");
+    expect(emuUrls[0]).toStartWith("http://127.0.0.1:4443/");
+    expect(emuHeaders.every((h) => h === null)).toBe(true);
+    // Default content type + stream cancel + delete (existing and 404 idempotent).
+    await fsStore.file("raw.bin").write(new Uint8Array([1, 2, 3, 4]));
+    expect(blobs.get("files/raw.bin")?.type).toBe("application/octet-stream");
+    const reader = fsStore.file("raw.bin").stream().getReader();
+    await reader.cancel();
+    await f.delete();
+    await f.delete(); // 404 idempotent
+    expect(await f.exists()).toBe(false);
+
+    // File store error handling (exists, write, stream, delete).
+    const failFetch = (async () => new Response("err body", { status: 500 })) as unknown as typeof globalThis.fetch;
+    const badFiles = gcsFileStore({
+      bucket: "b",
+      endpoint: "https://storage.googleapis.com",
+      getToken: async () => "t",
+      fetch: failFetch,
+    });
+    await expect(badFiles.file("x").exists()).rejects.toThrow("GCS file exists failed (500): err body");
+    await expect(badFiles.file("x").write(new Uint8Array([1]))).rejects.toThrow(
+      "GCS file write failed (500): err body",
+    );
+    await expect(new Response(badFiles.file("x").stream()).text()).rejects.toThrow(
+      "GCS file get failed (500): err body",
+    );
+    await expect(badFiles.file("x").delete()).rejects.toThrow("GCS file delete failed (500): err body");
+    delete process.env.STORAGE_EMULATOR_HOST;
+
+    // 2. authorized_user ADC from file via GOOGLE_APPLICATION_CREDENTIALS + explicit path.
+    const adcPath = join(dir, "adc.json");
+    writeFileSync(
+      adcPath,
+      JSON.stringify({ type: "authorized_user", client_id: "cid", client_secret: "csec", refresh_token: "rtok" }),
+    );
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = adcPath;
+    let tokenBody = "";
+    const adcFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === "https://oauth2.googleapis.com/token") {
+        tokenBody = init?.body instanceof URLSearchParams ? init.body.toString() : "";
+        return Response.json({ access_token: "adc-tok", expires_in: 3600 });
+      }
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer adc-tok");
+      return Response.json({ generation: "7" });
+    }) as typeof globalThis.fetch;
+    const fromEnv = gcsObjectStore({ bucket: "b", fetch: adcFetch });
+    expect(await fromEnv.head("store.sqlite")).toEqual({ generation: "7" });
+    expect(tokenBody).toContain("grant_type=refresh_token");
+    expect(tokenBody).toContain("refresh_token=rtok");
+    const fromPath = gcsObjectStore({ bucket: "b", credentials: adcPath, fetch: adcFetch });
+    expect(await fromPath.head("store.sqlite")).toEqual({ generation: "7" });
+
+    // K_SERVICE bypasses GOOGLE_APPLICATION_CREDENTIALS and uses metadata server directly.
+    process.env.K_SERVICE = "blank";
+    let hitMetadata = false;
+    const cloudRunFetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("metadata.google.internal")) {
+        hitMetadata = true;
+        return Response.json({ access_token: "meta-tok", expires_in: 300 });
+      }
+      return Response.json({ generation: "9" });
+    }) as typeof globalThis.fetch;
+    expect(await gcsObjectStore({ bucket: "b", fetch: cloudRunFetch }).head("store.sqlite")).toEqual({
+      generation: "9",
+    });
+    expect(hitMetadata).toBe(true);
+    delete process.env.K_SERVICE;
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+    // Missing GOOGLE_APPLICATION_CREDENTIALS falls back cleanly to metadata server.
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = join(dir, "missing.json");
+    hitMetadata = false;
+    expect(await gcsObjectStore({ bucket: "b", fetch: cloudRunFetch }).head("store.sqlite")).toEqual({
+      generation: "9",
+    });
+    expect(hitMetadata).toBe(true);
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+    // Default gcloud ADC path under $HOME/.config/gcloud/application_default_credentials.json when env unset.
+    process.env.HOME = dir;
+    hitMetadata = false;
+    expect(await gcsObjectStore({ bucket: "b", fetch: cloudRunFetch }).head("store.sqlite")).toEqual({
+      generation: "9",
+    });
+    expect(hitMetadata).toBe(true);
+
+    // 3. service_account ADC signs verifiable RS256 JWT (with default and custom token_uri).
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    let signedAssertion = "";
+    const saFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/token")) {
+        signedAssertion = init?.body instanceof URLSearchParams ? (init.body.get("assertion") ?? "") : "";
+        return Response.json({ access_token: "sa-tok", expires_in: 3600 });
+      }
+      return Response.json({ generation: "5" });
+    }) as typeof globalThis.fetch;
+    const saStore = gcsObjectStore({
+      bucket: "b",
+      credentials: {
+        type: "service_account",
+        client_email: "sa@proj.iam.gserviceaccount.com",
+        private_key: privateKey,
+      },
+      fetch: saFetch,
+    });
+    expect(await saStore.head("store.sqlite")).toEqual({ generation: "5" });
+    const [h, p, sig] = signedAssertion.split(".");
+    expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(sig!, "base64url"))).toBe(true);
+    expect(JSON.parse(Buffer.from(p!, "base64url").toString("utf8")).iss).toBe("sa@proj.iam.gserviceaccount.com");
+
+    // 4. Unsupported credential type throws clearly.
+    const badCreds = gcsObjectStore({
+      bucket: "b",
+      credentials: { type: "external_account" } as unknown as {
+        type: "authorized_user";
+        client_id: string;
+        client_secret: string;
+        refresh_token: string;
+      },
+      fetch: saFetch,
+    });
+    await expect(badCreds.head("store.sqlite")).rejects.toThrow("unsupported GCS credentials type: external_account");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

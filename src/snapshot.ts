@@ -10,6 +10,12 @@
 //      `Database` handle across commits (each durable commit atomically swaps `handle.db` and closes the old one).
 //      Ambiguous network errors never claim rollback unless an abort barrier lands on the original generation.
 import { Database } from "bun:sqlite";
+import { createSign } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import type { Store } from "./files.ts";
 
 /** Versioned object metadata returned by `ObjectStore.head` / `get`. */
 export type ObjectMeta = { generation: string; opId?: string };
@@ -88,9 +94,16 @@ export type SnapshotOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** Optional SQLite setup run on every freshly opened/deserialized `Database` (e.g. `pragma foreign_keys = on`). */
   configure?: (db: Database) => void;
+  /** Revision identifier (e.g. Cloud Run's `K_REVISION`). A different revision cooperatively requests lease handoff
+   * instead of failing immediately against a warm predecessor, while same-revision overshoot stays fenced. */
+  revision?: string;
+  /** Max time in ms a newer revision waits for cooperative lease handoff on startup (default: `leaseTtlMs + 5_000`). */
+  handoffTimeoutMs?: number;
+  /** Poll interval in ms while waiting for cooperative lease handoff (default: 250). */
+  handoffPollMs?: number;
 };
 
-type LeaseDoc = { owner: string; leaseGen: number; expiresAt: number };
+type LeaseDoc = { owner: string; leaseGen: number; expiresAt: number; revision?: string; handoffTo?: string };
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -124,6 +137,8 @@ function parseLease(bytes: Uint8Array): LeaseDoc | null {
         owner: parsed.owner,
         leaseGen: typeof parsed.leaseGen === "number" ? parsed.leaseGen : 0,
         expiresAt: parsed.expiresAt,
+        ...(typeof parsed.revision === "string" ? { revision: parsed.revision } : {}),
+        ...(typeof parsed.handoffTo === "string" ? { handoffTo: parsed.handoffTo } : {}),
       };
     }
     return null;
@@ -160,25 +175,54 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const configure = opts.configure;
+  const revision = opts.revision || undefined;
+  const handoffTimeoutMs = opts.handoffTimeoutMs ?? leaseTtlMs + 5_000;
+  const handoffPollMs = opts.handoffPollMs ?? 250;
+  const handoffDeadline = now() + handoffTimeoutMs;
 
-  // 1. Acquire exclusive lease before loading or serving anything (never take over an unexpired lease).
-  const currentLease = await objects.get(leaseKey);
+  // 1. Acquire exclusive lease before loading or serving anything (never take over an unexpired same-revision lease;
+  //    a different revision cooperatively requests handoff so rolling deploys drain cleanly without deadlock).
+  let currentLease: (ObjectMeta & { bytes: Uint8Array }) | null;
   let nextLeaseGen = 1;
-  if (currentLease) {
+  for (;;) {
+    currentLease = await objects.get(leaseKey);
+    nextLeaseGen = 1;
+    if (!currentLease) break;
     const doc = parseLease(currentLease.bytes);
-    if (doc && doc.expiresAt > now()) {
+    if (!doc) break;
+    nextLeaseGen = doc.leaseGen + 1;
+    if (doc.expiresAt <= now()) break;
+    if (!revision || !doc.revision || doc.revision === revision) {
       throw new FencedError(`store lease held by ${doc.owner} until ${doc.expiresAt}`);
     }
-    if (doc) nextLeaseGen = doc.leaseGen + 1;
+    if (now() >= handoffDeadline) {
+      throw new FencedError(`timed out waiting for lease handoff from ${doc.owner}`);
+    }
+    if (doc.handoffTo !== owner) {
+      try {
+        await objects.put(leaseKey, encodeLease({ ...doc, handoffTo: owner }), {
+          ifGenerationMatch: currentLease.generation,
+          contentType: "application/json",
+        });
+      } catch (e) {
+        if (e instanceof ConflictError) continue;
+        throw e;
+      }
+    }
+    await sleep(handoffPollMs);
   }
   let leaseExpiresAt = now() + leaseTtlMs;
   let leaseGen: string;
   try {
     leaseGen = (
-      await objects.put(leaseKey, encodeLease({ owner, leaseGen: nextLeaseGen, expiresAt: leaseExpiresAt }), {
-        ifGenerationMatch: currentLease?.generation ?? "0",
-        contentType: "application/json",
-      })
+      await objects.put(
+        leaseKey,
+        encodeLease({ owner, leaseGen: nextLeaseGen, expiresAt: leaseExpiresAt, ...(revision && { revision }) }),
+        {
+          ifGenerationMatch: currentLease?.generation ?? "0",
+          contentType: "application/json",
+        },
+      )
     ).generation;
   } catch (e) {
     if (e instanceof ConflictError) throw new FencedError("store lease acquired concurrently by another instance");
@@ -242,12 +286,29 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
 
   const hasMargin = () => !fenced && leaseExpiresAt - now() > leaseMarginMs;
 
+  const deleteHandoff = async () => {
+    try {
+      const cur = await objects.get(leaseKey);
+      const parsed = cur ? parseLease(cur.bytes) : null;
+      if (cur && parsed?.owner === owner && parsed.handoffTo) {
+        await objects.delete(leaseKey, cur.generation);
+      }
+    } catch {
+      // Best effort: if the lease vanished or storage is unreachable, TTL expiry still bounds handoff.
+    }
+  };
+
   const renew = async () => {
     if (fenced || closing || renewal) return;
     const run = (async () => {
       try {
         const nextExpiry = now() + leaseTtlMs;
-        const body = encodeLease({ owner, leaseGen: nextLeaseGen, expiresAt: nextExpiry });
+        const body = encodeLease({
+          owner,
+          leaseGen: nextLeaseGen,
+          expiresAt: nextExpiry,
+          ...(revision && { revision }),
+        });
         const meta = await objects.put(leaseKey, body, {
           ifGenerationMatch: leaseGen,
           contentType: "application/json",
@@ -258,8 +319,12 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
         armDeadline();
       } catch (e) {
         if (fenced || closing) return;
-        // 412 or exhausted margin fences immediately; transient blips retry on the next tick until deadline.
-        if (e instanceof ConflictError || e instanceof FencedError || !hasMargin()) {
+        // 412 or exhausted margin fences immediately; cooperative handoff drains any in-flight commit and deletes the lease.
+        if (e instanceof ConflictError) {
+          fence(new FencedError(`lease renewal failed: ${e.message}`));
+          await tail;
+          await deleteHandoff();
+        } else if (e instanceof FencedError || !hasMargin()) {
           fence(e instanceof FencedError ? e : new FencedError(`lease renewal failed: ${(e as Error).message}`));
         }
       }
@@ -425,19 +490,29 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
       await renewal;
       const shouldDelete = !fenced;
       fenced = true;
-      if (shouldDelete) await objects.delete(leaseKey, leaseGen).catch(() => {});
+      if (shouldDelete) {
+        await objects.delete(leaseKey, leaseGen).catch(async (e) => {
+          if (e instanceof ConflictError) await deleteHandoff();
+        });
+      }
       active.close();
     },
   };
 }
 
+export type GcsCredentials =
+  | { type: "authorized_user"; client_id: string; client_secret: string; refresh_token: string }
+  | { type: "service_account"; client_email: string; private_key: string; token_uri?: string };
+
 export type GcsOptions = {
   bucket: string;
   /** Optional prefix (e.g. `"catboat/"`). */
   prefix?: string;
-  /** OAuth2 bearer token supplier (defaults to cached Cloud Run metadata server token). */
+  /** OAuth2 bearer token supplier (overrides local ADC and Cloud Run metadata server). */
   getToken?: () => Promise<string>;
-  /** API endpoint base URL (default: `"https://storage.googleapis.com"`). */
+  /** Local ADC credential file path or parsed object, or `null` to skip local ADC lookup and use metadata server only. */
+  credentials?: string | GcsCredentials | null;
+  /** API endpoint base URL (defaults to `STORAGE_EMULATOR_HOST` when set, else `"https://storage.googleapis.com"`). */
   endpoint?: string;
   /** Per-request timeout in ms (default: 10_000). */
   timeoutMs?: number;
@@ -445,42 +520,115 @@ export type GcsOptions = {
   fetch?: typeof globalThis.fetch;
 };
 
-/** Google Cloud Storage JSON API implementation of `ObjectStore` using `uploadType=multipart` and `ifGenerationMatch`. */
-export function gcsObjectStore(opts: GcsOptions): ObjectStore {
-  const endpoint = (opts.endpoint ?? "https://storage.googleapis.com").replace(/\/$/, "");
+const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GCS_SCOPE = "https://www.googleapis.com/auth/devstorage.read_write";
+
+function normalizeEndpoint(raw: string) {
+  const trimmed = raw.replace(/\/$/, "");
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
+function loadCredentials(opt: GcsOptions["credentials"]): GcsCredentials | null {
+  if (opt === null) return null;
+  if (opt && typeof opt === "object") return opt;
+  if (typeof opt === "string") return JSON.parse(readFileSync(opt, "utf8")) as GcsCredentials;
+  if (process.env.K_SERVICE) return null;
+  const path =
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+    join(homedir(), ".config", "gcloud", "application_default_credentials.json");
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf8")) as GcsCredentials;
+}
+
+function signServiceAccountJwt(sa: Extract<GcsCredentials, { type: "service_account" }>, tokenUri: string): string {
+  const iat = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ iss: sa.client_email, scope: GCS_SCOPE, aud: tokenUri, iat, exp: iat + 3600 }),
+  ).toString("base64url");
+  const input = `${header}.${payload}`;
+  const sig = createSign("RSA-SHA256").update(input).sign(sa.private_key).toString("base64url");
+  return `${input}.${sig}`;
+}
+
+function gcsClient(opts: GcsOptions) {
+  const emulator = !opts.endpoint && process.env.STORAGE_EMULATOR_HOST ? process.env.STORAGE_EMULATOR_HOST : undefined;
+  const endpoint = normalizeEndpoint(opts.endpoint ?? emulator ?? "https://storage.googleapis.com");
   const prefix = opts.prefix ?? "";
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const doFetch = opts.fetch ?? globalThis.fetch;
+  const creds = opts.getToken || emulator ? null : loadCredentials(opts.credentials);
 
   let cachedToken: { value: string; expiresAt: number } | undefined;
-  const getToken =
-    opts.getToken ??
-    (async () => {
-      if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
-      const res = await doFetch(
+  const fetchToken = async (): Promise<string> => {
+    if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+    let res: Response;
+    let label: string;
+    if (creds?.type === "authorized_user") {
+      label = "ADC refresh token";
+      res = await doFetch(OAUTH_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: creds.client_id,
+          client_secret: creds.client_secret,
+          refresh_token: creds.refresh_token,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } else if (creds?.type === "service_account") {
+      label = "service account token";
+      const tokenUri = creds.token_uri || OAUTH_TOKEN_URL;
+      res = await doFetch(tokenUri, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          assertion: signServiceAccountJwt(creds, tokenUri),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } else if (creds) {
+      throw new Error(`unsupported GCS credentials type: ${String((creds as { type?: unknown }).type)}`);
+    } else {
+      label = "metadata token";
+      res = await doFetch(
         "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
         { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(timeoutMs) },
       );
-      if (!res.ok) throw new Error(`metadata token request failed (${res.status}): ${await res.text()}`);
-      const json = (await res.json()) as { access_token: string; expires_in?: number };
-      cachedToken = { value: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 300) * 1000 };
-      return json.access_token;
-    });
+    }
+    if (!res.ok) throw new Error(`${label} request failed (${res.status}): ${await res.text()}`);
+    const json = (await res.json()) as { access_token: string; expires_in?: number };
+    cachedToken = { value: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 300) * 1000 };
+    return json.access_token;
+  };
+  const getToken = opts.getToken ?? fetchToken;
 
   const objectUrl = (key: string) =>
     `${endpoint}/storage/v1/b/${encodeURIComponent(opts.bucket)}/o/${encodeURIComponent(prefix + key)}`;
   const uploadUrl = (ifGenerationMatch: string) =>
     `${endpoint}/upload/storage/v1/b/${encodeURIComponent(opts.bucket)}/o?uploadType=multipart&ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
+  const mediaUploadUrl = (key: string) =>
+    `${endpoint}/upload/storage/v1/b/${encodeURIComponent(opts.bucket)}/o?uploadType=media&name=${encodeURIComponent(prefix + key)}`;
 
-  const authHeaders = async () => ({ Authorization: `Bearer ${await getToken()}` });
-  const metaOf = (json: { generation: string; metadata?: Record<string, string> }): ObjectMeta => ({
-    generation: json.generation,
-    ...(json.metadata?.opId ? { opId: json.metadata.opId } : {}),
-  });
+  const authHeaders = async (): Promise<Record<string, string>> =>
+    emulator && !opts.getToken ? {} : { Authorization: `Bearer ${await getToken()}` };
   const failStatus = async (label: string, res: Response) => {
     const detail = await res.text().catch(() => "");
     return new Error(`${label} failed (${res.status})${detail ? `: ${detail}` : ""}`);
   };
+
+  return { prefix, timeoutMs, doFetch, objectUrl, uploadUrl, mediaUploadUrl, authHeaders, failStatus };
+}
+
+/** Google Cloud Storage JSON API implementation of `ObjectStore` using `uploadType=multipart` and `ifGenerationMatch`. */
+export function gcsObjectStore(opts: GcsOptions): ObjectStore {
+  const { prefix, timeoutMs, doFetch, objectUrl, uploadUrl, authHeaders, failStatus } = gcsClient(opts);
+  const metaOf = (json: { generation: string; metadata?: Record<string, string> }): ObjectMeta => ({
+    generation: json.generation,
+    ...(json.metadata?.opId ? { opId: json.metadata.opId } : {}),
+  });
 
   return {
     async head(key) {
@@ -547,6 +695,68 @@ export function gcsObjectStore(opts: GcsOptions): ObjectStore {
       if (res.status === 404) return;
       if (res.status === 412) throw new ConflictError();
       if (!res.ok) throw await failStatus("GCS delete", res);
+    },
+  };
+}
+
+/** Google Cloud Storage JSON API `Store` adapter for `catboat/files` (shares keyless auth with `gcsObjectStore`). */
+export function gcsFileStore(opts: GcsOptions): Store {
+  const { timeoutMs, doFetch, objectUrl, mediaUploadUrl, authHeaders, failStatus } = gcsClient(opts);
+  return {
+    file(name: string) {
+      return {
+        async exists() {
+          const res = await doFetch(objectUrl(name), {
+            headers: await authHeaders(),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (res.status === 404) return false;
+          if (!res.ok) throw await failStatus("GCS file exists", res);
+          return true;
+        },
+        async write(data: Uint8Array, options?: { type?: string }) {
+          const res = await doFetch(mediaUploadUrl(name), {
+            method: "POST",
+            headers: { ...(await authHeaders()), "Content-Type": options?.type || "application/octet-stream" },
+            body: new Uint8Array(data),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (!res.ok) throw await failStatus("GCS file write", res);
+          return data.byteLength;
+        },
+        stream() {
+          const ac = new AbortController();
+          let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+          return new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              if (!reader) {
+                const res = await doFetch(`${objectUrl(name)}?alt=media`, {
+                  headers: await authHeaders(),
+                  signal: ac.signal,
+                });
+                if (!res.ok || !res.body) throw await failStatus("GCS file get", res);
+                reader = res.body.getReader();
+              }
+              const { done, value } = await reader.read();
+              if (done) controller.close();
+              else controller.enqueue(value);
+            },
+            cancel() {
+              ac.abort();
+              return reader?.cancel();
+            },
+          });
+        },
+        async delete() {
+          const res = await doFetch(objectUrl(name), {
+            method: "DELETE",
+            headers: await authHeaders(),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (res.status === 404) return;
+          if (!res.ok) throw await failStatus("GCS file delete", res);
+        },
+      };
     },
   };
 }

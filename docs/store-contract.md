@@ -62,7 +62,8 @@ Already enforced in `src/snapshot.ts` (wired via `snapshotApp()` in `src/app.ts`
 
 - **Store-wide write serialization:** one mutex serializes every persistent write. Triggers write across tables and one write touches many docs, so per-doc locking is insufficient.
 - **No phantom rollback on ambiguous commits:** network timeouts or `5xx` responses on a conditional `PUT` never report rollback unless an abort barrier succeeds against the original generation.
-- **Fencing primitive:** when a snapshot lease is lost or its deadline expires, `handle.db` throws `FencedError` and `onFence` fires.
+- **Fencing primitive:** when a snapshot lease is lost or its deadline expires, `handle.db` throws `FencedError` and `onFence` fires. When `revision` (Cloud Run's `K_REVISION`) differs on startup, the new revision cooperatively requests handoff on `store.lease` so the warm predecessor drains any in-flight commit and releases the lease without deadlock, while same-revision instances stay fenced.
+- **Keyless GCS storage:** `gcsObjectStore()` and `gcsFileStore()` share one auth chain (`STORAGE_EMULATOR_HOST` -> `GOOGLE_APPLICATION_CREDENTIALS` / gcloud ADC -> Cloud Run metadata server), so `store/` snapshots and `files/` blobs use one bucket and `roles/storage.objectUser` with no static keys.
 - **Staging-copy isolation:** each snapshot mutation deserializes a staging copy while `handle.db` serves the last durable snapshot, swapping atomically on durable commit.
 
 Also enforced across the wired SQLite backends (`todos 303 & 297`; Postgres remains `todo 304`):
