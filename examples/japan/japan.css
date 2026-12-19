@@ -688,6 +688,7 @@ japan-map::part(pins) {
 japan-map::part(tile) {
   position: absolute;
   pointer-events: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 japan-map::part(route) {

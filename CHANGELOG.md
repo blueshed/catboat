@@ -6,6 +6,56 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Review 078 mends (`feedback/078-7100802.md`):**
+  Hardened `edit_thing` to reject non-object `fields` and non-array `patch` (`src/mcp.ts`, finding 1) and added
+  `patch.items` schema (finding 12). Bounded `tops()` expansion with `MAX_DEPTH = 32`, a per-call node budget charged
+  on cache hits, and uniform dropping of unmatched/cyclic refs across single and array fields (`src/delta.ts`, findings
+  2 and 10); kept docs with potential refs in nested tracking from opening (`src/catboat.ts`, finding 7); collapsed
+  `findTwice()` into one grouped scan (`src/assembly-sql.ts`, finding 8). Capped patch ops (256), value depth (32), and
+  cumulative `copy` size (`src/patch.ts`, findings 3 and 13b). Updated `catboat/undo` to skip un-reversible writes via
+  `canReverse()`, spend refused steps (`"that can't be undone any more"` / `"that can't be redone any more"`), replay
+  through `applyWithHooks()` while skipping wrapper `undo` rows in `trail`, spend other members' entries on `remove`,
+  clear removed member/agent-link ledgers, deduplicate `checkMax()`, narrow `isEditable`, drop dead `hidden` /
+  `the-undo[hidden]`, and mount `<the-undo>` in `examples/lists` (`src/{store,trail,undo,the-undo}.ts`, `src/page.css`,
+  `examples/lists/`, findings 5, 6, 9, and 11). Updated `docs/spec.md`, `docs/guide.md`, `src/door.md`, and skill
+  references (findings 4, 10, and 12), expanded the `::part()` structural pseudo-class check in
+  `tests/core/quality.test.ts` (finding 14), and added an addendum explaining deliberate pushbacks (findings 2, 13a,
+  14, and 11's `at`).
+
+- **Review 077 mends (`feedback/077-7100802.md`):**
+  Hid empty `whose` via `hidden` in `<a-step>` (`examples/assemblies/tasks/a-step.js`) and removed the invalid
+  `a-step::part(whose):empty` rule from `tasks.css` (proposed todo 337); added `-webkit-user-select` before
+  `user-select` in `examples/blank/blank.css` (`#start-add`) and `examples/japan/japan.css` (`japan-map::part(tile)`)
+  for Safari/WebKit (proposed todo 338); added a static CSS regression check in `tests/core/quality.test.ts`.
+
+- **Three ideas from outside catboat deferred (`docs/deferred.md`, R):**
+  Recorded, unbuilt, with when to revisit each: a doc drawn in an agent's chat by MCP's Apps extension (the MCP
+  endpoint declares tools alone, so it serves no resource), a passkey as an identity provider the library gives, and a
+  page installed on a phone and sent Web Push through the outbox (todo 25).
+
+- **Per-member undo/redo ledger (`docs/spec.md`, `src/{undo,the-undo,app,assemblies,an-assembly,frame,catboat-doc,browser-modules,assembly-sql,members}.ts`, `src/undo.{sql,rules.sql}`, `src/page.css`, `examples/{blank,lists}/`, `package.json`, `tests/core/undo.test.ts` — todo 300):**
+  Added `catboat/undo` (`undo()`, `attachUndo()`) recording reversible `add`/`edit`/`remove` writes in `catboat_undo`
+  (edits stored as precondition-guarded RFC 6902 patches via `guardedPatch()`), replaying them through the app's own
+  doc triggers in the same transaction on `doc: "undo"` writes (`{"step": "undo" | "redo"}`), and omitting `undo` from
+  `list_docs` while empty. Added `<the-undo>` (`catboat/the-undo`) and `<catboat-doc>.undo()` / `.redo()` with
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y shortcuts outside editable inputs. Wired `undo?: boolean | UndoOptions` on
+  `app()` / `snapshotApp()`, cleared `catboat_undo` on Preview copies while attaching independent undo inside them,
+  and enabled undo in `examples/lists` and `examples/blank`.
+
+- **RFC 6902 JSON Patch writes (`docs/spec.md`, `src/{patch,store,catboat,catboat-doc,thing,mcp,trail,assemblies,browser-modules}.ts`, `src/door.md`, `package.json`, `tests/core/patch.test.ts` — todo 294):**
+  Added zero-dependency `catboat/patch` (`validatePatch`, `applyPatch`, `diffPatch`, `guardedPatch`, `PatchError`,
+  `parsePointer`, `escapePointer`, `deepEqual`) and wired `patch: PatchOp[]` alongside backwards-compatible `fields`
+  merge-patch writes across `DocStore`, `catboat`, WebSocket `/live`, `<catboat-doc>.patch()`, `Thing.patch()`, MCP
+  `edit_thing`, `trail` (recording `op = "edit"`, redacting `/code`, and truncating oversized patch arrays), and
+  `assemblies` (refusing `/approve` and root replacements via `patch`).
+
+- **Holder `{ kind, key }` references (`docs/spec.md`, `src/{attrs,delta,assembly-sql}.ts`, `examples/`, `src/assemblies.md`, `.claude/skills/catboat/reference/`, `tests/core/nested.test.ts` — todo 250):**
+  Allowed parent things to nest children by `{ kind, key }` reference only, resolved in runtime phase 3 (`tops()`) from
+  the doc's own rows (with cycle protection and full backwards compatibility for legacy inline `{ kind, key, fields }`
+  holders). Updated `findTwice()` to detect duplicate differing rows in SQL and run JS `twice()` only on `(who, doc)`
+  pairs carrying inline `"fields":` objects. Updated `northwind`, `dungeon`, `aisles`, `assemblies.md`, and skill
+  references so each child thing is declared once.
+
 - **Review 076 mends (`feedback/076-0d5f215.md`):**
   Checked queued snapshot WS writes by credential (`current(by) === me`) rather than socket membership so closing a
   socket or shutting down (`stop()`) keeps queued writes; skipped post-commit `provider.touch` while draining. Added a

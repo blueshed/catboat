@@ -15,9 +15,11 @@
           "catboat/said": "/_catboat/said.js",
           "catboat/qr": "/_catboat/qr.js",
           "catboat/doc": "/_catboat/doc.js",
+          "catboat/patch": "/_catboat/patch.js",
           "catboat/a-member": "/_catboat/a-member.js",
           "catboat/a-link": "/_catboat/a-link.js",
-          "catboat/the-members": "/_catboat/the-members.js"
+          "catboat/the-members": "/_catboat/the-members.js",
+          "catboat/the-undo": "/_catboat/the-undo.js"
         }
       }
     </script>
@@ -25,6 +27,7 @@
   <body>
     <catboat-doc id="code" doc="code"></catboat-doc>
     <header class="shell">
+      <catboat-doc id="undo" doc="undo"></catboat-doc>
       <button id="assemblies-btn" popovertarget="assemblies-panel"></button>
       <button id="trail-btn" popovertarget="trail-panel" hidden>Trail</button>
       <the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members>

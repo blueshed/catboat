@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import { enforceEncrypted } from "./members.ts";
+import { applyPatch, deepEqual, PatchError, type PatchOp, validatePatch } from "./patch.ts";
 import { seals } from "./seal.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 import { type Invalidation, partQueries, type Touched, touched } from "./touched.ts";
@@ -13,7 +14,15 @@ export type Who = string | number;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
  * its own, whatever an app's `link` says. */
 export const ANYONE = "anyone";
-export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
+export type { PatchOp };
+export { PatchError };
+export type Write = {
+  doc: string;
+  kind: string;
+  key?: string | number | null;
+  fields?: object | null;
+  patch?: PatchOp[];
+};
 
 /** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
 export class No extends Error {}
@@ -294,15 +303,21 @@ export const listIn = (db: Database, me: Who) =>
     .map((d) => d.doc);
 
 /** Programmer-error validation shared by `catboat.write()` and `DocStore.write()`. */
-export function validateWrite({ doc, kind, fields }: Write) {
+export function validateWrite({ doc, kind, key, fields, patch }: Write) {
   if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
+  if (fields !== undefined && patch !== undefined) throw new Error("a write sends fields or patch, not both");
+  if (patch !== undefined) {
+    if (key == null) throw new Error("a patch names the thing's key");
+    validatePatch(patch);
+    return;
+  }
   if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
     throw new Error("fields are a set of named values");
 }
 
-/** True only for deliberate app refusals (`No`, trigger `raise`, or named `CHECK`), never store failures. */
+/** True only for deliberate app refusals (`No`, `PatchError`, trigger `raise`, or named `CHECK`), never store failures. */
 export const isAppRefusal = (e: unknown) => {
-  if (e instanceof No) return true;
+  if (e instanceof No || e instanceof PatchError) return true;
   const { code } = e as { code?: string };
   return code === "SQLITE_CONSTRAINT_TRIGGER" || code === "SQLITE_CONSTRAINT_CHECK";
 };
@@ -311,7 +326,7 @@ export const isAppRefusal = (e: unknown) => {
  * the store's, which name its tables. */
 export function refusal(e: unknown) {
   const { code, message } = e as { code?: string; message: string };
-  if (e instanceof No) return message;
+  if (e instanceof No || e instanceof PatchError) return message;
   if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
   if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
   console.error("a write the app has no words for:", message);
@@ -319,11 +334,24 @@ export function refusal(e: unknown) {
 }
 
 /** Execute one doc write against `view` and return `total_changes()` delta. */
-export function applyWrite(db: Database, view: string, me: Who, { doc, kind, key, fields }: Write) {
+export function applyWrite(db: Database, view: string, me: Who, { doc, kind, key, fields, patch }: Write) {
   const keys = both(key ?? "");
   const at = `who in (?, ?) and doc = ? and kind = ? and key in (?, ?)`;
-  const json = JSON.stringify(fields ?? {});
   const n = totalChanges(db);
+  if (patch != null) {
+    const row = db
+      .query<{ fields: string | null }, [Who, Who, string, string, string | number, string]>(
+        `select '' || json(fields) fields from ${view} where ${at} limit 1`,
+      )
+      .get(...both(me), doc, kind, ...keys);
+    if (!row) return 0;
+    const current = (row.fields ? (JSON.parse(row.fields) ?? {}) : {}) as Record<string, unknown>;
+    const next = applyPatch(current, patch);
+    if (deepEqual(next, current)) return 0;
+    db.run(`update ${view} set fields = ? where ${at}`, [JSON.stringify(next), ...both(me), doc, kind, ...keys]);
+    return totalChanges(db) - n;
+  }
+  const json = JSON.stringify(fields ?? {});
   if (key == null)
     db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0], doc, kind, json]);
   else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
@@ -357,6 +385,37 @@ export function readDoc(db: Database, me: Who, doc: string): { things: Thing[]; 
   if (found.sort) rows.sort((a, b) => first(a.sort, b.sort));
   const json = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
   return { things: tops(json), rev: rev(sum) };
+}
+
+const storeHooks = new WeakMap<SqliteDocStore, { arounds: Around[]; recorders: Recorded[] }>();
+
+/** Run one write through a store's `around` and `recorded` hooks on `db` (optionally skipping caller hooks so
+ * replay in `catboat/undo` doesn't recurse). Must run inside an active transaction when hooks expect rollback. */
+export function applyWithHooks(
+  store: SqliteDocStore,
+  db: Database,
+  me: Who,
+  msg: Write,
+  skipAround?: Around,
+  skipRecorder?: Recorded,
+): number {
+  const view = viewIn(db, msg.doc);
+  if (!view) return 0;
+  const hooks = storeHooks.get(store);
+  const arounds = hooks ? hooks.arounds.filter((f) => f !== skipAround) : [];
+  const recorders = hooks ? hooks.recorders.filter((f) => f !== skipRecorder) : [];
+  let delta = 0;
+  const run = () => {
+    if (!recorders.length) {
+      delta = applyWrite(db, view, me, msg);
+      return;
+    }
+    const done = recorders.map((f) => f(me, msg, db));
+    delta = applyWrite(db, view, me, msg);
+    if (delta > 0) for (const f of done) f?.();
+  };
+  arounds.reduce<() => void>((inner, f) => () => f(me, msg, inner, db), run)();
+  return delta;
 }
 
 /** Execute one write with optional `around` and `recorded` hooks inside the same transaction. Only uses an outer
@@ -590,6 +649,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     writeSync,
     watchDetail: (fn) => void detailWatchers.add(fn),
   });
+  storeHooks.set(store, { arounds, recorders });
   return store;
 }
 
@@ -676,5 +736,6 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     mutate,
   };
   snapshots.set(store, { writeAsync: commitWrite });
+  storeHooks.set(store, { arounds, recorders });
   return store;
 }

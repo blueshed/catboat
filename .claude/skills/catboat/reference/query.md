@@ -102,21 +102,22 @@ union all
 
 ## Nested things
 
-A parent thing lists its children in its fields, as a list of things:
+A parent thing lists its children in its fields by `{ kind, key }` reference:
 
 ```sql
 select u.who, 'products', 'a-category', c.id,
-  json_object('name', c.name, 'products', (select json_group_array(json_object('kind', 'a-product',
-    'key', p.id, 'fields', json(p.fields))) from a_product p where p.category = c.id))
+  json_object('name', c.name, 'products', json((select json_group_array(json_object('kind', 'a-product',
+    'key', p.id)) from product p where p.category = c.id)))
 from us u join category c
 union all
 select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 ```
 
-- Each child thing is a row of the doc too, so a write finds it.
-- Match its own row exactly. Northwind uses one view, `a_product`, for both. If they differ, the page
-  shows whichever came first, and the assembly fails its test.
-- Wrap fields from a subquery in `json(…)`, or they arrive as text.
+- Each child thing is declared once as a row of the doc, so a write finds it and catboat fills its fields into every
+  parent referencing it. Build references from the same rows/keys the child branch emits (`key` types must match — `1`
+  does not match `"1"`). Any reference that matches no row (or cycles, or exceeds the expansion limit) is dropped.
+- Wrap the `json_group_array(…)` subquery in `json(…)`, or it arrives as text.
+- Inline `fields` are still accepted, and must match the child's own row or the assembly fails its test.
 
 ## Speed
 

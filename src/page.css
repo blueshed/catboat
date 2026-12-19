@@ -994,3 +994,42 @@ a-write::part(lines) {
   margin: 0.25rem 0 0;
   font-size: 0.75rem;
 }
+
+/* Per-member undo/redo controls (`catboat/the-undo`). */
+catboat-doc[doc="undo"] {
+  display: contents;
+}
+the-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+}
+the-undo::part(undo),
+the-undo::part(redo) {
+  font: inherit;
+  font-size: 0.85rem;
+  min-block-size: var(--target);
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: Canvas;
+  color: CanvasText;
+  cursor: pointer;
+}
+the-undo::part(undo):disabled,
+the-undo::part(redo):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+the-undo::part(undo):focus-visible,
+the-undo::part(redo):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  the-undo::part(undo),
+  the-undo::part(redo) {
+    min-block-size: 44px;
+  }
+}

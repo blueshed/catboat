@@ -22,8 +22,14 @@ Your link is a member's: you see and may change what that member does, no more.
 A write names the doc it goes through, and the kind of thing.
 
 - `add_thing`: its `fields`, those you know. It is given its key.
-- `edit_thing`: its `key`, and `fields`: only those that change.
+- `edit_thing`: its `key`, and either `fields` (only those that change) or RFC 6902 `patch` ops (including `test`
+  preconditions and exact `null` vs `remove`). A `patch` addresses the thing's own stored fields, with held children
+  represented as `{ kind, key }` references rather than filled-in fields — edit a held child by its own `kind` and `key`.
 - `remove_thing`: its `key`.
+
+Where the app enables undo, `list_docs` includes `undo` while you have steps to undo or redo (one `the-undo` thing
+holding `undo`, `redo`, `last`, and `next`); edit it with `{"step": "undo"}` or `{"step": "redo"}` to step through
+your own ledger.
 
 Each answers what changed in that doc, as `read_doc` shows a thing; a thing that has gone
 has `"fields": null`. A thing moved into another (an item put in an aisle) isn't gone: it is told
@@ -62,3 +68,7 @@ A refusal changes nothing and says why. Never make the same write twice.
 - `<kind> <key> isn't taken away through <doc>`: the same thing is in another doc, and is
   removed there.
 - `nothing changed: it is already so, or those fields are read, not written`.
+- `it changed since you read it`: a patch `test` precondition failed. Read the doc again and rebuild the `test` and
+  change against the current row's own fields.
+- `that can't be undone any more` / `that can't be redone any more`: the top step was blocked (for example, edited by
+  someone else or refused by a rule) and has been removed from your ledger.

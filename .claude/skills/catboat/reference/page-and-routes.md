@@ -66,8 +66,10 @@ route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* wh
 
 ## Writing, and the line of words
 
-- A form writes through its doc: `list.add("an-order", { customer })` to add, or `write(kind, key, fields)` to edit
-  (`null` fields remove).
+- A form writes through its doc: `list.add("an-order", { customer })` to add, `write(kind, key, fields)` to edit
+  (`null` fields remove), or `patch(kind, key, ops)` for RFC 6902 JSON Patch ops (including `test` preconditions and
+  exact `null` vs `remove`). When `catboat/undo` is enabled, `doc.undo()` and `doc.redo()` (or `<catboat-doc doc="undo">`
+  with `catboat/the-undo`) step the member's own undo/redo stack.
 - `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
   refusal's words.
 - A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports

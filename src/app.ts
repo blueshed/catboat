@@ -17,6 +17,7 @@ import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sig
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
 import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./store.ts";
 import { trail as makeTrail, type TrailOptions } from "./trail.ts";
+import { undo as makeUndo, type UndoOptions } from "./undo.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
  * is `foo` unless ROOT_TOKEN says. */
@@ -69,6 +70,8 @@ export type AppOptions = Partial<Options> & {
   signIn?: SignIn;
   /** Audit trail: `true` for defaults, or options (`catboat/trail`). Wired automatically; no separate `serve(s)` needed. */
   trail?: boolean | TrailOptions;
+  /** Per-member undo/redo ledger: `true` for defaults, or options (`catboat/undo`). Wired automatically. */
+  undo?: boolean | UndoOptions;
   /** File storage: a `Store` (`folder(...)` or `Bun.s3`), or `{ store, max, guest, unheld, after }`. Routes are merged
    * into `s.routes`, and `file_path` is added to `/mcp/:token` when `mcp` is enabled. */
   files?: Store | ({ store: Store } & FilesOptions);
@@ -93,11 +96,13 @@ export type AppOptions = Partial<Options> & {
 function wire(
   s: Catboat,
   audited: ReturnType<typeof makeTrail> | undefined,
+  undone: ReturnType<typeof makeUndo> | undefined,
   files: AppOptions["files"],
   mcp: AppOptions["mcp"],
   preview: Preview | undefined,
 ) {
   audited?.serve(s);
+  undone?.serve(s);
   let fileStore: Store | undefined;
   if (files) {
     const { store, ...opts } = "file" in files ? { store: files } : files;
@@ -119,6 +124,7 @@ export function app(
     owner,
     signIn = chosen(),
     trail,
+    undo,
     files,
     mcp,
     preview,
@@ -129,11 +135,12 @@ export function app(
 ) {
   refuseLinkModeOnAccountStore(db, !!signIn);
   const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
-  const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
+  const undone = undo ? makeUndo(db, audited ? audited.sql : sql, undo === true ? {} : undo) : undefined;
+  const remake = members(db, undone ? undone.sql : audited ? audited.sql : sql, { root, secret, owner });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
-  wire(s, audited, files, mcp, preview);
-  return { s, remake, ...(audited && { trail: audited }) };
+  wire(s, audited, undone, files, mcp, preview);
+  return { s, remake, ...(audited && { trail: audited }), ...(undone && { undo: undone }) };
 }
 
 export type SnapshotAppOptions = AppOptions & {
@@ -157,6 +164,7 @@ export async function snapshotApp(
     owner,
     signIn = chosen(),
     trail,
+    undo,
     files,
     mcp,
     preview,
@@ -185,6 +193,7 @@ export async function snapshotApp(
   });
   const store = snapshotDocStore(snap, { secret });
   let audited: ReturnType<typeof makeTrail> | undefined;
+  let undone: ReturnType<typeof makeUndo> | undefined;
   let remake!: ReturnType<typeof members>;
   try {
     await store.mutate((db) => {
@@ -192,7 +201,8 @@ export async function snapshotApp(
       prepare?.(db);
       if (files) fileTables(db);
       audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
-      remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
+      undone = undo ? makeUndo(db, audited ? audited.sql : sql, undo === true ? {} : undo) : undefined;
+      remake = members(db, undone ? undone.sql : audited ? audited.sql : sql, { root, secret, owner });
       if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get())
         db.run(`delete from catboat_present`);
       if (signIn) {
@@ -208,7 +218,7 @@ export async function snapshotApp(
     });
     holder.server = s;
     ready = true;
-    wire(s, audited, files, mcp, preview);
+    wire(s, audited, undone, files, mcp, preview);
   } catch (e) {
     ready = false;
     await snap.release();
@@ -231,7 +241,15 @@ export async function snapshotApp(
       await s.drain();
       await snap.release();
     })());
-  return { s, store, snapshot: snap, remake, stop, ...(audited && { trail: audited }) };
+  return {
+    s,
+    store,
+    snapshot: snap,
+    remake,
+    stop,
+    ...(audited && { trail: audited }),
+    ...(undone && { undo: undone }),
+  };
 }
 
 /** Two servers on one store would each step it forward and sweep its files, and a write through one would never

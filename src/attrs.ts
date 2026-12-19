@@ -21,7 +21,7 @@ export const element = (kind: unknown): kind is string =>
   typeof kind === "string" && /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(kind);
 
 /** A thing held: its kind is an element's (`element`); one whose isn't is JSON text, as any other object is. */
-const isThing = (v: unknown): v is Held =>
+export const isThing = (v: unknown): v is Held =>
   typeof v === "object" && v !== null && element((v as Held).kind) && (v as Held).key != null && "fields" in v;
 
 /** A field that can be a `data-*` attribute: a plain attribute-safe name. */

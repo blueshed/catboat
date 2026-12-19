@@ -82,6 +82,24 @@ test("no source or example stylesheet nests :has() inside :has()", async () => {
   expect(nested).toEqual([]);
 });
 
+test("no stylesheet uses structural pseudo-classes after ::part() or unprefixed user-select", async () => {
+  const issues: string[] = [];
+  for (const rel of [...new Glob("{src,examples}/**/*.css").scanSync(ROOT)].sort()) {
+    const css = (await Bun.file(`${ROOT}${rel}`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of css.matchAll(
+      /::part\([^)]*\)(?::[a-z-]+(?:\([^)]*\))?)*:(?:empty|first-child|last-child|only-child|nth-child|nth-last-child|first-of-type|last-of-type|only-of-type|nth-of-type|nth-last-of-type)\b/g,
+    ))
+      issues.push(`${rel}: invalid selector ${m[0]}`);
+    for (const m of css.matchAll(/\{([^{}]*)\}/g)) {
+      const block = m[1]!;
+      const unprefixed = /(?:^|[;\s])user-select\s*:\s*([^;\s}]+)/.exec(block);
+      if (unprefixed && !new RegExp(`-webkit-user-select\\s*:\\s*${unprefixed[1]!}\\b`).test(block))
+        issues.push(`${rel}: user-select: ${unprefixed[1]!} missing matching -webkit-user-select`);
+    }
+  }
+  expect(issues).toEqual([]);
+});
+
 test("no source or example script calls browser confirm(), alert(), or prompt()", async () => {
   const hits: string[] = [];
   for (const rel of [...new Glob("{src,examples}/**/*.{ts,js}").scanSync(ROOT)].sort()) {

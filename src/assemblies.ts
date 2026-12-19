@@ -49,6 +49,7 @@ import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore } from "./store.ts";
+import { attachUndo, undoOptionsOf } from "./undo.ts";
 
 // In a compiled single binary (`bun build --compile`, todo 293), trial child processes re-exec the binary with
 // CATBOAT_TRIAL=1 and finish here before the server opens its database or binds a port.
@@ -78,7 +79,14 @@ function copy(db: Database, remake: Remake) {
   );
   for (const { name } of kept.all())
     it.run(`update "${name}" set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
-  for (const cleared of ["catboat_trail", "trail_entry", "catboat_session", "catboat_account", "catboat_auth"])
+  for (const cleared of [
+    "catboat_trail",
+    "trail_entry",
+    "catboat_undo",
+    "catboat_session",
+    "catboat_account",
+    "catboat_auth",
+  ])
     if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(cleared))
       it.run(`delete from "${cleared}"`);
   return it;
@@ -329,6 +337,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           .get()!.v;
       s.around((me: Who, w: Write, run: () => void, on: Database) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
+        if (
+          w.patch?.some(
+            (op) => op.op !== "test" && (op.path === "/approve" || op.path.startsWith("/approve/") || op.path === ""),
+          )
+        )
+          throw new No("approve an assembly with fields: { approve: { draft, version } }");
         const fields = (w.fields ?? {}) as Record<string, unknown>;
         if (w.key == null && fields.revert === 1 && !("code" in fields)) {
           if (on.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) {
@@ -530,6 +544,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           const t = catboat(on, undefined, undefined, ({ who, ...thing }) => {
             if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
           });
+          if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
           const active = {
             id: crypto.randomUUID(),
             assembly,

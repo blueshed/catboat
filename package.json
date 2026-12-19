@@ -43,6 +43,7 @@
     "./store": "./src/store.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
+    "./patch": "./src/patch.ts",
     "./google": "./src/google.ts",
     "./sign-in": "./src/sign-in.ts",
     "./doc": "./src/catboat-doc.ts",
@@ -58,6 +59,8 @@
     "./an-assembly": "./src/an-assembly.ts",
     "./trail": "./src/trail.ts",
     "./a-write": "./src/a-write.ts",
+    "./undo": "./src/undo.ts",
+    "./the-undo": "./src/the-undo.ts",
     "./page.css": "./src/page.css",
     "./blank": "./examples/blank/server.ts"
   }

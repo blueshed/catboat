@@ -53,7 +53,9 @@ define(
       // how it's done, said under its name while it is run
       this.$("said-how").textContent = said("how");
       this.$("said-how").setAttribute("part", said("how") ? "said-how some" : "said-how");
-      this.$("whose").textContent = done && said("by") ? `${said("by")}, ${when(said("at"))}` : "";
+      const whose = this.$("whose");
+      whose.textContent = done && said("by") ? `${said("by")}, ${when(said("at"))}` : "";
+      whose.hidden = !whose.textContent;
       // what it waits on, each let go of by its ×
       const needs = this.$("needs");
       needs.replaceChildren(

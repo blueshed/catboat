@@ -139,9 +139,11 @@ function importMapFor(origin: string) {
       "catboat/said": `${origin}/_catboat/said.js`,
       "catboat/qr": `${origin}/_catboat/qr.js`,
       "catboat/doc": `${origin}/_catboat/doc.js`,
+      "catboat/patch": `${origin}/_catboat/patch.js`,
       "catboat/a-member": `${origin}/_catboat/a-member.js`,
       "catboat/a-link": `${origin}/_catboat/a-link.js`,
       "catboat/the-members": `${origin}/_catboat/the-members.js`,
+      "catboat/the-undo": `${origin}/_catboat/the-undo.js`,
     },
   });
   return { json, hash: sha256Base64(json) };
@@ -455,7 +457,7 @@ export class AnAssembly extends Thing {
       `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
       `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
       `<catboat-doc id="code" doc="code"></catboat-doc>` +
-      `<header class="shell"><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
+      `<header class="shell"><catboat-doc id="undo" doc="undo"></catboat-doc><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
       `<p id="no" role="status"></p>` +
       `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`;
     this.#approves[1]!.disabled = true;

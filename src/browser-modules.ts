@@ -8,11 +8,13 @@ import attrs from "./attrs.ts" with { type: "bytes" };
 import catboatDoc from "./catboat-doc.ts" with { type: "bytes" };
 import code from "./code.ts" with { type: "bytes" };
 import frame from "./frame.ts" with { type: "bytes" };
+import patch from "./patch.ts" with { type: "bytes" };
 import qr from "./qr.ts" with { type: "bytes" };
 import relay from "./relay.ts" with { type: "bytes" };
 import route from "./route.ts" with { type: "bytes" };
 import said from "./said.ts" with { type: "bytes" };
 import theMembers from "./the-members.ts" with { type: "bytes" };
+import theUndo from "./the-undo.ts" with { type: "bytes" };
 import thing from "./thing.ts" with { type: "bytes" };
 
 const utf8 = new TextDecoder();
@@ -26,16 +28,29 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/catboat-doc.ts": utf8.decode(catboatDoc),
   "/code.ts": utf8.decode(code),
   "/frame.ts": utf8.decode(frame),
+  "/patch.ts": utf8.decode(patch),
   "/qr.ts": utf8.decode(qr),
   "/relay.ts": utf8.decode(relay),
   "/route.ts": utf8.decode(route),
   "/said.ts": utf8.decode(said),
   "/the-members.ts": utf8.decode(theMembers),
+  "/the-undo.ts": utf8.decode(theUndo),
   "/thing.ts": utf8.decode(thing),
 };
 
 /** Public `catboat/*` modules served under `/_catboat/` and allowed in assemblies. */
-export const PUBLIC_MODULES = ["thing", "route", "said", "qr", "doc", "a-member", "a-link", "the-members"] as const;
+export const PUBLIC_MODULES = [
+  "thing",
+  "route",
+  "said",
+  "qr",
+  "doc",
+  "patch",
+  "a-member",
+  "a-link",
+  "the-members",
+  "the-undo",
+] as const;
 
 const ENTRYPOINTS = [...PUBLIC_MODULES.map((m) => `/${m}.ts`), "/frame.ts"];
 

@@ -3,6 +3,7 @@
 // beside this, and the app's own stylesheet, by their parts.
 
 import type { Asked, CatboatDoc } from "./catboat-doc.ts";
+import type { PatchOp } from "./patch.ts";
 
 /** A kind's display, parsed once and copied into each of its elements. */
 export const template = (html: string) => Object.assign(document.createElement("template"), { innerHTML: html });
@@ -231,6 +232,13 @@ export abstract class Thing extends HTMLElement {
    * isn't (said on it as a `no` too), as the doc it's in answers; in none, "" at once. */
   protected write(fields: Record<string, unknown> | null) {
     const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
+    this.dispatchEvent(asked);
+    return asked.answered ?? Promise.resolve("");
+  }
+
+  /** Ask to apply RFC 6902 JSON Patch ops (including `test` preconditions) to this thing. */
+  protected patch(ops: PatchOp[]) {
+    const asked: Asked = new CustomEvent("write", { detail: ops, bubbles: true });
     this.dispatchEvent(asked);
     return asked.answered ?? Promise.resolve("");
   }

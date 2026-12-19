@@ -42,9 +42,8 @@ export function aisles(lists: string, item: string, again = false, told = "") {
     `${loose}
 union all
 select a.who, 'list/' || x.list, 'an-aisle', x.id, json_object('name', x.name, 'items', json((
-    select json_group_array(json_object('kind', 'an-item', 'key', i.id,
-      'fields', ${aisle})))
-    from (select * from item where aisle = x.id order by id) i)))
+    select json_group_array(json_object('kind', 'an-item', 'key', i.id))
+    from (select id from item where aisle = x.id order by id) i)))
   from asks a join sees s on s.who = a.member join aisle x on x.list = s.list
   -- an aisle is said while it holds something: emptied, it stands by, to be named again
   where exists (select 1 from item where aisle = x.id)`,

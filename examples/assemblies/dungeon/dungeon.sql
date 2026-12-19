@@ -29,12 +29,12 @@ select a.who, p.id, p.x, p.y, json_object('what', p.what, 'name', p.name, 'sprit
   where a.agent or p.member is a.member
     or (not p.unseen and exists (select 1 from sight v where v.member = a.member and v.x = p.x and v.y = p.y));
 
--- The board: each square I see now (`lit`), or have seen, holding what stands on it that I see. An agent sees all.
+-- The board: each square I see now (`lit`), or have seen, referencing what stands on it that I see. An agent sees all.
 create view doc_dungeon (who, doc, kind, key, fields) as
 select a.who, 'dungeon', 'a-square', s.x || ',' || s.y,
     json_object('x', s.x, 'y', s.y, 'ground', s.ground, 'open', s.open, 'locked', s.locked, 'prop', s.prop,
       'lit', a.agent or v.x is not null,
-      'here', json((select json_group_array(json_object('kind', 'a-piece', 'key', p.id, 'fields', json(p.fields)))
+      'here', json((select json_group_array(json_object('kind', 'a-piece', 'key', p.id))
         from shown_piece p where p.who = a.who and p.x = s.x and p.y = s.y)))
   from asks a join square s left join sight v on v.member = a.member and v.x = s.x and v.y = s.y
   where a.agent or v.x is not null or exists (select 1 from seen e where e.member = a.member and e.x = s.x and e.y = s.y)

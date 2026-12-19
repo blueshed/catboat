@@ -8,12 +8,14 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
+import { findTwice } from "../../src/assembly-sql.ts";
+import { tops } from "../../src/delta.ts";
 import { enter, leave } from "../dom.ts";
 
-// a shop: aisles, each holding its items. Every thing is a row of its own, so a write finds it; an aisle says
-// again the items it holds, so they stand inside it, and an item in no aisle stands at the top
-const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'key', i.id,
-  'fields', json_object('text', i.text))) from (select * from item where ${where} order by id) i))`;
+// a shop: aisles referencing their items by `{ kind, key }` (todo 250). Every thing is declared once as a row of its
+// own, so a write finds it; catboat fills each child's fields into its aisle, and an item in no aisle stands at the top
+const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'key', i.id))
+  from (select id from item where ${where} order by id) i))`;
 // what a write to the shop means: on its view, so made again with it
 const rules = `
   create trigger if not exists shop_item instead of update on doc_shop when new.kind = 'an-item'
@@ -111,8 +113,7 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   db.run(`drop view doc_shop`);
   db.run(`create view doc_shop (who, doc, kind, key, fields) as
     select m.id, 'shop', 'a-shelf', s.id, json_object('aisles', json((
-      select json_group_array(json_object('kind', 'an-aisle', 'key', a.id,
-        'fields', json_object('name', a.name, 'items', ${items("aisle = a.id")})))
+      select json_group_array(json_object('kind', 'an-aisle', 'key', a.id))
       from aisle a where a.id = s.aisle)))
     from member m, shelf s
     union all
@@ -411,4 +412,215 @@ test("review 055 finding 7: case-colliding field names deduplicate identically o
   doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: { Title: "A", title: "B" } });
   expect(doc.querySelector(`a-card[key="1"]`)!.getAttribute("data-title")).toBe("B");
   doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: null });
+});
+
+test("todo 250: { kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
+  const { tops } = await import("../../src/delta.ts");
+
+  // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
+  const single = tops(
+    JSON.stringify([
+      { kind: "a-card", key: 1, fields: { lead: { kind: "an-item", key: 1 }, ghost: { kind: "an-item", key: 99 } } },
+      { kind: "a-card", key: 2, fields: { lead: { kind: "an-item", key: 1 }, empty: { kind: "an-item", key: 2 } } },
+      { kind: "an-item", key: 1, fields: { text: "shared" } },
+      { kind: "an-item", key: 1, fields: { text: "shared" } },
+      { kind: "an-item", key: 2, fields: null },
+    ]),
+  );
+  expect(single.nested).toBe(true);
+  expect(single).toEqual([
+    {
+      kind: "a-card",
+      key: 1,
+      fields: { lead: { kind: "an-item", key: 1, fields: { text: "shared" } } },
+    },
+    {
+      kind: "a-card",
+      key: 2,
+      fields: {
+        lead: { kind: "an-item", key: 1, fields: { text: "shared" } },
+        empty: { kind: "an-item", key: 2, fields: null },
+      },
+    },
+  ]);
+
+  // Only an unmatched ref is dropped and leaves `inside` empty so `.nested` is not set.
+  const unmatchedOnly = tops(
+    JSON.stringify([{ kind: "a-card", key: 1, fields: { ref: { kind: "a-ghost", key: 7 } } }]),
+  );
+  expect(unmatchedOnly.nested).toBeUndefined();
+  expect(unmatchedOnly).toEqual([{ kind: "a-card", key: 1, fields: {} }]);
+
+  // Array of refs omits hidden/missing child rows cleanly.
+  const filtered = tops(
+    JSON.stringify([
+      {
+        kind: "an-aisle",
+        key: 1,
+        fields: {
+          items: [
+            { kind: "an-item", key: 1 },
+            { kind: "an-item", key: 404 },
+          ],
+        },
+      },
+      { kind: "an-item", key: 1, fields: { text: "visible" } },
+    ]),
+  );
+  expect(filtered).toEqual([
+    { kind: "an-aisle", key: 1, fields: { items: [{ kind: "an-item", key: 1, fields: { text: "visible" } }] } },
+  ]);
+
+  // Cyclic refs (mutual + self-ref) terminate cleanly without poisoning non-cyclic outer refs.
+  const cyclic = tops(
+    JSON.stringify([
+      { kind: "a-box", key: 1, fields: { next: { kind: "a-box", key: 2 } } },
+      { kind: "a-box", key: 2, fields: { next: { kind: "a-box", key: 1 } } },
+      { kind: "a-box", key: 3, fields: { next: { kind: "a-box", key: 2 } } },
+      { kind: "a-box", key: 4, fields: { self: { kind: "a-box", key: 4 } } },
+    ]),
+  );
+  expect(cyclic.map((t) => [t.kind, t.key])).toEqual([
+    ["a-box", 3],
+    ["a-box", 4],
+  ]);
+  expect((cyclic[0]!.fields!.next as { fields: { next: { fields: object } } }).fields.next.fields).toEqual({});
+
+  // Legacy inline `{ kind, key, fields }` holders (both single and array, plain and containing `{ kind, key }` refs).
+  const legacy = tops(
+    JSON.stringify([
+      {
+        kind: "a-shelf",
+        key: 1,
+        fields: {
+          plain: { kind: "a-note", key: 1, fields: { text: "ok" } },
+          wrap: { kind: "a-box", key: 1, fields: { item: { kind: "an-item", key: 1 } } },
+          list: [
+            { kind: "a-note", key: 2, fields: { text: "inline" } },
+            { kind: "a-box", key: 2, fields: { item: { kind: "an-item", key: 1 } } },
+          ],
+        },
+      },
+      { kind: "an-item", key: 1, fields: { text: "resolved" } },
+    ]),
+  );
+  expect(legacy).toEqual([
+    {
+      kind: "a-shelf",
+      key: 1,
+      fields: {
+        plain: { kind: "a-note", key: 1, fields: { text: "ok" } },
+        wrap: { kind: "a-box", key: 1, fields: { item: { kind: "an-item", key: 1, fields: { text: "resolved" } } } },
+        list: [
+          { kind: "a-note", key: 2, fields: { text: "inline" } },
+          { kind: "a-box", key: 2, fields: { item: { kind: "an-item", key: 1, fields: { text: "resolved" } } } },
+        ],
+      },
+    },
+  ]);
+});
+
+test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
+  const { delta, keep } = await import("../../src/delta.ts");
+  // Duplicate rows where one has SQL NULL fields
+  const db = new Database(":memory:");
+  try {
+    db.run(
+      `create view docs (who, doc, kind, key, fields) as
+       select 1, 'd', 'a-card', 1, null
+       union all
+       select 1, 'd', 'a-card', 1, '{"a":1}'`,
+    );
+    expect(findTwice(db)).toBe("a-card 1 is said twice in d, differently");
+    // Single-pass inline check fetches rows via doc_* view when present and via docs when absent
+    db.run(`drop view docs;
+      create view doc_d (who, doc, kind, key, fields) as
+        select 1, 'd', 'a-card', 1, '{"child":{"kind":"an-item","key":1,"fields":{"x":1}}}'
+        union all
+        select 1, 'd', 'an-item', 1, '{"x":2}';
+      create view docs (who, doc, kind, key, fields) as select * from doc_d;`);
+    expect(findTwice(db)).toBe("an-item 1 is said twice in d, differently");
+    db.run(`drop view docs;
+      create view docs (who, doc, kind, key, fields) as
+        select 1, 'other', 'a-card', 1, '{"child":{"kind":"an-item","key":1,"fields":{"x":1}}}'
+        union all
+        select 1, 'other', 'an-item', 1, null;`);
+    expect(findTwice(db)).toBe("an-item 1 is said twice in other, differently");
+  } finally {
+    db.close();
+  }
+
+  // Depth-21 diamond DAG stays bounded by node budget (no exponential JSON blowup)
+  const dag = Array.from({ length: 22 }, (_, i) => ({
+    kind: "a-node",
+    key: i,
+    fields: i < 21 ? { l: { kind: "a-node", key: i + 1 }, r: { kind: "a-node", key: i + 1 } } : { leaf: 1 },
+  }));
+  const t0 = performance.now();
+  const root = tops(JSON.stringify(dag));
+  expect(performance.now() - t0).toBeLessThan(100);
+  expect(JSON.stringify(root).length).toBeLessThan(1_000_000);
+  expect(root[0]!.key).toBe(0);
+
+  // Cyclic 20-row diamond terminates fast under node budget
+  const cycDag = Array.from({ length: 20 }, (_, i) => ({
+    kind: "a-node",
+    key: i,
+    fields: { l: { kind: "a-node", key: (i + 1) % 20 }, r: { kind: "a-node", key: (i + 1) % 20 } },
+  }));
+  const t1 = performance.now();
+  const cycRoot = tops(JSON.stringify(cycDag));
+  expect(performance.now() - t1).toBeLessThan(100);
+  expect(cycRoot.length).toBeGreaterThan(0);
+
+  // 10,000-row plain chain completes in both tops() and delta() without RangeError
+  const chain = JSON.stringify(
+    Array.from({ length: 10_000 }, (_, i) => ({
+      kind: "a-link",
+      key: i,
+      fields: i < 9_999 ? { next: { kind: "a-link", key: i + 1 } } : { leaf: 1 },
+    })),
+  );
+  const chainTop = tops(chain);
+  expect(chainTop.length).toBeGreaterThan(1);
+  const [said] = delta(keep(chainTop), chain, "rev1");
+  expect(said).toEqual([]);
+
+  // All-unmatched array refs and self-cyclic array refs become []
+  const kept = tops(
+    JSON.stringify([
+      { kind: "a-box", key: 1, fields: { ghosts: [{ kind: "a-ghost", key: 7 }], self: [{ kind: "a-box", key: 1 }] } },
+    ]),
+  );
+  expect(kept).toEqual([{ kind: "a-box", key: 1, fields: { ghosts: [], self: [] } }]);
+
+  // Doc opening with an unmatched ref stays in nested tracking so a later-appearing child nests immediately
+  const mdb = new Database(":memory:");
+  mdb.run(`create table card (id integer primary key, child integer);
+    create table item (id integer primary key, text text not null);
+    insert into card (id, child) values (1, 9);`);
+  members(
+    mdb,
+    `create view doc_board (who, doc, kind, key, fields) as
+       select 1, 'board', 'a-card', c.id, json_object('item', json_object('kind', 'an-item', 'key', c.child)) from card c
+       union all
+       select 1, 'board', 'an-item', i.id, json_object('text', i.text) from item i;
+     create trigger add_item instead of insert on doc_board when new.kind = 'an-item' begin
+       insert into item (id, text) values (9, new.fields ->> 'text');
+     end;`,
+    { root: "foo" },
+  );
+  const bs = catboat(mdb);
+  expect(bs.open(1, "board")).toEqual([{ kind: "a-card", key: 1, fields: {} }]);
+  const told = bs.write(1, { doc: "board", kind: "an-item", fields: { text: "Milk" } });
+  expect(told).toMatchObject([
+    {
+      who: 1,
+      doc: "board",
+      kind: "a-card",
+      key: 1,
+      fields: { item: { kind: "an-item", key: 9, fields: { text: "Milk" } } },
+    },
+  ]);
+  mdb.close();
 });

@@ -698,7 +698,7 @@ test("a socket is held to what a page may send", async () => {
   db.run(`create table empty_ok (id integer primary key, note text default 'added');
     create view doc_empty (who, doc, kind, key, fields) as select 1, 'empty', 'an-entry', id, json_object('note', note) from empty_ok;
     create trigger add_empty instead of insert on doc_empty begin insert into empty_ok (note) values ('added'); end;`);
-  const badShape = "a write names doc, kind and fields (and key when editing or deleting)";
+  const badShape = "a write names doc, kind and fields or patch (and key when editing or deleting)";
   for (const bad of [
     { doc: "empty", kind: "an-entry", id: 1, body: { note: "edit" } },
     { doc: "empty", kind: "an-entry", id: 1 },
@@ -799,6 +799,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { name: "an item may hold a file" },
     { name: "an item's file points at catboat_file" },
     { name: "lists tables" },
+    { name: "catboat's undo table" },
     { name: "links are kept in member_link" },
     { name: "catboat's own member tables are catboat_*" },
     { name: "catboat's member tables" },
@@ -1290,7 +1291,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   // no link or a link that opens nothing gets the bare shell
   for (const link of [undefined, "nobody"]) {
     const { html } = await get(link);
-    expect(revs(html)).toEqual({ lists: null, members: null, list: null });
+    expect(revs(html)).toEqual({ lists: null, members: null, list: null, undo: null });
     expect(html).not.toContain("<a-list");
     expect(html).not.toContain("<a-member");
   }

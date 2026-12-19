@@ -66,13 +66,14 @@ There is one `instructions` doc, and an assembly that adds words writes `instruc
 yours, or replace the one of your name. Never write it from what `read_doc` of `instructions` answers you: a word
 hidden from you would be lost.
 
-A parent thing can nest children, and its element renders theirs: a field that is a thing (`kind`, `key`, `fields`) or a
-list of them is rendered as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
-parent builds them with `json_object('kind', 'an-item', 'key', i.id, 'fields', json_object(…))` inside
-`json_group_array`, wrapped in `json(…)` when it comes from a subquery. Every child thing is still a row of the doc of
-its own, so a write finds it; the page shows at its top level only things no parent nests. A child must match its own
-row, or the assembly fails on the copy. Its element shows its children with a `<slot>` in its display, as
-`an-aisle`'s `<slot>` does; without one, they are there and not seen.
+A parent thing can nest children, and its element renders theirs: a field that is a child reference (`kind`, `key`) or a
+list of them is resolved from that child's own row in the doc and rendered as children, in order; any other object or
+list (or an unmatched reference) is an attribute of its JSON text. In SQL, a parent builds references with
+`json_object('kind', 'an-item', 'key', i.id)` inside `json_group_array`, wrapped in `json(…)` when it comes from a
+subquery. Every child thing is declared once as a row of the doc of its own, so a write finds it; the page shows at its
+top level only things no parent nests. (Legacy inline `fields` are still accepted, and must match the child's own row
+or the assembly fails on the copy.) Its element shows its children with a `<slot>` in its display, as `an-aisle`'s
+`<slot>` does; without one, they are there and not seen.
 
 Members need no web component of the app's: the page has them as an avatar at the top right, with where to
 invite and make a link for an agent. To have them elsewhere, put `<the-members as="avatar">`,

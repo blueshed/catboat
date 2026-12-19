@@ -16,6 +16,7 @@ import {
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, type Store } from "./files.ts";
+import type { PatchOp } from "./patch.ts";
 import { FencedError } from "./snapshot.ts";
 import { RevokedError } from "./store.ts";
 
@@ -34,6 +35,21 @@ const doc = { type: "string", description: "the doc's name, as list_docs gives i
 const kind = { type: "string", description: "the kind of thing, as read_doc shows it" };
 const key = { type: ["integer", "string"], description: "the thing's key, as read_doc shows it" };
 const fields = { type: "object", description: "the thing's fields" };
+const patch = {
+  type: "array",
+  description:
+    "RFC 6902 JSON Patch ops (add, remove, replace, move, copy, test) for atomic preconditions and exact null vs remove",
+  items: {
+    type: "object",
+    properties: {
+      op: { type: "string", enum: ["add", "remove", "replace", "move", "copy", "test"] },
+      path: { type: "string", description: "RFC 6901 JSON Pointer" },
+      value: { description: "required for add, replace, and test" },
+      from: { type: "string", description: "RFC 6901 JSON Pointer source for move and copy" },
+    },
+    required: ["op", "path"],
+  },
+};
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 const CLOSED = { openWorldHint: false } as const;
@@ -106,13 +122,17 @@ const TOOLS = [
     CLOSED,
     WRITE_THINGS_SCHEMA,
   ),
-  tool(
-    "edit_thing",
-    "Change some of a thing's fields. Answers what changed there.",
-    { doc, kind, key, fields },
-    CLOSED,
-    WRITE_THINGS_SCHEMA,
-  ),
+  {
+    name: "edit_thing",
+    description: "Change some of a thing's fields (or apply RFC 6902 patch ops). Answers what changed there.",
+    inputSchema: {
+      type: "object",
+      properties: { doc, kind, key, fields, patch },
+      required: ["doc", "kind", "key"],
+    },
+    outputSchema: WRITE_THINGS_SCHEMA,
+    annotations: CLOSED,
+  },
   tool(
     "remove_thing",
     "Take a thing out of a doc. Answers what changed there.",
@@ -277,15 +297,27 @@ export function mcp(
     if (name === "read_doc") return s.read(me, a.doc);
     // the doc is open for the length of the write, so it answers what changed in it
     const things = s.open(me, a.doc);
+    let msg: Write;
+    if (name === "edit_thing") {
+      const hasFields = Object.hasOwn(a, "fields");
+      const hasPatch = Object.hasOwn(a, "patch");
+      if (hasFields === hasPatch) throw new Error("edit_thing needs fields or patch");
+      if (hasPatch) {
+        if (!Array.isArray(a.patch)) throw new Error("edit_thing patch must be an array");
+      } else if (a.fields === null || typeof a.fields !== "object" || Array.isArray(a.fields)) {
+        throw new Error("edit_thing fields must be an object");
+      }
+      msg = {
+        doc: a.doc,
+        kind: a.kind as string,
+        key: a.key as string | number,
+        ...(hasPatch ? { patch: a.patch as PatchOp[] } : { fields: a.fields as object }),
+      };
+    } else {
+      msg = Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write;
+    }
     try {
-      return (
-        await s.writeAsync(
-          me,
-          Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write,
-          undefined,
-          () => s.who(link, true) === me,
-        )
-      )
+      return (await s.writeAsync(me, msg, undefined, () => s.who(link, true) === me))
         .filter((t) => t.who === me && t.doc === a.doc)
         .map(({ kind, key, fields }) => ({ kind, key, fields }));
     } catch (e) {

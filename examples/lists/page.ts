@@ -8,6 +8,7 @@ import "./components/an-item.ts";
 import "./components/a-share.ts";
 import "catboat/a-member";
 import "catboat/a-link";
+import "catboat/the-undo";
 import type { CatboatDoc } from "catboat/doc";
 import { route } from "catboat/route";
 import { sent, text } from "catboat/thing";

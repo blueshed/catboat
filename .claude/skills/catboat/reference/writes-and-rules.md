@@ -18,9 +18,11 @@ Never parse a who: join `asks (who, member, agent)` (`(select member from asks w
 for an agent).
 
 - **Add**: no key. `new.fields` is the fields given.
-- **Edit**: a key and some fields. `new.fields` is the thing's old fields with those merged in (`json_patch`).
-  Read every field from `new.fields`, and compare it with `old.fields`. A field given as `null` is taken out, so
-  `new.fields ->> 'note'` is null. The thing's key is `old.key`.
+- **Edit**: a key and either `fields` or an RFC 6902 `patch`. For `fields`, `new.fields` is the thing's old fields with
+  those merged in (`json_patch`); a field given as `null` is taken out, so `new.fields ->> 'note'` is null. For `patch`,
+  catboat applies the ops atomically to the stored row's fields before updating the view, so `new.fields` is the complete
+  patched object (where `replace` with `null` keeps the key with JSON `null`, distinct from `remove`). Read every field
+  from `new.fields`, and compare it with `old.fields`. The thing's key is `old.key`.
 - **Remove**: a key and no fields.
 
 An edit or a removal finds only a row the writer can read. An add has no row to find, so its trigger must check

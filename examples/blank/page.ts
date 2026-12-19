@@ -10,6 +10,7 @@ import "catboat/an-assembly";
 import "catboat/a-write";
 // who's in, and the rows an app's page has of them, as lists' are
 import "catboat/the-members";
+import "catboat/the-undo";
 
 const $ = (id: string) => document.getElementById(id)!;
 

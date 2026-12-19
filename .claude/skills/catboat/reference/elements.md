@@ -85,8 +85,9 @@ define("a-sum", ASum);
 
 ## Writing, and asking first
 
-- An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields, and
-  `this.write(null)` asks it to take it away. A nested child writes in place, by its own kind and key. It
+- An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields,
+  `this.patch([{ op: "test", path: "/status", value: "open" }, { op: "replace", path: "/qty", value: 20 }])` sends RFC
+  6902 ops with preconditions, and `this.write(null)` asks it to take it away. A nested child writes in place, by its own kind and key. It
   answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
   back what it showed. `sent(write, field)` (`catboat/thing`) clears an input once done and keeps it on refusal.
 - `drop(label, sure)` and `asks(question, sure)` (`catboat/thing`) are HTML, put in the display's template.
@@ -102,6 +103,8 @@ define("a-sum", ASum);
 - `icon(PERSON, part, label)` and `icon(AGENT, …)` render person/agent icons. `CLIP` is a paperclip for files, `COPY` two sheets for copy buttons.
 - `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
   to be scanned from the screen or printed.
+- `<the-undo>` (`catboat/the-undo`) renders Undo/Redo buttons for `<catboat-doc doc="undo">` (hidden while both stacks
+  are empty) and binds Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside editable inputs.
 
 ## What the person may do
 

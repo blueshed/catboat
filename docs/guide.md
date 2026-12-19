@@ -76,8 +76,11 @@ only its table, is deferred (`docs/deferred.md`, A, 12).
 
 ### Things in things
 
-A field that holds a nested thing (`{ kind, key, fields }`) or a list of things is rendered as child elements
-inside its parent's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a child between a
+A parent row names each child it holds by `{ kind, key }` reference (matching the child row's key type), and the child
+is declared once as a row of the doc in its own right so writes stay flat by `(doc, kind, key)`. Phase 3 (`tops()`)
+resolves references from the doc's rows (with depth/node caps so shared or cyclic links stay bounded; unmatched
+references are dropped), and the filled children render inside the parent's `<slot>`. Legacy inline
+`{ kind, key, fields }` children remain accepted and must match their row. Moving a child between a
 parent and the doc's top level moves the existing DOM element in place, and editing a nested child sends
 only that thing (`held: 1`) without re-sending its parent. A new top-level thing says what it comes `after`
 there (`null`: first), as the doc's JSON orders them, unless it is last. Keep non-thing JSON objects
@@ -87,14 +90,14 @@ as nested child things.
 
 ```mermaid
 flowchart LR
-  subgraph SQL["Doc SQL view (flat rows + nested JSON)"]
+  subgraph SQL["Doc SQL view (flat rows + references)"]
     R1["Row: an-item 1 (milk)"]
     R2["Row: an-item 2 (matches)"]
-    R3["Row: an-aisle 1 (dairy)\nfields.items = [ {kind:'an-item', key:1, fields:...} ]"]
+    R3["Row: an-aisle 1 (dairy)\nfields.items = [ {kind:'an-item', key:1} ]"]
   end
 
   subgraph Diff["Server diff"]
-    Tops["Top level: exclude held things\n-> [an-aisle 1, an-item 2]"]
+    Tops["Resolve refs & exclude held things\n-> [an-aisle 1, an-item 2]"]
     Flat["Diff each thing once\nby (kind, key) at any depth"]
   end
 
@@ -600,6 +603,39 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
   exist and only to auditors; assembly test copies start with an empty `catboat_trail`. Starting an existing database
   without `TRAIL=1` drops the `trail` views and stops recording while keeping existing `catboat_trail` rows intact
   (unswept while off, and visible again if `TRAIL=1` is turned back on).
+
+## JSON Patch writes
+
+`catboat/patch` provides pure, zero-dependency RFC 6902 validation and atomic application (`validatePatch`,
+`applyPatch`, `diffPatch`, `guardedPatch`, `PatchError`, `parsePointer`, `escapePointer`, `deepEqual`) shared by
+`catboat/store`, `catboat/mcp`, `catboat/trail`, and browser elements.
+
+- An edit sends either `fields` (merged with `json_patch`) or `patch` (an array of `add`, `remove`, `replace`, `move`,
+  `copy`, or `test` ops), never both — from a component (`this.patch(ops)`), `<catboat-doc>.patch(kind, key, ops)`,
+  WebSocket `/live`, `DocStore.write()`, or MCP `edit_thing`.
+- A patch applies to the thing's own **stored row** fields (where held children are `{ kind, key }` references, not
+  filled-in children). Edit a held child by its own `kind` and `key`.
+- Failed `test` ops refuse with `"it changed since you read it"` without writing anything; `replace` with `null` stays
+  distinct from `remove`. Ops are capped at 256 per patch, value nesting at 32, and cumulative `copy` size at 1 MiB.
+
+## Undo and redo
+
+`catboat/undo` adds a per-member undo/redo ledger backed by `catboat_undo` and precondition-guarded RFC 6902 patches:
+
+```ts
+const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: ["reports"] }
+```
+
+- **Capture:** Records reversible `add`, `edit`, and `remove` writes whose doc view has a matching `instead of` trigger
+  to reverse them (skipping `undo`, `trail`, `assemblies`, `code`, `members`, plus any `skip` roots). A committed
+  `remove` spends other members' steps on that key; removing a member or agent link deletes their ledger rows.
+- **Replay:** Writing `{"step": "undo"}` or `{"step": "redo"}` to `doc: "undo"` (`kind: "the-undo"`) replays the top
+  step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
+  target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers
+  `"that can't be undone any more"` / `"that can't be redone any more"`.
+- **On the page:** `doc_undo` exposes `{ undo, redo, last, next }` only while the member has history (omitted from
+  `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for
+  Undo/Redo buttons plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.
 
 ## The MCP endpoint
 

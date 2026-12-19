@@ -32,26 +32,38 @@ export type TrailOptions = {
 
 type Hand = { by: number | null; by_name: string | null; via: string | null };
 
-/** How a write's `fields` are kept: an assembly's `code` is summarized as its file names (the code itself is already
- * in `catboat_assembly_code`), and anything past `maxFields` bytes is kept by its size and keys. */
+/** How a write's `fields` are kept: an assembly's `code` is summarized as its file names (or `"[code]"` for individual
+ * file patch ops; the code itself is already in `catboat_assembly_code`), and anything past `maxFields` bytes is kept
+ * by its size and keys (or op count for patch arrays). */
 function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
-  if (w.fields == null) return null;
+  const raw = w.patch ?? w.fields;
+  if (raw == null) return null;
   const given = redact ? redact(w) : undefined;
   if (given === null) return null;
-  let body: object = given ?? w.fields;
-  if (
-    given === undefined &&
-    w.doc === "assemblies" &&
-    w.kind === "an-assembly" &&
-    "code" in body &&
-    body.code &&
-    typeof body.code === "object" &&
-    !Array.isArray(body.code)
-  )
-    body = { ...body, code: Object.keys(body.code) };
+  let body: object = given ?? raw;
+  const summarizeCode = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : "[code]");
+  const isAssembly = given === undefined && w.doc === "assemblies" && w.kind === "an-assembly";
+  if (isAssembly && Array.isArray(body)) {
+    body = body.map((op) => {
+      const step = op as { path: string; value?: unknown };
+      if (!("value" in step)) return step;
+      if (step.path === "" && step.value && typeof step.value === "object" && !Array.isArray(step.value)) {
+        const obj = step.value as Record<string, unknown>;
+        return "code" in obj ? { ...step, value: { ...obj, code: summarizeCode(obj.code) } } : step;
+      }
+      if (step.path === "/code") return { ...step, value: summarizeCode(step.value) };
+      if (step.path.startsWith("/code/")) return { ...step, value: "[code]" };
+      return step;
+    });
+  } else if (isAssembly && "code" in body) {
+    body = { ...body, code: summarizeCode(body.code) };
+  }
   const text = JSON.stringify(body);
   const bytes = Buffer.byteLength(text);
-  if (bytes > maxFields) return JSON.stringify({ _truncated: true, bytes, keys: Object.keys(body) });
+  if (bytes > maxFields)
+    return Array.isArray(body)
+      ? JSON.stringify({ _truncated: true, bytes, ops: body.length })
+      : JSON.stringify({ _truncated: true, bytes, keys: Object.keys(body) });
   return text;
 }
 
@@ -181,10 +193,11 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
         return q;
       };
       s.recorded((me, w, on) => {
+        if (w.doc === "undo" && w.kind === "the-undo") return;
         const who = hand(me, on);
         const put = queriesOn(on).put;
         const key = w.key;
-        const op = key == null ? "add" : w.fields == null ? "remove" : "edit";
+        const op = key == null ? "add" : w.fields == null && w.patch == null ? "remove" : "edit";
         const fields = kept(w, maxFields, redact);
         if (key != null) return () => put.run(String(me), who.by, who.by_name, who.via, op, w.doc, w.kind, key, fields);
         const ask = keysFor(on, w.doc);

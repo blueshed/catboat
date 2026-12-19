@@ -43,7 +43,7 @@ const BESIDE_NOTE: Record<string, string> = {
   who: "gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY",
   door: "enters 2, 3 (read) & 8 (write) · stateless MCP at /mcp/:token",
   files: "reads 2 (who / anyone) · file:<sha256>.<ext> in folder or Bun.s3",
-  trail: "hooks 8 tx · optional write audit log (doc trail, auditors)",
+  trail: "hooks 8 tx · optional audit trail (trail) & per-member undo/redo",
   routes: "drives 1 · maps URL paths to docs & <*-page> elements",
   apps: "static examples, blank template, verify gate & deploys",
 };

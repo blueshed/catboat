@@ -147,11 +147,11 @@ select * from (
 );
 
 create view doc_products (who, doc, kind, key, fields) as
--- products: each category holding its products, and each product as a row of its own, so a write finds it
+-- products: each category referencing its products, and each product as a row of its own (todo 250)
 select u.who, 'products', 'a-category', c.id,
   json_object('name', c.name, 'description', c.description, 'mine', u.boss,
-    'products', json((select json_group_array(json_object('kind', 'a-product', 'key', p.id, 'fields', json(p.fields)))
-      from a_product p where p.category = c.id)))
+    'products', json((select json_group_array(json_object('kind', 'a-product', 'key', p.id))
+      from product p where p.category = c.id)))
 from us u join category c
 union all
 select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p;

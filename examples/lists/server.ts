@@ -62,7 +62,7 @@ export function lists(
   step("lists tables", () => {
     db.run(tables);
   });
-  const { s } = app(db, sql, { root, secret, files: store, mcp: words });
+  const { s } = app(db, sql, { root, secret, undo: true, files: store, mcp: words });
 
   const server = Bun.serve({
     port,

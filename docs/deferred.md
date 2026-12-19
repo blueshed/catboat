@@ -420,3 +420,38 @@ Patterns deliberately avoided:
 - **Query-shape-specific SQLite micro-optimisations:** tied to one ownership/table shape and work against a uniform snapshot → SQLite → Postgres progression ([store-contract.md](store-contract.md)).
 
 **When:** revisiting `todo 294` (outgoing/incoming patch shape) or adding a backend-independent semantic element layer.
+
+---
+
+# Addendum (19 Dec 2026): three ideas from outside catboat
+
+## R. A doc drawn in an agent's chat, a passkey, and a page kept on a phone
+
+1. **A doc drawn where its agent talks (MCP Apps).** MCP's first official extension, `io.modelcontextprotocol/ui`,
+   lets a tool name a page of its own (`_meta.ui.resourceUri`, a `ui://` resource served as
+   `text/html;profile=mcp-app`). A client that takes the extension draws that page in a sandboxed frame beside the
+   chat. The page talks to the client by `postMessage` in MCP's JSON-RPC: it may call the server's tools, and the
+   client hands it each tool result as it comes. The MCP endpoint declares tools alone (`capabilities: { tools: {} }`,
+   `src/mcp.ts`) and keeps no session, so it serves no resource. What such a page would show is already the
+   library's: a doc filled on the server and drawn by its web components, in a frame of no origin of its own, as the
+   preview frame is (`src/frame.ts`). So `read_doc` could answer with the doc as the agent's link may see it, and what is
+   written from it would go through `add_thing`, `edit_thing` and `remove_thing` under the same triggers. Not known:
+   whether the frame may hold a websocket to the server (`_meta.ui.csp` names the origins it may reach) or must be
+   told each change by the client, and which clients draw it (Claude on the web and on the desktop did at its launch,
+   26 Jan 2026). The extension: [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview).
+2. **A passkey for each member.** A sign-in link is who someone is, and the identity providers built are accounts
+   elsewhere (L). A passkey would be an identity provider the library gives, as it gives `catboat/google`: kept on the
+   member's own device and bound to them when their invitation is opened, with no account at another service. The
+   browser gives a new passkey's public key ready for WebCrypto (`getPublicKey()`), and Bun's WebCrypto checks each
+   signature, so nothing is added to run it. `docs/sign-in.md` weighs passkeys first if local accounts are added.
+3. **A page kept on a phone, and told when it is someone's turn.** No page has a web app manifest or a service
+   worker, so none is installed on a phone's home screen, and nothing reaches a person whose page is closed. Web Push
+   would: the browser gives a subscription, the store keeps it for its member, and the server signs (VAPID, RFC 8292)
+   and encrypts (RFC 8291) each message with WebCrypto alone, for the browser's push service to carry. Sending one is
+   a call out over the network, so it is the outbox's (the addendum on side effects, todo 25): a write records that
+   someone is to be told, and a worker sends it. On an iPhone, a page is sent pushes only once it is on the home
+   screen.
+
+**When:** 1 is to be the next of the three made a todo. 2, when an app's people have no Google or Microsoft account,
+or a link alone is too little for them (L). 3, when people wait on each other from their phones (the task wall, the
+dungeon), or the outbox (todo 25) is built.

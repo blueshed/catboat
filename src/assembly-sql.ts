@@ -3,13 +3,14 @@
 // same rules.
 import { Database } from "bun:sqlite";
 
-import { type Held, twice as said } from "./attrs.ts";
+import { twice as said } from "./attrs.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
 import { plain, seals } from "./seal.ts";
 import { begins, past, remade, remadeHead, statementKind, statements, unquote } from "./sql.ts";
+import { viewIn } from "./store.ts";
 import { health } from "./touched.ts";
 
 export type Task = {
@@ -27,7 +28,7 @@ export type Outcome = { words: string; fails: 0 | 1 };
 const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savepoint", "release", "pragma"];
 
 /** Built-in doc views omitted from trial query-health prose unless an assembly changes them (todo 270). */
-const BUILTIN_DOCS = new Set(["doc_assemblies", "doc_code", "doc_members", "doc_trail"]);
+const BUILTIN_DOCS = new Set(["doc_assemblies", "doc_code", "doc_members", "doc_trail", "doc_undo"]);
 
 /** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of `BARRED`,
  * or a comment is left open, which would take in what is run after it. */
@@ -110,21 +111,44 @@ export function checkGuards(on: Database) {
 }
 
 /** Words for a thing a doc says twice, differently, as anyone sees it (`twice`); or nothing. When `redact` is true
- * (in a trial), hides any kind or doc name not present in the SQL. */
+ * (in a trial), hides any kind or doc name not present in the SQL. One grouped scan checks both duplicate rows and
+ * legacy inline `"fields":` objects, fetching rows only for flagged `(who, doc)` pairs (todo 250). */
 export function findTwice(on: Database, redact = false) {
-  const all = on
-    .query<{ doc: string; things: string }, []>(
-      `select doc, json_group_array(json_object('kind', kind, 'key', key, 'fields', json(fields))) things
-       from docs group by who, doc`,
-    )
-    .all();
-  for (const { doc, things } of all) {
-    const t = said(JSON.parse(things) as Held[]);
-    if (!t) continue;
-    if (!redact) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
+  const format = (doc: string, kind: string, key: string | number) => {
+    if (!redact) return `${kind} ${key} is said twice in ${doc}, differently`;
     const view = viewOf(doc);
     const there = on.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
-    return `${written(on, t.kind) ? t.kind : "a thing"} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
+    return `${written(on, kind) ? kind : "a thing"} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
+  };
+  const hits = on
+    .query<{ who: string | number; doc: string; kind: string; key: string | number; dup: number; inline: number }, []>(
+      `select who, doc, kind, key,
+              count(distinct coalesce(json(fields), 'null')) > 1 as dup,
+              max(json(fields) like '%"fields":%') as inline
+       from docs
+       group by who, doc, kind, key
+       having dup or inline`,
+    )
+    .all();
+  const dup = hits.find((h) => h.dup);
+  if (dup) return format(dup.doc, dup.kind, dup.key);
+  const inlineDocs = new Map<string, [string | number, string]>();
+  for (const h of hits) inlineDocs.set(JSON.stringify([h.who, h.doc]), [h.who, h.doc]);
+  for (const [who, doc] of inlineDocs.values()) {
+    const view = viewIn(on, doc);
+    const table = view ? `"${view}"` : "docs";
+    const things = on
+      .query<{ kind: string; key: string | number; fields: string | null }, [string | number, string]>(
+        `select kind, key, '' || json(fields) fields from ${table} where who = ? and doc = ?`,
+      )
+      .all(who, doc)
+      .map((r) => ({
+        kind: r.kind,
+        key: r.key,
+        fields: r.fields ? (JSON.parse(r.fields) as Record<string, unknown>) : null,
+      }));
+    const t = said(things);
+    if (t) return format(doc, t.kind, t.key);
   }
 }
 

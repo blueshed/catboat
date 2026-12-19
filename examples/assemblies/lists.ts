@@ -31,7 +31,7 @@ export async function written() {
     "home-page",
     html
       .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
-      .replace(/\n\s*<catboat-doc\s+id="members"[^>]*><\/catboat-doc>/, "")
+      .replace(/\n\s*<catboat-doc\s+id="(?:members|undo)"[^>]*><\/catboat-doc>/g, "")
       .replace(/\n\s*<form>\s*<input\s+id="new-(?:member|link)"[\s\S]*?<\/form>/g, "")
       .trim(),
     (await js("page.ts")).replace(/^adds\("new-(member|link)".*\n?/gm, "").trim(),

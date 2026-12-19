@@ -17,6 +17,7 @@ export type BlankOptions = {
   store?: Store;
   writer?: string;
   trail?: boolean;
+  undo?: boolean;
   max?: number;
   signIn?: SignIn;
 };
@@ -34,6 +35,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     store = folder(process.env.FILES ?? `${defaultDir()}/files`),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
+    undo = true,
     max,
     signIn,
   } = options ?? {};
@@ -49,6 +51,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     root,
     signIn,
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
+    undo,
     files: { store, max },
     mcp: a.words,
     preview: a.preview,

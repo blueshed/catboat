@@ -168,3 +168,14 @@ an-item::part(toggle) {
     margin-block-end: 1.5rem;
   }
 }
+
+/* Undo/redo controls sit at the top right while the member has history; leave top breathing room so rows stay clear. */
+body:has(> #undo > the-undo) {
+  padding-block-start: calc(3.25rem + env(safe-area-inset-top, 0px));
+}
+body > #undo > the-undo {
+  position: fixed;
+  inset-block-start: calc(0.75rem + env(safe-area-inset-top, 0px));
+  inset-inline-end: max(1rem, env(safe-area-inset-right, 0px));
+  z-index: 9;
+}

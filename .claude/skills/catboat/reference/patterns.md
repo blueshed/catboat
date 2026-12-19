@@ -15,9 +15,9 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
 
 ## A board is nested things
 
-- Each square is a parent thing, with its children in a field (`'here'`,
-  `json_group_array(json_object('kind', 'a-piece', 'key', p.id, 'fields', …))`). Each piece is a row of the doc of
-  its own too, matching its nested copy ([The query](query.md), Nested things).
+- Each square is a parent thing, referencing its children in a field (`'here'`,
+  `json_group_array(json_object('kind', 'a-piece', 'key', p.id))`). Each piece is declared once as a row of the doc,
+  and catboat fills its fields into the square ([The query](query.md), Nested things).
 - Each kind renders itself: a square its ground, a piece its picture, with a `<slot>` in the square's display for
   what stands on it. A piece moved is published inside the square it is on now, and its element is moved there.
 - Never an element that renders nothing, read by another that renders everything: use `<catboat-doc>`'s non-bubbling

@@ -37,7 +37,7 @@ Bun.serve({
 
 - `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members`, then `catboat`, and optionally wires
   `trail`, `files`, and `mcp` into `s.routes`, reading `ROOT_TOKEN` and `LINK_KEY` unless told them:
-  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp })`.
+  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp, undo })`.
 - Run table-creation and schema-change migrations (`forward`) between `database` and `app`, because they create or
   update the tables the views and triggers in `sql` read.
 - Put a genuinely new database's seed rows in a `forward` migration after `app` (when `member` 1 and `encrypt()` are
@@ -66,7 +66,7 @@ Bun.serve({
   is the app's `.md` as text.
 - Pass `files: { store, max }` to `app()` (or spread `...files(s, store, { max })`), with `folder(path)` or a bucket as
   the store. A file is at most 8 MiB unless `max` (in bytes) says otherwise; for `blank()`, pass
-  `blank(file, { port, root, store, writer, trail, max, signIn })`. Passing both `files` and `mcp` to `app()` wires
+  `blank(file, { port, root, store, writer, trail, undo, max, signIn })`. Passing both `files` and `mcp` to `app()` wires
   `paths(s)` automatically so agents can keep files.
 - A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
 

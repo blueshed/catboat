@@ -52,7 +52,7 @@ theirs, but for a sign-in link (or guest link), which is never `<a>` or `<link>`
 | parent / children | a thing holding others in its fields (nested), and the things it holds                                                                                                                                                             |                                       |
 | secret            | what encrypts tokens in the database, kept where the database isn't (`LINK_KEY`)                                                                                                                                                   | a key                                 |
 | rev               | what a doc is, said short: each thing's hash (its kind, key, sort order and fields) added together                                                                                                                                 |                                       |
-| the write         | a thing added, edited or removed, by a person at their page or their agent at the MCP endpoint: its fields, some of them, or `null`                                                                                                | `document.write()`                    |
+| the write         | a thing added, edited or removed, by a person at their page or their agent at the MCP endpoint: its fields, some of them, an RFC 6902 `patch`, or `null`                                                                           | `document.write()`                    |
 | the delta         | what is needed to put a doc someone has open back in sync with its query                                                                                                                                                           | a difference                          |
 | refusal           | a validation error: a write declined in the app's words (where `error` is what broke)                                                                                                                                              | an unexpected error                   |
 | database          | an app's SQLite file                                                                                                                                                                                                               | `catboat/files`'s blob `Store`        |
@@ -90,20 +90,20 @@ In prose, a query _returns_, the server _sends_ or _publishes_, and the database
 
 ![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
 
-| #   | Phase                    | `phase`           | Takes                                                                                   | Gives                                                                                                                                                                               |
-| --- | ------------------------ | ----------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                           | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                                |
-| 2   | The query                | `query`           | a who and a doc                                                                         | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                            |
-| 3   | Its JSON                 | `json`            | the query's answer                                                                      | the doc's top-level things, each parent holding its children in its fields                                                                                                          |
-| 4   | The DOM                  | `dom`             | the JSON                                                                                | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, its children nested, in order                                                          |
-| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                           | what a person sees and uses, rendered in its own shadow root, styled by its parts                                                                                                   |
-| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                 | a `write` event: some of its fields, or `null`; the doc's element makes it a message by the thing's kind and key                                                                    |
-| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and fields (`null` on a removal)           | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the database has that table); and back, whatever is published to the page |
-| 8   | The query, again         | `query-again`     | the message, and its who                                                                | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                       |
-| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent | for each doc: the things new, changed and gone                                                                                                                                      |
-| 10  | The publish              | `publish`         | the delta                                                                               | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                            |
-| 11  | The DOM change           | `dom-change`      | those messages                                                                          | the same elements, changed in place: added, their `data-*` attributes and children set, or removed                                                                                  |
-| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                            | rendered again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
+| #   | Phase                    | `phase`           | Takes                                                                                    | Gives                                                                                                                                                                               |
+| --- | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                            | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                                |
+| 2   | The query                | `query`           | a who and a doc                                                                          | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                            |
+| 3   | Its JSON                 | `json`            | the query's answer                                                                       | the doc's top-level things, each parent holding its children in its fields                                                                                                          |
+| 4   | The DOM                  | `dom`             | the JSON                                                                                 | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, its children nested, in order                                                          |
+| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                            | what a person sees and uses, rendered in its own shadow root, styled by its parts                                                                                                   |
+| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                  | a `write` event: some of its fields, an RFC 6902 `patch`, or `null`; the doc's element makes it a message by the thing's kind and key                                               |
+| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and `fields` (`null` on removal) or `patch` | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the database has that table); and back, whatever is published to the page |
+| 8   | The query, again         | `query-again`     | the message, and its who                                                                 | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                       |
+| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent  | for each doc: the things new, changed and gone                                                                                                                                      |
+| 10  | The publish              | `publish`         | the delta                                                                                | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                            |
+| 11  | The DOM change           | `dom-change`      | those messages                                                                           | the same elements, changed in place: added, their `data-*` attributes and children set, or removed                                                                                  |
+| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                             | rendered again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
 
 ### 1. The subscribe
 
@@ -124,9 +124,12 @@ order.
 
 ### 3. Its JSON
 
-A child nested inside a parent is stored in its parent's fields, and is also a thing of the doc in its own right, so a
-write finds it by its kind and key. The doc's top-level things are those with no parent in it. The JSON's text is what is
-compared, hashed and published: nothing else stands for it.
+A child nested inside a parent is declared once as a row of the doc in its own right (so a write finds it by its kind
+and key); its parent names it in its fields by reference (`{ kind, key }`, with `key` matching the child row's JSON type),
+and phase 3 fills the child's fields from that row. Any reference that matches no row (or cycles, or exceeds the expansion
+depth/node budget) is dropped. Inline `{ kind, key, fields }` children remain accepted as a query shape, and must match
+their row. The doc's top-level things are those with no parent in it. The JSON's text is what is compared, hashed and
+published: nothing else stands for it.
 
 ### 4. The DOM
 
@@ -144,7 +147,9 @@ children render where its display has a `<slot>`. It never writes to the server 
 
 ### 6. The write
 
-A component asks for a write by a `write` event: the fields to change, or `null` to take the thing away. Text entry
+A component asks for a write by a `write` event: the fields to change, an RFC 6902 `patch` array (`this.patch(ops)` /
+`doc.patch(kind, key, ops)` for `test` preconditions and exact `null` vs `remove`, addressing the thing's own stored row
+with held children as `{ kind, key }` references — edit a held child by its own kind and key), or `null` to take the thing away. Text entry
 uses native HTML `<form>` elements with `submit` and `required` (cleared with `sent()` once done). The doc's
 element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's name. An
 add is asked of the doc's element itself (`doc.add()`), with no key. While the doc's websocket is lost or the page is shut out
@@ -174,8 +179,11 @@ whose query reads it (as `members` does).
 
 A write goes back through the same doc's query, as an insert, update or delete on its view. Its triggers say what
 the write means beneath it, and refuse in the app's words; a rule a row must keep is on its table, and refuses by
-its name. An edit is merged into the thing's fields: those sent replace theirs, and one sent as `null` is taken
-away. A write that changes nothing is answered so, and goes no further. One process holds the database, and writes are
+its name. An edit sends either `fields` (merged into the thing's fields: those sent replace theirs, and one sent as `null` is taken
+away) or an RFC 6902 JSON Patch `patch` array (`add`, `remove`, `replace`, `move`, `copy`, `test`), applied atomically
+to the thing's own stored row fields (with held children represented as `{ kind, key }` references; change a held child by
+its own kind and key) so a failed `test` refuses stale edits (`"it changed since you read it"`) and `replace`
+with `null` stays distinct from `remove`. A patch is capped in op count (256), value depth (32), and cumulative `copy` size (1 MiB). A write that changes nothing is answered so, and goes no further. One process holds the database, and writes are
 made one at a time, in the order they arrive. Two edits of one thing's different fields both stand; of the same
 field, the later stands, unless the app's trigger checks what the writer was shown (as an approval names the version
 it was shown) and refuses a stale write in words.
@@ -288,8 +296,8 @@ gained, the tables new, and any `instructions` keys the assembly dropped (`instr
 non-literal keys). It fails on a web component that
 doesn't read as a script, or that would import from one that isn't there, or a name it doesn't export, or in a
 circle; on SQL that would reach a file beside the database or the server's SQLite, end its transaction, leave a comment
-open, or put non-view/trigger statements in live `.sql` (an approval refuses it too); on a thing a
-doc says twice differently; on a row pointing at one that isn't there; and where the database
+open, or put non-view/trigger statements in live `.sql` (an approval refuses it too); on a row pointing at one that isn't there; on a doc with duplicate rows of differing fields or a legacy inline child
+that disagrees with its row; and where the database
 would answer no `members` or `code` doc, or not every assembly waiting in `assemblies`. A web component broken before the assembly doesn't
 fail it. The copy encrypts with a secret of its own, so nothing encrypted in the database opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
@@ -301,7 +309,7 @@ copy, timed: the write, and asking again for one doc each part it reaches.
 
 ### 4. The frame
 
-A person who asks previews the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">` locked down by a strict Content Security Policy (`default-src 'none'`, scripts only from `/_catboat/`, `/code/`, and the hashed import map, a worker only from a Blob (`worker-src blob:`), host stylesheets by `<link>`, images and media only from `/file/` or `data:`, `connect-src 'none'`, `form-action 'none'`). While a draft's database trial is still running (`tested` empty), the preview shows progress and disables Approve until the trial settles, then renders the frame or reports the trial's failure. The frame's websocket is relayed through the page holding it (`/_catboat/frame.js`), and the server answers its docs and preview modules (`/code/try/<pass>/<name>`) from a copy of the database of that page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. The preview bar offers a private `trial` ID (never posted to the iframe) so an authorised agent of that same member can join the same copy over MCP (`trial` argument on document tools); agent writes relay live to the frame, while `assemblies`, `members` writes, file passes, and live `store` image reads are refused. Closing the frame or socket, revoking the agent sign-in link, revising the draft, or approving another assembly ends access for both. What is written there is kept only in the copy; members are read there, and not written, and the assemblies are not in it. Once its docs open and planned ES modules settle, the frame reports whether it runs there, or what failed — including a doc refused or a page element (`<*-page>`) never defined — and the plan order its web components loaded in. Once the frame settles with no errors (`ran: []`), the database stores that this person saw this `draft` on the app's `version` (`seen`). Another approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is answered no until previewed again on a copy of the app as it is. Written again while the frame is open, it shuts the old copy and waits or renders anew.
+A person who asks previews the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">` locked down by a strict Content Security Policy (`default-src 'none'`, scripts only from `/_catboat/`, `/code/`, and the hashed import map, a worker only from a Blob (`worker-src blob:`), host stylesheets by `<link>`, images and media only from `/file/` or `data:`, `connect-src 'none'`, `form-action 'none'`). While a draft's database trial is still running (`tested` empty), the preview shows progress and disables Approve until the trial settles, then renders the frame or reports the trial's failure. The frame's websocket is relayed through the page holding it (`/_catboat/frame.js`), and the server answers its docs and preview modules (`/code/try/<pass>/<name>`) from a copy of the database of that page's own, let go when the frame closes, with the assembly made: the runtime loop, run on the copy. Live undo history is cleared on the copy, and undo/redo runs independently inside it when the app enables undo. The preview bar offers a private `trial` ID (never posted to the iframe) so an authorised agent of that same member can join the same copy over MCP (`trial` argument on document tools); agent writes relay live to the frame, while `assemblies`, `members` writes, file passes, and live `store` image reads are refused. Closing the frame or socket, revoking the agent sign-in link, revising the draft, or approving another assembly ends access for both. What is written there is kept only in the copy; members are read there, and not written, and the assemblies are not in it. Once its docs open and planned ES modules settle, the frame reports whether it runs there, or what failed — including a doc refused or a page element (`<*-page>`) never defined — and the plan order its web components loaded in. Once the frame settles with no errors (`ran: []`), the database stores that this person saw this `draft` on the app's `version` (`seen`). Another approved while the frame is open, it shows an app that is no longer: it says so, is approved from nowhere, and is answered no until previewed again on a copy of the app as it is. Written again while the frame is open, it shuts the old copy and waits or renders anew.
 
 ### 5. The approval
 
@@ -348,7 +356,10 @@ These take part in the loops at the phases named, and give no phase anything it 
   until it is swept. An agent at the MCP endpoint stores and reads one by a pass that lasts a while (`file_path`).
 - **The trail** (`trail`): an optional record of every write that changed the database, kept in the same transaction
   (runtime 8) with a snapshot of who wrote and by which hand (person or agent), read as a doc (`trail`, runtime 2)
-  by whoever the app's `auditors` view allows (the owner by default).
+  by whoever the app's `auditors` view allows (the owner by default). Beside it, optional per-member undo/redo
+  (`catboat/undo`, `catboat/the-undo`) records reversible writes as precondition-guarded RFC 6902 patches and replays
+  them through the same doc triggers (`doc: "undo"`, `{"step": "undo" | "redo"}`) atomically, keeping each member's
+  stack private and omitting `undo` from `list_docs` while empty.
 - **Routes** (`routes`): a route names the doc the page opens (runtime 1).
 - **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and
   deploying.

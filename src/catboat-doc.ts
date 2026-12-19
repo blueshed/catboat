@@ -1,6 +1,7 @@
 // <catboat-doc doc="…">: the doc on arrival. Each thing in it is an element named by its kind, its `key` attribute,
 // and its fields as `data-*` attributes. A page's own custom elements are the view.
 import { attrs, element, type Fields, type Held, split } from "./attrs.ts";
+import type { PatchOp } from "./patch.ts";
 
 type Said = {
   try?: string | number;
@@ -126,8 +127,12 @@ export class CatboatDoc extends HTMLElement {
     // held inside another asks where it stands, by its own kind and key
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
-      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("catboat-doc") === this)
-        (e as Asked).answered = this.write(thing.localName, thing.getAttribute("key"), (e as Asked).detail, thing);
+      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("catboat-doc") === this) {
+        const detail = (e as Asked).detail;
+        (e as Asked).answered = Array.isArray(detail)
+          ? this.patch(thing.localName, thing.getAttribute("key")!, detail, thing)
+          : this.write(thing.localName, thing.getAttribute("key"), detail, thing);
+      }
     });
   }
   connectedCallback() {
@@ -173,12 +178,7 @@ export class CatboatDoc extends HTMLElement {
   add(kind: string, fields: Fields, by?: Element) {
     return by ? this.write(kind, null, fields, by) : this.write(kind, null, fields);
   }
-  /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. Answers once the
-   * server has: "" when it is written (and what changed is heard), or why it isn't, said as a `no` by `by`, the
-   * thing that asked (or the doc), so it may know its own write was refused. */
-  async write(kind: string, key?: string | number | null, fields?: Fields | null, by: Element = this) {
-    // the doc it's written through is the one named now, not whichever is named when the socket comes
-    const doc = this.doc;
+  async #send(msg: Record<string, unknown>, by: Element) {
     // said, for whatever is done with once something is written (`catboat/said`): a thing's write, or the page's
     by.dispatchEvent(new CustomEvent("wrote", { bubbles: true, composed: true }));
     const mark = ++marks;
@@ -186,12 +186,31 @@ export class CatboatDoc extends HTMLElement {
     // made before the first socket is in, it waits for it, or for its mark to be answered meanwhile (that socket
     // lost): then it is refused at once, as one made while lost is, and never sent late (todos 114, 127)
     const ws = state !== "lost" && state !== "out" && (await Promise.race([connect(), answered.then(() => null)]));
-    const sent = ws && send(ws, { doc, kind, key, fields, mark });
+    const sent = ws && send(ws, { ...msg, mark });
     if (!sent) asked.delete(mark);
     const no = sent ? await answered : why || "That wasn’t sent: try again in a moment.";
     // shut out after it was sent, the page has said why once
     if (no && !(sent && state === "out")) by.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     return no;
+  }
+  /** Add (no key), change (some of its fields), or delete (no fields) a thing in this doc. Answers once the
+   * server has: "" when it is written (and what changed is heard), or why it isn't, said as a `no` by `by`, the
+   * thing that asked (or the doc), so it may know its own write was refused. */
+  write(kind: string, key?: string | number | null, fields?: Fields | null, by: Element = this) {
+    // the doc it's written through is the one named now, not whichever is named when the socket comes
+    return this.#send({ doc: this.doc, kind, key, fields }, by);
+  }
+  /** Apply RFC 6902 JSON Patch ops (including `test` preconditions and exact `null` vs `remove`) to one thing. */
+  patch(kind: string, key: string | number, patch: PatchOp[], by: Element = this) {
+    return this.#send({ doc: this.doc, kind, key, patch }, by);
+  }
+  /** Undo this member's last reversible write (`catboat/undo`). */
+  undo(by: Element = this) {
+    return this.#send({ doc: "undo", kind: "the-undo", fields: { step: "undo" } }, by);
+  }
+  /** Redo this member's last undone write (`catboat/undo`). */
+  redo(by: Element = this) {
+    return this.#send({ doc: "undo", kind: "the-undo", fields: { step: "redo" } }, by);
   }
   /** Say something on the page's socket beside its docs: a frame trying an assembly speaks so, by the page
    * it is in (`catboat/an-assembly`). Answers whether it was said. */
@@ -272,7 +291,7 @@ export class CatboatDoc extends HTMLElement {
   }
 }
 /** A thing's `write` event: the doc it is in answers it, as its `write` does. */
-export type Asked = CustomEvent<Fields | null> & { answered?: Promise<string> };
+export type Asked = CustomEvent<Fields | PatchOp[] | null> & { answered?: Promise<string> };
 
 /** Whether an element is this thing. */
 const is = (kind: string, key: string | number) => (el: Element) =>

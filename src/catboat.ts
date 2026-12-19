@@ -19,6 +19,7 @@ import {
   listIn,
   localHooks,
   No,
+  type PatchOp,
   type Recorded,
   refusal,
   RevokedError,
@@ -35,7 +36,7 @@ import {
 } from "./store.ts";
 import { type Invalidation, type Touched, touched } from "./touched.ts";
 
-export { ANYONE, type Around, both, No, type Recorded, Unchanged, viewOf, type Who, type Write };
+export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
 /** What says whose a browser's session is, in place of a person's link. A session is asked at every message and before
  * each publish, so `who` answers from what is kept here and never waits; where someone signs in, which waits on
  * others, is `routes`. */
@@ -329,7 +330,8 @@ export function catboat(
     if (sorted(view)) rows.sort((a, b) => first(a.sort, b.sort));
     const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
     const parts = gots.map((g) => g.part);
-    return { gots, parts, things, rev: revOf(parts) };
+    const mayHold = rows.some((r) => r.fields?.includes('"kind":'));
+    return { gots, parts, things, rev: revOf(parts), mayHold };
   }
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
   const tag = ({ kind, key, fields }: Thing): string => {
@@ -674,12 +676,12 @@ export function catboat(
     for (const o of wholly) {
       const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
       const top = tops(now.things);
-      if (o.kept || top.nested) {
-        // a doc that held another, kept as `delta` keeps it; one that didn't, kept by its names alone (each is told)
+      if (o.kept || top.nested || now.mayHold) {
+        // a doc that held another (or may hold one), kept as `delta` keeps it; one that didn't, kept by its names alone
         const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
         const p = places(o.view, o.parts, now.parts);
         const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)));
-        o.kept = kept.top ? kept : undefined;
+        o.kept = kept.top || now.mayHold ? kept : undefined;
         tell(o, news, now.parts);
         continue;
       }
@@ -859,7 +861,7 @@ export function catboat(
       view: viewOf(doc),
       parts: now.parts,
       rev: now.rev,
-      kept: top.nested ? keep(top) : undefined,
+      kept: top.nested || now.mayHold ? keep(top) : undefined,
       gen,
       n,
     });
@@ -1220,10 +1222,12 @@ export function catboat(
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
           if (
-            !("fields" in m) ||
-            Object.keys(m).some((k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "mark")
+            "fields" in m === "patch" in m ||
+            Object.keys(m).some(
+              (k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "patch" && k !== "mark",
+            )
           )
-            throw new No("a write names doc, kind and fields (and key when editing or deleting)");
+            throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
           if (hooks) {
             write(me, m as Write, ws);
             if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
