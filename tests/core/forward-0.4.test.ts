@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 
 import type { Who } from "catboat";
 import { app, database } from "catboat/app";
-import { assemblies } from "catboat/assemblies";
+import { assemblies, preflightRetainedUpgrade } from "catboat/assemblies";
 import { files, fileTables, folder, paths } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import { mcp } from "catboat/mcp";
@@ -90,6 +90,7 @@ function start(
   }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
 ) {
   const db = database(file);
+  preflightRetainedUpgrade(db);
   // run in Blank's production order: file tables first when files are enabled (review 052, finding 10)
   if (kept) fileTables(db);
   const a = assemblies(db, `create view approvers (member) as select 1;`);
@@ -1468,32 +1469,97 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   jpRetried.db.close();
 });
 
-test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclassified DDL before mutating, and splits waiting SQL + renames skill.sql cleanly (todo 288, reviews 046 & 052)", async () => {
-  // Helper: restore 0.3.16 store, mutate its assembly rows, verify start() fails with expected message AND leaves assembly code/columns untouched
+test("Stage 6 retained-code upgrade sets aside un-carriable live/waiting code, ignores historical code, refuses fatal collisions before mutating, and splits waiting SQL + renames skill.sql cleanly (todo 288, reviews 046, 052 & 063)", async () => {
+  // Helper: restore 0.3.16 store, mutate its assembly rows, verify start() fails BEFORE mutating anything
+  // (bringing forward neither brought_forward, kept_file, nor assembly tables — review 063, findings 2 & 4).
   const expectRefused = (name: string, mutate: (db: Database) => void, want: string[]) => {
     const file = restore(name);
     const pre = new Database(file);
     mutate(pre);
+    const beforeTables = pre
+      .query<{ name: string }, []>(`select name from sqlite_master where type = 'table' order by name`)
+      .all()
+      .map((r) => r.name);
     const beforeCode = pre.query(`select * from assembly_code order by assembly, name`).all();
+    const beforeSteps = pre.query(`select * from brought_forward order by rowid`).all();
+    const beforeSchema = pre
+      .query<{ type: string; name: string; sql: string | null }, []>(
+        `select type, name, sql from sqlite_master where type in ('table', 'view', 'trigger', 'index') order by type, name`,
+      )
+      .all();
     pre.close();
     const err = refused(() => start(file));
     expect(err).toBeDefined();
     for (const part of want) expect(err).toContain(part);
-    // upgradeRetained step rolled back cleanly: assembly code untouched, old column names still intact, step unrecorded
     const after = new Database(file, { readonly: true });
-    expect(after.query(`select * from catboat_assembly_code order by assembly, name`).all()).toEqual(beforeCode);
-    expect(has(after, "catboat_assembly", "draft")).toBe(false);
+    const afterTables = after
+      .query<{ name: string }, []>(`select name from sqlite_master where type = 'table' order by name`)
+      .all()
+      .map((r) => r.name);
+    expect(afterTables).toEqual(beforeTables);
+    expect(after.query(`select * from brought_forward order by rowid`).all()).toEqual(beforeSteps);
     expect(
       after
-        .query(`select 1 from catboat_forward where name = 'assemblies use draft, version, tested, and migrations'`)
-        .get(),
-    ).toBeNull();
+        .query<{ type: string; name: string; sql: string | null }, []>(
+          `select type, name, sql from sqlite_master where type in ('table', 'view', 'trigger', 'index') order by type, name`,
+        )
+        .all(),
+    ).toEqual(beforeSchema);
+    expect(has(after, "brought_forward")).toBe(true);
+    expect(has(after, "catboat_forward")).toBe(false);
+    expect(has(after, "catboat_assembly")).toBe(false);
+    expect(has(after, "catboat_file")).toBe(false);
+    expect(after.query(`select * from assembly_code order by assembly, name`).all()).toEqual(beforeCode);
     after.close();
     return file;
   };
 
-  // 1. Live code referencing retired 0.3.x link (token, who, label) AND member_links.label, plus recovery after manual fix
-  const linkFile = expectRefused(
+  // Helper: restore 0.3.16 store, mutate, verify start() SUCCEEDS with data intact and set-aside waiting drafts
+  const expectSetAside = async (
+    name: string,
+    mutate: (db: Database) => void,
+    wantLive: string[],
+    wantWaiting: Record<number, string[]>,
+  ) => {
+    const file = restore(name);
+    const pre = new Database(file);
+    mutate(pre);
+    const noteCount = pre.query<{ n: number }, []>(`select count(*) n from note`).get()!.n;
+    pre.close();
+    const started = start(file);
+    try {
+      await settled(started.db);
+      sound(started.db);
+      expect(has(started.db, "catboat_assembly", "draft")).toBe(true);
+      expect(started.db.query<{ n: number }, []>(`select count(*) n from note`).get()!.n).toBe(noteCount);
+      if (wantLive.length) {
+        expect(started.db.query(`select 1 from catboat_assembly_live`).all()).toEqual([]);
+        const draft = started.db
+          .query<{ id: number; tested: string; fails: number }, []>(
+            `select id, tested, fails from catboat_assembly where approved is null and tested like 'Set aside%' and id > 4`,
+          )
+          .get();
+        expect(draft?.fails).toBe(1);
+        for (const part of wantLive) expect(draft!.tested).toContain(part);
+      }
+      for (const [id, parts] of Object.entries(wantWaiting)) {
+        const w = started.db
+          .query<{ tested: string; fails: number; draft: number }, [number]>(
+            `select tested, fails, draft from catboat_assembly where id = ?`,
+          )
+          .get(Number(id));
+        expect(w?.fails).toBe(1);
+        for (const part of parts) expect(w!.tested).toContain(part);
+      }
+    } finally {
+      started.stop();
+    }
+    return file;
+  };
+
+  // 1. Live code referencing retired 0.3.x link (token, who, label) AND waiting member_links.label -> starts on blank
+  //    with live code preserved verbatim in a set-aside waiting draft (fails = 1) and waiting assembly 4 marked failed
+  await expectSetAside(
     "retired-live-link",
     (db) => {
       db.run(`update assembly_code set code = 'create view link (token, who, label) as select token, who, label from member_links;'
@@ -1501,30 +1567,13 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
       db.run(`insert into assembly_code (assembly, name, code) values
         (4, 'm.sql', 'create view v_m as select label from member_links;')`);
     },
-    [
-      "Cannot upgrade retained assembly code",
-      "assembly 3 (live) notes.sql: defines retired link (..., label)",
-      "assembly 4 (waiting) m.sql: reads retired label from member_links",
-    ],
+    ["assembly 3 (live) notes.sql: defines retired link (..., label)"],
+    { 4: ["assembly 4 (waiting) m.sql: reads retired label from member_links"] },
   );
-  // fix the offending SQL and restart -> upgrade succeeds cleanly!
-  const fix = new Database(linkFile);
-  fix.run(`update catboat_assembly_code set code = 'create view doc_notes (who, doc, kind, key, fields) as select a.who, ''notes'', ''a-note'', n.id, json_object(''text'', n.text) from asks a join note n;'
-    where assembly = 3 and name = 'notes.sql';
-    delete from catboat_assembly_code where assembly = 4 and name = 'm.sql';`);
-  fix.close();
-  const fixed = start(linkFile);
-  try {
-    await settled(fixed.db);
-    sound(fixed.db);
-    expect(has(fixed.db, "catboat_assembly", "draft")).toBe(true);
-  } finally {
-    fixed.stop();
-  }
 
-  // 2. Historical (revert-reachable) and quoted retired SQL (doc_skill, link (..., label), aliased member_links)
-  // across live, waiting, and historical assemblies (review 054, finding 5)
-  expectRefused(
+  // 2. Historical (already replaced) retired SQL is ignored and kept untouched as text (review 063, finding 3);
+  //    waiting aliased member_links.label is set aside cleanly
+  const histFile = await expectSetAside(
     "retired-historical",
     (db) => {
       db.run(`update assembly_code set code = 'create view "doc_skill" (who, doc, kind, key, fields) as select 1, ''skill'', ''a-word'', 1, json_object(''text'', (select count(*) from "member_link"));'
@@ -1533,45 +1582,72 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
         (3, 'qlink.sql', 'create view if not exists main."link" ("token", "who", "label") as select token, who, agent from "member_links";'),
         (4, 'aliased.sql', 'create view v_aliased as select m."label" from main."member_links" m join "member_links" m2 on m.token = m2.token;')`);
     },
-    [
-      "assembly 1 (historical) notes.sql: references retired table(s): member_link",
-      "assembly 1 (historical) notes.sql: defines retired doc_skill",
-      "assembly 3 (historical) qlink.sql: defines retired link (..., label)",
-      "assembly 4 (waiting) aliased.sql: reads retired label from member_links",
-    ],
+    [],
+    { 4: ["assembly 4 (waiting) aliased.sql: reads retired label from member_links"] },
   );
+  const histCheck = new Database(histFile, { readonly: true });
+  expect(
+    histCheck
+      .query<{ code: string }, []>(`select code from catboat_assembly_code where assembly = 1 and name = 'notes.sql'`)
+      .get()!.code,
+  ).toContain("doc_skill");
+  histCheck.close();
 
-  // 3. Pre-0.4 *.migration.sql files (even without a matching *.step.sql) AND skill.sql/instructions.sql collisions
-  // refused before mutating (review 054, finding 2)
+  // 3. Fatal structural conflicts (.html/.md leftovers and skill.sql/instructions.sql collisions) refuse BEFORE
+  //    mutating the store (neither brought_forward nor kept_file nor assembly is touched — review 063, finding 2).
   expectRefused(
     "filename-collision",
     (db) => {
       db.run(`insert into assembly_code (assembly, name, code) values
-        (1, 'old.migration.sql', 'create view v_old as select 1;'),
-        (4, 'foo.step.sql', 'select 1;'), (4, 'foo.migration.sql', 'select 2;'),
+        (1, 'old.html', '<p>old</p>'),
         (4, 'skill.sql', 'create view v_s as select 1;'), (4, 'instructions.sql', 'create view v_i as select 1;'),
         (3, 'skill.sql', '-- s'), (3, 'instructions.sql', '-- i');
         insert into assembly_live (name, assembly, since) values ('skill.sql', 3, 6), ('instructions.sql', 3, 7);`);
     },
     [
-      "assembly 1 (historical) old.migration.sql: pre-0.4.0 store already has a .migration.sql file",
-      "assembly 4 (waiting) foo.migration.sql: pre-0.4.0 store already has a .migration.sql file",
+      "assembly 1 (historical) old.html: pre-0.2.0 .html/.md leftover",
       "assembly 4: collides on rename skill.sql -> instructions.sql",
       "live code: collides on rename skill.sql -> instructions.sql",
     ],
   );
 
-  // 4. Waiting assembly with colliding split target (tags.sql + tags.step.sql)
-  expectRefused(
+  // Also verify blank() calls preflightRetainedUpgrade before fileTables() (so kept_file stays untouched too)
+  const blankCollide = restore("blank-collision");
+  const bcPre = new Database(blankCollide);
+  bcPre.run(`insert into assembly_code (assembly, name, code) values (3, 'skill.sql', '-- s'), (3, 'instructions.sql', '-- i');
+    insert into assembly_live (name, assembly, since) values ('skill.sql', 3, 6), ('instructions.sql', 3, 7);`);
+  bcPre.close();
+  expect(() => blank(blankCollide, { root: "foo", store: folder(`${dir}/files`), port: 0 })).toThrow(
+    "live code: collides on rename skill.sql -> instructions.sql",
+  );
+  const bcCheck = new Database(blankCollide, { readonly: true });
+  expect(has(bcCheck, "brought_forward")).toBe(true);
+  expect(has(bcCheck, "catboat_file")).toBe(false);
+  expect(has(bcCheck, "catboat_forward")).toBe(false);
+  bcCheck.close();
+
+  // 4. Waiting pre-0.4 *.migration.sql and split collision (tags.sql + tags.step.sql) are set aside cleanly;
+  //    historical *.migration.sql is ignored (review 063, findings 1 & 3)
+  await expectSetAside(
     "split-collision",
     (db) => {
-      db.run(`insert into assembly_code (assembly, name, code) values (4, 'tags.step.sql', 'select 1;')`);
+      db.run(`insert into assembly_code (assembly, name, code) values
+        (1, 'old.migration.sql', 'create view v_old as select 1;'),
+        (4, 'foo.step.sql', 'select 1;'), (4, 'foo.migration.sql', 'select 2;'),
+        (4, 'tags.step.sql', 'select 1;')`);
     },
-    ["assembly 4 (waiting) tags.sql: cannot split tables into tags.migration.sql"],
+    [],
+    {
+      4: [
+        "assembly 4 (waiting) foo.migration.sql: pre-0.4.0 store already has a .migration.sql file",
+        "assembly 4 (waiting) tags.sql: cannot split tables into tags.migration.sql",
+      ],
+    },
   );
 
   // 5. Unclassified DDL (create table without if not exists, top-level insert), unclosed comment, and missing live table
-  expectRefused(
+  //    all start cleanly with exact reasons recorded in set-aside waiting drafts
+  await expectSetAside(
     "unclassified-ddl",
     (db) => {
       db.run(`update assembly_code set code = 'create table raw_t (x); insert into note (text) values (''x'');'
@@ -1582,12 +1658,14 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
         `insert into assembly_code (assembly, name, code) values (4, 'open.sql', 'create view v as select 1; /*')`,
       );
     },
-    [
-      "assembly 4 (waiting) tags.sql: contains `create table` that cannot be split automatically",
-      "assembly 4 (waiting) tags.sql: contains `insert` that cannot be split automatically",
-      "assembly 3 (live) notes.sql: declares table ghost not present in the store",
-      "assembly 4 (waiting) open.sql: a comment `/*` is never closed by `*/`",
-    ],
+    ["assembly 3 (live) notes.sql: declares table ghost not present in the store"],
+    {
+      4: [
+        "assembly 4 (waiting) tags.sql: contains `create table` that cannot be split automatically",
+        "assembly 4 (waiting) tags.sql: contains `insert` that cannot be split automatically",
+        "assembly 4 (waiting) open.sql: a comment `/*` is never closed by `*/`",
+      ],
+    },
   );
 
   // 6. Clean upgrade of waiting assembly with BOTH tables + unique index + views, skill.sql & places rename, approved table-only SQL
@@ -1722,9 +1800,9 @@ test("Stage 6 retained-code upgrade refuses retired SQL, collisions, and unclass
   }
 });
 
-test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS carries forward live, and un-carriable pre-0.4 JS/CSS refuses before mutating", async () => {
-  // 1. Pre-flight refuses un-carriable pre-0.4 JS/CSS patterns across live, waiting, and historical assemblies
-  //    before mutating the store (leaving brought_forward intact and catboat_forward absent).
+test("Stage 8 / review 055 finding 1 (todo 288) & review 063: retained 0.3.16 Notes JS/CSS carries forward live, and un-carriable pre-0.4 JS/CSS is set aside cleanly", async () => {
+  // 1. Un-carriable pre-0.4 JS/CSS patterns on waiting assembly 4 are set aside verbatim (fails = 1, reason in tested)
+  //    without blocking startup or losing any row.
   const refusals: [string, string, string][] = [
     ["a-note.js", `import { define } from "lightsail/thing";`, "lightsail"],
     ["notes.css", `lightsail-doc { display: block; }`, "lightsail"],
@@ -1733,11 +1811,11 @@ test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS ca
     ["a-note.js", `import { route } from "catboat/route"; route({ "/a": () => {} }, "/a");`, "positional route()"],
     ["a-note.js", `import { route } from "catboat/route"; route(places, "/a");`, "positional route()"],
     ["a-note.js", `this.edits(el, fn);`, "positional Thing.edits()"],
-    // review 056 finding 3: ambiguous CSS selector, DOM querySelector, and non-this attribute read refused
+    // review 056 finding 3: ambiguous CSS selector, DOM querySelector, and non-this attribute read set aside
     ["notes.css", `[done] { opacity: 0.5; }`, "ambiguous CSS attribute selector [done]"],
     ["a-note.js", `document.querySelector("a-note[done]");`, "reads field [done] in DOM selector"],
     ["a-note.js", `otherEl.hasAttribute("done");`, `reads field "done" on non-this element`],
-    // review 056 finding 4: carried module failing syntax validation refused before committing
+    // review 056 finding 4: carried module failing syntax validation set aside verbatim
     ["a-note.js", `import { typed } from "catboat/thing";\nfunction bad( {`, "failed syntax validation"],
   ];
   for (const [idx, [name, code, expected]] of refusals.entries()) {
@@ -1747,15 +1825,23 @@ test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS ca
     if (!pre.query(`select changes() n`).get() || pre.query<{ n: number }, []>(`select changes() n`).get()!.n === 0)
       pre.run(`insert into assembly_code (assembly, name, code) values (4, ?, ?)`, [name, code]);
     pre.close();
-    expect(() => start(f)).toThrow(expected);
-    const check = new Database(f, { readonly: true });
-    expect(has(check, "catboat_assembly", "draft")).toBe(false);
-    expect(
-      check
-        .query(`select 1 from catboat_forward where name = 'assemblies use draft, version, tested, and migrations'`)
-        .get(),
-    ).toBeNull();
-    check.close();
+    const s = start(f);
+    try {
+      await settled(s.db);
+      sound(s.db);
+      const a4 = s.db
+        .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 4`)
+        .get()!;
+      expect(a4.fails).toBe(1);
+      expect(a4.tested).toContain(expected);
+      expect(
+        s.db
+          .query<{ code: string }, [string]>(`select code from catboat_assembly_code where assembly = 4 and name = ?`)
+          .get(name)!.code,
+      ).toBe(code);
+    } finally {
+      s.stop();
+    }
   }
 
   // 2. Upgraded 0.3.16 Notes store runs live on a real blank() server: carried typed() shim, carried catboat.define,
@@ -1865,4 +1951,103 @@ test("Stage 8 / review 055 finding 1 (todo 288): retained 0.3.16 Notes JS/CSS ca
   } finally {
     edge.stop();
   }
+});
+
+test("review 063: live set-aside omits already-ran .step.sql, carries clean siblings, keeps reasons in says, and approves cleanly after fixing", async () => {
+  const file = restore("review-063-e2e");
+  const pre = new Database(file);
+  const notesBefore = pre.query<{ n: number }, []>(`select count(*) n from note`).get()!.n;
+  pre.run(`
+    insert into assembly_code (assembly, name, code) values
+      (3, 'seed.step.sql', 'insert into note (text, by) values (''seeded once'', 1);'),
+      (3, 'bad.js', 'import { Thing, define } from "catboat/thing"; export class X extends Thing { constructor() { super(); this.edits(this, () => {}); } } define("x-bad", X);');
+    insert into assembly_live (name, assembly, since) values ('seed.step.sql', 3, 6), ('bad.js', 3, 7);
+  `);
+  pre.close();
+
+  const srv = blank(file, { root: "foo", store: folder(`${dir}/files`), port: 0 });
+  try {
+    await settled(srv.db);
+    // All existing rows preserved; server starts cleanly on blank with live set cleared
+    expect(srv.db.query<{ n: number }, []>(`select count(*) n from note`).get()!.n).toBe(notesBefore);
+    expect(srv.db.query(`select 1 from catboat_assembly_live`).all()).toEqual([]);
+
+    const draft = srv.db
+      .query<{ id: number; says: string; tested: string; fails: number }, []>(
+        `select id, says, tested, fails from catboat_assembly where approved is null and id > 4`,
+      )
+      .get()!;
+    expect(draft.fails).toBe(1);
+    expect(draft.says).toContain("positional Thing.edits()");
+    expect(draft.tested).toContain("positional Thing.edits()");
+
+    const files = new Map(
+      srv.db
+        .query<{ name: string; code: string }, [number]>(
+          `select name, code from catboat_assembly_code where assembly = ?`,
+        )
+        .all(draft.id)
+        .map((r) => [r.name, r.code]),
+    );
+    // Already-ran .step.sql omitted; clean sibling DDL and CSS already carried into the draft
+    expect(files.has("seed.step.sql")).toBe(false);
+    expect(files.has("seed.migration.sql")).toBe(false);
+    expect(files.get("notes.sql")).not.toContain("create table");
+    expect(files.get("notes.css")).toContain("a-note[data-done]");
+    expect(files.get("bad.js")).toContain("this.edits(this,");
+
+    // Rewrite only the flagged file; reasons remain in `says` even after trial overwrites `tested`
+    srv.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: draft.id,
+      fields: {
+        code: {
+          "bad.js": `import { Thing, define } from "catboat/thing"; export class X extends Thing {} define("x-bad", X);`,
+        },
+      },
+    });
+    await settled(srv.db);
+    const ready = srv.db
+      .query<{ draft: number; version: number; says: string; fails: number; tested: string }, [number]>(
+        `select draft, (select coalesce(max(version), 0) from catboat_assembly) version, says, fails, tested from catboat_assembly where id = ?`,
+      )
+      .get(draft.id)!;
+    expect(ready.fails).toBe(0);
+    expect(ready.says).toContain("positional Thing.edits()");
+
+    // Approve: step does NOT re-run (no duplicate 'seeded once' row), doc_notes and bad.js are live
+    srv.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: draft.id,
+      fields: { approve: { draft: ready.draft, version: ready.version } },
+    });
+    await settled(srv.db);
+    expect(srv.db.query<{ n: number }, []>(`select count(*) n from note`).get()!.n).toBe(notesBefore);
+    expect(srv.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_notes'`).get()).not.toBeNull();
+    expect(srv.db.query(`select 1 from catboat_assembly_live where name = 'bad.js'`).get()).not.toBeNull();
+  } finally {
+    srv.server.stop(true);
+    srv.db.close();
+  }
+
+  // Also works if `upgradeRetained` is called on a store without a `member` table (owner = null)
+  const { upgradeRetained } = await import("../../src/assembly-sql.ts");
+  const bare = new Database(":memory:");
+  bare.run(
+    `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails, places);
+     create table catboat_assembly_code (assembly integer, name, code, since);
+     create table catboat_assembly_live (name primary key, assembly, since);
+     create table catboat_assembly_seen (assembly integer, member integer, version integer, turn integer);
+     create table catboat_forward (name text primary key, at text not null default current_timestamp);
+     insert into catboat_assembly (id, says, by, version, approved, turn) values (1, 'old', 1, 1, '2026-01-01', 1);
+     insert into catboat_assembly_code (assembly, name, code) values (1, 'bad.js', 'this.edits(this, () => {});');
+     insert into catboat_assembly_live (name, assembly, since) values ('bad.js', 1, 1);`,
+  );
+  upgradeRetained(bare);
+  expect(
+    bare.query<{ by: number | null; fails: number }, []>(`select by, fails from catboat_assembly where id = 2`).get(),
+  ).toEqual({ by: null, fails: 1 });
+  bare.close();
 });

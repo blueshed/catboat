@@ -5,6 +5,28 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Review 063 (`src/assembly-sql.ts`, `src/assemblies.ts`, `examples/blank/server.ts`, `.claude/skills/releasing-catboat/SKILL.md`, todos 307, 308):**
+  - **Start stores with un-carriable `0.3.x` assemblies instead of deadlocking (review 063, finding 1):** live `0.3.x`
+    code that cannot be carried automatically (`edits()`, `route()`, `names()`/`named()`, `doc_skill`, non-`this` field
+    reads, ambiguous CSS selectors, or `.sql` DML) is now removed from `catboat_assembly_live` and placed in one
+    waiting draft (`fails = 1`), applying proven carries to clean sibling files, omitting `*.step.sql` files that
+    already ran (so approval never re-runs them), and recording the reasons in both `says` and `tested` so they
+    survive edits. Un-carriable waiting drafts stay waiting with clean sibling files carried, `draft` bumped,
+    `catboat_assembly_seen` cleared, and reasons appended to `says` and `tested` (`fails = 1`). Guarded the owner
+    lookup when `member` is absent.
+  - **Pre-flight structural checks before mutating (review 063, findings 2 & 4):** added read-only
+    `preflightRetainedUpgrade(db)`, called at the start of `assemblies()` and before `fileTables()` in
+    `examples/blank/server.ts`, so fatal `.html`/`.md` leftovers and live/waiting `skill.sql`/`instructions.sql`
+    collisions leave `brought_forward`, `kept_file`, and `assembly` untouched. A multi-file `0.3.16` fixture is
+    tracked in todo 307.
+  - **Leave replaced (`historical`) assembly code intact (review 063, finding 3):** historical rows apply proven-safe
+    carries/splits when clean and otherwise stay untouched as text (except pre-0.2.0 `.html`/`.md` leftovers, which
+    the `catboat_assembly_code` `CHECK` constraint forbids); colliding historical `*.step.sql`/`skill.sql` renames are
+    skipped. Guarding reverts to un-carriable historical assemblies is tracked in todo 308.
+  - **Releasing skill (review 063, finding 5):** noted in `## Before` that Railway services tracking
+    `blueshed/blank` `main` without a pinned commit deploy on push, so stores with assemblies should be copied before
+    pushing a store-changing version.
+
 - **Artwork (`docs/artwork/catboat-artwork-v2/`):** Added mascot pose sheets, app icon, banner, and theme artwork.
 
 - **MCP door guidance for optional `name`, `code`, and incremental drafts (`src/mcp.ts`, `src/assemblies.md`, `tests/core/catboat.test.ts`, todo 305):**

@@ -33,6 +33,7 @@ import {
   fit,
   liveSql,
   type Outcome,
+  preflightRetainedUpgrade,
   runSteps,
   runTrialStdin,
   type Task,
@@ -124,6 +125,7 @@ async function runTrial(task: Task, timeout: number): Promise<Outcome> {
  * of their names), and their rules last. A store from before is brought forward first. `timeout` bounds how long one
  * trial may run in its worker (default 5 seconds, todo 242). */
 export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { timeout?: number } = {}) {
+  preflightRetainedUpgrade(db);
   const step = forward(db);
   // a step's name is kept in every store that ran it, so it stays as it was said
   step("views are kept as changes", () => {
@@ -642,3 +644,4 @@ const words = {
   ),
 } satisfies Instructions;
 assemblies.words = words;
+export { preflightRetainedUpgrade };

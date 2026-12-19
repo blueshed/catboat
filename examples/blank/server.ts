@@ -1,6 +1,6 @@
 import type { BunRequest, Server } from "bun";
 import { app, database, dev } from "catboat/app";
-import { assemblies } from "catboat/assemblies";
+import { assemblies, preflightRetainedUpgrade } from "catboat/assemblies";
 import { fileTables, folder, type Store } from "catboat/files";
 import { forward } from "catboat/forward";
 import type { SignIn } from "catboat/sign-in";
@@ -35,6 +35,7 @@ export function blank(file = process.env.BLANK ?? `${import.meta.dir}/blank.sqli
     signIn,
   } = options ?? {};
   const db = database(file);
+  preflightRetainedUpgrade(db);
   fileTables(db);
   const a = assemblies(db, sql);
   // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an

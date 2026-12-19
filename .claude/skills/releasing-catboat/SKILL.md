@@ -33,6 +33,8 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
   pattern's (`dungeon-page`) says which part is its own.
 - `git status` holds only your own changes. Others work in this tree: add files by name, and give `bun fmt` its
   files by name.
+- A Railway service tracking `blueshed/blank` `main` with no commit pinned deploys on the push itself — copy any store
+  with assemblies before pushing a version that changes the store's shape (review 063, finding 5).
 - A patch (`0.3.1` → `0.3.2`) unless Peter says otherwise.
 
 ## 1. The version
@@ -79,8 +81,8 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 - Walk it again from GitHub: `bun create blueshed/blank try-blank` in a fresh folder gives `"version": "<n>"`,
   catboat `<n>`, and `bun check` passes.
 
-Railway sees the template's `main` change and tells each deploy made from it that an update is there. Each owner
-applies it when they choose, and keeps their store on its volume: no one's app changes without them.
+Railway sees the template's `main` change and tells each deploy pinned to a commit that an update is there. Each owner
+applies it when they choose, and keeps their store on its volume.
 `railway.md` is the template's overview on Railway; if it changed, send it as the template's README says.
 
 ## After

@@ -2956,20 +2956,28 @@ test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harm
   expect(t.read(1, "assemblies").at(-1)!.fields!.fails).toBe(0);
   on.close();
 
-  // 2. 0.3.16 retained-code upgrade refuses waiting drafts containing either `with { type: "macro" }` or `macro:` BEFORE executing
+  // 2. 0.3.16 retained-code upgrade sets aside waiting drafts containing either `with { type: "macro" }` or `macro:`
+  //    (fails = 1, reason in tested) WITHOUT executing them (reviews 060 & 063)
   for (const src of [
     `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7); catboat.define("x-y", class {});`,
     `import { exit } from "macro:node:process"; exit(7); catboat.define("x-y", class {});`,
   ]) {
     const old = new Database(":memory:");
     old.run(
-      `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails)`,
+      `create table catboat_assembly (id integer primary key autoincrement, says, by, via, at, version integer not null default 1, tried, approved, approver, turn, against, fails, places)`,
     );
     old.run(`create table catboat_assembly_code (assembly integer, name, code, since)`);
     old.run(`create table catboat_assembly_live (name primary key, assembly, since)`);
+    old.run(`create table catboat_assembly_seen (assembly integer, member integer, version integer, turn integer)`);
+    old.run(`create table catboat_forward (name text primary key, at text not null default current_timestamp)`);
     old.run(`insert into catboat_assembly (id, says, by, version) values (1, 'evil', 1, 1)`);
     old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'evil.js', ?)`, [src]);
-    expect(() => upgradeRetained(old)).toThrow("Macros are disabled");
+    upgradeRetained(old);
+    const row = old
+      .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 1`)
+      .get()!;
+    expect(row.fails).toBe(1);
+    expect(row.tested).toContain("Macros are disabled");
     old.close();
   }
 });

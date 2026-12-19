@@ -765,12 +765,69 @@ function carryClientCode(name: string, code: string, fields: Set<string>): { nex
   return { next, issues };
 }
 
-/** Upgrade 0.3.16 assembly tables and retained code (live, waiting, and historical/revert-reachable) to 0.4.0's
- * `draft`/`version`/`tested`/`.migration.sql`/`instructions.sql` contract. Validates collisions, retired SQL, retired
- * or ambiguous JS/CSS, and unclassified DDL/DML across every assembly BEFORE changing anything; throws an actionable
- * report if any code needs manual attention (todo 288; review 046 findings 8 & 9; review 052 finding 1; review 055
- * finding 1). */
+/** Read-only pre-flight check run BEFORE `history()` or any table rename so a store that cannot be upgraded stays
+ * untouched in its 0.3.x shape (review 063, finding 2). Checks only fatal incompatibilities that the 0.4 table schema
+ * itself cannot hold (.html/.md leftovers and live/waiting skill.sql + instructions.sql collisions); un-carriable
+ * 0.3.x live/waiting code is set aside cleanly inside `upgradeRetained`, and historical assemblies are left as text. */
+export function preflightRetainedUpgrade(db: Database) {
+  const hasCatboat = has(db, "catboat_assembly");
+  const assemblyTable = hasCatboat ? "catboat_assembly" : has(db, "assembly") ? "assembly" : null;
+  if (!assemblyTable) return;
+  if (has(db, assemblyTable, "draft")) return;
+  const codeTable = hasCatboat ? "catboat_assembly_code" : "assembly_code";
+  const liveTable = hasCatboat ? "catboat_assembly_live" : "assembly_live";
+  if (!has(db, codeTable) || !has(db, liveTable)) return;
+
+  const rows = db
+    .query<{ assembly: number; name: string; approved: string | null; isLive: number }, []>(
+      `select c.assembly, c.name, a.approved,
+         exists (select 1 from "${liveTable}" l where l.assembly = c.assembly and l.name = c.name) isLive
+       from "${codeTable}" c join "${assemblyTable}" a on a.id = c.assembly
+       order by c.assembly, c.name`,
+    )
+    .all();
+  const issues: string[] = [];
+  const labelOf = (r: { assembly: number; approved: string | null; isLive: number; name: string }) =>
+    `assembly ${r.assembly} (${r.isLive ? "live" : r.approved == null ? "waiting" : "historical"}) ${r.name}`;
+  const waitingByAssembly = new Map<number, Set<string>>();
+  for (const r of rows) {
+    if (r.name.endsWith(".html") || r.name.endsWith(".md"))
+      issues.push(
+        `${labelOf(r)}: pre-0.2.0 .html/.md leftover is no longer supported in 0.4.0 — remove it before upgrading`,
+      );
+    if (r.approved == null) {
+      const set = waitingByAssembly.get(r.assembly) ?? new Set();
+      set.add(r.name);
+      waitingByAssembly.set(r.assembly, set);
+    }
+  }
+  for (const [id, names] of waitingByAssembly) {
+    if (names.has("skill.sql") && names.has("instructions.sql"))
+      issues.push(`assembly ${id}: collides on rename skill.sql -> instructions.sql`);
+  }
+  const liveNames = new Set(
+    db
+      .query<{ name: string }, []>(`select name from "${liveTable}"`)
+      .all()
+      .map((r) => r.name),
+  );
+  if (liveNames.has("skill.sql") && liveNames.has("instructions.sql"))
+    issues.push(`live code: collides on rename skill.sql -> instructions.sql`);
+  if (issues.length) throw new Error(`Cannot upgrade retained assembly code:\n- ${issues.join("\n- ")}`);
+}
+
+/** Upgrade 0.3.16 assembly tables and retained code to 0.4.0's `draft`/`version`/`tested`/`.migration.sql`/
+ * `instructions.sql` contract (todo 288; reviews 046, 052, 055, 056, 063):
+ * - Runs `preflightRetainedUpgrade` first so fatal structural conflicts never mutate a 0.3.x store (review 063, 2).
+ * - Leaves `historical` (already replaced) assembly code untouched as text rather than refusing it (review 063, 3).
+ * - Carries proven-safe live and waiting 0.3.x code automatically.
+ * - If any live file cannot be carried automatically, keeps every data row intact, removes live code into a single
+ *   waiting draft (`fails = 1`) holding the original files verbatim and listing each reason in `tested`, so the app
+ *   starts on blank instead of deadlocking between 0.3.16 and 0.4.x (review 063, 1).
+ * - If a waiting draft cannot be carried automatically, keeps its original files verbatim, advances `draft`, clears
+ *   `catboat_assembly_seen`, and records the reasons in `tested` with `fails = 1`. */
 export function upgradeRetained(db: Database) {
+  preflightRetainedUpgrade(db);
   if (has(db, "catboat_assembly", "draft")) return;
   const rows = db
     .query<{ assembly: number; name: string; code: string; approved: string | null; isLive: number }, []>(
@@ -792,31 +849,23 @@ export function upgradeRetained(db: Database) {
       .all()
       .map((r) => r.name),
   );
-  const issues: string[] = [];
   const labelOf = (r: { assembly: number; approved: string | null; isLive: number; name: string }) =>
-    `assembly ${r.assembly} (${r.isLive ? "live" : r.approved == null ? "waiting" : "historical"}) ${r.name}`;
+    `assembly ${r.assembly} (${r.isLive ? "live" : "waiting"}) ${r.name}`;
 
-  // 1. Pre-flight filename checks across every assembly AND live set (review 046 finding 9; review 054 finding 2):
-  // pre-0.4 `*.migration.sql` files were ordinary re-run `.sql` files and would silently change semantics if kept.
-  for (const r of rows) {
-    if (r.name.endsWith(".html") || r.name.endsWith(".md"))
-      issues.push(
-        `${labelOf(r)}: pre-0.2.0 .html/.md leftover is no longer supported in 0.4.0 — remove it before upgrading`,
-      );
-    if (r.name.endsWith(".migration.sql"))
-      issues.push(
-        `${labelOf(r)}: pre-0.4.0 store already has a .migration.sql file (which becomes run-once in 0.4.0) — rename it before upgrading`,
-      );
-  }
-  for (const [id, names] of byAssembly) {
-    if (names.has("skill.sql") && names.has("instructions.sql"))
-      issues.push(`assembly ${id}: collides on rename skill.sql -> instructions.sql`);
-  }
-  if (liveNames.has("skill.sql") && liveNames.has("instructions.sql"))
-    issues.push(`live code: collides on rename skill.sql -> instructions.sql`);
+  const liveIssues: string[] = [];
+  const waitingIssues = new Map<number, string[]>();
+  const addIssue = (r: { assembly: number; approved: string | null; isLive: number; name: string }, reason: string) => {
+    // Historical (already replaced) rows never block upgrade (review 063, finding 3).
+    if (!r.isLive && r.approved != null) return;
+    const msg = `${labelOf(r)}: ${reason}`;
+    if (r.isLive) liveIssues.push(msg);
+    else {
+      const list = waitingIssues.get(r.assembly) ?? [];
+      list.push(msg);
+      waitingIssues.set(r.assembly, list);
+    }
+  };
 
-  // 2. Inspect every retained *.sql file for retired 0.3.x SQL and proven-safe DDL splitting, and every retained
-  // *.js/*.css file for retired APIs and proven-safe 0.4 carries (data-*, typed shim, global catboat -> ES imports).
   // Scope field names to live SQL plus each assembly's own SQL so historical-only fields never leak into other
   // assemblies (review 056, finding 3).
   const liveSqlTexts = rows.filter((r) => r.isLive && r.name.endsWith(".sql") && r.code).map((r) => r.code);
@@ -832,8 +881,11 @@ export function upgradeRetained(db: Database) {
     }
     return f;
   };
-  const updates: { assembly: number; name: string; code: string }[] = [];
-  const clientUpdates: { assembly: number; name: string; code: string }[] = [];
+  const liveUpdates: { assembly: number; name: string; code: string }[] = [];
+  const historicalUpdates: { assembly: number; name: string; code: string }[] = [];
+  const liveClientUpdates: { assembly: number; name: string; code: string }[] = [];
+  const historicalClientUpdates: { assembly: number; name: string; code: string }[] = [];
+  const waitingClientUpdates: { assembly: number; name: string; code: string }[] = [];
   const waitingSplits: {
     assembly: number;
     oldName: string;
@@ -842,23 +894,37 @@ export function upgradeRetained(db: Database) {
     restCode: string | null;
   }[] = [];
   const rewrittenWaiting = new Set<number>();
+
+  // Inspect live and waiting rows for issues; historical (already replaced) rows apply proven-safe carries/splits
+  // when clean (so reverts stay sound) and are left untouched as text when they have issues (review 063, finding 3).
   for (const r of rows) {
+    const isHistorical = !r.isLive && r.approved != null;
+    if (r.name.endsWith(".migration.sql"))
+      addIssue(r, "pre-0.4.0 store already has a .migration.sql file (which becomes run-once in 0.4.0)");
     if (r.approved == null && (r.name.endsWith(".step.sql") || r.name === "skill.sql"))
       rewrittenWaiting.add(r.assembly);
     if (r.code && (r.name.endsWith(".js") || r.name.endsWith(".css"))) {
       const carried = carryClientCode(r.name, r.code, fieldsFor(r.assembly));
-      for (const reason of carried.issues) issues.push(`${labelOf(r)}: ${reason}`);
-      if (carried.next !== r.code) {
-        clientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });
-        if (r.approved == null) rewrittenWaiting.add(r.assembly);
+      for (const reason of carried.issues) addIssue(r, reason);
+      if (!carried.issues.length && carried.next !== r.code) {
+        if (r.isLive) liveClientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });
+        else if (isHistorical) historicalClientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });
+        else {
+          waitingClientUpdates.push({ assembly: r.assembly, name: r.name, code: carried.next });
+          rewrittenWaiting.add(r.assembly);
+        }
       }
       continue;
     }
     if (!r.code || !r.name.endsWith(".sql") || r.name.endsWith(".migration.sql")) continue;
+    let fileHasIssue = false;
     try {
-      for (const reason of retiredReasons(r.code)) issues.push(`${labelOf(r)}: ${reason}`);
+      const reasons = retiredReasons(r.code);
+      if (reasons.length) fileHasIssue = true;
+      for (const reason of reasons) addIssue(r, reason);
     } catch (e) {
-      issues.push(`${labelOf(r)}: ${(e as Error).message}`);
+      fileHasIssue = true;
+      addIssue(r, (e as Error).message);
       continue;
     }
     if (r.name.endsWith(".step.sql")) continue;
@@ -870,39 +936,39 @@ export function upgradeRetained(db: Database) {
       else {
         const d = provenDdl(s.head, s.text);
         if (d) ddl.push({ ...d, text: s.text });
-        else
-          issues.push(
-            `${labelOf(r)}: contains \`${statementKind(s.head)}\` that cannot be split automatically — move into a .migration.sql file before upgrading`,
-          );
+        else {
+          fileHasIssue = true;
+          addIssue(r, `contains \`${statementKind(s.head)}\` that cannot be split automatically`);
+        }
       }
     }
     if (!ddl.length) continue;
     if (r.approved != null) {
-      // Approved (live or historical/revert-reachable): verify every created table/index already exists, then strip DDL
       const missing = ddl.filter(
         (d) => !db.query(`select 1 from sqlite_master where type = ? and lower(name) = lower(?)`).get(d.type, d.name),
       );
       if (missing.length) {
-        issues.push(
-          `${labelOf(r)}: declares ${missing.map((m) => `${m.type} ${m.name}`).join(", ")} not present in the store`,
-        );
+        fileHasIssue = true;
+        addIssue(r, `declares ${missing.map((m) => `${m.type} ${m.name}`).join(", ")} not present in the store`);
         continue;
       }
-      updates.push({
-        assembly: r.assembly,
-        name: r.name,
-        code: keep.length ? keep.join("\n\n") : "-- tables already created",
-      });
+      if (!fileHasIssue) {
+        const update = {
+          assembly: r.assembly,
+          name: r.name,
+          code: keep.length ? keep.join("\n\n") : "-- tables already created",
+        };
+        if (r.isLive) liveUpdates.push(update);
+        else historicalUpdates.push(update);
+      }
     } else {
       // Waiting assembly: move proven DDL into <stem>.migration.sql (checking for collisions). If `r.name` is
       // currently live and had only DDL, keep `r.name` as `''` so approving removes the old live file and reverting
       // restores it (review 054, finding 1).
       const migName = `${r.name.slice(0, -".sql".length)}.migration.sql`;
       const names = byAssembly.get(r.assembly)!;
-      if (names.has(`${r.name.slice(0, -".sql".length)}.step.sql`)) {
-        issues.push(
-          `${labelOf(r)}: cannot split tables into ${migName} because a migration of that name already exists`,
-        );
+      if (names.has(`${r.name.slice(0, -".sql".length)}.step.sql`) || names.has(migName)) {
+        addIssue(r, `cannot split tables into ${migName} because a migration of that name already exists`);
         continue;
       }
       waitingSplits.push({
@@ -915,9 +981,8 @@ export function upgradeRetained(db: Database) {
       rewrittenWaiting.add(r.assembly);
     }
   }
-  if (issues.length) throw new Error(`Cannot upgrade retained assembly code:\n- ${issues.join("\n- ")}`);
 
-  // 3. Apply schema renames & proven code updates atomically (caller `forward()` wraps in a transaction)
+  // Apply schema renames atomically (caller `forward()` wraps in a transaction).
   dropViews(db);
   db.run(`
     alter table catboat_assembly rename column version to draft;
@@ -947,13 +1012,67 @@ export function upgradeRetained(db: Database) {
     alter table catboat_assembly_code_now rename to catboat_assembly_code;
   `);
 
-  // Apply proven DDL splits and carried JS/CSS updates before filename renames; record stripped approved tables so
-  // `blank:out` refuses export (review 054, finding 7).
-  for (const u of updates) {
+  const renameName = (n: string) =>
+    n.endsWith(".step.sql")
+      ? `${n.slice(0, -".step.sql".length)}.migration.sql`
+      : n === "skill.sql"
+        ? "instructions.sql"
+        : n;
+
+  if (liveIssues.length) {
+    // Set aside ALL currently live files together into one waiting draft so no partial/broken live set remains
+    // (dangling SQL views or relative JS imports), keeping every data row intact (review 063, finding 1).
+    // Apply proven-safe carries (stripped DDL, data-*, imports) into the draft copies so only the listed files
+    // need attention, omit *.step.sql files that already ran (so approval never re-runs them), and keep the issue
+    // list in `says` (not only `tested`, which the next edit overwrites).
+    const liveCarried = new Map<string, string>();
+    for (const u of liveUpdates) liveCarried.set(`${u.assembly}:${u.name}`, u.code);
+    for (const u of liveClientUpdates) liveCarried.set(`${u.assembly}:${u.name}`, u.code);
+    const liveFiles = rows.filter((r) => r.isLive && !r.name.endsWith(".step.sql"));
+    const owner = has(db, "member")
+      ? (db.query<{ id: number }, []>(`select id from member order by id limit 1`).get()?.id ?? null)
+      : null;
+    const maxVersion = db.query<{ v: number }, []>(`select coalesce(max(version), 0) v from catboat_assembly`).get()!.v;
+    const note = `Set aside from 0.3.x upgrade (fix these files for 0.4 before approving):\n- ${liveIssues.join("\n- ")}`;
+    const draftId = Number(
+      db.run(`insert into catboat_assembly (says, by, tested, fails, against) values (?, ?, ?, 1, ?)`, [
+        note,
+        owner,
+        note,
+        maxVersion,
+      ]).lastInsertRowid,
+    );
+    const taken = new Set<string>();
+    for (const f of liveFiles) {
+      const target = renameName(f.name);
+      const name = taken.has(target) ? f.name : target;
+      taken.add(name);
+      const code = liveCarried.get(`${f.assembly}:${f.name}`) ?? f.code;
+      db.run(`insert into catboat_assembly_code (assembly, name, code) values (?, ?, ?)`, [draftId, name, code]);
+    }
+    db.run(`delete from catboat_assembly_live`);
+  } else {
+    // Apply proven DDL splits and carried JS/CSS updates on live code; record stripped approved tables so
+    // `blank:out` refuses export (review 054, finding 7).
+    for (const u of liveUpdates) {
+      db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
+      record(db, `assembly ${u.assembly}: ${u.name} (tables)`);
+    }
+    for (const u of liveClientUpdates)
+      db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
+  }
+
+  // Apply proven DDL splits and carried JS/CSS updates on clean historical rows regardless of live set-aside.
+  for (const u of historicalUpdates) {
     db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
     record(db, `assembly ${u.assembly}: ${u.name} (tables)`);
   }
-  for (const u of clientUpdates)
+  for (const u of historicalClientUpdates)
+    db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
+
+  // Waiting drafts: apply proven carries/splits for clean files even when a sibling file in the same draft has
+  // issues, so only the listed files need attention.
+  for (const u of waitingClientUpdates)
     db.run(`update catboat_assembly_code set code = ? where assembly = ? and name = ?`, [u.code, u.assembly, u.name]);
   for (const s of waitingSplits) {
     if (s.restCode != null) {
@@ -976,24 +1095,41 @@ export function upgradeRetained(db: Database) {
       ]);
     }
   }
-  // Any waiting draft whose files were rewritten during upgrade advances its `draft` revision and clears prior
+  for (const [id, list] of waitingIssues) {
+    const note = `Set aside from 0.3.x upgrade (fix these files for 0.4 before approving):\n- ${list.join("\n- ")}`;
+    db.run(
+      `update catboat_assembly set draft = draft + 1, says = coalesce(nullif(says, '') || char(10, 10), '') || ?, tested = ?, fails = 1 where id = ?`,
+      [note, note, id],
+    );
+    db.run(`delete from catboat_assembly_seen where assembly = ?`, [id]);
+  }
+  // Any clean waiting draft whose files were rewritten during upgrade advances its `draft` revision and clears prior
   // approval/preview evidence so stale `{ draft, version }` approvals and Try visits are refused (review 054, finding 3).
   for (const id of rewrittenWaiting) {
+    if (waitingIssues.has(id)) continue;
     db.run(`update catboat_assembly set draft = draft + 1, tested = null, fails = null where id = ?`, [id]);
     db.run(`delete from catboat_assembly_seen where assembly = ?`, [id]);
   }
 
-  // Rename *.step.sql -> *.migration.sql and skill.sql -> instructions.sql across code, live, places, and forward history
-  const renameName = (n: string) =>
-    n.endsWith(".step.sql")
-      ? `${n.slice(0, -".step.sql".length)}.migration.sql`
-      : n === "skill.sql"
-        ? "instructions.sql"
-        : n;
+  // Rename *.step.sql -> *.migration.sql and skill.sql -> instructions.sql where no collision exists in the same
+  // assembly (historical assemblies may hold both names; leave colliding historical rows untouched).
   db.run(
-    `update catboat_assembly_code set name = substr(name, 1, length(name) - 9) || '.migration.sql' where name glob '*.step.sql'`,
+    `update catboat_assembly_code set name = substr(name, 1, length(name) - 9) || '.migration.sql'
+     where name glob '*.step.sql'
+       and not exists (
+         select 1 from catboat_assembly_code c2
+         where c2.assembly = catboat_assembly_code.assembly
+           and c2.name = substr(catboat_assembly_code.name, 1, length(catboat_assembly_code.name) - 9) || '.migration.sql'
+       )`,
   );
-  db.run(`update catboat_assembly_code set name = 'instructions.sql' where name = 'skill.sql'`);
+  db.run(
+    `update catboat_assembly_code set name = 'instructions.sql'
+     where name = 'skill.sql'
+       and not exists (
+         select 1 from catboat_assembly_code c2
+         where c2.assembly = catboat_assembly_code.assembly and c2.name = 'instructions.sql'
+       )`,
+  );
   db.run(`update catboat_assembly_live set name = 'instructions.sql' where name = 'skill.sql'`);
   db.run(
     `update catboat_forward set name = substr(name, 1, length(name) - 9) || '.migration.sql'
