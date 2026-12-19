@@ -740,7 +740,7 @@ test("review 075: app() refuses account store before mutating links, rebind/repl
     ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "B" }, mark: 2 }));
     if (!msgs.length) await new Promise<void>((r) => (wake = r));
     expect(msgs.shift()!.done).toBe(2);
-    await Bun.sleep(5);
+    for (let i = 0; i < 400 && errSpy.mock.calls.length < 2; i++) await Bun.sleep(5);
     expect(errSpy).toHaveBeenCalledTimes(2);
     ws.close();
   } finally {

@@ -174,7 +174,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
       leaseMarginMs: 40,
       onFence: (e) => (fencedAt = e),
     });
-    await Bun.sleep(110);
+    for (let i = 0; i < 400 && !h.fenced; i++) await Bun.sleep(5);
     expect(h.fenced).toBe(true);
     expect(fencedAt?.message).toContain("deadline");
     expect(() => h.db).toThrow(FencedError);
@@ -199,11 +199,11 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
       leaseMarginMs: 100,
       onFence: (e) => (fencedErr = e),
     });
-    for (let i = 0; i < 100 && leasePuts < 3; i++) await Bun.sleep(5);
+    for (let i = 0; i < 400 && leasePuts < 3; i++) await Bun.sleep(5);
     expect(m.fenced).toBe(false);
     expect(leasePuts).toBeGreaterThanOrEqual(3);
     blipMem.map.set("store.lease", { generation: "555", bytes: new Uint8Array() });
-    for (let i = 0; i < 100 && !m.fenced; i++) await Bun.sleep(5);
+    for (let i = 0; i < 400 && !m.fenced; i++) await Bun.sleep(5);
     expect(m.fenced).toBe(true);
     expect(fencedErr).toBeInstanceOf(FencedError);
     await m.release();

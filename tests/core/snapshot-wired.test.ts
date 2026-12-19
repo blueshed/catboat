@@ -552,27 +552,33 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
       db.run(`insert into catboat_assembly (id, says, by, draft, tested, fails) values (1, 'x', 1, 1, 'ok', 0)`),
     );
     const ws2 = await openWs(srv2.port!, "session=ok");
-    await Bun.sleep(10);
+    await waitUntil(() => !!s2.db.query(`select 1 from catboat_present where who = 1`).get());
     let tried = await ws2.next({ try: 1, open: "lists" });
     while (tried.try !== 1) tried = await ws2.next();
     store2.mutate = () => Promise.reject(new Error("seen-fail"));
     ws2.ws.send(JSON.stringify({ try: 1, seen: 1 }));
-    await Bun.sleep(10);
+    await waitUntil(() => errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:")));
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:"))).toBe(true);
     ws2.ws.close();
-    await Bun.sleep(10);
+    await waitUntil(() => errSpy.mock.calls.length >= 2);
     expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     // Presence open non-FencedError logs cleanly too.
     const ws3 = await openWs(srv2.port!, "session=ok");
-    await Bun.sleep(10);
+    await waitUntil(() => errSpy.mock.calls.length >= 3);
     expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
-    store2.mutate = () => Promise.reject(new FencedError("close-fence"));
+    let closeCalls = 0;
+    store2.mutate = () => {
+      closeCalls++;
+      return Promise.reject(new FencedError("close-fence"));
+    };
     ws3.ws.close();
-    await Bun.sleep(10);
+    await waitUntil(() => closeCalls >= 1);
     // Non-FencedError trail sweep rejection logs cleanly (FencedError stays quiet above).
     store2.mutate = () => Promise.reject(new Error("trail-fail"));
     t2!.serve(s2);
-    await Bun.sleep(10);
+    await waitUntil(() =>
+      errSpy.mock.calls.some((c) => String(c[0]).includes("sweeping the trail failed, to be tried again:")),
+    );
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes("sweeping the trail failed, to be tried again:"))).toBe(
       true,
     );
@@ -780,13 +786,22 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
     },
     signals: false,
   });
+  let wsQueued = 0;
+  const origMessage = started.s.websocket.message.bind(started.s.websocket);
   const srv = Bun.serve({
     port: 0,
     routes: {
       ...started.s.page("/", () => new Response('<catboat-doc doc="lists"></catboat-doc>')),
       ...started.s.routes,
     },
-    websocket: started.s.websocket,
+    websocket: {
+      ...started.s.websocket,
+      message(ws, msg) {
+        const out = origMessage(ws, msg);
+        wsQueued++;
+        return out;
+      },
+    },
   });
   stops.push(async () => {
     releaseHold?.();
@@ -797,9 +812,9 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   hold = new Promise<void>((r) => (releaseHold = r));
   const blocker = started.store.mutate((db) => db.run(`insert into list (name, maker) values ('First', 1)`));
   ws.ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "AfterClose" }, mark: 1 }));
-  await Bun.sleep(10);
+  await waitUntil(() => wsQueued >= 1);
   ws.ws.close();
-  await Bun.sleep(10);
+  await ws.next();
   hold = undefined;
   releaseHold!();
   await blocker;
@@ -810,9 +825,9 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   hold = new Promise<void>((r) => (releaseHold = r));
   const blocker2 = started.store.mutate((db) => db.run(`insert into list (name, maker) values ('Second', 1)`));
   ws2.ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "DuringStop" }, mark: 2 }));
-  await Bun.sleep(10);
+  await waitUntil(() => wsQueued >= 2);
   const stopping = started.stop();
-  await Bun.sleep(10);
+  await waitUntil(async () => (await fetch(new URL("/_ready", srv.url))).status === 503);
   hold = undefined;
   releaseHold!();
   await blocker2;
@@ -952,8 +967,18 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   const attach = sweepStarted.store.mutate((db) =>
     db.run(`insert into item (list, text, file) values (1, 'pic', ?)`, [fileName]),
   );
-  resumeDelete();
-  await Bun.sleep(10);
+  let sweepQueued = 0;
+  const origSweepMutate = sweepStarted.store.mutate.bind(sweepStarted.store);
+  sweepStarted.store.mutate = (fn) => {
+    sweepQueued++;
+    return origSweepMutate(fn);
+  };
+  try {
+    resumeDelete();
+    await waitUntil(() => sweepQueued >= 1);
+  } finally {
+    sweepStarted.store.mutate = origSweepMutate;
+  }
   holdSweep = undefined;
   releaseSweep!();
   await sweepBlocker;

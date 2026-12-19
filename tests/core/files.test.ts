@@ -296,7 +296,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [ghost]);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
   files(catboat(db), folder(dir), { after: DAY });
-  for (let i = 0; i < 200 && db.query(`select 1 from catboat_file where name = ?`).get(ghost); i++) await Bun.sleep(2);
+  for (let i = 0; i < 1000 && db.query(`select 1 from catboat_file where name = ?`).get(ghost); i++) await Bun.sleep(2);
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
   const expected = [...new Set(holding.map((h) => h.file))].sort();
@@ -309,7 +309,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   files(catboat(db), folder(dir), { after: 0 });
   for (
     let i = 0;
-    i < 200 &&
+    i < 1000 &&
     ((await Bun.file(`${dir}/${raw}`).exists()) ||
       rows().length > expected.length ||
       db.query<{ n: number }, []>(`select count(*) n from catboat_sweeping`).get()!.n > 0);
@@ -330,7 +330,7 @@ test("a file a view stops saying is swept only once it has been held by none for
     db.query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`).get(name);
   const sweep = async (ready: () => boolean) => {
     files(catboat(db), folder(dir), { after: DAY });
-    for (let i = 0; i < 200 && !ready(); i++) await Bun.sleep(2);
+    for (let i = 0; i < 1000 && !ready(); i++) await Bun.sleep(2);
   };
   await sweep(() => since()?.unheld === null);
   expect(since()).toEqual({ unheld: null });
@@ -371,7 +371,7 @@ test("a file nothing holds is kept for good, unless SWEEP_FILES says how many da
     await start("1");
     for (
       let i = 0;
-      i < 200 &&
+      i < 1000 &&
       ((await Bun.file(`${dir}/${old!.slice(5)}`).exists()) ||
         db.query(`select 1 from catboat_file where name = ?`).get(old!) ||
         db.query<{ n: number }, []>(`select count(*) n from catboat_sweeping`).get()!.n > 0);
@@ -469,7 +469,7 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
   files(catboat(db), { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never, {
     after: 0,
   });
-  for (let i = 0; i < 200 && error.mock.calls.length === 0; i++) await Bun.sleep(2);
+  for (let i = 0; i < 1000 && error.mock.calls.length === 0; i++) await Bun.sleep(2);
   expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
   error.mockRestore();
   db.run(`delete from catboat_file where name = ?`, [name]);
@@ -842,16 +842,33 @@ test("a file attached while delete is in flight restores at once when writing ba
   expect(await t.bytesOf(raw)).toEqual(bytes);
 });
 
+function trackPuts(routes: ReturnType<typeof files>) {
+  let puts = 0;
+  const wrapped: typeof routes = {
+    ...routes,
+    "/file/:name": (req) => {
+      if (req.method === "PUT") puts++;
+      return routes["/file/:name"](req);
+    },
+  };
+  const waitPuts = async (n: number) => {
+    for (let i = 0; i < 1000 && puts < n; i++) await Bun.sleep(2);
+    expect(puts).toBeGreaterThanOrEqual(n);
+    await Bun.sleep(15);
+  };
+  return { routes: wrapped, waitPuts };
+}
+
 test("a file kept again while a sweep takes it away is kept, and recorded", async () => {
   const bytes = new Uint8Array([8, 8, 8]);
   const t = held((name) => name === `${sha(bytes)}.png`);
   const name = await t.old(bytes);
-  const routes = files(t.s, t.store, { after: 0 });
+  const { routes, waitPuts } = trackPuts(files(t.s, t.store, { after: 0 }));
   const app = Bun.serve({ port: 0, routes });
   stops.push(() => app.stop(true));
   await t.until(1);
   const again = put("again.png", bytes, undefined, app.url.origin);
-  await Bun.sleep(5);
+  await waitPuts(1);
   t.open();
   expect(await answer(again)).toEqual([201, name]);
   expect([await t.there(name), t.recorded(name)]).toEqual([true, true]);
@@ -864,12 +881,13 @@ test("re-uploading another keeper's expiring file during a sweep rechecks quota 
   const name = `file:${raw}`;
   const t = held((n) => n === raw);
   await t.old(sweeping, 2);
-  const app = Bun.serve({ port: 0, routes: files(t.s, t.store, { after: DAY, unheld: 10, max: 10 }) });
+  const { routes, waitPuts } = trackPuts(files(t.s, t.store, { after: DAY, unheld: 10, max: 10 }));
+  const app = Bun.serve({ port: 0, routes });
   stops.push(() => app.stop(true));
   await t.until(1);
   expect((await put("mine.png", existing, undefined, app.url.origin)).status).toBe(201);
   const upload = put("theirs.png", sweeping, undefined, app.url.origin);
-  await Bun.sleep(5);
+  await waitPuts(2);
   t.open();
   expect(await answer(upload)).toEqual([
     413,
@@ -884,12 +902,13 @@ test("concurrent identical uploads share one reservation while distinct uploads 
   const other = new Uint8Array(8).fill(2);
   const sameName = `${sha(same)}.png`;
   const t = held((n) => n === sameName);
-  const app = Bun.serve({ port: 0, routes: files(t.s, t.store, { after: 1e15, unheld: 10, max: 10 }) });
+  const { routes, waitPuts } = trackPuts(files(t.s, t.store, { after: 1e15, unheld: 10, max: 10 }));
+  const app = Bun.serve({ port: 0, routes });
   stops.push(() => app.stop(true));
   const identical = [put("a.png", same, undefined, app.url.origin), put("b.png", same, undefined, app.url.origin)];
   await t.until(1);
   const distinct = put("other.png", other, undefined, app.url.origin);
-  await Bun.sleep(5);
+  await waitPuts(3);
   t.open();
   expect((await Promise.all(identical)).map((r) => r.status)).toEqual([201, 201]);
   expect((await distinct).status).toBe(413);
@@ -910,9 +929,10 @@ test("concurrent identical uploads share one reservation while distinct uploads 
       return false;
     },
   });
+  const tracked2 = trackPuts(files(r.s, r.store, { after: 1e15, unheld: 10, max: 10 }));
   const app2 = Bun.serve({
     port: 0,
-    routes: files(r.s, r.store, { after: 1e15, unheld: 10, max: 10 }),
+    routes: tracked2.routes,
     error: () => new Response("", { status: 500 }),
   });
   stops.push(() => app2.stop(true));
@@ -921,7 +941,7 @@ test("concurrent identical uploads share one reservation while distinct uploads 
     put("r2.png", retryBytes, undefined, app2.url.origin),
   ];
   await r.until(1);
-  await Bun.sleep(5);
+  await tracked2.waitPuts(2);
   r.open();
   expect((await Promise.all(pair)).map((res) => res.status).sort()).toEqual([201, 500]);
   expect([await r.there(retryRaw), r.recorded(retryName)]).toEqual([true, true]);

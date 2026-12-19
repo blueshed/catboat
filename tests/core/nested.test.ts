@@ -158,7 +158,7 @@ test("the filled page draws what a thing holds inside it", async () => {
   ws.onmessage = (e) => heard.push(...JSON.parse(e.data).things);
   await new Promise((open) => (ws.onopen = open));
   ws.send(JSON.stringify({ open: "shop" }));
-  for (let n = 0; n < 100 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);
+  for (let n = 0; n < 400 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);
   ws.close();
   await server.stop(true);
   expect(

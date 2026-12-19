@@ -6,6 +6,14 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Deterministic test gate and async test waits (`package.json`, `tests/dom.ts`, `tests/core/{undo,assemblies-order,snapshot-wired,snapshot,sign-in,files,nested}.test.ts`):**
+  Switched `test` and `verify` from `--parallel` to `--isolate` to eliminate multi-worker CPU contention on constrained
+  CI runners while keeping per-file global isolation. Added missing `!undoBtn.disabled`/`!redoBtn.disabled` waits in
+  `undo.test.ts`, raised the child-process trial timeout in `assemblies-order.test.ts` from 120 ms to 600 ms (and its
+  non-blocking startup bound from 80 ms to 300 ms), replaced bare `Bun.sleep(...)` guesses in `snapshot-wired.test.ts`,
+  `snapshot.test.ts`, `sign-in.test.ts`, and `files.test.ts` with condition/handler waits, and raised short poll caps
+  (`until()` to 5 s, helper poll loops to 2 s).
+
 ## [0.4.3] - 2026-12-19
 
 - **Door-instruction audit fixes and closed-todo sweep (`.claude/skills/catboat/reference/{query,elements,page-and-routes}.md`, `src/assemblies.md`, `todo.jsonl`, `docs/archive/todo-closed.jsonl`):**

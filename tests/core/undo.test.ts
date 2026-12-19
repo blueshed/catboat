@@ -627,10 +627,12 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     // Ctrl+Shift+Z triggers redo
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, cancelable: true }));
     await until(() => liveItems().length === 1, "redone by Ctrl+Shift+Z");
+    await until(() => !undoBtn.disabled, "undo enabled");
 
     // Click undo & redo buttons and direct doc.undo() / doc.redo()
     undoBtn.click();
     await until(() => liveItems().length === 0, "undone by button");
+    await until(() => !redoBtn.disabled, "redo enabled");
     redoBtn.click();
     await until(() => liveItems().length === 1, "redone by button");
     expect(await undoDoc.undo()).toBe("");
@@ -642,6 +644,7 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     expect(liveItems().length).toBe(0);
     expect(await undoDoc.redo()).toBe("");
     expect(liveItems().length).toBe(1);
+    await until(() => !undoBtn.disabled, "undo enabled for checkbox");
 
     // Checkbox and <select> are non-text controls so Ctrl+Z still triggers undo; text <input> blocks it.
     const checkbox = document.body.appendChild(document.createElement("input"));

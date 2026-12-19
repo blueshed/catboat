@@ -159,7 +159,7 @@ export async function loaded(url: string, entry: string) {
 
 /** Wait until it's so: a page hears by a socket, a moment after it asks. */
 export async function until(so: () => unknown, what = "it") {
-  for (let n = 0; n < 400; n++) {
+  for (let n = 0; n < 1000; n++) {
     if (so()) return;
     await Bun.sleep(5);
   }

@@ -672,7 +672,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
     with recursive r (n) as (select 1 union all select n + 1 from r)
     select 1, 'loop', 'a-row', n, '{}' from r;`;
   const w = assemblies(on, "", {
-    timeout: 120,
+    timeout: 600,
   });
   const made = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
@@ -700,7 +700,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   t.write(1, assembly({ "ok.css": "p{}" }, "healthy"));
   // also trigger a concurrent child process on a second store to exercise non-idle process disposal
   const other = new Database(":memory:");
-  const w2 = assemblies(other, "", { timeout: 120 });
+  const w2 = assemblies(other, "", { timeout: 600 });
   const made2 = members(other, w2.sql, { root: "foo" });
   const t2 = catboat(other);
   w2.serve(t2, made2);
@@ -713,7 +713,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
     .all();
   expect(rows[0]).toEqual({
     id: 1,
-    tested: "It fails on a copy of the store: it didn't end in 0.12 seconds",
+    tested: "It fails on a copy of the store: it didn't end in 0.6 seconds",
     fails: 1,
   });
   expect(rows[1]!.fails).toBe(0);
@@ -721,7 +721,7 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   // Try refuses a timed-out assembly without running its SQL on the server thread
   t.websocket.message(ws, JSON.stringify({ try: 1, open: "loop" }));
   expect(out.splice(0)).toEqual([
-    { try: 1, doc: "loop", no: "it didn't end in 0.12 seconds" },
+    { try: 1, doc: "loop", no: "it didn't end in 0.6 seconds" },
     { try: 1, doc: "loop", opened: 1 },
   ]);
   // a doc view error derived from a private row is redacted by fit() in the trial result
@@ -766,16 +766,16 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   // a restart with the untried hanging assembly in the store returns immediately and kills it in a child process
   on.run(`update catboat_assembly set tested = null, fails = null where id = 1`);
   const t0 = performance.now();
-  const w3 = assemblies(on, "", { timeout: 120 });
+  const w3 = assemblies(on, "", { timeout: 600 });
   const made3 = members(on, w3.sql, { root: "foo" });
   const t3 = catboat(on);
   w3.serve(t3, made3);
-  expect(performance.now() - t0).toBeLessThan(80);
+  expect(performance.now() - t0).toBeLessThan(300);
   await settled(on);
   expect(
     on.query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 1`).get(),
   ).toEqual({
-    tested: "It fails on a copy of the store: it didn't end in 0.12 seconds",
+    tested: "It fails on a copy of the store: it didn't end in 0.6 seconds",
     fails: 1,
   });
   other.close();
