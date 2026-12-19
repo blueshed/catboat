@@ -39,7 +39,7 @@ Todos 208 to 213 complete external sign-in for small and workspace deployments:
 - **Google sign-in (todo 210):** `catboat/google` uses the authorisation code flow with PKCE, `state`, and `nonce`,
   validating signature, issuer, audience, expiry, nonce, and optional `GOOGLE_HD`, then calls
   `signedIn(req, { issuer, subject: sub })` and refuses uninvited accounts.
-- **Logged-out pages, session limits, and revocation (todos 211–213):** logged-out pages lead to `/sign-in` (211).
+- **Logged-out pages, session limits, and revocation (todos 211–213):** logged-out pages redirect to `/sign-in` and closed sockets say to sign in and send the page there (todo 211, built).
   Enforce configurable overall and idle session limits on the server in hours rather than 30 days (for example 8 hours
   overall and 30 minutes idle, per [NIST on sessions](https://pages.nist.gov/800-63-4/sp800-63b/session/)), where live
   updates and automatic reconnect `open` messages do not reset idle (212). Members can view and revoke their own
@@ -72,7 +72,7 @@ What an organisation adds sits beneath the same `SignIn` modules without changin
 
 ## Suggested order
 
-1. Invitations, store lock-in, and `/sign-in` entry (todos 208, 211).
+1. Invitations and store lock-in (todo 208; `/sign-in` entry built in todo 211).
 2. Configurable overall and idle session limits and member session revocation (todos 212, 213).
 3. `catboat/google` with optional `GOOGLE_HD` (todo 210), tested on a phone and at a desk, plus guest-link and
    public-file deployment controls (todo 209).

@@ -148,6 +148,7 @@ Apps built in code, each a SQL file, a server and its page:
 | [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen) + live order-tracking links for guests                |
 | [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page       |
 | [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links |
+| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging  |
 
 Apps grown in [blank](examples/blank) (`bun run blank`, port 3433), an assembly at a time through its door, from
 [`examples/assemblies`](examples/assemblies):

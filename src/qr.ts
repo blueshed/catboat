@@ -260,3 +260,20 @@ export function qr(text: string, label = "QR code"): string {
     `<rect width="${full}" height="${full}" fill="#fff"/><path fill="#111" d="${parts.join("")}"/></svg>`
   );
 }
+
+/** HTML for a modal QR-code `<dialog>` (with optional helper text), using the `qr-dialog`, `qr-title`, `qr-code`,
+ * `qr-hint`, `answers`, and `keep` parts shared across examples (todo 279). */
+export function qrDialog(hint = ""): string {
+  return (
+    `<dialog part="qr-dialog" aria-labelledby="qr-title"><p id="qr-title" part="qr-title"></p>` +
+    `<div part="qr-code"></div>${hint ? `<p part="qr-hint">${esc(hint)}</p>` : ""}` +
+    `<form method="dialog" part="answers"><button part="keep" value="" autofocus>Close</button></form></dialog>`
+  );
+}
+
+/** Populate and open a `qrDialog()` inside a component's shadow root. */
+export function showQr(root: ParentNode, href: string, title: string, label: string): void {
+  root.querySelector(`[part~="qr-title"]`)!.textContent = title;
+  root.querySelector(`[part~="qr-code"]`)!.innerHTML = qr(href, label);
+  root.querySelector<HTMLDialogElement>(`[part~="qr-dialog"]`)!.showModal();
+}

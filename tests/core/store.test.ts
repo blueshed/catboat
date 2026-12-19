@@ -212,24 +212,37 @@ async function contractSuite(
 
       // Async mutate() is refused at compile time (PromiseLike) and at runtime before any partial commit lands.
       const eventsBeforeAsync = events.length;
-      let resumedError = "";
+      const resumedErrors: string[] = [];
       await expect(
         store.mutate(
           // @ts-expect-error mutate() rejects async callbacks at compile time
           async (db) => {
             db.run("insert into side (body) values ('partial')");
+            const run = db.run;
+            const stmt = db.query("insert into side (body) values ('stmt-leak')");
+            const asStmt = db.query("insert into side (body) values ('as-leak')").as(Object);
+            const tx = db.transaction(() => db.run("insert into side (body) values ('tx-leak')"));
             await Promise.resolve();
-            // On snapshot, staging is already closed before the callback resumes.
-            if (puts)
+            // On snapshot, staging is already closed; on local SQLite, guardDb closes the handle/statements/tx (todo 309, review 065 finding 4).
+            for (const attempt of [
+              () => db.run("insert into side (body) values ('leaked')"),
+              () => run.call(db, "insert into side (body) values ('bound-leak')"),
+              () => stmt.run(),
+              () => asStmt.run(),
+              () => tx(),
+              () => tx.immediate(),
+            ]) {
               try {
-                db.run("insert into side (body) values ('leaked')");
+                attempt();
               } catch (e) {
-                resumedError = (e as Error).message;
+                resumedErrors.push((e as Error).message);
               }
+            }
           },
         ),
       ).rejects.toThrow("mutate() must be synchronous");
-      if (puts) expect(resumedError).toMatch(/closed/i);
+      expect(resumedErrors).toHaveLength(6);
+      for (const msg of resumedErrors) expect(msg).toMatch(/closed/i);
       expect(events.length).toBe(eventsBeforeAsync);
       expect(store.db.query<{ n: number }, []>("select count(*) n from side").get()!.n).toBe(0);
 
@@ -346,6 +359,10 @@ test("sqliteDocStore preserves direct db.run() writes in prior and shares touche
   const events: string[][] = [];
   store.watch((t) => events.push(t));
 
+  // `writeSync` stays off the public `LocalDocStore` interface (todo 311), and a store not made by `sqliteDocStore()`
+  // is refused in plain words (review 065 finding 5).
+  expect("writeSync" in store).toBe(false);
+  expect(() => catboat({ ...store })).toThrow("catboat() takes a store made by sqliteDocStore()");
   // Direct write on `db` before a store write must still be notified (review finding 2).
   db.run("insert into side (body) values ('direct')");
   expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "Via store" } })).toEqual({
@@ -423,6 +440,16 @@ test("sqliteDocStore preserves direct db.run() writes in prior and shares touche
   expect(() => s.write(1, { doc: 1 as unknown as string, kind: "a-note", fields: {} })).toThrow(
     "a write names its doc and its kind",
   );
+  // Synchronous mutate() supports non-function properties, statements, `.as()`, and transaction mode helpers (review 065 finding 4).
+  expect(
+    await store.mutate((on) => {
+      expect(on.inTransaction).toBe(true);
+      const q = on.query<{ n: number }, []>("select count(*) n from side").as(Object);
+      expect(q.columnNames).toEqual(["n"]);
+      const tx = on.transaction(() => (q.get() as { n: number }).n);
+      return tx.deferred() + tx.immediate() + tx.exclusive();
+    }),
+  ).toBeGreaterThan(0);
   // Closing `db` ends cleanly.
   db.close();
 });

@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import type { SnapshotStore } from "./snapshot.ts";
-import { partQueries, type Touched, touched } from "./touched.ts";
+import { type Invalidation, partQueries, type Touched, touched } from "./touched.ts";
 
 export type Who = string | number;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
@@ -67,13 +67,25 @@ export interface SqliteDocStore extends DocStore {
   recorded(f: Recorded): void;
 }
 
-/** Fixed-handle local SQLite `DocStore` that shares one `touched(db)` and sync write path with `catboat()`. */
+/** Fixed-handle local SQLite `DocStore` that shares one `touched(db)` with `catboat()`. */
 export interface LocalDocStore extends SqliteDocStore {
   /** Single `touched(db)` tracker shared with `catboat()` (never attach a second `touched(db)` on the same handle). */
   readonly touched: Touched;
-  /** Synchronous write sharing `around`/`recorded` and `touched` with `write()`/`mutate()`. */
-  writeSync(me: Who, msg: Write, flush?: boolean): { result: Written | Refusal; flushed: string[] };
 }
+
+type WriteSync = (me: Who, msg: Write, flush?: boolean) => { result: Written | Refusal; flushed: Invalidation };
+type LocalHooks = {
+  writeSync: WriteSync;
+  watchDetail: (onChanged: (inv: Invalidation) => void) => void;
+};
+/** Internal hooks shared between `src/store.ts` and `src/catboat.ts` so `writeSync` stays off the public
+ * `LocalDocStore` interface (todo 311) and `catboat` receives structured `Invalidation`s (todo 310). */
+const locals = new WeakMap<LocalDocStore, LocalHooks>();
+export const localHooks = (store: LocalDocStore): LocalHooks => {
+  const found = locals.get(store);
+  if (!found) throw new Error("catboat() takes a store made by sqliteDocStore()");
+  return found;
+};
 
 export type SqliteDocStoreOptions = {
   /** Secret used to seal links on every opened/deserialized `Database` handle (`catboat/seal`). */
@@ -233,11 +245,64 @@ export function executeWrite(
   return { changed: names.length > 0, touched: names };
 }
 
-function runMutate<T>(db: Database, since: Touched, work: (db: Database) => T) {
+/** Guard a `Database` handle handed to `sqliteDocStore.mutate()` (and statements/transactions created from it) so
+ * async work forced past the TypeScript return-type guard cannot mutate the live database after `mutate()` returns or
+ * throws (todo 309, review 064 A). */
+function guardDb(real: Database) {
+  let active = true;
+  const open = () => {
+    if (!active) throw new Error("mutate() database handle is closed after returning");
+  };
+  const wrapStmt = <S extends object>(stmt: S): S => {
+    const proxy: S = new Proxy(stmt, {
+      get(target, prop) {
+        const val = Reflect.get(target, prop, target);
+        if (typeof val !== "function") return val;
+        return (...args: unknown[]) => {
+          open();
+          const out = Reflect.apply(val, target, args);
+          return out === target ? proxy : out;
+        };
+      },
+    });
+    return proxy;
+  };
+  const guarded = new Proxy(real, {
+    get(target, prop) {
+      open();
+      const val = Reflect.get(target, prop, target);
+      if (typeof val !== "function") return val;
+      return (...args: unknown[]) => {
+        open();
+        const out = Reflect.apply(val, target, args);
+        if ((prop === "query" || prop === "prepare") && out != null && typeof out === "object") return wrapStmt(out);
+        if (prop === "transaction" && typeof out === "function") {
+          type TxFn = (...a: unknown[]) => unknown;
+          const raw = out as TxFn & { deferred: TxFn; immediate: TxFn; exclusive: TxFn };
+          const wrapTx =
+            (fn: TxFn) =>
+            (...txArgs: unknown[]) => {
+              open();
+              return Reflect.apply(fn, target, txArgs);
+            };
+          return Object.assign(wrapTx(raw), {
+            deferred: wrapTx(raw.deferred),
+            immediate: wrapTx(raw.immediate),
+            exclusive: wrapTx(raw.exclusive),
+          });
+        }
+        return out;
+      };
+    },
+  });
+  return { db: guarded, close: () => void (active = false) };
+}
+
+function runMutate<T>(db: Database, since: Touched, work: (db: Database) => T, given: Database = db) {
   since.drain();
   const beforeShape = schemaVersion(db);
   const beforeChanges = totalChanges(db);
-  const value = work(db);
+  const value = work(given);
   // Check the inner return value before wrapping it so `snapshot.commit()` never misses a thenable.
   if (value != null && typeof (value as { then?: unknown }).then === "function") {
     throw new Error("mutate() must be synchronous");
@@ -312,33 +377,57 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
       });
     return next;
   };
-  const writeSync = (me: Who, msg: Write, flush = true) => {
+  const writeSync: WriteSync = (me, msg, flush = true) => {
     validateWrite(msg);
     const result = executeWrite(db, since, me, msg, arounds, recorders);
     // Preserve `prior` (direct `db.run` writes) and `data_version` invalidations rather than dropping them.
     // `catboat.write()` passes `flush = false` so a refused/no-op write leaves `prior` for `s.changed()`.
-    const flushed = flush || ("changed" in result && result.changed) ? since.take() : [];
-    notify(flushed);
+    const flushed =
+      flush || ("changed" in result && result.changed)
+        ? since.takeDetail()
+        : { whole: false, blind: false, tables: [] };
+    const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
+    if (names.length) {
+      for (const fn of [...detailWatchers]) fn(flushed);
+      notify(names);
+    }
     return { result, flushed };
   };
-  return {
+  const detailWatchers = new Set<(inv: Invalidation) => void>();
+  const store: LocalDocStore = {
     db,
     touched: since,
     watch,
     around: (f) => void arounds.push(f),
     recorded: (f) => void recorders.push(f),
-    writeSync,
     who: async (token, agent) => whoIn(db, seal(token)!, agent),
     list: async (me) => listIn(db, me),
     read: async (me, doc) => readDoc(db, me, doc),
     write: (me, msg) => serialize(() => writeSync(me, msg).result),
     mutate: <T>(work: (db: Database) => T) =>
       serialize(() => {
-        const { value } = db.transaction(() => runMutate(db, since, work))();
-        notify(since.take());
+        const { value } = db.transaction(() => {
+          const guarded = guardDb(db);
+          try {
+            return runMutate(db, since, work, guarded.db);
+          } finally {
+            guarded.close();
+          }
+        })();
+        const flushed = since.takeDetail();
+        const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
+        if (names.length) {
+          for (const fn of [...detailWatchers]) fn(flushed);
+          notify(names);
+        }
         return value;
       }),
   };
+  locals.set(store, {
+    writeSync,
+    watchDetail: (fn) => void detailWatchers.add(fn),
+  });
+  return store;
 }
 
 /** `DocStore` over a fenced `SnapshotStore` (`catboat/snapshot`). Reads `snapshot.db` freshly on every call,

@@ -58,7 +58,6 @@ function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null 
 export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   const { maxFields = 4096, redact, keep, limit = 200 } = options;
   if (!Number.isInteger(limit) || limit < 1) throw new Error("trail limit is a whole number above zero");
-  const views = rules.replace("limit 200", `limit ${limit}`);
 
   const step = forward(db);
   // rename 0.3.x `trail_entry` to `catboat_trail` before ensuring the current table
@@ -71,6 +70,12 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   step("catboat's trail table", () => {
     db.run(tables);
   });
+  step("catboat's trail limit table", () => {
+    db.run(tables);
+  });
+  db.run(`insert into catboat_trail_limit (id, n) values (1, ?) on conflict (id) do update set n = excluded.n`, [
+    limit,
+  ]);
 
   let server: Catboat | undefined;
 
@@ -116,7 +121,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
 
   const composed = (on: Database) => {
     const body = typeof sql === "string" ? sql : sql(on);
-    return `${remade(body)}\n;\n${remade(views, "trail.rules.sql")}`;
+    return `${remade(body)}\n;\n${remade(rules, "trail.rules.sql")}`;
   };
 
   return {

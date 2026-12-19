@@ -178,6 +178,8 @@ export class JapanMap extends HTMLElement {
         const wx = ((tx % maxTile) + maxTile) % maxTile;
         const img = document.createElement("img");
         img.src = `https://tile.openstreetmap.org/${z}/${wx}/${ty}.png`;
+        // Carried guest pages send `referrer-policy: no-referrer`; send origin only (never `?link=…`) for OSM tile policy (todo 164).
+        img.referrerPolicy = "origin";
         img.alt = "";
         img.loading = "lazy";
         img.decoding = "async";

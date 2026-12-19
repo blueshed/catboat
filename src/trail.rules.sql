@@ -10,7 +10,7 @@ select m.id, 'trail', 'a-write', e.id, json_object(
     'op', e.op, 'doc', e.doc, 'kind', e.kind, 'target', e.key, 'fields', e.fields
   ), -e.id
   from member m
-  join (select * from catboat_trail order by id desc limit 200) e
+  join (select * from catboat_trail order by id desc limit (select n from catboat_trail_limit where id = 1)) e
   left join catboat_member_colour c on c.member = e.by
   where not m.agent and m.id in (select member from auditors);
 

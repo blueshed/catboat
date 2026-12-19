@@ -46,6 +46,7 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_assembly_live: ["name", "assembly", "since"],
   catboat_assembly_seen: ["member", "assembly", "draft", "version"],
   catboat_trail: ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
+  catboat_trail_limit: ["id", "n"],
   catboat_file: ["name", "who", "size", "at", "unheld"],
   catboat_sweeping: ["name"],
 };
@@ -55,6 +56,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_member_colour: "view",
   catboat_agent_name: "view",
   catboat_assembly_place: "view",
+  catboat_revert_restoring: "view",
   catboat_member_gone: "trigger",
   catboat_invite: "trigger",
   catboat_name_member: "trigger",

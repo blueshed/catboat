@@ -5,6 +5,32 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Calendar example (`examples/calendar/`, `tests/calendar/`, `package.json`, `.env.example`, `README.md`, `CLAUDE.md`, `docs/deferred.md`, todo 306; review 066):**
+  Added a standalone Calendar example (`bun run calendar`, port 3480, `CALENDAR`) built on `doc_` SQL views with no
+  changes to `src/`, to exercise per-tab date windows, live cross-boundary moves, multi-day interval overlap, and keyset
+  cursor paging (`(starts, id) > (?, ?)`) over 3,659 seeded events (2025–2028). Review 066's 12 findings are mended:
+  month queries cover neighbouring-month grid cells, touch drags require a long-press so scrolling works and `Escape`
+  cancels, `CHECK` constraints reject impossible dates and forms use `datetime-local`, collaborators cannot silently
+  move an owner's event out of reach, agenda metadata uses one subquery driven from the member's visible calendars,
+  stale `tab_window` rows are pruned after 30 days, share lookup refuses ambiguous names, resize buttons sit beside
+  links instead of inside them, the mode toggle uses `aria-pressed`, the Week multi-day strip exposes day targets,
+  `the-event` refreshes its calendar list when `calendars` updates, default day constants live in one place, and tests
+  check real `doc_window` query plans and edge cases without timing asserts. `docs/deferred.md` (§4) records the
+  measured 1× and 10× timings, including write cost with open windows. Todo 306 stays open for a desk and phone visual
+  check.
+
+- **Todos 164, 211, 279, 280, 293, 301, 302, 308–311 (review 065):**
+  - Async work forced past `mutate()`'s type on local SQLite can no longer write to the database after `mutate()` exits, including via statements, `.as()`, or transaction mode helpers (todo 309; review 065, finding 4).
+  - Writes to unwatched or virtual tables re-ask only open doc parts that read them (plus any regular tables written alongside them) instead of every open doc part (todo 310).
+  - `writeSync` is no longer on the public `LocalDocStore` interface, and `catboat()` refuses a `LocalDocStore` not created by `sqliteDocStore()` in plain words (todo 311; review 065, finding 5).
+  - Under a sign-in provider with `/sign-in`, unauthenticated pages redirect to `/sign-in`, closed sockets say `"Sign in to come in."`, and open pages navigate to `/sign-in` on a `4401` close; `docs/sign-in.md` matches (todo 211; review 065, finding 3).
+  - `trail()` stores its row cap in the database instead of replacing text in SQL (todo 279; review 065, finding 6), and the café and japan examples share one QR `<dialog>` helper from `catboat/qr` (todo 279).
+  - When a Preview pass expires, the server closes the copy, stays expired until Preview is closed or restarted, sends the expiry time, and the dialog explains the preview ended and offers `Preview again` (todo 301; review 065, findings 2 and 6).
+  - Colliding historical `*.step.sql` files are skipped by both startup SQL and revert, and reverting refuses historical assemblies holding retired 0.3.x SQL, non-view DDL, unclosed comments, retired `typed()` imports, or incompatible client selectors using one shared `catboat_revert_restoring` view (todo 308; review 065, findings 1 and 6).
+  - Map tiles in `examples/japan` send `referrerPolicy="origin"` so carried guest pages satisfy OpenStreetMap's tile policy without sending the link (todo 164, still to be tried on a phone).
+  - Replaced undefined `--bg` with `Canvas` in the café and japan stylesheets, documented `src/page.css`'s custom properties and phone layout rules in the page reference (todo 280 stays open for `main:not([hidden])`), and noted `[data-*]` host-attribute matching in the elements reference (todo 302).
+  - Recorded on todo 293 why `.ts` `with { type: "text" }` and `with { type: "file" }` fail in `bun build --compile` on Bun 1.4.5 when the same file is also imported normally; ignored `*.bun-build` artefacts (review 065, finding 7).
+
 - **Async `DocStore` boundary (`src/store.ts`, `src/catboat.ts`, `src/touched.ts`, `src/snapshot.ts`, `src/trail.ts`, `src/assemblies.ts`, `package.json`, `docs/guide.md`, `docs/spec.md`, `docs/store-contract.md`, `.claude/skills/catboat/reference/writes-and-rules.md`; review 064, todos 303, 309–312):**
   Added `catboat/store` (`DocStore`, `SqliteDocStore`, `LocalDocStore`, `sqliteDocStore`, `snapshotDocStore`) so local
   SQLite and fenced snapshots (`catboat/snapshot`) share one async durability seam (`who`, `list`, `read`, `write`,

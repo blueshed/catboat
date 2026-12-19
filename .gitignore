@@ -9,3 +9,4 @@ coverage
 examples/*/files
 docs/movie/build/
 docs/movie/*.mp4
+*.bun-build

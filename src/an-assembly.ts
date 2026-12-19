@@ -153,8 +153,9 @@ export class AnAssembly extends Thing {
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
   #from: CatboatDoc | null = null;
-  /** The draft, app version, and per-draw channel nonce for the currently mounted preview frame (review 056, finding 7). */
-  #shown?: { draft: number; version: number; draw: string };
+  /** The draft, app version, per-draw channel nonce, and server expiry timestamp for the currently mounted preview
+   * frame (review 056, finding 7; todo 301; review 065 finding 6). */
+  #shown?: { draft: number; version: number; draw: string; expiresAt?: number };
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
   /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
@@ -168,7 +169,9 @@ export class AnAssembly extends Thing {
       this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } }),
     );
     framed!.addEventListener("click", () => {
-      if (this.#shown) this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
+      if (!this.#shown) return;
+      if (this.#shown.expiresAt != null && Date.now() >= this.#shown.expiresAt) return void this.#expired();
+      this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
@@ -280,10 +283,12 @@ export class AnAssembly extends Thing {
   readonly #told = (e: Event) => {
     const shown = this.#shown;
     if (!shown) return;
-    const { try: key, trial, ...said } = (e as CustomEvent).detail;
-    if (String(key) === this.getAttribute("key") && trial) this.$("trial").textContent = trial;
-    if (String(key) === this.getAttribute("key"))
-      this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
+    const { try: key, trial, expired, expiresAt, ...said } = (e as CustomEvent).detail;
+    if (String(key) !== this.getAttribute("key")) return;
+    if (trial) this.$("trial").textContent = trial;
+    if (typeof expiresAt === "number") shown.expiresAt = expiresAt;
+    if (expired) this.#expired(typeof said.no === "string" ? said.no : undefined);
+    this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
   };
 
   /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
@@ -360,6 +365,14 @@ export class AnAssembly extends Thing {
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent =
       "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.";
+    this.$("ran").setAttribute("part", "ran fails");
+    this.$("again").hidden = false;
+  }
+  /** The preview's copy ended (todo 301, review 065 finding 6): show the server's reason (or the fallback when
+   * caught client-side) and offer a fresh preview from live. */
+  #expired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
+    this.#approves[1]!.disabled = true;
+    this.$("ran").textContent = words;
     this.$("ran").setAttribute("part", "ran fails");
     this.$("again").hidden = false;
   }

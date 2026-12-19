@@ -1,4 +1,4 @@
-import { qr } from "catboat/qr";
+import { qrDialog, showQr } from "catboat/qr";
 import { asks, define, template, Thing } from "catboat/thing";
 
 import { dayLabel, duration } from "./format.ts";
@@ -11,9 +11,7 @@ const display = template(
     `<input part="day" placeholder="YYYY-MM-DD" aria-label="Day" />` +
     `<span part="stats"></span></div>` +
     `<input part="summary" placeholder="Short description of this deck" aria-label="Summary" />` +
-    `<dialog part="qr-dialog" aria-labelledby="qr-title"><p id="qr-title" part="qr-title"></p>` +
-    `<div part="qr-code"></div><p part="qr-hint">Scan on your phone for a live pocket copy — no sign-in needed.</p>` +
-    `<form method="dialog" part="answers"><button part="keep" value="" autofocus>Close</button></form></dialog>` +
+    `${qrDialog("Scan on your phone for a live pocket copy — no sign-in needed.")}` +
     `${asks("Delete {name} and all its cards?", "Delete")}`,
 );
 
@@ -29,9 +27,7 @@ export class TheDeck extends Thing {
     this.$("qr").addEventListener("click", () => {
       const name = this.field("name") || "Deck";
       const href = new URL(this.field("path")!, location.origin).href;
-      this.$("qr-title").textContent = name;
-      this.$("qr-code").innerHTML = qr(href, `QR code for ${name}`);
-      this.$<HTMLDialogElement>("qr-dialog").showModal();
+      showQr(this.root, href, name, `QR code for ${name}`);
     });
   }
   render() {

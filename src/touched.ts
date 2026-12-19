@@ -74,6 +74,8 @@ export function partQueries(db: Database, view: string): { queries: string[]; so
   return { queries, sort };
 }
 
+export type Invalidation = { whole: boolean; blind: boolean; tables: string[] };
+
 export type Touched = ReturnType<typeof touched>;
 
 export function touched(db: Database) {
@@ -188,6 +190,8 @@ export function touched(db: Database) {
   const prior = new Set<string>();
   /** Whether the store's shape changed and was noted during `drain()` before `since()` asked. */
   let reshapedBefore = false;
+  /** Whether an unwatched or virtual table changed during `written()` before `since()` asked (todo 310). */
+  let blindBefore = false;
   /** Drain prior touches into `prior` before a write so `real()` sees only that write's tables and rollbacks stay clean. */
   const drain = () => {
     if (version() !== shape) {
@@ -201,13 +205,15 @@ export function touched(db: Database) {
     db.run(`delete from catboat_touched`);
   };
   /** Table names touched by a write that changed `delta` rows, or `["*"]` when an unwatched/virtual table may have
-   * changed. Empty when only staging tables were inserted into and emptied again (clears `catboat_touched` then). */
+   * changed (recording `blindBefore` separately from `reshapedBefore` so `catboat` re-asks only `reads == null`
+   * parts, todo 310). Empty when only staging tables were inserted into and emptied again (clears `catboat_touched`). */
   const written = (delta: number): string[] => {
     const rows = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
     const ops = new Map<string, Set<string>>();
     for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
     if (!ops.size || (virtual && delta > watched + rows.length)) {
-      reshapedBefore = true;
+      blindBefore = true;
+      for (const name of ops.keys()) prior.add(name);
       return ["*"];
     }
     if (
@@ -226,19 +232,28 @@ export function touched(db: Database) {
     const reshaped = version() !== shape;
     if (reshaped) note();
     const whole = reshaped || reshapedBefore || others;
+    const blind = blindBefore;
     reshapedBefore = false;
+    blindBefore = false;
     const written = new Set<string>([
       ...prior,
       ...(db.query<{ name: string }, []>(`select distinct name from catboat_touched`).values().flat() as string[]),
     ]);
     prior.clear();
     db.run(`delete from catboat_touched`);
-    return { whole, written };
+    return { whole, blind, written };
   };
-  /** Consume and return all tables touched since last read (`prior` included), or `["*"]` on DDL or external write. */
+  /** Consume and return structured invalidation distinguishing DDL/external writes (`whole`) from unwatched/virtual
+   * table writes (`blind`) while keeping any regular table names written alongside them (todo 310). */
+  const takeDetail = (): Invalidation => {
+    const { whole, blind, written } = consume();
+    return { whole, blind, tables: [...written] };
+  };
+  /** Consume and return all tables touched since last read (`prior` included), or `["*"]` on DDL, external, or
+   * unwatched/virtual table writes. */
   const take = (): string[] => {
-    const { whole, written } = consume();
-    return whole ? ["*"] : [...written];
+    const { whole, blind, written } = consume();
+    return whole || blind ? ["*"] : [...written];
   };
   /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
    * whether what it says could have changed. */
@@ -259,6 +274,7 @@ export function touched(db: Database) {
   const still = () =>
     !prior.size &&
     !reshapedBefore &&
+    !blindBefore &&
     !db.query(`select 1 from catboat_touched limit 1`).get() &&
     theirs() === seen &&
     version() === shape;
@@ -266,7 +282,7 @@ export function touched(db: Database) {
   const tick = () => void (ticked = true);
   /** Whether another connection has written since it was last asked. */
   const others = () => theirs() !== seen;
-  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, written, take });
+  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, written, take, takeDetail });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each

@@ -11,6 +11,7 @@
     "cafe": "bun --watch examples/cafe/main.ts",
     "northwind": "bun --watch examples/northwind/main.ts",
     "japan": "bun --watch examples/japan/main.ts",
+    "calendar": "bun --watch examples/calendar/main.ts",
     "blank": "bun --watch examples/blank/main.ts",
     "blank:lists": "bun examples/assemblies/write.ts",
     "blank:aisles": "bun examples/assemblies/write.ts aisles",

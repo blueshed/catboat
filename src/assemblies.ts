@@ -34,6 +34,7 @@ import {
   liveSql,
   type Outcome,
   preflightRetainedUpgrade,
+  revertIssues,
   runSteps,
   runTrialStdin,
   type Task,
@@ -313,7 +314,13 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       s.around((me: Who, w: Write, run: () => void, on: Database) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
         const fields = (w.fields ?? {}) as Record<string, unknown>;
-        if (w.key != null && "approve" in fields) {
+        if (w.key == null && fields.revert === 1 && !("code" in fields)) {
+          if (on.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) {
+            const issues = revertIssues(on);
+            if (issues.length) throw new No(`can't revert to historical 0.3.x code:\n- ${issues.join("\n- ")}`);
+          }
+          run();
+        } else if (w.key != null && "approve" in fields) {
           const key = w.key;
           if (!on.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(key)) return run();
           if (!on.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) return run();
@@ -396,14 +403,28 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       // and what was written before this start, and not tested (scheduled so a hanging query never stops a start)
       if (db.query(`select 1 from catboat_assembly where tested is null and approved is null`).get()) schedule();
 
-      type Trying = { id: string; assembly: Who; draft: number; on: Database; t: Catboat; pass: string };
+      type Trying = {
+        id: string;
+        assembly: Who;
+        draft: number;
+        on: Database;
+        t: Catboat;
+        pass: string;
+        expiresAt: number;
+      };
+      const PREVIEW_MINUTES = 24 * 60;
+      const PREVIEW_EXPIRED =
+        "This preview ended. Preview again from live to open a fresh copy: what you did here goes.";
       const trying = new Map<Socket, Trying>();
       /** Pages whose frame was drawn before the app's last version, and the assembly it tried, until it is shut. */
       const gone = new Map<Socket, Who>();
+      /** Pages whose preview pass expired (todo 301, review 065 finding 2), until `shut` clears the tombstone. */
+      const expired = new Map<Socket, Who>();
       const letGo = (ws: Socket) => {
         trying.get(ws)?.on.close();
         trying.delete(ws);
         gone.delete(ws);
+        expired.delete(ws);
       };
       // who tries one: a person who is a member, never a guest by an app's own link (a customer's) (review 023)
       const person = db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`);
@@ -439,14 +460,21 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           return { t: active.t, refuses: trialRefuses };
         }
       };
+      class PreviewExpired extends No {}
       function copyFor(ws: Socket, assembly: Who, me: Who) {
         if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");
+        if (expired.get(ws) === assembly) throw new PreviewExpired(PREVIEW_EXPIRED);
         const at = current.get(assembly);
         if (!at) throw new No("that assembly isn't there to try: it is approved, or taken away");
         if (at.tested == null) throw new No("it is being tested on a copy of the store: look again in a moment");
         if (at.fails) throw new No(at.tested.replace(/^It fails on a copy of the store: /, ""));
         const had = trying.get(ws);
-        if (had && had.assembly === assembly && had.draft === at.draft) return had;
+        if (had && had.assembly === assembly && had.draft === at.draft) {
+          if (heldPass(s, had.pass, "try")) return had;
+          letGo(ws);
+          expired.set(ws, assembly);
+          throw new PreviewExpired(PREVIEW_EXPIRED);
+        }
         letGo(ws);
         const on = copy(db, remake);
         try {
@@ -462,7 +490,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             draft: at.draft,
             on,
             t,
-            pass: pass(s, me, holds, 24 * 60, t, "try").pass,
+            pass: pass(s, me, holds, PREVIEW_MINUTES, t, "try").pass,
+            expiresAt: Date.now() + PREVIEW_MINUTES * 60_000,
           };
           seen.run(assembly, me, at.draft);
           s.changed();
@@ -489,18 +518,18 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           if (writes && trialRefuses("write", doc))
             throw new No("an assembly is tried without writing who's in, or the assemblies");
           const hadId = trying.get(ws)?.id;
-          const { t, pass, id } = copyFor(ws, m.try, me);
+          const { t, pass, id, expiresAt } = copyFor(ws, m.try, me);
           if (close !== undefined) return t.close(me, [close]);
           if (open !== undefined) {
-            tell({ pass, trial: id });
+            tell({ pass, trial: id, expiresAt });
             for (const thing of t.open(me, open)) tell({ doc: open, ...thing });
             return void opened();
           }
-          if (hadId && hadId !== id) tell({ trial: id });
+          if (hadId && hadId !== id) tell({ trial: id, expiresAt });
           t.write(me, m as Write);
           if (mark !== undefined) tell({ doc, done: mark });
         } catch (e) {
-          tell({ doc, no: (e as Error).message, mark });
+          tell({ doc, no: (e as Error).message, mark, ...(e instanceof PreviewExpired && { expired: 1 }) });
           opened();
         }
       }

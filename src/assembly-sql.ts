@@ -69,7 +69,7 @@ export function liveSql(on: Database) {
   const files = on
     .query<{ name: string; code: string }, []>(
       `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-       where l.name glob '*.sql' order by l.name`,
+       where l.name glob '*.sql' and l.name not glob '*.step.sql' order by l.name`,
     )
     .all();
   return files
@@ -1141,4 +1141,50 @@ export function upgradeRetained(db: Database) {
     const next = (JSON.parse(row.places) as string[]).map(renameName);
     db.run(`update catboat_assembly set places = ? where id = ?`, [JSON.stringify(next), row.id]);
   }
+}
+
+/** Check whether reverting the latest approved assembly would restore un-carriable 0.3.x SQL/JS/CSS that was left
+ * untouched during upgrade (todo 308, review 063 finding 3, review 065 findings 1 & 6). Reads
+ * `catboat_revert_restoring` so it inspects the exact rows `catboat_revert_assembly` restores, and checks only
+ * explicit incompatibilities (avoiding false positives on valid 0.4 strings like `"catboat"` or CSS `a-row[hidden]`). */
+export function revertIssues(on: Database): string[] {
+  const restoring = on
+    .query<{ name: string; code: string; from_id: number | null }, []>(
+      `select name, code, from_id from catboat_revert_restoring order by name`,
+    )
+    .all();
+  if (!restoring.length) return [];
+  const liveSqlTexts = on
+    .query<{ code: string }, []>(
+      `select c.code from catboat_assembly_live l join catboat_assembly_code c
+       on c.assembly = l.assembly and c.name = l.name where l.name glob '*.sql' and l.name not glob '*.step.sql' and c.code <> ''`,
+    )
+    .all()
+    .map((r) => r.code);
+  const restoredSql = restoring.filter((r) => r.name.endsWith(".sql") && r.code).map((r) => r.code);
+  const fields = sqlFieldNames([...liveSqlTexts, ...restoredSql]);
+  const issues: string[] = [];
+  for (const r of restoring) {
+    if (!r.code) continue;
+    const where = `assembly ${r.from_id} ${r.name}`;
+    if (r.name.endsWith(".js") || r.name.endsWith(".css")) {
+      const carried = carryClientCode(r.name, r.code, fields);
+      for (const reason of carried.issues) issues.push(`${where}: ${reason}`);
+      if (
+        r.name.endsWith(".js") &&
+        /\bimport\s*\{[^}]*\btyped\b[^}]*\}\s*from\s*["']catboat\/thing["']/.test(stripComments(r.code, true))
+      )
+        issues.push(`${where}: uses retired typed() import — update to <form> + FormData + sent() before reverting`);
+      continue;
+    }
+    try {
+      for (const reason of retiredReasons(r.code)) issues.push(`${where}: ${reason}`);
+      for (const s of statements(r.code))
+        if (!remadeHead(s.head))
+          issues.push(`${where}: contains \`${statementKind(s.head)}\` that does not belong in live .sql`);
+    } catch (e) {
+      issues.push(`${where}: ${(e as Error).message}`);
+    }
+  }
+  return issues;
 }

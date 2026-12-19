@@ -50,6 +50,9 @@ test("pocket deck is read-only and switches live between Deck, Timeline and Map 
   expect($("#open").dataset.view).toBe("map");
 
   const map = $<JapanMap>("#map");
+  const tiles = [...map.shadowRoot!.querySelectorAll<HTMLImageElement>(`[part~="tile"]`)];
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.every((img) => img.referrerPolicy === "origin")).toBe(true);
   const pins = [...map.shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="pin"]`)];
   expect(pins.length).toBe(10);
   pins[0]!.click();

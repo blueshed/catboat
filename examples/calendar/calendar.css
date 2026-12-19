@@ -1,0 +1,683 @@
+@import "catboat/page.css";
+
+:root {
+  --page: 82rem;
+  --nav: 11.5rem;
+}
+
+/* Six calendar hues shared across grid chips, week blocks, agenda dots, and calendar swatches. */
+[data-colour="1"],
+calendar-grid::part(c1) {
+  --hue: #c25736;
+}
+[data-colour="2"],
+calendar-grid::part(c2) {
+  --hue: #6d4bb7;
+}
+[data-colour="3"],
+calendar-grid::part(c3) {
+  --hue: #1d7f7d;
+}
+[data-colour="4"],
+calendar-grid::part(c4) {
+  --hue: #be3d63;
+}
+[data-colour="5"],
+calendar-grid::part(c5) {
+  --hue: #2f63c7;
+}
+[data-colour="6"],
+calendar-grid::part(c6) {
+  --hue: #b06a14;
+}
+
+.brand {
+  margin: 0 0 1rem;
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+
+nav a {
+  display: block;
+  padding: 0.35rem 0.6rem;
+  margin-block-end: 0.25rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+nav a[aria-current="page"] {
+  background: var(--open-row);
+  font-weight: 600;
+}
+
+#window-pane:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.window-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.window-hint {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+#new-event-btn,
+.dialog-actions button,
+.primary {
+  font: inherit;
+  font-size: 0.85rem;
+  min-block-size: var(--target);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: inherit;
+  cursor: pointer;
+}
+
+#new-event-btn,
+.primary {
+  background: var(--blue);
+  color: Canvas;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+#window-pane[data-mode="month"] > #win > an-event,
+#window-pane[data-mode="week"] > #win > an-event {
+  display: none;
+}
+
+#win > the-window {
+  display: block;
+  padding: 0;
+}
+
+the-window::part(bar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+the-window::part(modes),
+the-window::part(nav) {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+the-window::part(mode),
+the-window::part(prev),
+the-window::part(today),
+the-window::part(next),
+the-window::part(page-prev),
+the-window::part(page-next) {
+  font: inherit;
+  font-size: 0.85rem;
+  min-block-size: var(--target);
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+the-window::part(active) {
+  background: var(--blue);
+  color: Canvas;
+  border-color: transparent;
+}
+
+the-window::part(label) {
+  font-weight: 600;
+  font-size: 1.05rem;
+  margin-inline-end: auto;
+}
+
+the-window::part(calendar),
+the-window::part(q) {
+  font: inherit;
+  font-size: 0.85rem;
+  min-block-size: var(--target);
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: inherit;
+}
+
+the-window::part(pager) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+  font-size: 0.85rem;
+}
+
+the-window::part(cursor) {
+  opacity: 0.75;
+}
+
+calendar-grid {
+  display: block;
+}
+
+calendar-grid::part(live) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+calendar-grid::part(scroll) {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  overflow: auto;
+  max-block-size: 74vh;
+  background: Canvas;
+}
+
+calendar-grid::part(weeks) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+
+calendar-grid::part(week-row) {
+  position: relative;
+  display: grid;
+  background: Canvas;
+}
+
+calendar-grid::part(week-bg) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+
+calendar-grid::part(week-bars) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 1.3rem;
+  gap: 2px 4px;
+  padding: 1.65rem 3px 0.3rem;
+  pointer-events: none;
+  z-index: 1;
+}
+
+calendar-grid::part(allday-row) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(6.5rem, 1fr));
+  position: sticky;
+  inset-block-start: 2rem;
+  z-index: 2;
+  background: color-mix(in srgb, var(--open-row) 35%, Canvas);
+  border-block-end: 1px solid var(--line);
+}
+
+calendar-grid::part(allday-label) {
+  font-size: 0.65rem;
+  opacity: 0.7;
+  padding: 0.3rem 0.35rem 0.3rem 0;
+  text-align: end;
+  border-inline-end: 1px solid var(--line);
+}
+
+calendar-grid::part(allday-grid) {
+  grid-column: 2 / -1;
+  display: grid;
+}
+
+calendar-grid::part(allday-bg) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+calendar-grid::part(allday-day) {
+  border-inline-end: 1px solid var(--line);
+}
+
+calendar-grid::part(allday-bars) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 1.3rem;
+  gap: 2px 4px;
+  padding: 0.25rem 3px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+calendar-grid::part(month-head) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  border-block-end: 1px solid var(--line);
+}
+
+calendar-grid::part(week-head) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(6.5rem, 1fr));
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  background: Canvas;
+  border-block-end: 1px solid var(--line);
+}
+
+calendar-grid::part(week-body) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(6.5rem, 1fr));
+}
+
+calendar-grid::part(gutter-head) {
+  background: Canvas;
+  border-inline-end: 1px solid var(--line);
+}
+
+calendar-grid::part(gutter) {
+  display: flex;
+  flex-direction: column;
+  border-inline-end: 1px solid var(--line);
+  background: Canvas;
+}
+
+calendar-grid::part(hour) {
+  display: block;
+  padding: 0.15rem 0.35rem 0 0;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  opacity: 0.65;
+  box-sizing: border-box;
+  border-block-end: 1px solid var(--line);
+}
+
+calendar-grid::part(dow) {
+  background: Canvas;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+calendar-grid::part(cell) {
+  background: Canvas;
+  min-block-size: 6rem;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  cursor: pointer;
+}
+
+calendar-grid::part(cell):hover {
+  background: color-mix(in srgb, var(--open-row) 45%, Canvas);
+}
+
+calendar-grid::part(out) {
+  opacity: 0.48;
+}
+
+calendar-grid::part(lane) {
+  position: relative;
+  border-inline-end: 1px solid var(--line);
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, var(--line) 47px, var(--line) 48px);
+  cursor: cell;
+}
+
+calendar-grid::part(drop) {
+  background: color-mix(in srgb, var(--blue) 14%, Canvas);
+  outline: 2px dashed var(--blue);
+  outline-offset: -2px;
+}
+
+calendar-grid::part(day) {
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  align-self: flex-start;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+}
+
+calendar-grid::part(today) {
+  background: var(--blue);
+  color: #fff;
+  opacity: 1;
+}
+
+calendar-grid::part(chip) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  border-radius: 0.3rem;
+  color: #fff;
+  background: var(--hue, var(--blue));
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+calendar-grid::part(chip-link) {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-inline-size: 0;
+  padding: 0.1rem 0.45rem 0.1rem 0.35rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+calendar-grid::part(chip-text) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+calendar-grid::part(multiday) {
+  font-weight: 600;
+}
+
+calendar-grid::part(cont-left) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+calendar-grid::part(cont-right) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+calendar-grid::part(resize-end) {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+calendar-grid::part(resize-end):hover,
+calendar-grid::part(resize-end):focus-visible {
+  background: rgb(255 255 255 / 0.35);
+}
+
+calendar-grid::part(block) {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.35rem;
+  border: 1px solid color-mix(in srgb, Canvas 65%, transparent);
+  color: #fff;
+  background: var(--hue, var(--blue));
+  overflow: hidden;
+  z-index: 1;
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+calendar-grid::part(block-link) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-block-size: 0;
+  padding: 0.15rem 0.3rem 0.4rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+calendar-grid::part(block-time) {
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+calendar-grid::part(block-title) {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+calendar-grid::part(editable) {
+  cursor: grab;
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+calendar-grid::part(dragging) {
+  cursor: grabbing;
+  touch-action: none;
+  opacity: 0.75;
+  z-index: 4;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.22);
+}
+
+calendar-grid::part(resize) {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: coarse) {
+  calendar-grid::part(resize-end) {
+    inline-size: 24px;
+  }
+  calendar-grid::part(resize) {
+    block-size: 24px;
+  }
+}
+
+calendar-grid::part(resize):hover,
+calendar-grid::part(resize):focus-visible {
+  background: rgb(255 255 255 / 0.35);
+}
+
+an-event::part(row) {
+  align-items: center;
+  font-weight: 400;
+}
+
+an-event::part(dot),
+a-calendar::part(swatch) {
+  flex: none;
+  inline-size: 0.65rem;
+  block-size: 0.65rem;
+  border-radius: 50%;
+  background: var(--hue, var(--blue));
+}
+
+an-event::part(when) {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+an-event::part(title) {
+  font-weight: 600;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+an-event::part(cal),
+an-event::part(place),
+a-calendar::part(meta) {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+#new-event-dialog {
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: Canvas;
+  color: CanvasText;
+  max-inline-size: 28rem;
+  inline-size: calc(100vw - 2rem);
+}
+
+#new-event-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+#new-event-dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+#add-event,
+#add-calendar,
+#add-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+
+#add-event {
+  flex-direction: column;
+  margin-block: 0;
+}
+
+#add-event label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.dialog-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+}
+
+#add-event :is(input, select),
+#add-calendar :is(input, select, button),
+#add-share :is(input, select, button),
+the-event::part(title),
+the-event::part(calendar),
+the-event::part(starts),
+the-event::part(ends),
+the-event::part(location),
+the-event::part(notes),
+the-event::part(action) {
+  font: inherit;
+  font-size: 0.9rem;
+  min-block-size: var(--target);
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: inherit;
+}
+
+the-event::part(form) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-inline-size: 32rem;
+}
+
+the-event::part(field) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+the-event::part(row),
+the-event::part(actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+the-event::part(action) {
+  background: var(--blue);
+  color: Canvas;
+  border-color: transparent;
+}
+
+a-calendar::part(colour),
+a-share::part(role) {
+  font: inherit;
+  font-size: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: Canvas;
+  color: inherit;
+  padding: 0.15rem 0.35rem;
+}
+
+@media (max-width: 42rem) {
+  calendar-grid::part(week-bg) {
+    grid-template-columns: repeat(7, minmax(4.5rem, 1fr));
+  }
+  calendar-grid::part(week-bars),
+  calendar-grid::part(month-head) {
+    grid-template-columns: repeat(7, minmax(4.5rem, 1fr));
+  }
+  .dialog-row {
+    grid-template-columns: 1fr;
+  }
+}

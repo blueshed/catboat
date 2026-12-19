@@ -408,10 +408,32 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
       delete from ask_fts;
     end`);
   s.open(1, "fts");
-  const added = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "hello" } });
-  expect(added).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "hello" } }));
-  const staged = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "world", staged: 1 } });
-  expect(staged).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "world" } }));
+  s.open(1, "scratch");
+  s.open(1, "members");
+  // writing to FTS5 re-asks only blind parts (`reads == null`), not unrelated `doc_scratch` or `doc_members` (todo 310)
+  const askedFts = asked(db, () => {
+    const added = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "hello" } });
+    expect(added).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "hello" } }));
+  });
+  expect(askedFts).toEqual(["doc_fts"]);
+  const askedStaged = asked(db, () => {
+    const staged = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "world", staged: 1 } });
+    expect(staged).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "world" } }));
+  });
+  expect(askedStaged).toEqual(["doc_fts"]);
+  // a mixed write to both a regular table (`item2`) and FTS5 re-asks `doc_fts` and `doc_scratch`, not `doc_members`
+  db.run(`create trigger add_fts_mixed instead of insert on doc_fts
+    when new.fields ->> 'mixed' is not null begin
+      update item2 set v = new.fields ->> 'text' where id = 1;
+      insert into fts (text) values (new.fields ->> 'text');
+    end`);
+  s.changed();
+  const askedMixed = asked(db, () => {
+    s.write(1, { doc: "fts", kind: "a-word", fields: { text: "both", mixed: 1 } });
+  });
+  expect(askedMixed).toEqual(["doc_fts", "doc_scratch"]);
+  db.run(`update item2 set v = 'a' where id = 1`);
+  s.changed();
   expect(db.query(`select 1 from ask_fts`).get()).toBeNull();
   // a staged no-op on a regular table still throws Unchanged even when the store has an FTS5 virtual table
   expect(() => s.write(1, { doc: "scratch", kind: "an-item", key: 1, fields: { v: "a" } })).toThrow(Unchanged);

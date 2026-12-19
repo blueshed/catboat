@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Calendar: private and shared calendars, per-tab live range windows, cross-boundary moves, and keyset cursor paging on catboat."
+    />
+    <title>Calendar</title>
+    <link rel="icon" type="image/svg+xml" href="../../docs/artwork/catboat-icon.svg" />
+    <link rel="stylesheet" href="./calendar.css" />
+  </head>
+  <body data-route="window">
+    <nav>
+      <p class="brand">Calendar</p>
+      <a id="nav-cal" href="#/window/default" data-to="window event">Calendar</a>
+      <a href="#/calendars" data-to="calendars">Calendars</a>
+      <the-members as="avatar">
+        <catboat-doc id="members" doc="members"></catboat-doc>
+      </the-members>
+    </nav>
+    <main>
+      <section id="window-pane" data-mode="month">
+        <div class="window-actions">
+          <span class="window-hint"
+            >Click a day or slot to add · Drag (long-press on touch) to move · Esc cancels · Enter opens editor</span
+          >
+          <button id="new-event-btn" type="button">+ New event</button>
+        </div>
+        <catboat-doc id="win"></catboat-doc>
+        <calendar-grid id="grid" for="win"></calendar-grid>
+        <dialog id="new-event-dialog" closedby="any" aria-labelledby="new-event-title">
+          <h2 id="new-event-title">New event</h2>
+          <form id="add-event">
+            <label>
+              <span>Calendar</span>
+              <select id="event-cal" name="calendar" required></select>
+            </label>
+            <label>
+              <span>Title</span>
+              <input name="title" required autofocus placeholder="Event title" />
+            </label>
+            <div class="dialog-row">
+              <label>
+                <span>Starts</span>
+                <input name="starts" type="datetime-local" required />
+              </label>
+              <label>
+                <span>Ends</span>
+                <input name="ends" type="datetime-local" required />
+              </label>
+            </div>
+            <label>
+              <span>Location</span>
+              <input name="location" placeholder="Location" />
+            </label>
+            <div class="dialog-actions">
+              <button id="new-event-cancel" type="button">Cancel</button>
+              <button class="primary" type="submit">Add event</button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+      <section id="calendars-pane" hidden>
+        <h2>Calendars</h2>
+        <form id="add-calendar">
+          <input name="name" required placeholder="New calendar name" aria-label="Calendar name" />
+          <select name="colour" aria-label="Calendar colour">
+            <option value="1">Terracotta</option>
+            <option value="2">Violet</option>
+            <option value="3">Teal</option>
+            <option value="4">Rose</option>
+            <option value="5">Blue</option>
+            <option value="6">Amber</option>
+          </select>
+          <button type="submit">Add calendar</button>
+        </form>
+        <catboat-doc id="cals" doc="calendars"></catboat-doc>
+        <form id="add-share">
+          <select id="share-cal" name="calendar" required aria-label="Calendar to share"></select>
+          <input name="name" required placeholder="Member name" aria-label="Member name" />
+          <select name="role" aria-label="Role">
+            <option value="view">View</option>
+            <option value="edit">Edit</option>
+          </select>
+          <button type="submit">Share</button>
+        </form>
+      </section>
+      <section id="event-pane" hidden>
+        <a id="event-back" class="back" href="#/window/default">Calendar</a>
+        <catboat-doc id="ev"></catboat-doc>
+      </section>
+    </main>
+    <p id="no" role="status"></p>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>

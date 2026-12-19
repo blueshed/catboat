@@ -127,7 +127,7 @@ the-order::part(qr-dialog) {
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   padding: 1rem 1.25rem;
-  background: var(--bg);
+  background: Canvas;
   color: inherit;
 }
 the-order::part(qr-title) {

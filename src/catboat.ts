@@ -16,6 +16,7 @@ import {
   first,
   listIn,
   type LocalDocStore,
+  localHooks,
   No,
   type Recorded,
   refusal,
@@ -28,6 +29,7 @@ import {
   whoIn,
   type Write,
 } from "./store.ts";
+import type { Invalidation } from "./touched.ts";
 
 export { ANYONE, type Around, both, No, type Recorded, Unchanged, viewOf, type Who, type Write };
 /** What says whose a browser's session is, in place of a person's link. A session is asked at every message and before
@@ -96,6 +98,7 @@ export function catboat(
   relay?: (change: Told) => void,
 ) {
   const store = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
+  const hooks = localHooks(store);
   const db = store.db;
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
   if (provider) new Bun.Cookie(provider.cookie, "");
@@ -261,7 +264,11 @@ export function catboat(
     for (const ws of pages) if (String(ws.data.who) === key) return true;
     return false;
   };
-  const SHUT = [4401, "That link opens nothing."] as const;
+  const hasSignIn = !!provider?.routes?.["/sign-in"];
+  const SHUT = [
+    4401,
+    hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
+  ] as const;
   /** A page closed because who it is couldn't be asked: it comes back, as from any socket lost. */
   const UNCHECKED = [1011, "Who you are couldn't be asked: come back."] as const;
   /** What is logged when a provider throws: never its own words, which could hold a session. */
@@ -376,13 +383,12 @@ export function catboat(
    * once, not twice (todo 158): good while nothing has been asked or written since (`gen`, `still`), and for a minute at most. */
   const filled = new Map<string, { gen: number; t: number; now: ReturnType<typeof whole> }>();
   /** What has been written since it was last asked: each part of an open view that could read otherwise is stamped
-   * with a new gen. When `names` is supplied (from `store`'s `since.take()` / `watch()`), use it directly. */
-  function mark(names?: string[]) {
-    const whole = names?.includes("*") ?? false;
-    const could = names
+   * with a new gen. When `inv` is supplied (from `store`'s `since.takeDetail()` / `watchDetail()`), use it directly. */
+  function mark(inv?: Invalidation) {
+    const could = inv
       ? (view: string, i: number) => {
           const p = partsOf(view)[i];
-          return !!p && (whole || p.reads == null || [...p.reads].some((t) => names.includes(t)));
+          return !!p && (inv.whole || p.reads == null || [...p.reads].some((t) => inv.tables.includes(t)));
         }
       : since();
     gen++;
@@ -396,8 +402,8 @@ export function catboat(
   }
   /** What changed after a write (or another's, or the clock's): the writer's own open docs asked and told first; then,
    * if few others are behind, they too, else they follow (`drain`). */
-  function changed(writer?: Who, names?: string[]) {
-    mark(names);
+  function changed(writer?: Who, inv?: Invalidation) {
+    mark(inv);
     const all = [...opened.values()].filter(behind);
     const mine = all.filter((o) => writer != null && String(o.who) === String(writer));
     const others = all.filter((o) => !mine.includes(o));
@@ -610,17 +616,25 @@ export function catboat(
   /** Check the pages before working out what to publish. After a write, `changed` stamps the views once,
    * including any change to `present`. For docs behind, refresh the stamps if anyone left and let the
    * other docs that read `present` catch up too. Some of the chosen docs may themselves have closed. */
-  function tell({ writer, by, late, names }: { writer?: Who; by?: Socket; late?: Open[]; names?: string[] } = {}) {
+  function tell({ writer, by, late, inv }: { writer?: Who; by?: Socket; late?: Open[]; inv?: Invalidation } = {}) {
     const left = checkPages(by);
-    const merged = names && left ? [...names, ...since.take()] : names;
+    let merged = inv;
+    if (inv && left) {
+      const extra = since.takeDetail();
+      merged = {
+        whole: inv.whole || extra.whole,
+        blind: inv.blind || extra.blind,
+        tables: [...inv.tables, ...extra.tables],
+      };
+    }
     if (late && left) {
       mark();
       drain();
     }
     return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer, merged);
   }
-  store.watch((names) => {
-    if (!ownWrite) stored(() => tell({ names }));
+  hooks.watchDetail((inv) => {
+    if (!ownWrite) stored(() => tell({ inv }));
   });
   /** What is told, sent to each page that has its doc open. */
   function publish(said: Told[]) {
@@ -741,9 +755,9 @@ export function catboat(
   function write(me: Who, msg: Write, by?: Socket) {
     validateWrite(msg);
     ownWrite = true;
-    let out: ReturnType<LocalDocStore["writeSync"]>;
+    let out: ReturnType<typeof hooks.writeSync>;
     try {
-      out = store.writeSync(me, msg, false);
+      out = hooks.writeSync(me, msg, false);
     } catch (e) {
       throw new Error(refusal(e));
     } finally {
@@ -755,7 +769,7 @@ export function catboat(
     if (!result.changed) throw new Unchanged();
     // it is kept: whatever telling it meets, the writer is answered done (todo 244)
     let said: Told[] = [];
-    stored(() => (said = tell({ writer: me, by, names: flushed })));
+    stored(() => (said = tell({ writer: me, by, inv: flushed })));
     return said;
   }
 
@@ -770,7 +784,7 @@ export function catboat(
     // a socket holds its link as the store does, sealed
     const kept = seal(link)!;
     const me = whose(kept);
-    const no = me != null ? undefined : link ? SHUT[1] : "You need your link to come in.";
+    const no = me != null ? undefined : link || provider ? SHUT[1] : "You need your link to come in.";
     if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no } }))
       return new Response(null, { status: 400 });
   };
@@ -793,9 +807,11 @@ export function catboat(
         throw e;
       }));
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
+      const me = who(credential(req, guest));
+      if (me == null && !guest && hasSignIn)
+        return new Response(null, { status: 302, headers: { location: "/sign-in" } });
       const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
       if (raw instanceof Error) return new Response(raw.message, { status: 503 });
-      const me = who(credential(req, guest));
       const body =
         me == null && !guest
           ? raw
@@ -803,6 +819,7 @@ export function catboat(
               .on("catboat-doc", {
                 element(el) {
                   if (guest) el.setAttribute("guest", "");
+                  else if (hasSignIn) el.setAttribute("data-sign-in", "");
                   if (me == null) return;
                   const doc = el.getAttribute("doc");
                   if (!doc) return;

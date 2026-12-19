@@ -16,3 +16,5 @@ create table if not exists catboat_trail (
 );
 create index if not exists catboat_trail_doc on catboat_trail (doc, id desc);
 create index if not exists catboat_trail_who on catboat_trail (who, id desc);
+-- Configured `doc_trail` row cap kept as data so `trail.rules.sql` needs no SQL text replacement (todo 279).
+create table if not exists catboat_trail_limit (id integer primary key check (id = 1), n integer not null);

@@ -2,7 +2,7 @@
 // written is its writer's and tried on a copy; approved, its steps run and its migration is said; taken back by an
 // assembly. And the page's elements (`catboat/code`, `an-assembly`), in happy-dom with no doc element behind them.
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -2399,6 +2399,37 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 1)]);
+  // expired preview: server `expired: 1` event or framed Approve after 24h disables Approve and offers Preview again (todo 301)
+  dispatchEvent(new CustomEvent("try", { detail: { try: 99, expired: 1 } }));
+  expect(framed.disabled).toBe(false);
+  dispatchEvent(new CustomEvent("try", { detail: { try: 4, expired: 1, no: "Server says preview ended." } }));
+  expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent]).toEqual([
+    true,
+    false,
+    "Server says preview ended.",
+  ]);
+  part(row, "again").click();
+  expect(framed.disabled).toBe(false);
+  dispatchEvent(new CustomEvent("try", { detail: { try: 4, expired: 1 } }));
+  expect(part(row, "ran").textContent).toBe(
+    "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
+  );
+  part(row, "again").click();
+  try {
+    const expiresAt = Date.now() + 24 * 60 * 60_000;
+    dispatchEvent(new CustomEvent("try", { detail: { try: 4, trial: "t-1", expiresAt } }));
+    setSystemTime(expiresAt + 1);
+    framed.click();
+    expect(asked.splice(0)).toEqual([]);
+    expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent]).toEqual([
+      true,
+      false,
+      "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
+    ]);
+  } finally {
+    setSystemTime();
+  }
+  part(row, "again").click();
   // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is (review 041)
   row.setAttribute("data-version", "2");
   row.setAttribute("data-draft", "3");
@@ -2417,7 +2448,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pending.setAttribute("data-draft", "2");
   await drawn();
   from(frame.contentWindow, { draw: draw2, say: { open: "again" } });
-  expect(said).toHaveBeenCalledTimes(5);
+  expect(said).toHaveBeenCalledTimes(8);
   // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
   part(row, "try").click();
   expect(frame.srcdoc).toContain("/_catboat/frame.js");
@@ -2980,4 +3011,144 @@ test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harm
     expect(row.tested).toContain("Macros are disabled");
     old.close();
   }
+});
+
+test("expired preview pass closes its copy and replies expired: 1 (todo 301)", async () => {
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  const w = assemblies(on, "");
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  t.write(1, assembly({ "a.css": "body {}" }));
+  await settled(on);
+  const id = t.read(1, "assemblies")[0]!.key;
+  const sent: Record<string, unknown>[] = [];
+  const ws = {
+    data: { who: 1, docs: [], link: "foo" },
+    send: (msg: string) => void sent.push(JSON.parse(msg)),
+    close: () => {},
+  } as unknown as Parameters<typeof t.websocket.message>[0];
+  t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+  const openedMsg = sent.find((m) => m.trial)!;
+  expect(typeof openedMsg.expiresAt).toBe("number");
+  sent.length = 0;
+  try {
+    setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    expect(sent[0]).toEqual({
+      try: id,
+      doc: "code",
+      expired: 1,
+      no: "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
+    });
+    // Second message after expiry must keep hitting the tombstone rather than opening a fresh copy (review 065 finding 2).
+    sent.length = 0;
+    const seenBefore = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly_seen`).get()!.n;
+    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    expect(sent[0]).toEqual({
+      try: id,
+      doc: "code",
+      expired: 1,
+      no: "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
+    });
+    expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly_seen`).get()!.n).toBe(seenBefore);
+    // `shut` clears the tombstone so a fresh Preview opens cleanly.
+    t.websocket.message(ws, JSON.stringify({ try: id, shut: 1 }));
+    sent.length = 0;
+    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    expect(sent.some((m) => m.trial)).toBe(true);
+  } finally {
+    setSystemTime();
+    t.websocket.close(ws);
+    on.close();
+  }
+});
+
+test("revert guards historical un-carriable 0.3.x code and skips colliding .step.sql (todo 308)", async () => {
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  const w = assemblies(on, "");
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  // Seed two approved assemblies where assembly 1 holds un-carriable historical 0.3.x files and assembly 2 replaced them.
+  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
+    values (1, 'old', 1, 1, '2026-01-01T00:00:00Z', 1, 0, 'ok', 0),
+           (2, 'new', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
+  on.run(
+    `insert into catboat_assembly_code (assembly, name, code, since) values
+      (1, 'bad.sql', 'create table old_t (x); create view doc_x as select * from member_link;', 1),
+      (1, 'unclosed.sql', '/* open', 1),
+      (1, 'old.js', 'import { typed } from "catboat/thing"; export const x = 1;', 1),
+      (1, 'bad.js', 'export const brand = "lightsail";', 1),
+      (2, 'bad.sql', 'create view doc_ok (who, doc, kind, key, fields) as select 1, ''ok'', ''a-row'', 1, ''{}'';', 1),
+      (2, 'unclosed.sql', '', 1),
+      (2, 'old.js', 'export const x = 2;', 1),
+      (2, 'bad.js', 'export const brand = "catboat";', 1),
+      (2, 'dup.step.sql', 'create table should_never_run (x);', 2),
+      (2, 'dup.migration.sql', 'create table real_mig (x);', 2)`,
+  );
+  on.run(`insert into catboat_assembly_live (name, assembly, since) values
+    ('bad.sql', 2, 1), ('old.js', 2, 1), ('bad.js', 2, 1), ('dup.step.sql', 2, 2)`);
+  // `liveSql()` ignores colliding `*.step.sql` rows.
+  expect(w.sql(on)).not.toContain("should_never_run");
+  // Reverting assembly 2 is refused before creating a revert draft, listing every historical issue.
+  let err = "";
+  try {
+    t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+  } catch (e) {
+    err = (e as Error).message;
+  }
+  expect(err).toContain("can't revert to historical 0.3.x code:");
+  expect(err).toContain("assembly 1 bad.js: uses retired lightsail name");
+  expect(err).toContain("assembly 1 old.js: uses retired typed() import");
+  expect(err).toContain("assembly 1 bad.sql: references retired table(s): member_link");
+  expect(err).toContain("assembly 1 bad.sql: contains `create table`");
+  expect(err).toContain("assembly 1 unclosed.sql:");
+  expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly`).get()!.n).toBe(2);
+  // Valid 0.4 code mentioning "catboat" in a string or using CSS `a-row[hidden]` (even when a view emits `hidden`)
+  // must revert cleanly without false positives (review 065 finding 1).
+  on.run(`delete from catboat_assembly_code; delete from catboat_assembly_live; delete from catboat_assembly;`);
+  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
+    values (10, 'v1', 1, 1, '2026-01-01T00:00:00Z', 1, 0, 'ok', 0),
+           (11, 'v2', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
+  on.run(
+    `insert into catboat_assembly_code (assembly, name, code, since) values
+      (10, 't.js', 'export const title = "Made with catboat";', 1),
+      (10, 's.css', 'a-row[hidden] { display: none; }', 1),
+      (10, 'v.sql', 'create view doc_h (who, doc, kind, key, fields) as select 1, ''h'', ''a-row'', 1, json_object(''hidden'', 0);', 1),
+      (11, 't.js', 'export const title = "v2";', 1),
+      (11, 's.css', 'a-row[hidden] { opacity: 0; }', 1),
+      (11, 'v.sql', 'create view doc_h (who, doc, kind, key, fields) as select 1, ''h'', ''a-row'', 1, json_object(''hidden'', 1);', 1)`,
+  );
+  on.run(
+    `insert into catboat_assembly_live (name, assembly, since) values ('t.js', 11, 1), ('s.css', 11, 1), ('v.sql', 11, 1)`,
+  );
+  t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+  expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly`).get()!.n).toBe(3);
+  on.run(`delete from catboat_assembly_code; delete from catboat_assembly_live; delete from catboat_assembly;`);
+  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
+    values (2, 'only-mig', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
+  on.run(
+    `insert into catboat_assembly_code (assembly, name, code, since) values
+      (2, 'dup.step.sql', 'create table should_never_run (x);', 2),
+      (2, 'dup.migration.sql', 'create table real_mig (x);', 2)`,
+  );
+  // Reverting when assembly 2 has only migrations + colliding `.step.sql` refuses cleanly without copying `.step.sql`.
+  expect(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } })).toThrow(
+    "the last assembly approved had only migrations, and what they made of the tables stays",
+  );
+  // Revert with no approved assemblies still hits the SQL trigger message.
+  const empty = new Database(":memory:");
+  empty.run(`pragma foreign_keys = on`);
+  const we = assemblies(empty, "");
+  const re = members(empty, we.sql, { root: "foo" });
+  const te = catboat(empty);
+  we.serve(te, re);
+  expect(() => te.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } })).toThrow(
+    "nothing has been approved to revert",
+  );
+  empty.close();
+  on.close();
 });

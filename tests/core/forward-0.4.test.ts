@@ -360,6 +360,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       "catboat's own file tables are catboat_file and catboat_sweeping",
       "catboat's own member tables are catboat_*",
       "catboat's own trail table is catboat_trail",
+      "catboat's trail limit table",
       "catboat's trail table",
     ];
     const migratedHistory = was.history.map((h: any) =>
@@ -700,6 +701,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
         "catboat's own file tables are catboat_file and catboat_sweeping",
         "catboat's own member tables are catboat_*",
         "catboat's own trail table is catboat_trail",
+        "catboat's trail limit table",
         "catboat's trail table",
       ].sort(),
     );
@@ -870,6 +872,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         "catboat's own file tables are catboat_file and catboat_sweeping",
         "catboat's own member tables are catboat_*",
         "catboat's own trail table is catboat_trail",
+        "catboat's trail limit table",
         "catboat's trail table",
       ].sort(),
     );

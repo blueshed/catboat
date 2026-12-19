@@ -91,7 +91,7 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
       or json_type(new.fields, '$.code') is not null;
   select raise(abort, 'nothing has been approved to revert') where not exists (select 1 from catboat_assembly where version is not null);
   select raise(abort, 'the last assembly approved had only migrations, and what they made of the tables stays')
-    where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql'
+    where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql' and name not glob '*.step.sql'
       and assembly = (select id from catboat_assembly where version = (select max(version) from catboat_assembly)));
   insert into catboat_assembly (says, by, via, against)
     select 'Reverts: ' || coalesce(l.says, 'an assembly') ||
@@ -101,11 +101,7 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
     from asks a, (select id, says from catboat_assembly where version = (select max(version) from catboat_assembly)) l
     where a.who = new.who;
   insert into catboat_assembly_code (assembly, name, code, since)
-    select (select max(id) from catboat_assembly), c.name, coalesce((
-        select p.code from catboat_assembly_code p join catboat_assembly d on d.id = p.assembly
-        where p.name = c.name and d.version < l.version order by d.version desc limit 1), ''), c.since
-    from (select id, version from catboat_assembly where version = (select max(version) from catboat_assembly)) l
-    join catboat_assembly_code c on c.assembly = l.id and c.name not glob '*.migration.sql';
+    select (select max(id) from catboat_assembly), name, code, since from catboat_revert_restoring;
 end;
 
 create trigger catboat_drop_assembly instead of delete on doc_assemblies

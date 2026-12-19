@@ -11,6 +11,19 @@ select assembly, name, coalesce(kept, back, (select coalesce(max(since), 0) from
     left join catboat_assembly_live l on l.name = c.name
     where c.code <> '' and c.name not glob '*.migration.sql');
 
+-- What reverting the latest approved assembly would restore, shared by `catboat_revert_assembly` and `revertIssues()`
+-- so the guard always checks the exact rows the revert inserts (todo 308, review 065 finding 6).
+create view catboat_revert_restoring (name, code, since, from_id) as
+select c.name,
+  coalesce((
+    select p.code from catboat_assembly_code p join catboat_assembly d on d.id = p.assembly
+    where p.name = c.name and d.version < l.version order by d.version desc limit 1), ''),
+  c.since,
+  (select d.id from catboat_assembly_code p join catboat_assembly d on d.id = p.assembly
+    where p.name = c.name and d.version < l.version order by d.version desc limit 1)
+from (select id, version from catboat_assembly where version = (select max(version) from catboat_assembly)) l
+join catboat_assembly_code c on c.assembly = l.id and c.name not glob '*.migration.sql' and c.name not glob '*.step.sql';
+
 create view doc_code (who, doc, kind, key, fields, sort) as
 select a.who, 'code', case
     when l.name glob '*.sql' then 'a-migration' when l.name glob '*.js' then 'a-component'

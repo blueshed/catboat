@@ -186,9 +186,9 @@ nothing.
 
 **Beneath `catboat()`, `catboat/store` defines `DocStore`.** It is the async commit-before-publish seam
 (`who`, `list`, `read`, `write`, `watch`) implemented by `sqliteDocStore(db, { secret })` (a `LocalDocStore`
-with `touched` and `writeSync`) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`). `DocStore`
-is distinct from `catboat/files`'s blob `Store`. `catboat()` accepts either a `Database` or a `LocalDocStore` and
-shares its single `touched(db)` tracker, `around`/`recorded` hooks, and `watch` notifications. SQLite-backed
+sharing `touched`) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`). `DocStore`
+is distinct from `catboat/files`'s blob `Store`. `catboat()` accepts either a `Database` or a `LocalDocStore` made by
+`sqliteDocStore()` and shares its single `touched(db)` tracker, `around`/`recorded` hooks, and `watch` notifications. SQLite-backed
 stores also add synchronous `mutate(work)` for non-doc writes on the same serialization queue; `Recorded` and
 `Around` receive the active transaction `db` as their last argument so hooks on a snapshot write to the staging
 copy rather than a stale outer handle. On `sqliteDocStore`, idle `write()` and `mutate()` calls execute synchronously

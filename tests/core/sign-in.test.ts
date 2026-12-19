@@ -1,7 +1,7 @@
 // Signing in with an account of another's, as a person does: their invitation opened, a stand-in for the other's
 // service, and the session catboat signs; and what ends one. AUTH names the sign-in an app takes.
 import { Database } from "bun:sqlite";
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { catboat } from "catboat";
 import { app, chosen, database } from "catboat/app";
@@ -11,6 +11,7 @@ import { sessions, type SignIn } from "catboat/sign-in";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import { enter, leave } from "../dom.ts";
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -70,7 +71,7 @@ function start() {
       const heard: any[] = [];
       let wake = () => {};
       ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake());
-      ws.onclose = (e) => (heard.push({ closed: e.code }), wake());
+      ws.onclose = (e) => (heard.push({ closed: e.code, reason: e.reason }), wake());
       await new Promise((resolve) => (ws.onopen = resolve));
       return async (message?: object) => {
         if (message) ws.send(JSON.stringify(message));
@@ -200,7 +201,7 @@ test("a member's link replaced ends their sessions and closes their pages, and a
   const page = await desk.page();
   await page({ open: "list/1" });
   s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { replace: 1 } });
-  expect(await page()).toEqual({ closed: 4401 });
+  expect(await page()).toEqual({ closed: 4401, reason: "Sign in to come in." });
   expect(provider.who(desk.jar.get("session")!)).toBeNull();
   expect((await desk.go("/sign-in?as=sam")).status).toBe(302);
   expect(provider.who(desk.jar.get("session")!)).toBe(2);
@@ -241,6 +242,48 @@ test("an AUTH that can't be loaded, or makes no sign-in at once, stops the start
   expect(() => chosen("./nowhere.ts")).toThrow("AUTH=./nowhere.ts can't be loaded");
   expect(() => chosen("./tests/core/auth-plugins/none.ts")).toThrow("makes no sign-in");
   expect(() => chosen("./tests/core/auth-plugins/stand-in.ts", { WAITS: "1" })).toThrow("makes no sign-in");
+});
+
+test("with no session under a sign-in, the page redirects to /sign-in, authenticated pages mark data-sign-in, and closed sockets send the page there (todo 211, review 065 finding 3)", async () => {
+  const { browser } = start();
+  const guest = browser();
+  const res = await guest.go("/");
+  expect(res.status).toBe(302);
+  expect(res.headers.get("location")).toBe("/sign-in");
+  const wsNoSession = await guest.page();
+  expect(await wsNoSession()).toEqual({ closed: 4401, reason: "Sign in to come in." });
+  const stale = browser();
+  stale.jar.set("session", "expired");
+  const wsStale = await stale.page();
+  expect(await wsStale()).toEqual({ closed: 4401, reason: "Sign in to come in." });
+  const desk = browser();
+  await samSignsIn(desk);
+  const html = await (await desk.go("/")).text();
+  expect(html).toContain('data-sign-in=""');
+  // In the browser, a 4401 close on a page with `data-sign-in` navigates to `/sign-in`.
+  const gone: string[] = [];
+  const wasWs = globalThis.WebSocket;
+  const assignSpy = { fn: (url: string) => void gone.push(url) };
+  enter("http://localhost/");
+  const origAssign = spyOn(location, "assign").mockImplementation((url) => assignSpy.fn(String(url)));
+  let closeFn: ((e: { code: number; reason: string }) => void) | undefined;
+  globalThis.WebSocket = class {
+    readyState = 1;
+    set onclose(fn: typeof closeFn) {
+      closeFn = fn;
+    }
+    send() {}
+  } as unknown as typeof WebSocket;
+  try {
+    document.body.innerHTML = `<catboat-doc doc="lists" data-sign-in=""></catboat-doc>`;
+    await import("catboat/doc");
+    closeFn!({ code: 4401, reason: "Sign in to come in." });
+    expect(gone).toEqual(["/sign-in"]);
+  } finally {
+    origAssign.mockRestore();
+    globalThis.WebSocket = wasWs;
+    await leave();
+  }
 });
 
 test("an app takes the sign-in AUTH names, and the account its settings say", async () => {

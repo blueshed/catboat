@@ -62,6 +62,9 @@ define("a-sum", ASum);
 - A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. Each update removes any stale
   `data-*` attribute no longer in the thing's fields and leaves every non-`data-*` attribute (classes, `style`,
   `hidden`, `key`) untouched.
+- A CSS `[data-*]` selector (like `an-item[data-priority="high"]::part(priority)`) only matches if the server emits
+  that field or the component itself sets `this.dataset.*`; if a state rule never fires, check that the attribute is
+  actually written on the host element.
 - An object or a list that isn't things is JSON text: `JSON.parse(this.field("shippers") ?? "[]")`.
 - A thing it holds (or a growing, item-edited list) is a child element, drawn by its own element, shown with `<slot>`
   (unseen without).

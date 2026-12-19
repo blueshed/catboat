@@ -93,6 +93,7 @@ function dial(ready: (ws: WebSocket) => void) {
         indexes.delete(d);
       }
       unanswered(why);
+      if ([...docs].some((d) => d.hasAttribute("data-sign-in"))) return void location.assign("/sign-in");
       return void [...docs][0]?.hear({ no: why } as Said);
     }
     stand("lost");

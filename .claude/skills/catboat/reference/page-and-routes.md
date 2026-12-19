@@ -90,6 +90,10 @@ app's stylesheet starts `@import "catboat/page.css";`. Either draws its own part
 catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
 ```
 
+- `catboat/page.css` defines custom properties `--line`, `--blue`, `--target`, `--open-row`, and member hues
+  `--m1`–`--m6` (setting `--hue` on any element with `data-colour="1"`–`"6"`). It lays each direct child of
+  `catboat-doc` (and nested `[key]`) out as a padded flex row, treats `main:not([hidden])` as an open detail pane
+  on a phone (hiding `nav`, showing `.back`, and sticking `main > :is(input, form):first-of-type` to the foot).
 - A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
   corner at top right (`#assemblies-btn`, `#trail-btn`): leave it room.
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below

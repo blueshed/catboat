@@ -57,9 +57,17 @@ enumerate every `order/12` in the table; it cannot enumerate every possible `(q,
 
 ## 4. When to revisit
 
-Not yet. `lists`, `cafe` (`menu`, `orders`, `order/<id>`, `order`, `kitchen`, `members`),
-and `northwind` all live inside §1. Revisit when a real story needs live free-text search,
-arbitrary date-range filtering, or paginated history.
+Not yet. `lists`, `cafe` (`menu`, `orders`, `order/<id>`, `order`, `kitchen`, `members`), `northwind`, and `japan` all
+live inside §1. `examples/calendar` (`window/<tab>`, `todo 306`, review 066) now exercises §3.2 in pure SQL with zero
+changes to `src/` over 3,659 seeded events (2025–2028), measured on `:memory:` under Bun 1.4.5: month `2027-01` (with
+neighbouring-month spill-over days `2026-12-28`–`31`) 94 rows in 4.14 ms, month `2028-12` 89 rows in 2.46 ms (10× /
+36,590 events: 21.40 ms, because the overlap predicate bounds `starts < range_end` with no index on `ends`), week
+`2027-01-11` 22 rows in 0.89 ms, agenda page 1 and page 5 (keyset `(starts, id) > (?, ?)`, single metadata subquery
+plus list query) 26 rows in 0.27 ms and 0.23 ms, no-match search 1.33 ms (10×: 10.41 ms), empty member 0.14 ms (10×:
+0.09 ms). An event write takes 0.31 ms with no windows open and 37.98 ms with 20 open `2028-12` month windows (because
+`touched` re-asks every open window). `EXPLAIN QUERY PLAN` on `doc_window` uses `event_calendar_starts_id` without
+scanning `e2`. Revisit §3.3 only when a real story cannot live inside §3.2 (or if `todo 304` needs a canonical query
+shape across SQLite and Postgres).
 
 ---
 
@@ -233,10 +241,11 @@ What the examples could do better, and none of it the library's:
 
 - **Review 004's leftovers (21):** a page test signed in as an invited member, and `on delete cascade` in
   lists' SQL, which an existing store takes only by a migration.
-- **spec (24):** no longer applies: `examples/spec` was retired for 0.4.0 (review 046, finding 19). Its point
-  editing, and a changed point losing its ticks, are in git at `5947203`.
-- **Joins in the page (83):** Northwind's datalist is made again at any change in products. Better: a join in
-  the query. (spec's half, its points reading their sayer's colour from another doc's elements, went with spec.)
+- **spec (24):** retired with `examples/spec` for 0.4.0 (review 046, finding 19). Its point editing, and a changed point
+  losing its ticks, are in git at `5947203`.
+- **Joins in the page (83, tracked in `todo 282`):** Northwind's datalist is made again at any change in products.
+  Better: a join in the query. (spec's half, its points reading their sayer's colour from another doc's elements, went
+  with spec.)
 
 **When:** the example is shown to someone for what it lacks.
 
@@ -316,8 +325,8 @@ to sign in with a second factor for a limited time.
 Someone can now [sign in with another's account](guide.md#a-link-is-who-you-are): `AUTH` names a sign-in, a
 package or a file of the app's own, whose routes prove the account; catboat binds it to a member when their
 invitation is opened, and keeps each browser's session in the store. Apps still use links, and no sign-in is built
-but a stand-in. Active work is in `todo.jsonl` (todos 208 to 213: invitations and store lock-in, guests, Google,
-`/sign-in` entry, idle limit, member sessions). Deferred in the [sign-in plan](sign-in.md) until an organisation
+but a stand-in. Active work is in `todo.jsonl` (todos 208 to 210, 212, and 213: invitations and store lock-in, guests, Google, idle
+limit, and member sessions; todo 211's `/sign-in` redirect, close wording, and `4401` navigation are built). Deferred in the [sign-in plan](sign-in.md) until an organisation
 needs them: a separate sign-in file unreachable by assembly SQL, authenticating-proxy sign-in (`catboat/iap`), fresh
 sign-in and freezing live assembly approvals, revocable agent keys, Microsoft Entra, and an independent security
 review.
