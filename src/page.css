@@ -483,9 +483,11 @@ an-assembly {
   gap: 0.25rem;
   font-size: 0.85rem;
 }
-/* what it says has a line of its own, however long; whose it is and what may be done stand beneath it */
+/* what it says has a line of its own, however long; whose it is and what may be done stand beneath it. What may be
+   done keeps to the row's end: × tapped once is wider, and on a line of its own stands beneath where it was */
 an-assembly {
   align-items: center;
+  justify-content: flex-end;
 }
 an-assembly::part(words) {
   flex: 1 0 100%;
@@ -571,19 +573,100 @@ an-assembly::part(trying-account) {
   font-size: 0.8rem;
   opacity: 0.75;
 }
+/* its words keep room to be read: where the bar is narrow, what follows them goes to the next line */
 an-assembly::part(trying-words) {
-  flex: 1;
+  flex: 1 1 10rem;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Agent, in the bar: a button as Preview is, and the way in to its panel */
+an-assembly::part(agent-toggle) {
+  min-block-size: var(--target);
+  padding: 0.15rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  anchor-name: --agent;
+}
+/* the trial ID for an agent: a panel over the page, by its button where the browser can say so, else at the top
+   right, as who's in is (`the-members`) */
 an-assembly::part(agent) {
-  max-inline-size: 100%;
+  box-sizing: border-box;
+  inline-size: min(20rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 0.25rem 1.5rem color-mix(in srgb, CanvasText 18%, transparent);
   font-size: 0.85rem;
 }
+an-assembly::part(agent):popover-open {
+  inset: 3.5rem 1rem auto auto;
+  margin: 0;
+}
+@supports (position-area: block-end) {
+  an-assembly::part(agent):popover-open {
+    inset: auto;
+    margin-block-start: 0.5rem;
+    position-anchor: --agent;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-inline;
+  }
+  /* on a phone it is as wide as the screen leaves, beneath its button: from the button it would run off an edge
+     (review 067, finding 6) */
+  @media (max-width: 30rem) {
+    an-assembly::part(agent):popover-open {
+      position-area: none;
+      inset: anchor(bottom) 1rem auto 1rem;
+      inline-size: auto;
+    }
+  }
+}
+/* the ID, words to read and to select whole, and at their end a button of two sheets: a click on either copies it */
+an-assembly::part(trial-row) {
+  display: flex;
+  align-items: center;
+  margin-block-start: 0.35rem;
+  padding-inline-start: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
 an-assembly::part(trial) {
+  flex: 1;
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+an-assembly::part(trial-copy) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--target);
+  block-size: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+an-assembly::part(copy-icon) {
+  inline-size: 1rem;
+  block-size: 1rem;
+  opacity: 0.7;
+}
+/* what the copy did, beneath it */
+an-assembly::part(copied) {
+  display: block;
+  margin-block-start: 0.35rem;
+  font-size: 0.8rem;
+  opacity: 0.75;
 }
 /* what the page did with it, once settled: quiet while it runs, red if it fails */
 an-assembly::part(ran) {

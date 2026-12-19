@@ -27,6 +27,8 @@ export const PERSON = `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><cir
 export const AGENT = `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`;
 /** Lucide's `paperclip`: for a button that gives a thing a file. */
 export const CLIP = `<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>`;
+/** Lucide's `copy`: for a button that copies what it says. */
+export const COPY = `<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`;
 export const icon = (inside: string, part: string, label = "") =>
   `<svg part="${part}" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
 
@@ -260,7 +262,9 @@ export abstract class Thing extends HTMLElement {
       armed = setTimeout(disarm, 3000);
     });
     trigger.addEventListener("blur", () => armed && disarm());
-    trigger.addEventListener("keydown", (e) => e.key === "Escape" && armed && disarm());
+    // Escape answers no to it alone: the panel or dialog it is in stays, for the next Escape to close (review 067,
+    // finding 4)
+    trigger.addEventListener("keydown", (e) => e.key === "Escape" && armed && (e.preventDefault(), disarm()));
   }
 
   /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed), or

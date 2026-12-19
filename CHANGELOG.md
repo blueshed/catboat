@@ -5,6 +5,41 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **An assembly's × is tapped twice, and Escape answers it alone (`src/an-assembly.ts`, `src/thing.ts`, `src/page.css`, `tests/core/assemblies.test.ts`, `tests/core/thing.test.ts`; review 067, findings 4 and 7):**
+  × on an assembly's row took it away at one click, with nothing asked, where a list's item and a link ask first. It
+  is now `drop("Remove this assembly", "Remove?")`, `Thing`'s own twice, in the words an item's × has (it said "Take
+  this assembly away"): the first click says "Remove?" and writes nothing, the second takes it away, and Escape, a
+  click elsewhere or three seconds put it back. Escape on any × tapped once (`twice`) is now that ×'s alone
+  (`preventDefault`): the panel or dialog it is in stays open, and the next Escape closes it; before, one Escape did
+  both. What may be done to an assembly keeps to its row's end (`justify-content: flex-end`), so "Remove?", wider than
+  ×, leaves the buttons beside it where they were, and on a narrow row stands on a line of its own beneath.
+
+- **The trial ID for an agent is a panel of Preview's bar, and a click copies it (`src/an-assembly.ts`, `src/thing.ts`, `src/page.css`, `src/assemblies.md`, the `catboat` skill's elements reference, `tests/core/assemblies.test.ts`; review 067, findings 1, 2, 3 and 6):**
+  Agent, in Preview's bar, was a `<details>` that opened in the bar's own line and pushed its buttons about, where the
+  page's other ways in (who's in, Assemblies, the Trail) each open a panel over the page. It is now a button and a
+  `popover` panel by it, placed and drawn as who's in is; on a phone the panel is as wide as the screen leaves, beneath
+  its button. Agent is offered only while there is a trial ID to give: before one is said, and once its copy has ended
+  or another assembly is approved, the button is hidden, its panel shut, and the ID and what was said of copying it
+  cleared. The browser closes the panel at a click on its button, a click elsewhere on the page, and Escape, which
+  leaves Preview open; a click in the frame is the frame's own and closes no panel of the page, so the element closes
+  it when the page's window loses the keys to the frame (`blur`, with the frame the one that has them), and leaves it
+  open when they go to another window, where the ID is pasted. In the panel the ID is words that select whole at a
+  click, and at their end a button of two sheets named "Copy the trial ID" (`COPY`, Lucide's `copy`, beside `CLIP` in
+  `catboat/thing`): a click on either copies it, and the panel says so beneath, since a notice at the page's top is
+  behind Preview; where the browser has no clipboard or refuses, it says to select it. The bar's words keep 10rem, so
+  on a phone its buttons go to a line beneath them.
+
+- **A web component's worker runs in Preview (`src/an-assembly.ts`, `tests/core/assemblies.test.ts`, `docs/spec.md`, `docs/guide.md`, `src/assemblies.md`, the `catboat` skill's elements reference, todos 314, 315; review 067, finding 5):**
+  Preview's frame is of an origin of its own under `default-src 'none'`, so a worker was refused there both ways: from
+  an address, since the frame's origin is `null`, and from a Blob, since no `worker-src` let one. The frame's policy now
+  has `worker-src blob:`, and nothing else of it changes: a worker's `fetch`, `XMLHttpRequest` and `WebSocket` are
+  refused as the page's are (`connect-src 'none'`). The elements reference says the one way a web component has a
+  worker (a function in its own file, started from a Blob of its text as a classic worker, ended when the element is
+  taken off the page), and what it leaves to its writer: a module worker from a Blob doesn't start in Preview, the
+  live page refuses a worker nothing its page may reach, a page has few WebGL contexts, an `AudioContext` waits for a
+  tap, and an `AudioWorklet` isn't an assembly's to use. Found on the way and not mended: where a browser refuses the
+  frame its own scripts, Preview says "Running it…" for ever, with Approve offered (todo 315).
+
 - **Calendar example (`examples/calendar/`, `tests/calendar/`, `package.json`, `.env.example`, `README.md`, `CLAUDE.md`, `docs/deferred.md`, todo 306; review 066):**
   Added a standalone Calendar example (`bun run calendar`, port 3480, `CALENDAR`) built on `doc_` SQL views with no
   changes to `src/`, to exercise per-tab date windows, live cross-boundary moves, multi-day interval overlap, and keyset

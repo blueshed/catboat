@@ -209,8 +209,14 @@ test("asked by a second tap: the first says what it asks, and leaving it, Escape
   expect([as(drop), asked]).toEqual([["Remove?", "does drop armed", "Remove?"], []]);
   drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   expect(as(drop)[0]).toBe("Remove?");
-  drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect([as(drop), asked]).toEqual([["×", "does drop", "Remove"], []]);
+  // Escape answers no to it alone: what it is in (a panel, a dialog) isn't closed by that Escape, and is by the next,
+  // which is no longer its own (review 067, finding 4)
+  const escape = () => new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+  const [first, second] = [escape(), escape()];
+  drop.dispatchEvent(first);
+  expect([as(drop), asked, first.defaultPrevented]).toEqual([["×", "does drop", "Remove"], [], true]);
+  drop.dispatchEvent(second);
+  expect(second.defaultPrevented).toBe(false);
   reset.click();
   expect(as(reset)).toEqual(["Reset?", "does reset armed", null]);
   reset.dispatchEvent(new FocusEvent("blur"));

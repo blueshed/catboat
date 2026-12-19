@@ -111,7 +111,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
 <text class="h" x="836.5" y="590">The frame</text>
 <text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">none open</text>
+<text class="n" x="836.5" y="632">315</text>
 </g>
 <path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
 <g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
@@ -135,7 +135,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="371.25" y="902">The door</text>
 <text class="s" x="371.25" y="922">door</text>
-<text class="n" x="371.25" y="944">257</text>
+<text class="n" x="371.25" y="944">257 313</text>
 </g>
 <g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>

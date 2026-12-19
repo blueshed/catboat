@@ -7,6 +7,7 @@
 - [Fields written where they stand](#fields-written-where-they-stand)
 - [Writing, and asking first](#writing-and-asking-first)
 - [What the person may do](#what-the-person-may-do)
+- [A canvas, a worker, and sound](#a-canvas-a-worker-and-sound)
 
 The examples here are JavaScript, as an assembly's web components are.
 
@@ -101,7 +102,7 @@ define("a-sum", ASum);
 - `this.doc` is its doc's element. `this.doc.keep(file)` keeps a file and answers its name, and
   `this.doc.href(name)` is where to read it.
 - `icon(PERSON, part, label)` and `icon(AGENT, …)` draw a person and an agent. `CLIP` is a paperclip for giving a
-  file.
+  file, and `COPY` two sheets, for a button that copies what it says.
 - `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
   to be scanned from the screen or printed.
 
@@ -118,3 +119,60 @@ an-order-line:not([data-open="1"])::part(drop) { display: none; }
 `Thing`'s shadow root also enforces `[hidden] { display: none !important }`, so `part.hidden = true` works on any
 part even when a stylesheet gives it a `display`. Grey a field in the element, `input.readOnly = !this.yes("open")`.
 A refusal is for what slips past, never for what the page offered.
+
+## A canvas, a worker, and sound
+
+An element may draw on a `<canvas>` in its display, with WebGL2 (`getContext("webgl2")`), and may do its work off
+the page in a worker. Both run on the page and in Preview alike, written this one way:
+
+```js
+import { define, template, Thing } from "catboat/thing";
+
+/** What the worker runs: it imports nothing, and is sent what it needs. */
+const work = () => {
+  onmessage = ({ data: canvas }) => {
+    const gl = canvas.getContext("webgl2");
+    if (!gl) return;
+    const draw = (now) => {
+      gl.clearColor(0.5 + 0.5 * Math.sin(now / 500), 0.3, 0.1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  };
+};
+/** Where this file's worker starts from: a Blob of its own code. */
+const from = URL.createObjectURL(new Blob([`(${work})()`], { type: "text/javascript" }));
+
+const display = template(`<canvas part="drawn" width="320" height="200"></canvas>`);
+export class AFire extends Thing {
+  constructor() { super(display); }
+  connectedCallback() {
+    super.connectedCallback();
+    const canvas = this.$("drawn").transferControlToOffscreen();
+    this.worker = new Worker(from);
+    this.worker.postMessage(canvas, [canvas]);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.worker?.terminate();
+    this.$("drawn").replaceWith(this.$("drawn").cloneNode());
+  }
+}
+define("a-fire", AFire);
+```
+
+- A worker is no file of its own: every `.js` of an assembly is run on the page. Its code is a function in its
+  element's file, started from a Blob of its text, since Preview's frame, of an origin of its own, refuses a worker
+  started from an address.
+- Start it as here, `new Worker(from)`: with `{ type: "module" }` it doesn't start in Preview, and says nothing.
+- The function is run as text, away from its file: it uses no name outside itself, and imports nothing. It is sent
+  what it needs (`postMessage`), and sends back what it works out.
+- In Preview a worker's `fetch`, `XMLHttpRequest` and `WebSocket` are refused, as the page's are. Live, they aren't.
+- `getContext("webgl2")` answers `null` once the browser has no more to give, and it gives a page few: one canvas
+  draws many things.
+- A canvas is given to a worker once. An element taken off the page (a thing moved into another is) ends its worker
+  and puts a fresh canvas in its display, to start again when put back. Listeners go on the element, not the canvas.
+- Sound is Web Audio's own nodes. An `AudioContext` waits for a tap: make or `resume()` it in a click's listener. An
+  `AudioWorklet` isn't for an assembly: its module is refused from a Blob in Preview, and fails on the page, where
+  every `.js` is run.

@@ -524,8 +524,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Preview,
   Approve, ×). `serve` answers the module and preview routes (`/_catboat/:name`, `/code/v/:version/:name`,
   `/code/p/:pass/v/:version/:name`, `/code/try/:pass/:name`). Preview runs in a CSP-locked opaque-origin frame
-  (`connect-src 'none'`, `form-action 'none'`, `<link>` stylesheets, hashed import map; external fetches/tiles/fonts
-  are blocked, `localStorage` throws, and the frame's address is `about:srcdoc`). Styles change where they stand;
+  (`connect-src 'none'`, `form-action 'none'`, `<link>` stylesheets, hashed import map, `worker-src blob:`; external
+  fetches/tiles/fonts are blocked, `localStorage` throws, a worker starts only from a Blob, and the frame's address is
+  `about:srcdoc`). Styles change where they stand;
   appended modules hot-load against the pinned version without reloading, while replaced or removed modules reload
   the page once.
 - **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each name that is

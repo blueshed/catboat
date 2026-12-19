@@ -88,7 +88,8 @@ nobody's page: it is tested on a copy of the store a moment after you write it (
 and whether any rows or instructions are lost.
 Read `assemblies` again for it before you say it is done. A person sees it with Preview: the page as it would
 be, in a CSP-locked opaque-origin frame (`connect-src 'none'`, `form-action 'none'`; external fetches, tiles, and
-external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, and a custom page shell is
+external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, a worker starts only from a
+Blob (`worker-src blob:`; how one is written is in `elements`), and a custom page shell is
 previewed in blank's shell), on a copy of the store of their own. What is live is the last of each name approved, so a later
 assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 
@@ -108,7 +109,7 @@ How each part of an assembly is written is a reference of its own, each read by 
 
 ## Trying alongside a member
 
-When a member opens Preview and expands Agent, they may share a private `trial` ID. Pass that exact string as `trial` on
+When a member opens Preview and opens Agent in its bar, they may share a private `trial` ID. Pass that exact string as `trial` on
 document tool calls (including `read_instructions`) to work on the same private copy. Omitting it targets the live app.
 If the trial ends, ask for a fresh ID rather than retrying against live data. Trial calls cannot touch `assemblies`,
 write `members`, or request file passes. Only a person approves, and trial data is discarded whether approved or closed.

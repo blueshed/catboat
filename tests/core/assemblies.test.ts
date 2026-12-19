@@ -2241,8 +2241,71 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(false);
   part(mine, "approve").click();
   part(sams, "approve").click();
-  part(mine, "drop").click();
+  // × is tapped twice: the first asks, in its own words, and writes nothing; the second takes it away
+  const drop = part(mine, "drop");
+  drop.click();
+  expect([drop.textContent, drop.getAttribute("aria-label"), asked.length]).toEqual(["Remove?", "Remove?", 2]);
+  drop.click();
+  expect([drop.textContent, drop.getAttribute("aria-label")]).toEqual(["×", "Remove this assembly"]);
   expect(asked.splice(0)).toEqual([approve(3, 0), approve(1, 0), null]);
+});
+
+test("the Agent panel: offered while there is a trial ID, which its words and its button copy; shut with the ID, and by a click in the frame (review 067)", async () => {
+  document.body.innerHTML = `<an-assembly key="6" data-says="A desk." data-draft="1" data-version="0" data-tested="It runs." data-fails="0"></an-assembly>`;
+  await drawn();
+  const row = document.querySelector("an-assembly") as HTMLElement & { show(): void; hide(): void };
+  const [toggle, panel] = [part<HTMLButtonElement>(row, "agent-toggle"), part(row, "agent")];
+  const [id, copy, says] = [part(row, "trial"), part<HTMLButtonElement>(row, "trial-copy"), part(row, "copied")];
+  // happy-dom has no popover: open or not is as the test says, and it is shut as the browser would be asked to
+  let open = false;
+  const shut = mock(() => void (open = false));
+  panel.matches = ((q: string) => q === ":popover-open" && open) as typeof panel.matches;
+  panel.hidePopover = shut;
+  row.show();
+  // Agent is offered only while there is an ID to give; its panel is no menu, and its button is named for what it
+  // does (findings 1 and 2)
+  expect([toggle.hidden, toggle.hasAttribute("aria-haspopup"), copy.getAttribute("aria-label")]).toEqual([
+    true,
+    false,
+    "Copy the trial ID",
+  ]);
+  const told = (detail: object) => dispatchEvent(new CustomEvent("try", { detail: { try: 6, ...detail } }));
+  told({ trial: "t-1" });
+  expect([toggle.hidden, id.textContent]).toEqual([false, "t-1"]);
+  // a click on the ID's words copies it, as one on its button does, and the panel says so
+  const copied: string[] = [];
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
+  // the clipboard answers in turns of the same task: a wait by the clock would let happy-dom's frame load again, which
+  // Preview takes for the draft leaving (review 060), and shuts
+  const answered = async () => {
+    for (let turn = 0; turn < 4; turn++) await Promise.resolve();
+  };
+  id.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await answered();
+  expect([copied.splice(0), says.textContent]).toEqual([["t-1"], "Copied: paste it to your agent"]);
+  // opened or closed again, the panel says nothing of the last copy
+  panel.dispatchEvent(new Event("toggle"));
+  expect(says.textContent).toBe("");
+  // a browser that refuses says so, as one with no clipboard does
+  clipboard.mockImplementation(() => Promise.reject(new Error("not allowed")));
+  copy.click();
+  await answered();
+  expect(says.textContent).toBe("It couldn’t be copied here: select it, and copy it");
+  clipboard.mockRestore();
+  // the window's keys lost to another window leave the panel open, to paste the ID where the agent is; lost to the
+  // frame, by a click in it, they shut it (finding 3)
+  open = true;
+  dispatchEvent(new Event("blur"));
+  expect([shut.mock.calls.length, open]).toEqual([0, true]);
+  const frame = part<HTMLIFrameElement>(row, "page");
+  Object.defineProperty(row.shadowRoot, "activeElement", { configurable: true, get: () => frame });
+  dispatchEvent(new Event("blur"));
+  expect([shut.mock.calls.length, open]).toEqual([1, false]);
+  // the copy ended: its ID is no longer given, nor what was said of copying it, and the panel is shut (finding 1)
+  open = true;
+  told({ expired: 1 });
+  expect([toggle.hidden, id.textContent, says.textContent, open]).toEqual([true, "", "", false]);
+  row.hide();
 });
 
 test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
@@ -2310,9 +2373,14 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(frame.srcdoc).toContain(
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
+  // a worker from a Blob alone (todo 314): the frame's origin is its own, so none starts from an address
   expect(frame.srcdoc).toContain(
-    `style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,
+    `'; worker-src blob:; style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,
   );
+  // the trial ID for an agent is a panel over the page, opened by the bar's Agent button, as who's in is
+  const agent = part(row, "agent");
+  expect(part<HTMLButtonElement>(row, "agent-toggle").popoverTargetElement).toBe(agent);
+  expect(agent.getAttribute("popover")).toBe("auto");
   expect(frame.srcdoc).toContain(`<link rel="stylesheet" href="${origin}/style.css">`);
   expect(frame.srcdoc).toContain(`<script type="importmap">`);
   expect(frame.srcdoc).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);

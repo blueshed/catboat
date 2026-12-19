@@ -2,25 +2,30 @@
 // the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">`
 // locked down with a strict Content Security Policy (todo 243): its scripts and library modules come only from this
 // server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
-// a secure context, review 056 finding 8), stylesheets load by `<link>` (todo 272), images/media load only from
+// a secure context, review 056 finding 8), a worker starts only from a Blob of the frame's own making
+// (`worker-src blob:`, todo 314), stylesheets load by `<link>` (todo 272), images/media load only from
 // `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked;
 // any frame navigation that loads a new document after the initial load tears the preview down (docs/deferred.md, P; review 060). The
 // frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
 // backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { define, drop, template, Thing } from "./thing.ts";
+import { COPY, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +
     `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Preview</button>` +
     `<button part="does approve" title="Make it live: every page has it at once">Approve</button>` +
-    drop("Take this assembly away") +
+    drop("Remove this assembly", "Remove?") +
     `<small part="account"></small><small part="version"></small><small part="tested"></small>` +
     `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
     `<button part="again" type="button" hidden>Preview again</button>` +
-    `<details part="agent"><summary part="agent-toggle">Agent</summary>Give your agent this trial ID while Preview is open. <code part="trial"></code></details>` +
+    `<button part="agent-toggle" type="button" hidden>Agent</button>` +
+    `<div part="agent" popover="auto">Give your agent this trial ID while Preview is open. ` +
+    `<span part="trial-row"><code part="trial"></code>` +
+    `<button part="trial-copy" type="button" aria-label="Copy the trial ID" title="Copy the trial ID">${icon(COPY, "copy-icon")}</button></span>` +
+    `<small part="copied" role="status"></small></div>` +
     `<button part="does approve" type="button">Approve</button>` +
     `<button part="does close">Close</button><small part="trying-account"></small></form>` +
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
@@ -175,6 +180,19 @@ export class AnAssembly extends Thing {
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
+    // the trial ID for an agent is a panel over the page, opened by its own button, as who's in is (`the-members`)
+    this.$<HTMLButtonElement>("agent-toggle").popoverTargetElement = this.$("agent");
+    // the ID is words to read and select, with a button named for what it does at their end: a click on either
+    // copies it, and the panel says so, or that it couldn't be (no clipboard on plain HTTP, or the browser refuses),
+    // since a notice at the page's top is behind Preview (review 067, finding 2)
+    this.$("trial-row").addEventListener("click", () =>
+      (navigator.clipboard?.writeText(this.$("trial").textContent!) ?? Promise.reject()).then(
+        () => (this.$("copied").textContent = "Copied: paste it to your agent"),
+        () => (this.$("copied").textContent = "It couldn’t be copied here: select it, and copy it"),
+      ),
+    );
+    // opened or closed, the panel says nothing of the last copy
+    this.$("agent").addEventListener("toggle", () => (this.$("copied").textContent = ""));
     // Any load after the initial srcdoc load means the draft navigated the frame itself; tear down immediately (review 060)
     this.#frame.addEventListener("load", () => {
       if (!this.#shown) return;
@@ -285,15 +303,33 @@ export class AnAssembly extends Thing {
     if (!shown) return;
     const { try: key, trial, expired, expiresAt, ...said } = (e as CustomEvent).detail;
     if (String(key) !== this.getAttribute("key")) return;
-    if (trial) this.$("trial").textContent = trial;
+    if (trial) this.#trial(trial);
     if (typeof expiresAt === "number") shown.expiresAt = expiresAt;
     if (expired) this.#expired(typeof said.no === "string" ? said.no : undefined);
     this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
   };
 
+  /** A click in the frame is the frame's own, and the browser closes no panel of this page for it: the page's
+   * window loses the keys to the frame instead, and the Agent panel goes then. Lost to another window (to paste
+   * the ID where the agent is), the panel stays (review 067, finding 3). */
+  readonly #away = () => this.root.activeElement === this.#frame && this.#shut();
+  /** The Agent panel, shut if it is open. */
+  #shut() {
+    const panel = this.$("agent");
+    if (panel.matches(":popover-open")) panel.hidePopover();
+  }
+  /** The trial ID the Agent panel gives. With none (not yet said, or its copy ended), Agent isn't offered, and its
+   * panel is shut and says nothing of an earlier copy (review 067, finding 1). */
+  #trial(id: string) {
+    this.$("trial").textContent = id;
+    this.$("copied").textContent = "";
+    this.$("agent-toggle").hidden = !id;
+    if (!id) this.#shut();
+  }
+
   /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
   #clearFrame() {
-    this.$("trial").textContent = "";
+    this.#trial("");
     this.#shown = undefined;
     this.#drawnLoad = false;
     if (this.#frame.srcdoc) {
@@ -307,6 +343,7 @@ export class AnAssembly extends Thing {
     this.#from = this.closest<CatboatDoc>("catboat-doc");
     addEventListener("message", this.#heard);
     addEventListener("try", this.#told);
+    addEventListener("blur", this.#away);
     this.#dialog.showModal();
     this.draw();
   }
@@ -341,6 +378,8 @@ export class AnAssembly extends Thing {
     const csp = [
       `default-src 'none'`,
       `script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-${hash}'`,
+      // a web component's worker: the frame's origin is its own, so one is started from a Blob alone (todo 314)
+      `worker-src blob:`,
       `style-src ${origin} 'unsafe-inline'`,
       `img-src ${origin}/file/ data:`,
       `media-src ${origin}/file/ data:`,
@@ -362,6 +401,7 @@ export class AnAssembly extends Thing {
   /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
    * Previewed again, it is drawn anew, from a copy of the app as it is. */
   #gone() {
+    this.#trial("");
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent =
       "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.";
@@ -371,6 +411,7 @@ export class AnAssembly extends Thing {
   /** The preview's copy ended (todo 301, review 065 finding 6): show the server's reason (or the fallback when
    * caught client-side) and offer a fresh preview from live. */
   #expired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
+    this.#trial("");
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent = words;
     this.$("ran").setAttribute("part", "ran fails");
@@ -385,6 +426,7 @@ export class AnAssembly extends Thing {
     this.#waiting = false;
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
+    removeEventListener("blur", this.#away);
     this.#clearFrame();
     if (this.#dialog.open) this.#dialog.close();
   }
