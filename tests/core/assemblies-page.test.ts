@@ -60,7 +60,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  modServer.stop(true);
+  await modServer.stop(true);
 });
 
 test("code is drawn as its name says: a style as its look, a web component run, the page a web component's; a migration, not at all", async () => {

@@ -13,10 +13,10 @@ import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { enter, leave } from "../dom.ts";
 
-const stops: (() => void)[] = [];
-afterEach(() => {
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
   setSystemTime();
-  for (const stop of stops.splice(0)) stop();
+  for (const stop of stops.splice(0)) await stop();
 });
 
 /** The stand-in for another's service: whoever `?as=` says, after a wait. */
@@ -46,8 +46,8 @@ function start() {
     routes: { ...s.page("/", () => new Response('<catboat-doc doc="lists"></catboat-doc>')), ...s.routes },
     websocket: s.websocket,
   });
-  stops.push(() => {
-    server.stop(true);
+  stops.push(async () => {
+    await server.stop(true);
     db.close();
   });
 

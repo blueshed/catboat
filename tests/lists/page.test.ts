@@ -9,12 +9,12 @@ import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
 import { lists } from "../../examples/lists/server.ts";
-import { browser, drawn, enter, leave, part, sockets, states, type, until } from "../dom.ts";
+import { browser, drawn, enter, leave, part, type, until } from "../dom.ts";
 
 /** The row marked open: the rule `route()` writes for it. */
 const marked = (row: Element) =>
   [...document.head.querySelectorAll("style")].some((s) =>
-    s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
+    s.textContent.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
   );
 
 const dir = `${tmpdir()}/catboat-lists-${process.pid}`;
@@ -22,12 +22,6 @@ const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
-/** How a doc says the page stands: `lost` (`:state(lost)`), `out` (`:state(out)`), or neither; and, with
- * a `!`, that nothing in it can be used. */
-const stands = (doc: string | Element) => {
-  const d = typeof doc === "string" ? $(doc) : (doc as HTMLElement);
-  return [...states.get(d)!].join() + (d.inert ? "!" : "");
-};
 const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("data-name") ?? t.getAttribute("data-text")}`);
 
@@ -40,7 +34,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -223,7 +217,7 @@ test("a list is made, opened by its link, and worked", async () => {
   expect(milk.getAttribute("data-file")).toEndWith(".txt");
   // an item holds only a file that was kept here
   const list = $<CatboatDoc>("#list");
-  list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
+  void list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
   // × beside the file takes it off, tapped twice (todo 38): once, it asks
   unclip.click();
@@ -343,7 +337,7 @@ test("another's list says whose it is, and offers no name to change", async () =
   head.remove();
 });
 
-test("a store from before an item could hold a file is brought forward", () => {
+test("a store from before an item could hold a file is brought forward", async () => {
   const file = `${tmpdir()}/catboat-lists-old-${process.pid}.sqlite`;
   const old = new Database(file);
   old.run(`create table list (id integer primary key, name, maker integer)`);
@@ -353,7 +347,7 @@ test("a store from before an item could hold a file is brought forward", () => {
   old.close();
   const again = lists(file, 0, "foo", "a key", folder(dir));
   expect(again.db.query(`select text, file from item`).all()).toEqual([{ text: "milk", file: null }]);
-  again.server.stop(true);
+  await again.server.stop(true);
   again.db.close();
   rmSync(file, { force: true });
 

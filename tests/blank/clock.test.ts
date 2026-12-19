@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
@@ -66,9 +66,12 @@ test("it ticks by itself: the page's socket sends and hears nothing", async () =
   let heard = 0;
   const onMessage = () => heard++;
   socket.addEventListener("message", onMessage);
-  const send = socket.send;
+  const send = socket.send.bind(socket);
   let sent = 0;
-  socket.send = (...a) => (sent++, send.apply(socket, a));
+  socket.send = (...a) => {
+    sent++;
+    send(...a);
+  };
   jest.useFakeTimers();
   try {
     // redraw once under fake timers so the active tick is driven by them, without detaching the clock

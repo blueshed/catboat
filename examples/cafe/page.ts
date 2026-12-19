@@ -29,7 +29,7 @@ route({
 // Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.
 menu.addEventListener("add-dish", (e) => {
   if (!order.doc) return;
-  order.add("an-order-line", { dish: (e as CustomEvent).detail.dish, qty: 1 });
+  void order.add("an-order-line", { dish: (e as CustomEvent<{ dish: number }>).detail.dish, qty: 1 });
 });
 
 $<HTMLFormElement>("open-order").addEventListener("submit", (e) => {

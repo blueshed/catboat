@@ -13,8 +13,8 @@ const write = (who: string | number, doc: string, kind: string, key: number | nu
   s.write(who, { doc, kind, key: key ?? undefined, fields });
 const read = (who: string | number, doc: string) => s.read(who, doc);
 
-afterAll(() => {
-  server.stop(true);
+afterAll(async () => {
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -142,13 +142,13 @@ test("member removal passes their decks to their inviter", () => {
 test("agent at the MCP door reads skill, adds a card live, and sees no pocket link path", async () => {
   write(1, "members", "a-link", null, { name: "claude" });
   const link = read(1, "members").find((t) => t.kind === "a-link")!;
-  const url = `http://localhost:${server.port}${link.fields!.path}`;
+  const url = `http://localhost:${server.port}${link.fields!.path as string}`;
   const call = async (name: string, args: object) => {
     const res = await fetch(url, {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    return ((await res.json()) as any).result.content[0].text as string;
+    return (await res.json()).result.content[0].text as string;
   };
   const instructions = await call("read_instructions", {});
   expect(instructions).toContain("Day in Kyoto");

@@ -91,15 +91,17 @@ export async function out(file: string, folder: string) {
 }
 
 /** A folder's code, by name: each file an assembly may hold. */
-export async function read(folder: string) {
+export async function read(folder: string): Promise<Record<string, string>> {
   const names = (await readdir(folder)).filter((name) => CODE.test(name)).sort();
-  return Object.fromEntries(await Promise.all(names.map(async (n) => [n, await Bun.file(join(folder, n)).text()])));
+  return Object.fromEntries(
+    await Promise.all(names.map(async (n): Promise<[string, string]> => [n, await Bun.file(join(folder, n)).text()])),
+  );
 }
 
 /** Where a folder's names stand, as it says (`places.json`); a folder without it says nothing, and is written by name. */
 export async function places(folder: string): Promise<string[] | undefined> {
   const said = Bun.file(join(folder, PLACES));
-  return (await said.exists()) ? said.json() : undefined;
+  return (await said.exists()) ? ((await said.json()) as string[]) : undefined;
 }
 
 /** Write a folder in through a door (`http://…/mcp/<link>`), as one assembly, its names in their places. Answers what

@@ -3,7 +3,7 @@
 // same rules.
 import { Database } from "bun:sqlite";
 
-import { twice as said } from "./attrs.ts";
+import { type Held, twice as said } from "./attrs.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
@@ -119,7 +119,7 @@ export function findTwice(on: Database, redact = false) {
     )
     .all();
   for (const { doc, things } of all) {
-    const t = said(JSON.parse(things));
+    const t = said(JSON.parse(things) as Held[]);
     if (!t) continue;
     if (!redact) return `${t.kind} ${t.key} is said twice in ${doc}, differently`;
     const view = viewOf(doc);
@@ -511,7 +511,7 @@ function retiredReasons(code: string) {
   let linkLabel = false;
   let docSkill = false;
   let readsMemberLinks = false;
-  const idAt = (idx: number) => (tokens[idx]?.kind === "id" ? tokens[idx]!.value : "");
+  const idAt = (idx: number) => (tokens[idx]?.kind === "id" ? tokens[idx].value : "");
   for (let i = 0; i < tokens.length; i++) {
     if (idAt(i) === "create" && idAt(i + 1) === "view") {
       let j = i + 2;
@@ -923,7 +923,6 @@ export function upgradeRetained(db: Database) {
       if (reasons.length) fileHasIssue = true;
       for (const reason of reasons) addIssue(r, reason);
     } catch (e) {
-      fileHasIssue = true;
       addIssue(r, (e as Error).message);
       continue;
     }
@@ -948,7 +947,6 @@ export function upgradeRetained(db: Database) {
         (d) => !db.query(`select 1 from sqlite_master where type = ? and lower(name) = lower(?)`).get(d.type, d.name),
       );
       if (missing.length) {
-        fileHasIssue = true;
         addIssue(r, `declares ${missing.map((m) => `${m.type} ${m.name}`).join(", ")} not present in the store`);
         continue;
       }

@@ -7,6 +7,9 @@ let opening = 0;
 /** Total docs currently awaiting their initial `opened` acknowledgement across relayed sockets (review 056, finding 5). */
 export const pendingOpens = () => opening;
 
+type RelayIn = { draw?: string; said?: { opened?: unknown; pass?: string; [k: string]: unknown } };
+type RelayOut = { open?: unknown; [k: string]: unknown };
+
 /** A WebSocket, as far as a doc uses one, by way of the page this frame is in. */
 export class Relay {
   static readonly OPEN = 1;
@@ -16,7 +19,7 @@ export class Relay {
   onclose?: () => void;
 
   constructor() {
-    addEventListener("message", (e) => {
+    addEventListener("message", (e: MessageEvent<RelayIn | null | undefined>) => {
       const draw = document.documentElement.dataset.draw;
       if (e.source !== parent || e.data?.said == null || (draw && e.data.draw !== draw)) return;
       // a doc said whole is the relay's to count, not the doc's to hear: when none is still being
@@ -30,7 +33,7 @@ export class Relay {
     queueMicrotask(() => ((this.readyState = Relay.OPEN), this.onopen?.()));
   }
   send(text: string) {
-    const say = JSON.parse(text);
+    const say = JSON.parse(text) as RelayOut;
     if (typeof say.open === "string") opening++;
     const draw = document.documentElement.dataset.draw;
     parent.postMessage(draw ? { draw, say } : { say }, "*");

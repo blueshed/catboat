@@ -8,7 +8,7 @@ import { browser, enter, leave, part, type, until } from "../dom.ts";
 /** The row marked open: the rule `route()` writes for it. */
 const marked = (row: Element) =>
   [...document.head.querySelectorAll("style")].some((s) =>
-    s.textContent!.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
+    s.textContent.includes(`${row.localName}[key="${row.getAttribute("key")}"]::part(open)`),
   );
 
 const { db, server } = cafe(":memory:", 0, "foo");
@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialog> (Escape cancels)", async () => {

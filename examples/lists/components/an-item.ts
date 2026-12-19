@@ -24,15 +24,19 @@ export class AnItem extends Thing {
     this.#file.remove();
     this.#unclip.remove();
     this.twice(this.#unclip, { file: null }, "Take off?");
-    this.$("toggle").addEventListener("click", () => this.write({ done: this.done ? 0 : 1 }));
+    this.$("toggle").addEventListener("click", () => {
+      void this.write({ done: this.done ? 0 : 1 });
+    });
     const pick = this.$<HTMLInputElement>("pick");
     this.$("attach").addEventListener("click", () => pick.click());
     // the file is kept first, and then the item says it holds it: a refusal of either is the doc's to say
-    pick.addEventListener("change", async () => {
+    pick.addEventListener("change", () => {
       const [file] = pick.files!;
       pick.value = "";
-      const name = file && (await this.doc.keep(file));
-      if (name) this.write({ file: name });
+      if (file)
+        void this.doc.keep(file).then((name) => {
+          if (name) void this.write({ file: name });
+        });
     });
   }
   get done() {

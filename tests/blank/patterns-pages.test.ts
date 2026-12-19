@@ -45,8 +45,8 @@ const tested = (key: number) =>
   db.query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`).get(key);
 
 /** Track `hashchange` listeners added by the active pattern page so `mountPage` removes them between routes. */
-let hashListeners: EventListenerOrEventListenerObject[] = [];
-let mounted: Element[] = [];
+const hashListeners: EventListenerOrEventListenerObject[] = [];
+const mounted: Element[] = [];
 
 function unmountPage() {
   for (const fn of hashListeners.splice(0)) window.removeEventListener("hashchange", fn);
@@ -108,7 +108,7 @@ beforeAll(async () => {
 afterAll(async () => {
   unmountPage();
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
@@ -118,15 +118,12 @@ test("inbox pattern UI renders letters, toggles read state, and sends a reply", 
   s.write(sam, { doc: "inbox", kind: "a-letter", fields: { to: "Peter", text: "Keys are on the hook" } });
   mountPage("inbox-page");
   await until(() => document.querySelector("a-letter"), "incoming letter rendered");
-  expect(part(document.querySelector("the-inbox")!, "words").textContent).toBe("1 unread");
+  expect(part(document.querySelector("the-inbox"), "words").textContent).toBe("1 unread");
   const letter = document.querySelector("a-letter")!;
   expect([part(letter, "from").textContent, part(letter, "text").textContent]).toEqual(["Sam", "Keys are on the hook"]);
 
   part(letter, "toggle").click();
-  await until(
-    () => part(document.querySelector("the-inbox")!, "words").textContent === "Nothing unread",
-    "marked read",
-  );
+  await until(() => part(document.querySelector("the-inbox"), "words").textContent === "Nothing unread", "marked read");
 
   const to = document.getElementById("to") as HTMLInputElement;
   const text = document.getElementById("text") as HTMLInputElement;
@@ -148,12 +145,12 @@ test("poll pattern UI creates a poll, adds choices, and casts a vote with live b
   newPoll.value = "Where for lunch?";
   document.getElementById("add-poll")!.dispatchEvent(new Event("submit", { cancelable: true }));
   await until(() => document.querySelector("#list > a-poll"), "poll row rendered");
-  expect(part(document.querySelector("#list > a-poll")!, "words").textContent).toBe("Where for lunch?");
+  expect(part(document.querySelector("#list > a-poll"), "words").textContent).toBe("Where for lunch?");
 
   location.hash = "#/poll/1";
   window.dispatchEvent(new Event("hashchange"));
   await until(() => document.querySelector("#here > the-poll"), "poll detail opened");
-  expect(part(document.querySelector("#here > the-poll")!, "words").textContent).toBe("Where for lunch?");
+  expect(part(document.querySelector("#here > the-poll"), "words").textContent).toBe("Where for lunch?");
 
   const newChoice = document.getElementById("new-choice") as HTMLInputElement;
   for (const label of ["Tacos", "Ramen"]) {
@@ -168,7 +165,7 @@ test("poll pattern UI creates a poll, adds choices, and casts a vote with live b
   part(tacos, "toggle").click();
   await until(() => part(tacos, "toggle").getAttribute("aria-pressed") === "true", "vote recorded");
   expect(part(tacos, "bar").style.inlineSize).toBe("100%");
-  expect(part(document.querySelector("#here > the-poll")!, "votes").textContent).toBe("1 vote, yours among them");
+  expect(part(document.querySelector("#here > the-poll"), "votes").textContent).toBe("1 vote, yours among them");
 });
 
 test("board pattern UI updates personal score and renders leaderboard places", async () => {
@@ -198,12 +195,12 @@ test("bookings pattern UI adds a space, opens it, and creates a booking", async 
   newSpace.value = "Studio";
   document.getElementById("add-space")!.dispatchEvent(new Event("submit", { cancelable: true }));
   await until(() => document.querySelector("#list > a-space"), "space rendered");
-  expect(part(document.querySelector("#list > a-space")!, "words").textContent).toBe("Studio");
+  expect(part(document.querySelector("#list > a-space"), "words").textContent).toBe("Studio");
 
   location.hash = "#/space/1";
   window.dispatchEvent(new Event("hashchange"));
   await until(() => document.querySelector("#here > the-space"), "space detail opened");
-  expect(part(document.querySelector("#here > the-space")!, "words").textContent).toBe("Studio");
+  expect(part(document.querySelector("#here > the-space"), "words").textContent).toBe("Studio");
 
   (document.getElementById("starts") as HTMLInputElement).value = "2027-03-01T10:00";
   (document.getElementById("ends") as HTMLInputElement).value = "2027-03-01T11:30";
@@ -223,7 +220,7 @@ test("reminders pattern UI adds and formats a reminder", async () => {
   await until(() => document.querySelector("#reminders > a-reminder"), "reminder rendered");
   const rem = document.querySelector("#reminders > a-reminder")!;
   expect(part(rem, "words").textContent).toBe("Buy coffee");
-  expect(part(rem, "when").textContent!.length).toBeGreaterThan(4);
+  expect(part(rem, "when").textContent.length).toBeGreaterThan(4);
 });
 
 test("search pattern UI adds notes and filters results live via the-search", async () => {
@@ -243,7 +240,7 @@ test("search pattern UI adds notes and filters results live via the-search", asy
   type(query, "sourdough");
   query.dispatchEvent(new Event("change"));
   await until(() => document.querySelectorAll("#search > a-note").length === 1, "filtered to matching note");
-  expect(part(document.querySelector("#search > a-note")!, "words").textContent).toBe("Sourdough starter");
+  expect(part(document.querySelector("#search > a-note"), "words").textContent).toBe("Sourdough starter");
 });
 
 test("generated Blank assemblies (lists, northwind, japan) resolve all fallback-free CSS custom properties", async () => {

@@ -1,4 +1,4 @@
-import { define, sent, template, Thing } from "catboat/thing";
+import { define, sent, template, text, Thing } from "catboat/thing";
 
 const display = template(
   `<h2 part="title"></h2><p part="whose"></p><slot></slot>` +
@@ -13,7 +13,7 @@ export class ACategory extends Thing {
     const input = this.$<HTMLInputElement>("add");
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const name = String(new FormData(form).get("name") ?? "").trim();
+      const name = text(form, "name").trim();
       if (name) void sent(this.doc.add("a-product", { name, category: Number(this.getAttribute("key")) }), input);
     });
   }

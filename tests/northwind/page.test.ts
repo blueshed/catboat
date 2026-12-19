@@ -44,7 +44,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("orders: newest first, and one taken goes to the top; Me is the employee I am", async () => {
@@ -54,7 +54,7 @@ test("orders: newest first, and one taken goes to the top; Me is the employee I 
     "Rattlesnake Canyon Grocery",
     "not shipped",
   ]);
-  expect(part(list().lastElementChild!, "state").textContent).toBe("shipped 1996-07-16");
+  expect(part(list().lastElementChild, "state").textContent).toBe("shipped 1996-07-16");
   expect(part<HTMLAnchorElement>(first, "open").getAttribute("href")).toBe("#/order/11077");
   expect($<HTMLAnchorElement>("#me").getAttribute("href")).toBe("#/employee/2");
   expect($("nav a[aria-current]").textContent).toBe("Orders");
@@ -68,7 +68,7 @@ test("orders: newest first, and one taken goes to the top; Me is the employee I 
   expect(said()).toBe("");
   submit("take-order", { customer: "ALFKI" });
   await until(() => list().firstElementChild!.getAttribute("key") === "11079", "and the next");
-  expect(part(list().children[1]!, "whose").textContent).toStartWith("#11078 · Andrew Fuller · ");
+  expect(part(list().children[1], "whose").textContent).toStartWith("#11078 · Andrew Fuller · ");
 });
 
 test("an order: its lines chosen from the products, changed and taken off; asked before it ships", async () => {
@@ -206,7 +206,7 @@ test("products: in their categories; one added, priced, stocked and discontinued
     "$18.00",
     "discontinued",
   ]);
-  expect(part(drinks.querySelectorAll("a-product")[3]!, "state").textContent).toBe("111 in stock");
+  expect(part(drinks.querySelectorAll("a-product")[3], "state").textContent).toBe("111 in stock");
   const add = part<HTMLInputElement>(drinks, "add");
   type(add, "Tea", "a");
   type(add, "Tea", "Enter", true);
@@ -260,7 +260,7 @@ test("products: in their categories; one added, priced, stocked and discontinued
 
 test("suppliers: one added; one kept, and what they supply", async () => {
   await go("#/suppliers", "a-supplier");
-  expect(part(list().firstElementChild!, "state").textContent).toBe("2 products");
+  expect(part(list().firstElementChild, "state").textContent).toBe("2 products");
   expect(part($(`#list > a-supplier[key="13"]`), "state").textContent).toBe("1 product");
   expect(getComputedStyle($("#add-supplier")).display).not.toBe("none");
   submit("add-supplier", { name: "Bristol Teas", country: "" });

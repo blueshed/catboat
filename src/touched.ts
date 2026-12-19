@@ -22,9 +22,13 @@ export function cut(sql: string): { parts: string[]; why?: string } {
     const c = sql[i]!;
     const end = past(sql, i);
     if (end > i) i = end;
-    else if (c === "(") (depth++, i++);
-    else if (c === ")") (depth--, i++);
-    else if (/[A-Za-z_]/.test(c)) {
+    else if (c === "(") {
+      depth++;
+      i++;
+    } else if (c === ")") {
+      depth--;
+      i++;
+    } else if (/[A-Za-z_]/.test(c)) {
       const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
       if (depth === 0) {
         if (body < 0) {
@@ -50,7 +54,10 @@ export function cut(sql: string): { parts: string[]; why?: string } {
   }
   const parts: string[] = [];
   let from = 0;
-  for (const [at, end] of cuts) (parts.push(text.slice(from, at)), (from = end));
+  for (const [at, end] of cuts) {
+    parts.push(text.slice(from, at));
+    from = end;
+  }
   parts.push(text.slice(from));
   return { parts };
 }
@@ -161,7 +168,10 @@ export function touched(db: Database) {
   /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
   function partsOf(view: string): Part[] {
     // a view made since the shape was last noted is worked out now, and again once it is noted
-    if (version() !== at) (views.clear(), (at = version()));
+    if (version() !== at) {
+      views.clear();
+      at = version();
+    }
     if (!views.has(view)) {
       const found = partQueries(db, view);
       const parts: Part[] = found ? found.queries.map((sql) => ({ sql, ...reads(sql), sort: found.sort })) : [];
@@ -384,10 +394,11 @@ function cost(db: Database, table: string, parts: Part[]) {
   );
   const asked = ms(() =>
     parts.forEach((p, i) => {
-      if (one[i])
+      const row = one[i];
+      if (row)
         db.query(
           `select json_group_array(json_array(kind, key, fields)) from (${p.sql}) where who = ? and doc = ?`,
-        ).get(one[i]!.who as string, one[i]!.doc);
+        ).get(row.who as string, row.doc);
     }),
   );
   const n = `${parts.length} part${parts.length > 1 ? "s" : ""}`;

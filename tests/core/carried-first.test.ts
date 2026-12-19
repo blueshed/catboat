@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("a carried page's first socket goes by its own address, whichever the browser tells it first", async () => {

@@ -8,15 +8,15 @@ import { Unchanged } from "catboat";
 import { calendar } from "../../examples/calendar/server.ts";
 import { health } from "../../src/touched.ts";
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 function start() {
   const app = calendar(":memory:", 0, "root-tok");
-  stops.push(() => {
-    app.server.stop(true);
+  stops.push(async () => {
+    await app.server.stop(true);
     app.db.close();
   });
   const refused = (fn: () => unknown) => {

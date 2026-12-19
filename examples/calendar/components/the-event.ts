@@ -1,4 +1,4 @@
-import { asks, define, drop, template, Thing } from "catboat/thing";
+import { asks, define, drop, template, text, Thing } from "catboat/thing";
 
 const display = template(
   `<form part="form">` +
@@ -16,16 +16,16 @@ const display = template(
 export class TheEvent extends Thing {
   constructor() {
     super(display);
-    this.$<HTMLFormElement>("form").addEventListener("submit", async (e) => {
+    this.$<HTMLFormElement>("form").addEventListener("submit", (e) => {
       e.preventDefault();
       const data = new FormData(e.currentTarget as HTMLFormElement);
-      await this.write({
-        title: String(data.get("title") ?? ""),
+      void this.write({
+        title: text(data, "title"),
         calendar: Number(data.get("calendar")),
-        starts: String(data.get("starts") ?? ""),
-        ends: String(data.get("ends") ?? ""),
-        location: String(data.get("location") ?? ""),
-        notes: String(data.get("notes") ?? ""),
+        starts: text(data, "starts"),
+        ends: text(data, "ends"),
+        location: text(data, "location"),
+        notes: text(data, "notes"),
       });
     });
   }
@@ -61,8 +61,7 @@ export class TheEvent extends Thing {
     this.fillIn(this.$<HTMLTextAreaElement>("notes"), this.field("notes") ?? "");
     this.syncCalendars();
     for (const part of ["title", "calendar", "starts", "ends", "location", "notes", "action"] as const)
-      (this.$(part) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement).disabled =
-        !editable;
+      this.$<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(part).disabled = !editable;
     this.$("drop").hidden = !editable;
   }
 }

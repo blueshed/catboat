@@ -73,5 +73,5 @@ try {
   if (!ok) process.exit(1);
 } finally {
   if (existsSync(out)) unlinkSync(out);
-  server.stop(true);
+  await server.stop(true);
 }

@@ -21,7 +21,7 @@ const at = (hash: string) => {
 /** The rows the page marks open: those its rule picks (happy-dom drops a rule with `::part()`, so the rule's
  * selector is asked of the page itself), drawn as the open row. */
 const marked = () => {
-  const rule = [...document.head.querySelectorAll("style")].at(-1)!.textContent!;
+  const rule = [...document.head.querySelectorAll("style")].at(-1)!.textContent;
   if (!rule) return [];
   const [rows, draw] = rule.split("::part(open)");
   expect(draw).toBe(" { background: var(--open-row); }");

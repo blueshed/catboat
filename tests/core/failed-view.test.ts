@@ -27,10 +27,10 @@ const say = (text: string) => ({ doc: "note", kind: "a-note", key: 1, fields: { 
 const MALFORMED = expect.stringContaining("malformed JSON");
 const TOLD = `what changed couldn't be told:`;
 
-const stops: (() => void)[] = [];
-afterEach(() => {
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
   jest.useRealTimers();
-  for (const stop of stops.splice(0)) stop();
+  for (const stop of stops.splice(0)) await stop();
 });
 
 /** Until it is so, or a while has gone (`ms`). */
@@ -50,9 +50,9 @@ function start(file = ":memory:", people = 3) {
   const s = catboat(db);
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   const error = spyOn(console, "error").mockImplementation(() => {});
-  stops.push(() => {
+  stops.push(async () => {
     error.mockRestore();
-    server.stop(true);
+    await server.stop(true);
     db.close();
   });
   /** A page by its link: the next thing it hears (a close, as `closed`), after sending `message` if one is said;

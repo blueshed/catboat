@@ -45,7 +45,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 
@@ -123,7 +123,7 @@ test("CB-02: try dates privately, then adopt and use them from Lists and MCP", a
   await agent("edit_thing", { ...item, fields: { due: "2028-03-01" } });
   await until(() => input().value === "2028-03-01", "MCP edit");
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   ({ db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) }));
   enter(`http://localhost:${server.port}/#/list/1`);

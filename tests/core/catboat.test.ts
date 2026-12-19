@@ -20,9 +20,9 @@ type Said = {
   mark?: number;
 };
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 /** The example on a store of its own: every test starts from nothing but the first member. */
@@ -96,7 +96,7 @@ function start(key = "", file = ":memory:") {
     const rpc = async (method: string, params: object = {}) =>
       (
         await fetch(at + path, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })
-      ).json() as Promise<any>;
+      ).json();
     return {
       rpc,
       async call(name: string, args: object = {}) {
@@ -908,13 +908,13 @@ test("an invitation may be an agent's: a member itself, who comes in by the door
   expect(await members("a-link")).toEqual({ no: "links are a person's to give" });
 });
 
-test("another key than a store's links were sealed with is said at the start; a member with no link is given one", () => {
+test("another key than a store's links were sealed with is said at the start; a member with no link is given one", async () => {
   const file = `${require("node:os").tmpdir()}/catboat-key-${process.pid}.sqlite`;
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const first = lists(file, 0, "foo", "one key");
   first.db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
   first.db.run(`insert into catboat_link (token, member) values (encrypt('sams'), 2)`);
-  first.server.stop(true);
+  await first.server.stop(true);
   first.db.close();
   expect(() => lists(file, 0, "foo", "another key")).toThrow(
     "LINK_KEY isn't the secret 1 of this store's links were sealed with",
@@ -924,24 +924,30 @@ test("another key than a store's links were sealed with is said at the start; a 
   store.run(`delete from catboat_link`);
   store.close();
   const { db, server } = lists(file, 0, "foo", "another key");
-  stops.push(() => (server.stop(true), db.close()));
+  stops.push(async () => {
+    await server.stop(true);
+    db.close();
+  });
   expect(db.query(`select member, decrypt(token) link from catboat_link order by member`).all()).toEqual([
     { member: 1, link: "foo" },
     { member: 2, link: expect.stringMatching(/^[0-9a-f]{32}$/) },
   ]);
 });
 
-test("a key said once a store has links seals them all, one past its end too, which opens given its days again", () => {
+test("a key said once a store has links seals them all, one past its end too, which opens given its days again", async () => {
   const file = `${require("node:os").tmpdir()}/catboat-ended-${process.pid}.sqlite`;
   stops.push(() => require("node:fs").rmSync(file, { force: true }));
   const plain = lists(file, 0, "foo");
   plain.db.run(
     `insert into catboat_link (token, member, label, until) values ('old-bot', 1, 'OldBot', '2000-01-01T00:00:00Z')`,
   );
-  plain.server.stop(true);
+  await plain.server.stop(true);
   plain.db.close();
   const { db, server } = lists(file, 0, "foo", "a key");
-  stops.push(() => (server.stop(true), db.close()));
+  stops.push(async () => {
+    await server.stop(true);
+    db.close();
+  });
   const kept = () =>
     db.query<{ token: string }, []>(`select token from catboat_link where label = 'OldBot'`).get()!.token;
   const opens = () => db.query(`select 1 from link where decrypt(token) = 'old-bot'`).get() != null;
@@ -1066,9 +1072,9 @@ test("an app's words for its door are its `instructions` document, as the asker 
           params: { name: "read_instructions", arguments: {} },
         }),
       });
-      return ((await res.json()) as any).result.content[0].text as string;
+      return (await res.json()).result.content[0].text as string;
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   };
   expect(await skill("Lists, shared.")).toEndWith(
@@ -1101,12 +1107,12 @@ test("review 042: read_instructions lists server references by heading and retur
     },
   });
   const rpc = async (url: string, method: string, params: object) =>
-    (await (
+    await (
       await fetch(`${server.url.origin}${url}`, {
         method: "POST",
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       })
-    ).json()) as any;
+    ).json();
   const read = async (url: string, args?: object) => {
     const { result } = await rpc(url, "tools/call", { name: "read_instructions", arguments: args });
     return result.isError ? { no: result.content[0].text as string } : (result.content[0].text as string);
@@ -1144,7 +1150,7 @@ test("review 042: read_instructions lists server references by heading and retur
         no: "read_instructions takes a name as its list says it, in words",
       });
   } finally {
-    server.stop(true);
+    await server.stop(true);
   }
   // a reference is listed by its heading
   expect(() => mcp(s, { instructions: "", named: { x: "No heading." } })).toThrow(
@@ -1166,7 +1172,7 @@ test("todo 305: add_thing on code redirects to assemblies only when assemblies i
   const annPath = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
   const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s) } });
   const addCode = async (url: string) => {
-    const body = (await (
+    const body = await (
       await fetch(`${server.url.origin}${url}`, {
         method: "POST",
         body: JSON.stringify({
@@ -1176,7 +1182,7 @@ test("todo 305: add_thing on code redirects to assemblies only when assemblies i
           params: { name: "add_thing", arguments: { doc: "code", kind: "a-migration", fields: { code: "" } } },
         }),
       })
-    ).json()) as any;
+    ).json();
     return { isError: body.result.isError, text: body.result.content[0].text as string };
   };
   try {
@@ -1192,17 +1198,17 @@ test("todo 305: add_thing on code redirects to assemblies only when assemblies i
       text: "nothing was added: code takes no such a-migration from you",
     });
   } finally {
-    server.stop(true);
+    await server.stop(true);
   }
 });
 
-test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs catboat", () => {
+test("with no key said a store is plain SQLite: read by anything that reads SQLite; sealed, it needs catboat", async () => {
   const dir = require("node:os").tmpdir();
-  const read = (key: string) => {
+  const read = async (key: string) => {
     const file = `${dir}/catboat-plain-${process.pid}-${key || "none"}.sqlite`;
     const { db, server } = lists(file, 0, "foo", key);
     db.run(`insert into doc_members (who, doc, kind, fields) values (1, 'members', 'a-member', '{"name":"Sam"}')`);
-    server.stop(true);
+    await server.stop(true);
     db.close();
     // another connection, as `sqlite3` or a backup tool would be: it knows nothing of catboat
     const other = new Database(file);
@@ -1213,8 +1219,8 @@ test("with no key said a store is plain SQLite: read by anything that reads SQLi
       require("node:fs").rmSync(file, { force: true });
     }
   };
-  expect(read("")).toEqual({ n: 2 });
-  expect(() => read("a key")).toThrow("no such function: decrypt");
+  expect(await read("")).toEqual({ n: 2 });
+  await expect(read("a key")).rejects.toThrow("no such function: decrypt");
 });
 
 test("the example doesn't start without its first link", () => {
@@ -1239,7 +1245,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
     token: "foo",
   });
   expect(await door(plain.server.port!, token)).toBe(202);
-  plain.server.stop(true);
+  await plain.server.stop(true);
   plain.db.close();
   // a key said for the first time: each link is sealed where it stands, and opens what it did
   const kept = lists(file, 0, "foo", "a key");
@@ -1248,7 +1254,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
   expect(() => kept.db.run(`insert into catboat_link (token, member) values ('as it is', 1)`)).toThrow(
     "a link is kept encrypted",
   );
-  kept.server.stop(true);
+  await kept.server.stop(true);
   kept.db.close();
   // and from then on it is needed: without it, nothing would open, so it doesn't start
   expect(() => lists(file, 0, "foo")).toThrow("This store's links are sealed: say LINK_KEY");
@@ -1828,7 +1834,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
       headers,
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
-    return { status: res.status, body: (await res.json()) as any };
+    return { status: res.status, body: await res.json() };
   };
   try {
     // 1. Unknown token returns HTTP 404; unsupported version returns 400 (-32022); mismatched headers return 400 (-32020); cross-origin Origin returns 403 (todos 277, 313; reviews 060, 067)
@@ -1885,7 +1891,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
       headers: { "mcp-protocol-version": "2099-01-01" },
       body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
     });
-    expect([badNotif.status, ((await badNotif.json()) as any).error.code]).toEqual([400, -32022]);
+    expect([badNotif.status, (await badNotif.json()).error.code]).toEqual([400, -32022]);
     // missing required headers / _meta version on 2026-07-28 requests
     const noHeaderProto = await rpc("agent-tok", "server/discover", modernMeta);
     expect([noHeaderProto.status, noHeaderProto.body.error.code]).toEqual([400, -32020]);
@@ -2047,7 +2053,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     // 3 × 600 KiB = 1.8 MiB fits under 2 MiB; the 4th (2.4 MiB) is cancelled/skipped; attempts stop at 8
     expect(gallery.content.filter((c: any) => c.type === "image")).toHaveLength(3);
   } finally {
-    srv.stop(true);
+    await srv.stop(true);
     on.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -2115,7 +2121,7 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
     expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)?.fields).toEqual({ name: "A" });
     ws.close();
   } finally {
-    srv.stop(true);
+    await srv.stop(true);
     on.close();
   }
 });

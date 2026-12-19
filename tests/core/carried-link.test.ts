@@ -52,8 +52,8 @@ const at = `http://localhost:${server.port}`;
 beforeAll(() => {});
 afterAll(async () => {
   await leave();
-  server.stop(true);
-  rootCarried.stop(true);
+  await server.stop(true);
+  await rootCarried.stop(true);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -71,7 +71,7 @@ test("a page whose shell isn't given once asks for it again, and doesn't keep it
     await open();
     expect(asked).toBe(2);
   } finally {
-    flaky.stop(true);
+    await flaky.stop(true);
   }
 });
 

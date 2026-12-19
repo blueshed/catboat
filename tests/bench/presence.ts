@@ -190,7 +190,7 @@ async function run(c: Case, n: number) {
   } finally {
     clearTimeout(timeout);
     for (const ws of pages) ws.onclose = ws.onerror = null;
-    server.stop(true);
+    await server.stop(true);
     db.close();
   }
 }

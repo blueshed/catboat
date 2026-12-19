@@ -11,7 +11,7 @@ import "./catboat-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { define, icon, PERSON, sent } from "./thing.ts";
+import { define, icon, PERSON, sent, text } from "./thing.ts";
 
 /** The first letter of a name, to stand for its member; none, the person icon. */
 const initial = (name: string | null) => [...(name ?? "").trim()][0]?.toUpperCase() ?? "";
@@ -34,7 +34,7 @@ export class TheMembers extends HTMLElement {
       `<form part="agent-form"><input part="agent-link" name="name" placeholder="Link for an agent" aria-label="Name a link for an agent" required /></form></div>`;
     // the panel's own button, as the browser knows one: a click opens it and a second closes it (from script,
     // the press closes it as a click outside, and the click opens it again)
-    (this.#part("trigger") as HTMLButtonElement).popoverTargetElement = this.#part("panel");
+    this.#part<HTMLButtonElement>("trigger").popoverTargetElement = this.#part("panel");
     this.#form("invite-row", "a-member", () => (this.#agent.checked ? { agent: 1 } : {}));
     this.#form("agent-form", "a-link");
     // the page's own link taken: where it goes is the page, and the panel is done with
@@ -107,7 +107,7 @@ export class TheMembers extends HTMLElement {
     const input = form.querySelector<HTMLInputElement>("input[name=name]")!;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const name = String(new FormData(form).get("name") ?? "").trim();
+      const name = text(form, "name").trim();
       if (!name || !this.#members) return;
       const answer = this.#members.add(kind, { name, ...more() });
       this.#agent.checked = false;

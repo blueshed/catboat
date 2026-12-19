@@ -47,7 +47,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
@@ -68,7 +68,7 @@ test("each stands beside the others, and what an agent is told has the words of 
       )
       .get()!.code,
   );
-  expect(again.code["instructions.sql"]!.match(/'a-word'/g)).toHaveLength(8);
+  expect(again.code["instructions.sql"].match(/'a-word'/g)).toHaveLength(8);
   expect(await write(`${at}${writer}`, "calendar").catch((e: Error) => e.message)).toBe(
     "say one of chat, inbox, poll, board, bookings, reminders, search, dungeon",
   );
@@ -235,7 +235,7 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
     union all
     select a.who, 'instructions', 'a-word', 'public', json_object('text', 'Everyone sees this')
       from asks a;`;
-  const merged = (await assembly("chat", restricted)).code["instructions.sql"]!;
+  const merged = (await assembly("chat", restricted)).code["instructions.sql"];
   // Verify on a live SQLite DB with two members (1 and 2) that member 2 NEVER sees the restricted branch!
   const testDb = new Database(":memory:");
   testDb.run(`create table asks (who integer, member integer); insert into asks values (1, 1), (2, 2);`);
@@ -571,9 +571,9 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   const said = () =>
     [...document.querySelectorAll("#here > a-message")].find((m) => m.getAttribute("data-text") === "Who's cooking?");
   await until(said, "said");
-  expect([...document.querySelectorAll("#here > a-message")].at(-1)).toBe(said()!);
-  expect(part(said()!, "words").textContent).toBe("Who's cooking?");
-  expect(part(said()!, "by").textContent).toBe("Peter");
+  expect([...document.querySelectorAll("#here > a-message")].at(-1)).toBe(said());
+  expect(part(said(), "words").textContent).toBe("Who's cooking?");
+  expect(part(said(), "by").textContent).toBe("Peter");
   expect(($("#say") as HTMLInputElement).value).toBe("");
   type($("#new-room") as HTMLInputElement, "Garden");
   await until(() => document.querySelectorAll("#list > a-room").length === 3, "the garden");

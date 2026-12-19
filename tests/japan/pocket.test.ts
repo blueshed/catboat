@@ -27,7 +27,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });

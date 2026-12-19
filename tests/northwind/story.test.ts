@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 
 import { northwind } from "../../examples/northwind/server.ts";
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 type Who = number | string;
@@ -41,10 +41,10 @@ function start(file = ":memory:") {
   return { ...app, read, write, invite };
 }
 
-test("a store is given Northwind's rows once, and its first member is the VP", () => {
+test("a store is given Northwind's rows once, and its first member is the VP", async () => {
   const file = `${tmpdir()}/northwind-${crypto.randomUUID()}.sqlite`;
   const first = start(file);
-  first.server.stop(true);
+  await first.server.stop(true);
   first.db.close();
   const { db, read } = start(file);
   const count = (table: string) => db.query<{ n: number }, []>(`select count(*) n from ${table}`).get()!.n;
@@ -366,7 +366,7 @@ test("an agent at the door acts for whoever made its link: told who they are and
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    const { result } = (await res.json()) as any;
+    const { result } = await res.json();
     const text = result.content[0].text as string;
     return result.isError ? { no: text } : name === "read_instructions" ? text : JSON.parse(text);
   };

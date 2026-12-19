@@ -62,7 +62,7 @@ test("I gain Count words while writing a note and find it once when I return", a
     await count("3");
   } finally {
     await leave();
-    server.stop(true);
+    await server.stop(true);
     db.close();
     rmSync(dir, { force: true, recursive: true });
   }

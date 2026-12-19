@@ -32,7 +32,7 @@ export class TheOrder extends Thing {
     this.setName(this.$("name"), "label", true);
     this.$("action").addEventListener("click", () => {
       const next = NEXT[this.field("status") ?? ""];
-      if (next) this.write({ status: next[1] });
+      if (next) void this.write({ status: next[1] });
     });
     this.$("link").addEventListener("click", () =>
       this.copy(this.field("label") || `Order #${this.getAttribute("key")}`),

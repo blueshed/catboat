@@ -37,7 +37,7 @@ async function approved(code: Record<string, string>, tick?: () => void) {
 const style = (colour: string) => `p.said-by { color: ${colour} }`;
 const script = (name: string) => `globalThis.ran.push(${JSON.stringify(name)});`;
 /** The styles the page has drawn, in its order, by what each says; and the doc's own order, as a fresh page has it. */
-const drawn = () => [...document.querySelectorAll("style")].map((el) => el.textContent!.match(/color: (\w+)/)?.[1]);
+const drawn = () => [...document.querySelectorAll("style")].map((el) => el.textContent.match(/color: (\w+)/)?.[1]);
 const told = (kind: string) =>
   s
     .read(1, "code")
@@ -60,7 +60,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });

@@ -16,11 +16,11 @@ export class AnOrderLine extends Thing {
     super(display);
     this.$("less").addEventListener("click", () => {
       const qty = this.number("qty") ?? 1;
-      this.write(qty > 1 ? { qty: qty - 1 } : null);
+      void this.write(qty > 1 ? { qty: qty - 1 } : null);
     });
     this.$("more").addEventListener("click", () => {
       const qty = this.number("qty") ?? 1;
-      this.write({ qty: qty + 1 });
+      void this.write({ qty: qty + 1 });
     });
   }
   render() {

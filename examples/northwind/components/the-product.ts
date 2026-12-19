@@ -21,8 +21,12 @@ export class TheProduct extends Fields {
   constructor() {
     super(display);
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
-    gone.addEventListener("change", () => this.write({ discontinued: gone.checked ? 1 : 0 }));
-    this.#supplier.addEventListener("change", () => this.write({ supplier: Number(this.#supplier.value) || null }));
+    gone.addEventListener("change", () => {
+      void this.write({ discontinued: gone.checked ? 1 : 0 });
+    });
+    this.#supplier.addEventListener("change", () => {
+      void this.write({ supplier: Number(this.#supplier.value) || null });
+    });
   }
   render() {
     const a = (k: string) => this.field(k);
@@ -41,7 +45,7 @@ export class TheProduct extends Fields {
     // change, and the one chosen shown unless someone is choosing (review 023)
     if (a("suppliers") !== this.#suppliers) {
       this.#suppliers = a("suppliers");
-      const suppliers: [number, string][] = JSON.parse(this.#suppliers ?? "null") ?? [];
+      const suppliers = (JSON.parse(this.#suppliers ?? "null") as [number, string][] | null) ?? [];
       this.#choose.hidden = !suppliers.length;
       const option = (words: string, value: string) =>
         Object.assign(document.createElement("option"), { textContent: words, value });

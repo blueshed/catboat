@@ -41,7 +41,7 @@ beforeAll(async () => {
 afterAll(async () => {
   jest.useRealTimers();
   await leave();
-  server.stop(true);
+  await server.stop(true);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -214,7 +214,7 @@ test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
   const food = $("#lists > a-list");
   jest.useFakeTimers();
-  let tries = 0;
+  let tries: number;
   try {
     // a write while it closes is not sent, and the page says so; what's open is opened again by the next
     const sent = spyOn(lost, "send");
@@ -238,7 +238,7 @@ test("a socket lost is opened again, and every document with it", async () => {
     $("#list").setAttribute("doc", "list/1");
     // every doc says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
     expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
-    $<CatboatDoc>("#members").open();
+    void $<CatboatDoc>("#members").open();
     const stray = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
     stray.setAttribute("doc", "lists");
     expect(stands(stray)).toBe("lost!");

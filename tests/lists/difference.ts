@@ -153,7 +153,7 @@ async function drawn(sizes: number[]) {
   const so = async (it: () => unknown) => {
     const until = performance.now() + 10_000;
     while (!it()) {
-      if (performance.now() > until) throw new Error(`the page never drew it: ${it}`);
+      if (performance.now() > until) throw new Error(`the page never drew it: ${it.toString()}`);
       await Bun.sleep(0);
     }
   };
@@ -173,7 +173,7 @@ async function drawn(sizes: number[]) {
     rows.push({ items, ms: median(times) });
   }
   await leave();
-  server.stop(true);
+  await server.stop(true);
   return rows;
 }
 

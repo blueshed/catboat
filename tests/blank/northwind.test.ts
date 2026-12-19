@@ -41,7 +41,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
@@ -133,7 +133,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
       params: { name: "read_instructions", arguments: {} },
     }),
   });
-  const skill = ((await res.json()) as any).result.content[0].text as string;
+  const skill = (await res.json()).result.content[0].text as string;
   const at = (words: string) => skill.indexOf(words);
   expect(at("You work there for Andrew Fuller, Vice President, Sales (`employee/2`).")).toBeGreaterThan(0);
   expect(at("## Doing things for your user")).toBeGreaterThan(at("You work there for Andrew Fuller"));

@@ -19,7 +19,7 @@ export class TheOrder extends Fields {
   constructor() {
     super(display);
     this.root.querySelector("select")!.addEventListener("change", (e) => {
-      this.write({ ship_via: Number((e.target as HTMLSelectElement).value) || null });
+      void this.write({ ship_via: Number((e.target as HTMLSelectElement).value) || null });
     });
     this.ask(this.$("ship"), { shipped: 1 }, () => `order ${this.getAttribute("key")}`);
   }

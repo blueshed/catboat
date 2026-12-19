@@ -163,7 +163,7 @@ async function contractSuite(
       await expect(store.write(1, { doc: 1 as unknown as string, kind: "a-note", fields: {} })).rejects.toThrow(
         "a write names its doc and its kind",
       );
-      await expect(store.write(1, { doc: "notes", kind: "a-note", fields: [] as unknown as object })).rejects.toThrow(
+      await expect(store.write(1, { doc: "notes", kind: "a-note", fields: [] })).rejects.toThrow(
         "fields are a set of named values",
       );
 
@@ -218,6 +218,7 @@ async function contractSuite(
           // @ts-expect-error mutate() rejects async callbacks at compile time
           async (db) => {
             db.run("insert into side (body) values ('partial')");
+            // eslint-disable-next-line @typescript-eslint/unbound-method -- intentionally detaching method to test closed-db guard
             const run = db.run;
             const stmt = db.query("insert into side (body) values ('stmt-leak')");
             const asStmt = db.query("insert into side (body) values ('as-leak')").as(Object);
@@ -292,6 +293,7 @@ async function contractSuite(
         unsubLater();
         throw new Error("sync boom");
       });
+      // eslint-disable-next-line @typescript-eslint/no-misused-promises -- intentionally testing rejected async watcher
       const badAsync = store.watch(async () => {
         throw new Error("async boom");
       });

@@ -91,7 +91,7 @@ export function enter(url: string) {
       super(browser.down ? "ws://localhost:1/" : to, { headers });
       sockets.push(this);
     }
-  } as typeof WebSocket;
+  };
 
   // a browser sends its cookie, and where it's from, when a page asks its own site for something; Bun's
   // fetch is told to. (A page asks by a whole address, a URL; a test, which says its own headers, by words.)
@@ -153,6 +153,7 @@ export async function loaded(url: string, entry: string) {
   enter(url);
   const html = await (await fetch(url, { headers: { cookie: `link=${browser.link}` } })).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- run freshly bundled page script in happy-dom
   new Function(script)();
 }
 

@@ -23,13 +23,14 @@ addEventListener("error", (e) => {
   failed.push(`${from ? `${from}: ` : ""}${message.replace(/^Uncaught /, "")}`);
 });
 addEventListener("unhandledrejection", (e) => {
-  const why = (e as PromiseRejectionEvent).reason;
-  failed.push(String(why?.message ?? why));
+  const why: unknown = (e as PromiseRejectionEvent).reason;
+  const message = (why as { message?: string | number | boolean } | null)?.message;
+  failed.push(String(message ?? (why as string | number | boolean)));
 });
 const MONITORED = new Set(["catboat-doc", "a-plan", "a-style", "a-component"]);
 addEventListener("no", (e) => {
   const name = (e.target as Element | null)?.localName;
-  if (name && MONITORED.has(name)) failed.push((e as CustomEvent).detail);
+  if (name && MONITORED.has(name)) failed.push((e as CustomEvent<string>).detail);
 });
 
 // Relay has already replaced globalThis.WebSocket; dynamic imports guarantee relay.ts ran before catboat-doc

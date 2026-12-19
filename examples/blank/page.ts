@@ -41,9 +41,9 @@ const start = () => {
 for (const doc of ["code", "members"])
   new MutationObserver(start).observe($(doc), { childList: true, subtree: true, attributes: true });
 start();
-$("start-copy").addEventListener("click", () =>
-  (navigator.clipboard?.writeText($("start-add").textContent!) ?? Promise.reject()).then(
+$("start-copy").addEventListener("click", () => {
+  void (navigator.clipboard?.writeText($("start-add").textContent) ?? Promise.reject(new Error("no clipboard"))).then(
     () => notice("Copied: paste it where you run Claude"),
     () => say("It couldn’t be copied here: select it, and copy it"),
-  ),
-);
+  );
+});

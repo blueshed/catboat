@@ -52,7 +52,9 @@ export class AWrite extends Thing {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       pretty = JSON.stringify(parsed, null, 2);
       summary = Object.keys(parsed).join(", ") || "{}";
-    } catch {}
+    } catch {
+      // non-JSON fields stay as raw text
+    }
     this.$("preview").textContent = summary;
     this.$("lines").textContent = pretty;
   }

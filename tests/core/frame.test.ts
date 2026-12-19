@@ -36,7 +36,7 @@ beforeAll(async () => {
 afterAll(async () => {
   document.body.replaceChildren();
   await leave();
-  modServer.stop(true);
+  await modServer.stop(true);
 });
 
 test("what it asks is said to the page that holds it, bound to its draw nonce, and mismatched draws are ignored (review 056, finding 7)", async () => {

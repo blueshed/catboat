@@ -17,8 +17,9 @@ nothing else, in JavaScript, and say what the repository holds as its.
   A copy is how they drift.
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
-- **The gate is `bun run verify`**: the format, the types, and the tests at every line and function of
-  what runs. Not `bun test --coverage`, which neither checks the format nor holds coverage at 100%.
+- **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, 117 rules, type-aware, on
+  `src/` and `examples/`), the types, and the tests at every line and function of what runs. Not
+  `bun test --coverage`, which skips format, lint, and types.
   It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
 - **The [bench](#the-tests-and-the-stores) is a tool, not a step.** It measures what a write costs as the
   workload grows. A change doesn't wait on a baseline from it, and the gate doesn't run it; what scale would

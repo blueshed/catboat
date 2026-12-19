@@ -38,9 +38,9 @@ async function waiting(db: typeof one.db) {
   throw new Error("timed out waiting for assembly trial");
 }
 
-afterAll(() => {
+afterAll(async () => {
   for (const { server, db } of Object.values(pages)) {
-    server.stop(true);
+    await server.stop(true);
     db.close();
   }
   rmSync(`${dir}-placed`, { recursive: true, force: true });
@@ -172,7 +172,7 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   try {
     await waiting(up.db);
   } finally {
-    up.server.stop(true);
+    await up.server.stop(true);
     up.db.close();
   }
   expect(stepped(upgraded)).toEqual(["notes.sql"]);

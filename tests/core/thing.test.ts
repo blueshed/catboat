@@ -90,7 +90,7 @@ beforeAll(async () => {
     document.querySelector("a-named")!,
     document.querySelector("a-plain")!,
     document.querySelector("a-custom")!,
-    document.querySelector("a-counted")! as HTMLElement & { renders: number; cost: number | null },
+    document.querySelector<HTMLElement & { renders: number; cost: number | null }>("a-counted")!,
     document.querySelector("a-twice")!,
   ];
   addEventListener("write", (e) => asked.push((e as CustomEvent).detail));
@@ -362,7 +362,6 @@ test("todo 177: an inline edit holds its value while the write is in flight, acr
 test("review 055 finding 5: throwing hooks isolate per component and connect + sync field writes coalesce to one render", async () => {
   const { Thing, define, template } = await import("catboat/thing");
   let siblingChanged = 0;
-  let siblingRenders = 0;
   class Flaky extends Thing {
     constructor() {
       super(template(`<span part="v"></span>`));
@@ -372,6 +371,7 @@ test("review 055 finding 5: throwing hooks isolate per component and connect + s
     }
     protected override render() {
       if (this.field("boom") === "render") throw new Error("render boom");
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- testing non-Error throw isolation
       if (this.field("boom") === "nonerror") throw "string boom";
       this.$("v").textContent = this.field("x") ?? "";
     }
@@ -386,7 +386,6 @@ test("review 055 finding 5: throwing hooks isolate per component and connect + s
     }
     protected override render() {
       this.renders++;
-      siblingRenders++;
       this.$("v").textContent = this.field("x") ?? "";
     }
   }
@@ -439,4 +438,25 @@ test("review 055 finding 5: throwing hooks isolate per component and connect + s
     removeEventListener("error", onError);
     logged.mockRestore();
   }
+});
+
+test("text reads a string field from FormData or an HTMLFormElement and returns empty for missing or File entries", async () => {
+  const { text } = await import("catboat/thing");
+  const data = new FormData();
+  const file = new File(["hi"], "hi.txt", { type: "text/plain" });
+  data.set("name", "  Sam  ");
+  // tests/dom.ts keeps Bun's native File while FormData is happy-dom's, so set() would coerce it to "[object Blob]"
+  const get = data.get.bind(data);
+  data.get = (k: string) => (k === "file" ? file : get(k));
+  expect(text(data, "name")).toBe("  Sam  ");
+  expect(text(data, "missing")).toBe("");
+  expect(text(data, "file")).toBe("");
+
+  const form = document.createElement("form");
+  const input = document.createElement("input");
+  input.name = "title";
+  input.value = "Launch";
+  form.append(input);
+  expect(text(form, "title")).toBe("Launch");
+  expect(text(form, "missing")).toBe("");
 });

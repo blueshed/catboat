@@ -6,6 +6,28 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Bump to Bun `1.5.0` (`package.json`, `bun.lock`, `tests/browser/smoke.ts`, `tests/`):**
+  Moved `packageManager` to `bun@1.5.0` and `@types/bun` to `^1.5` (refreshing `bun.lock`), so CI runs Bun `1.5.0` for
+  `bun lint --max-warnings=0`. Dropped the hand-written `BunWebView` / `WebViewCtor` declarations in
+  `tests/browser/smoke.ts` in favour of `bun-types` `1.5.0`'s `Bun.WebView`, and removed all 53
+  `eslint-disable-next-line @typescript-eslint/await-thenable` comments on `await expect(...).rejects` now that
+  `@types/bun@^1.5` types `rejects` properly.
+
+- **Type-aware `bun lint` enabled in `verify` (`bunfig.toml`, `package.json`, `CLAUDE.md`, `src/`, `examples/`, `tests/`):**
+  Added `[lint]` with `typeAware = true` to `bunfig.toml` (all 117 rules on for `src/` and `examples/`, with a
+  `tests/**` override relaxing only untyped JSON/mock/`require-await` rules) and wired `bun lint --max-warnings=0`
+  into `bun run verify`. Fixed all lint errors and warnings across `src/` (typed JSON/message/event casts, `{ cause: e }`
+  on rethrown errors in `app.ts`, `catboat.ts`, and `mcp.ts`, `void` / block-body handlers on floating and misused
+  promises, `swept()` returning `void` in `files.ts`, explicit `.join(",")` formatting, removed dead `fileHasIssue`
+  assignments in `assembly-sql.ts`, `new Error(...)` rejections, `process.exit.bind(process)` and non-destructured
+  `watchers()`, normal statements instead of comma expressions, comments in empty `catch` blocks, and removed
+  redundant assertions; tight `require-await` disables only on `sqliteDocStore`/`snapshotDocStore` `who`/`list`/`read`),
+  `examples/` (typed `carry.ts` `read()`/`places()`, `Server<unknown>`, shared `text(from, name)` helper in
+  `src/thing.ts` used across `src/the-members.ts`, `calendar`, `japan`, `lists`, `northwind`, and `tasks` — review 074,
+  finding 4 & A2 — and `void` handlers), and `tests/` (awaited `server.stop(true)`, `void` on unawaited calls,
+  `tests/core/files.test.ts` waiting on `catboat_file` and `catboat_sweeping` so sweep assertions do not race under
+  `--parallel` — review 074, A1 — and removed dead imports/vars/assertions).
+
 - **Spec loop diagram and Bun 1.5 plan (`docs/spec.ts`, `docs/spec.svg`, `docs/plan-1.5.md`):**
   Redrew `docs/spec.svg` with browser/server swimlanes, concrete data transforms, isolated trial/preview copy
   boundaries, and the person-only approval gate, and added `docs/plan-1.5.md` covering the planned Bun 1.5 upgrade.

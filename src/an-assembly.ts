@@ -39,14 +39,16 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
   const kept = names.filter((n) => code[n] && !once.includes(n));
   // what the assembly says, quoted without the stop it ends with, as the sentence has its own
   const from = (n: string) => (replaces[n] ? `${n}, from “${replaces[n].replace(/[.!?]$/, "")}”` : n);
-  return [
-    ["Adds", kept.filter((n) => !(n in replaces))],
-    ["Replaces", kept.filter((n) => n in replaces).map(from)],
-    ["Takes away", names.filter((n) => !code[n]).map(from)],
-    ["Runs once:", once],
-  ]
-    .filter(([, them]) => them!.length)
-    .map(([does, them]) => `${does} ${(them as string[]).join("; ")}.`)
+  return (
+    [
+      ["Adds", kept.filter((n) => !(n in replaces))],
+      ["Replaces", kept.filter((n) => n in replaces).map(from)],
+      ["Takes away", names.filter((n) => !code[n]).map(from)],
+      ["Runs once:", once],
+    ] as [string, string[]][]
+  )
+    .filter(([, them]) => them.length)
+    .map(([does, them]) => `${does} ${them.join("; ")}.`)
     .join(" ");
 }
 
@@ -174,13 +176,13 @@ export class AnAssembly extends Thing {
     super(display);
     // Approve names what the person was shown, never what has come since (review 040, todo 287)
     const [listed, framed] = this.#approves;
-    listed!.addEventListener("click", () =>
-      this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } }),
-    );
+    listed!.addEventListener("click", () => {
+      void this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } });
+    });
     framed!.addEventListener("click", () => {
       if (!this.#shown) return;
       if (this.#shown.expiresAt != null && Date.now() >= this.#shown.expiresAt) return void this.#expired();
-      this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
+      void this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
@@ -189,12 +191,14 @@ export class AnAssembly extends Thing {
     // the ID is words to read and select, with a button named for what it does at their end: a click on either
     // copies it, and the panel says so, or that it couldn't be (no clipboard on plain HTTP, or the browser refuses),
     // since a notice at the page's top is behind Preview (review 067, finding 2)
-    this.$("trial-row").addEventListener("click", () =>
-      (navigator.clipboard?.writeText(this.$("trial").textContent!) ?? Promise.reject()).then(
+    this.$("trial-row").addEventListener("click", () => {
+      void (
+        navigator.clipboard?.writeText(this.$("trial").textContent) ?? Promise.reject(new Error("no clipboard"))
+      ).then(
         () => (this.$("copied").textContent = "Copied: paste it to your agent"),
         () => (this.$("copied").textContent = "It couldn’t be copied here: select it, and copy it"),
-      ),
-    );
+      );
+    });
     // opened or closed, the panel says nothing of the last copy
     this.$("agent").addEventListener("toggle", () => (this.$("copied").textContent = ""));
     // Any load after the initial srcdoc load means the draft navigated the frame itself; tear down immediately (review 060)
@@ -227,9 +231,11 @@ export class AnAssembly extends Thing {
     let code: Record<string, string> = {};
     let replaces: Record<string, string> = {};
     try {
-      code = JSON.parse(this.field("code") ?? "{}");
-      replaces = JSON.parse(this.field("replaces") || "{}");
-    } catch {}
+      code = JSON.parse(this.field("code") ?? "{}") as Record<string, string>;
+      replaces = JSON.parse(this.field("replaces") || "{}") as Record<string, string>;
+    } catch {
+      // malformed JSON leaves empty code and replaces maps
+    }
     const names = Object.keys(code);
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
@@ -294,13 +300,17 @@ export class AnAssembly extends Thing {
   /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it.
    * Both directions bind to `#shown.draw` so queued messages from a prior draw or navigated document are dropped
    * (review 056, finding 7). */
-  readonly #heard = (e: MessageEvent) => {
+  readonly #heard = (
+    e: MessageEvent<
+      { draw?: string; say?: Record<string, unknown>; ran?: string[]; order?: string[] } | null | undefined
+    >,
+  ) => {
     const shown = this.#shown;
     if (!shown || e.source !== this.#frame.contentWindow || e.data?.draw !== shown.draw) return;
-    if (e.data?.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
+    if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
     // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
     // that is no longer, it is not heard
-    if (Array.isArray(e.data?.ran) && shown.version === this.#now()) {
+    if (Array.isArray(e.data.ran) && shown.version === this.#now()) {
       this.#stopStart();
       const fails = e.data.ran.length > 0;
       this.#approves[1]!.disabled = fails;
@@ -317,7 +327,22 @@ export class AnAssembly extends Thing {
   readonly #told = (e: Event) => {
     const shown = this.#shown;
     if (!shown) return;
-    const { try: key, trial, expired, expiresAt, ...said } = (e as CustomEvent).detail;
+    const {
+      try: key,
+      trial,
+      expired,
+      expiresAt,
+      ...said
+    } = (
+      e as CustomEvent<{
+        try?: string | number;
+        trial?: string;
+        expired?: unknown;
+        expiresAt?: number;
+        no?: unknown;
+        [k: string]: unknown;
+      }>
+    ).detail;
     if (String(key) !== this.getAttribute("key")) return;
     if (trial) this.#trial(trial);
     if (typeof expiresAt === "number") shown.expiresAt = expiresAt;

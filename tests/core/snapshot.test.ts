@@ -543,7 +543,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
   let tokenOk = true;
   let step: "ok" | "404" | "412" | "403" | "500" = "ok";
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : undefined;
     calls.push({ url, body });
     if (url.includes("metadata.google.internal")) {
@@ -595,7 +595,8 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
     bucket: "b",
     getToken: async () => "t",
     fetch: (async (input: RequestInfo | URL) => {
-      if (String(input).includes("alt=media")) return new Response("gone", { status: 404 });
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("alt=media")) return new Response("gone", { status: 404 });
       return Response.json({ generation: "1" });
     }) as typeof globalThis.fetch,
   });

@@ -16,24 +16,6 @@ import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
 
-interface BunWebView {
-  navigate(url: string): Promise<void>;
-  evaluate(expression: string): Promise<unknown>;
-  press(key: string): Promise<void>;
-  resize(width: number, height: number): Promise<void>;
-  close(): void;
-}
-
-type WebViewCtor = (new (options: {
-  width: number;
-  height: number;
-  backend?: "webkit" | "chrome" | { type: "chrome"; path?: string; argv?: string[] };
-  dataStore?: "ephemeral" | { directory: string };
-  console?: (type: string, ...args: unknown[]) => void;
-}) => BunWebView) & { closeAll?: () => void };
-
-const WebView = (Bun as unknown as { WebView: WebViewCtor }).WebView;
-
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`Assertion failed: ${msg}`);
 }
@@ -44,17 +26,18 @@ async function waitFor<T>(fn: () => Promise<T>, label: string, timeoutMs = 10_00
   while (Date.now() - start < timeoutMs) {
     try {
       const val = await fn();
-      if (val) return val as NonNullable<T>;
+      if (val) return val;
     } catch (e) {
       lastErr = e;
     }
     await Bun.sleep(50);
   }
-  throw new Error(`Timed out waiting for ${label}${lastErr ? ` (${lastErr})` : ""}`);
+  const detail = lastErr ? (lastErr instanceof Error ? lastErr.message : Bun.inspect(lastErr)) : "";
+  throw new Error(`Timed out waiting for ${label}${detail ? ` (${detail})` : ""}`);
 }
 
 /** Install page-side error & unhandled-rejection collectors so every uncaught error is caught on both WebKit & Chrome. */
-async function installPageErrorHooks(view: BunWebView) {
+async function installPageErrorHooks(view: Bun.WebView) {
   await view.evaluate(`(() => {
     window.__smokeErrors = [];
     window.addEventListener("error", (e) => window.__smokeErrors.push("error: " + (e.message || e.error)));
@@ -62,14 +45,14 @@ async function installPageErrorHooks(view: BunWebView) {
   })()`);
 }
 
-async function collectFailures(view: BunWebView, origin: string, consoleErrors: string[], allowCsp = false) {
-  const page = (await view.evaluate(`(() => ({
+async function collectFailures(view: Bun.WebView, origin: string, consoleErrors: string[], allowCsp = false) {
+  const page = await view.evaluate<{ errors: string[]; badHttp: string[] }>(`(() => ({
     errors: window.__smokeErrors ?? [],
     badHttp: performance
       .getEntriesByType("resource")
       .filter((r) => r.name.startsWith(${JSON.stringify(origin)}) && typeof r.responseStatus === "number" && r.responseStatus >= 400)
       .map((r) => r.responseStatus + " " + r.name),
-  }))()`)) as { errors: string[]; badHttp: string[] };
+  }))()`);
 
   const allErrors = [...consoleErrors, ...page.errors].filter((msg) =>
     allowCsp
@@ -81,7 +64,7 @@ async function collectFailures(view: BunWebView, origin: string, consoleErrors: 
   return { errors: allErrors, badHttp: page.badHttp };
 }
 
-async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: string[], dir: string) {
+async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: string[], dir: string) {
   const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-preview`) });
   const origin = `http://localhost:${srv.server.port}`;
   try {
@@ -184,10 +167,10 @@ async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: strin
 
     await view.press("Escape");
     await Bun.sleep(60);
-    const afterFirstEsc = (await view.evaluate(`({
+    const afterFirstEsc = await view.evaluate<{ open: boolean; label: string }>(`({
       open: document.getElementById("assemblies-panel").matches(":popover-open"),
       label: document.querySelector("an-assembly").shadowRoot.querySelector('[part~="drop"]').textContent.trim(),
-    })`)) as { open: boolean; label: string };
+    })`);
     assert(afterFirstEsc.open === true, "First Escape should keep #assemblies-panel open while disarming drop");
     assert(afterFirstEsc.label !== "Remove?", "First Escape should disarm drop button");
 
@@ -244,11 +227,11 @@ async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: strin
     // Wait for sandboxed Preview iframe report (card rendered, canvas drawn, Blob Worker ran & CSP blocked fetch)
     const frameCheck = await waitFor(
       async () =>
-        (await view.evaluate(`window.__smokePreviewResult`)) as {
+        await view.evaluate<{
           card: string;
           pixel: number;
           worker: { pong: boolean; blocked: boolean };
-        } | null,
+        } | null>(`window.__smokePreviewResult`),
       "Preview iframe card + canvas + worker result",
     );
     assert(frameCheck.card === "Hello from preview", `Preview card mismatch: ${frameCheck.card}`);
@@ -277,17 +260,17 @@ async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: strin
     assert(badHttp.length === 0, `Blank Preview had same-origin HTTP failures:\n${badHttp.join("\n")}`);
     console.log("  ✓ blank preview (CSP, import map, Blob Worker connect-src 'none', double-Escape popover, approve)");
   } finally {
-    srv.server.stop(true);
+    await srv.server.stop(true);
     srv.db.close();
   }
 }
 
 async function smokeApp(
-  view: BunWebView,
+  view: Bun.WebView,
   consoleErrors: string[],
   name: string,
   start: () => { server: { port?: number; stop: (close?: boolean) => void }; db: { close: () => void } },
-  extra?: (view: BunWebView) => Promise<void>,
+  extra?: (view: Bun.WebView) => Promise<void>,
 ) {
   const started = start();
   const origin = `http://localhost:${started.server.port}`;
@@ -308,10 +291,10 @@ async function smokeApp(
     ] as const) {
       await view.resize(w, h);
       await Bun.sleep(50);
-      const layout = (await view.evaluate(`({
+      const layout = await view.evaluate<{ sw: number; iw: number }>(`({
         sw: document.documentElement.scrollWidth,
         iw: window.innerWidth,
-      })`)) as { sw: number; iw: number };
+      })`);
       assert(
         layout.sw <= layout.iw + 1,
         `${name} (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${layout.sw} > innerWidth=${layout.iw}`,
@@ -347,7 +330,7 @@ async function main() {
           }
         : undefined;
   const consoleErrors: string[] = [];
-  const view = new WebView({
+  const view = new Bun.WebView({
     width: 1280,
     height: 800,
     dataStore: "ephemeral",
@@ -388,12 +371,12 @@ async function main() {
         );
         await v.resize(375, 812);
         await Bun.sleep(50);
-        const state = (await v.evaluate(`({
+        const state = await v.evaluate<{ nav: string; main: string; sw: number; iw: number }>(`({
           nav: getComputedStyle(document.querySelector("nav")).display,
           main: getComputedStyle(document.querySelector("main")).display,
           sw: document.documentElement.scrollWidth,
           iw: window.innerWidth,
-        })`)) as { nav: string; main: string; sw: number; iw: number };
+        })`);
         assert(state.nav === "none", `lists (phone 375×812) <nav> should step aside when open, got ${state.nav}`);
         assert(state.main === "flex", `lists (phone 375×812) <main> should be flex when open, got ${state.main}`);
         assert(
@@ -424,13 +407,13 @@ async function main() {
         );
         await v.resize(375, 812);
         await Bun.sleep(50);
-        const state = (await v.evaluate(`({
+        const state = await v.evaluate<{ kitchen: string; menu: string; nav: string; sw: number; iw: number }>(`({
           kitchen: getComputedStyle(document.getElementById("kitchen-pane")).display,
           menu: getComputedStyle(document.getElementById("menu")).display,
           nav: getComputedStyle(document.querySelector("nav")).display,
           sw: document.documentElement.scrollWidth,
           iw: window.innerWidth,
-        })`)) as { kitchen: string; menu: string; nav: string; sw: number; iw: number };
+        })`);
         assert(
           state.kitchen === "none",
           `cafe (phone 375×812) #kitchen-pane should step aside when order open, got ${state.kitchen}`,
@@ -459,14 +442,14 @@ async function main() {
         ] as const) {
           await v.resize(w, h);
           await Bun.sleep(50);
-          const nav = (await v.evaluate(`(() => {
+          const nav = await v.evaluate<{ display: string | null; sw: number; iw: number }>(`(() => {
             const el = document.querySelector("nav");
             return {
               display: el ? getComputedStyle(el).display : null,
               sw: document.documentElement.scrollWidth,
               iw: window.innerWidth,
             };
-          })()`)) as { display: string | null; sw: number; iw: number };
+          })()`);
           assert(nav.display && nav.display !== "none", `japan (${label} ${w}×${h}) <nav> should be visible`);
           assert(
             nav.sw <= nav.iw + 1,
@@ -482,10 +465,10 @@ async function main() {
       () => calendar(":memory:", 0, "foo", ""),
       async (v) => {
         await v.evaluate(`document.getElementById("new-event-btn").click()`);
-        const dlg = (await v.evaluate(`(() => {
+        const dlg = await v.evaluate<{ open: boolean; backdrop: string }>(`(() => {
           const d = document.getElementById("new-event-dialog");
           return { open: d.open, backdrop: getComputedStyle(d, "::backdrop").backgroundColor };
-        })()`)) as { open: boolean; backdrop: string };
+        })()`);
         assert(dlg.open === true, "Calendar #new-event-dialog did not open");
         assert(
           dlg.backdrop !== "rgba(0, 0, 0, 0)" && dlg.backdrop !== "transparent",
@@ -500,14 +483,14 @@ async function main() {
           ] as const) {
             await v.resize(w, h);
             await Bun.sleep(50);
-            const state = (await v.evaluate(`(() => {
+            const state = await v.evaluate<{ navDisplay: string | null; sw: number; iw: number }>(`(() => {
               const nav = document.querySelector("nav");
               return {
                 navDisplay: nav ? getComputedStyle(nav).display : null,
                 sw: document.documentElement.scrollWidth,
                 iw: window.innerWidth,
               };
-            })()`)) as { navDisplay: string | null; sw: number; iw: number };
+            })()`);
             assert(
               state.navDisplay && state.navDisplay !== "none",
               `calendar ${stage} (${label} ${w}×${h}) <nav> should be visible`,
@@ -548,7 +531,7 @@ async function main() {
         ] as const) {
           await v.resize(w, h);
           await Bun.sleep(50);
-          const ev = (await v.evaluate(`(() => {
+          const ev = await v.evaluate<{ hidden: boolean; display: string; sw: number; iw: number }>(`(() => {
             const p = document.getElementById("event-pane");
             return {
               hidden: p.hidden,
@@ -556,7 +539,7 @@ async function main() {
               sw: document.documentElement.scrollWidth,
               iw: window.innerWidth,
             };
-          })()`)) as { hidden: boolean; display: string; sw: number; iw: number };
+          })()`);
           assert(!ev.hidden && ev.display !== "none", `calendar event pane (${label} ${w}×${h}) should be visible`);
           assert(
             ev.sw <= ev.iw + 1,
@@ -575,7 +558,7 @@ async function main() {
         ] as const) {
           await v.resize(w, h);
           await Bun.sleep(50);
-          const cals = (await v.evaluate(`(() => {
+          const cals = await v.evaluate<{ hidden: boolean; display: string; sw: number; iw: number }>(`(() => {
             const p = document.getElementById("calendars-pane");
             return {
               hidden: p.hidden,
@@ -583,7 +566,7 @@ async function main() {
               sw: document.documentElement.scrollWidth,
               iw: window.innerWidth,
             };
-          })()`)) as { hidden: boolean; display: string; sw: number; iw: number };
+          })()`);
           assert(
             !cals.hidden && cals.display !== "none",
             `calendar calendars pane (${label} ${w}×${h}) should be visible`,
@@ -603,7 +586,7 @@ async function main() {
     console.log(`All 7 Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
-    WebView.closeAll?.();
+    Bun.WebView.closeAll();
     rmSync(dir, { recursive: true, force: true });
   }
 }

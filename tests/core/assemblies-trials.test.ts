@@ -286,14 +286,12 @@ test("an assembly is tried for what it breaks of the web components there, not w
   // what another imports from is taken away, or no longer exports what it imports (review 019)
   t.write(1, assembly({ "fields.js": "" }));
   await settled(on);
-  expect(await tested()).toBe(
+  expect(tested()).toBe(
     "It fails on a copy of the store: use.js imports from fields.js, and there is no such web component",
   );
   t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
   await settled(on);
-  expect(await tested()).toBe(
-    `It fails on a copy of the store: use.js: No matching export in "fields.js" for import "x"`,
-  );
+  expect(tested()).toBe(`It fails on a copy of the store: use.js: No matching export in "fields.js" for import "x"`);
   t.write(1, edit(2, null));
   await settled(on);
   // one broken already, as a store from before may hold, is no other assembly's fault
@@ -303,13 +301,13 @@ test("an assembly is tried for what it breaks of the web components there, not w
   );
   t.write(1, assembly({ "new.css": "p{}" }));
   await settled(on);
-  expect(await tested()).toStartWith(RUNS);
+  expect(tested()).toStartWith(RUNS);
   // and a circle there already hides no new one through the same web component (review 020)
   on.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
     insert into catboat_assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
   t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
   await settled(on);
-  expect(await tested()).toBe(
+  expect(tested()).toBe(
     "It fails on a copy of the store: a.js imports from c.js imports from a.js, in a circle: none of them would run",
   );
   on.close();
@@ -457,7 +455,7 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
 
       s.websocket.message(ws, JSON.stringify({ try: draft.key, shut: 1 }));
     } finally {
-      srv.stop(true);
+      await srv.stop(true);
     }
   } finally {
     db.close();

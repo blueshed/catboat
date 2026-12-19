@@ -40,11 +40,11 @@ export class ACard extends Thing {
     super(display);
     this.$("tick").addEventListener("click", (e) => {
       e.stopPropagation();
-      if (this.yes("edit")) this.write({ done: this.yes("done") ? 0 : 1 });
+      if (this.yes("edit")) void this.write({ done: this.yes("done") ? 0 : 1 });
     });
     this.$("swap").addEventListener("click", (e) => {
       e.stopPropagation();
-      this.write({ opt: this.yes("opt") ? 0 : 1 });
+      void this.write({ opt: this.yes("opt") ? 0 : 1 });
     });
     const editor = this.$<HTMLFormElement>("editor");
     this.$("toggle-edit").addEventListener("click", (e) => {
@@ -57,13 +57,13 @@ export class ACard extends Thing {
     });
     this.$("unphoto").addEventListener("click", (e) => {
       e.stopPropagation();
-      this.write({ file: null, photo: null, credit: null });
+      void this.write({ file: null, photo: null, credit: null });
     });
-    editor.addEventListener("submit", async (e) => {
+    editor.addEventListener("submit", (e) => {
       e.preventDefault();
       e.stopPropagation();
       const num = (v: string) => (v.trim() === "" ? null : Number(v));
-      const no = await this.write({
+      void this.write({
         name: this.$<HTMLInputElement>("f-name").value.trim(),
         mode: this.$<HTMLSelectElement>("f-mode").value,
         day: this.$<HTMLInputElement>("f-day").value.trim() || null,
@@ -74,19 +74,22 @@ export class ACard extends Thing {
         lng: num(this.$<HTMLInputElement>("f-lng").value),
         notes: this.$<HTMLTextAreaElement>("f-notes").value.trim() || null,
         photo: this.$<HTMLInputElement>("f-photo").value.trim() || null,
+      }).then((no) => {
+        if (!no) editor.hidden = true;
       });
-      if (!no) editor.hidden = true;
     });
     const pick = this.$<HTMLInputElement>("pick");
     this.$("attach").addEventListener("click", (e) => {
       e.stopPropagation();
       pick.click();
     });
-    pick.addEventListener("change", async () => {
+    pick.addEventListener("change", () => {
       const [file] = pick.files!;
       pick.value = "";
-      const name = file && (await this.doc.keep(file));
-      if (name) this.write({ file: name });
+      if (file)
+        void this.doc.keep(file).then((name) => {
+          if (name) void this.write({ file: name });
+        });
     });
     this.addEventListener("click", () => {
       this.dispatchEvent(new CustomEvent("focus-card", { detail: this.getAttribute("key"), bubbles: true }));

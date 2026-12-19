@@ -1,7 +1,7 @@
 // Calendar page in happy-dom against the real server: per-tab window creation, Month/Week/Agenda switching,
 // Prev/Today/Next navigation, calendar and search filters, agenda keyset cursor paging (Next/Previous),
 // creating an event, editing across Jan 31 -> Feb 1, deleting via <dialog>, and calendar/share management.
-import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 
 import {
   addDays,
@@ -50,7 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await leave();
-  app.server.stop(true);
+  await app.server.stop(true);
   app.db.close();
 });
 
@@ -73,18 +73,17 @@ function pointer(
 }
 
 function rect(el: Element, left: number, top: number, width: number, height: number) {
-  el.getBoundingClientRect = () =>
-    ({
-      left,
-      top,
-      right: left + width,
-      bottom: top + height,
-      width,
-      height,
-      x: left,
-      y: top,
-      toJSON: () => ({}),
-    }) as DOMRect;
+  el.getBoundingClientRect = () => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  });
 }
 
 test("month grid, week time grid, navigation, search/calendar filter, and agenda keyset paging", async () => {

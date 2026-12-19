@@ -194,7 +194,7 @@ define(
         const raw = this.getAttribute("data-scripts");
         if (!raw) return;
         const version = Number(this.getAttribute("data-version") ?? "0");
-        applyPlan(this, JSON.parse(raw), version);
+        applyPlan(this, JSON.parse(raw) as [string, number][], version);
       });
     }
   },

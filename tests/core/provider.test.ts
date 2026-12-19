@@ -12,9 +12,9 @@ import { members } from "catboat/members";
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 function start(links = false, over: Partial<Provider> = {}) {
@@ -72,8 +72,8 @@ function start(links = false, over: Partial<Provider> = {}) {
     },
     websocket: s.websocket,
   });
-  stops.push(() => {
-    server.stop(true);
+  stops.push(async () => {
+    await server.stop(true);
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });

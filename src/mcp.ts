@@ -3,7 +3,7 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import { both, type Catboat, Unchanged, viewOf, type Who } from "./catboat.ts";
+import { both, type Catboat, Unchanged, viewOf, type Who, type Write } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, type Store } from "./files.ts";
@@ -171,7 +171,7 @@ async function imageBlocks(things: Thing[], store?: Store) {
     try {
       const f = await openKept(store, k);
       if (!f) continue;
-      const bytes = await readBounded(f.stream(), Math.min(MAX_IMAGE_BYTES, remaining));
+      const bytes = await readBounded(f.stream() as ReadableStream<Uint8Array>, Math.min(MAX_IMAGE_BYTES, remaining));
       if (!bytes) continue;
       remaining -= bytes.byteLength;
       blocks.push({ type: "image", data: bytes.toString("base64"), mimeType: Bun.file(k).type });
@@ -247,7 +247,7 @@ export function mcp(
     s: Catboat,
     me: Who,
     name: string,
-    a: Record<string, any>,
+    a: Record<string, unknown>,
     at: string,
     link: string,
     refuses?: (name: string, doc: string) => boolean,
@@ -268,16 +268,16 @@ export function mcp(
     const things = s.open(me, a.doc);
     try {
       return s
-        .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as any)
+        .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write)
         .filter((t) => t.who === me && t.doc === a.doc)
         .map(({ kind, key, fields }) => ({ kind, key, fields }));
     } catch (e) {
       // a write that did nothing: which nothing is said from what the doc holds for them, so an agent
       // (who can't see a page) knows what to do next
       if (!(e instanceof Unchanged)) throw e;
-      const { doc, kind, key } = a;
+      const { doc, kind, key } = a as { doc: string; kind: string; key: string | number };
       if (!things.length && !s.list(me).includes(doc))
-        throw new Error(`no doc called ${doc} is yours to write: see list_docs`);
+        throw new Error(`no doc called ${doc} is yours to write: see list_docs`, { cause: e });
       if (
         name === "add_thing" &&
         doc === "code" &&
@@ -286,13 +286,15 @@ export function mcp(
       )
         throw new Error(
           "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies",
+          { cause: e },
         );
-      if (name === "add_thing") throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`);
+      if (name === "add_thing")
+        throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`, { cause: e });
       // it may stand at the top, or be held inside a thing there
       if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
-        throw new Error(`there is no ${kind} ${key} in ${doc}`);
-      if (name === "remove_thing") throw new Error(`${kind} ${key} isn't taken away through ${doc}`);
-      throw new Error("nothing changed: it is already so, or those fields are read, not written");
+        throw new Error(`there is no ${kind} ${key} in ${doc}`, { cause: e });
+      if (name === "remove_thing") throw new Error(`${kind} ${key} isn't taken away through ${doc}`, { cause: e });
+      throw new Error("nothing changed: it is already so, or those fields are read, not written", { cause: e });
     } finally {
       s.close(me, [a.doc]);
     }
@@ -315,7 +317,17 @@ export function mcp(
     // reject cross-origin browser calls before reading the body (review 060, finding 5)
     const origin = req.headers.get("origin");
     if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
-    const m = await req.json().catch(() => null);
+    type RpcMessage = {
+      id?: unknown;
+      method?: string;
+      params?: {
+        _meta?: Record<string, unknown>;
+        protocolVersion?: string;
+        name?: string;
+        arguments?: Record<string, unknown>;
+      };
+    };
+    const m = (await req.json().catch(() => null)) as RpcMessage | null;
     // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
     // finding 4)
     if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 404);
@@ -324,7 +336,7 @@ export function mcp(
     // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
     // check after parsing so HeaderMismatch (-32020) and UnsupportedProtocolVersionError (-32022) carry the request id (todo 313, review 069)
     const headerProto = req.headers.get("mcp-protocol-version");
-    const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? (m.params._meta[PROTO_META] as string) : null;
+    const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? m.params._meta[PROTO_META] : null;
     if (headerProto && metaProto && headerProto !== metaProto)
       return fail(m.id ?? null, -32020, "HeaderMismatch: MCP-Protocol-Version differs from params._meta", 400);
     const proto = metaProto ?? headerProto;
@@ -357,16 +369,16 @@ export function mcp(
           ttlMs: CACHE_TTL_MS,
           cacheScope: "private",
         });
-      case "initialize":
+      case "initialize": {
         if (modern) break;
+        const legacyProto = m.params?.protocolVersion;
         return done({
-          protocolVersion: LEGACY_VERSIONS.includes(m.params?.protocolVersion)
-            ? m.params.protocolVersion
-            : LEGACY_VERSIONS[0],
+          protocolVersion: legacyProto && LEGACY_VERSIONS.includes(legacyProto) ? legacyProto : LEGACY_VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "catboat", version },
           instructions,
         });
+      }
       case "ping":
         if (modern) break;
         return done({});
@@ -378,20 +390,20 @@ export function mcp(
           const name = m.params?.name;
           const args = m.params?.arguments ?? {};
           const tool = tools.find((t) => t.name === name);
-          if (!tool) throw new Error(`no tool called ${name}`);
+          if (!tool) throw new Error(`no tool called ${String(name)}`);
           let target = s;
           let refuses: ((name: string, doc: string) => boolean) | undefined;
           if (args.trial !== undefined) {
             if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-            const found = preview(me, args.trial);
+            const found = preview(me, args.trial as string);
             if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
             const doc = typeof args.doc === "string" ? args.doc : "";
-            if (!TOOLS.some((t) => t.name === name) || (doc && found.refuses(name, doc)))
+            if (!TOOLS.some((t) => t.name === tool.name) || (doc && found.refuses(tool.name, doc)))
               throw new Error("That operation is unavailable in a trial.");
             target = found.t;
             refuses = found.refuses;
           }
-          const answer = call(target, me, name, args, at, token, refuses);
+          const answer = call(target, me, tool.name, args, at, token, refuses);
           const structuredContent =
             name === "read_instructions"
               ? { text: answer }
@@ -413,6 +425,6 @@ export function mcp(
         }
       }
     }
-    return fail(m.id, -32601, `no method called ${m.method}`, modern ? 404 : 200);
+    return fail(m.id, -32601, `no method called ${String(m.method)}`, modern ? 404 : 200);
   };
 }

@@ -159,7 +159,7 @@ test("the filled page draws what a thing holds inside it", async () => {
   ws.send(JSON.stringify({ open: "shop" }));
   for (let n = 0; n < 100 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);
   ws.close();
-  server.stop(true);
+  await server.stop(true);
   expect(
     heard
       .filter((t) => t.kind)
@@ -189,7 +189,7 @@ test("the filled page makes no element for a thing at the top whose kind isn't a
     websocket: b.websocket,
   });
   const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
-  server.stop(true);
+  await server.stop(true);
   expect(html).toContain(`><a-good key="1" data-text="x"><an-item key="2"></an-item></a-good></catboat-doc>`);
   expect(html).not.toMatch(/<script key|<img/);
 });
@@ -405,7 +405,7 @@ test("review 055 finding 7: case-colliding field names deduplicate identically o
     websocket: cs.websocket,
   });
   const html = await (await fetch(`http://localhost:${srv.port}/`, { headers: { cookie: "link=foo" } })).text();
-  srv.stop(true);
+  await srv.stop(true);
   caseDb.close();
   expect(html).toContain(`<a-card key="1" data-title="B"></a-card>`);
   doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: { Title: "A", title: "B" } });

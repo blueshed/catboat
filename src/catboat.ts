@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
-import { attrs, element, split } from "./attrs.ts";
+import { attrs, element, type Fields, split } from "./attrs.ts";
 import { delta, hash, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import {
@@ -65,7 +65,10 @@ export type Catboat = ReturnType<typeof catboat>;
 
 /** A part that hears a page's messages (`hear`): each, read, and whose page it is, before catboat does anything
  * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
-export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
+export type Hearer = {
+  message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean;
+  close: (ws: Socket) => void;
+};
 
 /** How many docs one page may have open: each is asked again after a write to a table it reads. */
 export const OPEN = 64;
@@ -185,7 +188,7 @@ export function catboat(
         json_group_array(json_array(d.kind, d.key, json_quote('' || json(d.fields))${parts[i]!.sort ? ", d.sort" : ""}))
         things from (${parts[i]!.sql}) d ${which}`;
     const first = which[0];
-    const asked = `${which}`;
+    const asked = which.join(",");
     const cost = costed(parts).get(asked) ?? {};
     const tried = (Object.keys(WAYS) as Way[]).find((w) => cost[w] == null);
     const how: Way =
@@ -353,7 +356,7 @@ export function catboat(
     for (const n of places ? order().filter((m) => now.has(m)) : now.keys()) {
       const [h, { kind, key, fields }] = now.get(n)!;
       if (was.get(n) === h) continue;
-      const t: Said = { kind, key, fields: fields == null ? null : JSON.parse(fields) };
+      const t: Said = { kind, key, fields: fields == null ? null : (JSON.parse(fields) as Fields) };
       if (!element(kind)) {
         // a kind not drawn has no place among those shown
       } else if (!was.has(n)) {
@@ -540,7 +543,7 @@ export function catboat(
         continue;
       }
       const next = o.parts.map((p, i) => now.get(i)?.part ?? p);
-      const both = `${o.parts.map((p) => p.text)} ${next.map((p) => p.text)}`;
+      const both = `${o.parts.map((p) => p.text).join(",")} ${next.map((p) => p.text).join(",")}`;
       if (!worked.has(both)) {
         const was = new Map(moved.flatMap((i) => [...o.parts[i]!.kept]));
         const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
@@ -653,7 +656,10 @@ export function catboat(
     ticking = setInterval(() => {
       if (!opened.size) return stop();
       const clock = Date.now() - minute >= 60_000;
-      if (clock) (since.tick(), (minute = Date.now()));
+      if (clock) {
+        since.tick();
+        minute = Date.now();
+      }
       // and what couldn't be told is asked again (`owed`)
       const due = clock || owed;
       owed = false;
@@ -759,7 +765,7 @@ export function catboat(
     try {
       out = hooks.writeSync(me, msg, false);
     } catch (e) {
-      throw new Error(refusal(e));
+      throw new Error(refusal(e), { cause: e });
     } finally {
       ownWrite = false;
     }
@@ -928,7 +934,7 @@ export function catboat(
         const first = !hasPage(ws.data.who);
         pages.add(ws);
         if (presence && first) {
-          db.run(`insert or ignore into catboat_present (who) values (?)`, [both(ws.data.who)[0]!]);
+          db.run(`insert or ignore into catboat_present (who) values (?)`, [both(ws.data.who)[0]]);
           tell();
         }
       },
@@ -936,10 +942,12 @@ export function catboat(
         // A session may have ended without a write.
         const me = current(ws);
         if (me == null) return ws.close(...SHUT);
-        let m: Record<string, any> | undefined;
+        let m: Record<string, unknown> | undefined;
         try {
-          m = JSON.parse(String(text));
-        } catch {}
+          m = JSON.parse(String(text)) as Record<string, unknown>;
+        } catch {
+          // malformed JSON is handled below as not a message
+        }
         if (!m || typeof m !== "object" || Array.isArray(m))
           return void ws.send(JSON.stringify({ no: "that isn't a message" }));
         if (hearers.some((h) => h.message(ws, m, me))) return;
@@ -987,7 +995,7 @@ export function catboat(
         close(ws.data.who, ws.data.docs);
         if (presence && had && !hasPage(ws.data.who))
           stored(() => {
-            db.run(`delete from catboat_present where who = ?`, [both(ws.data.who)[0]!]);
+            db.run(`delete from catboat_present where who = ?`, [both(ws.data.who)[0]]);
             if (telling) pending = true;
             else tell();
           });

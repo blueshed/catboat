@@ -98,7 +98,7 @@ test("as a strip: everyone's initial, mine first; an invite may be an agent's, a
   // online presence marks the member's chip as `present`
   doc.querySelector(`[key="1"]`)!.setAttribute("data-present", "1");
   await until(() => part(them, "trigger").children[1]?.getAttribute("part") === "avatar more present", "online chip");
-  expect(part(doc.querySelector(`[key="1"]`)!, "present").getAttribute("aria-label")).toBe("Present");
+  expect(part(doc.querySelector(`[key="1"]`), "present").getAttribute("aria-label")).toBe("Present");
 
   const write = mock(async () => "");
   doc.write = write;

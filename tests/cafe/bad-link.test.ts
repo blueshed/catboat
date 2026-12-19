@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("bad link in address closes as out in Ana's browser, never falling back to Ana's cookie", async () => {

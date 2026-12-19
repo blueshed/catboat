@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${dir}.sqlite${end}`, { force: true });
@@ -76,14 +76,14 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
   expect(s.read(2, "trail")).toEqual([]);
 });
 
-test("TRAIL values other than '1' (such as 'false' or 'off') leave blank's trail off", () => {
+test("TRAIL values other than '1' (such as 'false' or 'off') leave blank's trail off", async () => {
   const saved = process.env.TRAIL;
   try {
     for (const value of ["false", "off", "0", ""]) {
       process.env.TRAIL = value;
       const run = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}-${value || "empty"}`) });
       expect(run.db.query(`select 1 from sqlite_master where name = 'catboat_trail'`).get()).toBeNull();
-      run.server.stop(true);
+      await run.server.stop(true);
       run.db.close();
     }
   } finally {

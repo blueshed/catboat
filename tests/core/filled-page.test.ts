@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("matching rev keeps SSR children, stale rev puts them right in place, and quotes/brackets stay text", async () => {
@@ -64,7 +64,7 @@ test("matching rev keeps SSR children, stale rev puts them right in place, and q
 
   // an attribute that arrived from SSR (never heard before) and later becomes null is removed by hear()
   expect(ssrMember.hasAttribute("data-path")).toBe(true);
-  ($("#members") as any).hear({
+  $<HTMLElement & { hear: (m: unknown) => void }>("#members").hear({
     doc: "members",
     kind: "a-member",
     key: 1,

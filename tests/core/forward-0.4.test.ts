@@ -418,7 +418,6 @@ test("the trail and files absent at the start, and there later: what was kept is
 test("a fresh store has every step run on it, each doing nothing there, and starts again the same", () => {
   const file = `${dir}/fresh.sqlite`;
   const first = start(file);
-  let then: ReturnType<typeof raw>;
   try {
     sound(first.db);
     // every step 0.3.16 had of the library and blank, plus 0.4's, run and recorded, and the app's own none
@@ -449,7 +448,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
   } finally {
     first.stop();
   }
-  then = raw(file);
+  const then = raw(file);
   const second = start(file);
   try {
     sound(second.db);
@@ -668,7 +667,6 @@ test("a step that fails takes back what it made and wrote, and its record, and t
 test("an assembly approved on a store from before records its migration in catboat_forward, and a start runs it no more", async () => {
   const file = restore("recorded");
   const started = start(file);
-  let then: ReturnType<typeof raw>;
   try {
     const { s } = started;
     s.write(1, {
@@ -704,7 +702,7 @@ test("an assembly approved on a store from before records its migration in catbo
   } finally {
     started.stop();
   }
-  then = raw(file);
+  const then = raw(file);
   const again = start(file);
   try {
     sound(again.db);
@@ -986,7 +984,6 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
 
   // 3. Upgrade with the real secret: every token stays sealed, every decrypted link opens as before, notes survive
   const first = start(file, { secret: SEALED_0316_SECRET });
-  let then: ReturnType<typeof raw>;
   try {
     await settled(first.db);
     sound(first.db);
@@ -1002,7 +999,7 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
   } finally {
     first.stop();
   }
-  then = raw(file);
+  const then = raw(file);
 
   // 4. Restart with wrong secret refused; restart with right secret is idempotent
   expect(() => start(file, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");

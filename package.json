@@ -5,7 +5,7 @@
   "author": "blueshed.co.uk Ltd",
   "type": "module",
   "private": true,
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "dev": "bun --watch examples/lists/main.ts",
     "cafe": "bun --watch examples/cafe/main.ts",
@@ -24,14 +24,14 @@
     "blank:in": "bun examples/assemblies/write.ts in",
     "test": "bun test --parallel",
     "test:browser": "bun tests/browser/smoke.ts",
-    "verify": "bun fmt --check && bun check && bun test --parallel --coverage",
+    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test --parallel --coverage",
     "bench": "bun tests/lists/difference.ts",
     "phases": "bun -e 'const { drawn } = await import(\"./docs/spec.ts\"); await Bun.write(\"docs/spec.svg\", await drawn())'",
     "lighthouse": "bun tests/lists/lighthouse.ts"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
-    "@types/bun": "^1.4.5"
+    "@types/bun": "^1.5"
   },
   "exports": {
     ".": "./src/catboat.ts",

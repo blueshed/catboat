@@ -88,7 +88,7 @@ test("authentic v0.3.16 sealed Cafe store refuses wrong secret, decrypts existin
     expect((await fetch(`http://localhost:${c.server.port}/order?link=${newPlain}`)).status).toBe(200);
     hist = history(c.db);
   } finally {
-    c.server.stop(true);
+    await c.server.stop(true);
     c.db.close();
   }
 
@@ -102,7 +102,7 @@ test("authentic v0.3.16 sealed Cafe store refuses wrong secret, decrypts existin
       { plain: newPlain },
     ]);
   } finally {
-    again.server.stop(true);
+    await again.server.stop(true);
     again.db.close();
   }
 });
@@ -155,7 +155,7 @@ test("authentic v0.3.16 sealed Japan store runs fileTables() before app(), refus
     expect((await fetch(`http://localhost:${j.server.port}/deck?link=${newPlain}`)).status).toBe(200);
     hist = history(j.db);
   } finally {
-    j.server.stop(true);
+    await j.server.stop(true);
     j.db.close();
   }
 
@@ -171,7 +171,7 @@ test("authentic v0.3.16 sealed Japan store runs fileTables() before app(), refus
       { plain: newPlain },
     ]);
   } finally {
-    again.server.stop(true);
+    await again.server.stop(true);
     again.db.close();
   }
 });
@@ -223,7 +223,7 @@ test("authentic v0.3.16 sealed Northwind store refuses wrong secret, decrypts cu
     expect((await fetch(`http://localhost:${n.server.port}/customer?link=${newPlain}`)).status).toBe(200);
     hist = history(n.db);
   } finally {
-    n.server.stop(true);
+    await n.server.stop(true);
     n.db.close();
   }
 
@@ -241,7 +241,7 @@ test("authentic v0.3.16 sealed Northwind store refuses wrong secret, decrypts cu
       { id: "VINET", plain: NORTHWIND_CUSTOMER_TOKEN },
     ]);
   } finally {
-    again.server.stop(true);
+    await again.server.stop(true);
     again.db.close();
   }
 });
@@ -426,7 +426,7 @@ button[disabled] { opacity: 0.4; }
     expect(revertErr).toContain("assembly 2 items.css");
     histAfterApprove = history(srv.db);
   } finally {
-    srv.server.stop(true);
+    await srv.server.stop(true);
     srv.db.close();
   }
 
@@ -444,7 +444,7 @@ button[disabled] { opacity: 0.4; }
         .map((r) => r.name),
     ).toEqual(["app-page.js", "instructions.sql", "items.css", "items.sql", "old-item.js", "x-item.js"]);
   } finally {
-    again.server.stop(true);
+    await again.server.stop(true);
     again.db.close();
   }
 });

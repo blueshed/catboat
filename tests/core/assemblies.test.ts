@@ -452,7 +452,7 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
     // a client may read no more of a tool's answer than about 45 KB: the opening with an app's words fits well under 40 KB
     expect(Buffer.byteLength(opening)).toBeLessThan(40_000);
   } finally {
-    server.stop(true);
+    await server.stop(true);
     fresh.close();
   }
 });
@@ -643,7 +643,8 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
   const kept = `${tmpdir()}/catboat-try-${process.pid}`;
   try {
-    const file = files(s, folder(kept))["/file/:name"];
+    const fileRoutes = files(s, folder(kept));
+    const file = (req: any) => fileRoutes["/file/:name"](req);
     const readFile = async (p: string, name = `file:${"0".repeat(64)}.png`) => {
       const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), {
         params: { name },
@@ -688,7 +689,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
     // its frame closed, its copy goes, and its pass opens nothing: opened again, what was written there is gone
     say({ try: id, shut: 1 });
     expect(await readFile(pass)).toBe(401);
-    expect(await tried(ws)).toBe(0);
+    expect(tried(ws)).toBe(0);
     // written again, it is a new copy, with nothing of what was tried before
     s.write(1, edit(id, { says: "a look, again" }));
     await settled();

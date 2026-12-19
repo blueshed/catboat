@@ -51,7 +51,7 @@ import { remade } from "./sql.ts";
 
 // In a compiled single binary (`bun build --compile`, todo 293), trial child processes re-exec the binary with
 // CATBOAT_TRIAL=1 and finish here before the server opens its database or binds a port.
-if (process.env.CATBOAT_TRIAL === "1") await runTrialStdin(process.exit);
+if (process.env.CATBOAT_TRIAL === "1") await runTrialStdin(process.exit.bind(process));
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a
  * copy for its SQL first (its links sealed, and opened, as the store's are); `parts` and `seal` let a trial worker
@@ -111,9 +111,9 @@ async function runTrial(task: Task, timeout: number): Promise<Outcome> {
     timeout,
     killSignal: "SIGKILL",
   });
-  proc.stdin.write(head);
-  proc.stdin.write(header);
-  proc.stdin.write(bytes);
+  void proc.stdin.write(head);
+  void proc.stdin.write(header);
+  void proc.stdin.write(bytes);
   void proc.stdin.end();
   const [text] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   if (proc.exitCode === 0 && text) return JSON.parse(text) as Outcome;
@@ -503,13 +503,13 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         }
       }
       /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
-      function trial(ws: Socket, m: Record<string, any>, me: Who) {
+      function trial(ws: Socket, m: Record<string, unknown>, me: Who) {
         if (m.shut) return letGo(ws);
         const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
         const open = typeof m.open === "string" ? m.open : undefined;
         const close = typeof m.close === "string" ? m.close : undefined;
         const writes = open === undefined && close === undefined;
-        const doc = open ?? close ?? m.doc;
+        const doc = (open ?? close ?? m.doc) as string;
         const kept = trialRoot(doc) === "assemblies";
         const opened = () => open !== undefined && tell({ doc: open, opened: 1 });
         if (kept && !writes) return void opened();
@@ -518,7 +518,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           if (writes && trialRefuses("write", doc))
             throw new No("an assembly is tried without writing who's in, or the assemblies");
           const hadId = trying.get(ws)?.id;
-          const { t, pass, id, expiresAt } = copyFor(ws, m.try, me);
+          const { t, pass, id, expiresAt } = copyFor(ws, m.try as Who, me);
           if (close !== undefined) return t.close(me, [close]);
           if (open !== undefined) {
             tell({ pass, trial: id, expiresAt });

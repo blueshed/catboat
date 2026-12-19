@@ -35,9 +35,7 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
       expect(() => noMacros.transformSync(text), `${dir}/${rel} uses a Bun macro`).not.toThrow();
     }
   }
-  await expect(browserModules((async () => Promise.reject(new Error("transient"))) as never)).rejects.toThrow(
-    "transient",
-  );
+  await expect(browserModules(async () => Promise.reject(new Error("transient")))).rejects.toThrow("transient");
   const allMods = await browserModules();
   let chunkName = "";
   for (const [modName, mod] of allMods) {
@@ -188,7 +186,7 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   expect((await fetch(`${base}/code/p/${codePass}/v/1/a.js`)).status).toBe(401);
   expect((await fetch(`${base}/code/try/${tryPass}/c.js`)).status).toBe(401);
 
-  srv.stop(true);
+  await srv.stop(true);
   on.close();
 });
 
@@ -214,10 +212,10 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     framePayload({ assembly: 1, parts: [], mark: "__MARK__" }, new Uint8Array()),
   );
   const stdoutChunks: string[] = [];
-  const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string) => {
+  const stdoutSpy = spyOn(process.stdout, "write").mockImplementation((chunk: string) => {
     stdoutChunks.push(chunk);
     return true;
-  }) as typeof process.stdout.write);
+  });
   let exited: number | undefined;
   await runTrialStdin((code) => {
     exited = code;

@@ -5,9 +5,9 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { catboat, type Provider } from "catboat";
 import { members } from "catboat/members";
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 const edit = { doc: "note", kind: "a-note", key: 1, fields: { text: "new" } };
@@ -30,8 +30,8 @@ function start(who?: Provider["who"]) {
     insert into catboat_link (token, member) values ('sam', 2), ('fred', 3)`);
   const s = catboat(db, undefined, who && { cookie: "link", who });
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
-  stops.push(() => {
-    server.stop(true);
+  stops.push(async () => {
+    await server.stop(true);
     db.close();
   });
   const present = () => db.query("select who from catboat_present order by who").values().flat();

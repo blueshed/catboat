@@ -36,7 +36,7 @@ export function notice(words: string) {
   if (["", "none"].includes(getComputedStyle(p).animationName)) setTimeout(() => p.remove(), 6000);
 }
 
-addEventListener("no", (e) => say((e as CustomEvent).detail));
-addEventListener("said", (e) => notice((e as CustomEvent).detail));
+addEventListener("no", (e) => say((e as CustomEvent<string>).detail));
+addEventListener("said", (e) => notice((e as CustomEvent<string>).detail));
 // a refusal is done with once something is written, by a thing or by the page: each doc says so
 addEventListener("wrote", () => say(""));

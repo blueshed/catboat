@@ -37,7 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await leave();
-  app.server.stop(true);
+  await app.server.stop(true);
   app.db.close();
 });
 

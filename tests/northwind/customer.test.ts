@@ -28,7 +28,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("their company and their orders; where they are is theirs to keep, its name is ours", async () => {

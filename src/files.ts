@@ -294,8 +294,10 @@ export function files(
   }
   // a sweep that fails is said, and tried again in an hour: nobody hears a timer's error, and it would stop the
   // server (review 021)
-  const swept = () => sweep().catch((e) => console.error("sweeping the files failed, to be tried again:", e));
-  void swept();
+  const swept = () => {
+    void sweep().catch((e) => console.error("sweeping the files failed, to be tried again:", e));
+  };
+  swept();
   setInterval(swept, HOUR).unref();
 
   /** Keep what's sent, and answer its name (`file:<sha256>.<ext>`): for the page to write into a thing. Its name is

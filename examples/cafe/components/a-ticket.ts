@@ -11,7 +11,7 @@ export class ATicket extends Thing {
     super(display);
     this.$("action").addEventListener("click", () => {
       const next = NEXT[this.field("status") ?? ""];
-      if (next) this.write({ status: next[1] });
+      if (next) void this.write({ status: next[1] });
     });
   }
   render() {

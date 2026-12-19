@@ -45,7 +45,7 @@ const COLUMNS = "who, doc, kind, key, fields";
 const asBranch = (branch: string, sorted: boolean) =>
   `with b (${COLUMNS}${sorted ? ", sort" : ""}) as (${branch}) select ${COLUMNS} from b`;
 const pair = (who: Who, doc: string) => `${typeof who}:${who}\u0000${doc}`;
-const thing = (kind: string, key: unknown) => `${kind}\u0000${key}`;
+const thing = (kind: string, key: unknown) => `${kind}\u0000${String(key)}`;
 const hash = (fields: string | null) => BigInt(Bun.hash(fields ?? "null"));
 
 type Branch = { sql: string; tables: Set<string> | null; clock: boolean; plan: string };
@@ -157,8 +157,16 @@ export function design(db: Database, mode: "together" | "each" | "whole") {
           const p = pair(who, doc);
           const has = kept.get(p)![i]!;
           const is = now.get(p) ?? new Map<string, bigint>();
-          for (const k of has.keys()) if (!is.has(k)) (has.delete(k), told++);
-          for (const [k, h] of is) if (has.get(k) !== h) (has.set(k, h), told++);
+          for (const k of has.keys())
+            if (!is.has(k)) {
+              has.delete(k);
+              told++;
+            }
+          for (const [k, h] of is)
+            if (has.get(k) !== h) {
+              has.set(k, h);
+              told++;
+            }
         }
       });
     }

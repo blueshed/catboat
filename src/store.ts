@@ -170,7 +170,7 @@ export function applyWrite(db: Database, view: string, me: Who, { doc, kind, key
   const json = JSON.stringify(fields ?? {});
   const n = totalChanges(db);
   if (key == null)
-    db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
+    db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0], doc, kind, json]);
   else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
   else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, ...both(me), doc, kind, ...keys]);
   return totalChanges(db) - n;
@@ -256,11 +256,11 @@ function guardDb(real: Database) {
   const wrapStmt = <S extends object>(stmt: S): S => {
     const proxy: S = new Proxy(stmt, {
       get(target, prop) {
-        const val = Reflect.get(target, prop, target);
+        const val: unknown = Reflect.get(target, prop, target);
         if (typeof val !== "function") return val;
         return (...args: unknown[]) => {
           open();
-          const out = Reflect.apply(val, target, args);
+          const out: unknown = Reflect.apply(val, target, args);
           return out === target ? proxy : out;
         };
       },
@@ -270,11 +270,11 @@ function guardDb(real: Database) {
   const guarded = new Proxy(real, {
     get(target, prop) {
       open();
-      const val = Reflect.get(target, prop, target);
+      const val: unknown = Reflect.get(target, prop, target);
       if (typeof val !== "function") return val;
       return (...args: unknown[]) => {
         open();
-        const out = Reflect.apply(val, target, args);
+        const out: unknown = Reflect.apply(val, target, args);
         if ((prop === "query" || prop === "prepare") && out != null && typeof out === "object") return wrapStmt(out);
         if (prop === "transaction" && typeof out === "function") {
           type TxFn = (...a: unknown[]) => unknown;
@@ -324,7 +324,7 @@ function watchers() {
       for (const fn of [...all]) {
         if (!all.has(fn)) continue;
         try {
-          const out = (fn as (touched: string[]) => unknown)(names);
+          const out: unknown = fn(names);
           if (out != null && typeof (out as { then?: unknown }).then === "function") {
             (out as PromiseLike<unknown>).then(undefined, (e: unknown) =>
               console.error("store watcher failed:", (e as Error).message),
@@ -350,7 +350,7 @@ class Skip extends Error {
 export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions = {}): LocalDocStore {
   const { seal } = seals(db, secret);
   const since = touched(db);
-  const { watch, notify } = watchers();
+  const w = watchers();
   const arounds: Around[] = [];
   const recorders: Recorded[] = [];
   let tail: Promise<unknown> = Promise.resolve();
@@ -363,7 +363,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
       try {
         return Promise.resolve(fn());
       } catch (e) {
-        return Promise.reject(e);
+        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       } finally {
         busy--;
       }
@@ -389,7 +389,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
     if (names.length) {
       for (const fn of [...detailWatchers]) fn(flushed);
-      notify(names);
+      w.notify(names);
     }
     return { result, flushed };
   };
@@ -397,12 +397,14 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
   const store: LocalDocStore = {
     db,
     touched: since,
-    watch,
+    watch: w.watch,
     around: (f) => void arounds.push(f),
     recorded: (f) => void recorders.push(f),
+    /* eslint-disable @typescript-eslint/require-await -- sync-backed async DocStore contract */
     who: async (token, agent) => whoIn(db, seal(token)!, agent),
     list: async (me) => listIn(db, me),
     read: async (me, doc) => readDoc(db, me, doc),
+    /* eslint-enable @typescript-eslint/require-await */
     write: (me, msg) => serialize(() => writeSync(me, msg).result),
     mutate: <T>(work: (db: Database) => T) =>
       serialize(() => {
@@ -418,7 +420,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
         const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
         if (names.length) {
           for (const fn of [...detailWatchers]) fn(flushed);
-          notify(names);
+          w.notify(names);
         }
         return value;
       }),
@@ -434,7 +436,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
  * seals every handle consistently via one helper, skips uploads for refusals and no-ops, runs `around`/`recorded`
  * inside the staging transaction, and lets store errors reject unchanged. */
 export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocStoreOptions = {}): SqliteDocStore {
-  const { watch, notify } = watchers();
+  const w = watchers();
   const arounds: Around[] = [];
   const recorders: Recorded[] = [];
   const sealed = (db: Database) => (seals(db, secret), db);
@@ -442,9 +444,10 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     get db() {
       return sealed(snapshot.db);
     },
-    watch,
+    watch: w.watch,
     around: (f) => void arounds.push(f),
     recorded: (f) => void recorders.push(f),
+    /* eslint-disable @typescript-eslint/require-await -- sync-backed async DocStore contract */
     async who(token, agent) {
       const db = sealed(snapshot.db);
       return whoIn(db, seals(db).seal(token)!, agent);
@@ -455,6 +458,7 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     async read(me, doc) {
       return readDoc(sealed(snapshot.db), me, doc);
     },
+    /* eslint-enable @typescript-eslint/require-await */
     async write(me, msg) {
       validateWrite(msg);
       let out: { result: Written; flushed: string[] };
@@ -472,7 +476,7 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
         if (e instanceof Skip) return e.result;
         throw e;
       }
-      notify(out.flushed);
+      w.notify(out.flushed);
       return out.result;
     },
     async mutate<T>(work: (db: Database) => T): Promise<T> {
@@ -480,7 +484,7 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
         sealed(staging);
         return runMutate(staging, touched(staging), work);
       });
-      notify(names);
+      w.notify(names);
       return value;
     },
   };

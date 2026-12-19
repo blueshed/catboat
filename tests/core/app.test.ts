@@ -239,7 +239,7 @@ test("unified app() wires owner, trail, files (inheriting guest from s.page), an
     const tools = ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
     expect(tools).toContain("file_path");
   } finally {
-    server.stop(true);
+    await server.stop(true);
     db.close();
   }
 });

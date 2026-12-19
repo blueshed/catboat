@@ -2,8 +2,9 @@
 
 Bun 1.5 was released on 18 December 2026 ([release notes](https://bun.com/blog/bun-v1.5)). catboat is pinned to
 `bun@1.4.5` (`package.json`'s `packageManager`, which both CI jobs read). This plan has three parts: upgrade and fix
-what breaks; try what 1.5 gives on work catboat already has open; and leave the rest until an app needs it. Nothing in
-it is built yet.
+what breaks; try what 1.5 gives on work catboat already has open; and leave the rest until an app needs it. §1 (the
+upgrade to Bun `1.5.0`) and §2 item 1 (`bun lint` in `verify`) are done; §2 item 2 (todo 293) and the Linux
+`tables_used()` check remain.
 
 ## 1. Upgrade and keep `verify` passing
 
@@ -51,6 +52,8 @@ Each is a todo, and each is measured before it is kept.
    [bunfig.toml](../bunfig.toml). Its type-aware rules (`typeAware = true`) read the async code in `store.ts`,
    `snapshot.ts`, `files.ts` and `assemblies.ts`, where a promise left unawaited is a fault no test may show.
    `bun lint --doctor` and a type-aware run come first; it joins `verify` if what it finds is real and not noisy.
+   Done: `[lint]` (`typeAware = true`, 117 rules on `src/` and `examples/`, with a `tests/**` override relaxing 7 rules)
+   now runs in `bun run verify` as `bun lint --max-warnings=0`.
 2. **Blank as one program (todo 293).** It is held up because `with { type: "text" }` clashes with a normal import of
    the same file under `bun build --compile`, so [browser-modules.ts](../src/browser-modules.ts) reads its sources with
    `readFileSync` at run time. 1.5 adds `bun compile`, `--asset`, `with { type: "bytes" }`, `?inline` and

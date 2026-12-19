@@ -15,3 +15,19 @@ coveragePathIgnorePatterns = [
 printWidth = 120
 sortImports = true
 ignorePatterns = ["feedback/", "coverage/", "skills/", "tests/blank/before/"]
+
+[lint]
+typeAware = true
+
+[[lint.overrides]]
+files = ["tests/**"]
+
+[lint.overrides.rules]
+# Test helpers read untyped JSON responses, WebSocket messages, and mock objects
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/require-await" = "off"

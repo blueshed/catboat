@@ -2,6 +2,8 @@
 // shows only the customer's order as Preparing -> Ready -> Served, with no fields or buttons, and Ana stays Ana.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
+import type { CatboatDoc } from "catboat/doc";
+
 import { cafe } from "../../examples/cafe/server.ts";
 import { browser, enter, leave, part, until } from "../dom.ts";
 
@@ -39,7 +41,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and Ana stays Ana", async () => {
@@ -73,7 +75,7 @@ test("customer sees Preparing -> Ready -> Served live, no fields or buttons, and
   await until(() => part(theOrder, "status").textContent === "Served", "Served");
 
   // Customer write attempt changes nothing and shows refusal in #no; Ana's cookie is untouched and still signs her in
-  ($("#order") as any).write("the-order", 1, { status: "void" });
+  void $<CatboatDoc>("#order").write("the-order", 1, { status: "void" });
   await until(() => $("#no").textContent === "nothing changed", "customer write refused");
   expect(browser.link).toBe("foo");
   const anaPage = await (await fetch(`${at}/`, { headers: { cookie: `link=${browser.link}` } })).text();

@@ -57,8 +57,10 @@ export function begins(sql: string) {
       // a comment is between words; a quoted word is one
       if (c !== "-" && c !== "/") fresh = false;
       i = end;
-    } else if (c === ";") (i++, (fresh = true));
-    else if (/\s/.test(c)) i++;
+    } else if (c === ";") {
+      i++;
+      fresh = true;
+    } else if (/\s/.test(c)) i++;
     else {
       const word = /^[A-Za-z_]+/.exec(sql.slice(i, i + 32))?.[0] ?? c;
       const w = word.toLowerCase();

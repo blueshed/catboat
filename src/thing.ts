@@ -40,6 +40,12 @@ export async function sent(answer: Promise<string>, ...fields: HTMLInputElement[
   fields.forEach((f, n) => f.value === was[n] && (f.value = ""));
 }
 
+/** A text field's words from a form (`FormData` or `HTMLFormElement`): `""` where missing or a file. */
+export const text = (from: FormData | HTMLFormElement, name: string): string => {
+  const v = (from instanceof FormData ? from : new FormData(from)).get(name);
+  return typeof v === "string" ? v : "";
+};
+
 /** Name an element once: a module run again (a hot reload) leaves it as it is. */
 export const define = (name: string, kind: CustomElementConstructor) => {
   if (!customElements.get(name)) customElements.define(name, kind);
@@ -154,7 +160,10 @@ export abstract class Thing extends HTMLElement {
     if (drop) {
       if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
       else if (drop.dataset.sure) this.twice(drop, null, drop.dataset.sure);
-      else drop.addEventListener("click", () => this.write(null));
+      else
+        drop.addEventListener("click", () => {
+          void this.write(null);
+        });
     }
   }
 
@@ -236,7 +245,9 @@ export abstract class Thing extends HTMLElement {
     });
     // Return held down from the trigger isn't an answer to what it asks
     dialog.addEventListener("keydown", (e) => e.repeat && e.preventDefault());
-    dialog.addEventListener("close", () => dialog.returnValue && this.write(write));
+    dialog.addEventListener("close", () => {
+      if (dialog.returnValue) void this.write(write);
+    });
   }
 
   /** Wire `trigger` to ask where it stands, for something small that a dialog would make too much of: tapped once it
@@ -272,7 +283,9 @@ export abstract class Thing extends HTMLElement {
   protected copy(name = this.field("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
-    (navigator.clipboard?.writeText(location.origin + this.field("path")) ?? Promise.reject()).then(
+    (
+      navigator.clipboard?.writeText(location.origin + this.field("path")) ?? Promise.reject(new Error("no clipboard"))
+    ).then(
       () => tell("said", `${name}’s link is copied`),
       () => tell("no", `${name}’s link couldn’t be copied here`),
     );

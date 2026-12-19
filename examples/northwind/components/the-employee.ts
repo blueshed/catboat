@@ -16,7 +16,7 @@ export class TheEmployee extends Thing {
   constructor() {
     super(display);
     this.$<HTMLSelectElement>("choice").addEventListener("change", (e) => {
-      this.write({ reports_to: Number((e.target as HTMLSelectElement).value) });
+      void this.write({ reports_to: Number((e.target as HTMLSelectElement).value) });
     });
     // inviting is a write to who's in, as anywhere: the page writes it (`invite`)
     this.$("invite").addEventListener("click", () =>

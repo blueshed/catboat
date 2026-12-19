@@ -62,7 +62,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await leave();
-  server.stop(true);
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const at of [dir, `${dir}-writer`]) {
@@ -82,7 +82,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   );
   expect([$("#assemblies-btn").hidden, $("#trail-btn").hidden]).toEqual([true, true]);
   expect(s.list(1)).toEqual(["code", "members"]);
-  $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
+  void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
   expect($("#no").textContent).toBe("code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css");
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
@@ -313,7 +313,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(rewritten["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
   // the page's tasks run once approved: then the open task says nothing is open
   await until(
-    () => !$("#assemblies > an-assembly") && $("#the-task") && !$("#the-task")!.hasAttribute("doc"),
+    () => !$("#assemblies > an-assembly") && $("#the-task") && !$("#the-task").hasAttribute("doc"),
     "tasks, approved, and run",
   );
   expect(await agent("read_instructions", {})).toContain("Tasks, kept to be done again");
@@ -509,7 +509,7 @@ test("a file may be as big as the app says, where it starts blank: 8 MiB, unless
   expect([refused.status, await refused.text()]).toEqual([413, "that file is too big"]);
   const roomy = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/roomy`), max: body.length });
   expect((await put(roomy.server.port)).status).toBe(201);
-  roomy.server.stop(true);
+  await roomy.server.stop(true);
   roomy.db.close();
 });
 
@@ -575,43 +575,43 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   expect([await ask(), await ask("&link=foo")]).toEqual([401, 404]);
 });
 
-test("started again, the store has what was written, and the writer's link is the one it was", () => {
+test("started again, the store has what was written, and the writer's link is the one it was", async () => {
   const again = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
   expect(again.writer).toBe(writer);
   expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
     name: "Chilled",
     items: [{ kind: "an-item", key: 1, fields: { text: "oat milk" } }],
   });
-  again.server.stop(true);
+  await again.server.stop(true);
   again.db.close();
   // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link
-  const whose = [1, 2].map(() => {
+  const whose: (string | number | null)[][] = [];
+  for (const _ of [1, 2]) {
     const told = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir), writer: "quill" });
-    told.server.stop(true);
-    const who = [told.writer, told.s.who("quill", true)];
+    await told.server.stop(true);
+    whose.push([told.writer, told.s.who("quill", true)]);
     told.db.close();
-    return who;
-  });
+  }
   expect(whose[0]![1]).toStartWith("agent/");
   expect(whose).toEqual([whose[0]!, whose[0]!]);
 });
 
-test("the writer's link said anew replaces the one before, and an end given it is taken away (review 024)", () => {
-  const start = (token: string) => {
+test("the writer's link said anew replaces the one before, and an end given it is taken away (review 024)", async () => {
+  const start = async (token: string) => {
     const told = blank(`${dir}-writer.sqlite`, { port: 0, root: "foo", store: folder(`${dir}-writer`), writer: token });
-    told.server.stop(true);
+    await told.server.stop(true);
     return told;
   };
   // given an end that has passed, the said link still starts, and opens again
-  const first = start("quill");
+  const first = await start("quill");
   first.db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
   expect(first.s.who("quill", true)).toBeNull();
   first.db.close();
-  const again = start("quill");
+  const again = await start("quill");
   expect(again.s.who("quill", true)).toStartWith("agent/");
   again.db.close();
   // another said: the one before opens nothing, and the first member's links show the new one alone
-  const rotated = start("quill-2");
+  const rotated = await start("quill-2");
   expect([rotated.s.who("quill", true), rotated.writer]).toEqual([null, "/mcp/quill-2"]);
   expect(rotated.s.who("quill-2", true)).toStartWith("agent/");
   const links = rotated.s.read(1, "members").filter((t) => t.kind === "a-link");

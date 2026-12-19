@@ -1,5 +1,5 @@
 import "./home-page.js";
-import { sent } from "catboat/thing";
+import { sent, text } from "catboat/thing";
 const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
 // list is, or the wall. Where there is no lists' page, there is no wall.
@@ -134,7 +134,9 @@ function as(m, keep) {
   if (keep)
     try {
       localStorage.setItem("tasks-mode", m);
-    } catch {}
+    } catch {
+      /* ignore storage errors */
+    }
   if (m === "run") {
     selected = null;
     mode = "next";
@@ -209,7 +211,7 @@ function adds(id, send) {
   const form = input.form;
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const name = String(new FormData(form).get("name") ?? "").trim();
+    const name = text(form, "name").trim();
     if (name) void sent(send(name), input);
   });
 }

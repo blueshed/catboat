@@ -24,8 +24,10 @@ db.run(`insert into catboat_link (token, member) values (encrypt('sams'), 2), (e
 db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
 db.run(`insert into share (list, member) values (1, 2)`);
 const at = server.url.origin;
-const stops = [() => server.stop(true), () => rmSync(dir, { recursive: true, force: true })];
-afterAll(() => stops.forEach((stop) => stop()));
+const stops: (() => unknown)[] = [() => server.stop(true), () => rmSync(dir, { recursive: true, force: true })];
+afterAll(async () => {
+  for (const stop of stops) await stop();
+});
 
 const picture = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 const sha = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -159,7 +161,10 @@ test("a bucket keeps files as a folder does", async () => {
   });
   const s = catboat(db, "a key");
   const app = Bun.serve({ port: 0, routes: { ...files(s, store) } });
-  stops.push(() => (app.stop(true), s3.stop(true)));
+  stops.push(async () => {
+    await app.stop(true);
+    await s3.stop(true);
+  });
 
   const bytes = new Uint8Array([71, 73, 70, 56, 9]);
   const raw = `${sha(bytes)}.gif`;
@@ -178,18 +183,18 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    const { result } = (await res.json()) as any;
+    const { result } = await res.json();
     return result.isError ? { no: result.content[0].text } : JSON.parse(result.content[0].text);
   };
   // its link keeps no file: a link isn't put in another address
   expect((await fetch(`${at}/file/a.png?link=sams-agent`, { method: "PUT", body: picture })).status).toBe(401);
   // the door's tool description advertises passing the kept file name unchanged (review 052, finding 9)
-  const listed = (await (
+  const listed = await (
     await fetch(`${at}/mcp/sams-agent`, {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     })
-  ).json()) as any;
+  ).json();
   const fileTool = listed.result.tools.find((t: any) => t.name === "file_path");
   expect(fileTool.description).not.toContain("without `file:`");
   expect(fileTool.description).toContain("NAME as returned by `keep`");
@@ -230,7 +235,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
     routes: { ...files(s, folder(dir)), "/mcp/:token": mcp(s, "", paths(s, -1)) },
   });
   stops.push(() => late.stop(true));
-  const old = (await (
+  const old = await (
     await fetch(`${late.url.origin}/mcp/sams-agent`, {
       method: "POST",
       body: JSON.stringify({
@@ -240,13 +245,13 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
         params: { name: "file_path", arguments: {} },
       }),
     })
-  ).json()) as any;
+  ).json();
   const gone = JSON.parse(old.result.content[0].text);
   expect((await fetch(gone.keep, { method: "PUT", body: label })).status).toBe(401);
   // a door told of no files offers no such tool
   const bare = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s) } });
   stops.push(() => bare.stop(true));
-  const none = (await (
+  const none = await (
     await fetch(`${bare.url.origin}/mcp/sams-agent`, {
       method: "POST",
       body: JSON.stringify({
@@ -256,7 +261,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
         params: { name: "file_path", arguments: {} },
       }),
     })
-  ).json()) as any;
+  ).json();
   expect(none.result.content[0].text).toBe("no tool called file_path");
 });
 
@@ -286,18 +291,33 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   const name = await (await put("loose.png", loose)).text();
   const raw = name.slice(5);
   const holding = db.query<{ file: string }, []>(`select file from item where file is not null`).all();
+  const ghost = `file:${"0".repeat(64)}.png`;
   // a file the store has lost is let go of too
-  db.run(`insert into catboat_file values ('file:${"0".repeat(64)}.png', 1, 1, 0, 0)`);
+  db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [ghost]);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
   files(catboat(db), folder(dir), { after: DAY });
-  await Bun.sleep(5);
+  for (let i = 0; i < 200 && db.query(`select 1 from catboat_file where name = ?`).get(ghost); i++) await Bun.sleep(2);
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
+  const expected = [...new Set(holding.map((h) => h.file))].sort();
+  const rows = () =>
+    db
+      .query<{ name: string }, []>(`select name from catboat_file`)
+      .all()
+      .map((k) => k.name)
+      .sort();
   files(catboat(db), folder(dir), { after: 0 });
-  for (let i = 0; i < 200 && (await Bun.file(`${dir}/${raw}`).exists()); i++) await Bun.sleep(2);
+  for (
+    let i = 0;
+    i < 200 &&
+    ((await Bun.file(`${dir}/${raw}`).exists()) ||
+      rows().length > expected.length ||
+      db.query<{ n: number }, []>(`select count(*) n from catboat_sweeping`).get()!.n > 0);
+    i++
+  )
+    await Bun.sleep(2);
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(false);
-  const kept = db.query<{ name: string }, []>(`select name from catboat_file`).all();
-  expect(kept.map((k) => k.name).sort()).toEqual([...new Set(holding.map((h) => h.file))].sort());
+  expect(rows()).toEqual(expected);
 });
 
 test("a file a view stops saying is swept only once it has been held by none for a while; held again, it stays (todo 109)", async () => {
@@ -349,7 +369,15 @@ test("a file nothing holds is kept for good, unless SWEEP_FILES says how many da
     db.run(`delete from item where text = 'used'`);
     await start();
     await start("1");
-    for (let i = 0; i < 200 && (await Bun.file(`${dir}/${old!.slice(5)}`).exists()); i++) await Bun.sleep(2);
+    for (
+      let i = 0;
+      i < 200 &&
+      ((await Bun.file(`${dir}/${old!.slice(5)}`).exists()) ||
+        db.query(`select 1 from catboat_file where name = ?`).get(old!) ||
+        db.query<{ n: number }, []>(`select count(*) n from catboat_sweeping`).get()!.n > 0);
+      i++
+    )
+      await Bun.sleep(2);
     expect(await there()).toEqual([false, true]);
     // what isn't a number of days stops the start, and says so
     for (const days of ["0", "-1", "yes", "Infinity"])
@@ -425,7 +453,7 @@ test("lists upgrade refuses unkept item files without silently discarding them, 
       });
       expect([got.status, await got.bytes()]).toEqual([200, picture]);
     } finally {
-      up.server.stop(true);
+      await up.server.stop(true);
       up.db.close();
     }
   }
@@ -714,7 +742,10 @@ function held(
   const gate = new Promise<void>((done) => (open = done));
   let waiting = 0;
   const pause = async (stage: "exists" | "delete" | "write", name: string) => {
-    if (on === stage && names(name)) (waiting++, await gate);
+    if (on === stage && names(name)) {
+      waiting++;
+      await gate;
+    }
   };
   const store = {
     file(name: string) {
@@ -925,10 +956,10 @@ test("review 055 finding 6: explicit guest: false on files() overrides s.guest()
     routes: files(cs, fstore, { guest: true, after: 1e15 }),
     websocket: cs.websocket,
   });
-  stops.push(() => {
-    inherited.stop(true);
-    optedOut.stop(true);
-    forcedOn.stop(true);
+  stops.push(async () => {
+    await inherited.stop(true);
+    await optedOut.stop(true);
+    await forcedOn.stop(true);
   });
   // Root uploads a file; only guest/1 (not root!) sees doc_box
   const up = await fetch(`${inherited.url.origin}/file/g.png`, {

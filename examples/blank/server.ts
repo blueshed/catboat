@@ -70,7 +70,7 @@ export function blank(file = process.env.BLANK ?? `${import.meta.dir}/blank.sqli
   // a page of its own, by its path (`<customer-page>` at `/customer`): guest, its link in the address, or the
   // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page (review 019)
   const pages = s.page("/:page", page, { fresh: dev, guest: true });
-  type Serve = (req: BunRequest<"/:page">, at: Server<any>) => Response | Promise<Response>;
+  type Serve = (req: BunRequest<"/:page">, at: Server<unknown>) => Response | Promise<Response>;
   const named = pages["/:page"] as Serve;
   const only: Serve = (req, at) =>
     /^[a-z][a-z0-9-]*$/.test(req.params.page)

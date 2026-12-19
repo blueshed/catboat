@@ -47,11 +47,15 @@ export function chosen(
   if (name === "" || name === "links") return undefined;
   let made: unknown;
   try {
-    made = require(Bun.resolveSync(name, process.cwd())).default;
+    const mod = require(Bun.resolveSync(name, process.cwd())) as { default?: unknown };
+    made = mod.default;
   } catch (e) {
-    throw new Error(`AUTH=${name} can't be loaded: ${(e as Error).message}`);
+    throw new Error(`AUTH=${name} can't be loaded: ${(e as Error).message}`, { cause: e });
   }
-  const signIn = typeof made === "function" ? made(settings) : undefined;
+  const signIn =
+    typeof made === "function"
+      ? (made as (settings: Record<string, string | undefined>) => SignIn | undefined)(settings)
+      : undefined;
   if (typeof signIn?.routes !== "function")
     throw new Error(
       `AUTH=${name} makes no sign-in: its default export is a function of the settings that gives one at once`,

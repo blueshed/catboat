@@ -1,7 +1,7 @@
 import "catboat/doc";
 import "catboat/said";
 import "catboat/the-members";
-import { sent } from "catboat/thing";
+import { sent, text } from "catboat/thing";
 
 import "./components/a-calendar.ts";
 import "./components/a-share.ts";
@@ -141,7 +141,7 @@ gridEl.addEventListener("event-change", (e) => {
   void winDoc.write("an-event", key, { starts, ends }, gridEl);
 });
 
-addEventForm.addEventListener("submit", async (e) => {
+addEventForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const form = e.currentTarget as HTMLFormElement;
   const data = new FormData(form);
@@ -151,40 +151,39 @@ addEventForm.addEventListener("submit", async (e) => {
     "an-event",
     {
       calendar: Number(data.get("calendar")),
-      title: String(data.get("title") ?? ""),
-      starts: String(data.get("starts") ?? ""),
-      ends: String(data.get("ends") ?? ""),
-      location: String(data.get("location") ?? ""),
+      title: text(data, "title"),
+      starts: text(data, "starts"),
+      ends: text(data, "ends"),
+      location: text(data, "location"),
     },
     form,
   );
-  await sent(answer, title, place);
-  if (!(await answer)) eventDialog.close();
+  void sent(answer, title, place);
+  void answer.then((no) => {
+    if (!no) eventDialog.close();
+  });
 });
 
-$<HTMLFormElement>("#add-calendar").addEventListener("submit", async (e) => {
+$<HTMLFormElement>("#add-calendar").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = e.currentTarget as HTMLFormElement;
   const data = new FormData(form);
   const name = form.querySelector<HTMLInputElement>('input[name="name"]')!;
-  await sent(
-    calsDoc.add("a-calendar", { name: String(data.get("name") ?? ""), colour: Number(data.get("colour")) }, form),
-    name,
-  );
+  void sent(calsDoc.add("a-calendar", { name: text(data, "name"), colour: Number(data.get("colour")) }, form), name);
 });
 
-$<HTMLFormElement>("#add-share").addEventListener("submit", async (e) => {
+$<HTMLFormElement>("#add-share").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = e.currentTarget as HTMLFormElement;
   const data = new FormData(form);
   const name = form.querySelector<HTMLInputElement>('input[name="name"]')!;
-  await sent(
+  void sent(
     calsDoc.add(
       "a-share",
       {
         calendar: Number(data.get("calendar")),
-        name: String(data.get("name") ?? ""),
-        role: String(data.get("role") ?? "view"),
+        name: text(data, "name"),
+        role: text(data, "role") || "view",
       },
       form,
     ),

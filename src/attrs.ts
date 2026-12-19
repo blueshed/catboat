@@ -28,8 +28,7 @@ const isThing = (v: unknown): v is Held =>
 const named = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name);
 
 /** The things a field holds: one, a list of them, none (an empty list), or not things at all (null). */
-const things = (v: unknown): Held[] | null =>
-  isThing(v) ? [v] : Array.isArray(v) && v.every(isThing) ? (v as Held[]) : null;
+const things = (v: unknown): Held[] | null => (isThing(v) ? [v] : Array.isArray(v) && v.every(isThing) ? v : null);
 
 /** A thing's fields, split once: what is its own (its element's attributes), and the things they hold, field by
  * field, each list in its order (its element's children). Where it holds none, its own are its fields themselves:
@@ -66,7 +65,10 @@ export function attrs(key: string | number, own: Fields): [string, string][] {
   const out = new Map<string, string>([["key", String(key)]]);
   for (const [name, value] of Object.entries(own))
     if (value != null && named(name))
-      out.set(`data-${name.toLowerCase()}`, typeof value === "object" ? JSON.stringify(value) : String(value));
+      out.set(
+        `data-${name.toLowerCase()}`,
+        typeof value === "object" ? JSON.stringify(value) : `${value as string | number | boolean}`,
+      );
   return [...out];
 }
 

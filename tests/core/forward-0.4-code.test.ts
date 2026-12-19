@@ -17,7 +17,7 @@ import { createForwardHarness, history, refused, SECRET, settled, sound } from "
 
 const { dir, restore, start } = await createForwardHarness("catboat-forward-0.4-code-");
 
-test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 stores without re-seeding, recover failed seeds, and keep persisted defaults valid (todo 265, review 053)", () => {
+test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 stores without re-seeding, recover failed seeds, and keep persisted defaults valid (todo 265, review 053)", async () => {
   const stepNames = (db: Database) => history(db).map((h: any) => h.name);
 
   // 1. Lists: fresh restart + 0.3.16 upgrade
@@ -26,13 +26,13 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(stepNames(l1.db)).toContain("lists tables");
   l1.db.run(`insert into list (name, maker) values ('Groceries', 1)`);
   const lHist = history(l1.db);
-  l1.server.stop(true);
+  await l1.server.stop(true);
   l1.db.close();
   const l2 = lists(listsFile, 0, "foo", "", folder(`${dir}/static-lists-files`));
   sound(l2.db);
   expect(history(l2.db)).toEqual(lHist);
   expect(l2.db.query(`select name from list`).all()).toEqual([{ name: "Groceries" }]);
-  l2.server.stop(true);
+  await l2.server.stop(true);
   l2.db.close();
 
   const listsOldFile = `${dir}/static-lists-0316.sqlite`;
@@ -54,7 +54,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(lUp.db.query(`select text from item`).all()).toEqual([{ text: "bread" }]);
   lUp.db.run(`insert into doc_list (who, doc, kind, fields) values (1, 'list/1', 'an-item', '{"text":"tea"}')`);
   expect(lUp.db.query(`select text from item order by id`).all()).toEqual([{ text: "bread" }, { text: "tea" }]);
-  lUp.server.stop(true);
+  await lUp.server.stop(true);
   lUp.db.close();
 
   // 2. Café: fresh restart + 0.3.16 upgrade
@@ -63,13 +63,13 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(stepNames(c1.db)).toContain("cafe tables");
   c1.db.run(`insert into dish (name, price, count) values ('Espresso', 250, 10)`);
   const cHist = history(c1.db);
-  c1.server.stop(true);
+  await c1.server.stop(true);
   c1.db.close();
   const c2 = cafe(cafeFile, 0, "foo", "");
   sound(c2.db);
   expect(history(c2.db)).toEqual(cHist);
   expect(c2.db.query(`select name from dish`).all()).toEqual([{ name: "Espresso" }]);
-  c2.server.stop(true);
+  await c2.server.stop(true);
   c2.db.close();
 
   const cafeOldFile = `${dir}/static-cafe-0316.sqlite`;
@@ -92,7 +92,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
     `insert into doc_menu (who, doc, kind, fields) values (1, 'menu', 'a-dish', '{"name":"Cake","price":400,"count":2}')`,
   );
   expect(cUp.db.query(`select name from dish order by id`).all()).toEqual([{ name: "Tea" }, { name: "Cake" }]);
-  cUp.server.stop(true);
+  await cUp.server.stop(true);
   cUp.db.close();
 
   // 3. Northwind: fresh unencrypted (plain default on raw SQLite connection) + delete ALL employees & restart +
@@ -104,7 +104,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(n1.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n).toBe(9);
   n1.db.run(`delete from order_line; delete from orders; update employee set reports_to = null; delete from employee`);
   const nHist = history(n1.db);
-  n1.server.stop(true);
+  await n1.server.stop(true);
   n1.db.close();
   // plain SQLite connection with NO catboat functions can insert using customer's default token
   const nwPlain = new Database(nwFile);
@@ -117,7 +117,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   sound(n2.db);
   expect(history(n2.db)).toEqual(nHist);
   expect(n2.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n).toBe(0);
-  n2.server.stop(true);
+  await n2.server.stop(true);
   n2.db.close();
 
   // fresh encrypted Northwind: persisted default encrypts tokens and resolves via s.who()
@@ -129,7 +129,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
     .get()!;
   expect(encCust.token).toStartWith("sealed.");
   expect(nEnc.s.who(encCust.plain)).toBe("customer/ZZZZZ");
-  nEnc.server.stop(true);
+  await nEnc.server.stop(true);
   nEnc.db.close();
 
   // existing 0.3.16 Northwind with 0 employees, surviving category/customer, and legacy `seal(...)` default
@@ -159,14 +159,14 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   const newCo = nwUp.db.query<{ token: string }, []>(`select token from customer where id = 'NEWCO'`).get()!;
   expect(nwUp.s.who(newCo.token)).toBe("customer/NEWCO");
   const nwUpHist = history(nwUp.db);
-  nwUp.server.stop(true);
+  await nwUp.server.stop(true);
   nwUp.db.close();
   const nwUp2 = northwind(nwEmptyFile, 0, "foo", "");
   expect([history(nwUp2.db), nwUp2.db.query<{ n: number }, []>(`select count(*) n from employee`).get()!.n]).toEqual([
     nwUpHist,
     0,
   ]);
-  nwUp2.server.stop(true);
+  await nwUp2.server.stop(true);
   nwUp2.db.close();
 
   // 4. Japan: fresh unencrypted (plain default on raw SQLite connection) + delete ALL decks & restart +
@@ -178,7 +178,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(j1.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
   j1.db.run(`delete from deck`);
   const jHist = history(j1.db);
-  j1.server.stop(true);
+  await j1.server.stop(true);
   j1.db.close();
   // plain SQLite connection with NO catboat functions can insert using deck's default token
   const jpPlain = new Database(jpFile);
@@ -192,7 +192,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   sound(j2.db);
   expect(history(j2.db)).toEqual(jHist);
   expect(j2.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(0);
-  j2.server.stop(true);
+  await j2.server.stop(true);
   j2.db.close();
 
   // fresh encrypted Japan: persisted default encrypts tokens and resolves via s.who()
@@ -206,7 +206,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
     .get()!;
   expect(encDeck.token).toStartWith("sealed.");
   expect(jEnc.s.who(encDeck.plain)).toBe(`deck/${encDeck.id}`);
-  jEnc.server.stop(true);
+  await jEnc.server.stop(true);
   jEnc.db.close();
 
   // existing 0.3.16 Japan with every deck deleted (0 decks) and legacy `seal(...)` default: never re-seeded
@@ -226,14 +226,14 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   expect(jpUp.s.who(afterDeck.token)).toBe(`deck/${afterDeck.id}`);
   jpUp.db.run(`delete from deck`);
   const jpUpHist = history(jpUp.db);
-  jpUp.server.stop(true);
+  await jpUp.server.stop(true);
   jpUp.db.close();
   const jpUp2 = japan(jpEmptyFile, 0, "foo", "", folder(`${dir}/static-japan-empty-files`));
   expect([history(jpUp2.db), jpUp2.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n]).toEqual([
     jpUpHist,
     0,
   ]);
-  jpUp2.server.stop(true);
+  await jpUp2.server.stop(true);
   jpUp2.db.close();
 
   // existing 0.3.16 Japan with an edited starter row: preserved untouched across upgrade and restart
@@ -247,7 +247,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   jpEd.close();
   const jpEdUp = japan(jpEditedFile, 0, "foo", "", folder(`${dir}/static-japan-edited-files`));
   expect(jpEdUp.db.query(`select id, name from deck order by id`).all()).toEqual([{ id: 1, name: "Edited Kyoto" }]);
-  jpEdUp.server.stop(true);
+  await jpEdUp.server.stop(true);
   jpEdUp.db.close();
 
   // failed fresh seed rolls back completely and retries cleanly on the next start (even though tables already exist!)
@@ -274,7 +274,7 @@ test("static apps run tables and seeds as run-once migrations, upgrade 0.3.16 st
   sound(jpRetried.db);
   expect(stepNames(jpRetried.db)).toContain("japan seed");
   expect(jpRetried.db.query<{ n: number }, []>(`select count(*) n from deck`).get()!.n).toBe(3);
-  jpRetried.server.stop(true);
+  await jpRetried.server.stop(true);
   jpRetried.db.close();
 });
 
@@ -599,7 +599,7 @@ test("Stage 6 retained-code upgrade sets aside un-carriable live/waiting code, i
     rep.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
-      key: rev.key as number,
+      key: rev.key,
       fields: { approve: { draft: rev.fields!.draft, version: 4 } },
     });
     expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
@@ -715,7 +715,7 @@ test("Stage 8 / review 055 finding 1 (todo 288) & review 063: retained 0.3.16 No
     srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
-      key: rev.key as number,
+      key: rev.key,
       fields: { approve: { draft: rev.fields!.draft, version: 3 } },
     });
     await settled(srv.db);
@@ -725,7 +725,7 @@ test("Stage 8 / review 055 finding 1 (todo 288) & review 063: retained 0.3.16 No
     expect(revNoteJs).toContain(`getAttribute("data-text")`);
     expect(revNoteJs).toContain(`getAttribute("data-file")`);
   } finally {
-    srv.server.stop(true);
+    await srv.server.stop(true);
     srv.db.close();
   }
 
@@ -851,7 +851,7 @@ test("review 063: live set-aside omits already-ran .step.sql, carries clean sibl
     expect(srv.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_notes'`).get()).not.toBeNull();
     expect(srv.db.query(`select 1 from catboat_assembly_live where name = 'bad.js'`).get()).not.toBeNull();
   } finally {
-    srv.server.stop(true);
+    await srv.server.stop(true);
     srv.db.close();
   }
 

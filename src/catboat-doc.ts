@@ -65,10 +65,10 @@ function dial(ready: (ws: WebSocket) => void) {
     wait = WAIT;
     stand("in");
     ready(ws);
-    for (const d of docs) d.open();
+    for (const d of docs) void d.open();
   };
   ws.onmessage = (e) => {
-    const said: Said = JSON.parse(e.data);
+    const said = JSON.parse(e.data as string) as Said;
     // what is said to a frame trying an assembly is its own, not this page's docs' (`catboat/an-assembly`)
     if (said.try != null) return void dispatchEvent(new CustomEvent("try", { detail: said }));
     // a guest page's live code pass so relative ES module imports carry auth in the path (todo 289)
@@ -132,15 +132,15 @@ export class CatboatDoc extends HTMLElement {
   connectedCallback() {
     docs.add(this);
     says(this);
-    this.open();
+    void this.open();
   }
   disconnectedCallback() {
     docs.delete(this);
-    this.open();
+    void this.open();
   }
   attributeChangedCallback(_name: string, was: string | null, now: string | null) {
     if (was != null && was !== now) this.removeAttribute("rev");
-    if (this.isConnected) this.open();
+    if (this.isConnected) void this.open();
   }
   /** Open the doc it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
@@ -296,7 +296,8 @@ const indexes = new WeakMap<Element, Map<string, Set<Element>>>();
 function index(doc: Element) {
   let at = indexes.get(doc);
   if (!at) {
-    indexes.set(doc, (at = new Map()));
+    at = new Map();
+    indexes.set(doc, at);
     noted(
       doc,
       [...doc.querySelectorAll("[key]")].filter((el) => el.closest("catboat-doc") === doc),

@@ -13,8 +13,8 @@ const dir = `${tmpdir()}/catboat-blank-sign-in-${process.pid}`;
 const signIn: SignIn = { routes: () => ({ "/sign-in": () => new Response("signing in") }) };
 const { db, server } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir), signIn });
 
-afterAll(() => {
-  server.stop(true);
+afterAll(async () => {
+  await server.stop(true);
   db.close();
   rmSync(dir, { recursive: true, force: true });
   rmSync(`${dir}.sqlite`, { force: true });

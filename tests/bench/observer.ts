@@ -166,5 +166,5 @@ try {
   console.log("1000 delta ratio (new/old):", (r.new_1000.medianDeltaMs / r.old_1000.medianDeltaMs).toFixed(2) + "x");
   console.log("5000 delta ratio (new/old):", (r.new_5000.medianDeltaMs / r.old_5000.medianDeltaMs).toFixed(2) + "x");
 } finally {
-  server.stop(true);
+  await server.stop(true);
 }
