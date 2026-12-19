@@ -51,8 +51,9 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `AUTH`, `TRAIL`, `PORT`, `BLANK`,
   `FILES`, `GCS_BUCKET`, `GCS_PREFIX`, `SWEEP_FILES`, `NODE_ENV`).
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
-- `app.json`, `gcp/Dockerfile`, `gcp/setup.sh`, `google.md`: Google Cloud Run Button configuration (container file kept
-  under `gcp/` and built via `app.json`'s `prebuild` hook so Railway never switches off its `package.json` builder).
+- `gcp/deploy.sh`, `gcp/setup.sh`, `gcp/Dockerfile`, `app.json`, `google.md`: Google Cloud Run deployment scripts and
+  guide (container file kept under `gcp/` and built remotely via Cloud Build or `app.json`'s `prebuild` hook so
+  Railway never switches off its `package.json` builder).
 - `README.md`: starting it, giving an agent the door, and getting in on Railway or Google Cloud.
 
 `"private": true` in [package.json](../package.json) only stops `npm publish`; it doesn't stop a GitHub install.
@@ -126,13 +127,32 @@ From Railway's pricing pages (December 2026):
 
 ## Try it on Google Cloud Run
 
-The template repo also carries a **Run on Google Cloud** button (`https://deploy.cloud.run?git_repo=https://github.com/blueshed/blank`) beside Railway's. Clicking it opens Cloud Shell, prompts for a project and region, builds `gcp/Dockerfile` (leaving Railway's zero-config `package.json` build untouched), and runs `gcp/setup.sh`:
+The template repo carries `./gcp/deploy.sh`, `./gcp/setup.sh`, `gcp/Dockerfile`, and `google.md` beside Railway's
+template — leaving Railway's zero-config `package.json` build untouched (no root `Dockerfile`). Rather than relying on
+Google's Cloud Run Button wizard (whose project picker cannot create a new project inline), an AI coding agent with
+`gcloud` — or a person in a terminal — runs one command:
 
-- Enables `storage.googleapis.com`, `secretmanager.googleapis.com`, and `iam.googleapis.com`.
-- Creates a private GCS bucket (`gs://<project>-<service>-data`) with uniform bucket-level access and public access prevention, and a dedicated runtime service account granted only `roles/storage.objectUser` on that bucket and `roles/secretmanager.secretAccessor` on its secrets.
-- Generates URL-safe `ROOT_TOKEN`, `WRITER_TOKEN`, and `LINK_KEY` in Secret Manager (reusing existing secrets on re-deploy, avoiding `cloud-run-button`'s standard-base64 secret generator which emits `/` in URL paths).
-- Deploys Cloud Run with `--max-instances=1` (explicitly via `gcloud`, working around `cloud-run-button`'s `autoscaling.knative.devmaxScale` typo), `--no-use-http2`, `/_ready` startup/liveness probes, `GCS_BUCKET`, and Secret Manager bindings.
-- Re-clicking the button rolls out a new revision with cooperative `K_REVISION` lease handoff so the GCS store and uploaded files survive unchanged.
+```bash
+./gcp/deploy.sh --project my-blank-app --create-project --region europe-west2
+```
+
+- Creates the GCP project if `--create-project` is passed and links the account's open billing account.
+- Enables `run.googleapis.com`, `cloudbuild.googleapis.com`, `artifactregistry.googleapis.com`, `storage.googleapis.com`,
+  `secretmanager.googleapis.com`, and `iam.googleapis.com`.
+- Builds `gcp/Dockerfile` remotely via Cloud Build into Artifact Registry (using a temporary `cloudbuild.yaml` so the
+  repo root stays free of a `Dockerfile`).
+- Runs `gcp/setup.sh precreate` to create a private GCS bucket (`gs://<project>-<service>-data`) with uniform
+  bucket-level access and public access prevention, a dedicated runtime service account granted only
+  `roles/storage.objectUser` on that bucket and `roles/secretmanager.secretAccessor` on its secrets, and URL-safe
+  `ROOT_TOKEN`, `WRITER_TOKEN`, and `LINK_KEY` values in Secret Manager (reusing existing secrets on re-deploy).
+- Deploys Cloud Run with `--max-instances=1`, `--no-use-http2`, `/_ready` startup/liveness probes
+  (`periodSeconds=5,timeoutSeconds=4,failureThreshold=12`), `GCS_BUCKET`, and Secret Manager bindings.
+- Runs `gcp/setup.sh open` to fetch `<service>-root-token` directly in the shell and open
+  `https://<service-url>/in/<ROOT_TOKEN>` in the local browser without printing the token to stdout or agent logs.
+- Re-running `./gcp/deploy.sh` against the same project rolls out a new revision with cooperative `K_REVISION` lease
+  handoff (~10 s on the predecessor's renewal tick) so the GCS store, assemblies, and uploaded files survive unchanged
+  and open browser tabs reconnect automatically.
+- `app.json` remains in the repo for visitors who already have a GCP project with billing linked and prefer Cloud Shell.
 
 ## Checklist before sharing
 
