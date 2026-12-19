@@ -1,0 +1,398 @@
+// Async commit-before-publish boundary for `catboat`: `DocStore` lets local SQLite, fenced snapshots
+// (`catboat/snapshot`), and future SQL backends share one durability seam while keeping local SQLite synchronous
+// underneath. Named `DocStore` to stay distinct from `catboat/files`'s blob `Store`.
+import type { Database } from "bun:sqlite";
+
+import { hash, pair, rev, type Thing, tops } from "./delta.ts";
+import { seals } from "./seal.ts";
+import type { SnapshotStore } from "./snapshot.ts";
+import { partQueries, type Touched, touched } from "./touched.ts";
+
+export type Who = string | number;
+/** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
+ * its own, whatever an app's `link` says. */
+export const ANYONE = "anyone";
+export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
+
+/** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
+export class No extends Error {}
+
+/** A write that wrote no row: refused by its being nothing. Known by what it is, not by its words (todo 81), so an
+ * app's own refusal in the same words is the app's. */
+export class Unchanged extends Error {
+  constructor() {
+    super("nothing changed");
+  }
+}
+
+/** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write, and
+ * `db` is the handle this write executes on (on a snapshot store, the staging copy — never close over an outer `db`). */
+export type Around = (me: Who, write: Write, run: () => void, db: Database) => void;
+
+/** What is done inside a write's transaction: called before the view is written, and if it answers a function, that
+ * runs right after once rows were written (never on a refusal or a no-op). Runs inside any `around` transaction, or
+ * in one of its own, so a refusal rolls both back. Always write to the `db` given (on a snapshot store, the staging
+ * copy — never close over an outer `db`). */
+export type Recorded = (me: Who, write: Write, db: Database) => void | (() => void);
+
+/** Result of a committed (or no-op) doc write. `touched` holds affected table names, or `["*"]` when unknown. */
+export type Written = { changed: boolean; touched: string[] };
+/** Result of a write refused in the app's own words. */
+export type Refusal = { no: string };
+
+/** Database-neutral async boundary at runtime phase 8 (`query-again`). */
+export interface DocStore {
+  /** Authorise a raw browser link or agent bearer token (`agent = true` never opens pages; never returns `ANYONE`). */
+  who(token: string, agent: boolean): Promise<Who | null>;
+  /** The docs `who` can read. */
+  list(who: Who): Promise<string[]>;
+  /** Read one doc as `who` may see it, returning top-level things (ordered by `sort` when present) and its `rev`. */
+  read(who: Who, doc: string): Promise<{ things: Thing[]; rev: string }>;
+  /** Validate, serialize, and durably commit one write before resolving or notifying watchers. Rejects non-app errors. */
+  write(who: Who, msg: Write): Promise<Written | Refusal>;
+  /** Subscribe to committed invalidations (`onChanged`). `onResubscribe` is accepted for reconnect-based backends
+   * (e.g. Postgres `LISTEN/NOTIFY`); SQLite backends never drop a subscription and do not invoke it. */
+  watch(onChanged: (touched: string[]) => void, onResubscribe?: () => void): () => void;
+}
+
+/** SQLite-backed `DocStore` adding `mutate()` and write hooks (`around`/`recorded`) on the same durable transaction. */
+export interface SqliteDocStore extends DocStore {
+  /** Currently committed database handle (on `SnapshotStore`, always read freshly; never cache across commits). */
+  readonly db: Database;
+  /** Run synchronous non-doc mutation through the same serialized durability queue as `write()`, then notify watchers. */
+  mutate<T>(work: (db: Database) => T extends PromiseLike<unknown> ? never : T): Promise<T>;
+  /** Wrap each doc write inside the same durability boundary (`catboat/assemblies`). */
+  around(f: Around): void;
+  /** Run inside each doc write's transaction so side effects commit atomically with the write (`catboat/trail`). */
+  recorded(f: Recorded): void;
+}
+
+/** Fixed-handle local SQLite `DocStore` that shares one `touched(db)` and sync write path with `catboat()`. */
+export interface LocalDocStore extends SqliteDocStore {
+  /** Single `touched(db)` tracker shared with `catboat()` (never attach a second `touched(db)` on the same handle). */
+  readonly touched: Touched;
+  /** Synchronous write sharing `around`/`recorded` and `touched` with `write()`/`mutate()`. */
+  writeSync(me: Who, msg: Write, flush?: boolean): { result: Written | Refusal; flushed: string[] };
+}
+
+export type SqliteDocStoreOptions = {
+  /** Secret used to seal links on every opened/deserialized `Database` handle (`catboat/seal`). */
+  secret?: string;
+};
+
+/** A who or a key as SQLite is asked for it: as the number its words say, where they say one plainly ("5", not
+ * "007"), and as words. A page sends a key as words, and a who may come as either; a view says each as it is, a
+ * number or words, and SQLite finds neither by the other (todos 159, 165). Asked `in (?, ?)`, an index still serves. */
+export const both = (v: string | number): [string | number, string] => [
+  typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
+  String(v),
+];
+/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
+ * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
+export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
+
+/** Which of two places comes first, as SQLite orders them: none, then numbers, then words. */
+const rank = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
+export const first = (a: unknown, b: unknown) => rank(a) - rank(b) || (a! < b! ? -1 : a! > b! ? 1 : 0);
+
+const schemaVersion = (db: Database) =>
+  db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
+const totalChanges = (db: Database) => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
+
+/** The view name for `doc` if a `doc_*` view exists in `db`, else `null`. */
+export function viewIn(db: Database, doc: string) {
+  const view = viewOf(doc);
+  const there =
+    /^doc_[a-z][a-z0-9_]*$/.test(view) &&
+    db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
+  return there ? view : null;
+}
+
+/** Look up a sealed token in `link` (never returning `ANYONE`). */
+export function whoIn(db: Database, kept: string, agent = false) {
+  return (
+    db
+      .query<{ who: Who }, [string, number, string]>(
+        `select who from link where token = ? and (agent <> 0) = ? and who <> ?`,
+      )
+      .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null
+  );
+}
+
+/** The docs `me` can read from `docs`. */
+export const listIn = (db: Database, me: Who) =>
+  db
+    .query<{ doc: string }, [Who, Who]>(`select distinct doc from docs where who in (?, ?)`)
+    .all(...both(me))
+    .map((d) => d.doc);
+
+/** Programmer-error validation shared by `catboat.write()` and `DocStore.write()`. */
+export function validateWrite({ doc, kind, fields }: Write) {
+  if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
+  if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
+    throw new Error("fields are a set of named values");
+}
+
+/** True only for deliberate app refusals (`No`, trigger `raise`, or named `CHECK`), never store failures. */
+export const isAppRefusal = (e: unknown) => {
+  if (e instanceof No) return true;
+  const { code } = e as { code?: string };
+  return code === "SQLITE_CONSTRAINT_TRIGGER" || code === "SQLITE_CONSTRAINT_CHECK";
+};
+
+/** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named check), never
+ * the store's, which name its tables. */
+export function refusal(e: unknown) {
+  const { code, message } = e as { code?: string; message: string };
+  if (e instanceof No) return message;
+  if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
+  if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
+  console.error("a write the app has no words for:", message);
+  return "that couldn't be written";
+}
+
+/** Execute one doc write against `view` and return `total_changes()` delta. */
+export function applyWrite(db: Database, view: string, me: Who, { doc, kind, key, fields }: Write) {
+  const keys = both(key ?? "");
+  const at = `who in (?, ?) and doc = ? and kind = ? and key in (?, ?)`;
+  const json = JSON.stringify(fields ?? {});
+  const n = totalChanges(db);
+  if (key == null)
+    db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
+  else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
+  else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, ...both(me), doc, kind, ...keys]);
+  return totalChanges(db) - n;
+}
+
+/** Read one doc straight from `db`, computing the same `rev` and ordering as `catboat.ts`'s `whole()`. */
+export function readDoc(db: Database, me: Who, doc: string): { things: Thing[]; rev: string } {
+  const view = viewIn(db, doc);
+  const found = view && partQueries(db, view);
+  if (!found) return { things: [], rev: rev(0n) };
+  type Row = { kind: string; key: string | number; fields: string | null; sort?: unknown };
+  const rows: Row[] = [];
+  let sum = 0n;
+  for (const sql of found.queries) {
+    const part = db
+      .query<Row, [Who, string, string]>(
+        `select d.kind, d.key, '' || json(d.fields) fields${found.sort ? ", d.sort" : ""} from (${sql}) d where d.who in (?1, ?2) and d.doc = ?3`,
+      )
+      .all(...both(me), doc);
+    const seen = new Set<string>();
+    for (const row of part) {
+      rows.push(row);
+      const n = pair(row.kind, row.key);
+      if (seen.has(n)) continue;
+      seen.add(n);
+      sum += hash(n, row.fields, found.sort ? row.sort : undefined);
+    }
+  }
+  if (found.sort) rows.sort((a, b) => first(a.sort, b.sort));
+  const json = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
+  return { things: tops(json), rev: rev(sum) };
+}
+
+/** Execute one write with optional `around` and `recorded` hooks inside the same transaction. Only uses an outer
+ * `db.transaction()` when `recorders` are present, so `raise(rollback, ...)` preserves the app's words otherwise.
+ * Only deliberate app refusals become `{ no }`; store failures (`NOT NULL`, missing functions, etc.) throw. */
+export function executeWrite(
+  db: Database,
+  since: Touched,
+  me: Who,
+  msg: Write,
+  arounds: Around[] = [],
+  recorders: Recorded[] = [],
+): Written | Refusal {
+  const view = viewIn(db, msg.doc);
+  if (view) since.drain();
+  let names: string[] = [];
+  const apply = () => {
+    const delta = applyWrite(db, view!, me, msg);
+    names = delta > 0 ? since.written(delta) : [];
+    return names.length > 0;
+  };
+  const run = () => {
+    if (!view) return;
+    if (!recorders.length) return void apply();
+    const step = () => {
+      const done = recorders.map((f) => f(me, msg, db));
+      if (apply()) for (const f of done) f?.();
+    };
+    if (db.inTransaction) step();
+    else db.transaction(step)();
+  };
+  try {
+    arounds.reduce<() => void>((inner, f) => () => f(me, msg, inner, db), run)();
+  } catch (e) {
+    if (/^cannot modify doc_\w+ because it is a view$/.test((e as Error).message)) {
+      return { changed: false, touched: [] };
+    }
+    if (isAppRefusal(e)) return { no: refusal(e) };
+    throw e;
+  }
+  return { changed: names.length > 0, touched: names };
+}
+
+function runMutate<T>(db: Database, since: Touched, work: (db: Database) => T) {
+  since.drain();
+  const beforeShape = schemaVersion(db);
+  const beforeChanges = totalChanges(db);
+  const value = work(db);
+  // Check the inner return value before wrapping it so `snapshot.commit()` never misses a thenable.
+  if (value != null && typeof (value as { then?: unknown }).then === "function") {
+    throw new Error("mutate() must be synchronous");
+  }
+  const delta = totalChanges(db) - beforeChanges;
+  const names = schemaVersion(db) !== beforeShape ? ["*"] : delta > 0 ? since.written(delta) : [];
+  return { value, touched: names };
+}
+
+function watchers() {
+  const all = new Set<(touched: string[]) => void>();
+  return {
+    watch: (onChanged: (touched: string[]) => void) => {
+      all.add(onChanged);
+      return () => void all.delete(onChanged);
+    },
+    notify(names: string[]) {
+      if (!names.length) return;
+      for (const fn of [...all]) {
+        if (!all.has(fn)) continue;
+        try {
+          const out = (fn as (touched: string[]) => unknown)(names);
+          if (out != null && typeof (out as { then?: unknown }).then === "function") {
+            (out as PromiseLike<unknown>).then(undefined, (e: unknown) =>
+              console.error("store watcher failed:", (e as Error).message),
+            );
+          }
+        } catch (e) {
+          console.error("store watcher failed:", (e as Error).message);
+        }
+      }
+    },
+  };
+}
+
+class Skip extends Error {
+  constructor(readonly result: Written | Refusal) {
+    super();
+  }
+}
+
+/** Local SQLite `DocStore` (owns `db`'s `catboat_touched` temp triggers and shares them with `catboat(store)`).
+ * External-connection writes (`data_version`) are detected on the next `write()`/`mutate()` (or by `catboat()`'s
+ * 1s poll while docs are open); no background timer is started here. */
+export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions = {}): LocalDocStore {
+  const { seal } = seals(db, secret);
+  const since = touched(db);
+  const { watch, notify } = watchers();
+  const arounds: Around[] = [];
+  const recorders: Recorded[] = [];
+  let tail: Promise<unknown> = Promise.resolve();
+  let busy = 0;
+  // Run immediately when idle so `store.mutate()` followed by `catboat`'s `s.write()` in one turn keeps order;
+  // re-entrant or queued calls wait behind `tail` in FIFO order.
+  const serialize = <T>(fn: () => T): Promise<T> => {
+    if (busy === 0) {
+      busy++;
+      try {
+        return Promise.resolve(fn());
+      } catch (e) {
+        return Promise.reject(e);
+      } finally {
+        busy--;
+      }
+    }
+    busy++;
+    const next = tail.then(fn);
+    tail = next
+      .catch(() => {})
+      .finally(() => {
+        busy--;
+      });
+    return next;
+  };
+  const writeSync = (me: Who, msg: Write, flush = true) => {
+    validateWrite(msg);
+    const result = executeWrite(db, since, me, msg, arounds, recorders);
+    // Preserve `prior` (direct `db.run` writes) and `data_version` invalidations rather than dropping them.
+    // `catboat.write()` passes `flush = false` so a refused/no-op write leaves `prior` for `s.changed()`.
+    const flushed = flush || ("changed" in result && result.changed) ? since.take() : [];
+    notify(flushed);
+    return { result, flushed };
+  };
+  return {
+    db,
+    touched: since,
+    watch,
+    around: (f) => void arounds.push(f),
+    recorded: (f) => void recorders.push(f),
+    writeSync,
+    who: async (token, agent) => whoIn(db, seal(token)!, agent),
+    list: async (me) => listIn(db, me),
+    read: async (me, doc) => readDoc(db, me, doc),
+    write: (me, msg) => serialize(() => writeSync(me, msg).result),
+    mutate: <T>(work: (db: Database) => T) =>
+      serialize(() => {
+        const { value } = db.transaction(() => runMutate(db, since, work))();
+        notify(since.take());
+        return value;
+      }),
+  };
+}
+
+/** `DocStore` over a fenced `SnapshotStore` (`catboat/snapshot`). Reads `snapshot.db` freshly on every call,
+ * seals every handle consistently via one helper, skips uploads for refusals and no-ops, runs `around`/`recorded`
+ * inside the staging transaction, and lets store errors reject unchanged. */
+export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocStoreOptions = {}): SqliteDocStore {
+  const { watch, notify } = watchers();
+  const arounds: Around[] = [];
+  const recorders: Recorded[] = [];
+  const sealed = (db: Database) => (seals(db, secret), db);
+  return {
+    get db() {
+      return sealed(snapshot.db);
+    },
+    watch,
+    around: (f) => void arounds.push(f),
+    recorded: (f) => void recorders.push(f),
+    async who(token, agent) {
+      const db = sealed(snapshot.db);
+      return whoIn(db, seals(db).seal(token)!, agent);
+    },
+    async list(me) {
+      return listIn(sealed(snapshot.db), me);
+    },
+    async read(me, doc) {
+      return readDoc(sealed(snapshot.db), me, doc);
+    },
+    async write(me, msg) {
+      validateWrite(msg);
+      let out: { result: Written; flushed: string[] };
+      try {
+        out = await snapshot.commit((staging) => {
+          sealed(staging);
+          const since = touched(staging);
+          const result = executeWrite(staging, since, me, msg, arounds, recorders);
+          // Refuse/no-op aborts `commit()` before any object-store upload and closes `staging`.
+          if ("no" in result || !result.changed) throw new Skip(result);
+          const flushed = since.take();
+          return { result, flushed };
+        });
+      } catch (e) {
+        if (e instanceof Skip) return e.result;
+        throw e;
+      }
+      notify(out.flushed);
+      return out.result;
+    },
+    async mutate<T>(work: (db: Database) => T): Promise<T> {
+      const { value, touched: names } = await snapshot.commit((staging) => {
+        sealed(staging);
+        return runMutate(staging, touched(staging), work);
+      });
+      notify(names);
+      return value;
+    },
+  };
+}

@@ -56,6 +56,26 @@ export function cut(sql: string): { parts: string[]; why?: string } {
 }
 const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
+/** A doc view's per-part queries (cut at top-level `union all`) and whether it exposes a sixth `sort` column.
+ * Returns `null` if no view of that name exists. Shared by `touched()` and `readDoc()`. */
+export function partQueries(db: Database, view: string): { queries: string[]; sort: boolean } | null {
+  const made = db
+    .query<{ sql: string }, [string]>(`select sql from main.sqlite_master where type = 'view' and name = ?`)
+    .get(view);
+  if (!made) return null;
+  // a view may say each thing's place, its sixth column
+  const sort = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(view);
+  const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
+  const said = cut(made.sql).parts;
+  const queries =
+    said.length > 1
+      ? said.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
+      : [`select ${columns} from main.${named(view)}`];
+  return { queries, sort };
+}
+
+export type Touched = ReturnType<typeof touched>;
+
 export function touched(db: Database) {
   db.run(`create temp table if not exists catboat_touched (name, op)`);
   let shape = -1;
@@ -141,21 +161,8 @@ export function touched(db: Database) {
     // a view made since the shape was last noted is worked out now, and again once it is noted
     if (version() !== at) (views.clear(), (at = version()));
     if (!views.has(view)) {
-      const made = db
-        .query<{ sql: string }, [string]>(`select sql from main.sqlite_master where type = 'view' and name = ?`)
-        .get(view);
-      let parts: Part[] = [];
-      if (made) {
-        // a view may say each thing's place, its sixth column
-        const sort = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(view);
-        const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
-        const said = cut(made.sql).parts;
-        const queries =
-          said.length > 1
-            ? said.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
-            : [`select ${columns} from main.${named(view)}`];
-        parts = queries.map((sql) => ({ sql, ...reads(sql), sort }));
-      }
+      const found = partQueries(db, view);
+      const parts: Part[] = found ? found.queries.map((sql) => ({ sql, ...reads(sql), sort: found.sort })) : [];
       views.set(view, parts);
     }
     return views.get(view)!;
@@ -193,43 +200,52 @@ export function touched(db: Database) {
     for (const { name } of rows) prior.add(name);
     db.run(`delete from catboat_touched`);
   };
-  /** Whether a write that changed `delta` rows touched anything real, not solely staging tables (each inserted into
-   * and deleted from in the same write and left empty). When the store holds a virtual table (which no temp trigger
-   * watches, e.g. FTS5), `watched` counts every watched-table row changed in `apply()` so any excess in `delta`
-   * beyond `watched + rows.length` proves an unwatched table changed (todo 188). Clears `touched` when unchanged. */
-  const real = (delta: number) => {
+  /** Table names touched by a write that changed `delta` rows, or `["*"]` when an unwatched/virtual table may have
+   * changed. Empty when only staging tables were inserted into and emptied again (clears `catboat_touched` then). */
+  const written = (delta: number): string[] => {
     const rows = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
     const ops = new Map<string, Set<string>>();
     for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
+    if (!ops.size || (virtual && delta > watched + rows.length)) {
+      reshapedBefore = true;
+      return ["*"];
+    }
     if (
-      !ops.size ||
-      (virtual && delta > watched + rows.length) ||
       [...ops].some(
         ([name, done]) =>
           !done.has("insert") || !done.has("delete") || db.query(`select 1 from main.${named(name)} limit 1`).get(),
       )
     )
-      return true;
+      return [...ops.keys()];
     db.run(`delete from catboat_touched`);
-    return false;
+    return [];
   };
-  /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
-   * whether what it says could have changed. */
-  const since = () => {
+  const consume = () => {
     const others = theirs() !== seen;
     seen = theirs();
     const reshaped = version() !== shape;
     if (reshaped) note();
     const whole = reshaped || reshapedBefore || others;
     reshapedBefore = false;
-    const clock = ticked;
-    ticked = false;
     const written = new Set<string>([
       ...prior,
       ...(db.query<{ name: string }, []>(`select distinct name from catboat_touched`).values().flat() as string[]),
     ]);
     prior.clear();
     db.run(`delete from catboat_touched`);
+    return { whole, written };
+  };
+  /** Consume and return all tables touched since last read (`prior` included), or `["*"]` on DDL or external write. */
+  const take = (): string[] => {
+    const { whole, written } = consume();
+    return whole ? ["*"] : [...written];
+  };
+  /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
+   * whether what it says could have changed. */
+  const since = () => {
+    const clock = ticked;
+    ticked = false;
+    const { whole, written } = consume();
     return (view: string, part?: number) => {
       const parts = partsOf(view);
       if (!parts.length) return false;
@@ -250,7 +266,7 @@ export function touched(db: Database) {
   const tick = () => void (ticked = true);
   /** Whether another connection has written since it was last asked. */
   const others = () => theirs() !== seen;
-  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, real });
+  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, written, take });
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each

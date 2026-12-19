@@ -184,6 +184,17 @@ the cookie. If the session is someone's, or a page holds it, it waits for `out(s
 closes that session's pages with nobody writing, one opened while it waited too; a session that is nobody's ends
 nothing.
 
+**Beneath `catboat()`, `catboat/store` defines `DocStore`.** It is the async commit-before-publish seam
+(`who`, `list`, `read`, `write`, `watch`) implemented by `sqliteDocStore(db, { secret })` (a `LocalDocStore`
+with `touched` and `writeSync`) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`). `DocStore`
+is distinct from `catboat/files`'s blob `Store`. `catboat()` accepts either a `Database` or a `LocalDocStore` and
+shares its single `touched(db)` tracker, `around`/`recorded` hooks, and `watch` notifications. SQLite-backed
+stores also add synchronous `mutate(work)` for non-doc writes on the same serialization queue; `Recorded` and
+`Around` receive the active transaction `db` as their last argument so hooks on a snapshot write to the staging
+copy rather than a stale outer handle. On `sqliteDocStore`, idle `write()` and `mutate()` calls execute synchronously
+so order is preserved with `catboat`'s `write()`; `DocStore.write()` rejects non-app errors instead of turning them
+into refusals, and `onResubscribe` on `watch()` is kept for reconnect-based backends.
+
 An open page keeps the same `Who`, including its type. If `who` changes its answer from
 `2` to `"2"`, names someone else or refuses the session, catboat closes the page. If it throws,
 catboat logs the failure without the provider's words and treats the session as refused. A write already kept

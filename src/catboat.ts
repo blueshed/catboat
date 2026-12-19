@@ -2,16 +2,34 @@
 // and a link is a row of `link (token, who, agent)`: a person's or guest's (agent 0), or an agent's (agent 1).
 // Its token is the link as it's kept: as it is, or encrypted where a secret is said (`encrypt`, in SQL too).
 // Read is select. Write is insert, update or delete on the doc's view. Who hears is told its delta.
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, split } from "./attrs.ts";
 import { delta, hash, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
-import { touched } from "./touched.ts";
+import {
+  ANYONE,
+  type Around,
+  both,
+  first,
+  listIn,
+  type LocalDocStore,
+  No,
+  type Recorded,
+  refusal,
+  sqliteDocStore,
+  Unchanged,
+  validateWrite,
+  viewIn,
+  viewOf,
+  type Who,
+  whoIn,
+  type Write,
+} from "./store.ts";
 
-export type Who = string | number;
+export { ANYONE, type Around, both, No, type Recorded, Unchanged, viewOf, type Who, type Write };
 /** What says whose a browser's session is, in place of a person's link. A session is asked at every message and before
  * each publish, so `who` answers from what is kept here and never waits; where someone signs in, which waits on
  * others, is `routes`. */
@@ -28,10 +46,7 @@ export type Provider = {
    * app's page. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
 };
-/** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
- * its own, whatever an app's `link` says. */
-export const ANYONE = "anyone";
-export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
+/** The who a doc says a file to for whoever asks (`catboat/files`): re-exported from `catboat/store`. */
 export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
@@ -40,48 +55,15 @@ type Row = { kind: string; key: string | number; fields: string | null; sort?: u
 /** What is kept of one part of an open doc: its text, hashed; each thing in it by name (`pair`), hashed (`hash`), in
  * the order it says them; and their sum. */
 type Had = { text: bigint; kept: Map<string, bigint>; sum: bigint; places?: Map<string, unknown> };
-/** Which of two places comes first, as SQLite orders them: none, then numbers, then words. */
-const rank = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
-const first = (a: unknown, b: unknown) => rank(a) - rank(b) || (a! < b! ? -1 : a! > b! ? 1 : 0);
 /** A part as it was asked: what is kept of it, and its things, read once from its text however many have it. */
 type Got = { part: Had; things: Map<string, [bigint, Row]>; rows: Row[] };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Catboat = ReturnType<typeof catboat>;
 
-/** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
-export class No extends Error {}
-
-/** A write that wrote no row: refused by its being nothing. Known by what it is, not by its words (todo 81), so an
- * app's own refusal in the same words is the app's. */
-export class Unchanged extends Error {
-  constructor() {
-    super("nothing changed");
-  }
-}
-
-/** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write. */
-export type Around = (me: Who, write: Write, run: () => void) => void;
-
-/** What is done inside a write's transaction: called before the view is written, and if it answers a function, that
- * runs right after once rows were written (never on a refusal or a no-op). Runs inside any `around` transaction, or
- * in one of its own, so a refusal rolls both back. */
-export type Recorded = (me: Who, write: Write) => void | (() => void);
-
 /** A part that hears a page's messages (`hear`): each, read, and whose page it is, before catboat does anything
  * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
 export type Hearer = { message: (ws: Socket, m: Record<string, any>, me: Who) => boolean; close: (ws: Socket) => void };
-
-/** A who or a key as SQLite is asked for it: as the number its words say, where they say one plainly ("5", not
- * "007"), and as words. A page sends a key as words, and a who may come as either; a view says each as it is, a
- * number or words, and SQLite finds neither by the other (todos 159, 165). Asked `in (?, ?)`, an index still serves. */
-export const both = (v: string | number): [string | number, string] => [
-  typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
-  String(v),
-];
-/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
- * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
-export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
 /** How many docs one page may have open: each is asked again after a write to a table it reads. */
 export const OPEN = 64;
@@ -107,7 +89,14 @@ const linkOf = (req: BunRequest, guest: boolean) =>
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
  * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. When `relay` is
  * supplied, it replaces `server.publish` for every published change (used by Preview copies). */
-export function catboat(db: Database, secret?: string, provider?: Provider, relay?: (change: Told) => void) {
+export function catboat(
+  source: Database | LocalDocStore,
+  secret?: string,
+  provider?: Provider,
+  relay?: (change: Told) => void,
+) {
+  const store = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
+  const db = store.db;
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
   if (provider) new Bun.Cookie(provider.cookie, "");
   else {
@@ -137,15 +126,9 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
-  const viewFor = (doc: string) => {
-    const view = viewOf(doc);
-    const there =
-      /^doc_[a-z][a-z0-9_]*$/.test(view) &&
-      db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
-    return there ? view : null;
-  };
-  /** Since it was last asked, whether a part of a doc's view could have changed: it reads a table written. */
-  const since = touched(db);
+  const viewFor = (doc: string) => viewIn(db, doc);
+  /** Since it was last asked, whether a part of a doc's view could have changed: shared with `store`. */
+  const since = store.touched;
   /** A doc's view's parts (`touched`): none, if it is no doc's view. */
   const partsOf = (view: string) => (/^doc_[a-z][a-z0-9_]*$/.test(view) ? since.parts(view) : []);
   /** One open doc of one person, and what is kept of what they were told of it: each part of its view (`Had`), its
@@ -283,12 +266,9 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
   const UNCHECKED = [1011, "Who you are couldn't be asked: come back."] as const;
   /** What is logged when a provider throws: never its own words, which could hold a session. */
   const FAILED = "the browser sign-in provider failed";
-  /** What is done around each write (`around`). */
-  const arounds: Around[] = [];
-  /** What is done inside each write's transaction (`recorded`). */
-  const recorders: Recorded[] = [];
   /** What hears a page's messages before catboat does (`hear`). */
   const hearers: Hearer[] = [];
+  let ownWrite = false;
 
   /** Who the browser or agent is, given the value as kept (sealed), or null. Never `ANYONE`. */
   const whose = (kept: string, agent = false) => {
@@ -305,13 +285,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
       }
       return me === ANYONE ? null : me;
     }
-    return (
-      db
-        .query<{ who: Who }, [string, number, string]>(
-          `select who from link where token = ? and (agent <> 0) = ? and who <> ?`,
-        )
-        .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null
-    );
+    return whoIn(db, kept, agent);
   };
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
@@ -402,9 +376,15 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
    * once, not twice (todo 158): good while nothing has been asked or written since (`gen`, `still`), and for a minute at most. */
   const filled = new Map<string, { gen: number; t: number; now: ReturnType<typeof whole> }>();
   /** What has been written since it was last asked: each part of an open view that could read otherwise is stamped
-   * with a new gen. */
-  function mark() {
-    const could = since();
+   * with a new gen. When `names` is supplied (from `store`'s `since.take()` / `watch()`), use it directly. */
+  function mark(names?: string[]) {
+    const whole = names?.includes("*") ?? false;
+    const could = names
+      ? (view: string, i: number) => {
+          const p = partsOf(view)[i];
+          return !!p && (whole || p.reads == null || [...p.reads].some((t) => names.includes(t)));
+        }
+      : since();
     gen++;
     for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
       const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
@@ -416,8 +396,8 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
   }
   /** What changed after a write (or another's, or the clock's): the writer's own open docs asked and told first; then,
    * if few others are behind, they too, else they follow (`drain`). */
-  function changed(writer?: Who) {
-    mark();
+  function changed(writer?: Who, names?: string[]) {
+    mark(names);
     const all = [...opened.values()].filter(behind);
     const mine = all.filter((o) => writer != null && String(o.who) === String(writer));
     const others = all.filter((o) => !mine.includes(o));
@@ -630,14 +610,18 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
   /** Check the pages before working out what to publish. After a write, `changed` stamps the views once,
    * including any change to `present`. For docs behind, refresh the stamps if anyone left and let the
    * other docs that read `present` catch up too. Some of the chosen docs may themselves have closed. */
-  function tell({ writer, by, late }: { writer?: Who; by?: Socket; late?: Open[] } = {}) {
+  function tell({ writer, by, late, names }: { writer?: Who; by?: Socket; late?: Open[]; names?: string[] } = {}) {
     const left = checkPages(by);
+    const merged = names && left ? [...names, ...since.take()] : names;
     if (late && left) {
       mark();
       drain();
     }
-    return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer);
+    return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer, merged);
   }
+  store.watch((names) => {
+    if (!ownWrite) stored(() => tell({ names }));
+  });
   /** What is told, sent to each page that has its doc open. */
   function publish(said: Told[]) {
     if (relay) said.forEach(relay);
@@ -665,11 +649,7 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
   }
 
   /** The docs someone can read. */
-  const list = (me: Who) =>
-    db
-      .query<{ doc: string }, [Who, Who]>(`select distinct doc from docs where who in (?, ?)`)
-      .all(...both(me))
-      .map((d) => d.doc);
+  const list = (me: Who) => listIn(db, me);
 
   /** Whether a doc, as someone sees it, holds a thing one of whose fields is just this (a file's name,
    * as it might be): so what's let out by a name is let out by the view. */
@@ -755,72 +735,27 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
     }
   }
 
-  /** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named
-   * check), never the store's, which name its tables. */
-  function refusal(e: unknown) {
-    const { code, message } = e as { code?: string; message: string };
-    if (e instanceof No) return message;
-    if (code === "SQLITE_CONSTRAINT_TRIGGER") return message;
-    if (code === "SQLITE_CONSTRAINT_CHECK") return message.replace("CHECK constraint failed: ", "");
-    console.error("a write the app has no words for:", message);
-    return "that couldn't be written";
-  }
-
   /** A write through a doc: no key adds, no fields delete, else some of its fields change it.
    * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed).
    * `by` is the page that wrote, when a page did. */
-  function write(me: Who, { doc, kind, key, fields }: Write, by?: Socket) {
-    if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
-    if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
-      throw new Error("fields are a set of named values");
-    // a key comes back from a page as an attribute: words, whatever it was: asked both ways (todo 159); none, an add
-    const keys = both(key ?? "");
-    const at = `who in (?, ?) and doc = ? and kind = ? and key in (?, ?)`;
-    const json = JSON.stringify(fields ?? {});
-    const changes = () => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
-    // a doc no view says takes no write: nothing is written, as nothing is
-    const view = viewFor(doc);
-    if (view) since.drain();
-    let wrote = false;
-    const apply = () => {
-      const n = changes();
-      if (key == null)
-        db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0]!, doc, kind, json]);
-      else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
-      else
-        db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [
-          json,
-          ...both(me),
-          doc,
-          kind,
-          ...keys,
-        ]);
-      const delta = changes() - n;
-      return (wrote = delta > 0 && since.real(delta));
-    };
-    const run = () => {
-      if (!view) return;
-      if (!recorders.length) return void apply();
-      const step = () => {
-        const done = recorders.map((f) => f(me, { doc, kind, key, fields }));
-        if (apply()) for (const f of done) f?.();
-      };
-      if (db.inTransaction) step();
-      else db.transaction(step)();
-    };
+  function write(me: Who, msg: Write, by?: Socket) {
+    validateWrite(msg);
+    ownWrite = true;
+    let out: ReturnType<LocalDocStore["writeSync"]>;
     try {
-      // what is done around a write wraps it, the last said outermost
-      arounds.reduce<() => void>((inner, f) => () => f(me, { doc, kind, key, fields }, inner), run)();
+      out = store.writeSync(me, msg, false);
     } catch (e) {
-      // a doc whose view has no trigger for such a write takes none: nothing is written
-      if (/^cannot modify doc_\w+ because it is a view$/.test((e as Error).message)) throw new Unchanged();
       throw new Error(refusal(e));
+    } finally {
+      ownWrite = false;
     }
+    const { result, flushed } = out;
+    if ("no" in result) throw new Error(result.no);
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
-    if (!wrote) throw new Unchanged();
+    if (!result.changed) throw new Unchanged();
     // it is kept: whatever telling it meets, the writer is answered done (todo 244)
     let said: Told[] = [];
-    stored(() => (said = tell({ writer: me, by })));
+    stored(() => (said = tell({ writer: me, by, names: flushed })));
     return said;
   }
 
@@ -897,9 +832,9 @@ export function catboat(db: Database, secret?: string, provider?: Provider, rela
 
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
-    around: (f: Around) => void arounds.push(f),
+    around: (f: Around) => store.around(f),
     /** Do something inside each write's transaction once rows are written (`catboat/trail`). */
-    recorded: (f: Recorded) => void recorders.push(f),
+    recorded: (f: Recorded) => store.recorded(f),
     /** Hear each page's messages before catboat does, and each page go: an assembly tried is so. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */

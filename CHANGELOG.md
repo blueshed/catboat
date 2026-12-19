@@ -5,6 +5,24 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Async `DocStore` boundary (`src/store.ts`, `src/catboat.ts`, `src/touched.ts`, `src/snapshot.ts`, `src/trail.ts`, `src/assemblies.ts`, `package.json`, `docs/guide.md`, `docs/spec.md`, `docs/store-contract.md`, `.claude/skills/catboat/reference/writes-and-rules.md`; review 064, todos 303, 309–312):**
+  Added `catboat/store` (`DocStore`, `SqliteDocStore`, `LocalDocStore`, `sqliteDocStore`, `snapshotDocStore`) so local
+  SQLite and fenced snapshots (`catboat/snapshot`) share one async durability seam (`who`, `list`, `read`, `write`,
+  `watch`, with `mutate`, `around`, and `recorded` on SQLite-backed stores). Named `DocStore` to stay distinct from
+  `catboat/files`'s blob `Store`. `catboat()` now accepts `Database | LocalDocStore`, sharing one `touched(db)` tracker,
+  `around`/`recorded` hooks, `writeSync`, and `watch` notifications instead of keeping a separate write path. Split
+  `partQueries()` out of `src/touched.ts` (reused by `readDoc()`), added `take()` so direct `db.run` writes in `prior`
+  are not dropped, and removed unused `real()`. `src/snapshot.ts` skips object-store uploads when serialized bytes are
+  unchanged (preserving `pragma user_version` and similar header writes). `Recorded` and `Around` now receive the active
+  transaction `db`, and `src/trail.ts` (caching prepared queries per handle) and `src/assemblies.ts` use it so staging
+  commits never write to a stale outer handle; updated `writes-and-rules.md` to show `s.around((me, write, run, db) => …)`.
+  `sqliteDocStore` runs idle `write()`/`mutate()` synchronously to preserve order with `catboat`'s `write()`, refuses
+  `PromiseLike` returns from `mutate()` at compile time and runtime (with `"mutate() must be synchronous"`), rejects
+  non-app errors from `DocStore.write()` instead of returning `{ no }`, and opens a `db.transaction()` only when
+  recorders are present so `raise(rollback)` preserves trigger words. Follow-ups recorded in todos `309` (local async
+  callback resuming past the type guard), `310` (virtual-table `["*"]` re-asking all open doc parts), `311`
+  (`LocalDocStore.writeSync` on the exported type), and `312` (session lookup through `DocStore`).
+
 - **Archived docs, benchmark, and due-dates example (`docs/archive/`, `docs/benchmark.md`, `examples/assemblies/due-dates.ts`, `tests/blank/due-dates.test.ts`):**
   Committed archived planning notes (`delta-plan.md`, `fresh-context.md`, `live-document.md`), the CB-03 benchmark
   draft (follow-ups in todos 299–302, 305), and the `due-dates` Lists assembly example with its Blank test (reusing

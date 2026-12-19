@@ -2,13 +2,13 @@
 
 One async boundary at runtime phase 8 (`query-again`) keeps the phases above it (`delta`, `publish`, `dom-change`, `component-again`), the building loop's UI/MCP layer, and web components unchanged across three Bun built-in backends.
 
-> **Spec note:** `docs/spec.md` currently defines `store` as "an app's SQLite file", not a database. Extending that contract to Postgres (todo `304`) is a breaking change under `docs/spec.md`'s rule: `docs/spec.md` must be updated first (or the multi-backend interface given a distinct name checked against Words) and name the databases it supports.
+> **Spec note:** `docs/spec.md` keeps `store` as "an app's SQLite file", and names the async boundary `DocStore` (`catboat/store`) to stay distinct from `store` and `catboat/files`'s blob `Store`. Extending `store` itself to Postgres (todo `304`) is still a breaking change under `docs/spec.md`'s rule and must update `docs/spec.md` first.
 
 ## The async pipeline
 
 ```text
 (who, doc)
-  -> store.read()     JSON things: (kind, key, place?, fields) + rev
+  -> store.read()     JSON things: (kind, key, fields) + rev (ordered by `sort` when provided)
   -> HTMLRewriter     <kind key="..." data-*="..."> inside <catboat-doc> (no server DOM)
   -> Thing component  data-* attrs, named parts, ::part() CSS
   -> write event      { doc, kind, key, fields | null, mark } over WebSocket / MCP door
@@ -19,46 +19,35 @@ One async boundary at runtime phase 8 (`query-again`) keeps the phases above it 
   -> DOM patch        update data-* and children by key in place; keep focus & drafts
 ```
 
-## Proposed async `Store` interface
+## `DocStore` interface (`catboat/store`)
 
-Today `write()` in `src/catboat.ts:772-823` executes synchronously, returns `Told[]`, and throws `Unchanged` or a refusal. The interface below is the proposed contract (todo `303`) so remote snapshot uploads and Postgres queries share one commit-before-publish seam:
+Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`, which `catboat()` now accepts directly) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`). `catboat()`'s synchronous `s.write()` stays intact underneath; `DocStore` gives local SQLite, fenced snapshots (todo `297`), and future Postgres (todo `304`) one commit-before-publish seam:
 
 ```ts
 export type Who = string | number;
-export type Write = { doc: string; kind: string; key?: string | number; fields: Record<string, unknown> | null };
-export type Thing = {
-  kind: string;
-  key: string | number;
-  place?: number | string;
-  fields: Record<string, unknown> | null;
-};
-export type Written = { changed: boolean; touched: string[]; rev?: string };
+export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
+export type Written = { changed: boolean; touched: string[] }; // table names, [] on no-op, ["*"] when unknown/DDL
 export type Refusal = { no: string };
 
-export interface Store {
-  /** Authorise a browser cookie/link or agent bearer token (`agent = true` never opens pages). */
+export interface DocStore {
+  /** Authorise a raw browser link or agent bearer token (`agent = true` never opens pages; never returns `ANYONE`). */
   who(token: string, agent: boolean): Promise<Who | null>;
 
-  /** Read one doc as `who` may see it, ordered by `place` (`sort`) when provided. */
+  /** List the docs `who` can read. */
+  list(who: Who): Promise<string[]>;
+
+  /** Read one doc as `who` may see it, returning top-level things (ordered by `sort` when present) and its `rev`. */
   read(who: Who, doc: string): Promise<{ things: Thing[]; rev: string }>;
 
-  /** Execute and durably commit one write before resolving. Never publish before durability. */
+  /** Validate, serialize, and durably commit one write before resolving or notifying watchers. Rejects non-app errors. */
   write(who: Who, msg: Write): Promise<Written | Refusal>;
 
-  /** Deliver committed doc/table invalidations to this Bun process. */
-  watch(onChanged: (touched: string[]) => void, onResubscribe: () => void): () => void;
-
-  /** Optional: create an isolated frame copy for Blank's shared browser + MCP preview. */
-  preview?(
-    owner: Who,
-    applyDraft: () => Promise<void>,
-  ): Promise<{
-    id: string;
-    store: Store;
-    close(): Promise<void>;
-  }>;
+  /** Deliver committed table invalidations to this Bun process (`onResubscribe` is for reconnect-based backends). */
+  watch(onChanged: (touched: string[]) => void, onResubscribe?: () => void): () => void;
 }
 ```
+
+SQLite-backed stores (`SqliteDocStore`) also expose `readonly db`, synchronous `mutate(work)` (rejecting `PromiseLike` returns at compile time and runtime), and `around(f)` / `recorded(f)` (passing the active transaction `db` so snapshot hooks write to the staging copy rather than a stale outer handle). `preview()` is deferred until wired onto a backend that owns the frame copy.
 
 Every persistent mutation routes through `write()` (or the same serialized commit hook): doc writes, assembly approval, `catboat_assembly_seen` (`src/assemblies.ts:465`), `catboat_present` (`src/members.tables.sql:47`; written on socket open/close at `src/catboat.ts:979`, `:1038`), sign-in sessions, link rotation, file metadata and sweeps, and trail rows. Only the ephemeral preview copy held in memory for an open frame is non-persistent.
 

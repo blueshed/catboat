@@ -75,19 +75,19 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   let server: Catboat | undefined;
 
   /** Whose hand made a write, snapshotted before the write runs so history survives link rotation and removal. */
-  function hand(me: Who): Hand {
+  function hand(me: Who, on: Database): Hand {
     const keys = both(me);
-    const hasAgents = db
+    const hasAgents = on
       .query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'catboat_agent_name'`)
       .get();
     const via = hasAgents
-      ? (db
+      ? (on
           .query<{ name: string }, [Who, string]>(`select name from catboat_agent_name where who in (?1, ?2) limit 1`)
           .get(...keys)?.name ?? null)
       : null;
-    const hasAsks = db.query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'asks'`).get();
+    const hasAsks = on.query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'asks'`).get();
     if (hasAsks) {
-      const m = db
+      const m = on
         .query<{ by: number; by_name: string }, [Who, string]>(
           `select a.member by, m.name by_name from asks a join member m on m.id = a.member where a.who in (?1, ?2) limit 1`,
         )
@@ -126,30 +126,46 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     /** Record every committed write on `s` in the same transaction, and start the retention sweep if `keep` is set. */
     serve(s: Catboat) {
       server = s;
-      const put = db.query(
-        `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      // one prepared query per doc view to learn an add's key by what newly appears to the writer
+      // Cache prepared statements per `Database` handle so local writes stay fast and staging copies never touch `db`.
       type KeyQuery = ReturnType<typeof db.query<{ key: string | number }, [Who, string, string, string]>>;
-      const keyQueries = new Map<string, KeyQuery>();
-      const keysFor = (doc: string) => {
+      type Queries = {
+        put: ReturnType<typeof db.query>;
+        keys: Map<string, KeyQuery>;
+      };
+      const byDb = new WeakMap<Database, Queries>();
+      const queriesOn = (on: Database): Queries => {
+        let entry = byDb.get(on);
+        if (!entry) {
+          entry = {
+            put: on.query(
+              `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ),
+            keys: new Map(),
+          };
+          byDb.set(on, entry);
+        }
+        return entry;
+      };
+      const keysFor = (on: Database, doc: string) => {
+        const entry = queriesOn(on);
         const view = viewOf(doc);
-        let q = keyQueries.get(view);
+        let q = entry.keys.get(view);
         if (!q) {
-          q = db.query<{ key: string | number }, [Who, string, string, string]>(
+          q = on.query<{ key: string | number }, [Who, string, string, string]>(
             `select key from "${view}" where who in (?, ?) and doc = ? and kind = ?`,
           );
-          keyQueries.set(view, q);
+          entry.keys.set(view, q);
         }
         return q;
       };
-      s.recorded((me, w) => {
-        const who = hand(me);
+      s.recorded((me, w, on) => {
+        const who = hand(me, on);
+        const put = queriesOn(on).put;
         const key = w.key;
         const op = key == null ? "add" : w.fields == null ? "remove" : "edit";
         const fields = kept(w, maxFields, redact);
         if (key != null) return () => put.run(String(me), who.by, who.by_name, who.via, op, w.doc, w.kind, key, fields);
-        const ask = keysFor(w.doc);
+        const ask = keysFor(on, w.doc);
         const meBoth = both(me);
         const before = new Set(ask.all(...meBoth, w.doc, w.kind).map((r) => String(r.key)));
         return () => {

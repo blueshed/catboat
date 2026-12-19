@@ -38,6 +38,7 @@
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
     "./snapshot": "./src/snapshot.ts",
+    "./store": "./src/store.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
     "./sign-in": "./src/sign-in.ts",

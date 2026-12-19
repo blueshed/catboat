@@ -310,13 +310,13 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     serve(s: Catboat, remake: Remake) {
       const fault = findTwice(db);
       if (fault) console.warn(`catboat/assemblies: ${fault}`);
-      s.around((me: Who, w: Write, run: () => void) => {
+      s.around((me: Who, w: Write, run: () => void, on: Database) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
         const fields = (w.fields ?? {}) as Record<string, unknown>;
         if (w.key != null && "approve" in fields) {
           const key = w.key;
-          if (!db.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(key)) return run();
-          if (!db.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) return run();
+          if (!on.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(key)) return run();
+          if (!on.query(`select 1 from asks where who in (?, ?)`).get(...both(me))) return run();
           if ("code" in fields || "says" in fields || "places" in fields)
             throw new No("an assembly is approved, or written again: not both at once");
           if (fields.approve == null)
@@ -324,12 +324,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
               'approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}',
             );
           let approved = false;
-          made(remake, db, key, () => {
+          made(remake, on, key, () => {
             try {
               run();
             } catch (e) {
               if ((e as Error).message === "only an approver approves what is everyone's") {
-                const who = db
+                const who = on
                   .query<{ who: string }, []>(
                     `select group_concat(name, ' or ') who from (select name from member where id in (select member from approvers) order by id)`,
                   )
@@ -338,13 +338,13 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
               }
               throw e;
             }
-            return (approved = !!db
+            return (approved = !!on
               .query(`select 1 from catboat_assembly where id = ? and approved is not null`)
               .get(key));
           });
           if (!approved) return;
           // what was tested before is tested again, on what is live now
-          db.run(`update catboat_assembly set tested = null, fails = null where approved is null`);
+          on.run(`update catboat_assembly set tested = null, fails = null where approved is null`);
           // and each copy someone is trying one on is let go: its frame shows an app that is no longer, and is
           // answered no until it is shut and tried again (review 019, review 040)
           for (const [ws, { on, assembly }] of trying) {

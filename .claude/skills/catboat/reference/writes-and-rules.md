@@ -80,5 +80,6 @@ so, or those fields are read, not written".
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
   can't call `date('now')`.
 - An assembly's rules are its SQL alone. In an app of its own, where SQL can't do it alone (a change to the store's
-  shape), `s.around((me, write, run) => …)` wraps each write, and `throw new No("…")` refuses in words (`No` is
-  from `catboat`).
+  shape), `s.around((me, write, run, db) => …)` wraps each write, and `throw new No("…")` refuses in words (`No` is
+  from `catboat`). Read and write on the `db` it is given: on a store kept as a snapshot that is the staging copy,
+  and an outer handle is not the one that is kept.

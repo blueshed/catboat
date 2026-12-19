@@ -369,6 +369,11 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
       staging.close();
       throw e;
     }
+    // Skip upload when bytes did not change (catches no-op writes/updates while keeping `pragma user_version` etc.).
+    if (Buffer.compare(beforeBytes, afterBytes) === 0) {
+      staging.close();
+      return result;
+    }
 
     const opId = `${owner}-${++seq}-${crypto.randomUUID()}`;
     let committed: ObjectMeta;
