@@ -5,6 +5,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Archived docs, benchmark, and due-dates example (`docs/archive/`, `docs/benchmark.md`, `examples/assemblies/due-dates.ts`, `tests/blank/due-dates.test.ts`):**
+  Committed archived planning notes (`delta-plan.md`, `fresh-context.md`, `live-document.md`), the CB-03 benchmark
+  draft (follow-ups in todos 299–302, 305), and the `due-dates` Lists assembly example with its Blank test (reusing
+  `callTool` from `examples/assemblies/as-code.ts`).
+
 - **Review 063 (`src/assembly-sql.ts`, `src/assemblies.ts`, `examples/blank/server.ts`, `.claude/skills/releasing-catboat/SKILL.md`, todos 307, 308):**
   - **Start stores with un-carriable `0.3.x` assemblies instead of deadlocking (review 063, finding 1):** live `0.3.x`
     code that cannot be carried automatically (`edits()`, `route()`, `names()`/`named()`, `doc_skill`, non-`this` field
