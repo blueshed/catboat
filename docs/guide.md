@@ -628,12 +628,12 @@ has it as `catboat.route`. Northwind's page is the one to read.
 
 ## App layout & examples
 
-Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan` — see the
+Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan`, `calendar` — see the
 [README](../README.md#examples) for commands and ports) follows the same layout:
 
-- **Static app (`lists`, `cafe`, `northwind`, `japan`):** a SQL file for tables, `doc_` views, and
+- **Static app (`lists`, `cafe`, `northwind`, `japan`, `calendar`):** a SQL file for tables, `doc_` views, and
   triggers; `server.ts` wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and
-  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `catboat/page.css`)
+  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`)
   and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,
   names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,
   or `null` to delete) to the enclosing `<catboat-doc>`.

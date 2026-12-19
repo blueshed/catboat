@@ -1,6 +1,6 @@
 // Japan, as one assembly for `blank`: its migration (tables and seeded Kyoto & Osaka decks), views, triggers
 // and agent instructions, its web components (including `home-page.js` and `deck-page.js`), and styles.
-import { callTool, module, page } from "./as-code.ts";
+import { callTool, exampleCss, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../japan/${path}`, import.meta.url)).text();
 const js = async (path: string) => module(await from(path));
@@ -22,7 +22,7 @@ from asks a;`,
     ),
     "home-page.js": page("home-page", body(await from("index.html"), "<nav>"), await js("page.ts")),
     "deck-page.js": page("deck-page", body(await from("deck.html"), "<main>"), await js("deck.ts")),
-    "japan.css": (await from("japan.css")).replace(/^@import.*$/m, "").trim(),
+    "japan.css": await exampleCss(await from("japan.css")),
     "pocket.css": `:root:has(deck-page) {\n  body { --page: 56rem; }\n  #shell-members { display: none; }\n}`,
   };
   for (const file of await Array.fromAsync(

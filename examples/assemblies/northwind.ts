@@ -3,7 +3,7 @@
 // customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat, and from
 // each other, as `./fields.js`): a web component's script is a module, run once what it imports from has run.
 // `write(door)` writes it through an agent's link, as an agent would.
-import { callTool, module, page } from "./as-code.ts";
+import { callTool, exampleCss, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.meta.url)).text();
 
@@ -35,7 +35,7 @@ from asks a;`,
     ),
     "home-page.js": page("home-page", body(await from("index.html")), await js("page.ts")),
     "customer-page.js": page("customer-page", body(await from("customer.html")), await js("customer.ts")),
-    "northwind.css": (await from("northwind.css")).replace(/^@import.*$/m, "").trim(),
+    "northwind.css": await exampleCss(await from("northwind.css")),
     // a customer's page is narrower, and has no corner of who's in: they aren't one of us
     "customer.css": `:root:has(customer-page) {\n  body { --page: 46rem; }\n  #shell-members { display: none; }\n}`,
     "route.js": await js("route.ts"),

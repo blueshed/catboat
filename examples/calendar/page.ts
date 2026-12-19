@@ -41,7 +41,7 @@ function tabId(): string {
 const myTab = tabId();
 const myWindowDoc = `window/${myTab}`;
 $<HTMLAnchorElement>("#nav-cal").href = `#/${myWindowDoc}`;
-$<HTMLAnchorElement>("#event-back").href = `#/${myWindowDoc}`;
+$<HTMLAnchorElement>("#event-close").href = `#/${myWindowDoc}`;
 
 function syncCalendarSelects() {
   const cals = [...document.querySelectorAll("#cals > a-calendar")];
@@ -90,16 +90,34 @@ function go() {
     if (match) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  $("#window-pane").hidden = route !== "window";
+  const isEvent = route === "event";
+  const showWindow = route === "window" || isEvent;
+  $("#window-pane").hidden = !showWindow;
   $("#calendars-pane").hidden = route !== "calendars";
-  $("#event-pane").hidden = route !== "event";
+  $("#event-pane").hidden = !isEvent;
+  $("#event-backdrop").hidden = !isEvent;
   if (route === "window") {
     winDoc.setAttribute("doc", raw);
     ensureWindow(raw);
-  } else if (route === "event") {
+  } else if (isEvent) {
+    if (!winDoc.getAttribute("doc")) {
+      winDoc.setAttribute("doc", myWindowDoc);
+      ensureWindow(myWindowDoc);
+    }
     evDoc.setAttribute("doc", raw);
   }
 }
+
+function closeEventPanel() {
+  location.hash = `#/${winDoc.getAttribute("doc") || myWindowDoc}`;
+}
+
+$("#event-backdrop").addEventListener("click", closeEventPanel);
+addEventListener("keydown", (e) => {
+  if ((e as KeyboardEvent).key !== "Escape" || document.body.dataset.route !== "event") return;
+  if (eventDialog.open || evDoc.querySelector("the-event")?.shadowRoot?.querySelector("dialog[open]")) return;
+  closeEventPanel();
+});
 
 addEventListener("hashchange", go);
 go();

@@ -394,12 +394,27 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   expect(live.textContent).toContain("Resized Launch prep");
   await until(() => live.textContent === "", "live announcement cleared");
 
-  // Open event detail route `#/event/<id>`, edit across boundary, then delete via `<dialog>`.
+  // Open event side panel / bottom sheet `#/event/<id>`: calendar stays visible beside it.
   location.hash = `#/event/${eventId}`;
   window.dispatchEvent(new Event("hashchange"));
   await until(() => $("#ev > the-event")?.getAttribute("key") === eventId, "event detail loaded");
   await drawn();
+  expect($("#window-pane").hidden).toBe(false);
+  expect($("#event-pane").hidden).toBe(false);
+  expect($("#event-backdrop").hidden).toBe(false);
   const ev = $("#ev > the-event");
+  // Pressing Escape closes the panel, and clicking the backdrop also closes it (ignored while delete confirm is open).
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => $("#event-pane").hidden && document.body.dataset.route === "window", "Escape closed panel");
+  location.hash = `#/event/${eventId}`;
+  window.dispatchEvent(new Event("hashchange"));
+  await until(() => !$("#event-pane").hidden, "panel reopened");
+  $("#event-backdrop").click();
+  await until(() => $("#event-pane").hidden && document.body.dataset.route === "window", "backdrop closed panel");
+  location.hash = `#/event/${eventId}`;
+  window.dispatchEvent(new Event("hashchange"));
+  await until(() => !$("#event-pane").hidden, "panel reopened for edit");
+
   const evForm = part<HTMLFormElement>(ev, "form");
   evForm.querySelector<HTMLInputElement>('input[name="title"]')!.value = "Launch prep (moved)";
   evForm.querySelector<HTMLInputElement>('input[name="starts"]')!.value = "2027-02-01T15:00";
@@ -409,8 +424,10 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   submit(evForm);
   await until(() => ev.getAttribute("data-title") === "Launch prep (moved)", "event updated");
 
-  // Delete event via <dialog>.
+  // Opening delete <dialog> guards Escape so dismissing the dialog doesn't close the panel underneath.
   part(ev, "drop").click();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect($("#event-pane").hidden).toBe(false);
   part(ev, "sure").click();
   await until(() => !$("#ev > the-event"), "event deleted");
 

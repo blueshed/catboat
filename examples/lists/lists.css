@@ -1,5 +1,5 @@
-/* Lists' own things, over catboat/page.css. */
-@import "catboat/page.css";
+/* Lists' own things, over examples.css. */
+@import "../examples.css";
 /* sharing is its maker's: offered once the list is here and says it's mine */
 main:not(:has(the-list[data-mine="1"])) form:has(#new-share),
 main:not(:has(the-list)) form:has(#new-item) {
@@ -14,7 +14,7 @@ a-share {
 }
 @media (hover: hover) {
   an-item:hover {
-    background: color-mix(in srgb, currentColor 7%, transparent);
+    background: var(--hover);
   }
 }
 the-list {

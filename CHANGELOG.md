@@ -5,6 +5,22 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Shared stylesheet for the static examples and Calendar event panel (`examples/examples.css`, `examples/{lists,cafe,northwind,japan,calendar}/*.css`, `examples/assemblies/`, `examples/calendar/{index.html,page.ts}`, `docs/guide.md`, `README.md`, `.claude/skills/catboat/reference/blank.md`, `tests/calendar/page.test.ts`; review 068):**
+  Added `examples/examples.css` over `catboat/page.css` so the five static examples share `--surface`, `--wash`,
+  `--hover`, zero-specificity control defaults, uniform `:focus-visible` outlines (2px offset across light-DOM controls
+  and nav links), `@media (hover: hover)` nav tints, `aria-current="page"` highlights using `--open-row` (replacing
+  Japan's grey `--wash` and Northwind's 14% `--blue` tints), and `lost`/`out` form hiding (`form:is([id], *)` so
+  ID-scoped flex forms hide when signed out). Mended all 10 findings of review 068: assembly writers inline
+  `examples.css` via `exampleCss()` in `examples/assemblies/as-code.ts` so Blank assemblies keep those styles; removed
+  invalid `:where(dialog::backdrop)` and unused `--danger`/`--radius`/`--radius-lg`/`.primary`/`.brand` rules from
+  `examples.css` (keeping `dialog`, `dialog::backdrop`, and `.primary` in `calendar.css`); restored
+  `min-block-size: var(--target)` on Calendar's mode buttons and `border: 1px solid transparent` on
+  `the-event::part(action)`; deleted Northwind's conflicting `out` flex rule; restored `gap: 1px` grid lines and
+  non-faded out-of-month borders in Calendar; noted the shared stylesheet in `docs/guide.md`, `README.md`, and
+  `blank.md`. Calendar's event editor now opens as a sticky side panel beside the live grid on desktop and a bottom
+  sheet with backdrop and `Escape` close on mobile (also loading the tab's window when opening `#/event/<id>`
+  directly).
+
 - **An assembly's × is tapped twice, and Escape answers it alone (`src/an-assembly.ts`, `src/thing.ts`, `src/page.css`, `tests/core/assemblies.test.ts`, `tests/core/thing.test.ts`; review 067, findings 4 and 7):**
   × on an assembly's row took it away at one click, with nothing asked, where a list's item and a link ask first. It
   is now `drop("Remove this assembly", "Remove?")`, `Thing`'s own twice, in the words an item's × has (it said "Take

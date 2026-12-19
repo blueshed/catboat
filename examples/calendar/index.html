@@ -26,7 +26,7 @@
           <span class="window-hint"
             >Click a day or slot to add · Drag (long-press on touch) to move · Esc cancels · Enter opens editor</span
           >
-          <button id="new-event-btn" type="button">+ New event</button>
+          <button id="new-event-btn" class="primary" type="button">+ New event</button>
         </div>
         <catboat-doc id="win"></catboat-doc>
         <calendar-grid id="grid" for="win"></calendar-grid>
@@ -87,10 +87,15 @@
           <button type="submit">Share</button>
         </form>
       </section>
-      <section id="event-pane" hidden>
-        <a id="event-back" class="back" href="#/window/default">Calendar</a>
+      <div id="event-backdrop" hidden></div>
+      <aside id="event-pane" aria-label="Event details" hidden>
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <div class="event-sheet-head">
+          <h2>Event</h2>
+          <a id="event-close" href="#/window/default" aria-label="Close event panel">×</a>
+        </div>
         <catboat-doc id="ev"></catboat-doc>
-      </section>
+      </aside>
     </main>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

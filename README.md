@@ -150,6 +150,9 @@ Apps built in code, each a SQL file, a server and its page:
 | [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links |
 | [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging  |
 
+The five static examples share `examples/examples.css` (over `catboat/page.css`); copy it beside an example if you lift
+one out of the repo.
+
 Apps grown in [blank](examples/blank) (`bun run blank`, port 3433), an assembly at a time through its door, from
 [`examples/assemblies`](examples/assemblies):
 

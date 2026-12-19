@@ -1,0 +1,63 @@
+/* Shared look for the static examples (lists, cafe, northwind, japan, calendar), over catboat/page.css.
+   Copy this file beside a static example if you lift it out of the repo; examples/assemblies/ inlines this body
+   via exampleCss() when building Blank assemblies (which already load catboat/page.css). */
+@import "catboat/page.css";
+
+:root {
+  --surface: light-dark(#fff, #171a21);
+  --wash: light-dark(#f4f6f9, #1f2430);
+  --hover: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+/* Uniform nav links (zero specificity so each example's layout wins). */
+:where(nav > a) {
+  color: inherit;
+  text-decoration: none;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.5rem;
+  min-block-size: var(--target);
+  box-sizing: border-box;
+}
+
+@media (hover: hover) {
+  :where(nav > a):hover {
+    background: var(--hover);
+  }
+}
+
+:where(nav > a[aria-current="page"]) {
+  background: var(--open-row);
+  font-weight: 600;
+}
+
+/* Plain bordered controls (zero specificity so example rules win). */
+:where(button, input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  font: inherit;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+  min-block-size: var(--target);
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: Canvas;
+  color: inherit;
+}
+
+:where(button) {
+  cursor: pointer;
+}
+
+/* Consistent keyboard focus ring across light-DOM controls and navigation links. */
+:where(nav > a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Forms are unavailable while disconnected or signed out (`:is([id], *)` beats ID-scoped `display: flex`). */
+body:has(catboat-doc:state(lost)) :where(form) {
+  visibility: hidden;
+}
+
+body:has(catboat-doc:state(out)) form:is([id], *) {
+  display: none;
+}

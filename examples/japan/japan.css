@@ -1,10 +1,8 @@
-/* Japan: live travel card decks, day timeline and interactive map over one <catboat-doc>. */
-@import "catboat/page.css";
+/* Japan: live travel card decks, day timeline and interactive map over one <catboat-doc>, over examples.css. */
+@import "../examples.css";
 
 body {
   --page: 78rem;
-  --surface: light-dark(#fff, #171a21);
-  --wash: light-dark(#f4f6f9, #1f2430);
   display: block;
   max-inline-size: var(--page);
   margin: 0 auto;
@@ -30,16 +28,11 @@ nav {
   margin: 0 0.5rem 0 0;
 }
 nav > a {
-  text-decoration: none;
-  color: inherit;
   padding: 0.35rem 0.65rem;
-  border-radius: 0.5rem;
   opacity: 0.72;
 }
 nav > a[aria-current="page"] {
   opacity: 1;
-  background: var(--wash);
-  font-weight: 600;
 }
 nav > the-members {
   margin-inline-start: auto;
@@ -137,7 +130,7 @@ body:not([data-route="decks"]) #add-deck {
   border: 0;
   border-radius: 0.5rem;
   background: var(--blue);
-  color: #fff;
+  color: Canvas;
   cursor: pointer;
   margin-inline-start: auto;
 }
@@ -558,7 +551,7 @@ a-card::part(cancel) {
 a-card::part(save) {
   background: var(--blue);
   border-color: var(--blue);
-  color: #fff;
+  color: Canvas;
 }
 a-card::part(drop) {
   margin-inline-start: auto;

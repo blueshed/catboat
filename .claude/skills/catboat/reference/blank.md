@@ -65,7 +65,7 @@ SKILL.md's steps are for an app in this repo. An assembly written through the do
 | --- | --- |
 | `northwind.migration.sql` | its run-once migration, run when approved before views and triggers: its tables, indexes and seeded rows (`insert or ignore`), so a fix written again finds them there |
 | `northwind.sql` | its views and triggers, run at every start: a view for each of its docs, their triggers, and the `instructions` doc (`doc_instructions`), what an agent at the door is told: whom it works for, and how Northwind is worked |
-| `northwind.css` | its styles, without their `@import` (blank has `page.css`) |
+| `northwind.css` | its styles, with `../examples.css` inlined via `exampleCss()` (blank already loads `catboat/page.css`) |
 | `an-order.js`, `fields.js`, `route.js` | its web components, and the scripts they import |
 | `home-page.js` | the page at `/`: its body, without `#no` or a script, drawn just before `<home-page>`, then the page's script run |
 | `customer-page.js` | the page at `/customer`, opened by a link in its address |

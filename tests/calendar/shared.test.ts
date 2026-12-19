@@ -51,6 +51,8 @@ test("shared member sees view-only/can-edit calendar badges and disabled control
   expect(part<HTMLSelectElement>(work, "colour").disabled).toBe(true);
 
   const ev = $<TheEvent>("#ev > the-event");
+  expect($("#window-pane").hidden).toBe(false);
+  expect($("#win").getAttribute("doc")).toStartWith("window/");
   expect(part<HTMLInputElement>(ev, "title").disabled).toBe(true);
   expect(part<HTMLSelectElement>(ev, "calendar").disabled).toBe(true);
   expect(part<HTMLButtonElement>(ev, "action").disabled).toBe(true);

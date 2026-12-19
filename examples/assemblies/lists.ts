@@ -2,7 +2,7 @@
 // web components (its page among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a
 // script is a module, run once what it imports from has run). `write(door)` writes it through an agent's link, as an
 // agent would: an assembly, its writer's member's alone until approved.
-import { callTool, instructions, module, page } from "./as-code.ts";
+import { callTool, exampleCss, instructions, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 /** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
@@ -22,7 +22,7 @@ export async function written() {
     "lists.migration.sql": await from("lists.tables.sql"),
     "lists.sql": await from("lists.sql"),
     "instructions.sql": instructions([["lists", words]]),
-    "lists.css": (await from("lists.css")).replace(/^@import.*$/m, "").trim(),
+    "lists.css": await exampleCss(await from("lists.css")),
   };
   for (const kind of kinds) code[`${kind}.js`] = await js(`components/${kind}.ts`);
   // the page at `/`: what lists' page holds but its line of words and who's in, which the blank page has; and its

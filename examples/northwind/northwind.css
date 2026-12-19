@@ -1,5 +1,5 @@
-/* Northwind's own things, over catboat/page.css. */
-@import "catboat/page.css";
+/* Northwind's own things, over examples.css. */
+@import "../examples.css";
 
 body {
   --page: 84rem;
@@ -48,27 +48,6 @@ nav {
 nav .brand {
   font-weight: 700;
   margin: 0 0 0.75rem;
-}
-nav > a {
-  color: inherit;
-  text-decoration: none;
-  padding: 0.3rem 0.5rem;
-  border-radius: 0.5rem;
-  min-block-size: var(--target);
-  box-sizing: border-box;
-}
-nav > a:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-@media (hover: hover) {
-  nav > a:hover {
-    background: color-mix(in srgb, currentColor 7%, transparent);
-  }
-}
-nav > a[aria-current] {
-  background: color-mix(in srgb, var(--blue) 14%, transparent);
-  font-weight: 600;
 }
 nav the-members {
   margin-block-start: 0.75rem;
@@ -147,7 +126,6 @@ catboat-doc ::part(invite) {
   background: color-mix(in srgb, var(--blue) 12%, transparent);
   border-color: color-mix(in srgb, var(--blue) 40%, transparent);
 }
-main form button:focus-visible,
 catboat-doc ::part(input):focus-visible,
 catboat-doc ::part(choice):focus-visible,
 catboat-doc ::part(add):focus-visible,
@@ -155,8 +133,7 @@ catboat-doc ::part(qty):focus-visible,
 catboat-doc ::part(discount):focus-visible,
 catboat-doc ::part(ship):focus-visible,
 catboat-doc ::part(copy):focus-visible,
-catboat-doc ::part(invite):focus-visible,
-main form input:focus-visible {
+catboat-doc ::part(invite):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
@@ -171,10 +148,6 @@ catboat-doc ::part(discount):read-only {
   color: inherit;
   appearance: none;
   background-image: none;
-}
-body:has(catboat-doc:state(lost)) main form,
-body:has(catboat-doc:state(out)) main form {
-  visibility: hidden;
 }
 
 /* A row among others: what it is, and under it what's said of it; beside them what it comes to, and how it
