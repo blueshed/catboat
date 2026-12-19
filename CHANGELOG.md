@@ -6,6 +6,8 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-19
+
 - **Door-instruction audit fixes and closed-todo sweep (`.claude/skills/catboat/reference/{query,elements,page-and-routes}.md`, `src/assemblies.md`, `todo.jsonl`, `docs/archive/todo-closed.jsonl`):**
   Synced `query.md` (`catboat_auth`, `catboat_undo`, `doc_undo`, and `data-<field>` attribute mapping), replaced repo
   filenames in `elements.md` with served reference names (`patterns`, `page`), noted `<the-undo>` (`#undo`) in
