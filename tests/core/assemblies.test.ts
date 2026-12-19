@@ -93,6 +93,9 @@ test("approving is a person's, of the draft shown; then every page has it", asyn
     "another assembly has been approved since it was shown: look at it again",
   );
 
+  // draft 3 on the same version was edited, so approving requires previewing it first (todo 299)
+  expect(no(() => s.write(2, edit(1, approve(3, 0))))).toBe("it has been edited: preview it before approving");
+  db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (1, 2, 3, 0)`);
   s.write(2, edit(1, approve(3, 0)));
   await settled();
   expect(read(1, "code").filter((t) => t.code)).toEqual([{ key: "page.css", code: "<p>hello</p>" }]);
@@ -326,6 +329,13 @@ test("review 010: approving one assembly tries the others again; a comment at th
   expect(last().tested).toBe("It fails on a copy of the store: c2.migration.sql: table clash already exists");
   s.write(1, edit(second, { code: { "c2.migration.sql": null } }));
   await settled();
+  expect(no(() => s.write(1, edit(last().key, approve(2, last().version))))).toBe(
+    "it has been edited: preview it before approving",
+  );
+  db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (?, 1, 2, ?)`, [
+    last().key,
+    last().version,
+  ]);
   s.write(1, edit(last().key, approve(2, last().version)));
   await settled();
   s.write(1, assembly({ "c3.sql": "create view v_c3 as select 1;" }));
@@ -550,6 +560,19 @@ test("review 016: a doc said alone takes no write under another name; an assembl
   db.run(`update catboat_assembly set against = (select max(version) from catboat_assembly) where id = ?`, [id]);
   expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe(
     "it is being tested on a copy of the store: look again in a moment",
+  );
+  // edited draft (draft > 1) still reports pending and failed trial refusals before requiring a preview (todo 299)
+  db.run(`update catboat_assembly set draft = 2 where id = ?`, [id]);
+  expect(no(() => s.write(1, edit(id, approve(2, last().version))))).toBe(
+    "it is being tested on a copy of the store: look again in a moment",
+  );
+  db.run(`update catboat_assembly set tested = 'It failed', fails = 1 where id = ?`, [id]);
+  expect(no(() => s.write(1, edit(id, approve(2, last().version))))).toBe(
+    "it failed on a copy of the store: it is written again first",
+  );
+  db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [id]);
+  expect(no(() => s.write(1, edit(id, approve(2, last().version))))).toBe(
+    "it has been edited: preview it before approving",
   );
   db.run(`delete from catboat_assembly where id = ?`, [id]);
 });

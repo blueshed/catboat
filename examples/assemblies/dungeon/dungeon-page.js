@@ -34,9 +34,9 @@ define(
   "dungeon-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
       const $ = (id) => document.getElementById(id);
       const board = $("board");
       /** My hero does what a step that way means: strikes a monster, helps a fallen friend up, opens a door or a

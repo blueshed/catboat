@@ -145,6 +145,8 @@ function importMapFor(origin: string) {
   return { json, hash: sha256Base64(json) };
 }
 
+/** Wait this long for the preview frame to report `ran` before closing it and offering Preview again (todo 315). */
+const START_MS = 10_000;
 let drawSeq = 0;
 
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
@@ -165,6 +167,8 @@ export class AnAssembly extends Thing {
   #waiting = false;
   /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
   #drawnLoad = false;
+  /** Startup timer waiting for the preview frame to report `ran` (todo 315). */
+  #startTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     super(display);
@@ -240,9 +244,9 @@ export class AnAssembly extends Thing {
     this.$("tested").textContent = this.field("tested") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
-    // pending, failed, or behind without a preview on the current version can't be approved from the list (todo 258; review 056)
+    // pending, failed, or behind/edited without a preview on the current version can't be approved from the list (todos 258, 299; review 056)
     this.#approves[0]!.disabled =
-      this.field("tested") == null || this.yes("fails") || (this.#behind() && !this.#seen());
+      this.field("tested") == null || this.yes("fails") || (this.#needsPreview() && !this.#seen());
   }
   /** This assembly's numeric key. */
   #key() {
@@ -257,6 +261,10 @@ export class AnAssembly extends Thing {
   #behind() {
     return this.number("against") !== this.#now();
   }
+  /** Whether approval requires previewing this draft on the app as it is (moved on, or edited past draft 1). */
+  #needsPreview() {
+    return this.#behind() || Number(this.field("draft")) > 1;
+  }
   #seen() {
     return this.number("seen") === this.#now();
   }
@@ -264,7 +272,13 @@ export class AnAssembly extends Thing {
    * one who asks has tried it, as against its having run on a copy. */
   #version() {
     const seen = this.#seen() ? "You have tried it on the app as it is." : "";
-    if (!this.#behind()) return seen;
+    if (!this.#behind())
+      return (
+        seen ||
+        (this.field("tested") != null && !this.yes("fails") && Number(this.field("draft")) > 1
+          ? "Edited — preview before approving."
+          : "")
+      );
     const changed = this.field("changed");
     const against = this.number("against");
     return [
@@ -287,7 +301,9 @@ export class AnAssembly extends Thing {
     // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
     // that is no longer, it is not heard
     if (Array.isArray(e.data?.ran) && shown.version === this.#now()) {
+      this.#stopStart();
       const fails = e.data.ran.length > 0;
+      this.#approves[1]!.disabled = fails;
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
       this.$("ran").textContent = [
         fails ? `It fails: ${e.data.ran.join("; ")}` : "It runs on the page",
@@ -327,8 +343,15 @@ export class AnAssembly extends Thing {
     if (!id) this.#shut();
   }
 
+  /** Cancel the frame startup timer if one is pending. */
+  #stopStart() {
+    clearTimeout(this.#startTimer);
+    this.#startTimer = undefined;
+  }
+
   /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
   #clearFrame() {
+    this.#stopStart();
     this.#trial("");
     this.#shown = undefined;
     this.#drawnLoad = false;
@@ -369,6 +392,7 @@ export class AnAssembly extends Thing {
       this.$("ran").setAttribute("part", "ran fails");
       return;
     }
+    this.#stopStart();
     this.#waiting = false;
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
@@ -396,11 +420,19 @@ export class AnAssembly extends Thing {
       `<header class="shell"><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
       `<p id="no" role="status"></p>` +
       `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`;
-    this.#approves[1]!.disabled = false;
+    this.#approves[1]!.disabled = true;
+    this.#startTimer = setTimeout(() => {
+      this.#clearFrame();
+      this.#approves[1]!.disabled = true;
+      this.$("ran").textContent = "Preview did not start.";
+      this.$("ran").setAttribute("part", "ran fails");
+      this.$("again").hidden = false;
+    }, START_MS);
   }
   /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
    * Previewed again, it is drawn anew, from a copy of the app as it is. */
   #gone() {
+    this.#stopStart();
     this.#trial("");
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent =
@@ -411,6 +443,8 @@ export class AnAssembly extends Thing {
   /** The preview's copy ended (todo 301, review 065 finding 6): show the server's reason (or the fallback when
    * caught client-side) and offer a fresh preview from live. */
   #expired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
+    this.#stopStart();
+    this.#shown = undefined;
     this.#trial("");
     this.#approves[1]!.disabled = true;
     this.$("ran").textContent = words;

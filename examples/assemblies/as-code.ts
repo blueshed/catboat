@@ -16,9 +16,9 @@ export const module = (ts: string) =>
     .replace(/(["'])\.\/(?:components\/)?([a-z-]+)\.ts\1/g, `"./$2.js"`)
     .trim();
 
-/** A page's web component: the html it holds, drawn before it as the body's own (where the page's stylesheet lays it
- * out, as it does any catboat page's), and then its script, run once it is drawn. What the script imports stays at
- * the top, as a web component's imports are. */
+/** A page's web component: the html it holds, drawn inside itself (which carries `display: contents`, so the page's
+ * stylesheet lays it out as it does any catboat page's), and then its script, run once it is drawn. What the script
+ * imports stays at the top, as a web component's imports are. */
 export function page(tag: string, html: string, js = "") {
   // an import is hoisted whole, though it is said over many lines (a word after it, as `// needed`, is left out)
   const imports = (js.match(IMPORT) ?? []).map((i) => i.replace(/[ \t]*\/\/[^\n]*$/, ""));
@@ -33,9 +33,9 @@ export function page(tag: string, html: string, js = "") {
     `const HTML = \`${text}\`;`,
     `_define("${tag}", class extends HTMLElement {`,
     `  connectedCallback() {`,
-    `    if (this.drawn) return;`,
-    `    this.drawn = true;`,
-    `    this.insertAdjacentHTML("beforebegin", HTML);`,
+    `    this.setAttribute("data-catboat-page", "");`,
+    `    if (this.firstChild) return;`,
+    `    this.innerHTML = HTML;`,
     ...(body ? [body] : []),
     `  }`,
     `});`,

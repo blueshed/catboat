@@ -28,14 +28,22 @@ body {
   gap: 2rem;
   overflow-wrap: break-word;
 }
-body > * {
+body > *,
+body > [data-catboat-page] > * {
   min-inline-size: 0;
+}
+body > [data-catboat-page] {
+  display: contents;
 }
 nav {
   container: nav / inline-size;
 }
 main {
   container: main / inline-size;
+}
+/* A detail place with nothing open stays away; one without a doc (a clock) stays. */
+main:where(:has(catboat-doc):not(:has(catboat-doc[doc]:not([doc=""])))) {
+  display: none;
 }
 /* The way back from a place to the places: there only when the page shows one thing at a time. */
 .back {
@@ -61,14 +69,15 @@ main {
   }
   /* One thing at a time: with a place open, the places and who's in step aside, and the way back to them
      is at its head. */
-  body:has(> main:not([hidden])) > nav {
+  body:where(:has(main catboat-doc[doc]:not([doc=""]))) > nav,
+  body:where(:has(main catboat-doc[doc]:not([doc=""]))) > [data-catboat-page] > nav {
     display: none;
   }
   .back {
     display: flex;
   }
   /* What you write there keeps to the foot of the screen, under the thumb, and the line of words above it. */
-  main:not([hidden]) {
+  main:where(:has(catboat-doc[doc]:not([doc=""]))) {
     display: flex;
     flex-direction: column;
     min-block-size: calc(100dvh - 1.75rem - env(safe-area-inset-bottom, 0px));
@@ -83,16 +92,18 @@ main {
     box-shadow: 0 0.75rem 0 0.75rem Canvas;
   }
   /* the field is the foot of the page; the line of words goes to its head, clear of the field and the thumb */
-  body:has(> main:not([hidden]) > :is(input, form)) {
+  body:where(:has(main > :is(input, form)):has(main catboat-doc[doc]:not([doc=""]))) {
     padding-block-end: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   }
-  body:has(> main:not([hidden]) > :is(input, form)) #no {
+  body:where(:has(main > :is(input, form)):has(main catboat-doc[doc]:not([doc=""]))) #no {
     top: calc(0.75rem + env(safe-area-inset-top, 0px));
     bottom: auto;
   }
 }
 body > * > input,
-body > * > form > input {
+body > [data-catboat-page] > * > input,
+body > * > form > input,
+body > [data-catboat-page] > * > form > input {
   font: inherit;
   inline-size: 100%;
   box-sizing: border-box;

@@ -1,6 +1,6 @@
 // The page's words (`catboat/said`): a refusal on its one line until something is written; a notice at its top,
 // heard as it is said, and gone once its animation ends.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 
 import { enter, leave } from "../dom.ts";
 
@@ -46,15 +46,18 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
 test("an empty notice says nothing; one with no animation to end is gone as long after (review 024)", async () => {
   const { notice } = await import("catboat/said");
   const at = document.getElementById("said")!;
-  notice("Items go in aisles");
-  notice("");
-  expect(at.innerHTML).toBe("<p>Items go in aisles</p>");
-  // this page has no catboat/page.css, so no animation: it is taken away after the animation's six seconds
-  const later = spyOn(globalThis, "setTimeout");
-  notice("Orders ring in");
-  const [[gone, after]] = later.mock.calls as unknown as [[() => void, number]];
-  later.mockRestore();
-  expect(after).toBe(6000);
-  gone();
-  expect(at.innerHTML).toBe("");
+  jest.useFakeTimers();
+  try {
+    notice("Items go in aisles");
+    notice("");
+    expect(at.innerHTML).toBe("<p>Items go in aisles</p>");
+    // this page has no catboat/page.css, so no animation: it is taken away after the animation's six seconds
+    notice("Orders ring in");
+    jest.advanceTimersByTime(5999);
+    expect(at.innerHTML).toBe("<p>Orders ring in</p>");
+    jest.advanceTimersByTime(1);
+    expect(at.innerHTML).toBe("");
+  } finally {
+    jest.useRealTimers();
+  }
 });

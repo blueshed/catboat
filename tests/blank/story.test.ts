@@ -313,14 +313,14 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(rewritten["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
   // the page's tasks run once approved: then the open task says nothing is open
   await until(
-    () => !$("#assemblies > an-assembly") && $("#the-task")?.getAttribute("doc") === "",
+    () => !$("#assemblies > an-assembly") && $("#the-task") && !$("#the-task")!.hasAttribute("doc"),
     "tasks, approved, and run",
   );
   expect(await agent("read_instructions", {})).toContain("Tasks, kept to be done again");
   // lists and tasks share the column; with nothing open, the wall stands beside it
   expect([...$("nav").querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
   location.hash = "";
-  await until(() => $<HTMLElement>("#list").parentElement!.hidden, "nothing open");
+  await until(() => !$("#list").hasAttribute("doc"), "nothing open");
   type($<HTMLInputElement>("#new-task"), "Cup of tea");
   await until(() => $("#tasks > a-task") && $("#wall-tasks > a-task"), "the task, in the column and on the wall");
   expect(part($("#wall-tasks > a-task"), "now").textContent).toBe("No steps yet");

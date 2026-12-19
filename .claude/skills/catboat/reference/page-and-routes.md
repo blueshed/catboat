@@ -12,7 +12,7 @@ In catboat's repository, shown working in `examples/northwind/index.html`, `exam
 
 ## The page
 
-Grown from blank, the page is what `home-page.js` renders just before `<home-page>`, as the body's own, and
+Grown from blank, the page is what `home-page.js` renders inside `<home-page>` (with `display: contents`), and
 `<catboat-doc>`, `<the-members>`, `#no` and `page.css` are there already: no `index.html`, no script of its own, and
 no `@import`. What follows is that page's body.
 
@@ -92,7 +92,8 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
 
 - `catboat/page.css` defines custom properties `--line`, `--blue`, `--target`, `--open-row`, and member hues
   `--m1`–`--m6` (setting `--hue` on any element with `data-colour="1"`–`"6"`). It lays each direct child of
-  `catboat-doc` (and nested `[key]`) out as a padded flex row, treats `main:not([hidden])` as an open detail pane
+  `catboat-doc` (and nested `[key]`) out as a padded flex row, hides `main:has(catboat-doc)` when no `<catboat-doc>` in
+  it has a non-empty `doc`, and treats `main:has(catboat-doc[doc]:not([doc=""]))` as an open detail pane
   on a phone (hiding `nav`, showing `.back`, and sticking `main > :is(input, form):first-of-type` to the foot).
 - A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
   corner at top right (`#assemblies-btn`, `#trail-btn`): leave it room.
@@ -107,11 +108,11 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
   `body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses { display: none; }`. The trigger still refuses
   the rest. A page grown from blank does the same: members are in its light DOM, and in Preview too. A control on a
   thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
-- A field in the page (`body > * > form > input`) has page.css's look; one in a thing's display starts plain, as the words
+- A field in the page (`body > * > form > input`, or inside a `display: contents` page element) has page.css's look; one in a thing's display starts plain, as the words
   it is, and is the app's to style by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
-  page's own look is said where its element is, `:root:has(customer-page) { … }`: the page renders before its element,
-  so nothing is inside it.
+  page's own look is said where its element is, `:root:has(customer-page) { … }` (the page renders inside its element
+  with `display: contents`).
 - Mark UI state on a thing with a class (`.selected`, `.picked`) or a non-`data-*` attribute (`aria-current`), or a
   style rule where it may not be rendered yet, as the router marks the open row. Server fields own all `data-*` attributes
   and leave non-`data-*` attributes untouched.

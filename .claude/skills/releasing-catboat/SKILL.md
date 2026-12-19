@@ -12,15 +12,16 @@ which are done and which are left, and ask for the next by name. Nothing is serv
 2. **Pushed**: `main` and its tag.
 3. **The template**, `blueshed/blank`, moved to it: every Railway deploy made from the template is told.
 
-What a version is, its CHANGELOG and its tag, is [CLAUDE.md](../../../CLAUDE.md)'s; how the template is made and what a
-visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the order, and what to check at each.
+What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` archive rules are
+[CLAUDE.md](../../../CLAUDE.md)'s; how the template is made and what a visitor walks is
+[docs/create.md](../../../docs/create.md)'s. This says the order, and what to check at each.
 
 ## Before
 
 - The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
   macOS's, and a test can pass on one alone.
-- `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` is mended or made a todo, and the
-  CHANGELOG says which.
+- `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` (and `feedback/archive/`) is mended or
+  made a todo, and the CHANGELOG says which.
 - What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
   its review, not patched after it. Mends since the review are small and said in the CHANGELOG; anything larger
   waits for another review. If a review is still to come, say so, and wait.
@@ -41,6 +42,8 @@ visitor walks is [docs/create.md](../../../docs/create.md)'s. This says the orde
 
 - `CHANGELOG.md`: a heading `## [<n>] - <date>` under `## [Unreleased]`, so the lines below it are the version's,
   and `## [Unreleased]` is left empty.
+- `todo.jsonl`: sweep any `fixed` todos into `docs/archive/todo-closed.jsonl` (per CLAUDE.md's continuous-numbering
+  rule), and run `bun run phases` if any `open` todo changed.
 - `package.json`: `"version": "<n>"`.
 - `docs/create.md`: every `v<old>` becomes `v<n>` (three: the pin `catboat#v<n>`, and the checklist's tag and pin).
 - `bun run verify` passes.

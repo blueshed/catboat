@@ -35,7 +35,7 @@ Copy this and tick it as you go:
 - [ ] 2. Read README.md, docs/spec.md, CLAUDE.md, todo.jsonl and the last review first
 - [ ] 3. Each finding checked against the code, with file:line
 - [ ] 4. Each claim of cost measured (a script, named) or marked [reasoned]
-- [ ] 5. Written as feedback/NNN-<commit>.md (next number), naming who wrote it and the commit
+- [ ] 5. Written as feedback/NNN-<commit>.md (next number across feedback/ and feedback/archive/, per CLAUDE.md), naming who wrote it and the commit
 - [ ] 6. Each finding that isn't mended named as a todo (an open one, or the next number), with its `phase`
 ```
 

@@ -25,9 +25,10 @@ const stands = (doc: string | Element) => {
 };
 const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("data-name") ?? t.getAttribute("data-text")}`);
-/** The delays the page asked to wait, and each wait's end, held until the test runs it. */
-const waits: { ms: number; run: () => void }[] = [];
-let waiting: ReturnType<typeof spyOn> | undefined;
+const closed = (ws: WebSocket) =>
+  ws.readyState === WebSocket.CLOSED
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => ws.addEventListener("close", () => resolve(), { once: true }));
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
@@ -38,38 +39,49 @@ beforeAll(async () => {
   addEventListener("no", (e) => ($("#no").textContent = (e as CustomEvent).detail));
 });
 afterAll(async () => {
+  jest.useRealTimers();
   await leave();
   server.stop(true);
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("with no server to be had, the page says it's lost, and tries again more slowly each time", async () => {
-  waiting = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms: number) =>
-    waits.push({ ms, run })) as never);
-  browser.link = "foo";
-  browser.down = true;
-  await import("catboat/doc");
-  expect(stands("#lists")).toBe(""); // not yet tried
-  // a write made before the first socket is in waits for it; that try lost, it is refused then, not when a socket
-  // comes, and never sent late (todos 114, 127)
-  const early = $<CatboatDoc>("#list").write("an-item", null, { text: "early" });
-  await until(() => waits.length === 1, "the first try to end");
-  expect(await early).toBe("That wasn’t sent: try again in a moment.");
-  expect(said()).toBe("That wasn’t sent: try again in a moment.");
-  $("#no").textContent = "";
-  // lost: nothing in a doc can be used, and nothing is said in words (the stylesheet says it)
-  expect([stands("#lists"), stands("#members"), stands("#list"), said()]).toEqual(["lost!", "lost!", "lost!", ""]);
-  waits[0]!.run();
-  await until(() => waits.length === 2, "the second try to end");
-  waits[1]!.run();
-  await until(() => waits.length === 3, "the third try to end");
-  expect(waits.map((w) => w.ms)).toEqual([1000, 2000, 4000]);
-});
-
-test("the server back, it opens what the page names, and draws each thing", async () => {
-  browser.down = false;
-  waits[2]!.run();
-  waiting!.mockRestore();
+test("with no server to be had, the page says it's lost, tries again more slowly each time, and recovers when it's back", async () => {
+  jest.useFakeTimers();
+  try {
+    browser.link = "foo";
+    browser.down = true;
+    await import("catboat/doc");
+    expect(stands("#lists")).toBe(""); // not yet tried
+    const first = closed(sockets[0]!);
+    // a write made before the first socket is in waits for it; that try lost, it is refused then, not when a socket
+    // comes, and never sent late (todos 114, 127)
+    const early = $<CatboatDoc>("#list").write("an-item", null, { text: "early" });
+    await first;
+    expect(await early).toBe("That wasn’t sent: try again in a moment.");
+    expect(said()).toBe("That wasn’t sent: try again in a moment.");
+    $("#no").textContent = "";
+    // lost: nothing in a doc can be used, and nothing is said in words (the stylesheet says it)
+    expect([stands("#lists"), stands("#members"), stands("#list"), said()]).toEqual(["lost!", "lost!", "lost!", ""]);
+    // backoff doubles each time: 1000ms, 2000ms, 4000ms
+    jest.advanceTimersByTime(999);
+    expect(sockets.length).toBe(1);
+    jest.advanceTimersByTime(1);
+    expect(sockets.length).toBe(2);
+    await closed(sockets[1]!);
+    jest.advanceTimersByTime(1999);
+    expect(sockets.length).toBe(2);
+    jest.advanceTimersByTime(1);
+    expect(sockets.length).toBe(3);
+    await closed(sockets[2]!);
+    jest.advanceTimersByTime(3999);
+    expect(sockets.length).toBe(3);
+    // the server back, the 4th try opens what the page names and draws each thing
+    browser.down = false;
+    jest.advanceTimersByTime(1);
+    expect(sockets.length).toBe(4);
+  } finally {
+    jest.useRealTimers();
+  }
   await until(() => $("#members > a-member"), "the first member");
   expect(things("#members")).toEqual(["a-member:Root"]);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);

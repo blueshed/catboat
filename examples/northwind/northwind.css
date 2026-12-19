@@ -362,7 +362,7 @@ body.customer {
 @media (max-width: 42rem) {
   /* the name and who I am across the top, then every way to go, seen at once: two even rows of three */
   body > nav,
-  body:has(> main:not([hidden])) > nav {
+  body > [data-catboat-page] > nav {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: center;
@@ -385,7 +385,7 @@ body.customer {
     justify-content: center;
     white-space: nowrap;
   }
-  main:not([hidden]) {
+  main {
     display: block;
     min-block-size: 0;
   }

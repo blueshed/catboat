@@ -6,9 +6,9 @@ define(
   "inbox-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
       const $ = (id) => document.getElementById(id);
       // who a letter can go to: who's in, as the page's corner has them, but me and the agents
       $("to").addEventListener("focus", () =>

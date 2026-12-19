@@ -177,6 +177,52 @@ function linkTables(on: Database) {
   return [...found];
 }
 
+/** Verify an existing store's live `sealed.*` tokens before any rename, remake, or encryption mutates it. */
+function checkSealed(on: Database, sealed: boolean) {
+  const hasLink = !!on.query(`select 1 from sqlite_master where type = 'view' and name = 'link'`).get();
+  // When an earlier migration (such as assemblies() upgrading a 0.3.16 store) already dropped the `link` view,
+  // inspect tables carrying a `token` column directly so a missing or wrong LINK_KEY is still caught before rename.
+  const tables = hasLink
+    ? linkTables(on)
+    : on
+        .query<{ name: string }, []>(
+          `select name from main.sqlite_master where type = 'table' and name not glob 'sqlite_*'`,
+        )
+        .all()
+        .map((r) => r.name)
+        .filter(
+          (name) => !["catboat_session", "member_session"].includes(name.toLowerCase()) && has(on, name, "token"),
+        );
+  let lost = 0;
+  for (const tbl of tables) {
+    const q = `"${tbl.replaceAll('"', '""')}"`;
+    const low = tbl.toLowerCase();
+    const isMember = low === "catboat_link" || low === "member_link";
+    const live = has(on, tbl, "until") ? ` and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))` : "";
+    const exposed = hasLink && !isMember ? ` and token in (select token from link)` : "";
+    const scope = `token like 'sealed.%'${live}${exposed}`;
+    if (!sealed) {
+      if (on.query(`select 1 from ${q} where ${scope}`).get())
+        throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
+      continue;
+    }
+    // the first member's own is rewritten from ROOT_TOKEN at every start, whatever encrypted the last
+    const own =
+      low === "catboat_link"
+        ? ` and not (member = 1 and label is null)`
+        : low === "member_link"
+          ? ` and not (who = 1 and label is null)`
+          : "";
+    lost += on
+      .query<{ n: number }, []>(`select count(*) n from ${q} where ${scope}${own} and decrypt(token) is null`)
+      .get()!.n;
+  }
+  if (lost)
+    throw new Error(
+      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`,
+    );
+}
+
 /** Enforce encryption on every table whose `token` column is exposed by `link`, using temp triggers so unencrypted
  * databases stay plain SQLite with no custom functions in `sqlite_master`. */
 export function enforceEncrypted(on: Database) {
@@ -223,6 +269,9 @@ export type SQL = string | ((on: Database) => string);
 export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, secret ?? "");
+  // Refuse a missing or wrong LINK_KEY before any step renames tables, remakes views, or encrypts plaintext rows
+  // (review 072, finding 1).
+  checkSealed(db, sealed);
   // with no secret said the SQL is as it reads without `encrypt` and `decrypt`: plain SQLite
   const said_ = (text: string) => (sealed ? text : plain(text));
   const step = forward(db);
@@ -324,30 +373,15 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
 
   // A link is what the `link` view says opens something: a member's, or one of the app's own (a customer's). With a
   // secret said, each is encrypted where it stands, a table's `token`, so it opens what it did: at the first start, or
-  // whenever a secret is first said. With none, links are kept as they are; but a store whose links were encrypted
-  // opens nothing without its secret, and says so
-  if (!sealed) {
-    if (db.query(`select 1 from link where token like 'sealed.%'`).get())
-      throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
-  } else
+  // whenever a secret is first said. With none, links are kept as they are; missing or wrong secrets were already
+  // refused before any migration ran.
+  if (sealed)
     for (const name of linkTables(db))
       // every member's link, ended or not (one given back its days opens again); an app's own, those it says
       db.run(
         `update "${name}" set token = encrypt(token) where token not like 'sealed.%'` +
           (name === "catboat_link" ? "" : ` and token in (select token from link)`),
       );
-  // (the first member's own is said anew at every start, whatever encrypted the last)
-  const lost = !sealed
-    ? 0
-    : db
-        .query<{ n: number }, []>(
-          `select count(*) n from link where decrypt(token) is null and not (who = 1 and agent = 0)`,
-        )
-        .get()!.n;
-  if (lost)
-    throw new Error(
-      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`,
-    );
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
   // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere, as a replaced link does

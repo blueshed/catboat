@@ -2,7 +2,7 @@
 // (default `name` and custom key/blank), link copying (default and custom label), and confirmation dialogs
 // (on × deletion and on a custom trigger/write), and asking by a second tap; drawn once for all that changes together, a field someone is in
 // left as they have it, and a whole number written.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 
 import { drawn, enter, leave, part, type, until } from "../dom.ts";
 
@@ -201,43 +201,45 @@ test("asked by a second tap: the first says what it asks, and leaving it, Escape
   const as = (b: HTMLElement) => [b.textContent, b.getAttribute("part"), b.getAttribute("aria-label")];
   // a × saying what it asks is asked so, and says it aloud too; a button with no label of its own gets none
   expect([drop.dataset.sure, as(drop)]).toEqual(["Remove?", ["×", "does drop", "Remove"]]);
-  const waits: (() => void)[] = [];
-  const waiting = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
-    return waits.push(run);
-  }) as unknown as typeof setTimeout);
-  drop.click();
-  expect([as(drop), asked]).toEqual([["Remove?", "does drop armed", "Remove?"], []]);
-  drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-  expect(as(drop)[0]).toBe("Remove?");
-  // Escape answers no to it alone: what it is in (a panel, a dialog) isn't closed by that Escape, and is by the next,
-  // which is no longer its own (review 067, finding 4)
-  const escape = () => new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
-  const [first, second] = [escape(), escape()];
-  drop.dispatchEvent(first);
-  expect([as(drop), asked, first.defaultPrevented]).toEqual([["×", "does drop", "Remove"], [], true]);
-  drop.dispatchEvent(second);
-  expect(second.defaultPrevented).toBe(false);
-  reset.click();
-  expect(as(reset)).toEqual(["Reset?", "does reset armed", null]);
-  reset.dispatchEvent(new FocusEvent("blur"));
-  expect(as(reset)).toEqual(["Reset", "does reset", null]);
-  // left alone, it is put back when the wait is up; a wait or a blur once it's back changes nothing
-  reset.click();
-  waits.at(-1)!();
-  reset.dispatchEvent(new FocusEvent("blur"));
-  reset.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect([as(reset), asked]).toEqual([["Reset", "does reset", null], []]);
-  // tapped twice, it asks, and is as it was
-  reset.click();
-  reset.click();
-  drop.click();
-  drop.click();
-  expect([as(reset), as(drop), asked.splice(0)]).toEqual([
-    ["Reset", "does reset", null],
-    ["×", "does drop", "Remove"],
-    [{ reset: 1 }, null],
-  ]);
-  waiting.mockRestore();
+  jest.useFakeTimers();
+  try {
+    drop.click();
+    expect([as(drop), asked]).toEqual([["Remove?", "does drop armed", "Remove?"], []]);
+    drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(as(drop)[0]).toBe("Remove?");
+    // Escape answers no to it alone: what it is in (a panel, a dialog) isn't closed by that Escape, and is by the next,
+    // which is no longer its own (review 067, finding 4)
+    const escape = () => new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    const [first, second] = [escape(), escape()];
+    drop.dispatchEvent(first);
+    expect([as(drop), asked, first.defaultPrevented]).toEqual([["×", "does drop", "Remove"], [], true]);
+    drop.dispatchEvent(second);
+    expect(second.defaultPrevented).toBe(false);
+    reset.click();
+    expect(as(reset)).toEqual(["Reset?", "does reset armed", null]);
+    reset.dispatchEvent(new FocusEvent("blur"));
+    expect(as(reset)).toEqual(["Reset", "does reset", null]);
+    // left alone, it is put back when the wait is up; a wait or a blur once it's back changes nothing
+    reset.click();
+    jest.advanceTimersByTime(2999);
+    expect(as(reset)).toEqual(["Reset?", "does reset armed", null]);
+    jest.advanceTimersByTime(1);
+    reset.dispatchEvent(new FocusEvent("blur"));
+    reset.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect([as(reset), asked]).toEqual([["Reset", "does reset", null], []]);
+    // tapped twice, it asks, and is as it was
+    reset.click();
+    reset.click();
+    drop.click();
+    drop.click();
+    expect([as(reset), as(drop), asked.splice(0)]).toEqual([
+      ["Reset", "does reset", null],
+      ["×", "does drop", "Remove"],
+      [{ reset: 1 }, null],
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("it is drawn once for all that changes together, and a field someone is in is theirs until they leave it", async () => {

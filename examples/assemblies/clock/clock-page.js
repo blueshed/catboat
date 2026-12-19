@@ -5,9 +5,9 @@ define(
   "clock-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
     }
   },
 );

@@ -67,7 +67,7 @@ SKILL.md's steps are for an app in this repo. An assembly written through the MC
 | `northwind.sql` | its views and triggers, run at every start: a view for each of its docs, their triggers, and the `instructions` doc (`doc_instructions`), what an agent at the MCP endpoint is told: whom it works for, and how Northwind is worked |
 | `northwind.css` | its styles, with `../examples.css` inlined via `exampleCss()` (blank already loads `catboat/page.css`) |
 | `an-order.js`, `fields.js`, `route.js` | its web components, and the scripts they import |
-| `home-page.js` | the page at `/`: its body, without `#no` or a script, rendered just before `<home-page>`, then the page's script run |
+| `home-page.js` | the page at `/`: its body, without `#no` or a script, rendered inside `<home-page>`, then the page's script run |
 | `customer-page.js` | the page at `/customer`, opened by a guest link in its address |
 | `customer.css` | that page's own look, said where its element is (`:root:has(customer-page) { … }`) |
 

@@ -554,7 +554,7 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   const $ = (q: string) => document.querySelector(q) as HTMLElement;
   await until(() => document.querySelectorAll("#list > a-room").length === 2, "the rooms");
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
-  expect(($("#room") as HTMLElement).hidden).toBe(true);
+  expect($("#here").hasAttribute("doc")).toBe(false);
   const kitchen = $(`#list > a-room[key="1"]`);
   expect(part(kitchen, "join").textContent).toBe("Leave");
   expect(part<HTMLAnchorElement>(kitchen, "open").getAttribute("href")).toBe("#/room/1");
@@ -565,7 +565,7 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   await until(() => kitchen.getAttribute("data-in") === "1", "in again");
   location.hash = "#/room/1";
   await until(() => $("#here > the-room"), "the kitchen open");
-  expect($("#room").hidden).toBe(false);
+  expect($("#here").getAttribute("doc")).toBe("room/1");
   expect(part($("#here > the-room"), "words").textContent).toBe("Kitchen");
   type($("#say") as HTMLInputElement, "Who's cooking?");
   const said = () =>

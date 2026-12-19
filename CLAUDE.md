@@ -32,9 +32,10 @@ nothing else, in JavaScript, and say what the repository holds as its.
   moved to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the highest in either file. What is
   deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
   `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
-- **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered in the order
-  reviews are written, naming who wrote it and the commit it reviewed. What it found is mended or made a todo,
-  and the CHANGELOG says which. How to review is the `reviewing-catboat` skill
+- **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
+  `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming
+  who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which. Older
+  reviews may be moved into `feedback/archive/` (flat). How to review is the `reviewing-catboat` skill
   (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **What is written down is about the code, not the conversation.** Commit messages, the CHANGELOG, docs, todos

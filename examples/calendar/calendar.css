@@ -787,6 +787,23 @@ a-share::part(role) {
 }
 
 @media (max-width: 42rem) {
+  body > nav,
+  body > [data-catboat-page] > nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+  }
+  nav .brand {
+    margin: 0 auto 0 0;
+  }
+  nav a {
+    margin-block-end: 0;
+  }
+  main {
+    display: block;
+    min-block-size: 0;
+  }
   body[data-route="event"] main {
     grid-template-columns: minmax(0, 1fr);
   }

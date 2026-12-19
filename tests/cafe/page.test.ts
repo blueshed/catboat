@@ -115,7 +115,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   ]);
   location.hash = part<HTMLAnchorElement>(row, "open").hash;
   await until(() => $("#order > the-order"), "open order");
-  expect([$("#order-pane").hidden, marked(row)]).toEqual([false, true]);
+  expect([$("#order").getAttribute("doc"), marked(row)]).toEqual(["order/1", true]);
 
   // Clicking dish in menu adds a line to the open order (cross-doc POS wiring)
   part($("#menu > a-dish"), "words").click();
@@ -212,7 +212,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   await until(() => order2.getAttribute("data-status") === "void", "Order #2 voided");
   // Leaving the hash hides the order pane
   location.hash = "";
-  await until(() => $("#order-pane").hidden, "order pane hidden");
+  await until(() => !$("#order").hasAttribute("doc"), "order pane closed");
 });
 
 test("staff and agent links: invite, rename, replace link, and remove both ask in <dialog>", async () => {

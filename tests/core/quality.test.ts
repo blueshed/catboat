@@ -60,6 +60,28 @@ test("every example and assembly CSS file resolves all fallback-free var(--*) cu
   expect(missing).toEqual([]);
 });
 
+test("no source or example stylesheet nests :has() inside :has()", async () => {
+  const nested: string[] = [];
+  for (const rel of [...new Glob("{src,examples}/**/*.css").scanSync(ROOT)].sort()) {
+    const css = (await Bun.file(`${ROOT}${rel}`).text())
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+    for (let i = css.indexOf(":has("); i !== -1; i = css.indexOf(":has(", i + 5)) {
+      let depth = 1;
+      for (let j = i + 5; j < css.length && depth > 0; j++) {
+        const ch = css[j]!;
+        if (ch === "(") depth++;
+        else if (ch === ")") depth--;
+        else if (ch === ":" && css.startsWith(":has(", j)) {
+          nested.push(`${rel}: nested :has() near offset ${j}`);
+          break;
+        }
+      }
+    }
+  }
+  expect(nested).toEqual([]);
+});
+
 test("no source or example script calls browser confirm(), alert(), or prompt()", async () => {
   const hits: string[] = [];
   for (const rel of [...new Glob("{src,examples}/**/*.{ts,js}").scanSync(ROOT)].sort()) {

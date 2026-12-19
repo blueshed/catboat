@@ -51,7 +51,6 @@ let mounted: Element[] = [];
 function unmountPage() {
   for (const fn of hashListeners.splice(0)) window.removeEventListener("hashchange", fn);
   for (const el of mounted.splice(0)) el.remove();
-  for (const el of [...document.querySelectorAll("body > nav, body > main")]) el.remove();
   location.hash = "";
 }
 

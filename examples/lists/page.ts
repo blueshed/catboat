@@ -20,9 +20,6 @@ route({
   places: { here: list, list: $("lists") },
   home: "lists",
   beside: { list: { list: "lists", row: "a-list" } },
-  opened: () => {
-    list.parentElement!.hidden = !list.hasAttribute("doc");
-  },
 });
 // the list that's open has gone (deleted, or no longer shared with me): no list is open
 list.addEventListener("gone", (e) => {

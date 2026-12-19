@@ -208,7 +208,7 @@ mended what it found.
   and the same app written into a blank page
 - [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules
 - [LICENSE](LICENSE) — MIT, copyright blueshed.co.uk Ltd
-- [CHANGELOG.md](CHANGELOG.md) — what each version changes, from 0.1.0
+- [CHANGELOG.md](CHANGELOG.md) — what each version changes, from 0.4.0 (earlier in [docs/archive/changelog-0.1-0.3.md](docs/archive/changelog-0.1-0.3.md))
 - [docs/history.md](docs/history.md) — every change before 0.1.0, and why, day by day
 
 Run the full verification gate (formatting, typechecking, and tests at 100% line & function coverage):

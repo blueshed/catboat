@@ -1,6 +1,6 @@
 // `catboat/code` and `catboat/an-assembly`, in happy-dom with no server: styles, native ES module loading,
 // hot-append vs reload, assembly rows, the Agent popover, and Preview's CSP-locked frame.
-import { afterAll, beforeAll, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
 
 import { drawn, enter, leave, part } from "../dom.ts";
 import { approve } from "./assemblies-harness.ts";
@@ -69,7 +69,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   // the page's own element is placed before the doc, for a web component to draw, taking no place of its own; a
   // style's sheet is inside it (review 041)
   expect(document.body.innerHTML).toBe(
-    `<home-page style="display: contents"></home-page><catboat-doc>` +
+    `<home-page data-catboat-page=""></home-page><catboat-doc>` +
       `<a-style key="lists.css" data-code="nav { color: red }"><style>nav { color: red }</style></a-style></catboat-doc>` +
       `<footer></footer>`,
   );
@@ -93,11 +93,11 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   put(
     "home-page.js",
     `import { define } from "catboat/thing";
-     define("home-page", class extends HTMLElement { connectedCallback() { this.insertAdjacentHTML("beforebegin", "<main>home</main>"); } });`,
+     define("home-page", class extends HTMLElement { connectedCallback() { this.innerHTML = "<main>home</main>"; } });`,
   );
   await Bun.sleep(0);
   await ready();
-  expect(document.querySelector("body > main + home-page")).not.toBeNull();
+  expect(document.querySelector("home-page > main")).not.toBeNull();
   document.querySelector("main")!.remove();
   const sql = put("lists.sql", `<b>not drawn</b>`);
   expect(document.querySelector("b")).toBeNull();
@@ -116,6 +116,13 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   look.remove();
   document.querySelector("customer-page")!.remove();
   history.pushState({}, "", "/");
+  // a page element already present in HTML is marked with `data-catboat-page` too (review 073, finding 2)
+  const existing = document.createElement("home-page");
+  doc.before(existing);
+  const marked = put("b.css", `p { color: green }`);
+  expect(existing.hasAttribute("data-catboat-page")).toBe(true);
+  marked.remove();
+  existing.remove();
   // a frame trying an assembly is told the page it tries, whatever its own address; a path that names no element
   // places none
   document.documentElement.dataset.page = "/guest";
@@ -401,6 +408,18 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
   sams!.setAttribute("data-fails", "0");
   await drawn();
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(false);
+  // edited draft (draft > 1) disables list Approve and prompts for preview until seen on the current version (todo 299)
+  expect([
+    part<HTMLButtonElement>(mine, "approve").disabled,
+    part(mine, "version").textContent,
+    part(mine, "version").hidden,
+  ]).toEqual([true, "Edited — preview before approving.", false]);
+  mine!.setAttribute("data-seen", "0");
+  await drawn();
+  expect([part<HTMLButtonElement>(mine, "approve").disabled, part(mine, "version").textContent]).toEqual([
+    false,
+    "You have tried it on the app as it is.",
+  ]);
   part(mine, "approve").click();
   part(sams, "approve").click();
   // × is tapped twice: the first asks, in its own words, and writes nothing; the second takes it away
@@ -503,6 +522,13 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   ]);
   row.setAttribute("data-seen", "2");
   await drawn();
+  expect([part(row, "version").textContent, part(row, "version").hidden, approveBtn.disabled]).toEqual([
+    "Edited — preview before approving.",
+    false,
+    true,
+  ]);
+  row.setAttribute("data-draft", "1");
+  await drawn();
   expect([part(row, "version").hidden, approveBtn.disabled]).toEqual([true, false]);
 });
 
@@ -597,6 +623,8 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     [{ draw: draw1, said: { doc: "code", kind: "a-style", key: "a.css" } }, "*"],
   ]);
 
+  const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
+  expect(framed.disabled).toBe(true);
   // written again while open, it is drawn again with a fresh draw nonce (old draw1 messages are now ignored!)
   const drawSpy = spyOn(row, "draw");
   row.setAttribute("data-draft", "2");
@@ -607,7 +635,13 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(draw2).not.toBe(draw1);
   from(frame.contentWindow, { draw: draw1, ran: ["delayed result from prior draft"] });
   expect(part(row, "ran").textContent).toBe("Running it…");
-  const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
+  expect(framed.disabled).toBe(true);
+  framed.click();
+  expect(asked.splice(0)).toEqual([]);
+  from(frame.contentWindow, { draw: draw2, ran: ["boom"] });
+  expect(framed.disabled).toBe(true);
+  from(frame.contentWindow, { draw: draw2, ran: [] });
+  expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 0)]);
   // another approved while it is open: what it shows is an app that is no longer, and isn't approved from it, nor
@@ -626,6 +660,9 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(part(row, "ran").textContent).toStartWith("Another");
   part(row, "again").click();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
+  expect(framed.disabled).toBe(true);
+  const draw3 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  from(frame.contentWindow, { draw: draw3, ran: [] });
   expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 1)]);
@@ -639,12 +676,19 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     "Server says preview ended.",
   ]);
   part(row, "again").click();
+  expect(framed.disabled).toBe(true);
+  const draw4 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  from(frame.contentWindow, { draw: draw4, ran: [] });
   expect(framed.disabled).toBe(false);
   dispatchEvent(new CustomEvent("try", { detail: { try: 4, expired: 1 } }));
   expect(part(row, "ran").textContent).toBe(
     "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
   );
   part(row, "again").click();
+  expect(framed.disabled).toBe(true);
+  const draw5 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  from(frame.contentWindow, { draw: draw5, ran: [] });
+  expect(framed.disabled).toBe(false);
   try {
     const expiresAt = Date.now() + 24 * 60 * 60_000;
     dispatchEvent(new CustomEvent("try", { detail: { try: 4, trial: "t-1", expiresAt } }));
@@ -667,8 +711,11 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect([said.mock.calls.at(-1), part(row, "again").hidden, framed.disabled]).toEqual([
     [{ try: 4, shut: 1 }],
     true,
-    false,
+    true,
   ]);
+  const draw6 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  from(frame.contentWindow, { draw: draw6, ran: [] });
+  expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(3, 2)]);
   part(row, "close").click();
@@ -720,9 +767,12 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pending.setAttribute("data-fails", "0");
   pending.setAttribute("data-tested", "It runs.");
   await drawn();
-  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
+  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
+  const pDraw = /data-draw="([^"]+)"/.exec(pFrame.srcdoc)![1]!;
   // Review 060 finding 3: initial srcdoc load keeps Preview open; any subsequent load (draft self-navigation) tears it down
   pFrame.dispatchEvent(new Event("load"));
+  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
+  from(pFrame.contentWindow, { draw: pDraw, ran: [] });
   expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
   pFrame.dispatchEvent(new Event("load"));
   expect([pFrame.srcdoc, pApprove.disabled, part(pending, "ran").textContent, part(pending, "again").hidden]).toEqual([
@@ -735,4 +785,76 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pFrame.dispatchEvent(new Event("load"));
   part(pending, "close").click();
   linkEl.remove();
+});
+
+test("Preview holds Approve until the frame reports ran, times out if it never starts, and ignores late ran after expiry (todo 315)", async () => {
+  document.body.innerHTML = `<catboat-doc><an-assembly key="7" data-says="Slow." data-draft="1" data-tested="It runs." data-fails="0" data-code="{}"></an-assembly></catboat-doc>`;
+  const host = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
+  const sent = mock(async (_m: object) => true);
+  host.say = sent;
+  const row = document.querySelector("an-assembly")!;
+  const frame = part<HTMLIFrameElement>(row, "page");
+  const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
+  const from = (source: unknown, data: unknown) =>
+    dispatchEvent(new MessageEvent("message", { source: source as Window, data }));
+  const drawOf = () => /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+
+  jest.useFakeTimers();
+  try {
+    // Frame never speaks: after 10s Preview clears the frame, keeps Approve disabled, and offers Preview again
+    part(row, "try").click();
+    await drawn();
+    const draw1 = drawOf();
+    expect([framed.disabled, part(row, "ran").textContent, part(row, "again").hidden]).toEqual([
+      true,
+      "Running it…",
+      true,
+    ]);
+    jest.advanceTimersByTime(10_000);
+    expect([
+      frame.srcdoc,
+      framed.disabled,
+      part(row, "ran").textContent,
+      part(row, "ran").getAttribute("part"),
+      part(row, "again").hidden,
+      sent.mock.calls.at(-1),
+    ]).toEqual(["", true, "Preview did not start.", "ran fails", false, [{ try: 7, shut: 1 }]]);
+    // Late ran after timeout is ignored
+    from(frame.contentWindow, { draw: draw1, ran: [] });
+    expect([framed.disabled, part(row, "ran").textContent]).toEqual([true, "Preview did not start."]);
+
+    // Frame reports ran: [] -> cancels startup timeout and enables Approve
+    part(row, "again").click();
+    const draw2 = drawOf();
+    expect(framed.disabled).toBe(true);
+    from(frame.contentWindow, { draw: draw2, ran: [] });
+    expect([framed.disabled, part(row, "ran").textContent]).toEqual([false, "It runs on the page."]);
+    jest.advanceTimersByTime(10_000);
+    expect([framed.disabled, part(row, "ran").textContent, frame.srcdoc]).toEqual([
+      false,
+      "It runs on the page.",
+      expect.stringContaining("/_catboat/frame.js"),
+    ]);
+
+    // Expiry cancels startup timeout and clears #shown so a late ran: [] cannot overwrite the banner or enable Approve
+    part(row, "again").click();
+    const draw3 = drawOf();
+    expect(framed.disabled).toBe(true);
+    dispatchEvent(new CustomEvent("try", { detail: { try: 7, expired: 1, no: "Preview expired." } }));
+    expect([framed.disabled, part(row, "ran").textContent, part(row, "again").hidden]).toEqual([
+      true,
+      "Preview expired.",
+      false,
+    ]);
+    from(frame.contentWindow, { draw: draw3, ran: [] });
+    jest.advanceTimersByTime(10_000);
+    expect([framed.disabled, part(row, "ran").textContent, part(row, "ran").getAttribute("part")]).toEqual([
+      true,
+      "Preview expired.",
+      "ran fails",
+    ]);
+    part(row, "close").click();
+  } finally {
+    jest.useRealTimers();
+  }
 });

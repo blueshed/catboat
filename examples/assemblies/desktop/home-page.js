@@ -16,6 +16,7 @@ customElements.define(
   "home-page",
   class extends HTMLElement {
     connectedCallback() {
+      this.setAttribute("data-catboat-page", "");
       this.append(note, bar, answer);
     }
   },

@@ -30,9 +30,6 @@ const stands = (doc: string | Element) => {
 };
 const things = (doc: string) =>
   all(`${doc} > *`).map((t) => `${t.localName}:${t.getAttribute("data-name") ?? t.getAttribute("data-text")}`);
-/** The delays the page asked to wait, and each wait's end, held until the test runs it. */
-const waits: { ms: number; run: () => void }[] = [];
-let waiting: ReturnType<typeof spyOn> | undefined;
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/`);
@@ -51,7 +48,7 @@ test("it opens what the page names, and draws each thing", async () => {
   await until(() => $("#members > a-member"), "the first member");
   expect(things("#members")).toEqual(["a-member:Root"]);
   expect(part(all("#members > a-member")[0], "words").textContent).toBe("Root");
-  expect($("main").hidden).toBe(true);
+  expect($("#list").hasAttribute("doc")).toBe(false);
 });
 
 test("a member names themself by the pencil, and Escape leaves the name be", async () => {
@@ -163,10 +160,10 @@ test("a list is made, opened by its link, and worked", async () => {
   // an address that isn't a list opens nothing
   location.hash = "members";
   await until(() => location.hash === "#members");
-  expect($("main").hidden).toBe(true);
+  expect($("#list").hasAttribute("doc")).toBe(false);
   location.hash = link.hash;
   await until(() => $("#list > the-list"), "the list itself");
-  expect([$("main").hidden, marked(among)]).toEqual([false, true]);
+  expect([$("#list").getAttribute("doc"), marked(among)]).toEqual(["list/1", true]);
   const head = $("#list > the-list");
   expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").textContent]).toEqual([
     "Shopping",
@@ -304,7 +301,7 @@ test("a list is deleted by its maker, asked in the page, and no list is open", a
   // Delete deletes it
   part(head, "drop").click();
   part(head, "sure").click();
-  await until(() => location.hash === "" && $("main").hidden, "no list to be open");
+  await until(() => location.hash === "" && !$("#list").hasAttribute("doc"), "no list to be open");
   await until(() => !$("#lists > a-list"), "the list to go from among mine");
   expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 0 });
 });

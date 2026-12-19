@@ -1,6 +1,6 @@
 # When closing a page changes who's present
 
-Design and measurements, 17 December 2026, todo 202. [Review 035, finding 4](../../feedback/035-8504949.md#4-a-writer-shut-out-with-someone-elses-page-there-before-this)
+Design and measurements, 17 December 2026, todo 202. [Review 035, finding 4](../../feedback/archive/035-8504949.md#4-a-writer-shut-out-with-someone-elses-page-there-before-this)
 concerns [the websocket](../../docs/spec.md#7-the-websocket) and [the publish](../../docs/spec.md#10-the-publish).
 The fault was reproduced on 0.3.12 and with the provider before the change below.
 

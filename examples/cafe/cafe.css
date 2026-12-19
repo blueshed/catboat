@@ -368,24 +368,24 @@ body:not(.customer) > main,
     order: -1;
   }
   /* an order open: the order, and beneath it the menu, each dish a button to tap. The rest steps aside. */
-  body:has(> main:not([hidden])) > #kitchen-pane,
-  body:has(> main:not([hidden])) > nav > section:not(#menu-pane),
-  body:has(> main:not([hidden])) #add-dish {
+  body:has(main catboat-doc[doc]:not([doc=""])) > #kitchen-pane,
+  body:has(main catboat-doc[doc]:not([doc=""])) > nav > section:not(#menu-pane),
+  body:has(main catboat-doc[doc]:not([doc=""])) #add-dish {
     display: none;
   }
-  body:not(.customer):has(> main:not([hidden])) > nav {
+  body:not(.customer):has(main catboat-doc[doc]:not([doc=""])) > nav {
     display: block;
   }
-  body:not(.customer) > main:not([hidden]) {
+  body:not(.customer) > main:has(catboat-doc[doc]:not([doc=""])) {
     order: -1;
     min-block-size: 0;
   }
-  body:has(> main:not([hidden])) #menu {
+  body:has(main catboat-doc[doc]:not([doc=""])) #menu {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.5rem;
   }
-  body:has(> main:not([hidden])) a-dish {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
@@ -394,30 +394,30 @@ body:not(.customer) > main,
     border-radius: 0.6rem;
   }
   /* a tile is its name, and beneath it its price (and that it's 86'd) */
-  body:has(> main:not([hidden])) a-dish::part(words),
-  body:has(> main:not([hidden])) a-dish::part(price),
-  body:has(> main:not([hidden])) a-dish::part(eighty-six) {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words),
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(price),
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(eighty-six) {
     flex: none;
     min-block-size: 0;
     padding: 0;
     margin: 0;
     text-align: start;
   }
-  body:has(> main:not([hidden])) a-dish::part(words) {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words) {
     min-block-size: 1.8rem;
   }
   /* the whole tile is the button */
-  body:has(> main:not([hidden])) a-dish {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish {
     position: relative;
   }
-  body:has(> main:not([hidden])) a-dish::part(words)::after {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words)::after {
     content: "";
     position: absolute;
     inset: 0;
   }
-  body:has(> main:not([hidden])) a-dish::part(count),
-  body:has(> main:not([hidden])) a-dish::part(rename),
-  body:has(> main:not([hidden])) a-dish::part(drop) {
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(count),
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(rename),
+  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(drop) {
     display: none;
   }
   /* the order's next step (Ring in, Run, Take money) keeps to the foot of the screen, under the thumb, and the

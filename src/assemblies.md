@@ -47,12 +47,12 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   by the element of its name: `define("an-item", …)`. `route` opens the doc a route names (`#/order/11074`) in the
   page's place for it, and a thing's own beside its list.
 - `home-page.js`: the web component the page at `/` is: the page places `<home-page>`, and the web component that
-  defines it renders what the page holds just before itself, as the body's own (no shadow root: the page's
+  defines it renders what the page holds inside itself (`display: contents`, no shadow root: the page's
   stylesheet lays it out), where a doc is
   `<catboat-doc doc="…">` and a thing in it is rendered by the element of its kind. Another page is named by its
   path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a guest link in its
   address (`/customer?link=…`) and leaving the browser's own alone; such a bearer reads the web components and styles, and none of the SQL.
-- `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`): a page's web component renders before itself, so nothing is inside it. A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
+- `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`). A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
   (`["z.css", "a.css"]`, beside `code`); replaced, one keeps its place. An
   element's display is its shadow DOM, reached by `::part()`.
 

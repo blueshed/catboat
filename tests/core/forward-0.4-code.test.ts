@@ -825,6 +825,20 @@ test("review 063: live set-aside omits already-ran .step.sql, carries clean sibl
     expect(ready.fails).toBe(0);
     expect(ready.says).toContain("positional Thing.edits()");
 
+    // Edited draft (draft > 1) requires preview before approving even on the same version (todo 299)
+    expect(() =>
+      srv.s.write(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: draft.id,
+        fields: { approve: { draft: ready.draft, version: ready.version } },
+      }),
+    ).toThrow("it has been edited: preview it before approving");
+    srv.db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (?, 1, ?, ?)`, [
+      draft.id,
+      ready.draft,
+      ready.version,
+    ]);
     // Approve: step does NOT re-run (no duplicate 'seeded once' row), doc_notes and bad.js are live
     srv.s.write(1, {
       doc: "assemblies",

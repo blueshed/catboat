@@ -504,8 +504,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   version it was shown on (`seen`, a name the row doesn't have, as an update's fields are patched over the row's: a page
   from before sends none, and is asked to load again). One written since, or shown before another was approved, is
   refused. Each assembly keeps the version it was last written against (`against`), and its number is never given again
-  (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, it is approved by
-  a person the database has seen preview it on the app as it is: `catboat_assembly_seen`, recorded when the server makes
+  (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, or once it has been
+  edited (`draft > 1`), it is approved by a person the database has seen preview that draft on the app as it is:
+  `catboat_assembly_seen`, recorded when the server makes
   their copy. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
   whether whoever reads it has previewed it (`yours`). An open frame is let go on approval and answered no until it is
   shut; the page explains why and offers Preview again. Written again while it is open, it is shut and rendered again;
@@ -558,7 +559,7 @@ sequenceDiagram
   Fr->>Hu: Report "It runs on the page." (or runtime errors)
 
   Hu->>S: Click "Approve" -> { approve: { draft, version } }
-  Note over S,Live: Refused if agent, stale draft or version, untried on a version moved past, pending/failed test, or combined with edit
+  Note over S,Live: Refused if agent, stale draft or version, untried on a version moved past or edited draft, pending/failed test, or combined with edit
   S->>Live: Single TX: approve + *.migration.sql + remake SQL views & triggers + FK check
   S->>Live: Re-run tests on remaining pending assemblies
   S-->>Hu: Live pages update; MCP endpoint instructions update

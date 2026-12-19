@@ -1,168 +1,314 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1149" width="100%" role="img" aria-labelledby="t d">
-<title id="t">catboat's two loops (docs/spec.md), 12 phases and 6 phases, with the open todos on each</title>
-<desc id="d">The runtime loop: from The subscribe to The web component, again; The building loop: from The app as it stands to The app, again, four to a row; then what sits beside the loops.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1328 1392" width="100%" role="img" aria-labelledby="t d">
+<title id="t">catboat's two loops (docs/spec.md), 12 phases and 6 phases — steps, transforms, boundaries, and open todos</title>
+<desc id="d">The runtime loop split across Browser and Server+SQLite (SSR open, WebSocket write/sync loop, multiplayer fan-out, and MCP door entry); the building loop (Blank) with isolated in-memory trial and preview copies and the person-only approval gate; and the six cross-cutting pieces beside the loops.</desc>
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
-.l{text-anchor:start} .h{font-size:15px;font-weight:600} .s{font-size:12px} .n{font-size:13px}
-rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5} #h path{fill:#888780}
+.l{text-anchor:start} .r{text-anchor:end}
+.title{font-size:17px;font-weight:700} .sec{font-size:13px;font-weight:600;fill:#3F3E3A}
+.k{font-size:12px} .h{font-size:12.6px;font-weight:650} .nh{font-size:12.4px;font-weight:600}
+.xf{font-size:11px} .slug{font-size:10.5px;opacity:.68;font-weight:400}
+.lbl{font-size:10.5px;fill:#5F5E5A} .foot{font-size:11px;fill:#6E6D68}
+.lane{fill:#F8F8F6;stroke:#E2E1DC;stroke-width:1.2} .lane-sv{fill:#F4F4F8}
+.lane-t{font-size:11px;font-weight:700;letter-spacing:1.6px;fill:#7A7974}
+.wire{stroke:#D0CFC9;stroke-width:1;stroke-dasharray:4 4}
+.iso{fill:#F5F3FF;fill-opacity:.45;stroke:#8B5CF6;stroke-width:1.25;stroke-dasharray:6 4}
+.iso-t{font-size:10px;font-weight:700;letter-spacing:.8px;fill:#6D28D9}
+rect{stroke-width:1.2} #bg{fill:#fff}
+.a{fill:none;stroke:#6E6D68;stroke-width:1.6} .ad{fill:none;stroke:#9B9A94;stroke-width:1.3;stroke-dasharray:5 3.5}
+#h path{fill:#6E6D68} #hd path,#hd-s path{fill:#9B9A94}
 .app rect{fill:#E1F5EE;stroke:#0F6E56} .app text{fill:#085041}
 .ls rect{fill:#EEEDFE;stroke:#534AB7} .ls text{fill:#3C3489}
-.side rect{fill:#F1EFE8;stroke:#5F5E5A} .side text{fill:#444441} svg>text{fill:#5F5E5A} svg>text.t{fill:#2C2C2A}
-@media (prefers-color-scheme:dark){#bg{fill:#1f1f1e}
-.app rect{fill:#085041;stroke:#5DCAA5} .app text{fill:#E1F5EE}
-.ls rect{fill:#3C3489;stroke:#AFA9EC} .ls text{fill:#EEEDFE}
-.side rect{fill:#444441;stroke:#B4B2A9} .side text{fill:#F1EFE8} svg>text{fill:#B4B2A9} svg>text.t{fill:#F1EFE8}}
+.human rect{fill:#FEF3C7;stroke:#B45309;stroke-width:1.7} .human text{fill:#78350F}
+.side rect{fill:#F1EFE8;stroke:#787771} .side text{fill:#3F3E3A}
+.note rect{fill:#FFFFFF;stroke:#B8B7B0;stroke-dasharray:4 3} .note text{fill:#4F4E4A}
+.todo-bg{fill:#1F2937;fill-opacity:.09;stroke:none} .todo-t{font-size:10.5px;font-weight:600}
+svg>text.t{fill:#1F1F1E}
+@media (prefers-color-scheme:dark){
+  #bg{fill:#191918}
+  .lane{fill:#222220;stroke:#3A3A36} .lane-sv{fill:#202026}
+  .lane-t{fill:#9C9B94} .wire{stroke:#464640} .sec{fill:#D6D5CE} .lbl{fill:#A8A7A0} .foot{fill:#8E8D86}
+  .iso{fill:#2E1065;fill-opacity:.3;stroke:#A78BFA} .iso-t{fill:#C4B5FD}
+  .a{stroke:#B4B2A9} .ad{stroke:#7F7E78} #h path{fill:#B4B2A9} #hd path,#hd-s path{fill:#7F7E78}
+  .app rect{fill:#085041;stroke:#5DCAA5} .app text{fill:#E1F5EE}
+  .ls rect{fill:#312A75;stroke:#AFA9EC} .ls text{fill:#EEEDFE}
+  .human rect{fill:#5C2806;stroke:#F59E0B} .human text{fill:#FEF3C7}
+  .side rect{fill:#2F2F2C;stroke:#8E8D86} .side text{fill:#ECEBE4}
+  .note rect{fill:#262624;stroke:#6E6D68} .note text{fill:#D6D5CE}
+  .todo-bg{fill:#FFFFFF;fill-opacity:.14}
+  svg>text.t{fill:#F1EFE8}
+}
 </style>
 <rect id="bg" width="100%" height="100%"/>
-<defs><marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
-<text class="h l t" x="30" y="28">catboat, phase by phase</text>
-<text class="s l" x="30" y="96">The runtime loop</text>
-<g class="ls"><rect x="30" y="108" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="130">The subscribe</text>
-<text class="s" x="137.5" y="150">1 · subscribe</text>
-<text class="n" x="137.5" y="172">none open</text>
+<defs>
+  <marker id="h" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>
+  <marker id="hd" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="0" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7z"/></marker>
+  <marker id="hd-s" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M7 0L0 3.5L7 7z"/></marker>
+</defs>
+<text class="title l t" x="30" y="24">catboat &amp; blank — steps, transforms &amp; boundaries</text>
+<g class="app"><rect x="30" y="46" width="18" height="18" rx="4"/></g>
+<text class="k l t" x="56" y="55">Green: app writes once (SQL views/triggers, components, assemblies)</text>
+<g class="ls"><rect x="498" y="46" width="18" height="18" rx="4"/></g>
+<text class="k l t" x="524" y="55">Purple: catboat</text>
+<g class="human"><rect x="648" y="46" width="18" height="18" rx="4"/></g>
+<text class="k l t" x="674" y="55">Amber: person gate</text>
+<g class="side"><rect x="822" y="46" width="18" height="18" rx="4"/></g>
+<text class="k l t" x="848" y="55">Grey: beside / callouts</text>
+<text class="sec l" x="30" y="94">The runtime loop — CatBoat (SSR load + live WebSocket sync)</text>
+<rect class="lane" x="24" y="112" width="1280" height="166" rx="12"/>
+<text class="lane-t" transform="translate(42,195) rotate(-90)">BROWSER</text>
+<rect class="lane lane-sv" x="24" y="332" width="1280" height="304" rx="12"/>
+<text class="lane-t" transform="translate(42,484) rotate(-90)">SERVER + SQLITE</text>
+<line class="wire" x1="56" y1="305" x2="1292" y2="305"/>
+<g class="ls"><rect x="64" y="154" width="208" height="108" rx="9"/>
+<text class="h" x="168" y="175">1 · The subscribe</text>
+<text class="xf" x="168" y="197">GET page, then WS { open, rev }</text>
+<text class="xf" x="168" y="212">names each &lt;catboat-doc&gt;</text>
+<text class="slug" x="168" y="239">subscribe</text>
 </g>
-<path class="a" d="M245 156 H255" marker-end="url(#h)"/>
-<g class="app"><rect x="263" y="108" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="130">The query</text>
-<text class="s" x="370.5" y="150">2 · query</text>
-<text class="n" x="370.5" y="172">none open</text>
+<g class="app"><rect x="320" y="154" width="208" height="108" rx="9"/>
+<text class="h" x="424" y="175">5 · The web component</text>
+<text class="xf" x="424" y="197">Thing shadow DOM + ::part()</text>
+<text class="xf" x="424" y="212">data-* &amp; &lt;slot&gt; → UI</text>
+<rect class="todo-bg" x="390.8" y="230" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="424" y="239">todo 164</text>
 </g>
-<path class="a" d="M478 156 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="108" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="130">Its JSON</text>
-<text class="s" x="603.5" y="150">3 · json</text>
-<text class="n" x="603.5" y="172">250</text>
+<g class="ls"><rect x="576" y="154" width="208" height="108" rx="9"/>
+<text class="h" x="680" y="175">6 · The write</text>
+<text class="xf" x="680" y="197">write event / &lt;form&gt; submit</text>
+<text class="xf" x="680" y="212">→ { doc, kind, key, fields, mark }</text>
+<rect class="todo-bg" x="646.8" y="230" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="680" y="239">todo 294</text>
 </g>
-<path class="a" d="M711 156 H721" marker-end="url(#h)"/>
-<g class="ls"><rect x="729" y="108" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="130">The DOM</text>
-<text class="s" x="836.5" y="150">4 · dom</text>
-<text class="n" x="836.5" y="172">none open</text>
+<g class="ls"><rect x="832" y="154" width="208" height="108" rx="9"/>
+<text class="h" x="936" y="175">11 · The DOM change</text>
+<text class="xf" x="936" y="197">in-place DOM patch by key</text>
+<text class="xf" x="936" y="212">&amp; after · keeps focus/scroll</text>
+<rect class="todo-bg" x="902.8" y="230" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="936" y="239">todo 282</text>
 </g>
-<path class="a" d="M836.5 204 V229 H137.5 V246" marker-end="url(#h)"/>
-<g class="app"><rect x="30" y="254" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="276">The web component</text>
-<text class="s" x="137.5" y="296">5 · component</text>
-<text class="n" x="137.5" y="318">164 280</text>
+<g class="app"><rect x="1088" y="154" width="208" height="108" rx="9"/>
+<text class="h" x="1192" y="175">12 · The web component, again</text>
+<text class="xf" x="1192" y="197">shared MutationObserver batch</text>
+<text class="xf" x="1192" y="212">→ render(), leaves active input</text>
+<text class="slug" x="1192" y="239">component-again</text>
 </g>
-<path class="a" d="M245 302 H255" marker-end="url(#h)"/>
-<g class="ls"><rect x="263" y="254" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="276">The write</text>
-<text class="s" x="370.5" y="296">6 · write</text>
-<text class="n" x="370.5" y="318">294</text>
+<g class="app"><rect x="64" y="358" width="208" height="108" rx="9"/>
+<text class="h" x="168" y="379">2 · The query</text>
+<text class="xf" x="168" y="401">doc_&lt;name&gt;(who, doc)</text>
+<text class="xf" x="168" y="416">→ rows + optional sort</text>
+<text class="slug" x="168" y="443">query</text>
 </g>
-<path class="a" d="M478 302 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="254" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="276">The websocket</text>
-<text class="s" x="603.5" y="296">7 · socket</text>
-<text class="n" x="603.5" y="318">none open</text>
+<g class="ls"><rect x="320" y="358" width="208" height="108" rx="9"/>
+<text class="h" x="424" y="379">4 · The DOM</text>
+<text class="xf" x="424" y="401">HTMLRewriter (SSR)</text>
+<text class="xf" x="424" y="416">→ &lt;kind key data-*&gt;</text>
+<text class="slug" x="424" y="443">dom</text>
 </g>
-<path class="a" d="M711 302 H721" marker-end="url(#h)"/>
-<g class="app"><rect x="729" y="254" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="276">The query, again</text>
-<text class="s" x="836.5" y="296">8 · query-again</text>
-<text class="n" x="836.5" y="318">283 303 304</text>
+<g class="ls"><rect x="576" y="358" width="208" height="108" rx="9"/>
+<text class="h" x="680" y="379">7 · The websocket</text>
+<text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
+<text class="xf" x="680" y="416">topic sub · routes msgs</text>
+<text class="slug" x="680" y="443">socket</text>
 </g>
-<path class="a" d="M836.5 350 V375 H137.5 V392" marker-end="url(#h)"/>
-<g class="ls"><rect x="30" y="400" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="422">The delta</text>
-<text class="s" x="137.5" y="442">9 · delta</text>
-<text class="n" x="137.5" y="464">255</text>
+<g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
+<text class="h" x="936" y="379">10 · The publish</text>
+<text class="xf" x="936" y="401">per-(who, doc) topic fan-out</text>
+<text class="xf" x="936" y="416">→ thing JSON / null + rev</text>
+<text class="slug" x="936" y="443">publish</text>
 </g>
-<path class="a" d="M245 448 H255" marker-end="url(#h)"/>
-<g class="ls"><rect x="263" y="400" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="422">The publish</text>
-<text class="s" x="370.5" y="442">10 · publish</text>
-<text class="n" x="370.5" y="464">none open</text>
+<g class="note"><rect x="1088" y="358" width="208" height="108" rx="9"/>
+<text class="nh" x="1192" y="380">Other subscribed pages</text>
+<text class="xf" x="1192" y="403">each receives its own</text>
+<text class="xf" x="1192" y="419">per-who delta over WS</text>
+<text class="xf" x="1192" y="435">(multiplayer fan-out)</text>
 </g>
-<path class="a" d="M478 448 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="400" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="422">The DOM change</text>
-<text class="s" x="603.5" y="442">11 · dom-change</text>
-<text class="n" x="603.5" y="464">282</text>
+<g class="ls"><rect x="64" y="506" width="208" height="108" rx="9"/>
+<text class="h" x="168" y="527">3 · Its JSON</text>
+<text class="xf" x="168" y="549">top-level &amp; nested things</text>
+<text class="xf" x="168" y="564">→ JSON text + rev hash</text>
+<rect class="todo-bg" x="134.8" y="582" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="168" y="591">todo 250</text>
 </g>
-<path class="a" d="M711 448 H721" marker-end="url(#h)"/>
-<g class="app"><rect x="729" y="400" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="422">The web component, again</text>
-<text class="s" x="836.5" y="442">12 · component-again</text>
-<text class="n" x="836.5" y="464">none open</text>
+<g class="note"><rect x="320" y="506" width="208" height="108" rx="9"/>
+<text class="nh" x="424" y="528">AI agent · /mcp/:token</text>
+<text class="xf" x="424" y="551">reads JSON from 3 (read_doc)</text>
+<text class="xf" x="424" y="567">writes via 8 (same SQL rules)</text>
+<text class="xf" x="424" y="583">no browser, links, or approve</text>
 </g>
-<text class="s" style="text-anchor:end" x="944" y="520">↻ the component the write began at: back to 6 at the next write</text>
-<text class="s l" x="30" y="556">The building loop</text>
-<g class="ls"><rect x="30" y="568" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="590">The app as it stands</text>
-<text class="s" x="137.5" y="610">1 · stands</text>
-<text class="n" x="137.5" y="632">271</text>
+<g class="app"><rect x="576" y="506" width="208" height="108" rx="9"/>
+<text class="h" x="680" y="527">8 · The query, again</text>
+<text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
+<text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
+<rect class="todo-bg" x="605.85" y="582" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">todos 283 · 303 · 304</text>
 </g>
-<path class="a" d="M245 616 H255" marker-end="url(#h)"/>
-<g class="app"><rect x="263" y="568" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="590">The assembly</text>
-<text class="s" x="370.5" y="610">2 · assembly</text>
-<text class="n" x="370.5" y="632">none open</text>
+<g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
+<text class="h" x="936" y="527">9 · The delta</text>
+<text class="xf" x="936" y="549">touched tables → re-query parts</text>
+<text class="xf" x="936" y="564">→ per-(who, doc) hash diff</text>
+<rect class="todo-bg" x="902.8" y="582" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="936" y="591">todo 255</text>
 </g>
-<path class="a" d="M478 616 H488" marker-end="url(#h)"/>
-<g class="ls"><rect x="496" y="568" width="215" height="96" rx="8"/>
-<text class="h" x="603.5" y="590">The trial</text>
-<text class="s" x="603.5" y="610">3 · trial</text>
-<text class="n" x="603.5" y="632">none open</text>
+<g class="note"><rect x="1088" y="506" width="208" height="108" rx="9"/>
+<text class="nh" x="1192" y="528">Clock &amp; other writers</text>
+<text class="xf" x="1192" y="551">1 min tick (clock views)</text>
+<text class="xf" x="1192" y="567">1 s pragma data_version</text>
+<text class="xf" x="1192" y="583">→ re-checks open parts</text>
 </g>
-<path class="a" d="M711 616 H721" marker-end="url(#h)"/>
-<g class="ls"><rect x="729" y="568" width="215" height="96" rx="8"/>
-<text class="h" x="836.5" y="590">The frame</text>
-<text class="s" x="836.5" y="610">4 · frame</text>
-<text class="n" x="836.5" y="632">315</text>
+<path class="a" d="M168 262 V350" marker-end="url(#h)"/>
+<text class="lbl l" x="176" y="296">HTTP GET</text>
+<text class="lbl l" x="176" y="316">(who, doc)</text>
+<path class="a" d="M168 466 V498" marker-end="url(#h)"/>
+<text class="lbl l" x="176" y="486">rows, sort</text>
+<path class="a" d="M272 536 H296 V412 H312" marker-end="url(#h)"/>
+<text class="lbl l" x="302" y="486">JSON + rev</text>
+<path class="a" d="M424 358 V270" marker-end="url(#h)"/>
+<text class="lbl l" x="432" y="296">filled HTML</text>
+<text class="lbl l" x="432" y="316">&lt;catboat-doc rev&gt;</text>
+<path class="ad" d="M250 262 V305 H610 V350" marker-end="url(#hd)"/>
+<text class="lbl" x="570" y="295">WS { open, rev }</text>
+<path class="a" d="M528 208 H568" marker-end="url(#h)"/>
+<text class="lbl" x="552" y="196">action</text>
+<path class="a" d="M664 262 V350" marker-end="url(#h)"/>
+<text class="lbl r" x="658" y="316">WS write</text>
+<path class="ad" d="M696 358 V270" marker-end="url(#hd)"/>
+<text class="lbl l" x="703" y="296">{ done } /</text>
+<text class="lbl l" x="703" y="316">{ no } refusal</text>
+<path class="a" d="M680 466 V498" marker-end="url(#h)"/>
+<text class="lbl l" x="688" y="486">write as who</text>
+<path class="ad" d="M784 412 H824" marker-end="url(#hd)"/>
+<text class="lbl" x="808" y="399">stale rev</text>
+<text class="lbl" x="808" y="424">→ whole</text>
+<path class="a" d="M784 560 H824" marker-end="url(#h)"/>
+<text class="lbl" x="808" y="548">touched</text>
+<path class="a" d="M936 506 V474" marker-end="url(#h)"/>
+<text class="lbl l" x="944" y="486">delta + rev</text>
+<path class="a" d="M936 358 V270" marker-end="url(#h)"/>
+<text class="lbl l" x="944" y="296">WS delta</text>
+<text class="lbl l" x="944" y="316">(or whole doc)</text>
+<path class="ad" d="M1040 412 H1080" marker-end="url(#hd)"/>
+<text class="lbl" x="1064" y="400">fan-out</text>
+<path class="a" d="M1040 208 H1080" marker-end="url(#h)"/>
+<text class="lbl" x="1064" y="196">data-*</text>
+<path class="a" d="M1192 154 V133 H680 V146" marker-end="url(#h)"/>
+<text class="lbl" x="936" y="123">↻ next user write (steady-state loop 6 → 12)</text>
+<path class="ad" d="M272 582 H312" marker-end="url(#hd)"/>
+<text class="lbl" x="296" y="571">read</text>
+<path class="ad" d="M528 582 H568" marker-end="url(#hd)"/>
+<text class="lbl" x="552" y="571">write</text>
+<path class="ad" d="M1088 560 H1048" marker-end="url(#hd)"/>
+<text class="lbl" x="1064" y="548">re-check</text>
+<text class="sec l" x="30" y="678">The building loop — Blank (grows an app live via assemblies; rides runtime 6–8 &amp; 10–12)</text>
+<rect class="lane" x="24" y="696" width="1280" height="388" rx="12"/>
+<text class="lane-t" transform="translate(42,890) rotate(-90)">BLANK</text>
+<rect class="iso" x="562" y="736" width="748" height="148" rx="12"/>
+<text class="iso-t r" x="1296" y="748">ISOLATED IN-MEMORY COPIES — NOTHING LIVE CHANGES</text>
+<g class="ls"><rect x="64" y="760" width="208" height="108" rx="9"/>
+<text class="h" x="168" y="781">1 · The app as it stands</text>
+<text class="xf" x="168" y="803">live DB tables + doc_code</text>
+<text class="xf" x="168" y="818">a-plan · /code/v/&lt;v&gt; ES modules</text>
+<text class="slug" x="168" y="845">stands</text>
 </g>
-<path class="a" d="M836.5 664 V689 H137.5 V706" marker-end="url(#h)"/>
-<g class="ls"><rect x="30" y="714" width="215" height="96" rx="8"/>
-<text class="h" x="137.5" y="736">The approval</text>
-<text class="s" x="137.5" y="756">5 · approve</text>
-<text class="n" x="137.5" y="778">299</text>
+<g class="app"><rect x="320" y="760" width="208" height="108" rx="9"/>
+<text class="h" x="424" y="781">2 · The assembly</text>
+<text class="xf" x="424" y="803">SQL migrations, views, JS, CSS</text>
+<text class="xf" x="424" y="818">+ instructions → doc_assemblies</text>
+<text class="slug" x="424" y="845">assembly</text>
 </g>
-<path class="a" d="M245 762 H255" marker-end="url(#h)"/>
-<g class="ls"><rect x="263" y="714" width="215" height="96" rx="8"/>
-<text class="h" x="370.5" y="736">The app, again</text>
-<text class="s" x="370.5" y="756">6 · app-again</text>
-<text class="n" x="370.5" y="778">none open</text>
+<g class="ls"><rect x="576" y="760" width="208" height="108" rx="9"/>
+<text class="h" x="680" y="781">3 · The trial</text>
+<text class="xf" x="680" y="803">child proc (5s) · scrubbed copy</text>
+<text class="xf" x="680" y="818">JS/SQL guards, restart, health</text>
+<text class="slug" x="680" y="845">trial</text>
 </g>
-<text class="s" style="text-anchor:end" x="944" y="834">↻ back to 1, the app as it stands, for the next assembly</text>
-<text class="s l" x="30" y="868">Beside the loops</text>
-<g class="side"><rect x="30" y="880" width="219.5" height="96" rx="8"/>
-<text class="h" x="139.75" y="902">Who and links</text>
-<text class="s" x="139.75" y="922">who</text>
-<text class="n" x="139.75" y="944">208 209 210 212 213 312</text>
+<g class="ls"><rect x="832" y="760" width="208" height="108" rx="9"/>
+<text class="h" x="936" y="781">4 · The frame</text>
+<text class="xf" x="936" y="803">CSP srcdoc iframe · viewer copy</text>
+<text class="xf" x="936" y="818">postMessage relay · records seen</text>
+<rect class="todo-bg" x="880.75" y="836" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="936" y="845">todos 319 · 320</text>
 </g>
-<g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
-<text class="h" x="371.25" y="902">The door</text>
-<text class="s" x="371.25" y="922">door</text>
-<text class="n" x="371.25" y="944">257</text>
+<g class="note"><rect x="1088" y="760" width="208" height="108" rx="9"/>
+<text class="nh" x="1192" y="782">Agent in Preview</text>
+<text class="xf" x="1192" y="805">optional private trial ID</text>
+<text class="xf" x="1192" y="821">joins same copy over MCP</text>
+<text class="xf" x="1192" y="837">live relay · no approve/members</text>
 </g>
-<g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
-<text class="h" x="602.75" y="902">Files</text>
-<text class="s" x="602.75" y="922">files</text>
-<text class="n" x="602.75" y="944">none open</text>
+<g class="ls"><rect x="320" y="950" width="208" height="108" rx="9"/>
+<text class="h" x="424" y="971">6 · The app, again</text>
+<text class="xf" x="424" y="993">publish doc_code + MCP docs</text>
+<text class="xf" x="424" y="1008">append→hot-import · edit→reload</text>
+<text class="slug" x="424" y="1035">app-again</text>
 </g>
-<g class="side"><rect x="724.5" y="880" width="219.5" height="96" rx="8"/>
-<text class="h" x="834.25" y="902">The trail</text>
-<text class="s" x="834.25" y="922">trail</text>
-<text class="n" x="834.25" y="944">300</text>
+<g class="human"><rect x="832" y="950" width="208" height="108" rx="9"/>
+<text class="h" x="936" y="971">5 · The approval</text>
+<text class="xf" x="936" y="993">PERSON ONLY · { draft, version }</text>
+<text class="xf" x="936" y="1008">atomic tx: forward + views + v++</text>
+<text class="slug" x="936" y="1035">approve</text>
 </g>
-<g class="side"><rect x="30" y="992" width="219.5" height="101" rx="8"/>
-<text class="h" x="139.75" y="1014">Routes</text>
-<text class="s" x="139.75" y="1034">routes</text>
-<text class="n" x="139.75" y="1056">none open</text>
+<g class="note"><rect x="1088" y="950" width="208" height="108" rx="9"/>
+<text class="nh" x="1192" y="972">Rides runtime loop</text>
+<text class="xf" x="1192" y="995">2 &amp; 5 write doc_assemblies (6–8)</text>
+<text class="xf" x="1192" y="1011">6 publishes doc_code (10–12)</text>
+<text class="xf" x="1192" y="1027">revert: { revert: 1 } assembly</text>
 </g>
-<g class="side"><rect x="261.5" y="992" width="219.5" height="101" rx="8"/>
-<text class="h" x="371.25" y="1014">Apps and process</text>
-<text class="s" x="371.25" y="1034">apps, process</text>
-<text class="n" x="371.25" y="1056">284 285 306 247 293 297 298</text>
-<text class="n" x="371.25" y="1073">307 316 317</text>
+<path class="a" d="M272 814 H312" marker-end="url(#h)"/>
+<text class="lbl" x="296" y="802">code</text>
+<path class="a" d="M528 814 H568" marker-end="url(#h)"/>
+<text class="lbl" x="545" y="802">draft</text>
+<path class="a" d="M784 814 H824" marker-end="url(#h)"/>
+<text class="lbl" x="808" y="802">passes</text>
+<path class="ad" d="M1081 814 H1047" marker-start="url(#hd-s)" marker-end="url(#hd)"/>
+<text class="lbl" x="1064" y="802">trial ID</text>
+<path class="ad" d="M936 760 V720 H424 V752" marker-end="url(#hd)"/>
+<path class="ad" d="M680 760 V720"/>
+<text class="lbl" x="680" y="710">trial fails or preview edit → revise draft (draft++)</text>
+<path class="a" d="M936 868 V942" marker-end="url(#h)"/>
+<text class="lbl l" x="946" y="902">previewed (seen)</text>
+<text class="lbl l" x="946" y="917">→ person clicks Approve</text>
+<path class="ad" d="M726 868 V974 H824" marker-end="url(#hd)"/>
+<text class="lbl l" x="734" y="906">draft 1 on current v</text>
+<text class="lbl l" x="734" y="921">(edits/behind require 4)</text>
+<path class="a" d="M832 1016 H536" marker-end="url(#h)"/>
+<text class="lbl" x="680" y="1002">atomic tx: migrations + views/triggers + v++</text>
+<path class="a" d="M320 1004 H168 V876" marker-end="url(#h)"/>
+<text class="lbl l" x="178" y="910">↻ next assembly</text>
+<path class="ad" d="M472 950 V912 H656 V876" marker-end="url(#hd)"/>
+<text class="lbl" x="564" y="902">re-test waiting drafts</text>
+<text class="sec l" x="30" y="1124">Beside the loops — cross-cutting pieces &amp; where they plug in</text>
+<g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
+<text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
+<rect class="todo-bg" x="104.48333333333335" y="1203" width="261.7" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1212">todos 208 · 209 · 210 · 212 · 213 · 312</text>
 </g>
-<g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>
-<g class="ls"><rect x="590" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="618" y="60">Purple: catboat does it</text>
-<g class="side"><rect x="790" y="50" width="20" height="20" rx="4"/></g>
-<text class="n l t" x="818" y="60">Grey: beside the loops</text>
-<text class="s l" x="30" y="1125">The numbers on each are its open todos, from todo.jsonl.</text>
+<g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>
+<text class="xf" x="664" y="1185">enters 2, 3 (read) &amp; 8 (write) · stateless MCP at /mcp/:token</text>
+<rect class="todo-bg" x="630.8" y="1203" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="664" y="1212">todo 257</text>
+</g>
+<g class="side"><rect x="887.3333333333334" y="1140" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="1092.6666666666667" y="1162">Files <tspan class="slug">(files)</tspan></text>
+<text class="xf" x="1092.6666666666667" y="1185">reads 2 (who / anyone) · file:&lt;sha256&gt;.&lt;ext&gt; in folder or Bun.s3</text>
+<text class="slug" x="1092.6666666666667" y="1212">no open todos</text>
+</g>
+<g class="side"><rect x="30" y="1250" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="235.33333333333334" y="1272">The trail <tspan class="slug">(trail)</tspan></text>
+<text class="xf" x="235.33333333333334" y="1295">hooks 8 tx · optional write audit log (doc trail, auditors)</text>
+<rect class="todo-bg" x="202.13333333333333" y="1313" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1322">todo 300</text>
+</g>
+<g class="side"><rect x="458.6666666666667" y="1250" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="664" y="1272">Routes <tspan class="slug">(routes)</tspan></text>
+<text class="xf" x="664" y="1295">drives 1 · maps URL paths to docs &amp; &lt;*-page&gt; elements</text>
+<text class="slug" x="664" y="1322">no open todos</text>
+</g>
+<g class="side"><rect x="887.3333333333334" y="1250" width="410.6666666666667" height="94" rx="9"/>
+<text class="h" x="1092.6666666666667" y="1272">Apps and process <tspan class="slug">(apps, process)</tspan></text>
+<text class="xf" x="1092.6666666666667" y="1295">static examples, blank template, verify gate &amp; deploys</text>
+<rect class="todo-bg" x="980.7166666666667" y="1313" width="223.9" height="18" rx="9"/>
+<text class="todo-t" x="1092.6666666666667" y="1322">todos 284 · 285 · 247 · 293 · 297</text>
+</g>
+<text class="foot l" x="30" y="1376">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todo numbers; solid arrows show primary flow, dashed show branches/relays.</text>
 </svg>

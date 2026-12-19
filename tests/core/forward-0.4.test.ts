@@ -944,3 +944,74 @@ test("fresh store and upgraded 0.3.16 store match across schema metadata and con
     }
   }
 });
+
+// Synthetic test secret used to generate tests/core/before/*-0.3.16-sealed.sql (never a real key).
+const SEALED_0316_DUMP = await Bun.file(new URL("before/store-0.3.16-sealed.sql", import.meta.url)).text();
+const SEALED_0316_SECRET = "test-0316-secret";
+
+test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping ciphertexts intact, upgrades under legacy_alter_table = off, and keeps decrypted links working (todo 298)", async () => {
+  const restoreSealed = (name: string) => {
+    const file = `${dir}/${name}.sqlite`;
+    const seed = new Database(file);
+    seed.run(SEALED_0316_DUMP);
+    seed.close();
+    return file;
+  };
+
+  // 1. fileTables() before app() succeeds while unseal() views exist, and unseal() refuses until secret is told
+  const preFile = restoreSealed("blank-0316-pre");
+  const pre = new Database(preFile);
+  fileTables(pre);
+  expect([has(pre, "catboat_file"), has(pre, "kept_file")]).toEqual([true, false]);
+  expect(() => pre.query(`select unseal(token) from member_link`).all()).toThrow("once the store is told its secret");
+  const preLinks = pre.query(`select id, token from member_link order by id`).all();
+  pre.close();
+  expect(() => start(preFile, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
+  const preAfter = new Database(preFile, { readonly: true });
+  // Refused before any rename or remake runs: member_link is untouched and catboat_link does not exist (review 072, finding 1).
+  expect(has(preAfter, "catboat_link")).toBe(false);
+  expect(preAfter.query(`select id, token from member_link order by id`).all()).toEqual(preLinks);
+  preAfter.close();
+
+  // 2. Untouched authentic sealed dump refuses wrong secret without modifying any link ciphertext
+  const file = restoreSealed("blank-0316-sealed");
+  const before = new Database(file, { readonly: true });
+  const beforeLinks = before.query(`select id, token from member_link order by id`).all();
+  before.close();
+  expect(() => start(file, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
+  const afterRefusal = new Database(file, { readonly: true });
+  expect(has(afterRefusal, "catboat_link")).toBe(false);
+  expect(afterRefusal.query(`select id, token from member_link order by id`).all()).toEqual(beforeLinks);
+  afterRefusal.close();
+
+  // 3. Upgrade with the real secret: every token stays sealed, every decrypted link opens as before, notes survive
+  const first = start(file, { secret: SEALED_0316_SECRET });
+  let then: ReturnType<typeof raw>;
+  try {
+    await settled(first.db);
+    sound(first.db);
+    expect(db(first, `select count(*) n from catboat_link where token not like 'sealed.%'`)).toBe(0);
+    callers(first);
+    expect(first.s.read(1, "members").find((t) => t.key === 2)!.fields!.path).toBe("/in/sam-0316");
+    expect(first.s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path).toBe("/mcp/writer-0316");
+    const kept = first.db
+      .query<{ token: string }, []>(`select token from catboat_link where member = 2 and label is null`)
+      .get()!;
+    expect(first.s.who(kept.token)).toBeNull();
+    expect(first.s.read(2, "notes").map((n) => n.fields!.text)).toEqual(["Shopping", "Sam's note"]);
+  } finally {
+    first.stop();
+  }
+  then = raw(file);
+
+  // 4. Restart with wrong secret refused; restart with right secret is idempotent
+  expect(() => start(file, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
+  const second = start(file, { secret: SEALED_0316_SECRET });
+  try {
+    sound(second.db);
+    callers(second);
+    expect([held(second.db), history(second.db)]).toEqual([then.held, then.history]);
+  } finally {
+    second.stop();
+  }
+});

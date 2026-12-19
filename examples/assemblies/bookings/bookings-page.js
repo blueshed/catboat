@@ -3,23 +3,20 @@
 import { route } from "catboat/route";
 import { define, sent } from "catboat/thing";
 const HTML = `<nav><h2>Spaces</h2><catboat-doc id="list"></catboat-doc><form id="add-space"><input id="new-space" name="name" placeholder="New space" aria-label="New space" required /></form></nav>
-<main id="space" hidden><a class="back">Spaces</a><catboat-doc id="here"></catboat-doc>
+<main id="space"><a class="back">Spaces</a><catboat-doc id="here"></catboat-doc>
 <form id="book"><label>From <input id="starts" type="datetime-local" required /></label><label>to <input id="ends" type="datetime-local" required /></label><button>Book</button></form></main>`;
 define(
   "bookings-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
       const $ = (id) => document.getElementById(id);
       route({
         places: { here: $("here"), list: $("list") },
         home: "spaces",
         beside: { space: { list: "spaces", row: "a-space" } },
-        opened: (doc) => {
-          $("space").hidden = !doc.startsWith("space/");
-        },
       });
       $("add-space").addEventListener("submit", (e) => {
         e.preventDefault();

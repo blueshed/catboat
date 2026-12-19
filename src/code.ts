@@ -4,7 +4,7 @@
 // or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map (todos 248, 289). What the page
 // holds is a web component's: the page at `/` places `<home-page>` and the page at `/customer` places
 // `<customer-page>`, before the doc that holds the code, and whichever web component defines it draws what the page
-// holds, as the body's own. An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
+// holds inside itself (`display: contents`). An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
 // approved, for a day after (`a-change`), is said: what it says it does, as a notice (`said`), once in a browser.
 import { define } from "./thing.ts";
 
@@ -132,14 +132,17 @@ export function page() {
   return /^[a-z][a-z0-9-]*$/.test(at) ? `${at}-page` : undefined;
 }
 
-/** Place the page's own custom element once before `<catboat-doc doc="code">`, taking no layout box of its own. */
+/** Place the page's own custom element once before `<catboat-doc doc="code">`, marking it `data-catboat-page` so it
+ * takes no layout box of its own even when already written in HTML. */
 function ensurePageElement(from: Element) {
   const tag = page();
-  if (tag && !document.querySelector(tag)) {
-    const placed = document.createElement(tag);
-    placed.setAttribute("style", "display: contents");
+  if (!tag) return;
+  let placed = document.querySelector(tag);
+  if (!placed) {
+    placed = document.createElement(tag);
     from.closest("catboat-doc")?.before(placed);
   }
+  placed.setAttribute("data-catboat-page", "");
 }
 
 /** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */

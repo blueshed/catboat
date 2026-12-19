@@ -71,6 +71,9 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null
   select raise(abort, 'it is being tested on a copy of the store: look again in a moment') where old.fields ->> 'tested' is null;
   select raise(abort, 'it failed on a copy of the store: it is written again first')
     where (select fails from catboat_assembly where id = old.key);
+  select raise(abort, 'it has been edited: preview it before approving')
+    where cast(old.fields ->> 'draft' as integer) > 1
+      and old.fields ->> 'seen' is not old.fields ->> 'version';
   update catboat_assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
     approver = (select member from asks where who = old.who),
     version = (select coalesce(max(version), 0) + 1 from catboat_assembly)

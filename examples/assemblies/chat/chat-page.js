@@ -2,22 +2,19 @@
 import { route } from "catboat/route";
 import { define, sent } from "catboat/thing";
 const HTML = `<nav><h2>Rooms</h2><catboat-doc id="list"></catboat-doc><form id="add-room"><input id="new-room" name="name" placeholder="New room" aria-label="New room" required /></form></nav>
-<main id="room" hidden><a class="back">Rooms</a><catboat-doc id="here"></catboat-doc><form id="say-form"><input id="say" name="text" placeholder="Say something" aria-label="Say something" required /></form></main>`;
+<main id="room"><a class="back">Rooms</a><catboat-doc id="here"></catboat-doc><form id="say-form"><input id="say" name="text" placeholder="Say something" aria-label="Say something" required /></form></main>`;
 define(
   "chat-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
       const $ = (id) => document.getElementById(id);
       route({
         places: { here: $("here"), list: $("list") },
         home: "rooms",
         beside: { room: { list: "rooms", row: "a-room" } },
-        opened: (doc) => {
-          $("room").hidden = !doc.startsWith("room/");
-        },
       });
       $("add-room").addEventListener("submit", (e) => {
         e.preventDefault();

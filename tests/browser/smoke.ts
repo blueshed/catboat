@@ -105,10 +105,10 @@ async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: strin
           "home-page.js": `import { define } from "catboat/thing";
             define("home-page", class extends HTMLElement {
               connectedCallback() {
-                if (this.drawn) return;
-                this.drawn = true;
-                this.insertAdjacentHTML("beforebegin",
-                  '<main><h1>Smoke</h1><catboat-doc id="smoke" doc="smoke"></catboat-doc><canvas id="cv" width="16" height="16"></canvas></main>');
+                this.setAttribute("data-catboat-page", "");
+                if (this.firstChild) return;
+                this.innerHTML =
+                  '<main><h1>Smoke</h1><catboat-doc id="smoke" doc="smoke"></catboat-doc><canvas id="cv" width="16" height="16"></canvas></main>';
                 const ctx = document.getElementById("cv").getContext("2d");
                 ctx.fillStyle = "#1d5fd1";
                 ctx.fillRect(0, 0, 16, 16);
@@ -366,10 +366,115 @@ async function main() {
 
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
 
-    await smokeApp(view, consoleErrors, "lists", () => lists(":memory:", 0, "foo", "", folder(`${dir}/lists`)));
-    await smokeApp(view, consoleErrors, "cafe", () => cafe(":memory:", 0, "foo", ""));
+    await smokeApp(
+      view,
+      consoleErrors,
+      "lists",
+      () => lists(":memory:", 0, "foo", "", folder(`${dir}/lists`)),
+      async (v) => {
+        await v.evaluate(`(() => {
+          const input = document.getElementById("new-list");
+          input.value = "Phone check";
+          input.form.requestSubmit();
+        })()`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("#lists a-list"))`)),
+          "lists a-list created",
+        );
+        await v.evaluate(`location.hash = "#/list/1"`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector('main catboat-doc[doc="list/1"]'))`)),
+          "lists detail doc open",
+        );
+        await v.resize(375, 812);
+        await Bun.sleep(50);
+        const state = (await v.evaluate(`({
+          nav: getComputedStyle(document.querySelector("nav")).display,
+          main: getComputedStyle(document.querySelector("main")).display,
+          sw: document.documentElement.scrollWidth,
+          iw: window.innerWidth,
+        })`)) as { nav: string; main: string; sw: number; iw: number };
+        assert(state.nav === "none", `lists (phone 375×812) <nav> should step aside when open, got ${state.nav}`);
+        assert(state.main === "flex", `lists (phone 375×812) <main> should be flex when open, got ${state.main}`);
+        assert(
+          state.sw <= state.iw + 1,
+          `lists (phone 375×812 open) overflowed horizontally: scrollWidth=${state.sw} > innerWidth=${state.iw}`,
+        );
+      },
+    );
+    await smokeApp(
+      view,
+      consoleErrors,
+      "cafe",
+      () => cafe(":memory:", 0, "foo", ""),
+      async (v) => {
+        await v.evaluate(`(() => {
+          const input = document.getElementById("new-order");
+          input.value = "Table 1";
+          input.form.requestSubmit();
+        })()`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("#orders an-order"))`)),
+          "cafe an-order created",
+        );
+        await v.evaluate(`location.hash = "#/order/1"`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector('#order[doc^="order/"]'))`)),
+          "cafe order detail open",
+        );
+        await v.resize(375, 812);
+        await Bun.sleep(50);
+        const state = (await v.evaluate(`({
+          kitchen: getComputedStyle(document.getElementById("kitchen-pane")).display,
+          menu: getComputedStyle(document.getElementById("menu")).display,
+          nav: getComputedStyle(document.querySelector("nav")).display,
+          sw: document.documentElement.scrollWidth,
+          iw: window.innerWidth,
+        })`)) as { kitchen: string; menu: string; nav: string; sw: number; iw: number };
+        assert(
+          state.kitchen === "none",
+          `cafe (phone 375×812) #kitchen-pane should step aside when order open, got ${state.kitchen}`,
+        );
+        assert(
+          state.menu === "grid",
+          `cafe (phone 375×812) #menu should be grid picker when order open, got ${state.menu}`,
+        );
+        assert(state.nav === "block", `cafe (phone 375×812) <nav> should stay block when order open, got ${state.nav}`);
+        assert(
+          state.sw <= state.iw + 1,
+          `cafe (phone 375×812 open) overflowed horizontally: scrollWidth=${state.sw} > innerWidth=${state.iw}`,
+        );
+      },
+    );
     await smokeApp(view, consoleErrors, "northwind", () => northwind(":memory:", 0, "foo", ""));
-    await smokeApp(view, consoleErrors, "japan", () => japan(":memory:", 0, "foo", "", folder(`${dir}/japan`)));
+    await smokeApp(
+      view,
+      consoleErrors,
+      "japan",
+      () => japan(":memory:", 0, "foo", "", folder(`${dir}/japan`)),
+      async (v) => {
+        for (const [label, w, h] of [
+          ["desktop", 1280, 800],
+          ["phone", 375, 812],
+        ] as const) {
+          await v.resize(w, h);
+          await Bun.sleep(50);
+          const nav = (await v.evaluate(`(() => {
+            const el = document.querySelector("nav");
+            return {
+              display: el ? getComputedStyle(el).display : null,
+              sw: document.documentElement.scrollWidth,
+              iw: window.innerWidth,
+            };
+          })()`)) as { display: string | null; sw: number; iw: number };
+          assert(nav.display && nav.display !== "none", `japan (${label} ${w}×${h}) <nav> should be visible`);
+          assert(
+            nav.sw <= nav.iw + 1,
+            `japan (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${nav.sw} > innerWidth=${nav.iw}`,
+          );
+        }
+      },
+    );
     await smokeApp(
       view,
       consoleErrors,
@@ -386,6 +491,108 @@ async function main() {
           dlg.backdrop !== "rgba(0, 0, 0, 0)" && dlg.backdrop !== "transparent",
           `Calendar dialog::backdrop should be non-transparent, got ${dlg.backdrop}`,
         );
+        await v.evaluate(`document.getElementById("new-event-dialog").close()`);
+
+        const checkView = async (stage: string) => {
+          for (const [label, w, h] of [
+            ["desktop", 1280, 800],
+            ["phone", 375, 812],
+          ] as const) {
+            await v.resize(w, h);
+            await Bun.sleep(50);
+            const state = (await v.evaluate(`(() => {
+              const nav = document.querySelector("nav");
+              return {
+                navDisplay: nav ? getComputedStyle(nav).display : null,
+                sw: document.documentElement.scrollWidth,
+                iw: window.innerWidth,
+              };
+            })()`)) as { navDisplay: string | null; sw: number; iw: number };
+            assert(
+              state.navDisplay && state.navDisplay !== "none",
+              `calendar ${stage} (${label} ${w}×${h}) <nav> should be visible`,
+            );
+            assert(
+              state.sw <= state.iw + 1,
+              `calendar ${stage} (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${state.sw} > innerWidth=${state.iw}`,
+            );
+          }
+        };
+
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("#win > the-window"))`)),
+          "calendar the-window rendered",
+        );
+        for (const mode of ["month", "week", "agenda"] as const) {
+          await v.evaluate(
+            `document.querySelector("#win > the-window").shadowRoot.querySelector('[data-mode="${mode}"]').click()`,
+          );
+          await waitFor(
+            async () =>
+              Boolean(
+                await v.evaluate(`document.getElementById("window-pane").dataset.mode === ${JSON.stringify(mode)}`),
+              ),
+            `calendar mode ${mode}`,
+          );
+          await checkView(mode);
+        }
+
+        await v.evaluate(`location.hash = "#/event/1"`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("#ev > the-event"))`)),
+          "calendar event detail rendered",
+        );
+        for (const [label, w, h] of [
+          ["desktop", 1280, 800],
+          ["phone", 375, 812],
+        ] as const) {
+          await v.resize(w, h);
+          await Bun.sleep(50);
+          const ev = (await v.evaluate(`(() => {
+            const p = document.getElementById("event-pane");
+            return {
+              hidden: p.hidden,
+              display: getComputedStyle(p).display,
+              sw: document.documentElement.scrollWidth,
+              iw: window.innerWidth,
+            };
+          })()`)) as { hidden: boolean; display: string; sw: number; iw: number };
+          assert(!ev.hidden && ev.display !== "none", `calendar event pane (${label} ${w}×${h}) should be visible`);
+          assert(
+            ev.sw <= ev.iw + 1,
+            `calendar event (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${ev.sw} > innerWidth=${ev.iw}`,
+          );
+        }
+
+        await v.evaluate(`location.hash = "#/calendars"`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("#cals > a-calendar"))`)),
+          "calendar calendars pane rendered",
+        );
+        for (const [label, w, h] of [
+          ["desktop", 1280, 800],
+          ["phone", 375, 812],
+        ] as const) {
+          await v.resize(w, h);
+          await Bun.sleep(50);
+          const cals = (await v.evaluate(`(() => {
+            const p = document.getElementById("calendars-pane");
+            return {
+              hidden: p.hidden,
+              display: getComputedStyle(p).display,
+              sw: document.documentElement.scrollWidth,
+              iw: window.innerWidth,
+            };
+          })()`)) as { hidden: boolean; display: string; sw: number; iw: number };
+          assert(
+            !cals.hidden && cals.display !== "none",
+            `calendar calendars pane (${label} ${w}×${h}) should be visible`,
+          );
+          assert(
+            cals.sw <= cals.iw + 1,
+            `calendar calendars (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${cals.sw} > innerWidth=${cals.iw}`,
+          );
+        }
       },
     );
     await smokeApp(view, consoleErrors, "blank", () =>

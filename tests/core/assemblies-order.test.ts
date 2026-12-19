@@ -411,6 +411,16 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     "the app has changed since it was written: try it on the app as it is, then approve it",
   );
   t.write(1, edit(2, { says: "waiting, on the app as it is" }));
+  // edited to draft 2 on version 1: requires preview before approving (todo 299)
+  expect(no(() => t.write(1, edit(2, approve(2, 1))))).toBe("it has been edited: preview it before approving");
+  const ws = {
+    data: { link: "foo", who: 1, docs: [] },
+    send() {},
+    subscribe() {},
+    unsubscribe() {},
+  } as unknown as Parameters<typeof t.websocket.message>[0];
+  t.websocket.message(ws, JSON.stringify({ try: 2, open: "code" }));
+  t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
   t.write(1, edit(2, approve(2, 1)));
   await settled(old);
   expect(code()).toEqual([

@@ -2,22 +2,19 @@
 import { route } from "catboat/route";
 import { define, sent } from "catboat/thing";
 const HTML = `<nav><h2>Polls</h2><catboat-doc id="list"></catboat-doc><form id="add-poll"><input id="new-poll" name="question" placeholder="Ask something" aria-label="Ask something" required /></form></nav>
-<main id="poll" hidden><a class="back">Polls</a><catboat-doc id="here"></catboat-doc><form id="add-choice"><input id="new-choice" name="text" placeholder="Another choice" aria-label="Another choice" required /></form></main>`;
+<main id="poll"><a class="back">Polls</a><catboat-doc id="here"></catboat-doc><form id="add-choice"><input id="new-choice" name="text" placeholder="Another choice" aria-label="Another choice" required /></form></main>`;
 define(
   "poll-page",
   class extends HTMLElement {
     connectedCallback() {
-      if (this.drawn) return;
-      this.drawn = true;
-      this.insertAdjacentHTML("beforebegin", HTML);
+      this.setAttribute("data-catboat-page", "");
+      if (this.firstChild) return;
+      this.innerHTML = HTML;
       const $ = (id) => document.getElementById(id);
       route({
         places: { here: $("here"), list: $("list") },
         home: "polls",
         beside: { poll: { list: "polls", row: "a-poll" } },
-        opened: (doc) => {
-          $("poll").hidden = !doc.startsWith("poll/");
-        },
       });
       $("add-poll").addEventListener("submit", (e) => {
         e.preventDefault();

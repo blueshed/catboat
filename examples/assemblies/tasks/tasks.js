@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
 // list is, or the wall. Where there is no lists' page, there is no wall.
 const home = document.querySelector("home-page");
-const nav = home?.parentElement.querySelector(":scope > nav");
+const nav = document.querySelector("nav");
 if (!nav) throw new Error("there is no lists' page to put tasks beside");
 nav.insertAdjacentHTML("afterbegin", "<h2>Lists</h2>");
 nav.insertAdjacentHTML(
@@ -12,8 +12,8 @@ nav.insertAdjacentHTML(
   '<h2>Tasks</h2>\n      <catboat-doc id="tasks" doc="tasks"></catboat-doc>\n      <form><input id="new-task" name="name" placeholder="New task" aria-label="New task" required /></form>',
 );
 home.insertAdjacentHTML(
-  "beforebegin",
-  '\n    <main id="task" hidden>\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <catboat-doc id="the-task"></catboat-doc>\n      </div>\n      <form><input id="new-step" name="name" placeholder="First step" aria-label="Add a step" required /></form>\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <catboat-doc id="wall-tasks" doc="wall"></catboat-doc>\n    </section>',
+  "beforeend",
+  '\n    <main id="task">\n      <a class="back" href="#">Back</a>\n      <div id="bricks">\n        <svg id="lines" aria-hidden="true"></svg>\n        <catboat-doc id="the-task"></catboat-doc>\n      </div>\n      <form><input id="new-step" name="name" placeholder="First step" aria-label="Add a step" required /></form>\n    </main>\n    <section id="wall" aria-label="Every task, and how far it has got">\n      <catboat-doc id="wall-tasks" doc="wall"></catboat-doc>\n    </section>',
 );
 const task = $("the-task");
 const main = $("task");
@@ -144,13 +144,13 @@ function as(m, keep) {
 task.addEventListener("mode", (e) => as(e.detail, true));
 function here() {
   const doc = location.hash.startsWith("#task/") ? location.hash.slice(1) : "";
-  if (task.getAttribute("doc") !== doc) {
-    task.setAttribute("doc", doc);
+  if ((task.getAttribute("doc") ?? "") !== doc) {
+    if (doc) task.setAttribute("doc", doc);
+    else task.removeAttribute("doc");
     selected = null;
     mode = "next";
     fresh = true;
   }
-  main.hidden = !doc;
   show();
 }
 addEventListener("hashchange", here);

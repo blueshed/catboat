@@ -3,7 +3,7 @@
 // scripts in the same order; scripts run as modules do, what each imports first (todo 223); and a page open
 // through an approval runs only what follows what it ran, or is loaded again (todo 224). Approved into the blank page
 // and opened in happy-dom against the real server.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -19,10 +19,18 @@ const page = `${import.meta.dir}/../../examples/blank/page.ts`;
 const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);
 
 /** An assembly written and approved by the first member, as at their page: on the version the page shows. */
-async function approved(code: Record<string, string>) {
+async function approved(code: Record<string, string>, tick?: () => void) {
   s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
   const key = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
+  const ready = () => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key);
+  if (tick) {
+    tick();
+    const stop = Bun.nanoseconds() + 2_000_000_000;
+    while (!ready()) {
+      if (Bun.nanoseconds() > stop) throw new Error("never so: tested");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } else await until(ready, "tested");
   const { draft, version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, number>;
   s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
 }
@@ -106,16 +114,32 @@ test("replaced, a style keeps its place; taken away and written again, it comes 
 
 test("a page away while a style is taken away and written again comes back with it last, as a fresh page has it", async () => {
   // its socket lost, and its trying again held until both are approved (review 041, finding 2)
-  const again: (() => void)[] = [];
-  const timer = setTimeout;
-  const held = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms = 0) =>
-    ms < 1000 ? timer(run, ms) : again.push(run)) as typeof setTimeout);
-  sockets.at(-1)!.close();
-  await until(() => again.length, "the socket lost");
-  held.mockRestore();
-  await approved({ "a.css": "" });
-  await approved({ "a.css": style("blue") });
-  again[0]!();
+  const lost = sockets.at(-1)!;
+  const tries = sockets.length;
+  jest.useFakeTimers();
+  try {
+    const closed = new Promise<void>((resolve) =>
+      lost.readyState === WebSocket.CLOSED
+        ? resolve()
+        : lost.addEventListener("close", () => resolve(), { once: true }),
+    );
+    lost.close();
+    await closed;
+    // advance 1ms per approval to fire the 0ms trial scheduler without triggering the 1000ms reconnect
+    let ticked = 0;
+    const tick = () => {
+      ticked += 1;
+      jest.advanceTimersByTime(1);
+    };
+    await approved({ "a.css": "" }, tick);
+    await approved({ "a.css": style("blue") }, tick);
+    expect(sockets.length).toBe(tries);
+    // advance the remainder of the 1000ms reconnect and flush the idle scheduler timer from the second approve
+    jest.advanceTimersByTime(1000 - ticked);
+    expect(sockets.length).toBe(tries + 1);
+  } finally {
+    jest.useRealTimers();
+  }
   await until(() => drawn().at(-1) === "blue", "a.css last");
   expect([drawn(), told("a-style"), colour()]).toEqual([
     ["green", "purple", "blue"],

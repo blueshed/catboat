@@ -24,9 +24,6 @@ route({
   places: { here: order, list: orders },
   home: "orders",
   beside: { order: { list: "orders", row: "an-order" } },
-  opened: () => {
-    $("order-pane").hidden = !order.hasAttribute("doc");
-  },
 });
 
 // Cross-doc POS wiring: clicking a dish in `menu` adds one to the open `order/<id>`.

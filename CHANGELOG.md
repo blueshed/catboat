@@ -1,13 +1,75 @@
 # Changelog
 
-What each version of catboat changes, newest first; how a line is written is [CLAUDE.md](CLAUDE.md)'s. Before
-0.1.0, each change was kept day by day: that record is [docs/history.md](docs/history.md).
+What each version of catboat changes, newest first; how a line is written is [CLAUDE.md](CLAUDE.md)'s. Versions `0.1.0`–`0.3.16`
+are in [docs/archive/changelog-0.1-0.3.md](docs/archive/changelog-0.1-0.3.md); before 0.1.0, each change was kept day by
+day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
-- Todo 316 open: archive pre-0.4.0 reviews (`001`–`043`) into `feedback/archive/`, move `0.1.0`–`0.3.16` out of
-  `CHANGELOG.md` into `docs/archive/changelog-0.1-0.3.md`, sweep remaining `fixed` todos to
-  `docs/archive/todo-closed.jsonl`, and trim duplicated history from open todos' notes.
+- **Spec loop diagram and Bun 1.5 plan (`docs/spec.ts`, `docs/spec.svg`, `docs/plan-1.5.md`):**
+  Redrew `docs/spec.svg` with browser/server swimlanes, concrete data transforms, isolated trial/preview copy
+  boundaries, and the person-only approval gate, and added `docs/plan-1.5.md` covering the planned Bun 1.5 upgrade.
+
+- **Review 073 mends (`src/{page.css,code.ts,members.ts}`, `examples/{cafe/cafe,assemblies/tasks/tasks,japan/japan,northwind/northwind,calendar/calendar}.css`, `examples/assemblies/`, `tests/browser/smoke.ts`, `tests/core/{quality,assemblies-page,forward-0.4-sealed}.test.ts`):**
+  Mended findings 1–3 of review 073: replaced all nested `:has()` selectors (which WebKit and Chrome drop) in
+  `src/page.css`, `examples/cafe/cafe.css`, and `examples/assemblies/tasks/tasks.css` with flat
+  `:has(main catboat-doc[doc]:not([doc=""]))` selectors, guarded by a new nested-`:has()` scan in
+  `tests/core/quality.test.ts` and phone-width open-doc assertions for Lists and Café in `tests/browser/smoke.ts`;
+  renamed the page wrapper marker from `data-page` to `data-catboat-page` (distinct from `<html data-page="/">`),
+  stamping it on both newly created and pre-existing `<*-page>` elements in `src/code.ts` and in `connectedCallback()`
+  across `as-code.ts`, the 9 pattern pages, `desktop/home-page.js`, and `smoke.ts` (plus matching `calendar.css`);
+  and restored `checkSealed()`'s live-link reach (skipping `member_session` in the fallback, checking only non-ended
+  links where `until` exists, and restricting app tables to tokens exposed by `link` when `link` exists).
+
+- **Review 072 mends (`src/members.ts`, `src/an-assembly.ts`, `src/code.ts`, `src/page.css`, `examples/{japan/japan,northwind/northwind}.css`, `tests/core/{doc,assemblies-page,forward-0.4,forward-0.4-sealed}.test.ts`, `tests/blank/order.test.ts`; todos 319, 320 open):**
+  Mended findings 1, 4, and 5 and the prompt-gating nit from finding 3 of review 072: validated existing `sealed.*`
+  tokens in `checkSealed()` before `members()` renames `v0.3.16` tables, remakes views, or encrypts plaintext rows
+  (updating `forward-0.4` and `forward-0.4-sealed` refusal checks to assert `member_link` remains untouched); gated
+  `"Edited — preview before approving."` in `AnAssembly.#version()` on `tested != null && !fails`; replaced the
+  `[style*="display: contents"]` substring selectors across `src/page.css`, `japan.css`, and `northwind.css` with a
+  `data-page` attribute set by `src/code.ts` (`body > [data-page] { display: contents }`); combined the coupled
+  backoff/recovery fake-timer tests in `tests/core/doc.test.ts`; and computed `1000 - ticked` in
+  `tests/blank/order.test.ts`. Recorded finding 2 (deferring `catboat_assembly_seen` until `ran: []`, which changes
+  building phases 4–5 in `docs/spec.md`) as todo 319 and the remaining finding 3 items (early frame boot signal and
+  pre-0.4 `"tried"`/`"Try it"` copy) as todo 320.
+
+- **Self-rendered page elements, CSS detail-pane state, and phone navigation (`src/page.css`, `src/code.ts`, `src/assemblies.md`, `examples/`, `tests/browser/smoke.ts`, `.claude/skills/catboat/reference/`; todos 271, 280, 306):**
+  Page components inserted markup before themselves with `this.drawn` / `insertAdjacentHTML("beforebegin", ...)`,
+  six pages toggled `main.hidden` in script, and phone rules hid `<nav>` on Japan and Calendar where `<main>` always
+  holds a doc. Updated `src/page.css` to match children inside `display: contents` wrappers and use
+  `main:has(catboat-doc[doc]:not([doc=""]))` (hiding empty detail `<main>`s while keeping doc-less `<main>`s like
+  `clock-page` visible); simplified the 9 pattern pages, `as-code.ts`, `tasks.js`, and `smoke.ts` to render inside
+  themselves; removed `main.hidden` toggling across Lists, Café, Tasks, Chat, Bookings, and Poll (removing empty `doc`
+  attrs in `tasks.js`); fixed phone `<nav>` visibility in `japan.css` and `calendar.css`; and expanded
+  `tests/browser/smoke.ts` to check Japan and Calendar (`month`/`week`/`agenda`, `#/event/1`, `#/calendars`) at desk
+  and phone widths.
+
+- **Authentic `v0.3.16` sealed and multi-file upgrade fixtures (`tests/core/before/`, `tests/core/forward-0.4.test.ts`, `tests/core/forward-0.4-sealed.test.ts`; todos 298, 307):**
+  Added real `v0.3.16` sealed SQL dumps (`store`, `cafe`, `japan`, `northwind` using a synthetic secret) and a
+  synthetic multi-file `multi-0.3.16.sql` fixture combining positional calls, non-`this` attribute reads, ambiguous
+  CSS, `skill.sql`, `.sql` DML, a carried sibling, `.step.sql`, un-carriable historical code, and a mixed waiting
+  draft. Pinned upgrade, `fileTables()` before `app()`, wrong-secret refusal (ciphertext intact), decrypted links,
+  persisted `default (seal(...))` inserts, set-aside drafts, `revertIssues()`, and idempotent restarts.
+
+- **Preview startup gating and edited-draft preview requirement (`src/an-assembly.ts`, `src/assemblies.rules.sql`, `docs/spec.md`, `docs/guide.md`, `tests/core/assemblies*.test.ts`, `tests/core/forward-0.4-code.test.ts`; todos 315, 299):**
+  Framed Approve was enabled before the preview frame spoke and stayed live after expiry or a dead frame, and an
+  edited draft (`draft > 1`) could be approved without previewing when the app's version had not moved. Held framed
+  Approve disabled until the frame reports `ran: []`, added a 10s startup timeout (`"Preview did not start."`,
+  revealing Preview again), cleared `#shown` on `#expired()` so late messages cannot re-enable Approve, updated
+  `docs/spec.md` (building phase 5) and `docs/guide.md`, added a `draft > 1` preview check after `tested`/`fails` in
+  `catboat_approve_assembly`, and updated `AnAssembly.#needsPreview()`.
+
+- **Last four `setTimeout` spies replaced with Bun fake timers (`tests/core/{thing,said,doc}.test.ts`, `tests/blank/order.test.ts`, `tests/lists/page.test.ts`; todo 317):**
+  Replaced the four pre-review-071 `spyOn(globalThis, "setTimeout")` spies with `jest.useFakeTimers()` and removed
+  unused `waits`/`waiting` declarations in `tests/lists/page.test.ts`.
+
+- **Archive pre-0.4.0 reviews, changelog, and closed todos (`feedback/archive/`, `docs/archive/changelog-0.1-0.3.md`, `docs/archive/todo-closed.jsonl`, `todo.jsonl`, `CLAUDE.md`, `README.md`, `tests/bench/presence.md`, `.claude/skills/{reviewing,releasing}-catboat/SKILL.md`; todo 316):**
+  Moved reviews `001`–`043` (committed `<= v0.3.16`) into flat `feedback/archive/` and updated the link in
+  `tests/bench/presence.md`, moved `0.1.0`–`0.3.16` out of `CHANGELOG.md` into `docs/archive/changelog-0.1-0.3.md`,
+  swept `fixed` todos `253`, `313`, and `316` into `docs/archive/todo-closed.jsonl`, and trimmed superseded history
+  from open todos' `note` fields. Documented the continuous numbering rule across `feedback/` and `feedback/archive/`
+  once in `CLAUDE.md`, linked it from `reviewing-catboat` and `releasing-catboat` (with a closed-todo sweep step),
+  and updated `README.md`'s changelog pointer.
 
 - **Parallel test gate, `Bun.WebView` browser smoke suite, and test coverage gaps (`package.json`, `.github/workflows/verify.yml`, `CLAUDE.md`, `tests/core/`, `tests/blank/`, `tests/calendar/page.test.ts`, `tests/lists/page.test.ts`, `tests/browser/smoke.ts`; todo 317, review 071, findings 1–3 mended):**
   `bun run verify` ran 56 test files serially under `--isolate` (~30s), left real-browser behaviour (Preview CSP,
@@ -624,561 +686,3 @@ rowid`) and an existing pre-0.4 member store (refusing ambiguous bare tables and
   parent and child, owner, instructions, guest page); a refusal stays, said once as a validation error; doc, who,
   thing, kind, key and fields stay, each said once with its nearest common word. Nothing is renamed yet: the spec's
   Words, its body and the code change together, in the version that changes what a store keeps.
-
-## [0.3.16] - 2026-12-18
-
-- A page runs the web components as modules run: the `code` doc holds a plan (`a-plan`: each script's name in its
-  place, the assembly its code is from, and the app's turn), and the page runs nothing until the plan and every
-  script it names, with that code, have come; then each in its place, after what it imports, in the order it
-  imports them, and each once. Before, a script ran as soon as what it imported had run, so a.js importing c.js,
-  then b.js, then c.js ran b, c, a, where modules run c, a, b. A script importing one that isn't there, in a
-  circle, or one that failed doesn't run, and says so. Try's bar shows the order the scripts ran in. An open page
-  told a new plan runs only what follows what it ran, unchanged; a script replaced, taken away or imported in
-  another order loads the page again, once, and runs none of the new plan first, where before a script taken away
-  left what it did and new scripts ran on a page already being loaded again. A take-back puts each name back where
-  it stood (`assembly_code.since`, kept at approval), where before it came in last; an assembly may give its names'
-  order (`places`), and `blank:out` writes it beside the files (`places.json`), so `blank:in` carries z.css before
-  a.css into a fresh blank; a folder without it comes in by name. A name's place is now after every name
-  everyone's, by name within an assembly, one view (`assembly_place`) saying it for approval and Try alike. A store
-  from before is brought forward by a step, a name it took away put back where every name then stood. The page
-  tests load a page again in a window of its own (`tests/dom.ts`, `loaded`), as a browser does. Review 040: todos
-  223, 224 and 225 fixed.
-- Review 043, of the library whole and the blank template: todos 240 to 242 fixed, 243 to 247 open.
-  `write_assembly` and `undo_assembly` now require the writer to be in `asks`, so a non-member link (a customer's or
-  guest's) cannot inject code into a waiting assembly (240); `made()` and `serve()`'s approval wrapper run steps,
-  remakes and trial resets only when an actual pending assembly was approved, so a non-member or bogus key runs no
-  step and bumps no schema version (241); and assembly trials run in a child process (`src/try.ts`) killed with
-  `SIGKILL` on timeout (5 s default, scheduled asynchronously at start, with `Try` refusing untried or failed
-  assemblies and `fit()` redacting doc-evaluation errors), so a non-terminating query fails cleanly without burning
-  CPU or hanging the server or restarts (242). Open: frame egress policy
-  (243), post-write query errors (244), reused agent `who` (245), `.pid` cleanup on signal (246), and release edges
-  (247).
-- The [modelling skill](.claude/skills/modelling-catboat/SKILL.md) starts from people's stories, the map and the
-  Words, covers editable structure definitions and walking both write orders of concurrent edits (tested on PDB's
-  1997 brief through Blank's door), and `read_skill` takes an optional `name` for references the server lists by `#`
-  heading. Blank keeps `src/assemblies.md` in `read_skill`'s first answer and lists `modelling`, `query`, `writes`,
-  `elements`, `page` and `patterns` by name (stripping YAML frontmatter and repository-only paragraphs), leaving room
-  for an app's own words; named app skills in `doc_skill` are deferred (`docs/deferred.md`, 239). Review 042: todos
-  233 to 238 fixed.
-- An approval is of what was shown, on the app as it was shown. An assembly keeps the app's turn it was written
-  against (`against`); Approve sends the turn it was shown on (`seen`) and is refused where another was approved
-  since, where before a person's old approval of a proposal went through once its retry passed and replaced what had
-  just been approved. One the app has moved past is approved only by a person who has tried it in a frame on the
-  app as it is (`assembly_seen`). A frame open when another is approved says so, approves nothing, and offers Try
-  again. An assembly's number is never given to another (`autoincrement`, by a step that makes the table again),
-  as a withdrawn one's was given to the next written. Its row says what it adds, replaces (and from which),
-  takes away and runs once, and what has changed since it was written. An agent is told a step runs on the rows
-  there are when it is approved. Review 040 (of `docs/blank-spec.md`): todos 220, 221, 226 and 227 fixed; 223 to
-  225 (imports first, an open page after an approval, positions through a take-back and a folder) open.
-- Styles and web components stand in the order their names came in, then by name within a turn: a page opened
-  fresh and a page open through the approvals draw the same sheets in the same order and run the same scripts in
-  the same order, where a fresh page put them by name (`z.css` approved before `a.css` came after it). A name
-  replaced keeps its place; one taken away and written again comes in anew. Migrations still run by name. A store
-  from before keeps its order by name until the next approval (`assembly_live.since`, by a step). The page tests'
-  happy-dom upgraded waiting elements in reverse, where a browser upgrades them in the page's order: they are put
-  in order. Todo 222.
-- The `code` doc says each thing's place (`sort`), as does `assemblies`: asked for three or more pages at once, a
-  doc lost the order its view gave, and a new script was told before a new style. A style's sheet is drawn inside
-  its `a-style`, so a page back after a style was taken away and written again draws the sheets in the doc's
-  order, where moving the elements drew them in another; and the place is in the doc's `rev`, so such a page is
-  told it. An assembly written again while its frame is open lets go of its copy before it is drawn again, where
-  its frame was answered no; a frame counts a doc it is refused as a failure, where it said the page runs over
-  nothing; a frame closed, or out of date, before its script came isn't drawn. The step that makes `assembly`
-  anew quotes the names it drops; `changed` reads an unknown `against` as 0; `assembly_seen` is cleared with its
-  assembly or member as `assembly_code` is. The frame's page has a test of its own. Review 041: todos 228 to 232
-  fixed.
-
-## [0.3.15] - 2026-12-17
-
-- A file a doc comes to hold while a sweep waits on its store is kept: the sweep copies its bytes to a staging key and
-  records `sweeping_file` before taking it away, serves from staging while gone, and puts it back (on this sweep or
-  the next if a write fails or stops) when held again. An upload waits for any sweep before checking quota, and
-  concurrent uploads of one file share one reservation and wait on one store write (while distinct files count against
-  what their keeper may keep unheld). A page with a doc open is told a write by another
-  connection though another page opens the doc first, where the second page's opening took the change unheard. The
-  door asks again whose a link is once a message has come, so one replaced while it was on its way opens nothing. The
-  README's backup with `cp` could miss the last writes, which SQLite's write-ahead file holds: the guide says how a
-  store is backed up, stopped or while it runs (`vacuum into`), and restored. The guide says a doc opened is told its
-  top whole, in one message. Review 039, findings 1 to 6.
-- [docs/sign-in.md](docs/sign-in.md) consolidated into one current plan (including optional `GOOGLE_HD`, `catboat/iap`,
-  and organisation lock-down), the finished `docs/12/` research archive removed (preserved in git at `v0.3.14`),
-  `docs/presence.md` moved to [tests/bench/presence.md](tests/bench/presence.md) beside
-  [tests/bench/results.md](tests/bench/results.md), [docs/deferred.md](docs/deferred.md) synced with built work
-  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](todo.jsonl) references refreshed.
-
-## [0.3.14] - 2026-12-17
-
-- A provider is `{ cookie, who, out?, routes? }`, where it was one function, so signing in with another's account
-  can be added without the library's own code changing. `who` is asked at every message and before each publish, and
-  answers from what is kept here, never waiting; where someone signs in, which may wait on Google, is `routes`, added
-  to `s.routes` with none replacing `/out` or `/live`. A session is read from the provider's own cookie alone: an
-  address (`?link=…`) gives none, and `/in/<link>` signs nobody in unless the provider says what it does. `/out`
-  ends the session by `out` and closes its pages with nobody writing. Review 035, checks A and F. What is left is
-  todos 208 to 210: an invitation's end and who took it, guests, and Google.
-- Signing out closes the session's own pages itself, then waits for the provider's `out`, which may now wait. The
-  pages were closed only if `who` stopped answering for the session, so with no `out`, one that failed, or one that
-  waited, they stayed open. A cookie that is nobody's closes nothing and checks no other page. A provider's cookie
-  name no browser keeps stops the start, where it failed at sign-out. `secure()` takes a request made over https
-  as secure whatever its `x-forwarded-proto` says, and reads the header in any case. The guide says what a
-  provider's routes may replace, and a test starts `blank()` with a sign-in. Review 037, findings 2 to 6.
-- Someone can sign in with another's account (`catboat/sign-in`). A sign-in is its routes, `/sign-in` first, and
-  the last ends with `signedIn(req, account)`; catboat keeps the session, so every check on a session is catboat's
-  whichever sign-in proved it. A session is one browser signed in, a row of the store (`member_session`) holding the
-  hash of its cookie's random value. Taking the row away ends it, so a cookie, and any copy of it, can be made void:
-  `/out` ends this browser's, replacing a member's link ends all of theirs, and removing a member ends theirs and
-  their account. A session lasts 30 days. An account is a member's once their invitation, their own link, is
-  opened before they sign in (`member_account`), and the first member's is `ROOT_TOKEN`. A sign-in needs neither the store nor the running app, so it was made a function of the settings
-  alone. Todo 207, and review 037, finding 1. A page with no session still says to come in by a link (todo 211);
-  there is no idle limit (todo 212), and a member can't see their sessions to end one (todo 213).
-- A sign-in that names no account (an empty issuer or subject, or none) binds nobody, where it bound `""` to the
-  member invited, or failed with a 500. A new `ROOT_TOKEN` ends the first member's sessions, as a replaced link
-  ends another's: their link can't be replaced from the page. A link past its end is no invitation. `/out` asks
-  the provider to end a session only if it is someone's or a page holds it, and closes its pages after the provider
-  has, so a page opened while it waited closes too. A sign-in whose routes aren't an object is refused in words.
-  Review 038, findings 1 to 5.
-- A sign-in is installed by a setting: `AUTH` names a module, a package the app has installed or a file of its own,
-  whose default export makes a sign-in from the settings, and `app()` takes it, so every app it starts (`blank`
-  too) does, with no code of the app's changed. Unset, or `links`, a person's link signs them in. A name that can't
-  be loaded or makes no sign-in stops the start, and nothing falls back to links. It is todo 208's `AUTH`, built.
-- The bench is kept and is no step of a change. [CLAUDE.md](CLAUDE.md) no longer asks for a baseline and a repeat
-  run before a performance change, and the gate never ran it. `bun run bench` and `tests/bench/` are as they were.
-
-## [0.3.13] - 2026-12-17
-
-- `bun run bench presence` counts checks as pages leave together and times delivery to the
-  pages that stay. The [bench](tests/bench/presence.md) keeps the comparison for changes to come.
-- A page replacing its own link stays in even when someone else leaves during the same write.
-  Catboat finishes checking the other pages before checking the survivors again, so a group
-  leaving together costs one more pass (review 035, finding 4, todo 202). Review 036 read that
-  fix and found it holds. Its one finding is todo 206: a delayed turn checks every page once for
-  each view, which costs nothing measurable by link but would cost a provider that reads a file.
-- `catboat()` can ask a provider who is using a browser, so changing how members sign in leaves the
-  app's rules for reading and writing alone. Links remain the default and still open the door for agents.
-  If the provider throws, the affected page closes. A write already kept still reaches the other
-  pages allowed to hear it. The [spec](docs/spec.md#7-the-websocket) covers both ways in (review 035,
-  findings 1 and 2, todos 203 and 204).
-- A page whose link has expired closes before it hears a delayed change or gets an answer to
-  even a malformed message (review 035, finding 3, todo 205).
-- Todo 12 is closed, and no more scaling is built for it. Catboat is for small groups, and with 1,000 people each
-  holding a list open a write is answered in 1 to 2 ms (0.3.1). What is left, asking only the docs a changed row is
-  in, is deferred under 12 (`docs/deferred.md`, A) until an app has more than a few hundred pages open at once, or a
-  doc that many share.
-
-## [0.3.12] - 2026-12-16
-
-- Review 034 (Gemini, of `a068b45`) and its four findings mended. An assembly's SQL is refused, tried or approved,
-  where a statement begins `end` (a trigger's own `end` aside), `savepoint` or `release`: `end; savepoint s;` kept
-  what it had written though the approval was refused after it (todo 198). Or `pragma`: some set the server's SQLite,
-  for the live store too (todo 199). Or a comment `/*` is left open, which took in the assemblies' own rules run after
-  it (todo 200). `SWEEP_FILES=Infinity` stops the start, as any other number of days that isn't one does; and
-  `docs/create.md` speaks of live blank no more, and lists `SWEEP_FILES` among the template's settings, which a
-  release now puts in its `.env.example` (todo 201).
-- A plan for signing in with an organisation's accounts and their second factor, in place of a link (`docs/sign-in.md`,
-  196 in `docs/deferred.md`). It keeps who someone is in a file of its own, as an approved assembly's SQL can open a link,
-  or make one. No code is changed.
-- An assembly's SQL reaches no file but the store it is run on (todo 197). A draft is run on a copy in memory before anyone
-  approves it, and its SQL could `attach` the live store by its path, write to it, and take its views away; or end its
-  transaction and write a copy of the store to a file. A statement that begins `attach`, `vacuum`, `begin`, `commit` or
-  `rollback` is refused now, tried or approved. What was approved before is run at a start as it was. SQL is read past its
-  quoted words and comments in one place, `src/sql.ts`, where a view cut into its parts took `/*/` for a whole comment.
-- A file no doc holds is kept for good, where it was swept after a day: something uploaded and not yet used was gone
-  the day after. `SWEEP_FILES` (`.env.example`) says how many days one is kept before it is swept, and what isn't a
-  number of days stops the start. An app that relied on the sweep has to say it. The 64 MiB one person may keep that no
-  doc holds is as it was, so with no sweep it is reached, in the end, by files replaced or let go of.
-- The `live` branch is gone: nothing is served from this repository now. What runs on Railway is made from the blank
-  template. A release is three steps, not four, and the verify workflow runs for `main` alone.
-
-## [0.3.11] - 2026-12-15
-
-- Review 033 (Claude, of `d12d9e9`): no findings.
-- A file is saved by the `name` its doc says beside it (`json_object('file', file, 'name', name)`), with the file's own
-  ending, where it was saved as 64 hex digits (todo 189). It is sent in `content-disposition`, made fit for a header, and
-  whole in `filename*` (RFC 6266). It is the name said to whoever is given the file: a member's own doc's, or the one
-  said to `anyone`. Under two names in one doc, it is the first in order. A doc that says no `name` is answered as it
-  was; one that already says a `name` beside its file has it used, with nothing to change. `s.called` answers it.
-- `blank()` takes `{ max }`, the most bytes one file may be, as `files(s, store, { max })` does: an app started by it
-  could keep none over 8 MiB, and had no way to say otherwise (todo 194).
-- A PDF is still taken down, not shown in the browser, and why is said: deferred, as 195 (`docs/deferred.md`, F).
-
-## [0.3.10] - 2026-12-15
-
-- A file that a doc says to `anyone` is given to whoever has its address (`/file/<sha256>.<ext>?doc=…`), with no link,
-  so an app can share a leaflet with someone who isn't a member, by its SQL alone. It is `no-store`, not kept
-  for a year as a member's is, so it stops being given once the view stops saying it. `anyone` reads files and nothing
-  else: a link an app's `link` view says is `anyone`'s opens nothing. Any other file is answered as it was. A file taken
-  down is still named by its hash: deferred, as 189 (`docs/deferred.md`, F).
-- Review 032 (of the above), its four findings: a public file is `no-store`, where `private, no-cache` left a copy in
-  the browser and sent it whole each time all the same (todo 190); `anyone` is said in the `catboat` skill's
-  `reference/query.md`, which blank's door serves too, and not in `src/assemblies.md`, in
-  `reference/members-and-links.md`, and under Files in `docs/spec.md` (192). Two are limits kept, in
-  `docs/deferred.md`, F: `doc_code`'s rows for `anyone`, which nothing reaches (191), and a view asked by whoever has no
-  link (193).
-
-## [0.3.9] - 2026-12-14
-
-- Review 031 (of `b455a01`, an app grown from blank) and its addendum, all five findings mended (todos 184–188):
-  `touched` tracks `(name, op)` with its O(1) trigger guard and drains prior touches before `write()` so staged no-op
-  writes (insert into a staging table, zero real rows changed, delete from staging table leaving it empty) throw
-  `Unchanged` without firing recorders, while deleting the last row of a real table (184) and staged writes into
-  unwatched virtual tables such as FTS5 (188) still count as real changes and tell open docs; `src/page.css` wraps
-  `catboat-doc > *, catboat-doc [key] [key]` in `:where(...)` so app element rules override it cleanly (185);
-  `.claude/skills/catboat/reference/query.md` notes that `not null` must be left off a column guarded by a named
-  check (186); `.claude/skills/catboat/reference/writes-and-rules.md` notes that `raise(abort, …)` accepts any SQL
-  expression with a row-naming example (187).
-- Fixed the flaky `tests/blank/clock.test.ts` socket race on Linux by waiting in `beforeAll` for the initial `members`
-  presence update (`present="1"`) to arrive after the socket opens (todo 174).
-
-## [0.3.8] - 2026-12-14
-
-- Review 030 (of `2d0c90c`), all four findings mended (todos 180–183): removed `redial()`, `live`, `onCarried` from
-  `src/catboat-doc.ts` and `tests/core/carried-redial.test.ts` so in-flight writes are never dropped, keeping the
-  server-side `HTMLRewriter` selector (180); removed `wide()`, `inspect()`, and the trial note from `src/attrs.ts` and
-  `src/assemblies.ts`, restoring `twice()` (181); restored `JSON.parse(this.getAttribute("shippers") ?? "[]")` in
-  `.claude/skills/catboat/reference/elements.md` beside the held-things guidance (182); scoped `README.md`'s closing
-  statement explicitly to `blank` and recorded `tsconfig.json`'s `"exclude": ["docs/movie/build"]` (183).
-- `Thing.edits()` holds the submitted value in its input while the write is in flight instead of snapping back to the
-  previous attribute value over network latency, restoring the doc's value once the write settles (todo 177).
-- `docs/guide.md` and `.claude/skills/catboat/reference/elements.md` explain when a JSON list belongs as held child
-  things rather than one attribute (todo 178).
-- Carried pages (`s.page(..., { carried: true })`) stamp `carried` onto every `<catboat-doc>`, including route-filled
-  docs without an initial `doc` attribute (todo 179).
-
-## [0.3.7] - 2026-12-14
-
-- `blank`'s audit trail is off by default and enabled only when `TRAIL=1` (keeping default `blank` free of
-  `trail_entry` and the Trail button).
-- Review 029 (of `21715df`'s uncommitted `TRAIL` flag), all four findings mended (todos 175–176): `blank` enables
-  the trail only for `TRAIL=1` so `false`/`off` stay off (175); `docs/guide.md` documents that turning `TRAIL` off
-  drops the views while preserving existing `trail_entry` rows unswept (176); `blueshed/blank`'s `.env.example` and
-  `railway.md` updated for `TRAIL`; CHANGELOG line kept free of conversation quotes.
-- The clock's test, that its page hears nothing as it ticks, failed once on Linux and passed again: todo 174.
-
-## [0.3.6] - 2026-12-14
-
-- The README says who builds catboat (Peter: "we should be honest that half the time you code and gemini reviews and
-  then gemini codes and you review"), and 0.3.5's line for review 028 says Gemini mended it.
-- blank's corner on an app's own dark page: the Trail and Assemblies buttons, and Copy, drew the page's light text
-  on a white pill, unreadable; each now says its own words in `CanvasText` on `Canvas`, as its panel does. On a phone
-  a panel spans the screen under the corner, where hung from its button it ran off the left edge.
-- What blank's door says of the look: a dark page says `:root { color-scheme: dark; }`, so page.css and blank's
-  corner (`#assemblies-btn`, `#trail-btn`) draw on a dark `Canvas` too, and the page leaves the corner room. An app
-  grown from blank on 0.3.5 mends its own corner so, by an assembly.
-
-## [0.3.5] - 2026-12-14
-
-- Presence in `members` (Peter: "can we have presence in members too in this commit?"): `catboat` tracks each
-  connected `who` in `present (who)` on first socket open and last socket close (cleared at start), exposed as
-  `present: 1` on `a-member` in `members` and drawn as a green dot on `a-member` rows and online avatars in
-  `the-members` strips.
-- An audit trail (`catboat/trail`, `catboat/a-write`, deferred todo 6; Peter: "Let's plan audit trail"): an opt-in
-  module that records every committed write in the same transaction (`s.recorded`), with a snapshot of who wrote and
-  by which hand (person or agent, surviving link rotation and member removal), assembly `code` summarized by file
-  name, configurable `maxFields`, `redact`, `limit` and `keep` retention, and a read-only `trail` doc visible to
-  `auditors` (Root by default). Wired into `blank` behind a **Trail** popover at the top right, shown only to
-  auditors once writes exist.
-- What blank's door says, read whole as it is served (Peter: "Are we being sloppy?", then "Yes, make all three"):
-  a rule is tested through the door only once a person has approved its assembly, for until then its docs are only
-  on the trial's copy and in Try's frame (it said "once it is tried"); the desk-layout example is `home-page`'s, not
-  the dungeon's; `@import "catboat/page.css"` is said as an app of its own's; the repository's files, commands and a
-  todo are left out or said in words. The door cut each reference's first paragraph with its contents, the
-  JavaScript note among them: it cuts the contents and the repository's own paragraphs alone, and a test holds both.
-  `releasing-catboat` makes a version only once its review is mended, and once the door's words, if they changed,
-  are read as served and checked against the code.
-- Review 028 (Claude, of 497428c: the audit trail, presence, and the door's words; Peter: "do a review 028", then
-  "let's fix 2 - 6"): all six findings mended by Gemini (todos 168–173): an add keeps the key of the thing it added
-  when exactly one newly appears to its writer, else `null` (168); `blank` caps `trail_entry`
-  (`keep: { rows: 1000, days: 90 }`) and `copy()` clears it on assembly trial copies (169); presence renamed from
-  `here` to `present` (table, `members` field, parts) and documented in `docs/spec.md` runtime 7 (170); `present`
-  created only in `src/members.sql` (171); `a-write` formats timestamps in the reader's local clock via
-  `toLocaleString` (172); `member_colour` in `src/members.sql` defines a member's colour once for `members`,
-  `doc_assemblies` and `trail` (173).
-- What blank's door says, read as served for this version: the query reference no longer tells blank's agent of
-  `bun run bench`, a command it can't run; that is said in a paragraph of the repository's own, which the door leaves
-  out.
-
-## [0.3.4] - 2026-12-13
-
-- On Linux, the dungeon's held pieces arrived as text, not things: its view put a subquery in `json_object`
-  without `json(…)`, which the query reference says to do, and macOS's SQLite (3.54.0) let pass while Linux's
-  didn't (3.54.1, as Homebrew's shows it too). The gate on Linux had failed since 0.3.2, and 0.3.2 and 0.3.3 were
-  tagged so; `releasing-catboat` now looks at Linux before a version is made.
-
-## [0.3.3] - 2026-12-13
-
-- Blank's template has a version, the catboat it is on, and both move together (Peter: "you put no version
-  number in blank package.json and we have to bump it"): `docs/create.md` says each release takes it to the template,
-  which Railway tells every deploy from it.
-- How a version is released, in order, is a skill of its own, `releasing-catboat` (Peter: "we obviously need a release
-  command in the CatBoat repo that tells you how to release this complex process"): the version and its tag, pushed,
-  the blank template moved to it and walked as a visitor, and `live`, each on his word.
-
-- What blank's door says, from Gemini reading 0.3.2's `read_skill` cold through blank (Peter: "Yes, make all four"):
-  the door leaves out each reference's contents and gives a link as its words, for an agent there follows neither,
-  and a test holds the door's words with the references under 40 KB, for a client read no more than about 45 KB of
-  them, and the app's own go after; testing a rule through `s.write`, and `s.around` with `No`, are said as an app
-  of its own's, an assembly's rules being its SQL; page.css's desk layout is said (`body` a grid at most `--page`
-  wide, `--nav` and the rest, where a page's `<main>` stands in the narrow one), with how a page of one wide thing
-  takes the width; a code's name is said (lower-case letters, digits, dots and hyphens, ending `.sql`, `.js`,
-  `.css`, `.html` or `.md`), and that a later assembly holds only the names it adds or changes; a person's who
-  is a number, an agent's words, and neither is read apart.
-
-- Review 027 (Gemini, of 02cc54f), its one finding mended, none left a todo: the name rule said a code may end in
-  `.html` or `.md`, which a new assembly is refused; it says `.sql`, `.js` or `.css`.
-
-## [0.3.2] - 2026-12-13
-
-- Blank's door tells an agent how each part of an assembly is written: after `src/assemblies.md`, the `catboat`
-  skill's references for the query, writes and refusals, elements, and the page, which it named and never served.
-  Gemini, growing an app with only the door, found `Thing`, `define`, `template` and how a web component writes
-  named but not said (Peter: "At runtime the agent only has the documentation provided by the mcp server"). The
-  references are written for that reader too: their examples JavaScript, what is the repository's said as its; a
-  view's `sort` and `catboat/qr` said, which they hadn't. And a new one, patterns (a game, a board, a log), from
-  what the dungeon Gemini grew had to work around: a board of things holding things, a move and an event, what is
-  said once, and every page on a phone (Peter: "your game should work on the phone too").
-- An eighth pattern, a dungeon (`examples/assemblies/dungeon/`, `bun run blank:pattern dungeon <door>`), written
-  from what the door serves and nothing else, as the patterns reference says (Peter: "Would you like to write a
-  dungeon assembly that would be perfect?", and "In examples"): each person a hero who sees as far as their light,
-  on a board of squares holding what stands on them, the chamber they are in its heading; an agent its master, who
-  sees all, and whom a person may whisper to. From Gemini's dungeon, read again for what it did well (Peter: "Don't tell me
-  gemini did clever things and you ignored them"): the chamber as the board's heading, a whisper to the master, a rogue
-  who picks locks, torches and the campfire on the board, a refusal that says where the key is, a fight that says what
-  is left, a chest's draught, a natural 20 and a fumble, the tale's lines by what they tell, each square saying what a
-  tap does there, R to roll, and a legend. Tried in blank at a desk
-  and at 375 px. What it taught is in the reference: one step at a time, a page's own `<dialog>` given its look,
-  and the part names page.css styles.
-
-- Review 026 (Gemini, of 963eb93), each finding mended, none left a todo (Peter: "please address feedback 026"):
-  - the dungeon's keys were read from the event's target, which a field in a shadow root (who's in, a name being
-    changed) reaches the page as its host: typing W, A, S, D or R there moved the hero. The page reads the event's
-    path, and the patterns reference says so;
-  - the dungeon's rules: the master helped a fallen hero up as the member it stands for (refused: it writes their
-    `hp`); a whisper to an id that is nobody, a piece or a square written with nothing, a piece put off the board, and
-    beginning again with more heroes than the hall holds, each fell to SQLite's words or put a piece nowhere: each is
-    refused in the dungeon's own, and the hall goes on past the Entry Hall as it fills; a hero the master moves sees
-    where they are put; the master puts nothing on a torch or the campfire, nor a sprite there is no picture for; a
-    square written as it is is "nothing changed";
-  - the door's words: a step runs before the migration, so it makes the tables it fills (`src/assemblies.md` and the
-    patterns reference); a view is asked for many docs together, never cut by `limit` (the query reference said one
-    who at a time); `catboat/qr`, and `catboat` in reach without an import, are said; a link to the blank reference,
-    which the door doesn't serve, is said in place; a field named as an HTML attribute acts as one and stays so, not
-    "not yet: todo 76";
-  - on a phone, what to say stays in its place under the table, not kept at the screen's foot over the pad; with the
-    socket lost, the whisper box steps aside and the pad and the table dim;
-  - the page writes each thing through its doc, not by an element's own `write`; a step that throws frees the next;
-    no `<img>` with an empty `src` before I step in; an item or a trap isn't told with strength; a locked door says
-    so; and the page has a test of its own in happy-dom (`tests/blank/dungeon.test.ts`);
-  - the art's sprites are made into addresses once, its one export `spriteUrl`; its d20 is on the Roll button.
-
-## [0.3.1] - 2026-12-13
-
-- The rest of `docs/12/design.md`, its first two steps (Peter: "fine", to finishing the plan): a write by another
-  connection is seen after a write is told, and catboat's own writes still taken (todo 155); a write finds its thing
-  by the key's index, asked as the number its words say and as the words (159); a doc opened is told whole, in one
-  message (156); a page finds each thing told by an index of its doc's things, not by looking through them (157);
-  and a page filled by the server is asked once, its socket's open using what the fill asked where nothing has been
-  asked or written since (158).
-- A doc's view may say each thing's place, as a sixth column `sort` (`docs/12/design.md`, its third step). The doc is
-  opened and filled in that order, whichever part of the view says a thing; a thing whose place changes is told
-  with the thing it now comes after, and the page moves it there; one whose place is kept isn't moved, though it
-  moves from one part to another (`tests/core/sort.test.ts`).
-- A write is answered once the writer's own open docs are told (`docs/12/design.md`, its fourth step). If 32 or
-  fewer others are behind, they are told before it too; more, and they follow a view at a time, for 10 ms a turn,
-  a doc behind on many writes asked once (`gen`, one counter: each part of a view is stamped with the one it
-  was last written at, each open doc keeps the one it was last asked at). Asked together, a view's part is joined
-  to the docs being asked (`asking`, a temp table), not to every one open; and of the ways to ask (alone, joined,
-  joined and by who first) the quickest each has been seen to be, for the view and the parts asked, is taken, each
-  way tried once (bookings at 1,000 people asked together took 22 s as it was asked before, and takes 2). While a doc is open, a write by another
-  connection is seen within a second, and a part that may read the clock (`current_time` and the like, or a date
-  function: `explain` doesn't say what one is asked of) is asked again each minute. `bun run bench`, 1,000 people
-  with a list open: a write is answered in 1 to 2 ms where it was 15 to 104; every doc is told in 12 to 106 ms (the
-  bench waits for `behind()`, how many are still to be told, to be none). `tests/bench/results.md` is run again.
-- An assembly's trial says, in `tried`, how each doc view of the store after it is asked (`docs/12/design.md`, its
-  fifth step; `health` in `touched.ts`), and fails nothing for it: each view's parts, or why it is one where it says
-  `union`; that it gives no `sort`; that it may read the clock; each table a part reads row by row to be asked for one
-  doc, by SQLite's plan with what it knew of the tables' sizes forgotten; and how many parts a write to each table
-  asks again, and what that costs, timed on the copy (below). It found that every doc of
-  every app read all of `member_link` to be asked for one person (an agent's who, `'agent/' || id`, had no index):
-  `members.sql` now makes one (`link_agent`), and `bun run bench`'s 1,000 people opening one shared list take 3 s,
-  where they took 40 to 48.
-- `docs/spec.md` and `docs/guide.md` say what the plan built: a thing's place (`sort`, a word: place), the write
-  answered once the writer's own docs are told, the delta asked by parts, and the trial's health.
-  `docs/12/design.md` says what was built of it, and what wasn't: who as text (todo 165), the examples grown in
-  blank and measured (166), and a thing held in another moved when its place changes (167).
-
-- Where things hold others, a thing at the doc's top whose place changes is told with the thing it now follows,
-  and moved, though nothing else of it changed (todo 167, left before and now done: Peter, "why have you not
-  completed your work?").
-- The trial times what a write to each table costs on the copy (`tried`): one of its rows written as it is, with
-  what its triggers do, and undone; and each part that reads it asked for one doc it says. Before, it said only
-  how many parts it asks. And `docs/12/design.md`'s list of what was built, which the formatter had numbered
-  wrong, is put right.
-
-- A who said as words (`'1'`) is the who the view says as a number (`1`): before, a doc opened so had nothing in
-  it, and a write so changed nothing (todo 165, the plan's "who is text"). catboat asks a who both ways, `who in (?,
-?)`, as it asks a key (todo 159), and keeps one open doc for both; the views say who as they did.
-
-- The patterns bench has search over SQLite's full-text index (FTS5): each person's words asked of notes everyone
-  reads. At 1,000 people a write is answered in 2 ms and told to all in 300; its part that reads the index is
-  asked at every write, as no trigger notes a virtual table. The bench's model of the delta skips virtual tables.
-  Todo 166 says what is left: each pattern grown in blank through its door.
-
-- Seven patterns grown in blank, each an assembly of its own beside the others, a page at its own path (todo 166):
-  chat (rooms, the last 50 messages), an inbox each, polls, a leaderboard, bookings (a clash said, not refused),
-  reminders (due by the clock) and search (SQLite's full-text index, whatever is typed taken as words). Each is a
-  folder in `examples/assemblies/`, written through the door by `bun run blank:pattern <name> <door>`, adding its
-  words to what an agent is told. The bench measures their SQL as it is grown.
-
-- Review 025 (Gemini, of 3ea27e3), each finding mended, none left a todo:
-  - a view remade with fewer parts, or taken away, while many docs of it were behind, crashed the server (`SQL query
-cannot be empty`): such a doc is behind, and is told what it reads now; a view with no part is asked nothing;
-  - many docs asked together of a view whose who is a number found each row twice (a who is put in `asking` both
-    ways): each now matches a who of its own type, and a nested doc is told the thing that moved, not its holder whole;
-  - a doc opened on a second page while its first was behind left the first untold: it is told first;
-  - `<catboat-doc>` kept every thing it took away in its index, and what it held: it lets them go;
-  - the poll's bars went stale when another choice was voted for (each choice now says the votes in all, `of`); a
-    poll, a space or a room named that isn't there (`poll/999`, `room/1foo`) is refused in words, not a key error;
-  - a date of a column alone (`date(at)`) was taken to read the clock, and asked each minute: now only a date asked
-    of nothing, or where the query says `'now'`; the trial times a write to a table with no rowid by its key; and
-    each way's cost is kept by a view's parts as they are, so a view remade, or a table given an index, is worked
-    out again;
-  - `name`'s import and `split` in `touched.ts` went unused (the bench cuts a view as catboat does now), `viewOf`'s
-    words stood above `both`, and a line of this file said the trial's cost wasn't timed. Todo 12 says what is left.
-- The bench's model of the delta leaves a view's `sort` aside: the leaderboard had stopped it.
-- A store closed while many docs were still to be told threw from the timer that tells them (`drain`, asking which
-  are behind of the closed store, since review 025's first mend): it is let be, as the rest of what was to follow is.
-  The bench found it.
-- `tests/bench/results.md` is run again, the seven patterns measured as they are grown in blank, search with them.
-
-## [0.3.0] - 2026-12-13
-
-- A write that leaves a doc's part reading as it did costs no more than its text's hash: it was read through, thing
-  by thing, before its hash was looked at. And a view's docs are asked alone or together by what each has been seen
-  to cost a doc (asking alone is timed as each is opened), where three or more were always asked together: one list
-  shared by many is quicker together, a list each of many items quicker alone. `bun run bench`, a list each of 1,000
-  items, 100 open: 163 ms a write, now 63 (72 before the plan); every case is now as quick as before it, or quicker.
-- The plan of `docs/12/design.md` built into the library, its first step (Peter: "YES"): a doc's view is cut at
-  its top-level `union all` into parts, and SQLite's `explain` says which tables each reads (`touched.ts`); after a
-  write only the parts that read a table it changed are asked again, each part as one text a doc, and with three or
-  more docs of a view open, once for everyone with one open (`catboat.ts`). A part whose text is as it was is passed
-  by; in one that isn't, each thing is told where its hash isn't as it was, and a text many docs share is read once.
-  A doc's rev is its things' hashes summed. A doc where a thing holds another is still told by `delta`. `bun run
-bench`, ms a write, before and after: one list shared by 1,000 people, 42,055 → 19 (10 items) and 38,750 → 108
-  (100); a list each, all open, 1,000 people, 529 → 26 and 592 → 189; but a list each of 1,000 items, 100 people,
-  all open, 72 → 163, slower. The bench says docs open where it said what is kept, which is kept in memory now. The
-  bench of patterns beside it (`tests/bench/`, Peter: "we could have a tests/bench folder").
-- The README's How It Works is a drawing of its own (`docs/artwork/how-it-works.svg`), one look on a light page and a
-  dark one, in place of the Mermaid chart GitHub drew with its words over its lines (Peter: "this looks aweful? Can
-  we do anything?").
-- The research of todo 12 and deferred 122, at Peter's asking (on whether catboat could scale on Postgres: "So
-  asking a team to research effective solutions for 12 would be useless?", then "Both"): its brief and findings in
-  `docs/12/research.md`, each part prototyped and checked, the patches kept beside it and not applied, and an
-  addendum by Fable at Peter's asking ("Get fable to review the results and add an addendum"), which mended four of
-  the findings' sentences. Found on the way: Northwind's `below` never ends on a cycle of two (todo 154); and
-  `touched.ts` stops seeing another connection's writes once it has told one, after which catboat's own are refused
-  (todo 155).
-- The research of todo 12 moved to `docs/12/` (Peter: "move our documents and responses to docs/12"), with what came
-  after it: Fable's view with nothing fixed (`fable-view.md`, Peter: "Ask fable for an unconstrained opinion"),
-  Gemini's reply (`gemini-reply.md`), and how people have used Firebase and what it means for catboat's examples and
-  a classifier of view shapes (`firebase.md`, its notes in `firebase-notes/`; Peter: "Can we not research how people
-  have used firebase"). Measured on the page in Chromium on the way (Peter: "make sure … our json->dom or patch->dom
-  are efficient and generic"): a doc opened without a rev is sent a message a thing, and grows with its square (todo
-  156); each message a page hears looks through the doc for its thing (todo 157); a filled page's docs are asked
-  twice (todo 158). And a design from all of it, for Gemini to review (`docs/12/design.md`; Peter: "we can build the
-  tests to see if a change affects our document at build time", and "a change response classifier"): the trial sorts
-  each view into shapes it knows, proves each shape's strategy on its copy, and says what each write will cost.
-- The prompt Gemini was given to review the design, kept beside it (`docs/12/gemini-design-prompt.md`; Peter: "can
-  you add your gemini prompt to docs/12").
-- Gemini's review of the trial-classifier design, kept beside it (`docs/12/gemini-design-review.md`).
-- The design written again from Gemini's review (Peter: "yes"): runtime first asks by branch and by thing with no
-  reader of SQL; the trial says each view's plan, clock and cost and checks runtime against asking every doc again,
-  failing on a difference; shapes come last, given to a table as a branch reads it, sound by how they are built, and
-  only for what the examples show is slow; docs asked by what they show (a week, a search) have `asking`; and what
-  the review changed is listed at its end.
-- Gemini's zero-parser plan and measured `bun:sqlite` performance envelope (`docs/12/gemini-plan.md`; Peter: "would it
-  not be good to quantify 'small' and to see where we can go?").
-- The design written a third time, to follow Gemini's plan (Peter: "ok"): no SQL read but the split at `union all`,
-  the trial says each query's health and fails nothing, and the oracle stays in the tests. Claude's review of the
-  plan, which Gemini agreed to, is in it: many people writing to separate docs is the ceiling, not one write's time;
-  one counter; the clock found through `explain`; Tier 2 only on Peter's word. One of the plan's figures measured
-  again here by `docs/12/branch-bench.ts`: 9.4 ms for 1,000 viewers of the shared list's item branch, 4.2 s for the
-  whole view.
-- Gemini's note on the transforms from SQL row to DOM and back (`docs/12/gemini-transforms.md`; Peter: "our steps in
-  spec.md prove that there are a lot of transforms from sql row to display dom and back - are we missing a trick>"):
-  keeping the DOM as the sole boundary between `<catboat-doc>` and web components, hashing SQLite's `fields` string
-  directly on the server, fixing `cast(key as text)` on writes via native keys kept in `heard`, and an optional
-  `inside` column for nested things.
-- Gemini's note taken into the design (Peter: "yes"): `fields` hashed and told as the text SQLite gives, never parsed
-  on the server; `inside` among the decisions for Peter, with what it asks of the spec and the page; and a write
-  finds its thing with its key cast to text, so no index on the key is used (todo 159: 0.241 ms on 5,000 items,
-  against 0.007 ms by `key in (?, ?)`).
-- A browser-side wish list from Gemini for Claude to review (`docs/12/wish-list.md`; Peter: "but that is just
-  tinkering - surely we can wow with a better web somehow?", "I personally think 4 is good"): hot-swappable web
-  components (todo 52) with View Transitions, ephemeral human and agent presence from `heard`, optimistic DOM writes
-  and offline `rev` snapshots, and pointing at any element on screen to inspect or change the app behind it.
-- The wish list, reviewed, said in `docs/deferred.md` (K, 160 to 163) and taken away from `docs/12` (Peter: "i think
-  they can all go into deferred.md?", "then remove the wish list"): pointing at a thing to change the app, from the
-  `code` doc the page already holds, wanting a way to reach an agent; a component changed in place, which needs an
-  element taken down and made again (52), with View Transitions only for a page's own writes; who's here as a doc,
-  through the same loop; and a write shown before it's answered, and a doc kept offline, each a promise changed.
-- A QR code drawn as SVG, by catboat itself (`src/qr.ts`, as `catboat/qr`, and in reach of a blank assembly's
-  components), and in the café: front of house opens a customer's carried order link as a QR code in a `<dialog>`
-  (Peter: "your qr code idea should be implemented in our cafe example!"). By Gemini.
-- `examples/japan/`, a trip as decks of cards (`bun run japan`, port 3470; its map is `docs/japan/map.svg`, and `bun
-run blank:japan` writes it into blank as an assembly): one `<catboat-doc>` for each deck, shown as cards, as a
-  timeline or on an OpenStreetMap map; a calendar of the week and the month (`<japan-calendar>`); photos uploaded; a
-  deck's pocket link (`/deck?link=…`) as a QR code; and its words for an agent at the door. By Gemini.
-- A QR code of 135 to 271 bytes (versions 7 to 10) now scans: `src/qr.ts` drew the timing lines before the
-  alignment patterns, so the three of those that stand on a timing line were taken for a finder's and left out.
-  Codes up to 134 bytes were right. Found by drawing each size in Chromium and reading it back with OpenCV, beside a
-  reference encoder's; a test now holds version 7's alignment patterns. The pocket page's map may be refused its
-  tiles, sending no Referer (todo 164).
-
-## [0.2.0] - 2026-12-12
-
-- lightsail is catboat (Peter: "If I were to rename lightsail to CatBoat - since AWS use lightsail - could we rename
-  everyting?", "let's still use railway and bun create - and change blueshed/lightsail to blueshed/catboat - the
-  artwork is in the folder", "and remove the lightsail artwork - leaving it in git history."): the repo is
-  `blueshed/catboat`, the package `catboat` (`catboat/thing`, `catboat/said`…), the element `<catboat-doc>`, the
-  door says `catboat`, and the skills are `catboat` and `reviewing-catboat`. The logo and icon are catboat's, and
-  lightsail's are taken out. What a store kept from before, written as lightsail (`lightsail/thing`, `lightsail`,
-  `<lightsail-doc>`), runs as it was approved, and links sealed before open as they did. The history, the reviews
-  and the todos say lightsail, as they were written.
-
-## [0.1.1] - 2026-12-12
-
-Review 024 mended, and blank moved onto it (Peter: "as part of our release we need to update blank too").
-
-- blank is a Railway template, `blank` at [railway.com/deploy/blank-template](https://railway.com/deploy/blank-template),
-  with blueshed's mark (Peter: "Use the CLI", "can we use the blueshed svg logo with it?", "Yes, publish it"), and
-  [docs/create.md](docs/create.md) says how it was made: from a project of its own, with the plain values and
-  descriptions set in Railway's editor, kept only once **Apply** is clicked. Walked from its Deploy button: it
-  signs in with its own token, shows Claude's way in, and keeps its store across a redeploy (Peter: "So you are
-  giving up", "are you throwing away your work or doing properly now?", "Yes, write them").
-- Review 024's nine findings are mended, todos 145–153 (Peter: "perhaps address feedback 024", "Yes, mend all
-  nine"). With no LINK_KEY, `plain()` no longer hangs on a `seal(` left open, and leaves strings and comments as
-  they are (145). Blank's `WRITER_TOKEN` is its writer's link at every start: an end given it is taken away, one
-  said before opens nothing, and `#start` shows a link that hasn't ended (146); its carried pages have their files
-  (147). A change that runs a component again has its notice said by the page loaded (148). A store, and an
-  assembly's steps, check every view on a rename on a Mac as on Linux (149). LINK_KEY seals every member link,
-  ended ones too (150). Copy with no clipboard says so; a notice isn't held on a phone, empty, or kept without an
-  animation (151). A process that ends takes its `.pid` away, and a failed fetch of the frame's script or a page's
-  shell is asked again (152). And four sentences 0.1.0 moved past; the door says its version (153).
-
-## [0.1.0] - 2026-12-12
-
-The first version with a number: lightsail as the [README](README.md), [docs/spec.md](docs/spec.md) and
-[docs/guide.md](docs/guide.md) say it at this tag. What is deferred is [docs/deferred.md](docs/deferred.md); todo
-12 (a write asks again every open doc whose view reads a table it changed) is open.
-
-- An app starts on blank with `bun create blueshed/blank my-app` (Peter: "so are we ready for version 0.1.0? And
-  should we implement create.md first?", "Build it into 0.1.0"). The library gives blank as `lightsail/blank`,
-  and the template repo is a `main.ts` that starts it with its store beside the app, and lightsail at this tag.
-  [docs/create.md](docs/create.md) says how it is made, and how a visitor tries it on Railway.
-- Blank, with nothing approved, shows the first member the command that gives Claude its door, and the door's words
-  have Claude say what can be made there, and ask, before it writes (Peter: "I don't think lists is right - I think
-  we need the link to claude and then claude explains what can be done?").
-- lightsail is MIT licensed, copyright blueshed.co.uk Ltd (Peter: "but I would like blueshed to own it", "legal name
-  is blueshed.co.uk - a uk registered limited company", "Yes, add MIT"): `LICENSE`, and `license` and `author` in
-  `package.json`.
-- The changelog until now is [docs/history.md](docs/history.md), and this one starts here (Peter: "I would
-  suggest moving the changelog to feedback and creating a new changelog from here on", "docs/history.md").
