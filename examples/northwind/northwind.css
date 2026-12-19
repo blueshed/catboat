@@ -354,7 +354,7 @@ a-sum::part(state) {
 }
 
 /* A customer's own page: their company and their orders, nothing else. */
-body.customer {
+body:has(> main > #here[guest]) {
   --page: 46rem;
 }
 

@@ -5,9 +5,11 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { ANYONE, catboat, type Provider, secure, type Who } from "catboat";
+import { chosen } from "catboat/app";
 import { files, fileTables, folder } from "catboat/files";
 import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
+import { sessions } from "catboat/sign-in";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
@@ -394,4 +396,52 @@ test("a request is secure by its own https, or by the proxy's, which can't take 
   expect(made("http://here/", "https,http")).toBe(true);
   expect(made("http://here/")).toBe(false);
   expect(made("http://here/", "http")).toBe(false);
+});
+
+test("AUTH=./examples/auth/dev.ts runs as a SignIn plugin end-to-end (todo 285)", async () => {
+  const db = new Database(":memory:");
+  db.run(tables);
+  members(db, sql, { root: "first", secret: "a key" });
+  const signIn = chosen("./examples/auth/dev.ts", {})!;
+  const provider = sessions(db, signIn);
+  const s = catboat(db, undefined, provider);
+  const app = Bun.serve({ port: 0, routes: { ...s.routes, ...(provider.routes ?? {}) }, websocket: s.websocket });
+  stops.push(() => app.stop(true));
+  const at = `http://localhost:${app.port}`;
+
+  const formRes = await fetch(`${at}/sign-in`);
+  expect([formRes.status, await formRes.text()]).toEqual([200, expect.stringContaining('name="subject"')]);
+
+  // cross-origin POST refused; blank / non-string subject refused by signedIn
+  const blank = new FormData();
+  blank.set("subject", "   ");
+  expect(
+    (await fetch(`${at}/sign-in`, { method: "POST", headers: { origin: "https://evil.example" }, body: blank })).status,
+  ).toBe(403);
+  expect((await fetch(`${at}/sign-in`, { method: "POST", body: blank })).status).toBe(403);
+  const fileOnly = new FormData();
+  fileOnly.set("subject", new File(["x"], "x.txt", { type: "text/plain" }));
+  expect((await fetch(`${at}/sign-in`, { method: "POST", body: fileOnly })).status).toBe(403);
+
+  // invite cookie + valid POST binds the account and starts a session
+  const invite = await fetch(`${at}/in/first`, { redirect: "manual" });
+  const invitedCookie = invite.headers
+    .getSetCookie()
+    .find((c) => c.startsWith("invited="))!
+    .split(";")[0]!;
+  const body = new FormData();
+  body.set("subject", "alice");
+  const post = await fetch(`${at}/sign-in`, {
+    method: "POST",
+    headers: { cookie: invitedCookie },
+    body,
+    redirect: "manual",
+  });
+  expect(post.status).toBe(302);
+  const session = post.headers
+    .getSetCookie()
+    .find((c) => c.startsWith("session="))!
+    .split(";")[0]!
+    .slice(8);
+  expect(provider.who(session)).toBe(1);
 });

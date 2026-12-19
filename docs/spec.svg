@@ -83,8 +83,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="175">11 · The DOM change</text>
 <text class="xf" x="936" y="197">in-place DOM patch by key</text>
 <text class="xf" x="936" y="212">&amp; after · keeps focus/scroll</text>
-<rect class="todo-bg" x="902.8" y="230" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="936" y="239">todo 282</text>
+<text class="slug" x="936" y="239">dom-change</text>
 </g>
 <g class="app"><rect x="1088" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="1192" y="175">12 · The web component, again</text>
@@ -139,8 +138,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The query, again</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="605.85" y="582" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todos 283 · 303 · 304</text>
+<rect class="todo-bg" x="646.8" y="582" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">todo 304</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -225,8 +224,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="781">4 · The frame</text>
 <text class="xf" x="936" y="803">CSP srcdoc iframe · viewer copy</text>
 <text class="xf" x="936" y="818">postMessage relay · records seen</text>
-<rect class="todo-bg" x="880.75" y="836" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="936" y="845">todos 319 · 320</text>
+<text class="slug" x="936" y="845">frame</text>
 </g>
 <g class="note"><rect x="1088" y="760" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="782">Agent in Preview</text>
@@ -279,14 +277,12 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
-<rect class="todo-bg" x="104.48333333333335" y="1203" width="261.7" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1212">todos 208 · 209 · 210 · 212 · 213 · 312</text>
+<text class="slug" x="235.33333333333334" y="1212">no open todos</text>
 </g>
 <g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>
 <text class="xf" x="664" y="1185">enters 2, 3 (read) &amp; 8 (write) · stateless MCP at /mcp/:token</text>
-<rect class="todo-bg" x="630.8" y="1203" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="664" y="1212">todo 257</text>
+<text class="slug" x="664" y="1212">no open todos</text>
 </g>
 <g class="side"><rect x="887.3333333333334" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="1092.6666666666667" y="1162">Files <tspan class="slug">(files)</tspan></text>
@@ -307,8 +303,8 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="887.3333333333334" y="1250" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="1092.6666666666667" y="1272">Apps and process <tspan class="slug">(apps, process)</tspan></text>
 <text class="xf" x="1092.6666666666667" y="1295">static examples, blank template, verify gate &amp; deploys</text>
-<rect class="todo-bg" x="980.7166666666667" y="1313" width="223.9" height="18" rx="9"/>
-<text class="todo-t" x="1092.6666666666667" y="1322">todos 284 · 285 · 247 · 293 · 297</text>
+<rect class="todo-bg" x="1059.4666666666667" y="1313" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="1092.6666666666667" y="1322">todo 247</text>
 </g>
 <text class="foot l" x="30" y="1376">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todo numbers; solid arrows show primary flow, dashed show branches/relays.</text>
 </svg>

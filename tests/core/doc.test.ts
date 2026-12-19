@@ -11,7 +11,7 @@ import { lists } from "../../examples/lists/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-doc-${process.pid}`;
-const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
+const { db, server, s } = lists(":memory:", 0, "foo", "a key", folder(dir));
 db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
 db.run(`insert into item (list, text) values (1, 'milk')`);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -264,7 +264,12 @@ test("a socket lost is opened again, and every document with it", async () => {
   // one socket came, and each doc is open on it once
   expect(sockets.length).toBe(tries + 1);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
-  expect(db.query(`select doc, n from catboat_heard order by doc`).all()).toEqual([
+  expect(
+    s
+      .heard()
+      .map(({ doc, n }) => ({ doc, n }))
+      .sort((a, b) => a.doc.localeCompare(b.doc)),
+  ).toEqual([
     { doc: "list/1", n: 1 },
     { doc: "lists", n: 1 },
     { doc: "members", n: 1 },
@@ -277,7 +282,9 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   const ws = sockets.at(-1)!;
   const tries = sockets.length;
   let nos = 0;
+  let cleared = 0;
   addEventListener("no", () => nos++);
+  $("#members").addEventListener("changed", () => cleared++);
   jest.useFakeTimers();
   try {
     const closed = new Promise<void>((resolve) =>
@@ -289,7 +296,13 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
     await closed;
     expect(said()).toBe("That link opens nothing.");
     // out, not lost: it isn't trying, and nothing can be used
-    expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
+    expect([things("#members"), nos, cleared, stands("#members"), stands("#lists")]).toEqual([
+      [],
+      1,
+      1,
+      "out!",
+      "out!",
+    ]);
     // what's written after is not sent, and the page goes on saying why
     $("#no").textContent = "";
     expect(await $<CatboatDoc>("#lists").write("a-list", null, { name: "And now?" })).toBe("That link opens nothing.");
@@ -301,5 +314,27 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
     expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 2 });
   } finally {
     jest.useRealTimers();
+  }
+});
+
+test("catboat-doc dispatches a non-bubbling changed event on whole fill, patch, deletion, and doc switch (todo 282)", async () => {
+  const doc = document.createElement("catboat-doc") as CatboatDoc;
+  doc.setAttribute("doc", "lists");
+  document.body.append(doc);
+  let docEvents = 0;
+  let bubbled = 0;
+  const onBubble = () => bubbled++;
+  doc.addEventListener("changed", () => docEvents++);
+  document.body.addEventListener("changed", onBubble);
+  try {
+    doc.hear({ things: [{ kind: "a-list", key: 1, fields: { name: "One" } }] } as never);
+    doc.hear({ kind: "a-list", key: 1, fields: { name: "Two" } } as never);
+    doc.hear({ kind: "a-list", key: 1, fields: null } as never);
+    doc.setAttribute("doc", "other");
+    await Promise.resolve();
+    expect([docEvents, bubbled]).toEqual([4, 0]);
+  } finally {
+    document.body.removeEventListener("changed", onBubble);
+    doc.remove();
   }
 });

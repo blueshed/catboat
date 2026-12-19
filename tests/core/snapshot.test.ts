@@ -617,3 +617,14 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
   });
   await expect(badBody.head("x")).rejects.toThrow("502");
 });
+
+test("commit() discards staging if mutate() leaves an open transaction (review 075)", async () => {
+  const mem = memoryObjects();
+  const s = await openSnapshotStore(mem.store, { owner: "tx-leak", renewEveryMs: 60_000 });
+  try {
+    await expect(s.commit((db) => void db.run(`begin`))).rejects.toThrow("left an open transaction");
+    expect(s.fenced).toBe(false);
+  } finally {
+    await s.release();
+  }
+});

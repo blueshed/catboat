@@ -147,7 +147,7 @@ function importMapFor(origin: string) {
   return { json, hash: sha256Base64(json) };
 }
 
-/** Wait this long for the preview frame to report `ran` before closing it and offering Preview again (todo 315). */
+/** Wait this long for the preview frame to boot, and after boot before offering Preview again if `ran` hasn't arrived. */
 const START_MS = 10_000;
 let drawSeq = 0;
 
@@ -164,12 +164,12 @@ export class AnAssembly extends Thing {
   #from: CatboatDoc | null = null;
   /** The draft, app version, per-draw channel nonce, and server expiry timestamp for the currently mounted preview
    * frame (review 056, finding 7; todo 301; review 065 finding 6). */
-  #shown?: { draft: number; version: number; draw: string; expiresAt?: number };
+  #shown?: { draft: number; version: number; draw: string; expiresAt?: number; booted?: boolean };
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
   /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
   #drawnLoad = false;
-  /** Startup timer waiting for the preview frame to report `ran` (todo 315). */
+  /** Startup timer waiting for the preview frame to boot, then to report `ran` (todos 315, 320). */
   #startTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
@@ -277,7 +277,7 @@ export class AnAssembly extends Thing {
   /** Where it stands against the app: written on its version, or before, and what has changed since; and whether the
    * one who asks has tried it, as against its having run on a copy. */
   #version() {
-    const seen = this.#seen() ? "You have tried it on the app as it is." : "";
+    const seen = this.#seen() ? "You have previewed it on the app as it is." : "";
     if (!this.#behind())
       return (
         seen ||
@@ -289,7 +289,7 @@ export class AnAssembly extends Thing {
     const against = this.number("against");
     return [
       `Since it was written, the app has moved ${against == null ? "" : `from version ${against} `}to version ${this.#now()}${changed ? `, changing ${changed}` : ""}.`,
-      seen || "Try it on the app as it is before approving it.",
+      seen || "Preview it on the app as it is before approving it.",
     ].join(" ");
   }
   override disconnectedCallback() {
@@ -302,18 +302,31 @@ export class AnAssembly extends Thing {
    * (review 056, finding 7). */
   readonly #heard = (
     e: MessageEvent<
-      { draw?: string; say?: Record<string, unknown>; ran?: string[]; order?: string[] } | null | undefined
+      | { draw?: string; say?: Record<string, unknown>; booted?: number; ran?: string[]; order?: string[] }
+      | null
+      | undefined
     >,
   ) => {
     const shown = this.#shown;
     if (!shown || e.source !== this.#frame.contentWindow || e.data?.draw !== shown.draw) return;
+    if (e.data.booted && !shown.booted && shown.version === this.#now()) {
+      shown.booted = true;
+      this.#stopStart();
+      this.#startTimer = setTimeout(() => {
+        this.$("ran").textContent = "Preview is taking a while…";
+        this.$("again").hidden = false;
+      }, START_MS);
+    }
     if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
     // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
     // that is no longer, it is not heard
     if (Array.isArray(e.data.ran) && shown.version === this.#now()) {
+      shown.booted = true;
       this.#stopStart();
+      this.$("again").hidden = true;
       const fails = e.data.ran.length > 0;
       this.#approves[1]!.disabled = fails;
+      if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
       this.$("ran").textContent = [
         fails ? `It fails: ${e.data.ran.join("; ")}` : "It runs on the page",

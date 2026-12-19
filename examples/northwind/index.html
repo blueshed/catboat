@@ -26,17 +26,17 @@
     </nav>
     <main>
       <section id="lists">
-        <form id="take-order" data-for="orders">
+        <form id="take-order">
           <input name="customer" required placeholder="Customer code, as VINET" aria-label="Customer code" />
           <button type="submit">Take an order</button>
         </form>
-        <form id="add-customer" data-for="customers">
+        <form id="add-customer">
           <input name="code" required maxlength="5" placeholder="Code" aria-label="Customer code, five letters" />
           <input name="name" required placeholder="Company" aria-label="Company name" />
           <input name="country" placeholder="Country" aria-label="Country" />
           <button type="submit">Add</button>
         </form>
-        <form id="add-supplier" data-for="suppliers" class="bosses">
+        <form id="add-supplier" class="bosses">
           <input name="name" required placeholder="Supplier" aria-label="Supplier name" />
           <input name="country" placeholder="Country" aria-label="Country" />
           <button type="submit">Add</button>
@@ -46,7 +46,7 @@
       <section id="open">
         <a class="back"></a>
         <catboat-doc id="here"></catboat-doc>
-        <form id="add-line" data-for="order">
+        <form id="add-line">
           <input name="product" required list="choices" placeholder="Product" aria-label="Product to add" />
           <input name="qty" inputmode="numeric" placeholder="Qty" aria-label="Quantity" />
           <button type="submit">Add</button>

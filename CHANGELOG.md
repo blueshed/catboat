@@ -6,6 +6,99 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Review 076 mends (`feedback/076-0d5f215.md`):**
+  Checked queued snapshot WS writes by credential (`current(by) === me`) rather than socket membership so closing a
+  socket or shutting down (`stop()`) keeps queued writes; skipped post-commit `provider.touch` while draining. Added a
+  1-minute touch grain (capped at half the idle window) in `touchSession()` so page loads and writes rarely upload the
+  whole snapshot. Stored `max_age` and `idle` on `catboat_auth`, backfilled 7-day `until` expiry on pre-existing
+  unbound non-Root person links when moving to accounts and on startup links, cleared member 1's `catboat_account` on
+  `ROOT_TOKEN` rotation, filtered expired rows out of `a-session` in `members`, and replaced a browser's earlier
+  session atomically on sign-in. Validated `GOOGLE_REDIRECT_URI` path `/auth/google/callback` at startup, forwarded
+  `session` options through `app()` and `snapshotApp()` (defaulting `{ days }` without a 30-minute idle cap), kept
+  `GUEST_LINKS=0` reading through the app's `link` view, and checked `here()` on dev `POST /sign-in`. Added
+  `s.onStop()` / `s.drain()` awaited by `snapshotApp().stop()`, made file sweeps transactional locally with in-commit
+  `neededIn()` checks (eliminating closed-DB stderr on shutdown), logged presence/trail-sweep/`recordSeen` failures,
+  offered Preview `again` after `"Preview is taking a while…"`, preserved `~~~` fences and stripped `![alt](url)`
+  in `served()`, deduplicated café's `brochure` table while letting staff read `doc_brochure`, removed redundant
+  `catboat_heard` in favor of `s.heard()`, unified `sqliteAuth()` onto `run()`, and synced `docs/sign-in.md`,
+  `docs/plan-1.5.md`, `README.md`, and `patterns.md`.
+
+- **Review 075 mends (`feedback/075-0d5f215.md`):**
+  Hardened `guestWhose()` against non-canonical numeric strings (`"01"`, `"+1"`, `" 1 "`, `"1.0"`) and restricted
+  link-mode lookups to `member_links` when `GUEST_LINKS=0`. Removed the outer `staging.transaction()` wrapper in
+  `src/snapshot.ts` so `PRAGMA foreign_keys = OFF` works in table-rebuild migrations and `forward()` steps (rejecting
+  dangling open transactions before `serialize()`). Re-verified WS/MCP authorization inside snapshot staging commits
+  via `RevokedError` so writes revoked mid-queue never commit. Returned `503` (`unavailableResponse()` shared across
+  `catboat`, `files`, `mcp`, and `assemblies`) and closed sockets with `1001` on mid-flight `FencedError` across
+  `whose()`, `lapsed()`, `tell()`, `providerRoutes`, `/out` (without clearing cookies on fence), `page()`, `/file/:name`,
+  and `/mcp/:token`; handled `Provider.touch` errors after committed writes without aborting publish or faking refusals.
+  Checked `catboat_auth` lock-in before `members()` mutates links/sessions, extended `snapshotApp()`'s lease-release
+  `try/catch` over `catboat()` and `wire()`, flipped `ready = true` before `wire()` so startup sweeps run, guarded
+  `trail.sweep()` on async stores, exported `sqliteAuth()` so `sessions(db, ...)` never attaches a second `touched(db)`,
+  re-checked `findAccount` inside `bindInvite`, guarded `catboat_rebind_member` to account mode non-agents, refreshed
+  7-day `until` on `catboat_replace_member_link` in account mode, stopped auto-creating links for bound members at
+  startup, and hardened `catboat/google` (`Object.hasOwn(ALGS, ...)` and `azp` check alongside string `aud`).
+  Fixed `served()` multi-line repository paragraph stripping, blank-line `## Contents`, and inline code inside link
+  labels; moved Northwind's guest page width selector to `body:has(> main > #here[guest])`; pinned `Trying.version`
+  for deferred `recordSeen()`; guarded late `booted: 1` after `#gone()`; dispatched `<catboat-doc>` `changed` on
+  `4401`/doc clears; added café duplicate-brochure `raise(abort, ...)` plus MCP docs; and synced `docs/guide.md`,
+  `docs/plan-1.5.md`, `docs/store-contract.md`, `docs/sign-in.md`, `README.md`, and skill references.
+
+- **Wired `catboat/snapshot` and Cloud Run readiness gate (`src/{touched,store,sign-in,catboat,mcp,files,trail,assemblies,app}.ts`, `tests/core/{store,snapshot-wired}.test.ts` — todos 297, 303):**
+  Added `snapshotApp()` in `src/app.ts` to run `prepare()` / `forward()` / `fileTables()` / `trail()` / `members()`
+  in one durable commit before readiness flips on, serve `503` (`Retry-After: 1`) on `/_ready` and all HTTP/WS/MCP/file/code
+  routes before auth checks when unavailable or fenced, close open WebSockets with `1001` (never `4401`) on `onFence`
+  and shutdown, and drain + close sockets before `release()` on `stop()` / `SIGTERM`. Updated `touched()`, `store.ts`,
+  `sign-in.ts`, `catboat.ts`, `mcp.ts`, `files.ts`, `trail.ts`, and `assemblies.ts` to read `s.db` freshly per
+  operation, enforce link encryption on snapshot staging copies, track `Open.n` refcounts in memory, run async
+  commit-before-publish writes for docs, auth sessions/bindings, presence, file metadata/sweeps, trail rows/trims, and
+  assembly trials/`seen`/approvals while keeping local SQLite synchronous underneath. Also cleared `catboat_auth`,
+  `catboat_account`, and `catboat_session` from assembly Preview copies so AUTH-mode apps can preview without hitting
+  the link-mode store lock.
+
+- **Guest links beside a provider, deployment controls, and `catboat/google` (`src/{catboat,files,app,google}.ts`, `package.json`, `.env.example`, `tests/core/{sign-in,google}.test.ts` — todos 209, 210):**
+  Allowed guest `?link=` pages, sockets, and files alongside a session `Provider` while rejecting numeric member ids,
+  `agent/*`, `catboat_link` tokens, `asks` identities, and `anyone` even if `link` or `asks` is replaced; added
+  `guestLinks`/`GUEST_LINKS` and `publicFiles`/`PUBLIC_FILES` deployment controls on `catboat()`, `app()`, and
+  `files()` (`todo 209`). Added zero-dependency `catboat/google` (`AUTH=catboat/google`) with authorization code + PKCE
+  (`S256`), HMAC-signed `state`/`nonce`/verifier cookie, RS256/ES256 JWKS verification with single refresh on unknown
+  `kid`, claim checks including optional `GOOGLE_HD`, and offline tests against a local mock OIDC server (`todo 210`).
+
+- **Auth store lock-in, expiring/rebindable invites, session limits, self-service revocation, and `DocStore.auth` (`src/{store,sign-in,catboat,members}.ts`, `src/members*.sql`, `tests/core/{sign-in,store,forward-0.4-harness}.*` — todos 208, 212, 213, 312):**
+  Added `AuthStore` (`DocStore.auth`) via a shared `sqliteAuth()` helper used by `sqliteDocStore()` and
+  `snapshotDocStore()`, and moved all SQL out of `src/sign-in.ts` (`sessions()` now accepts `Database | DocStore`,
+  `todo 312`). Added `catboat_auth` to lock account-mode stores against accidental link-mode starts, 7-day expiry on
+  new person invitations in account mode, hidden `path` plus `account` shown only to self/inviter on bound members
+  (preserving exact link-mode `a-member` JSON keys), and `{ rebind: 1 }` to clear account/sessions and rotate the
+  invitation link (`todo 208`). Added `catboat_session.used` and `sid`, defaulting to 8-hour overall and 30-minute
+  idle limits refreshed only on authenticated page loads and kept WebSocket writes via `Provider.touch` (`todo 212`).
+  Exposed a member's own `a-session` rows in `members` (account mode only), added `GET /session` returning `{ sid }`,
+  added `catboat_drop_session`, and wired `Provider.attach` so sign-in and sign-out notify open `members` docs
+  (`todo 213`).
+
+- **`<catboat-doc>` `changed` event, dynamic `instr` triggers, example consistency, public named downloads, and dev `AUTH` plugin (`src/catboat-doc.ts`, `examples/`, `.claude/skills/catboat/reference/writes-and-rules.md`, `README.md`, `tests/` — todos 282, 283, 284, 285):**
+  Dispatched non-bubbling `changed` on `<catboat-doc>` after whole fills, patches, and deletions, replacing page-level
+  `MutationObserver`s in `northwind`, `blank`, and `calendar`, and moved Northwind product lookup by name or ID into
+  `add_line` with `FormData`/`text()`/`sent()` form handling (`todo 282`). Replaced all 21 hand-counted
+  `substr(new|old.doc, N)` calls across `lists`, `northwind`, `cafe`, `calendar`, and `writes-and-rules.md` with
+  `substr(..., instr(..., '/') + 1)` (`todo 283`). Removed dead `data-for` form attributes, moved café kitchen
+  ordering to `doc_kitchen`'s 6th `sort` column, replaced `<body class>` with `data-route` selectors in `northwind`,
+  `cafe`, and `japan`, moved café `money()` and japan `dayLabel()` onto `Intl`, and switched Japan's date/time/number
+  inputs to native types (`todo 284`). Added `brochure` (`who = 'anyone'`) named public downloads to `examples/cafe/`,
+  added runnable local `AUTH` plugin `examples/auth/dev.ts`, tested both end-to-end, and documented them in `README.md`
+  (`todo 285`).
+
+- **Single-binary blank, deferred preview `seen`, early boot signal, and fail-loud `served()` (`src/{browser-modules,frame,assemblies,an-assembly}.ts`, `examples/blank/server.ts`, `docs/{spec,plan-1.5}.md`, `tests/` — todos 257, 293, 319, 320):**
+  Replaced `readFileSync` in `src/browser-modules.ts` with static `with { type: "bytes" }` imports and added
+  `defaultDir()` (`process.cwd()` fallback under `/$bunfs`) in `examples/blank/server.ts`, verified with a 134 MB
+  `bun build --compile` binary serving `/_catboat/*` and settling a `CATBOAT_TRIAL=1` trial (`todo 293`). Updated
+  `docs/spec.md` phase 4 and deferred `catboat_assembly_seen` until the frame settles with `ran: []` (`{ try, seen: 1 }`
+  guarded by active draft and live `try` pass, `todo 319`). Added `{ booted: 1 }` from `src/frame.ts` so `AnAssembly`
+  shows `"Preview is taking a while…"` without tearing down a slow booted frame, and aligned `tried`/`Try it` copy to
+  `previewed`/`Preview it` (`todo 320`). Exported `served(reference, name)` in `src/assemblies.ts` to preserve code
+  blocks/spans, strip `## Contents` and its list of links, preserve `~~~` fences, strip `![alt](url)` to `alt`, handle
+  balanced parens in URLs, and throw on unclosed frontmatter or leftover chrome/links (`todo 257`).
+
 - **Bump to Bun `1.5.0` (`package.json`, `bun.lock`, `tests/browser/smoke.ts`, `tests/`):**
   Moved `packageManager` to `bun@1.5.0` and `@types/bun` to `^1.5` (refreshing `bun.lock`), so CI runs Bun `1.5.0` for
   `bun lint --max-warnings=0`. Dropped the hand-written `BunWebView` / `WebViewCtor` declarations in

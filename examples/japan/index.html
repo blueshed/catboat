@@ -22,10 +22,10 @@
     </nav>
     <main>
       <section id="lists">
-        <form id="add-deck" data-for="decks">
+        <form id="add-deck">
           <input name="name" required placeholder="New deck (e.g. Day in Nara)" aria-label="Deck name" />
           <input name="place" placeholder="Place" aria-label="Place" />
-          <input name="day" placeholder="YYYY-MM-DD" aria-label="Day" />
+          <input name="day" type="date" aria-label="Day" />
           <button type="submit">Add deck</button>
         </form>
         <japan-calendar id="calendar" for="list"></japan-calendar>
@@ -48,7 +48,7 @@
           </div>
           <catboat-doc id="here"></catboat-doc>
         </div>
-        <form id="add-card" data-for="deck">
+        <form id="add-card">
           <input name="name" required placeholder="Add a stop (e.g. Kiyomizu-dera)" aria-label="Stop name" />
           <select name="mode" aria-label="Mode">
             <option value="see">See</option>
@@ -59,11 +59,11 @@
             <option value="eat">Eat</option>
             <option value="stay">Stay</option>
           </select>
-          <input name="start" placeholder="09:30" aria-label="Start time" />
-          <input name="mins" inputmode="numeric" placeholder="60m" aria-label="Minutes" />
+          <input name="start" type="time" aria-label="Start time" />
+          <input name="mins" type="number" min="1" placeholder="60m" aria-label="Minutes" />
           <input name="area" placeholder="Area" aria-label="Area" />
-          <input name="lat" inputmode="decimal" placeholder="Lat" aria-label="Latitude" />
-          <input name="lng" inputmode="decimal" placeholder="Lng" aria-label="Longitude" />
+          <input name="lat" type="number" step="any" placeholder="Lat" aria-label="Latitude" />
+          <input name="lng" type="number" step="any" placeholder="Lng" aria-label="Longitude" />
           <label class="opt-check"><input name="opt" type="checkbox" />Option</label>
           <button type="submit">Add stop</button>
         </form>

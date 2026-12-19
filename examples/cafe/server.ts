@@ -1,4 +1,5 @@
 import { app, database, dev } from "catboat/app";
+import { fileTables, folder, type Store } from "catboat/files";
 import { forward, has } from "catboat/forward";
 
 import sql from "./cafe.sql" with { type: "text" };
@@ -12,6 +13,7 @@ const words = `The café: front of house, kitchen, and each customer's own order
 - \`orders\` (front of house): active orders (an-order: label, status, total, dishes, path — the customer's link). Add one to open an order.
 - \`order/<id>\` (front of house): one order itself (the-order: label, status, total, path; edit \`label\` or \`status\`, never both; status moves \`open\` -> \`in\` -> [kitchen] -> \`run\` -> \`paid\`, or \`void\` before fired) and its lines (an-order-line: dish, name, qty, price, subtotal).
 - \`kitchen\` (kitchen): tickets rung in, fired, or up (a-ticket: label, status) and their lines (a-ticket-line: ticket, name, qty).
+- \`brochure\` (staff read, front of house write; files downloadable publicly via \`?doc=brochure\`): named public downloads (a-brochure: name, file). Upload a file via \`file_path\` first, then add or remove entries.
 - \`members\`: staff (a-member: name, front, kitchen, by, me, yours, path) and your own agent links (a-link: name, path). Front of house invites.
 
 Worked calls:
@@ -28,8 +30,10 @@ export function cafe(
   port = Number(process.env.PORT ?? 3450),
   root?: string,
   secret?: string,
+  kept: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
 ) {
   const db = database(file);
+  fileTables(db);
   const step = forward(db);
   // a store from when the café's members were its own: their roles in columns of their own, their links by
   // `member`, and a customer's link kept as it is. Each keeps their role and their link
@@ -58,8 +62,11 @@ export function cafe(
   step("cafe tables", () => {
     db.run(tables);
   });
+  step("cafe brochure", () => {
+    db.run(tables);
+  });
   // the first member is front of house
-  const { s } = app(db, sql, { root, secret, owner: { front: 1 }, mcp: words });
+  const { s } = app(db, sql, { root, secret, owner: { front: 1 }, files: kept, mcp: words });
 
   const server = Bun.serve({
     port,

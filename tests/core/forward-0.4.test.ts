@@ -94,6 +94,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       "catboat's own trail table is catboat_trail",
       "catboat's trail limit table",
       "catboat's trail table",
+      "sessions track last use and public id, and store records auth mode",
     ];
     const migratedHistory = was.history.map((h: any) =>
       h.name === "assembly 3: done.step.sql" ? { ...h, name: "assembly 3: done.migration.sql" } : h,
@@ -436,6 +437,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
         "catboat's own trail table is catboat_trail",
         "catboat's trail limit table",
         "catboat's trail table",
+        "sessions track last use and public id, and store records auth mode",
       ].sort(),
     );
     expect(has(first.db, "brought_forward")).toBe(false);
@@ -607,6 +609,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         "catboat's own trail table is catboat_trail",
         "catboat's trail limit table",
         "catboat's trail table",
+        "sessions track last use and public id, and store records auth mode",
       ].sort(),
     );
     callers(started);

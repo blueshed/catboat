@@ -10,8 +10,7 @@ export const MODES: Record<string, { label: string; color: string }> = {
   stay: { label: "Stay", color: "#7c3aed" },
 };
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Format whole minutes as "1h 30m", "2h", or "45m". */
 export function duration(mins: string | number | null): string {
@@ -25,8 +24,7 @@ export function duration(mins: string | number | null): string {
 /** Format an ISO date ("2026-11-14") as "Sat 14 Nov". */
 export function dayLabel(iso: string | null): string {
   if (!iso) return "";
-  const d = new Date(`${iso}T12:00:00Z`);
-  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  return DAY.format(new Date(`${iso}T12:00:00Z`)).replace(",", "");
 }
 
 /** Format decimal coordinates as "34.9671°N, 135.7727°E". */

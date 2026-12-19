@@ -86,7 +86,7 @@ async function run(c: Case) {
   times.sort((a, b) => a - b);
   alls.sort((a, b) => a - b);
   // how many docs are open, each kept as a hash for each thing it says
-  const { docs } = db.query(`select count(*) docs from catboat_heard`).get() as { docs: number };
+  const docs = s.heard().length;
   db.close();
   return { ...c, docs, told, ms: times[times.length >> 1]!, all: alls[alls.length >> 1]!, opening };
 }

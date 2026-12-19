@@ -8,7 +8,6 @@ export class ATicketLine extends Thing {
     super(display);
   }
   render() {
-    this.style.order = String((this.number("ticket") ?? 0) * 2 + 1);
     this.$("qty").textContent = `${this.field("qty") ?? 1}×`;
     this.$("words").textContent = this.field("name");
   }

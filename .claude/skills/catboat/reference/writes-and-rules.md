@@ -39,7 +39,7 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
   and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'only we change an order') where not exists (select 1 from us where who = new.who);
   select raise(abort, 'a shipped order is only read')
-    from orders where id = cast(substr(new.doc, 7) as integer) and shipped is not null;
+    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and shipped is not null;
   select raise(abort, 'a discontinued product can''t be ordered')
     from product where id = new.fields ->> 'product' and discontinued;
   insert into order_line (ord, product, price, qty) …;
@@ -48,7 +48,8 @@ end;
 
 - Put a trigger on its doc's own view (`doc_order`), and guard its `when` by kind. A write goes to its doc's view
   alone, so no other doc's triggers hear it. Where one view says several docs (`order/<id>` and a customer's
-  `order`), guard by `new.doc` too.
+  `order`), guard by `new.doc` too, and extract the id with `substr(new.doc, instr(new.doc, '/') + 1)` rather than
+  counting prefix characters by hand.
 - Split the edits of one kind by the field that changed:
   `when … and new.fields ->> 'reports_to' is not old.fields ->> 'reports_to'` (Northwind's `change_employee`). When
   two triggers' `when` both hold, both run.

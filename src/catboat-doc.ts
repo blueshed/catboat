@@ -91,6 +91,7 @@ function dial(ready: (ws: WebSocket) => void) {
       for (const d of docs) {
         d.replaceChildren();
         indexes.delete(d);
+        d.dispatchEvent(new Event("changed"));
       }
       unanswered(why);
       if ([...docs].some((d) => d.hasAttribute("data-sign-in"))) return void location.assign("/sign-in");
@@ -136,7 +137,7 @@ export class CatboatDoc extends HTMLElement {
   }
   disconnectedCallback() {
     docs.delete(this);
-    void this.open();
+    void this.open(false);
   }
   attributeChangedCallback(_name: string, was: string | null, now: string | null) {
     if (was != null && was !== now) this.removeAttribute("rev");
@@ -144,7 +145,7 @@ export class CatboatDoc extends HTMLElement {
   }
   /** Open the doc it names on the socket there is: asked again, nothing; on a new socket, again. Naming
    * another, or leaving the page, closes the one it had. */
-  async open() {
+  async open(notify = true) {
     // a browser says a doc's name before it says it is in the page: it is one of the page's docs
     // from the first, so the socket asked for here goes where the page's link is carried
     if (this.isConnected) docs.add(this);
@@ -154,6 +155,7 @@ export class CatboatDoc extends HTMLElement {
     if (next !== this.#open && !this.hasAttribute("rev")) {
       this.replaceChildren();
       indexes.delete(this);
+      if (notify) this.dispatchEvent(new Event("changed"));
     }
     const ws = await connect();
     const doc = this.isConnected ? this.doc : "";
@@ -235,12 +237,14 @@ export class CatboatDoc extends HTMLElement {
     if (!fields) {
       if (top) forget(this, top);
       top?.remove();
+      this.dispatchEvent(new Event("changed"));
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
     if (!within && !top) all.push(this.#put(made(kind, key), after));
     // one already here, told where it goes now (its place changed), is moved there
     else if (top && after !== undefined) this.#put(top, after);
     for (const el of all) draw(el, key, fields);
+    this.dispatchEvent(new Event("changed"));
   }
   /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
    * the page is told so, as when it is told one has gone. */
@@ -253,6 +257,7 @@ export class CatboatDoc extends HTMLElement {
     for (const c of was)
       if (!this.contains(c))
         this.dispatchEvent(new CustomEvent("gone", { detail: { kind: c.localName, key: c.getAttribute("key") } }));
+    this.dispatchEvent(new Event("changed"));
   }
   /** Put a thing at its top, new or moved, where the doc says: after the thing it names, first of its things (null), or,
    * where it says nothing or names one that isn't here, last. */

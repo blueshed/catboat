@@ -63,12 +63,14 @@ select 'order/' || l.ord, 'order', 'an-order-line', l.id,
   json_object('dish', l.dish, 'name', l.name, 'qty', l.qty, 'price', l.price, 'subtotal', l.qty * l.price)
   from order_line l;
 
--- kitchen: tickets rung in, fired, or up; lines flat and grouped by their ticket
-create view doc_kitchen (who, doc, kind, key, fields) as
-select a.who, 'kitchen', 'a-ticket', o.id, json_object('label', o.label, 'status', o.status)
+-- kitchen: tickets rung in, fired, or up; lines flat and grouped by their ticket via sort
+create view doc_kitchen (who, doc, kind, key, fields, sort) as
+select a.who, 'kitchen', 'a-ticket', o.id, json_object('label', o.label, 'status', o.status),
+  printf('%010d-0', o.id)
   from asks a join staff m on m.id = a.member join orders o where m.kitchen and o.status in ('in', 'fired', 'up')
 union all
-select a.who, 'kitchen', 'a-ticket-line', l.id, json_object('ticket', l.ord, 'name', l.name, 'qty', l.qty)
+select a.who, 'kitchen', 'a-ticket-line', l.id, json_object('ticket', l.ord, 'name', l.name, 'qty', l.qty),
+  printf('%010d-1-%010d', l.ord, l.id)
   from asks a join staff m on m.id = a.member join orders o on o.status in ('in', 'fired', 'up')
   join order_line l on l.ord = o.id where m.kitchen;
 
@@ -172,11 +174,11 @@ create trigger add_order_line instead of insert on doc_order
 when new.doc like 'order/%' and new.kind = 'an-order-line'
   and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
   select raise(abort, 'that order is void')
-    from orders where id = cast(substr(new.doc, 7) as integer) and status = 'void';
+    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and status = 'void';
   select raise(abort, 'that order is already paid')
-    from orders where id = cast(substr(new.doc, 7) as integer) and status = 'paid';
+    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and status = 'paid';
   select raise(abort, 'that order is already fired')
-    from orders where id = cast(substr(new.doc, 7) as integer) and status not in ('open', 'in');
+    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and status not in ('open', 'in');
   select raise(abort, 'quantity must be at least one')
     where typeof(iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')) <> 'integer'
        or iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty') < 1;
@@ -189,7 +191,7 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
   update dish set count = count - iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')
     where id = new.fields ->> 'dish';
   insert into order_line (ord, dish, name, price, qty)
-    select cast(substr(new.doc, 7) as integer), id, name, price,
+    select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer), id, name, price,
       iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')
     from dish where id = new.fields ->> 'dish'
     on conflict (ord, dish) do update set qty = qty + excluded.qty;
@@ -199,11 +201,11 @@ end;
 create trigger change_order_line instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' and new.fields ->> 'qty' is not old.fields ->> 'qty' begin
   select raise(abort, 'that order is void')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status = 'void';
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status = 'void';
   select raise(abort, 'that order is already paid')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status = 'paid';
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status = 'paid';
   select raise(abort, 'that order is already fired')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status not in ('open', 'in');
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status not in ('open', 'in');
   select raise(abort, 'quantity must be at least one')
     where typeof(new.fields ->> 'qty') <> 'integer' or new.fields ->> 'qty' < 1;
   select raise(abort, 'that''s 86''d')
@@ -218,13 +220,13 @@ end;
 create trigger drop_order_line instead of delete on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'that order is void')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status = 'void';
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status = 'void';
   select raise(abort, 'that order is already paid')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status = 'paid';
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status = 'paid';
   select raise(abort, 'that order is already fired')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status not in ('open', 'in');
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status not in ('open', 'in');
   select raise(abort, 'void the order instead')
-    from orders where id = cast(substr(old.doc, 7) as integer) and status = 'in'
+    from orders where id = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and status = 'in'
       and (select count(*) from order_line l where l.ord = orders.id) = 1;
   update dish set count = count + old.fields ->> 'qty' where id = old.fields ->> 'dish';
   delete from order_line where id = old.key;
@@ -242,4 +244,28 @@ when old.doc = 'kitchen' and old.kind = 'a-ticket' and new.fields ->> 'status' i
       (old.fields ->> 'status' = 'in' and new.fields ->> 'status' = 'fired')
       or (old.fields ->> 'status' = 'fired' and new.fields ->> 'status' = 'up')
     );
+end;
+
+-- brochure: public files (who = 'anyone') downloadable by their human name (?doc=brochure);
+-- staff read rows under their own who, and front of house adds/deletes them
+create view doc_brochure (who, doc, kind, key, fields) as
+select 'anyone', 'brochure', 'a-brochure', id, json_object('name', name, 'file', file) from brochure
+union all
+select a.who, 'brochure', 'a-brochure', b.id, json_object('name', b.name, 'file', b.file)
+  from asks a join staff m on m.id = a.member join brochure b where m.front or m.kitchen;
+
+create trigger add_brochure instead of insert on doc_brochure
+when new.doc = 'brochure' and new.kind = 'a-brochure'
+  and exists (select 1 from asks a join staff m on m.id = a.member where a.who = new.who and m.front) begin
+  select raise(abort, 'a file is one that was kept here')
+    where not exists (select 1 from catboat_file where name = new.fields ->> 'file');
+  select raise(abort, 'a brochure with that name is already here')
+    where exists (select 1 from brochure where name = trim(new.fields ->> 'name'));
+  insert into brochure (name, file) values (trim(new.fields ->> 'name'), new.fields ->> 'file');
+end;
+
+create trigger drop_brochure instead of delete on doc_brochure
+when old.doc = 'brochure' and old.kind = 'a-brochure'
+  and exists (select 1 from asks a join staff m on m.id = a.member where a.who = old.who and m.front) begin
+  delete from brochure where id = old.key;
 end;

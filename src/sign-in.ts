@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { BunRequest } from "bun";
 
 import { type Provider, secure } from "./catboat.ts";
-import { seals } from "./seal.ts";
+import { type DocStore, sqliteAuth } from "./store.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
  * (Google's `sub`), never an email address. */
@@ -18,28 +18,52 @@ export type Account = { issuer: string; subject: string };
 type Route = (req: BunRequest) => Response | Promise<Response>;
 /** What AUTH names: routes where someone signs in with another's account, `/sign-in` first, which may wait on
  * others. The last ends with `signedIn(req, account)`, and answers with what it answers. */
-export type SignIn = { routes(signedIn: (req: BunRequest, account: Account) => Response): Record<string, Route> };
+export type SignIn = {
+  routes(signedIn: (req: BunRequest, account: Account) => Response | Promise<Response>): Record<string, Route>;
+};
+
+export type SessionOptions = {
+  /** Legacy overall lifetime in days (takes precedence over `hours` when set). */
+  days?: number;
+  /** Overall session lifetime in hours (defaults to 8). */
+  hours?: number;
+  /** Idle timeout in minutes (`0` disables idle expiry; defaults to 30). */
+  idleMinutes?: number;
+};
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 /** What the store keeps of a session's value: never the value. */
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
 
-/** The provider for a sign-in: sessions kept in the store, each good for `days` until it is ended, and an
- * invitation (`/in/<link>`) that makes the account someone signs in with next their member's. */
-export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Provider {
-  const { seal } = seals(db);
-  const whose = db.query<{ member: number }, [string, number]>(
-    `select member from catboat_session where token = ? and made > ?`,
-  );
-  const bound = db.query<{ member: number }, [string, string]>(
-    `select member from catboat_account where issuer = ? and subject = ?`,
-  );
-  // a person's own link that opens (`member_links` says whose, and none past its end), whose member has no account
-  // yet: an agent's, or an agent member's own, has agent = 1, and signs in by no account
-  const invitee = db.query<{ who: number }, [string]>(
-    `select who from member_links where token = ? and agent = 0 and who not in (select member from catboat_account)`,
-  );
+/** Compute overall and idle session limits in milliseconds (`days` disables default idle expiry unless set). */
+export function sessionLimits({ days, hours = 8, idleMinutes }: SessionOptions = {}) {
+  const maxAgeMs = days != null ? days * DAY : hours * HOUR;
+  const resolvedIdle = idleMinutes ?? (days != null ? 0 : 30);
+  const idleMs = resolvedIdle > 0 ? resolvedIdle * MINUTE : 0;
+  return { maxAgeMs, idleMs };
+}
+
+/** The provider for a sign-in: sessions kept in the store via `DocStore.auth` (todo 312), bounded by overall and idle
+ * limits (todo 212), reporting session ids for member self-management (todo 213), and locking the store to account
+ * mode so a later link-mode start refuses it (todo 208). */
+export function sessions(source: Database | DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
+  const direct = !("auth" in source);
+  const auth = direct
+    ? sqliteAuth(
+        () => source,
+        (work) => Promise.resolve(source.transaction(() => work(source))()),
+      )
+    : source.auth;
+  const { maxAgeMs, idleMs } = sessionLimits(opts);
+  const touchGrainMs = idleMs > 0 ? Math.min(MINUTE, idleMs / 2) : MINUTE;
+  void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => console.error("failed to mark account mode:", e));
+  let notify: (() => void) | undefined;
+  const active = (session: string) => {
+    const now = Date.now();
+    return auth.findSession(hash(session), now - maxAgeMs, idleMs ? now - idleMs : -1);
+  };
   const set = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
       httpOnly: true,
@@ -51,22 +75,30 @@ export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Prov
 
   /** The end of a sign-in: the account's member, or the member whose invitation this browser opened, who then
    * has it. Anyone else's account is refused, though its service knows it. */
-  function signedIn(req: BunRequest, { issuer, subject }: Account) {
+  async function signedIn(req: BunRequest, { issuer, subject }: Account) {
     // a sign-in that names nobody binds nobody: "" would be one account for everyone it failed for
     if (![issuer, subject].every((s) => typeof s === "string" && s.trim()))
       return new Response("The sign-in named no account.", { status: 403 });
-    const had = bound.get(issuer, subject)?.member;
-    const who = had ?? invitee.get(seal(req.cookies.get("invited") ?? "")!)?.who;
+    const who =
+      auth.findAccount(issuer, subject) ?? (await auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
     if (who == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
-    if (had == null)
-      db.run(`insert into catboat_account (issuer, subject, member) values (?, ?, ?)`, [issuer, subject, who]);
+    const prev = req.cookies.get("session");
     const session = randomBytes(32).toString("base64url");
-    // what is past its days is let go as another begins
-    db.run(`delete from catboat_session where made <= ?`, [Date.now() - days * DAY]);
-    db.run(`insert into catboat_session (token, member, made) values (?, ?, ?)`, [hash(session), who, Date.now()]);
+    const sid = randomBytes(8).toString("hex");
+    const now = Date.now();
+    await auth.createSession(
+      hash(session),
+      sid,
+      who,
+      now,
+      now - maxAgeMs,
+      idleMs ? now - idleMs : -1,
+      prev ? hash(prev) : undefined,
+    );
     req.cookies.delete({ name: "invited", path: "/" });
-    set(req, "session", session, days * DAY);
+    set(req, "session", session, maxAgeMs);
+    if (direct) notify?.();
     return new Response(null, { status: 302, headers: { location: "/" } });
   }
 
@@ -75,15 +107,31 @@ export function sessions(db: Database, signIn: SignIn, { days = 30 } = {}): Prov
     throw new Error("A sign-in begins at /sign-in, and this one has no such route");
   return {
     cookie: "session",
-    who: (session) => whose.get(hash(session), Date.now() - days * DAY)?.member ?? null,
-    out: (session) => void db.run(`delete from catboat_session where token = ?`, [hash(session)]),
+    who: (session) => active(session)?.member ?? null,
+    touch: (session) => {
+      const now = Date.now();
+      return auth.touchSession(hash(session), now, now - touchGrainMs);
+    },
+    out: async (session) => {
+      await auth.deleteSession(hash(session));
+      if (direct) notify?.();
+    },
+    attach: (fn) => {
+      notify = fn;
+    },
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */
       "/in/:link"(req: BunRequest) {
-        if (!invitee.get(seal(req.params.link!)!)) return new Response("That link opens nothing.", { status: 401 });
+        if (!auth.checkInvite(req.params.link!)) return new Response("That link opens nothing.", { status: 401 });
         set(req, "invited", req.params.link!, HOUR);
         return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });
+      },
+      /** `/session`: the current browser's public session id (`a-session` key in `members`, todo 213). */
+      "/session"(req: BunRequest) {
+        const found = active(req.cookies.get("session") ?? "");
+        if (!found) return new Response("Sign in to come in.", { status: 401 });
+        return Response.json({ sid: found.sid }, { headers: { "cache-control": "no-store" } });
       },
     },
   };

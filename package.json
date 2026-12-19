@@ -43,6 +43,7 @@
     "./store": "./src/store.ts",
     "./forward": "./src/forward.ts",
     "./files": "./src/files.ts",
+    "./google": "./src/google.ts",
     "./sign-in": "./src/sign-in.ts",
     "./doc": "./src/catboat-doc.ts",
     "./route": "./src/route.ts",

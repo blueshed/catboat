@@ -598,3 +598,60 @@ test("readDoc matches catboat()'s things and rev across multi-part, nested, sort
     db2.close();
   }
 });
+
+test("snapshotDocStore.auth persists all AuthStore operations durably and enforces encryption on staging (todos 297, 312)", async () => {
+  const mem = memoryObjects();
+  const snap = await openSnapshotStore(mem.objects, {
+    owner: "a",
+    configure: (db) => {
+      db.run("pragma foreign_keys = on");
+      seals(db, SECRET);
+    },
+  });
+  const uploads = () => mem.storePuts();
+  const store = snapshotDocStore(snap, { secret: SECRET });
+  try {
+    await store.mutate((db) => seed(db));
+    await store.auth.markAccounts(100);
+    // Calling again once recorded with matching limits and no unexpired invites skips uploading.
+    const beforeMark = uploads();
+    await store.auth.markAccounts(200);
+    expect(uploads()).toBe(beforeMark);
+    expect(store.auth.checkInvite(ROOT)).toBe(true);
+    expect(await store.auth.bindInvite("nope", "iss", "sub")).toBeNull();
+    expect(await store.auth.bindInvite(ROOT, "iss", "sub")).toBe(1);
+    expect(store.auth.findAccount("iss", "sub")).toBe(1);
+    expect(store.auth.checkInvite(ROOT)).toBe(false);
+    await store.auth.createSession("h1", "s1", 1, 1000, 0, 0);
+    expect(store.auth.findSession("h1", 500, 500)).toEqual({ member: 1, sid: "s1" });
+    // Fresh session skips upload; stale session updates `used` (todo 325).
+    const beforeFreshTouch = uploads();
+    await store.auth.touchSession("h1", 1500, 900);
+    expect(uploads()).toBe(beforeFreshTouch);
+    await store.auth.touchSession("h1", 2000, 1500);
+    expect(uploads()).toBe(beforeFreshTouch + 1);
+    expect(store.auth.findSession("h1", 500, 1500)).toEqual({ member: 1, sid: "s1" });
+    // Replacing a session atomically removes the earlier token hash (todo 330).
+    await store.auth.createSession("h1b", "s1b", 1, 2100, 0, 0, "h1");
+    expect(store.auth.findSession("h1", 0, 0)).toBeNull();
+    expect(store.auth.findSession("h1b", 0, 0)).toEqual({ member: 1, sid: "s1b" });
+    // Plaintext tokens are refused inside staging copies when `secret` is configured (`enforceEncrypted`).
+    await expect(
+      store.mutate((db) => db.run("insert into catboat_link (token, member) values ('plaintext-bad', 1)")),
+    ).rejects.toThrow("a link is kept encrypted");
+    await store.auth.deleteSession("h1b");
+    expect(store.auth.findSession("h1b", 0, 0)).toBeNull();
+    // Leave one session committed and confirm it survives reopening a fresh SnapshotStore.
+    await store.auth.createSession("h2", "s2", 1, 3000, 0, 0);
+  } finally {
+    await snap.release();
+  }
+  const reopened = await openSnapshotStore(mem.objects, { owner: "b" });
+  try {
+    const store2 = snapshotDocStore(reopened, { secret: SECRET });
+    expect(store2.auth.findAccount("iss", "sub")).toBe(1);
+    expect(store2.auth.findSession("h2", 0, 0)).toEqual({ member: 1, sid: "s2" });
+  } finally {
+    await reopened.release();
+  }
+});

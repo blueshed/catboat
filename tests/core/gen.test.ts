@@ -21,35 +21,38 @@ const sql = `
   begin
     update item set text = new.fields ->> 'text' where id = new.key;
   end;`;
-function start(file = ":memory:", people = 1) {
+function start(file = ":memory:", people = 1, relay?: (change: { who: string | number; doc: string }) => void) {
   const db = new Database(file);
   db.run(`create table if not exists item (id integer primary key, text, due)`);
   members(db, sql, { root: "foo" });
   for (let n = 2; n <= people; n++) db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [n, `${n}`]);
   db.run(`insert or ignore into item (id, text, due) values (1, 'milk', 0)`);
-  return { db, s: catboat(db) };
+  return { db, s: catboat(db, undefined, undefined, relay) };
 }
 /** How many open docs are told what they read now: the rev each was last told, beside the writer's. */
-const caught = (db: Database) => {
-  const revs = db.query<{ rev: string }, []>(`select rev from catboat_heard where doc = 'list'`).values().flat();
+const caught = (s: ReturnType<typeof catboat>) => {
+  const revs = s
+    .heard()
+    .filter((h) => h.doc === "list")
+    .map((h) => h.rev);
   return revs.filter((r) => r === revs[0]).length;
 };
 afterEach(() => void jest.useRealTimers());
 
 test("the writer is told first; with many others behind, they follow, a view at a time", async () => {
-  const { db, s } = start(":memory:", 80);
+  const { s } = start(":memory:", 80);
   for (let who = 1; who <= 80; who++) s.open(who, "list");
   // the writer's own doc alone is told before the write is answered: 79 others are behind
   const told = s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
   expect(told.map((t) => t.who)).toEqual([1]);
-  expect(caught(db)).toBe(1);
+  expect(caught(s)).toBe(1);
   // another write meanwhile: its writer's doc first again, and the others told what both did
   expect(s.write(2, { doc: "list", kind: "an-item", key: 1, fields: { text: "rice milk" } }).map((t) => t.who)).toEqual(
     [2],
   );
   expect(s.behind()).toBe(79);
   while (s.behind()) await Bun.sleep(0);
-  expect(caught(db)).toBe(80);
+  expect(caught(s)).toBe(80);
   expect(s.read(80, "list")[0]!.fields).toEqual({ text: "rice milk" });
 });
 
@@ -138,23 +141,19 @@ test("a view remade smaller, or taken away, while many docs of it are behind: ea
   db.run(`drop view doc_two`);
   s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "rice milk" } });
   while (s.behind()) await Bun.sleep(0);
-  expect(db.query(`select count(*) n from catboat_heard where doc = 'two' and rev = '0'`).get()).toEqual({ n: 40 });
+  expect(s.heard().filter((h) => h.doc === "two" && h.rev === "0").length).toBe(40);
 });
 
 test("a doc opened again on another page, while its first page is behind: the first is told first", () => {
-  const { db, s } = start(":memory:", 40);
+  const told: { who: string | number; doc: string }[] = [];
+  const { s } = start(":memory:", 40, (change) => void told.push(change));
   for (let who = 1; who <= 40; who++) s.open(who, "list");
   s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "oat milk" } });
   expect(s.behind()).toBe(39);
-  const runs = spyOn(db, "run");
+  told.length = 0;
   s.open(2, "list");
   // what the first page is kept as is told it, before the second's is made anew
-  expect(
-    runs.mock.calls.some(
-      ([sql, args]) => /update catboat_heard set rev/.test(String(sql)) && (args as unknown[])[1] === 2,
-    ),
-  ).toBe(true);
-  runs.mockRestore();
+  expect(told.some((t) => t.who === 2 && t.doc === "list")).toBe(true);
   expect(s.behind()).toBe(38);
 });
 

@@ -9,11 +9,13 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
-import { catboat } from "./catboat.ts";
-import { files as makeFiles, type FilesOptions, paths, type Store } from "./files.ts";
+import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
+import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
-import { sessions, type SignIn } from "./sign-in.ts";
+import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
+import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
+import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./store.ts";
 import { trail as makeTrail, type TrailOptions } from "./trail.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
@@ -75,6 +77,12 @@ export type AppOptions = Partial<Options> & {
   mcp?: boolean | Instructions;
   /** Optional lookup exposing a member's active Preview copy to their agent over MCP (`trial`). */
   preview?: Preview;
+  /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS`). */
+  guestLinks?: boolean;
+  /** Allow serving files held by `who = 'anyone'` docs without auth (defaults to `PUBLIC_FILES`). */
+  publicFiles?: boolean;
+  /** Overall and idle session lifetime limits passed to `sessions()` when `signIn` is enabled. */
+  session?: SessionOptions;
 };
 
 /** The members around the app's SQL, and catboat on them, encrypting links with the same secret. `remake` makes
@@ -82,14 +90,13 @@ export type AppOptions = Partial<Options> & {
  * in with a browser in place of a link, as AUTH says unless it is given: its routes are in `s.routes`, and the
  * sessions it starts are kept in the store (`catboat/sign-in`). Optional `trail`, `files`, and `mcp` are wired in one
  * place (`s.routes` includes `/file/:name` and `/mcp/:token`, and `trail` records every write automatically; todo 267). */
-export function app(
-  db: Database,
-  sql: SQL,
-  { root = ROOT, secret = SECRET, owner, signIn = chosen(), trail, files, mcp, preview }: AppOptions = {},
+function wire(
+  s: Catboat,
+  audited: ReturnType<typeof makeTrail> | undefined,
+  files: AppOptions["files"],
+  mcp: AppOptions["mcp"],
+  preview: Preview | undefined,
 ) {
-  const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
-  const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
-  const s = catboat(db, secret, signIn && sessions(db, signIn));
   audited?.serve(s);
   let fileStore: Store | undefined;
   if (files) {
@@ -101,7 +108,130 @@ export function app(
     const words = mcp === true ? "" : mcp;
     Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview) });
   }
+}
+
+export function app(
+  db: Database,
+  sql: SQL,
+  {
+    root = ROOT,
+    secret = SECRET,
+    owner,
+    signIn = chosen(),
+    trail,
+    files,
+    mcp,
+    preview,
+    guestLinks,
+    publicFiles,
+    session,
+  }: AppOptions = {},
+) {
+  refuseLinkModeOnAccountStore(db, !!signIn);
+  const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
+  const remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
+  const store = sqliteDocStore(db, { secret });
+  const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
+  wire(s, audited, files, mcp, preview);
   return { s, remake, ...(audited && { trail: audited }) };
+}
+
+export type SnapshotAppOptions = AppOptions & {
+  /** Snapshot store options (`storeKey`, `leaseKey`, `leaseTtlMs`, `onFence`, etc.). */
+  snapshot?: SnapshotOptions;
+  /** Optional `forward()` / table creation step run inside the startup commit before readiness flips on. */
+  prepare?: (db: Database) => void;
+  /** Register `SIGTERM`/`SIGINT` handlers to drain, close sockets (`1001`), and release the lease (default: `true`). */
+  signals?: boolean;
+};
+
+/** Start an app backed by a fenced remote snapshot store (`catboat/snapshot`, todo 297): completes `prepare()`,
+ * `fileTables()`, `trail()`, and `members()` in one durable commit before readiness flips on, serves `503` and closes
+ * sockets with `1001` on `onFence`, and drains + closes sockets before `release()` on `stop()` / `SIGTERM`. */
+export async function snapshotApp(
+  objects: ObjectStore,
+  sql: SQL,
+  {
+    root = ROOT,
+    secret = SECRET,
+    owner,
+    signIn = chosen(),
+    trail,
+    files,
+    mcp,
+    preview,
+    guestLinks,
+    publicFiles,
+    session,
+    snapshot: snapshotOpts,
+    prepare,
+    signals = true,
+  }: SnapshotAppOptions = {},
+) {
+  let ready = false;
+  let draining = false;
+  const holder: { server?: Catboat } = {};
+  const snap = await openSnapshotStore(objects, {
+    ...snapshotOpts,
+    configure: (db) => {
+      db.run(`pragma foreign_keys = on; pragma legacy_alter_table = off`);
+      snapshotOpts?.configure?.(db);
+    },
+    onFence: (reason) => {
+      ready = false;
+      holder.server?.closeAll(1001, "Store lease lost: reconnect.");
+      snapshotOpts?.onFence?.(reason);
+    },
+  });
+  const store = snapshotDocStore(snap, { secret });
+  let audited: ReturnType<typeof makeTrail> | undefined;
+  let remake!: ReturnType<typeof members>;
+  try {
+    await store.mutate((db) => {
+      refuseLinkModeOnAccountStore(db, !!signIn);
+      prepare?.(db);
+      if (files) fileTables(db);
+      audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
+      remake = members(db, audited ? audited.sql : sql, { root, secret, owner });
+      if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get())
+        db.run(`delete from catboat_present`);
+      if (signIn) {
+        const { maxAgeMs, idleMs } = sessionLimits(session);
+        markAccountsIn(db, Date.now(), maxAgeMs, idleMs);
+      }
+      return undefined as never;
+    });
+    const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, {
+      guestLinks,
+      publicFiles,
+      unavailable: () => !ready || draining,
+    });
+    holder.server = s;
+    ready = true;
+    wire(s, audited, files, mcp, preview);
+  } catch (e) {
+    ready = false;
+    await snap.release();
+    throw e;
+  }
+  const s = holder.server;
+  let stopping: Promise<void> | undefined;
+  const onSignal = (signal: NodeJS.Signals) => {
+    void stop().finally(() => {
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+    });
+  };
+  if (signals) for (const sig of SIGNALS) process.on(sig, onSignal);
+  const stop = () =>
+    (stopping ??= (async () => {
+      if (signals) for (const sig of SIGNALS) process.off(sig, onSignal);
+      draining = true;
+      ready = false;
+      s.closeAll(1001, "Server shutting down: reconnect.");
+      await s.drain();
+      await snap.release();
+    })());
+  return { s, store, snapshot: snap, remake, stop, ...(audited && { trail: audited }) };
 }
 
 /** Two servers on one store would each step it forward and sweep its files, and a write through one would never

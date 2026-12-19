@@ -69,8 +69,7 @@ function syncCalendarSelects() {
   ev?.syncCalendars();
 }
 
-const calsObserver = new MutationObserver(syncCalendarSelects);
-calsObserver.observe(calsDoc, { childList: true, subtree: true, attributes: true });
+calsDoc.addEventListener("changed", syncCalendarSelects);
 syncCalendarSelects();
 
 let ensuredWindow = "";

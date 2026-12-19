@@ -20,14 +20,14 @@ const count = () => {
   $("assemblies-btn").hidden = n === 0;
   if (n === 0 && $("assemblies-panel").matches(":popover-open")) $("assemblies-panel").hidePopover();
 };
-new MutationObserver(count).observe($("assemblies"), { childList: true });
+$("assemblies").addEventListener("changed", count);
 count();
 
 // the trail button appears once there is a write to show (hidden for non-auditors and guests)
 const trail = () => {
   $("trail-btn").hidden = $("trail").querySelector(":scope > a-write") === null;
 };
-new MutationObserver(trail).observe($("trail"), { childList: true });
+$("trail").addEventListener("changed", trail);
 trail();
 
 // with nothing approved yet, whoever made a link for an agent is shown how to give it to Claude, which says what can
@@ -38,8 +38,7 @@ const start = () => {
   $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
   $("start").hidden = !path || made !== null;
 };
-for (const doc of ["code", "members"])
-  new MutationObserver(start).observe($(doc), { childList: true, subtree: true, attributes: true });
+for (const doc of ["code", "members"]) $(doc).addEventListener("changed", start);
 start();
 $("start-copy").addEventListener("click", () => {
   void (navigator.clipboard?.writeText($("start-add").textContent) ?? Promise.reject(new Error("no clipboard"))).then(

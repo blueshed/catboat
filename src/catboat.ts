@@ -9,17 +9,21 @@ import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 import { attrs, element, type Fields, split } from "./attrs.ts";
 import { delta, hash, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
+import { FencedError } from "./snapshot.ts";
 import {
   ANYONE,
   type Around,
   both,
   first,
+  isLocalDocStore,
   listIn,
-  type LocalDocStore,
   localHooks,
   No,
   type Recorded,
   refusal,
+  RevokedError,
+  snapshotHooks,
+  type SqliteDocStore,
   sqliteDocStore,
   Unchanged,
   validateWrite,
@@ -29,7 +33,7 @@ import {
   whoIn,
   type Write,
 } from "./store.ts";
-import type { Invalidation } from "./touched.ts";
+import { type Invalidation, type Touched, touched } from "./touched.ts";
 
 export { ANYONE, type Around, both, No, type Recorded, Unchanged, viewOf, type Who, type Write };
 /** What says whose a browser's session is, in place of a person's link. A session is asked at every message and before
@@ -43,13 +47,25 @@ export type Provider = {
   /** A browser signs out: the session ends, and may wait to. Its pages are closed by catboat whatever this does;
    * without it, the session still opens what it did for whoever holds its value. */
   out?(session: string): void | Promise<void>;
+  /** Update a session's last-used timestamp on page loads and kept writes (never live updates or reconnects, todo 212). */
+  touch?(session: string): void | Promise<void>;
+  /** Let the provider trigger `s.changed()` when auth tables change outside a doc write (todo 213). */
+  attach?(onChanged: () => void): void;
   /** Where someone signs in: added to `routes`. One may answer `/in/:link`, which opens nothing without it; none
    * replaces `/out` or `/live`. Spread after the app's own, as `s.routes` is, one at `/` is taken in place of the
    * app's page. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
 };
 /** The who a doc says a file to for whoever asks (`catboat/files`): re-exported from `catboat/store`. */
-export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string }>;
+export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string; guest?: boolean }>;
+export type CatboatOptions = {
+  /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS` env var, on unless `"0"`/`"false"`). */
+  guestLinks?: boolean;
+  /** Allow serving files held by `who = 'anyone'` docs without auth (defaults to `PUBLIC_FILES`, on unless `"0"`/`"false"`). */
+  publicFiles?: boolean;
+  /** External readiness gate (e.g. draining during graceful shutdown); returns `503` and closes sockets with `1001`. */
+  unavailable?: () => boolean;
+};
 /** A thing told to whoever has its doc open (`delta`). */
 type Told = Said & { who: Who; doc: string };
 /** A thing as a part of a doc's view says it (`ask`): its fields as JSON text. */
@@ -90,24 +106,64 @@ export const secure = (req: Request) =>
 const linkOf = (req: BunRequest, guest: boolean) =>
   (guest ? new URL(req.url).searchParams.get("link") : null) ?? req.cookies.get("link");
 
+const envFlag = (name: string) => {
+  const v = process.env[name]?.trim().toLowerCase();
+  return v !== "0" && v !== "false";
+};
+
+/** Shared `503` response served while draining, booting, or fenced (`Retry-After: 1`). */
+export const unavailableResponse = () =>
+  new Response("Service temporarily unavailable.", { status: 503, headers: { "retry-after": "1" } });
+
+/** Return `503` on `FencedError`, otherwise re-throw unchanged. */
+export const orUnavailable = (e: unknown): Response => {
+  if (e instanceof FencedError) return unavailableResponse();
+  throw e;
+};
+
+/** Refuse starting an account-mode (`AUTH`) store in link mode before `members()` can mutate links or sessions. */
+export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
+  if (hasProvider) return;
+  if (
+    db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_auth'`).get() &&
+    db.query(`select 1 from catboat_auth where mode = 'accounts'`).get()
+  )
+    throw new Error("This store uses accounts (AUTH): refusing to start in link mode");
+}
+
 /** `secret`, if one is said, is what links are sealed with: long, unguessable, and kept where the store isn't.
  * With none, a link is kept as it is. It is said once for a store: after `members(db, sql, { secret })`,
  * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. When `relay` is
  * supplied, it replaces `server.publish` for every published change (used by Preview copies). */
 export function catboat(
-  source: Database | LocalDocStore,
+  source: Database | SqliteDocStore,
   secret?: string,
   provider?: Provider,
   relay?: (change: Told) => void,
+  options: CatboatOptions = {},
 ) {
+  const allowGuests = options.guestLinks ?? envFlag("GUEST_LINKS");
+  const allowPublicFiles = options.publicFiles ?? envFlag("PUBLIC_FILES");
   const store = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
-  const hooks = localHooks(store);
-  const db = store.db;
+  const hooks = isLocalDocStore(store) ? localHooks(store) : undefined;
+  const snapHooks = snapshotHooks(store);
+  if (!hooks && !snapHooks) throw new Error("catboat() takes a store made by sqliteDocStore() or snapshotDocStore()");
+  const db = () => store.db;
+  const isUnavailable = () => (options.unavailable?.() ?? false) || (store.fenced ?? false);
+  const FENCED = [1001, "Store lease lost: reconnect."] as const;
+  const toInv = (tables: string[]): Invalidation => ({
+    whole: tables.includes("*"),
+    blind: false,
+    tables: tables.includes("*") ? [] : tables,
+  });
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
-  if (provider) new Bun.Cookie(provider.cookie, "");
-  else {
+  if (provider) {
+    new Bun.Cookie(provider.cookie, "");
+    provider.attach?.(() => void stored(() => tell()));
+  } else {
+    refuseLinkModeOnAccountStore(db(), false);
     const cols = new Set(
-      db
+      db()
         .query<{ name: string }, []>(`select name from pragma_table_info('link')`)
         .all()
         .map((c) => c.name.toLowerCase()),
@@ -115,31 +171,52 @@ export function catboat(
     if (["token", "who", "agent"].some((c) => !cols.has(c)))
       throw new Error(`"link" does not have the columns catboat expects (token, who, agent)`);
   }
-  const { seal, unseal } = seals(db, secret);
-  /** What a request comes with to say who it is: with a provider, its cookie alone; else the link (`linkOf`). */
-  const credential = (req: BunRequest, guest: boolean) =>
-    provider ? req.cookies.get(provider.cookie) : linkOf(req, guest);
+  const seal = (link: string | null) => seals(db(), secret).seal(link);
+  const unseal = (kept: string | null) => seals(db(), secret).unseal(kept);
+  const hasTable = (name: string) =>
+    db().query(`select 1 from sqlite_master where type in ('table', 'view') and name = ?`).get(name) != null;
+  /** Resolve a guest link under a provider, refusing member, numeric-coercible, agent, and `catboat_link` tokens. */
+  const guestWhose = (kept: string): Who | null => {
+    if (!allowGuests || !kept || !hasTable("link")) return null;
+    const me = whoIn(db(), kept, false);
+    if (typeof me !== "string") return null;
+    const trimmed = me.trim();
+    if (!trimmed || Number.isFinite(Number(trimmed)) || /^agent\//i.test(trimmed)) return null;
+    if (hasTable("catboat_link") && db().query(`select 1 from catboat_link where token = ?`).get(kept)) return null;
+    if (hasTable("asks") && db().query(`select 1 from asks where who = ?`).get(me)) return null;
+    return me;
+  };
   /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` in its address (todo 267). */
   let hasGuest = false;
   // who has a live page open right now: `members.sql` creates `catboat_present`, and catboat clears it at start
-  // and updates it on first socket open and last close so `touched` notes transitions automatically
-  const presence = !!db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get();
-  if (presence) db.run(`delete from catboat_present`);
-  // each doc someone has open (by how many pages), and its rev: what is kept of what they were told of it is `opened`'s
-  db.run(`create temp table if not exists catboat_heard (who, doc, view, n, rev, primary key (who, doc))`);
-  // the docs being asked together, as a view's part is joined to them: only those behind, not every one open
-  db.run(`create temp table if not exists catboat_asking (who, doc, primary key (who, doc)) without rowid`);
+  // (or inside `snapshotApp`'s startup commit) and updates it on first socket open and last close
+  const presence = hasTable("catboat_present");
+  if (presence && hooks) db().run(`delete from catboat_present`);
+  // each doc someone has open (by how many pages), and its rev, live in memory (`opened`)
+  const askingReady = new WeakSet<Database>();
+  const ensureAsking = (cur: Database) => {
+    if (askingReady.has(cur)) return;
+    cur.run(`create temp table if not exists catboat_asking (who, doc, primary key (who, doc)) without rowid`);
+    askingReady.add(cur);
+  };
+  if (hooks) ensureAsking(db());
   // the view a doc is said by, if it is one: its name is checked before it is put in SQL, and no other
   // doc's view is worked out to read it (`docs` would work out every one: Northwind's members, 12 times
   // slower so; review 016)
-  const viewFor = (doc: string) => viewIn(db, doc);
-  /** Since it was last asked, whether a part of a doc's view could have changed: shared with `store`. */
-  const since = store.touched;
+  const viewFor = (doc: string) => viewIn(db(), doc);
+  /** Since it was last asked, whether a part of a doc's view could have changed: shared with `LocalDocStore`. */
+  const since = hooks ? (store as typeof store & { touched: Touched }).touched : undefined;
+  const trackers = new WeakMap<Database, Touched>();
+  const tracker = () => {
+    if (since) return since;
+    const cur = db();
+    return trackers.get(cur) ?? trackers.set(cur, touched(cur, false)).get(cur)!;
+  };
   /** A doc's view's parts (`touched`): none, if it is no doc's view. */
-  const partsOf = (view: string) => (/^doc_[a-z][a-z0-9_]*$/.test(view) ? since.parts(view) : []);
+  const partsOf = (view: string) => (/^doc_[a-z][a-z0-9_]*$/.test(view) ? tracker().parts(view) : []);
   /** One open doc of one person, and what is kept of what they were told of it: each part of its view (`Had`), its
-   * rev, and, where a thing in it holds another, what `delta` keeps (`Kept`). */
-  type Open = { who: Who; doc: string; view: string; parts: Had[]; rev: string; kept?: Kept; gen: number };
+   * rev, refcount (`n`, kept in memory for snapshot handle swaps), and nested `Kept`. */
+  type Open = { who: Who; doc: string; view: string; parts: Had[]; rev: string; kept?: Kept; gen: number; n: number };
   const opened = new Map<string, Open>();
   const at = (who: Who, doc: string) => pair(String(who), doc);
   /** A doc's rev, from what is kept of its parts. */
@@ -196,17 +273,19 @@ export function catboat(
         ? "alone"
         : (tried ?? (Object.keys(cost) as Way[]).reduce((a, b) => (cost[b]! < cost[a]! ? b : a)));
     const since = performance.now();
+    const cur = db();
     if (how === "alone") {
-      const q = db.query<Asked, [Who, string, string]>(
+      const q = cur.query<Asked, [Who, string, string]>(
         which.map((i) => one(i, `where d.who in (?1, ?2) and d.doc = ?3`)).join(" union all "),
       );
       for (const { who, doc } of docs)
         by.set(at(who, doc), new Map(q.all(...both(who), doc).map((r) => [r.part, r.things])));
     } else {
-      db.run(`delete from catboat_asking`);
-      const put = db.query(`insert or ignore into catboat_asking values (?, ?)`);
+      ensureAsking(cur);
+      cur.run(`delete from catboat_asking`);
+      const put = cur.query(`insert or ignore into catboat_asking values (?, ?)`);
       for (const { who, doc } of docs) for (const w of both(who)) put.run(w, doc);
-      for (const r of db.query<Asked, []>(which.map((i) => one(i, WAYS[how])).join(" union all ")).all()) {
+      for (const r of cur.query<Asked, []>(which.map((i) => one(i, WAYS[how])).join(" union all ")).all()) {
         const doc = at(r.who, r.doc);
         (by.get(doc) ?? by.set(doc, new Map()).get(doc)!).set(r.part, r.things);
       }
@@ -288,29 +367,61 @@ export function catboat(
       let me: Who | null;
       try {
         me = provider.who(session);
-      } catch {
+      } catch (e) {
+        if (e instanceof FencedError) throw e;
         // The write may already be kept. Refuse this session alone. The error could contain the session.
         console.error(FAILED);
         return null;
       }
       return me === ANYONE ? null : me;
     }
-    return whoIn(db, kept, agent);
+    const cur = db();
+    const me = whoIn(cur, kept, agent);
+    if (me != null && !agent && !allowGuests && hasTable("member_links")) {
+      const ok = cur
+        .query(`select 1 from member_links where token = ? and who in (?, ?) and (agent <> 0) = 0`)
+        .get(kept, ...both(me));
+      return ok ? me : null;
+    }
+    return me;
   };
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
 
+  /** Resolve a request's identity, allowing guest `?link=` alongside a provider when enabled (todo 209). */
+  const resolve = (req: BunRequest, guest: boolean) => {
+    if (provider) {
+      if (guest && allowGuests) {
+        const link = new URL(req.url).searchParams.get("link");
+        if (link) {
+          const kept = seal(link)!;
+          const me = guestWhose(kept);
+          if (me != null) return { me, token: link, kept, isGuest: true };
+        }
+      }
+      const token = req.cookies.get(provider.cookie) ?? "";
+      const kept = seal(token)!;
+      return { me: whose(kept), token, kept, isGuest: false };
+    }
+    const token = linkOf(req, guest && allowGuests) ?? "";
+    const kept = seal(token)!;
+    return { me: whose(kept), token, kept, isGuest: false };
+  };
+
   /** A session can only keep the page it opened for the same person. */
   const current = (ws: Socket) => {
-    const me = whose(ws.data.link);
+    const me = ws.data.guest ? guestWhose(ws.data.link) : whose(ws.data.link);
     return provider && me !== ws.data.who ? null : me;
   };
 
   /** Only a page let in by link can follow a replacement link. */
-  const own = provider
-    ? null
-    : db.query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and agent = 0`);
+  const own = (w: Who) =>
+    provider
+      ? null
+      : db()
+          .query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and agent = 0`)
+          .get(...both(w));
 
   /** Each thing's place in a doc, then and now, where its view says them. */
   const sorted = (view: string) => !!partsOf(view)[0]?.sort;
@@ -391,9 +502,14 @@ export function catboat(
     const could = inv
       ? (view: string, i: number) => {
           const p = partsOf(view)[i];
-          return !!p && (inv.whole || p.reads == null || [...p.reads].some((t) => inv.tables.includes(t)));
+          return (
+            !!p &&
+            (inv.whole || (inv.clock && p.clock) || p.reads == null || [...p.reads].some((t) => inv.tables.includes(t)))
+          );
         }
-      : since();
+      : since
+        ? since()
+        : () => true;
     gen++;
     for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
       const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
@@ -427,7 +543,7 @@ export function catboat(
     try {
       f();
     } catch (e) {
-      if (/closed database|database has closed/i.test(String(e))) return false;
+      if (e instanceof FencedError || /closed database|database has closed/i.test(String(e))) return false;
       console.error("what changed couldn't be told:", (e as Error).message);
       owed = true;
     }
@@ -482,28 +598,28 @@ export function catboat(
   // what a gen's asking has read, kept for its next turn: each is known by its texts' hashes, so it is good
   // whatever was asked since, and is let go at the next gen
   let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
-  const again = db.transaction((late: Open[]) => {
-    const told: Told[] = [];
-    if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
-    for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
-      // a view whose query fails (the app's: words read as JSON that aren't) is logged and left as it was, its docs
-      // behind, not stamped as asked: the next asking tries it again, and the other views' docs are told (todo 244)
-      const back = asNow(docs);
-      const n = told.length;
-      try {
-        viewAgain(view, docs, told);
-      } catch (e) {
-        back();
-        told.length = n;
-        failed.set(view, gen);
-        console.error(`${view} couldn't be asked:`, (e as Error).message);
+  const again = (late: Open[]) =>
+    db().transaction(() => {
+      const told: Told[] = [];
+      if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+      for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
+        // a view whose query fails (the app's: words read as JSON that aren't) is logged and left as it was, its docs
+        // behind, not stamped as asked: the next asking tries it again, and the other views' docs are told (todo 244)
+        const back = asNow(docs);
+        const n = told.length;
+        try {
+          viewAgain(view, docs, told);
+        } catch (e) {
+          back();
+          told.length = n;
+          failed.set(view, gen);
+          console.error(`${view} couldn't be asked:`, (e as Error).message);
+        }
       }
-    }
-    return told;
-  });
-  /** One view's docs, asked again: in a transaction of its own (inside `again`'s), so one that fails takes back
-   * what it kept of them. */
-  const viewAgain = db.transaction((view: string, docs: Open[], told: Told[]) => {
+      return told;
+    })();
+  /** One view's docs, asked again inside `again`'s transaction so one that fails takes back what it kept of them. */
+  const viewAgain = (view: string, docs: Open[], told: Told[]) => {
     // a part's text read once, however many docs say it; and a doc that read as another did, before and now, is
     // told as it was: one list shared by many is worked out once
     const { seen, worked } = reading;
@@ -513,7 +629,6 @@ export function catboat(
       const now = revOf(parts);
       if (now === o.rev) return;
       o.rev = now;
-      db.run(`update catboat_heard set rev = ? where who = ? and doc = ?`, [now, o.who, o.doc]);
       news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
     };
     const parts = partsOf(view);
@@ -577,7 +692,7 @@ export function catboat(
         now.parts,
       );
     }
-  });
+  };
 
   /** Whether a page's link opens nothing now. One whose check fails (the app's link view, as it might be) is closed
    * to come back, not refused, so it is told nothing its link may no longer open, and the other pages are checked
@@ -586,6 +701,10 @@ export function catboat(
     try {
       return current(ws) == null;
     } catch (e) {
+      if (e instanceof FencedError) {
+        ws.close(...FENCED);
+        return false;
+      }
       console.error("a page couldn't be checked:", (e as Error).message);
       ws.close(...UNCHECKED);
       return false;
@@ -605,7 +724,7 @@ export function catboat(
         pending = false;
         for (const ws of pages) {
           if (!lapsed(ws)) continue;
-          const mine = ws === by && own?.get(...both(ws.data.who));
+          const mine = ws === by && own(ws.data.who);
           if (mine) ws.data.link = mine.token;
           else ws.close(...SHUT);
         }
@@ -620,9 +739,10 @@ export function catboat(
    * including any change to `present`. For docs behind, refresh the stamps if anyone left and let the
    * other docs that read `present` catch up too. Some of the chosen docs may themselves have closed. */
   function tell({ writer, by, late, inv }: { writer?: Who; by?: Socket; late?: Open[]; inv?: Invalidation } = {}) {
+    if (isUnavailable()) return [];
     const left = checkPages(by);
     let merged = inv;
-    if (inv && left) {
+    if (inv && left && since) {
       const extra = since.takeDetail();
       merged = {
         whole: inv.whole || extra.whole,
@@ -636,9 +756,18 @@ export function catboat(
     }
     return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer, merged);
   }
-  hooks.watchDetail((inv) => {
-    if (!ownWrite) stored(() => tell({ inv }));
-  });
+  const snapWatcher = (tables: string[]) => {
+    stored(() => tell({ inv: toInv(tables) }));
+  };
+  if (hooks)
+    hooks.watchDetail((inv) => {
+      if (!ownWrite) stored(() => tell({ inv }));
+    });
+  else store.watch(snapWatcher);
+  const closeAll = (code: number = FENCED[0], reason: string = FENCED[1]) => {
+    for (const ws of [...pages]) ws.close(code, reason);
+  };
+  const stoppers: (() => void | Promise<void>)[] = [];
   /** What is told, sent to each page that has its doc open. */
   function publish(said: Told[]) {
     if (relay) said.forEach(relay);
@@ -654,22 +783,26 @@ export function catboat(
     minute = Date.now();
     const stop = () => void (clearInterval(ticking), (ticking = undefined));
     ticking = setInterval(() => {
-      if (!opened.size) return stop();
+      if (!opened.size || isUnavailable()) return stop();
       const clock = Date.now() - minute >= 60_000;
       if (clock) {
-        since.tick();
+        since?.tick();
         minute = Date.now();
       }
       // and what couldn't be told is asked again (`owed`)
       const due = clock || owed;
       owed = false;
-      if (!stored(() => (due || since.others()) && tell())) stop();
+      const run = () => {
+        if (since) return (due || since.others()) && tell();
+        if (due) return tell({ inv: { whole: false, blind: false, clock: true, tables: [] } });
+      };
+      if (!stored(run)) stop();
     }, 1000);
     ticking.unref();
   }
 
   /** The docs someone can read. */
-  const list = (me: Who) => listIn(db, me);
+  const list = (me: Who) => listIn(db(), me);
 
   /** Whether a doc, as someone sees it, holds a thing one of whose fields is just this (a file's name,
    * as it might be): so what's let out by a name is let out by the view. */
@@ -677,7 +810,7 @@ export function catboat(
     const view = viewFor(doc);
     return (
       view != null &&
-      db
+      db()
         .query(`select 1 from ${view} d, json_tree(d.fields) f where d.who in (?, ?) and d.doc = ? and f.atom = ?`)
         .get(...both(me), doc, value) != null
     );
@@ -688,7 +821,7 @@ export function catboat(
   const called = (me: Who, doc: string, value: string) => {
     const view = viewFor(doc);
     if (view == null) return null;
-    return db
+    return db()
       .query<{ name: string | null }, [Who, Who, string, string]>(
         `select min((select nullif(trim(n.atom), '') from json_tree(d.fields) n
             where n.parent = f.parent and n.key = 'name')) name
@@ -704,7 +837,8 @@ export function catboat(
     // what was written and not yet told (by another connection, seen at the next tick) is told now, as the tick
     // would: else what is kept of an open doc would be made anew below from what it is now, and its page never
     // told (review 039, finding 3)
-    if (opened.size && !since.still()) tell();
+    const still = () => (since ? since.still() : true);
+    if (opened.size && !still()) tell();
     if (ws && !pages.has(ws)) return;
     // the same doc open on another page, and behind: told what it is behind on first, as what is kept of it is
     // made anew here (review 025)
@@ -716,8 +850,9 @@ export function catboat(
     }
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
-    const now = fill?.gen === gen && since.still() ? fill.now : whole(me, doc);
+    const now = fill?.gen === gen && still() ? fill.now : whole(me, doc);
     const top = tops(now.things);
+    const n = (was?.n ?? 0) + 1;
     opened.set(at(me, doc), {
       who: me,
       doc,
@@ -726,14 +861,9 @@ export function catboat(
       rev: now.rev,
       kept: top.nested ? keep(top) : undefined,
       gen,
+      n,
     });
     ticks();
-    db.run(`insert into catboat_heard values (?, ?, ?, 1, ?) on conflict do update set n = n + 1, rev = excluded.rev`, [
-      me,
-      doc,
-      viewOf(doc),
-      now.rev,
-    ]);
     return { top, rev: now.rev };
   }
 
@@ -745,13 +875,11 @@ export function catboat(
 
   function close(as: Who, docs: string[]) {
     const me = both(as)[0];
-    const less = db.query<{ n: number }, [Who, string]>(
-      `update catboat_heard set n = n - 1 where who = ? and doc = ? returning n`,
-    );
     for (const doc of docs) {
-      if ((less.get(me, doc)?.n ?? 0) > 0) continue;
-      opened.delete(at(me, doc));
-      db.run(`delete from catboat_heard where who = ? and doc = ?`, [me, doc]);
+      const key = at(me, doc);
+      const openDoc = opened.get(key);
+      if (!openDoc || --openDoc.n > 0) continue;
+      opened.delete(key);
     }
   }
 
@@ -759,6 +887,7 @@ export function catboat(
    * Refused in words (thrown), or answers what was told (nothing, where nobody has open what it changed).
    * `by` is the page that wrote, when a page did. */
   function write(me: Who, msg: Write, by?: Socket) {
+    if (!hooks) throw new Error("use writeAsync() on an async store");
     validateWrite(msg);
     ownWrite = true;
     let out: ReturnType<typeof hooks.writeSync>;
@@ -773,9 +902,57 @@ export function catboat(
     if ("no" in result) throw new Error(result.no);
     // no row was written, so nothing is asked: refused by its being nothing, at no cost
     if (!result.changed) throw new Unchanged();
+    if (by && !by.data.guest && provider?.touch && !isUnavailable()) {
+      const session = unseal(by.data.link);
+      if (session)
+        try {
+          void Promise.resolve(provider.touch(session)).catch(() => console.error(FAILED));
+        } catch {
+          console.error(FAILED);
+        }
+    }
     // it is kept: whatever telling it meets, the writer is answered done (todo 244)
     let said: Told[] = [];
     stored(() => (said = tell({ writer: me, by, inv: flushed })));
+    return said;
+  }
+
+  /** Async write through a doc (commit-before-publish on `SnapshotStore`; sync underneath on `LocalDocStore`). */
+  async function writeAsync(me: Who, msg: Write, by?: Socket, authorize?: () => boolean): Promise<Told[]> {
+    if (hooks) return write(me, msg, by);
+    validateWrite(msg);
+    let said: Told[] = [];
+    let result: Awaited<ReturnType<NonNullable<typeof snapHooks>["writeAsync"]>>;
+    const check = by ? () => current(by) === me : authorize;
+    try {
+      result = await snapHooks!.writeAsync(
+        me,
+        msg,
+        (flushed) => {
+          stored(() => (said = tell({ writer: me, by, inv: toInv(flushed) })));
+        },
+        snapWatcher,
+        check,
+      );
+    } catch (e) {
+      if (e instanceof FencedError || e instanceof RevokedError) throw e;
+      throw new Error(refusal(e), { cause: e });
+    }
+    if ("no" in result) throw new Error(result.no);
+    if (!result.changed) throw new Unchanged();
+    if (by && !by.data.guest && provider?.touch && !isUnavailable()) {
+      const session = unseal(by.data.link);
+      if (session)
+        try {
+          await provider.touch(session);
+        } catch (e) {
+          if (e instanceof FencedError) {
+            by.close(...FENCED);
+            return said;
+          }
+          console.error(FAILED);
+        }
+    }
     return said;
   }
 
@@ -783,15 +960,17 @@ export function catboat(
    * closed with 4401 and the words for why. A guest socket takes `?link=…` first, and the cookie with none. */
   const upgrade = (guest: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
     server = s;
+    if (isUnavailable()) return unavailableResponse();
     if (!here(req)) return new Response("not from here", { status: 403 });
-    // with no link, or one that opens nothing, a socket is let in only to be told so (`no`), in words:
-    // refused outright, a browser can't tell its page why, and the page could only guess, and go on trying
-    const link = credential(req, guest) ?? "";
-    // a socket holds its link as the store does, sealed
-    const kept = seal(link)!;
-    const me = whose(kept);
-    const no = me != null ? undefined : link || provider ? SHUT[1] : "You need your link to come in.";
-    if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no } }))
+    let resolved: ReturnType<typeof resolve>;
+    try {
+      resolved = resolve(req, guest);
+    } catch (e) {
+      return orUnavailable(e);
+    }
+    const { me, token, kept, isGuest } = resolved;
+    const no = me != null ? undefined : token || provider ? SHUT[1] : "You need your link to come in.";
+    if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
       return new Response(null, { status: 400 });
   };
 
@@ -813,37 +992,43 @@ export function catboat(
         throw e;
       }));
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
-      const me = who(credential(req, guest));
-      if (me == null && !guest && hasSignIn)
-        return new Response(null, { status: 302, headers: { location: "/sign-in" } });
-      const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
-      if (raw instanceof Error) return new Response(raw.message, { status: 503 });
-      const body =
-        me == null && !guest
-          ? raw
-          : new HTMLRewriter()
-              .on("catboat-doc", {
-                element(el) {
-                  if (guest) el.setAttribute("guest", "");
-                  else if (hasSignIn) el.setAttribute("data-sign-in", "");
-                  if (me == null) return;
-                  const doc = el.getAttribute("doc");
-                  if (!doc) return;
-                  const now = whole(me, doc);
-                  const t = performance.now();
-                  for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
-                  filled.set(at(me, doc), { gen, t, now });
-                  el.setAttribute("rev", now.rev);
-                  el.setInnerContent(tops(now.things).map(tag).join(""), { html: true });
-                },
-              })
-              .transform(raw);
-      const headers: Record<string, string> = {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-      };
-      if (guest) headers["referrer-policy"] = "no-referrer";
-      return new Response(body, { headers });
+      if (isUnavailable()) return unavailableResponse();
+      try {
+        const { me, token, isGuest } = resolve(req, guest);
+        if (me == null && !guest && hasSignIn)
+          return new Response(null, { status: 302, headers: { location: "/sign-in" } });
+        if (me != null && token && !isGuest && provider?.touch) await provider.touch(token);
+        const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
+        if (raw instanceof Error) return new Response(raw.message, { status: 503 });
+        const body =
+          me == null && !guest
+            ? raw
+            : new HTMLRewriter()
+                .on("catboat-doc", {
+                  element(el) {
+                    if (guest) el.setAttribute("guest", "");
+                    else if (hasSignIn) el.setAttribute("data-sign-in", "");
+                    if (me == null) return;
+                    const doc = el.getAttribute("doc");
+                    if (!doc) return;
+                    const now = whole(me, doc);
+                    const t = performance.now();
+                    for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
+                    filled.set(at(me, doc), { gen, t, now });
+                    el.setAttribute("rev", now.rev);
+                    el.setInnerContent(tops(now.things).map(tag).join(""), { html: true });
+                  },
+                })
+                .transform(raw);
+        const headers: Record<string, string> = {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+        };
+        if (guest) headers["referrer-policy"] = "no-referrer";
+        return new Response(body, { headers });
+      } catch (e) {
+        return orUnavailable(e);
+      }
     };
     const routes: Record<string, Shell | typeof serve | ReturnType<typeof upgrade>> = {
       [from]: html,
@@ -853,6 +1038,21 @@ export function catboat(
     return routes;
   }
 
+  const providerRoutes = provider?.routes
+    ? Object.fromEntries(
+        Object.entries(provider.routes).map(([k, fn]) => [
+          k,
+          async (req: BunRequest) => {
+            if (isUnavailable()) return unavailableResponse();
+            try {
+              return await fn(req);
+            } catch (e) {
+              return orUnavailable(e);
+            }
+          },
+        ]),
+      )
+    : undefined;
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
     around: (f: Around) => store.around(f),
@@ -861,18 +1061,36 @@ export function catboat(
     /** Hear each page's messages before catboat does, and each page go: an assembly tried is so. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
-    changed: () => void tell(),
+    changed: () => void stored(() => tell()),
     /** How many open docs are behind what has been written: told after a write was answered, a view at a time. */
     behind: () => [...opened.values()].filter(behind).length,
-    /** The store, for what keeps its own record in it beside the app's (`catboat/files`). */
-    db,
+    /** Snapshot of currently open docs, their refcounts, and last published revs. */
+    heard: () => [...opened.values()].map(({ who, doc, n, rev }) => ({ who, doc, n, rev })),
+    /** Register background cleanup/drain work to await on shutdown (`snapshotApp().stop()`). */
+    onStop: (fn: () => void | Promise<void>) => void stoppers.push(fn),
+    /** Run and await registered shutdown callbacks once. */
+    drain: async () => {
+      for (const fn of stoppers.splice(0)) await fn();
+    },
+    /** The store, for what keeps its own record in it beside the app's (`catboat/files`). Always read freshly. */
+    get db() {
+      return store.db;
+    },
+    /** The underlying `SqliteDocStore` (local SQLite or fenced snapshot). */
+    store,
+    /** True when fenced or draining; HTTP routes answer `503` and WebSockets close with `1001`. */
+    unavailable: isUnavailable,
+    /** Close every open WebSocket immediately (used on lease loss and graceful shutdown; never `4401`). */
+    closeAll,
     who,
+    /** Who a request comes in as, allowing guest `?link=` alongside a provider when enabled (`catboat/files`). */
+    whoOf: (req: BunRequest, guest = false) => resolve(req, guest).me,
     /** Re-check a WebSocket's credential right now, answering its current `who` or `null` if revoked. */
     current,
-    /** What a request comes with to say who it is: a provider's cookie, or a link (`catboat/files` asks it so). */
-    credential,
     /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` (`catboat/files` reads this). */
-    guest: () => hasGuest,
+    guest: () => hasGuest && allowGuests,
+    /** Whether `catboat/files` may serve `who = 'anyone'` files without auth (`PUBLIC_FILES`, todo 209). */
+    publicFiles: () => allowPublicFiles,
     list,
     holds,
     called,
@@ -880,13 +1098,17 @@ export function catboat(
     open,
     close,
     write,
+    writeAsync,
     page,
     /** The HTTP routes to spread into `Bun.serve({ routes: { ...s.page("/", page, { fresh: dev }), ...s.routes } })`:
      * a provider's, where someone signs in, with them. */
     routes: {
+      "/_ready": () =>
+        isUnavailable() ? unavailableResponse() : new Response("ok", { headers: { "cache-control": "no-store" } }),
       /** `/in/:link`: a visit by a person's own link signs this browser in as them. With a provider, a link
        * signs nobody in, unless its routes say what one does (`catboat/sign-in`: an invitation). */
       "/in/:link"(req: BunRequest<"/in/:link">) {
+        if (isUnavailable()) return unavailableResponse();
         if (provider || who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
         req.cookies.set("link", req.params.link, {
           httpOnly: true,
@@ -897,31 +1119,37 @@ export function catboat(
         });
         return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
       },
-      ...provider?.routes,
+      ...providerRoutes,
       /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did; with a
        * provider, every page its session has open is closed, and then the session ends. It is a thing done
        * (POST) by this site's own page: a link to it, or another site's page, signs nobody out. */
       async "/out"(req: BunRequest<"/out">) {
+        if (isUnavailable()) return unavailableResponse();
         if (req.method !== "POST")
           return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
         if (!here(req)) return new Response("not from here", { status: 403 });
         if (!provider) req.cookies.delete({ name: "link", path: "/" });
         else {
           const session = req.cookies.get(provider.cookie);
-          req.cookies.delete({ name: provider.cookie, path: "/" });
-          const kept = seal(session ?? "")!;
-          const held = () => [...pages].filter((ws) => ws.data.link === kept);
-          // a session nobody has, open or known, ends nothing: the provider isn't asked to
-          if (session && (held().length || whose(kept) != null)) {
+          let kept: string;
+          let known: boolean;
+          const held = () => [...pages].filter((ws) => !ws.data.guest && ws.data.link === kept);
+          try {
+            kept = seal(session ?? "")!;
+            known = !!session && (held().length > 0 || whose(kept) != null);
+          } catch (e) {
+            return orUnavailable(e);
+          }
+          if (known && session) {
             try {
               await provider.out?.(session);
-            } catch {
+            } catch (e) {
+              if (e instanceof FencedError) return unavailableResponse();
               console.error(FAILED);
             }
-            // closing is catboat's, whatever the provider did, and after it: a page opened while it waited closes
-            // too. A page's own close says who has gone, so no other page is checked
+            req.cookies.delete({ name: provider.cookie, path: "/" });
             for (const ws of held()) ws.close(...SHUT);
-          }
+          } else req.cookies.delete({ name: provider.cookie, path: "/" });
         }
         return new Response(null, { status: 303, headers: { location: "/" } });
       },
@@ -930,15 +1158,28 @@ export function catboat(
     },
     websocket: {
       open(ws: Socket) {
+        if (isUnavailable()) return ws.close(...FENCED);
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
         const first = !hasPage(ws.data.who);
         pages.add(ws);
         if (presence && first) {
-          db.run(`insert or ignore into catboat_present (who) values (?)`, [both(ws.data.who)[0]]);
-          tell();
+          const whoKey = both(ws.data.who)[0];
+          if (hooks) {
+            db().run(`insert or ignore into catboat_present (who) values (?)`, [whoKey]);
+            tell();
+          } else
+            void store
+              .mutate((cur) => {
+                cur.run(`insert or ignore into catboat_present (who) values (?)`, [whoKey]);
+              })
+              .catch((e) => {
+                if (e instanceof FencedError) ws.close(...FENCED);
+                else console.error(FAILED);
+              });
         }
       },
       message(ws: Socket, text: string | Buffer) {
+        if (isUnavailable()) return ws.close(...FENCED);
         // A session may have ended without a write.
         const me = current(ws);
         if (me == null) return ws.close(...SHUT);
@@ -983,8 +1224,21 @@ export function catboat(
             Object.keys(m).some((k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "mark")
           )
             throw new No("a write names doc, kind and fields (and key when editing or deleting)");
-          write(me, m as Write, ws);
-          if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
+          if (hooks) {
+            write(me, m as Write, ws);
+            if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
+          } else {
+            void writeAsync(me, m as Write, ws).then(
+              () => {
+                if (mark !== undefined && pages.has(ws)) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
+              },
+              (e: unknown) => {
+                if (e instanceof FencedError) return void ws.close(...FENCED);
+                if (e instanceof RevokedError) return void ws.close(...SHUT);
+                if (pages.has(ws)) ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message, mark }));
+              },
+            );
+          }
         } catch (e) {
           ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message, mark }));
         }
@@ -993,12 +1247,23 @@ export function catboat(
         for (const h of hearers) h.close(ws);
         const had = pages.delete(ws);
         close(ws.data.who, ws.data.docs);
-        if (presence && had && !hasPage(ws.data.who))
-          stored(() => {
-            db.run(`delete from catboat_present where who = ?`, [both(ws.data.who)[0]]);
-            if (telling) pending = true;
-            else tell();
-          });
+        if (presence && had && !hasPage(ws.data.who)) {
+          const whoKey = both(ws.data.who)[0];
+          if (hooks)
+            stored(() => {
+              db().run(`delete from catboat_present where who = ?`, [whoKey]);
+              if (telling) pending = true;
+              else tell();
+            });
+          else if (!isUnavailable())
+            void store
+              .mutate((cur) => {
+                cur.run(`delete from catboat_present where who = ?`, [whoKey]);
+              })
+              .catch((e) => {
+                if (!(e instanceof FencedError)) console.error(FAILED);
+              });
+        }
       },
     },
   };

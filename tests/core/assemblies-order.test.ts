@@ -33,8 +33,10 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   t.write(1, assembly({ "home-page.js": "/* pdb */" }, "A"));
   t.write(1, assembly({ "home-page.js": "/* desk */" }, "B"));
   await settled(on);
-  // A is open in a frame, its copy made on version 0, and so tried by its person on it
+  // A is open in a frame, its copy made on version 0; seen is recorded only once the frame settles with ran: [] (todo 319)
   say({ try: 1, open: "code" });
+  expect(row(1)).toMatchObject({ against: 0, version: 0, seen: null, changed: null, replaces: {} });
+  say({ try: 1, seen: 1 });
   expect(row(1)).toMatchObject({ against: 0, version: 0, seen: 0, changed: null, replaces: {} });
   expect(row(1, 2)).toMatchObject({ seen: null });
   // B is approved first: only B is everyone's
@@ -66,8 +68,13 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
     { try: 1, doc: "members", opened: 1 },
   ]);
   say({ try: 1, shut: 1 });
+  // a stray seen while shut does not mark the new version seen
+  say({ try: 1, seen: 1 });
+  expect(row(1).seen).toBe(0);
   say({ try: 1, open: "code" });
   expect(sent.at(-1)).toEqual({ try: 1, doc: "code", opened: 1 });
+  expect(row(1).seen).toBe(0);
+  say({ try: 1, seen: 1 });
   // tried by its person on the app as it is: they may approve it, and nobody else on their word
   expect([row(1).seen, row(1, 2).seen]).toEqual([1, null]);
   expect(no(() => t.write(2, edit(1, approve(1, 1))))).toBe(
@@ -204,6 +211,7 @@ function started(on: Database) {
     tried: (key: number) => {
       sent.length = 0;
       t.websocket.message(ws, JSON.stringify({ try: key, open: "code" }));
+      t.websocket.message(ws, JSON.stringify({ try: key, seen: 1 }));
       t.websocket.message(ws, JSON.stringify({ try: key, shut: 1 }));
       return theirs(sent.filter((m) => m.doc === "code"));
     },
@@ -420,6 +428,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
   t.websocket.message(ws, JSON.stringify({ try: 2, open: "code" }));
+  t.websocket.message(ws, JSON.stringify({ try: 2, seen: 1 }));
   t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
   t.write(1, edit(2, approve(2, 1)));
   await settled(old);

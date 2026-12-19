@@ -11,7 +11,9 @@ import type { Database } from "bun:sqlite";
 import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
 import { dropViews, type SQL } from "./members.ts";
+import { FencedError } from "./snapshot.ts";
 import { remade } from "./sql.ts";
+import { isLocalDocStore } from "./store.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 
@@ -102,21 +104,35 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     return { by: null, by_name: null, via };
   }
 
-  /** Trim entries past `keep.days` or `keep.rows`, and tell any open `trail` docs if rows went. */
-  function sweep() {
+  /** Trim entries past `keep.days` or `keep.rows` on `on`. */
+  function trim(on: Database) {
     if (!keep) return 0;
     let removed = 0;
     if (keep.days != null)
-      removed += db.run(`delete from catboat_trail where at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)`, [
+      removed += on.run(`delete from catboat_trail where at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)`, [
         `-${keep.days} days`,
       ]).changes;
     if (keep.rows != null)
-      removed += db.run(
+      removed += on.run(
         `delete from catboat_trail where id not in (select id from catboat_trail order by id desc limit ?)`,
         [keep.rows],
       ).changes;
+    return removed;
+  }
+
+  /** Trim entries past `keep.days` or `keep.rows`, and tell any open `trail` docs if rows went. */
+  function sweep() {
+    if (server && !isLocalDocStore(server.store)) throw new Error("use sweepAsync() on an async store");
+    const removed = trim(db);
     if (removed > 0) server?.changed();
     return removed;
+  }
+
+  /** Async trim for `SnapshotStore` (and local SQLite), committing through `s.store.mutate()` before notifying. */
+  async function sweepAsync() {
+    if (!keep || !server || server.unavailable()) return 0;
+    if (isLocalDocStore(server.store)) return sweep();
+    return server.store.mutate((on) => trim(on) as never);
   }
 
   const composed = (on: Database) => {
@@ -128,6 +144,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     /** The app's SQL with the trail's default views after it, as `app` / `members` takes it. */
     sql: composed,
     sweep,
+    sweepAsync,
     /** Record every committed write on `s` in the same transaction, and start the retention sweep if `keep` is set. */
     serve(s: Catboat) {
       server = s;
@@ -184,8 +201,23 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
         };
       });
       if (keep) {
-        sweep();
-        setInterval(sweep, HOUR).unref();
+        let activeSweep: Promise<unknown> | undefined;
+        const runSweep = () => {
+          if (isLocalDocStore(s.store)) void sweep();
+          else
+            activeSweep = sweepAsync()
+              .catch((e) => {
+                if (!(e instanceof FencedError)) console.error("sweeping the trail failed, to be tried again:", e);
+              })
+              .finally(() => (activeSweep = undefined));
+        };
+        runSweep();
+        const timer = setInterval(runSweep, HOUR);
+        timer.unref();
+        s.onStop(async () => {
+          clearInterval(timer);
+          await activeSweep;
+        });
       }
     },
   };

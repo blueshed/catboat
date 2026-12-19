@@ -1,5 +1,9 @@
 // examples/cafe: the twelve-line story (docs/cafe-spec.md until 12 Dec 2026; in git at 7311fb3), plus every rule, snapshot, and refusal.
 import { afterEach, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { folder } from "catboat/files";
 
 import { cafe } from "../../examples/cafe/server.ts";
 
@@ -774,4 +778,58 @@ test("a key said for the first time seals a customer's link where it stands, and
   await sealed.server.stop(true);
   sealed.db.close();
   for (const end of ["", "-wal", "-shm"]) require("node:fs").rmSync(`${file}${end}`, { force: true });
+});
+
+test("brochure exposes public files (who = 'anyone') downloadable by name (todo 285)", async () => {
+  const dir = `${tmpdir()}/catboat-cafe-brochure-${process.pid}`;
+  const { db, server } = cafe(":memory:", 0, "foo", undefined, folder(dir));
+  stops.push(async () => {
+    await server.stop(true);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  db.run(
+    `insert into member (id, name, inviter, said) values (2, 'Sam', 1, '{"kitchen":1}');
+     insert into catboat_link (token, member) values (encrypt('sam'), 2)`,
+  );
+  const at = `http://localhost:${server.port}`;
+  const pdf = new Uint8Array([37, 80, 68, 70]);
+  const up = await fetch(`${at}/file/menu.pdf`, { method: "PUT", headers: { cookie: "link=foo" }, body: pdf });
+  expect(up.status).toBe(201);
+  const file = await up.text();
+
+  // missing file refused; kitchen cannot add a brochure
+  expect(() =>
+    db.run(`insert into doc_brochure (who, doc, kind, fields) values (1, 'brochure', 'a-brochure', ?)`, [
+      JSON.stringify({ name: "Ghost", file: `file:${"0".repeat(64)}.pdf` }),
+    ]),
+  ).toThrow("a file is one that was kept here");
+  db.run(`insert into doc_brochure (who, doc, kind, fields) values (2, 'brochure', 'a-brochure', ?)`, [
+    JSON.stringify({ name: "Kitchen copy", file }),
+  ]);
+  expect(db.query(`select count(*) n from brochure`).get()).toEqual({ n: 0 });
+
+  // front of house adds the brochure; duplicate name is refused in app words; an unauthenticated visitor downloads it
+  db.run(`insert into doc_brochure (who, doc, kind, fields) values (1, 'brochure', 'a-brochure', ?)`, [
+    JSON.stringify({ name: "Autumn menu", file }),
+  ]);
+  expect(() =>
+    db.run(`insert into doc_brochure (who, doc, kind, fields) values (1, 'brochure', 'a-brochure', ?)`, [
+      JSON.stringify({ name: "Autumn menu", file }),
+    ]),
+  ).toThrow("a brochure with that name is already here");
+  const pub = await fetch(`${at}/file/${file}?doc=brochure`);
+  expect([pub.status, pub.headers.get("content-disposition"), new Uint8Array(await pub.arrayBuffer())]).toEqual([
+    200,
+    `attachment; filename="Autumn menu.pdf"; filename*=UTF-8''Autumn%20menu.pdf`,
+    pdf,
+  ]);
+  // kitchen reads brochures added by front of house, still cannot delete; front of house can
+  expect(db.query<{ name: string }, []>(`select fields ->> 'name' name from doc_brochure where who = 2`).all()).toEqual(
+    [{ name: "Autumn menu" }],
+  );
+  db.run(`delete from doc_brochure where who = 2 and doc = 'brochure' and kind = 'a-brochure' and key = 1`);
+  expect(db.query(`select count(*) n from brochure`).get()).toEqual({ n: 1 });
+  db.run(`delete from doc_brochure where who = 1 and doc = 'brochure' and kind = 'a-brochure' and key = 1`);
+  expect(db.query(`select count(*) n from brochure`).get()).toEqual({ n: 0 });
 });

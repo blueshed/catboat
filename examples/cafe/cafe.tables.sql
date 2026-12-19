@@ -31,3 +31,10 @@ create table if not exists order_line (
 create index if not exists orders_status on orders (status);
 create index if not exists order_line_ord on order_line (ord);
 create index if not exists order_line_dish on order_line (dish);
+
+-- Public named files (e.g. a downloadable menu PDF), readable by anyone through doc_brochure.
+create table if not exists brochure (
+  id integer primary key,
+  name unique constraint "a brochure needs a name" check (name is not null and trim(name) <> ''),
+  file not null
+);

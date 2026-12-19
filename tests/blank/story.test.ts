@@ -12,7 +12,7 @@ import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { words as said } from "../../examples/assemblies/as-code.ts";
 import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
-import { blank } from "../../examples/blank/server.ts";
+import { blank, defaultDir } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, loaded, part, sockets, type, until } from "../dom.ts";
 
@@ -617,4 +617,9 @@ test("the writer's link said anew replaces the one before, and an end given it i
   const links = rotated.s.read(1, "members").filter((t) => t.kind === "a-link");
   expect(links.map((t) => t.fields?.path)).toEqual(["/mcp/quill-2"]);
   rotated.db.close();
+});
+
+test("defaultDir falls back to process.cwd() inside a compiled binary (todo 293)", () => {
+  expect(defaultDir("/$bunfs/root")).toBe(process.cwd());
+  expect(defaultDir("/tmp/x")).toBe("/tmp/x");
 });

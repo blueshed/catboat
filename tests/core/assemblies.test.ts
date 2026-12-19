@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
-import { assemblies } from "catboat/assemblies";
+import { assemblies, served } from "catboat/assemblies";
 import { files, folder } from "catboat/files";
 import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
@@ -745,4 +745,56 @@ test("review 021: a trial's timer that fails says so, and the server goes on", a
   error.mockRestore();
   s.write(1, edit(last().key, null));
   await settled();
+});
+
+test("served strips reference chrome and prose links while preserving code and failing loudly on drift (todo 257)", () => {
+  const sample = [
+    "---",
+    "name: demo",
+    "---",
+    "",
+    "# Title",
+    "",
+    "## Contents",
+    "",
+    "- [One](#one)",
+    "",
+    "- [Two](#two)",
+    "",
+    "## One",
+    "",
+    "In catboat's repository, see tests/demo",
+    "and examples/demo/demo.sql.",
+    "",
+    "See [Wiki](https://example.com/foo(bar)), ![Diagram](pic.png), [`catboat/thing`](elements.md) and `[inline](https://keep.test)`.",
+    "",
+    "```md",
+    "[fenced](https://keep.test)",
+    "```",
+    "",
+    "~~~md",
+    "[tilde-fenced](https://keep.test)",
+    "~~~",
+  ].join("\r\n");
+  expect(served(sample, "demo")).toBe(
+    "# Title\n\n## One\n\nSee Wiki, Diagram, `catboat/thing` and `[inline](https://keep.test)`.\n\n```md\n[fenced](https://keep.test)\n```\n\n~~~md\n[tilde-fenced](https://keep.test)\n~~~",
+  );
+  // Real bundled MCP references contain zero leftover Contents, wrapped repo lines, or prose markdown links (review 075).
+  for (const [name, text] of Object.entries(assemblies.words.named)) {
+    const prose = text
+      .split(/```[\s\S]*?```/g)
+      .filter((_, i) => i % 2 === 0)
+      .join("\n");
+    expect([name, /^## Contents\b/m.test(prose), /^In catboat's repository\b/m.test(prose)]).toEqual([
+      name,
+      false,
+      false,
+    ]);
+    expect([name, /\]\(/.test(prose.replace(/`[^`\n]+`/g, ""))]).toEqual([name, false]);
+    expect([name, /^`examples\//m.test(prose) || /^are `fields\.ts`\.$/m.test(prose)]).toEqual([name, false]);
+  }
+  expect(() => served("---\nname: unclosed\n", "demo")).toThrow("demo: unclosed frontmatter");
+  expect(() => served("## Contents (extra)\n", "demo")).toThrow("demo: unstripped ## Contents");
+  expect(() => served("In catboat's repository note.\n", "demo")).toThrow("demo: unstripped repository paragraph");
+  expect(() => served("Bad [link](https://example.com/a(b)c\n", "demo")).toThrow("demo: unstripped markdown link");
 });

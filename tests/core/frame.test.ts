@@ -40,8 +40,11 @@ afterAll(async () => {
 });
 
 test("what it asks is said to the page that holds it, bound to its draw nonce, and mismatched draws are ignored (review 056, finding 7)", async () => {
-  await until(() => heard.length, "the doc asked for");
-  expect(heard.splice(0)).toEqual([{ draw: "draw-1", say: { open: "code" } }]);
+  await until(() => heard.length >= 2, "booted and the doc asked for");
+  expect(heard.splice(0)).toEqual([
+    { draw: "draw-1", booted: 1 },
+    { draw: "draw-1", say: { open: "code" } },
+  ]);
   say({ pass: "not this" }, null);
   say({ pass: "wrong-draw" }, parent, "other-draw");
   expect(document.documentElement.dataset.pass).toBeUndefined();

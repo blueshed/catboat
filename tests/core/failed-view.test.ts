@@ -75,25 +75,33 @@ function start(file = ":memory:", people = 3) {
     return Object.assign(next, { heard });
   }
   const failed = (view: string) => error.mock.calls.filter((c) => c[0] === `${view} couldn't be asked:`).length;
-  /** The rev each has heard of a doc, as the store keeps it. */
+  /** The rev each has heard of a doc, as catboat tracks it. */
   const revs = (doc: string) =>
-    db
-      .query<{ who: number; rev: string }, [string]>(`select who, rev from catboat_heard where doc = ? order by who`)
-      .all(doc);
+    s
+      .heard()
+      .filter((h) => h.doc === doc)
+      .sort((a, b) => Number(a.who) - Number(b.who))
+      .map(({ who, rev }) => ({ who, rev }));
   return { db, s, server, page, error, failed, revs };
 }
 
-/** While it is on, what asking writes of a doc's rev is kept by a row pointing nowhere: refused only as the asking's
- * own transaction ends, after each view's has been kept. */
+/** While it is on, `again`'s outer transaction throws at the end (after each view has run) so `deliver()` rolls back
+ * the open doc snapshots and marks them owed for the next tick. */
 function breaker(db: Database) {
-  db.run(`pragma foreign_keys = on`);
-  db.run(`create table parent (id integer primary key);
-    create table child (parent integer references parent deferrable initially deferred);
-    create table breaking (on_ integer)`);
-  db.run(`create temp trigger broken after update of rev on catboat_heard when exists (select 1 from main.breaking) begin
-    insert into main.child values (99);
-  end`);
-  return (on: boolean) => db.run(on ? `insert into breaking values (1)` : `delete from breaking`);
+  let on = false;
+  const orig = db.transaction.bind(db);
+  const spy = spyOn(db, "transaction").mockImplementation(((fn: (...args: unknown[]) => unknown) => {
+    const wrapped = orig(fn as never);
+    return (...args: unknown[]) => {
+      const out = (wrapped as (...a: unknown[]) => unknown)(...args);
+      if (on) throw new Error("FOREIGN KEY constraint failed");
+      return out;
+    };
+  }) as typeof db.transaction);
+  stops.push(() => spy.mockRestore());
+  return (next: boolean) => {
+    on = next;
+  };
 }
 
 test("a write kept is answered done, and the page of another view is told, though one view fails", async () => {
@@ -212,13 +220,13 @@ test("a publish that throws leaves its docs behind, and the next tick tells them
   try {
     expect(await writer({ ...say("two"), mark: 1 })).toEqual({ doc: "note", done: 1 });
     expect(error).toHaveBeenCalledWith(TOLD, "the socket went");
-    // the store keeps the writer's rev; what was told isn't, so both are behind
+    // rolled back in memory, so both stay at their prior rev and behind until the next tick
     const kept = revs("note");
     expect(s.behind()).toBe(2);
     jest.advanceTimersByTime(1000);
     const told = [await writer(), await other()];
     expect(told.map((m) => m.fields)).toEqual([{ text: "two" }, { text: "two" }]);
-    expect(told.map((m) => m.rev)).toEqual([kept[0]!.rev, kept[0]!.rev]);
+    expect(told[0]!.rev).not.toBe(kept[0]!.rev);
     expect(revs("note").map((r) => r.rev)).toEqual(told.map((m) => m.rev));
     expect(s.behind()).toBe(0);
   } finally {

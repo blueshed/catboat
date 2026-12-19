@@ -5,7 +5,7 @@ body {
   --page: 62rem;
   --nav: 23rem;
 }
-body.customer {
+body[data-route="guest-order"] {
   --page: 28rem;
   grid-template-columns: 1fr;
 }
@@ -22,11 +22,11 @@ section:first-child > h2 {
 }
 
 /* Each role sees only its own sections; someone with both roles sees both. */
-body:not(.customer):not(:has(a-member[data-me="1"])) nav > section,
-body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #orders-pane,
-body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #order-pane,
-body:not(.customer):not(:has(a-member[data-me="1"][data-front="1"])) #invite,
-body:not(.customer):not(:has(a-member[data-me="1"][data-kitchen="1"])) #kitchen-pane {
+body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"])) nav > section,
+body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #orders-pane,
+body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #order-pane,
+body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #invite,
+body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-kitchen="1"])) #kitchen-pane {
   display: none;
 }
 body:has(catboat-doc:state(lost)) #new-link {
@@ -333,20 +333,20 @@ a-member::part(name) {
 }
 
 /* Wide: the places at the left; at the right the open order, and the kitchen under it. */
-body:not(.customer) > nav {
+body:not([data-route="guest-order"]) > nav {
   grid-row: 1 / span 2;
 }
-body:not(.customer) > main,
+body:not([data-route="guest-order"]) > main,
 #kitchen-pane {
   grid-column: 2;
   min-inline-size: 0;
 }
 /* Narrow (the shared width): one thing at a time. */
 @media (max-width: 42rem) {
-  body:not(.customer) > nav {
+  body:not([data-route="guest-order"]) > nav {
     grid-row: auto;
   }
-  body:not(.customer) > main,
+  body:not([data-route="guest-order"]) > main,
   #kitchen-pane {
     grid-column: auto;
   }
@@ -373,10 +373,10 @@ body:not(.customer) > main,
   body:has(main catboat-doc[doc]:not([doc=""])) #add-dish {
     display: none;
   }
-  body:not(.customer):has(main catboat-doc[doc]:not([doc=""])) > nav {
+  body:not([data-route="guest-order"]):has(main catboat-doc[doc]:not([doc=""])) > nav {
     display: block;
   }
-  body:not(.customer) > main:has(catboat-doc[doc]:not([doc=""])) {
+  body:not([data-route="guest-order"]) > main:has(catboat-doc[doc]:not([doc=""])) {
     order: -1;
     min-block-size: 0;
   }

@@ -3,10 +3,21 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import { both, type Catboat, Unchanged, viewOf, type Who, type Write } from "./catboat.ts";
+import {
+  both,
+  type Catboat,
+  orUnavailable,
+  unavailableResponse,
+  Unchanged,
+  viewOf,
+  type Who,
+  type Write,
+} from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, type Store } from "./files.ts";
+import { FencedError } from "./snapshot.ts";
+import { RevokedError } from "./store.ts";
 
 const MODERN = "2026-07-28";
 const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -243,7 +254,7 @@ export function mcp(
     return told ? `${skill}\n## This app\n\n${told}\n` : skill;
   }
 
-  function call(
+  async function call(
     s: Catboat,
     me: Who,
     name: string,
@@ -251,7 +262,7 @@ export function mcp(
     at: string,
     link: string,
     refuses?: (name: string, doc: string) => boolean,
-  ): unknown {
+  ): Promise<unknown> {
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its key is never an add
@@ -267,8 +278,14 @@ export function mcp(
     // the doc is open for the length of the write, so it answers what changed in it
     const things = s.open(me, a.doc);
     try {
-      return s
-        .write(me, Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write)
+      return (
+        await s.writeAsync(
+          me,
+          Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write,
+          undefined,
+          () => s.who(link, true) === me,
+        )
+      )
         .filter((t) => t.who === me && t.doc === a.doc)
         .map(({ kind, key, fields }) => ({ kind, key, fields }));
     } catch (e) {
@@ -307,124 +324,139 @@ export function mcp(
       rpc(id, { error: { code, message, ...(data ? { data } : {}) } }, status);
     if (req.method !== "POST")
       return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
-    // an agent's link alone opens the door (404 when unknown because the token is part of the path, todo 277)
-    const token = req.params.token;
-    const me = s.who(token, true);
-    if (me == null) return fail(null, -32001, "That link opens nothing.", 404);
-    // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
-    const here = new URL(req.url);
-    const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
-    // reject cross-origin browser calls before reading the body (review 060, finding 5)
-    const origin = req.headers.get("origin");
-    if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
-    type RpcMessage = {
-      id?: unknown;
-      method?: string;
-      params?: {
-        _meta?: Record<string, unknown>;
-        protocolVersion?: string;
-        name?: string;
-        arguments?: Record<string, unknown>;
+    if (s.unavailable()) return unavailableResponse();
+    try {
+      // an agent's link alone opens the door (404 when unknown because the token is part of the path, todo 277)
+      const token = req.params.token;
+      const me = s.who(token, true);
+      if (me == null) return fail(null, -32001, "That link opens nothing.", 404);
+      // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
+      const here = new URL(req.url);
+      const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
+      // reject cross-origin browser calls before reading the body (review 060, finding 5)
+      const origin = req.headers.get("origin");
+      if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
+      type RpcMessage = {
+        id?: unknown;
+        method?: string;
+        params?: {
+          _meta?: Record<string, unknown>;
+          protocolVersion?: string;
+          name?: string;
+          arguments?: Record<string, unknown>;
+        };
       };
-    };
-    const m = (await req.json().catch(() => null)) as RpcMessage | null;
-    // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
-    // finding 4)
-    if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 404);
-    if (!m || typeof m !== "object" || Array.isArray(m))
-      return fail(null, -32700, "one JSON-RPC message at a time", 400);
-    // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
-    // check after parsing so HeaderMismatch (-32020) and UnsupportedProtocolVersionError (-32022) carry the request id (todo 313, review 069)
-    const headerProto = req.headers.get("mcp-protocol-version");
-    const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? m.params._meta[PROTO_META] : null;
-    if (headerProto && metaProto && headerProto !== metaProto)
-      return fail(m.id ?? null, -32020, "HeaderMismatch: MCP-Protocol-Version differs from params._meta", 400);
-    const proto = metaProto ?? headerProto;
-    if (proto && !VERSIONS.includes(proto))
-      return fail(m.id ?? null, -32022, "Unsupported protocol version", 400, { supported: VERSIONS, requested: proto });
-    if (m.id === undefined) return new Response(null, { status: 202 });
-    const modern = proto === MODERN;
-    const headerMethod = req.headers.get("mcp-method");
-    const headerName = req.headers.get("mcp-name");
-    if (modern && !headerProto) return fail(m.id, -32020, "HeaderMismatch: missing MCP-Protocol-Version header", 400);
-    if (modern && !metaProto) return fail(m.id, -32602, `missing params._meta["${PROTO_META}"]`, 400);
-    if (modern && !headerMethod) return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Method header", 400);
-    if (headerMethod && headerMethod !== m.method)
-      return fail(m.id, -32020, "HeaderMismatch: Mcp-Method differs from body method", 400);
-    if (modern && m.method === "tools/call" && !headerName)
-      return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Name header", 400);
-    if (headerName && m.method === "tools/call" && headerName !== m.params?.name)
-      return fail(m.id, -32020, "HeaderMismatch: Mcp-Name differs from tool name", 400);
-    const instructions = `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`;
-    const done = (result: object) => rpc(m.id, { result });
+      const m = (await req.json().catch(() => null)) as RpcMessage | null;
+      // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
+      // finding 4)
+      if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 404);
+      if (!m || typeof m !== "object" || Array.isArray(m))
+        return fail(null, -32700, "one JSON-RPC message at a time", 400);
+      // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
+      // check after parsing so HeaderMismatch (-32020) and UnsupportedProtocolVersionError (-32022) carry the request id (todo 313, review 069)
+      const headerProto = req.headers.get("mcp-protocol-version");
+      const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? m.params._meta[PROTO_META] : null;
+      if (headerProto && metaProto && headerProto !== metaProto)
+        return fail(m.id ?? null, -32020, "HeaderMismatch: MCP-Protocol-Version differs from params._meta", 400);
+      const proto = metaProto ?? headerProto;
+      if (proto && !VERSIONS.includes(proto))
+        return fail(m.id ?? null, -32022, "Unsupported protocol version", 400, {
+          supported: VERSIONS,
+          requested: proto,
+        });
+      if (m.id === undefined) return new Response(null, { status: 202 });
+      const modern = proto === MODERN;
+      const headerMethod = req.headers.get("mcp-method");
+      const headerName = req.headers.get("mcp-name");
+      if (modern && !headerProto) return fail(m.id, -32020, "HeaderMismatch: missing MCP-Protocol-Version header", 400);
+      if (modern && !metaProto) return fail(m.id, -32602, `missing params._meta["${PROTO_META}"]`, 400);
+      if (modern && !headerMethod) return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Method header", 400);
+      if (headerMethod && headerMethod !== m.method)
+        return fail(m.id, -32020, "HeaderMismatch: Mcp-Method differs from body method", 400);
+      if (modern && m.method === "tools/call" && !headerName)
+        return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Name header", 400);
+      if (headerName && m.method === "tools/call" && headerName !== m.params?.name)
+        return fail(m.id, -32020, "HeaderMismatch: Mcp-Name differs from tool name", 400);
+      const instructions = `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`;
+      const done = (result: object) => rpc(m.id, { result });
 
-    switch (m.method) {
-      case "server/discover":
-        return done({
-          resultType: "complete",
-          supportedVersions: VERSIONS,
-          capabilities: { tools: {} },
-          instructions,
-          _meta: { [SERVER_INFO_META]: { name: "catboat", version } },
-          ttlMs: CACHE_TTL_MS,
-          cacheScope: "private",
-        });
-      case "initialize": {
-        if (modern) break;
-        const legacyProto = m.params?.protocolVersion;
-        return done({
-          protocolVersion: legacyProto && LEGACY_VERSIONS.includes(legacyProto) ? legacyProto : LEGACY_VERSIONS[0],
-          capabilities: { tools: {} },
-          serverInfo: { name: "catboat", version },
-          instructions,
-        });
-      }
-      case "ping":
-        if (modern) break;
-        return done({});
-      case "tools/list":
-        return done(modern ? { resultType: "complete", tools, ttlMs: CACHE_TTL_MS, cacheScope: "private" } : { tools });
-      case "tools/call": {
-        const complete = modern ? { resultType: "complete" } : {};
-        try {
-          const name = m.params?.name;
-          const args = m.params?.arguments ?? {};
-          const tool = tools.find((t) => t.name === name);
-          if (!tool) throw new Error(`no tool called ${String(name)}`);
-          let target = s;
-          let refuses: ((name: string, doc: string) => boolean) | undefined;
-          if (args.trial !== undefined) {
-            if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-            const found = preview(me, args.trial as string);
-            if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
-            const doc = typeof args.doc === "string" ? args.doc : "";
-            if (!TOOLS.some((t) => t.name === tool.name) || (doc && found.refuses(tool.name, doc)))
-              throw new Error("That operation is unavailable in a trial.");
-            target = found.t;
-            refuses = found.refuses;
-          }
-          const answer = call(target, me, tool.name, args, at, token, refuses);
-          const structuredContent =
-            name === "read_instructions"
-              ? { text: answer }
-              : name === "list_docs"
-                ? { docs: answer }
-                : name === "file_path"
-                  ? (answer as Record<string, unknown>)
-                  : { things: answer };
-          const images =
-            name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
+      switch (m.method) {
+        case "server/discover":
           return done({
-            ...complete,
-            content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }, ...images],
-            structuredContent,
+            resultType: "complete",
+            supportedVersions: VERSIONS,
+            capabilities: { tools: {} },
+            instructions,
+            _meta: { [SERVER_INFO_META]: { name: "catboat", version } },
+            ttlMs: CACHE_TTL_MS,
+            cacheScope: "private",
           });
-        } catch (e) {
-          // a refusal changes nothing and says why, in the app's words
-          return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
+        case "initialize": {
+          if (modern) break;
+          const legacyProto = m.params?.protocolVersion;
+          return done({
+            protocolVersion: legacyProto && LEGACY_VERSIONS.includes(legacyProto) ? legacyProto : LEGACY_VERSIONS[0],
+            capabilities: { tools: {} },
+            serverInfo: { name: "catboat", version },
+            instructions,
+          });
+        }
+        case "ping":
+          if (modern) break;
+          return done({});
+        case "tools/list":
+          return done(
+            modern ? { resultType: "complete", tools, ttlMs: CACHE_TTL_MS, cacheScope: "private" } : { tools },
+          );
+        case "tools/call": {
+          const complete = modern ? { resultType: "complete" } : {};
+          try {
+            const name = m.params?.name;
+            const args = m.params?.arguments ?? {};
+            const tool = tools.find((t) => t.name === name);
+            if (!tool) throw new Error(`no tool called ${String(name)}`);
+            let target = s;
+            let refuses: ((name: string, doc: string) => boolean) | undefined;
+            if (args.trial !== undefined) {
+              if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
+              const found = preview(me, args.trial as string);
+              if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+              const doc = typeof args.doc === "string" ? args.doc : "";
+              if (!TOOLS.some((t) => t.name === tool.name) || (doc && found.refuses(tool.name, doc)))
+                throw new Error("That operation is unavailable in a trial.");
+              target = found.t;
+              refuses = found.refuses;
+            }
+            const answer = await call(target, me, tool.name, args, at, token, refuses);
+            const structuredContent =
+              name === "read_instructions"
+                ? { text: answer }
+                : name === "list_docs"
+                  ? { docs: answer }
+                  : name === "file_path"
+                    ? (answer as Record<string, unknown>)
+                    : { things: answer };
+            const images =
+              name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
+            return done({
+              ...complete,
+              content: [
+                { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },
+                ...images,
+              ],
+              structuredContent,
+            });
+          } catch (e) {
+            if (e instanceof FencedError) throw e;
+            if (e instanceof RevokedError) return fail(null, -32001, "That link opens nothing.", 404);
+            // a refusal changes nothing and says why, in the app's words
+            return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
+          }
         }
       }
+      return fail(m.id, -32601, `no method called ${String(m.method)}`, modern ? 404 : 200);
+    } catch (e) {
+      return orUnavailable(e);
     }
-    return fail(m.id, -32601, `no method called ${String(m.method)}`, modern ? 404 : 200);
   };
 }

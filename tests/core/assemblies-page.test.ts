@@ -418,7 +418,7 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
   await drawn();
   expect([part<HTMLButtonElement>(mine, "approve").disabled, part(mine, "version").textContent]).toEqual([
     false,
-    "You have tried it on the app as it is.",
+    "You have previewed it on the app as it is.",
   ]);
   part(mine, "approve").click();
   part(sams, "approve").click();
@@ -502,13 +502,13 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   ]);
   // the app moved on since it was written: it is tried on the app as it is before it is approved from the list
   expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
-    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. Try it on the app as it is before approving it.",
+    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. Preview it on the app as it is before approving it.",
     true,
   ]);
   row.setAttribute("data-seen", "3");
   await drawn();
   expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
-    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. You have tried it on the app as it is.",
+    "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. You have previewed it on the app as it is.",
     false,
   ]);
   approveBtn.click();
@@ -517,7 +517,7 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   row.setAttribute("data-against", "3");
   await drawn();
   expect([part(row, "version").textContent, part(row, "version").hidden]).toEqual([
-    "You have tried it on the app as it is.",
+    "You have previewed it on the app as it is.",
     false,
   ]);
   row.setAttribute("data-seen", "2");
@@ -725,7 +725,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pending.setAttribute("data-draft", "2");
   await drawn();
   from(frame.contentWindow, { draw: draw2, say: { open: "again" } });
-  expect(said).toHaveBeenCalledTimes(8);
+  expect(said).toHaveBeenCalledTimes(15);
   // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
   part(row, "try").click();
   expect(frame.srcdoc).toContain("/_catboat/frame.js");
@@ -823,17 +823,53 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
     from(frame.contentWindow, { draw: draw1, ran: [] });
     expect([framed.disabled, part(row, "ran").textContent]).toEqual([true, "Preview did not start."]);
 
-    // Frame reports ran: [] -> cancels startup timeout and enables Approve
+    // Frame reports ran: [] -> cancels startup timeout, enables Approve, and records seen (todo 319)
     part(row, "again").click();
     const draw2 = drawOf();
     expect(framed.disabled).toBe(true);
+    expect(sent.mock.calls.some(([m]) => (m as { seen?: number }).seen === 1)).toBe(false);
     from(frame.contentWindow, { draw: draw2, ran: [] });
-    expect([framed.disabled, part(row, "ran").textContent]).toEqual([false, "It runs on the page."]);
+    expect([framed.disabled, part(row, "ran").textContent, sent.mock.calls.at(-1)]).toEqual([
+      false,
+      "It runs on the page.",
+      [{ try: 7, seen: 1 }],
+    ]);
     jest.advanceTimersByTime(10_000);
     expect([framed.disabled, part(row, "ran").textContent, frame.srcdoc]).toEqual([
       false,
       "It runs on the page.",
       expect.stringContaining("/_catboat/frame.js"),
+    ]);
+
+    // Frame reports runtime errors -> keeps Approve disabled and does not send seen
+    sent.mockClear();
+    part(row, "again").click();
+    const drawErr = drawOf();
+    from(frame.contentWindow, { draw: drawErr, ran: ["boom"] });
+    expect([framed.disabled, sent.mock.calls.some(([m]) => (m as { seen?: number }).seen === 1)]).toEqual([
+      true,
+      false,
+    ]);
+
+    // Frame boots early then takes >10s -> shows slow message without tearing down frame (todo 320)
+    sent.mockClear();
+    part(row, "again").click();
+    const drawSlow = drawOf();
+    from(frame.contentWindow, { draw: drawSlow, booted: 1 });
+    jest.advanceTimersByTime(10_000);
+    expect([
+      framed.disabled,
+      part(row, "ran").textContent,
+      part(row, "ran").getAttribute("part"),
+      part(row, "again").hidden,
+      frame.srcdoc.length > 0,
+    ]).toEqual([true, "Preview is taking a while…", "ran", false, true]);
+    from(frame.contentWindow, { draw: drawSlow, ran: [] });
+    expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent, sent.mock.calls.at(-1)]).toEqual([
+      false,
+      true,
+      "It runs on the page.",
+      [{ try: 7, seen: 1 }],
     ]);
 
     // Expiry cancels startup timeout and clears #shown so a late ran: [] cannot overwrite the banner or enable Approve
@@ -853,6 +889,19 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       "Preview expired.",
       "ran fails",
     ]);
+    part(row, "close").click();
+
+    // Late booted: 1 after #gone() does not arm a 10s timer that overwrites the stale-version banner (review 075).
+    part(row, "try").click();
+    const drawGone = drawOf();
+    const doc = document.querySelector("catboat-doc")!;
+    doc.setAttribute("data-version", "2");
+    row.setAttribute("data-version", "2");
+    await Promise.resolve();
+    const before = part(row, "ran").textContent;
+    from(frame.contentWindow, { draw: drawGone, booted: 1 });
+    jest.advanceTimersByTime(10_000);
+    expect(part(row, "ran").textContent).toBe(before);
     part(row, "close").click();
   } finally {
     jest.useRealTimers();

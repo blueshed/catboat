@@ -357,13 +357,11 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
     let result: T;
     let afterBytes: Uint8Array;
     try {
-      result = staging.transaction(() => {
-        const out = mutate(staging);
-        if (out != null && typeof (out as { then?: unknown }).then === "function") {
-          throw new Error("snapshot commit mutate() must be synchronous");
-        }
-        return out;
-      })();
+      result = mutate(staging);
+      if (result != null && typeof (result as { then?: unknown }).then === "function") {
+        throw new Error("snapshot commit mutate() must be synchronous");
+      }
+      if (staging.inTransaction) throw new Error("snapshot commit mutate() left an open transaction");
       afterBytes = staging.serialize();
     } catch (e) {
       staging.close();

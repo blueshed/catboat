@@ -17,7 +17,16 @@ when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from ask
   select raise(abort, 'somebody has that name') where exists (select 1 from member where name = trim(new.fields ->> 'name'));
   insert into member (name, inviter, agent, said)
     values (trim(new.fields ->> 'name'), new.who, iif(new.fields ->> 'agent', 1, 0), new.fields);
-  insert into catboat_link (token, member) values (encrypt(lower(hex(randomblob(16)))), last_insert_rowid());
+  insert into catboat_link (token, member, until)
+    values (
+      encrypt(lower(hex(randomblob(16)))),
+      last_insert_rowid(),
+      iif(
+        exists (select 1 from catboat_auth where mode = 'accounts') and not iif(new.fields ->> 'agent', 1, 0),
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'),
+        null
+      )
+    );
 end;
 
 -- You name only yourself; an agent names nobody, its member included.
@@ -36,10 +45,32 @@ create trigger catboat_replace_member_link instead of update on doc_members
 when old.kind = 'a-member' and new.fields ->> 'replace' is not null begin
   select raise(abort, 'write { replace: 1 } to replace a link')
     where typeof(new.fields ->> 'replace') <> 'integer' or new.fields ->> 'replace' <> 1;
-  select raise(abort, 'you replace only your own link, or one you gave') where old.fields ->> 'path' is null;
+  select raise(abort, 'you replace only your own link, or one you gave')
+    where exists (select 1 from asks where who = old.who and agent)
+       or not exists (select 1 from member m join asks a on a.who = old.who where m.id = old.key and a.member in (m.id, m.inviter));
   select raise(abort, 'the first link is ROOT_TOKEN') where old.fields ->> 'by' is null;
-  update catboat_link set token = encrypt(lower(hex(randomblob(16)))) where member = old.key and label is null;
+  update catboat_link set token = encrypt(lower(hex(randomblob(16)))),
+    until = iif(exists (select 1 from catboat_auth where mode = 'accounts') and not (select agent from member where id = old.key),
+      strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'), null)
+    where member = old.key and label is null;
   delete from catboat_session where member = old.key;
+end;
+
+-- `{ rebind: 1 }` clears a bound member's account and sessions and rotates their invitation link (7-day expiry).
+create trigger catboat_rebind_member instead of update on doc_members
+when old.kind = 'a-member' and new.fields ->> 'rebind' is not null begin
+  select raise(abort, 'write { rebind: 1 } to re-invite a member')
+    where typeof(new.fields ->> 'rebind') <> 'integer' or new.fields ->> 'rebind' <> 1;
+  select raise(abort, 're-inviting needs account sign-in')
+    where not exists (select 1 from catboat_auth where mode = 'accounts');
+  select raise(abort, 'an agent is not re-invited')
+    where (select agent from member where id = old.key);
+  select raise(abort, 'you re-invite only those you invited') where not old.fields ->> 'yours';
+  delete from catboat_account where member = old.key;
+  delete from catboat_session where member = old.key;
+  update catboat_link set token = encrypt(lower(hex(randomblob(16)))),
+    until = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days')
+    where member = old.key and label is null;
 end;
 
 -- You remove only those you invited (the first member, anyone). Those they invited move up to whoever
@@ -87,4 +118,10 @@ end;
 create trigger catboat_drop_link instead of delete on doc_members
 when old.kind = 'a-link' begin
   delete from catboat_link where id = old.key;
+end;
+
+-- Ending one of your own sessions in account mode leaves your other browsers signed in.
+create trigger catboat_drop_session instead of delete on doc_members
+when old.kind = 'a-session' begin
+  delete from catboat_session where sid = old.key and member = old.who;
 end;

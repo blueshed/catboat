@@ -3,8 +3,8 @@
 Bun 1.5 was released on 18 December 2026 ([release notes](https://bun.com/blog/bun-v1.5)). catboat is pinned to
 `bun@1.4.5` (`package.json`'s `packageManager`, which both CI jobs read). This plan has three parts: upgrade and fix
 what breaks; try what 1.5 gives on work catboat already has open; and leave the rest until an app needs it. §1 (the
-upgrade to Bun `1.5.0`) and §2 item 1 (`bun lint` in `verify`) are done; §2 item 2 (todo 293) and the Linux
-`tables_used()` check remain.
+upgrade to Bun `1.5.0`), §2 item 1 (`bun lint` in `verify`), and §2 item 2 (`todo 293`) are done; only the Linux
+`tables_used()` check remains.
 
 ## 1. Upgrade and keep `verify` passing
 
@@ -64,10 +64,12 @@ Each is a todo, and each is measured before it is kept.
      `process.cwd()` there.
    - `AUTH=<module>` (`require(Bun.resolveSync(…))` in [app.ts](../src/app.ts)) and the trial's `CATBOAT_TRIAL=1`
      start ([assemblies.ts](../src/assemblies.ts)) are tried in the program.
-   - `--trim` may make the 88 MB program smaller, but blank builds and transpiles code while it runs (`Bun.build` in
-     [browser-modules.ts](../src/browser-modules.ts) and [assembly-sql.ts](../src/assembly-sql.ts), `Bun.Transpiler`), so `--explain=trim` is read before `--trim` is
-     trusted. `bun compile --explain` says where AOT is slow, and `bun run bench` compares the program, AOT and not,
-     with `bun` running the source.
+     Done (todo 293): `bun build --compile examples/blank/main.ts` works with `with { type: "bytes" }` imports in
+     [browser-modules.ts](../src/browser-modules.ts) (134 MB binary, `/_catboat/frame.js` and `/_catboat/thing.js`
+     return 200, `CATBOAT_TRIAL=1` self-exec trial settles `fails: 0`), and `defaultDir()` in
+     [examples/blank/server.ts](../examples/blank/server.ts) falls back to `process.cwd()` under `/$bunfs`.
+     `bun compile --trim --explain=trim` produced 126.3 MB (only 0.9 MB trimmed), blocked by dynamic `require`
+     (`src/app.ts:52`), and runtime `Bun.build` (`src/browser-modules.ts:51`, `src/assembly-sql.ts:243`) / `Bun.serve`.
 
 ## 3. Not now
 

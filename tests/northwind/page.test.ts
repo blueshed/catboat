@@ -89,7 +89,7 @@ test("an order: its lines chosen from the products, changed and taken off; asked
   await until(() => $("#choices").children.length === sold, "the products to choose from");
 
   submit("add-line", { product: "Moonshine", qty: "" });
-  expect(said()).toBe("Moonshine isn't one of our products");
+  await until(() => said() === "Moonshine isn't one of our products", "refused");
   submit("add-line", { product: "Chai", qty: "" });
   await until(() => said() === "a discontinued product can't be ordered", "refused");
   submit("add-line", { product: "Queso Cabrales", qty: "" });

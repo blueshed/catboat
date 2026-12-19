@@ -27,7 +27,7 @@ afterEach(async () => {
 
 /** The example on a store of its own: every test starts from nothing but the first member. */
 function start(key = "", file = ":memory:") {
-  const { db, server } = lists(file, 0, "foo", key);
+  const { db, server, s } = lists(file, 0, "foo", key);
   stops.push(() => server.stop(true));
   const at = `http://localhost:${server.port}`;
 
@@ -111,7 +111,7 @@ function start(key = "", file = ":memory:") {
   const visit = async (path: string, method = "GET") =>
     (await fetch(at + path, { method, body: method === "POST" ? "{}" : undefined, redirect: "manual" })).status;
 
-  return { db, at, page, agent, visit };
+  return { db, s, at, page, agent, visit };
 }
 
 /** Peter (the first member) and Sam, whom he invited, each with their lists open; and Peter's list, open to
@@ -315,7 +315,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
 });
 
 test("a write goes through the document, and those who can read it hear it", async () => {
-  const { db, peter, sam, samId, made, doc, list, among, milk } = await shopping();
+  const { db, s, peter, sam, samId, made, doc, list, among, milk } = await shopping();
   // adding has no id; a list says whose it is
   expect(made).toEqual({ doc: "lists", kind: "a-list", key: expect.any(Number), fields: his("Shopping") });
   expect(milk).toEqual({
@@ -440,7 +440,7 @@ test("a write goes through the document, and those who can read it hear it", asy
   // closed, nothing is kept of what they had open
   peter.close();
   sam.close();
-  while (db.query(`select 1 from catboat_heard`).get()) await Bun.sleep(5);
+  while (s.heard().length) await Bun.sleep(5);
 });
 
 test("a list is deleted by its maker, with all that's on it", async () => {
@@ -804,6 +804,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { name: "catboat's member tables" },
     { name: "a member may be an agent, and keeps what their invitation said" },
     { name: "a link may have an end" },
+    { name: "sessions track last use and public id, and store records auth mode" },
   ]);
 });
 

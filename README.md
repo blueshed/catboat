@@ -144,13 +144,13 @@ things, connection states, and the sandboxed preview frame.
 
 Apps built in code, each a SQL file, a server and its page:
 
-| Example                         | Command             | Port | What it demonstrates                                                                        |
-| ------------------------------- | ------------------- | ---: | ------------------------------------------------------------------------------------------- |
-| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                    |
-| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen) + live order-tracking links for guests                |
-| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page       |
-| [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links |
-| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging  |
+| Example                         | Command             | Port | What it demonstrates                                                                                        |
+| ------------------------------- | ------------------- | ---: | ----------------------------------------------------------------------------------------------------------- |
+| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                                    |
+| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen), live guest order links, and public named file downloads (`brochure`) |
+| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page                       |
+| [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links                 |
+| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging                  |
 
 The five static examples share `examples/examples.css` (over `catboat/page.css`); copy it beside an example if you lift
 one out of the repo.
@@ -187,6 +187,8 @@ Set these environment variables in production (see [`.env.example`](.env.example
 - `FILES` or `S3_BUCKET` — persistent folder or S3 bucket for uploaded files.
 - `LINK_KEY` _(optional)_ — encrypts stored links at rest in SQLite.
 - `TRAIL=1` _(optional)_ — for `blank`; records every write in the audit trail (capped at 1,000 rows / 90 days) and shows the **Trail** popover to auditors.
+- `AUTH=catboat/google` _(optional)_ — Google OIDC sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, optional `GOOGLE_REDIRECT_URI` and `GOOGLE_HD`). For local development without external verification, use `AUTH=./examples/auth/dev.ts` against a copy of a store (never in production; starting with `AUTH` locks a store into account mode).
+- `GUEST_LINKS=0` / `PUBLIC_FILES=0` _(optional)_ — disable guest `?link=` pages/sockets/files and unauthenticated `who = 'anyone'` public file downloads independently.
 
 ---
 

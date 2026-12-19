@@ -81,12 +81,12 @@ export function partQueries(db: Database, view: string): { queries: string[]; so
   return { queries, sort };
 }
 
-export type Invalidation = { whole: boolean; blind: boolean; tables: string[] };
+export type Invalidation = { whole: boolean; blind: boolean; tables: string[]; clock?: boolean };
 
 export type Touched = ReturnType<typeof touched>;
 
-export function touched(db: Database) {
-  db.run(`create temp table if not exists catboat_touched (name, op)`);
+export function touched(db: Database, watch = true) {
+  if (watch) db.run(`create temp table if not exists catboat_touched (name, op)`);
   let shape = -1;
   /** The table each page of the store starts (the first is its list of what it holds), and those noted. */
   let roots = new Map<number, string>();
@@ -98,7 +98,7 @@ export function touched(db: Database) {
   /** Watched-table rows changed during the current write (counted only when `virtual`, so excess `total_changes()`
    * proves an unwatched virtual table changed, todo 188). */
   let watched = 0;
-  db.function("catboat_tick", () => (++watched, 1));
+  if (watch) db.function("catboat_tick", () => (++watched, 1));
   /** Each view's parts, and what each reads, worked out once a shape (`at`): null, it may read what no trigger notes. */
   const views = new Map<string, Part[]>();
   let at = -1;
@@ -109,24 +109,28 @@ export function touched(db: Database) {
 
   /** Note each table's writes again, as the store is shaped now. */
   function note() {
-    const old = db.query<{ name: string }, []>(
-      `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
-    );
-    for (const { name } of old.all()) db.run(`drop trigger temp.${named(name)}`);
+    if (watch) {
+      const old = db.query<{ name: string }, []>(
+        `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
+      );
+      for (const { name } of old.all()) db.run(`drop trigger temp.${named(name)}`);
+    }
     // the store's own tables: not a virtual table's (shadow), which take no trigger, nor SQLite's own
     const all = db
       .query<{ name: string; type: string }, []>(`select name, type from pragma_table_list where schema = 'main'`)
       .all();
     const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_")).map((t) => t.name);
     virtual = all.some((t) => t.type === "virtual");
-    const count = virtual ? "catboat_tick() and " : "";
-    for (const t of tables)
-      for (const op of ["insert", "update", "delete"])
-        // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
-        // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
-        db.run(`create temp trigger ${named(`catboat_touched ${t} ${op}`)} after ${op} on main.${named(t)}
-          when ${count}not exists (select 1 from catboat_touched where name = ${said(t)} and op = ${said(op)})
-          begin insert into catboat_touched values (${said(t)}, ${said(op)}); end`);
+    if (watch) {
+      const count = virtual ? "catboat_tick() and " : "";
+      for (const t of tables)
+        for (const op of ["insert", "update", "delete"])
+          // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
+          // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
+          db.run(`create temp trigger ${named(`catboat_touched ${t} ${op}`)} after ${op} on main.${named(t)}
+            when ${count}not exists (select 1 from catboat_touched where name = ${said(t)} and op = ${said(op)})
+            begin insert into catboat_touched values (${said(t)}, ${said(op)}); end`);
+    }
     // a change to the store's list of what it holds is a change of its shape
     noted = new Set(["sqlite_master", ...tables]);
     const rooted = db
@@ -138,7 +142,7 @@ export function touched(db: Database) {
     pages = new Set(rooted.filter((t) => t.type === "table").map((t) => t.rootpage));
     // and each view's parts are worked out again, by what is noted now
     at = -1;
-    db.run(`delete from catboat_touched`);
+    if (watch) db.run(`delete from catboat_touched`);
     shape = version();
   }
 

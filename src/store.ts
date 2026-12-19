@@ -4,6 +4,7 @@
 import type { Database } from "bun:sqlite";
 
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
+import { enforceEncrypted } from "./members.ts";
 import { seals } from "./seal.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 import { type Invalidation, partQueries, type Touched, touched } from "./touched.ts";
@@ -25,6 +26,13 @@ export class Unchanged extends Error {
   }
 }
 
+/** A queued async write whose session or token was revoked before it reached the staging copy. */
+export class RevokedError extends Error {
+  constructor() {
+    super("session or link revoked before write");
+  }
+}
+
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write, and
  * `db` is the handle this write executes on (on a snapshot store, the staging copy — never close over an outer `db`). */
 export type Around = (me: Who, write: Write, run: () => void, db: Database) => void;
@@ -40,8 +48,30 @@ export type Written = { changed: boolean; touched: string[] };
 /** Result of a write refused in the app's own words. */
 export type Refusal = { no: string };
 
+/** Auth/session persistence on a `DocStore`, keeping `catboat/sign-in` independent of direct SQLite handles (todo 312). */
+export interface AuthStore {
+  markAccounts(now: number, maxAgeMs?: number, idleMs?: number): Promise<void>;
+  findSession(tokenHash: string, madeAfter: number, usedAfter: number): { member: number; sid: string } | null;
+  touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
+  createSession(
+    tokenHash: string,
+    sid: string,
+    member: number,
+    now: number,
+    madeBefore: number,
+    usedBefore: number,
+    replaceTokenHash?: string,
+  ): Promise<void>;
+  deleteSession(tokenHash: string): Promise<void>;
+  findAccount(issuer: string, subject: string): number | null;
+  checkInvite(rawToken: string): boolean;
+  bindInvite(rawToken: string, issuer: string, subject: string): Promise<number | null>;
+}
+
 /** Database-neutral async boundary at runtime phase 8 (`query-again`). */
 export interface DocStore {
+  /** Account, invitation, and session persistence for `catboat/sign-in`. */
+  readonly auth: AuthStore;
   /** Authorise a raw browser link or agent bearer token (`agent = true` never opens pages; never returns `ANYONE`). */
   who(token: string, agent: boolean): Promise<Who | null>;
   /** The docs `who` can read. */
@@ -59,6 +89,8 @@ export interface DocStore {
 export interface SqliteDocStore extends DocStore {
   /** Currently committed database handle (on `SnapshotStore`, always read freshly; never cache across commits). */
   readonly db: Database;
+  /** True when a fenced snapshot store has lost ownership (or been released). */
+  readonly fenced?: boolean;
   /** Run synchronous non-doc mutation through the same serialized durability queue as `write()`, then notify watchers. */
   mutate<T>(work: (db: Database) => T extends PromiseLike<unknown> ? never : T): Promise<T>;
   /** Wrap each doc write inside the same durability boundary (`catboat/assemblies`). */
@@ -81,11 +113,20 @@ type LocalHooks = {
 /** Internal hooks shared between `src/store.ts` and `src/catboat.ts` so `writeSync` stays off the public
  * `LocalDocStore` interface (todo 311) and `catboat` receives structured `Invalidation`s (todo 310). */
 const locals = new WeakMap<LocalDocStore, LocalHooks>();
-export const localHooks = (store: LocalDocStore): LocalHooks => {
-  const found = locals.get(store);
-  if (!found) throw new Error("catboat() takes a store made by sqliteDocStore()");
-  return found;
+export const isLocalDocStore = (store: SqliteDocStore): store is LocalDocStore => locals.has(store as LocalDocStore);
+export const localHooks = (store: LocalDocStore) => locals.get(store);
+
+type SnapshotHooks = {
+  writeAsync: (
+    me: Who,
+    msg: Write,
+    onCommitted: (flushed: string[]) => void,
+    skipWatcher?: (touched: string[]) => void,
+    authorize?: () => boolean,
+  ) => Promise<Written | Refusal>;
 };
+const snapshots = new WeakMap<SqliteDocStore, SnapshotHooks>();
+export const snapshotHooks = (store: SqliteDocStore) => snapshots.get(store);
 
 export type SqliteDocStoreOptions = {
   /** Secret used to seal links on every opened/deserialized `Database` handle (`catboat/seal`). */
@@ -129,6 +170,120 @@ export function whoIn(db: Database, kept: string, agent = false) {
       )
       .get(kept, agent ? 1 : 0, ANYONE)?.who ?? null
   );
+}
+
+const DEFAULT_MAX_AGE_MS = 8 * 3_600_000;
+const DEFAULT_IDLE_MS = 30 * 60_000;
+const UNEXPIRED_INVITE_SQL = `label is null and until is null and member <> 1
+  and member in (select id from member where not agent)
+  and member not in (select member from catboat_account)`;
+
+/** Mark a store as account mode with its session limits and give pre-existing unbound person invites a 7-day expiry. */
+export function markAccountsIn(db: Database, now: number, maxAgeMs = DEFAULT_MAX_AGE_MS, idleMs = DEFAULT_IDLE_MS) {
+  db.run(
+    `insert into catboat_auth (mode, at, max_age, idle) values ('accounts', ?, ?, ?)
+     on conflict (mode) do update set max_age = excluded.max_age, idle = excluded.idle`,
+    [now, maxAgeMs, idleMs],
+  );
+  db.run(
+    `update catboat_link set until = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days') where ${UNEXPIRED_INVITE_SQL}`,
+  );
+}
+
+/** Shared SQLite implementation of `DocStore.auth` (always reads `getDb()` freshly for snapshot safety). */
+export function sqliteAuth(
+  getDb: () => Database,
+  run: <T>(work: (db: Database) => T) => Promise<T>,
+  secret?: string,
+): AuthStore {
+  const invitee = (db: Database, rawToken: string) => {
+    const sealed = seals(db, secret).seal(rawToken)!;
+    return (
+      db
+        .query<{ who: number }, [string]>(
+          `select who from member_links where token = ? and agent = 0 and who not in (select member from catboat_account)`,
+        )
+        .get(sealed)?.who ?? null
+    );
+  };
+  return {
+    markAccounts(now, maxAgeMs = DEFAULT_MAX_AGE_MS, idleMs = DEFAULT_IDLE_MS) {
+      const cur = getDb();
+      const row = cur
+        .query<{ max_age: number; idle: number }, []>(`select max_age, idle from catboat_auth where mode = 'accounts'`)
+        .get();
+      if (
+        row?.max_age === maxAgeMs &&
+        row.idle === idleMs &&
+        !cur.query(`select 1 from catboat_link where ${UNEXPIRED_INVITE_SQL}`).get()
+      )
+        return Promise.resolve();
+      return run((db) => void markAccountsIn(db, now, maxAgeMs, idleMs));
+    },
+    findSession(tokenHash, madeAfter, usedAfter) {
+      return getDb()
+        .query<{ member: number; sid: string }, [string, number, number]>(
+          `select member, sid from catboat_session where token = ? and made > ? and used > ?`,
+        )
+        .get(tokenHash, madeAfter, usedAfter);
+    },
+    touchSession(tokenHash, now, staleBefore = now) {
+      const row = getDb()
+        .query<{ used: number }, [string]>(`select used from catboat_session where token = ?`)
+        .get(tokenHash);
+      if (!row || row.used >= staleBefore) return Promise.resolve();
+      return run((db) => {
+        db.run(`update catboat_session set used = ? where token = ? and used < ?`, [now, tokenHash, staleBefore]);
+      });
+    },
+    createSession(tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "") {
+      return run((db) => {
+        db.run(`delete from catboat_session where made <= ? or used <= ? or token = ?`, [
+          madeBefore,
+          usedBefore,
+          replaceTokenHash,
+        ]);
+        db.run(`insert into catboat_session (token, member, made, used, sid) values (?, ?, ?, ?, ?)`, [
+          tokenHash,
+          member,
+          now,
+          now,
+          sid,
+        ]);
+      });
+    },
+    deleteSession(tokenHash) {
+      return run((db) => {
+        db.run(`delete from catboat_session where token = ?`, [tokenHash]);
+      });
+    },
+    findAccount(issuer, subject) {
+      return (
+        getDb()
+          .query<{ member: number }, [string, string]>(
+            `select member from catboat_account where issuer = ? and subject = ?`,
+          )
+          .get(issuer, subject)?.member ?? null
+      );
+    },
+    checkInvite(rawToken) {
+      return invitee(getDb(), rawToken) != null;
+    },
+    bindInvite(rawToken, issuer, subject) {
+      return run((db) => {
+        const existing = db
+          .query<{ member: number }, [string, string]>(
+            `select member from catboat_account where issuer = ? and subject = ?`,
+          )
+          .get(issuer, subject)?.member;
+        if (existing != null) return existing;
+        const who = invitee(db, rawToken);
+        if (who == null) return null;
+        db.run(`insert into catboat_account (issuer, subject, member) values (?, ?, ?)`, [issuer, subject, who]);
+        return who;
+      });
+    },
+  };
 }
 
 /** The docs `me` can read from `docs`. */
@@ -319,10 +474,10 @@ function watchers() {
       all.add(onChanged);
       return () => void all.delete(onChanged);
     },
-    notify(names: string[]) {
+    notify(names: string[], skip?: (touched: string[]) => void) {
       if (!names.length) return;
       for (const fn of [...all]) {
-        if (!all.has(fn)) continue;
+        if (!all.has(fn) || fn === skip) continue;
         try {
           const out: unknown = fn(names);
           if (out != null && typeof (out as { then?: unknown }).then === "function") {
@@ -393,10 +548,33 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     }
     return { result, flushed };
   };
+  const mutate = <T>(work: (db: Database) => T extends PromiseLike<unknown> ? never : T): Promise<T> =>
+    serialize(() => {
+      const { value } = db.transaction(() => {
+        const guarded = guardDb(db);
+        try {
+          return runMutate(db, since, work, guarded.db);
+        } finally {
+          guarded.close();
+        }
+      })();
+      const flushed = since.takeDetail();
+      const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
+      if (names.length) {
+        for (const fn of [...detailWatchers]) fn(flushed);
+        w.notify(names);
+      }
+      return value;
+    });
   const detailWatchers = new Set<(inv: Invalidation) => void>();
   const store: LocalDocStore = {
     db,
     touched: since,
+    auth: sqliteAuth(
+      () => db,
+      (work) => mutate(work as (db: Database) => never),
+      secret,
+    ),
     watch: w.watch,
     around: (f) => void arounds.push(f),
     recorded: (f) => void recorders.push(f),
@@ -406,24 +584,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     read: async (me, doc) => readDoc(db, me, doc),
     /* eslint-enable @typescript-eslint/require-await */
     write: (me, msg) => serialize(() => writeSync(me, msg).result),
-    mutate: <T>(work: (db: Database) => T) =>
-      serialize(() => {
-        const { value } = db.transaction(() => {
-          const guarded = guardDb(db);
-          try {
-            return runMutate(db, since, work, guarded.db);
-          } finally {
-            guarded.close();
-          }
-        })();
-        const flushed = since.takeDetail();
-        const names = flushed.whole || flushed.blind ? ["*"] : flushed.tables;
-        if (names.length) {
-          for (const fn of [...detailWatchers]) fn(flushed);
-          w.notify(names);
-        }
-        return value;
-      }),
+    mutate,
   };
   locals.set(store, {
     writeSync,
@@ -440,10 +601,62 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
   const arounds: Around[] = [];
   const recorders: Recorded[] = [];
   const sealed = (db: Database) => (seals(db, secret), db);
-  return {
+  const stage = (db: Database) => {
+    if (
+      seals(db, secret).sealed &&
+      db.query(`select 1 from sqlite_master where type in ('table', 'view') and name = 'link'`).get()
+    )
+      enforceEncrypted(db);
+    return db;
+  };
+  async function commitWrite(
+    me: Who,
+    msg: Write,
+    onCommitted?: (flushed: string[]) => void,
+    skipWatcher?: (touched: string[]) => void,
+    authorize?: () => boolean,
+  ): Promise<Written | Refusal> {
+    validateWrite(msg);
+    let out: { result: Written; flushed: string[] };
+    try {
+      out = await snapshot.commit((staging) => {
+        stage(staging);
+        if (authorize && !authorize()) throw new RevokedError();
+        const since = touched(staging);
+        const result = executeWrite(staging, since, me, msg, arounds, recorders);
+        // Refuse/no-op aborts `commit()` before any object-store upload and closes `staging`.
+        if ("no" in result || !result.changed) throw new Skip(result);
+        const flushed = since.take();
+        return { result, flushed };
+      });
+    } catch (e) {
+      if (e instanceof Skip) return e.result;
+      throw e;
+    }
+    onCommitted?.(out.flushed);
+    w.notify(out.flushed, skipWatcher);
+    return out.result;
+  }
+  async function mutate<T>(work: (db: Database) => T extends PromiseLike<unknown> ? never : T): Promise<T> {
+    const { value, touched: names } = await snapshot.commit((staging) => {
+      stage(staging);
+      return runMutate(staging, touched(staging), work);
+    });
+    w.notify(names);
+    return value;
+  }
+  const store: SqliteDocStore = {
     get db() {
       return sealed(snapshot.db);
     },
+    get fenced() {
+      return snapshot.fenced;
+    },
+    auth: sqliteAuth(
+      () => sealed(snapshot.db),
+      (work) => mutate(work as (db: Database) => never),
+      secret,
+    ),
     watch: w.watch,
     around: (f) => void arounds.push(f),
     recorded: (f) => void recorders.push(f),
@@ -459,33 +672,9 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
       return readDoc(sealed(snapshot.db), me, doc);
     },
     /* eslint-enable @typescript-eslint/require-await */
-    async write(me, msg) {
-      validateWrite(msg);
-      let out: { result: Written; flushed: string[] };
-      try {
-        out = await snapshot.commit((staging) => {
-          sealed(staging);
-          const since = touched(staging);
-          const result = executeWrite(staging, since, me, msg, arounds, recorders);
-          // Refuse/no-op aborts `commit()` before any object-store upload and closes `staging`.
-          if ("no" in result || !result.changed) throw new Skip(result);
-          const flushed = since.take();
-          return { result, flushed };
-        });
-      } catch (e) {
-        if (e instanceof Skip) return e.result;
-        throw e;
-      }
-      w.notify(out.flushed);
-      return out.result;
-    },
-    async mutate<T>(work: (db: Database) => T): Promise<T> {
-      const { value, touched: names } = await snapshot.commit((staging) => {
-        sealed(staging);
-        return runMutate(staging, touched(staging), work);
-      });
-      w.notify(names);
-      return value;
-    },
+    write: (me, msg) => commitWrite(me, msg),
+    mutate,
   };
+  snapshots.set(store, { writeAsync: commitWrite });
+  return store;
 }

@@ -4,6 +4,12 @@
 // assembly made, and its docs and their elements are catboat's as anywhere.
 import { pendingOpens } from "./relay.ts";
 
+const post = (msg: object) => {
+  const draw = document.documentElement.dataset.draw;
+  parent.postMessage(draw ? { draw, ...msg } : msg, "*");
+};
+post({ booted: 1 });
+
 // A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
 // address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.
 addEventListener("click", (e) => {
@@ -68,9 +74,8 @@ addEventListener("opened", () => {
           // each once, and how often, as one thing that fails for every row it draws is one fault
           const times = new Map<string, number>();
           for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
-          const draw = document.documentElement.dataset.draw;
           const report = { ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran };
-          parent.postMessage(draw ? { draw, ...report } : report, "*");
+          post(report);
         });
       }),
   );

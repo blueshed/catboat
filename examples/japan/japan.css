@@ -9,7 +9,7 @@ body {
   padding: 0 1rem 3rem;
 }
 
-body.pocket {
+body[data-route="pocket"] {
   --page: 56rem;
 }
 
@@ -45,14 +45,14 @@ main {
   gap: 1.5rem;
   align-items: start;
 }
-body.pocket main {
+body[data-route="pocket"] main {
   grid-template-columns: minmax(0, 1fr);
 }
 body[data-route="calendar"] main {
   grid-template-columns: minmax(0, 1fr);
 }
 body[data-route="calendar"] #open,
-body:not(.pocket)[data-route="decks"] #open {
+body:not([data-route="pocket"])[data-route="decks"] #open {
   display: none;
 }
 body:not([data-route="calendar"]) #calendar,
@@ -256,7 +256,7 @@ a-plan::part(whose) {
   gap: 0.75rem;
   margin-bottom: 0.85rem;
 }
-body.pocket .toolbar {
+body[data-route="pocket"] .toolbar {
   padding-top: 0.85rem;
 }
 .back {

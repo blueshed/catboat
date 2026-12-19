@@ -18,7 +18,6 @@ export class ATicket extends Thing {
     const key = this.getAttribute("key") ?? "0";
     const label = this.field("label") ?? "";
     const status = this.field("status") ?? "in";
-    this.style.order = String(Number(key) * 2);
     this.$("words").textContent = label ? `#${key} · ${label}` : `Order #${key}`;
     this.$("status").textContent = LABELS[status] ?? status;
     const next = NEXT[status];

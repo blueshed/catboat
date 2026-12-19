@@ -171,7 +171,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
     part(ticket, "action").textContent,
     part(tline, "qty").textContent,
     part(tline, "words").textContent,
-    Number(ticket.style.order) < Number(tline.style.order),
+    [...$("#kitchen").children].indexOf(ticket) < [...$("#kitchen").children].indexOf(tline),
   ]).toEqual(["#1 · Patio", "Waiting", "Fire", "1×", "Croissant", true]);
   part(ticket, "action").click();
   await until(() => ticket.getAttribute("data-status") === "fired", "fired");

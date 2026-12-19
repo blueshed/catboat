@@ -4,7 +4,7 @@
 import "catboat/the-members";
 import type { CatboatDoc } from "catboat/doc";
 import { mark } from "catboat/route";
-import { say } from "catboat/said";
+import { sent, text } from "catboat/thing";
 
 import { $, route } from "./route.ts";
 
@@ -35,7 +35,7 @@ const choices = () =>
       Object.assign(document.createElement("option"), { value: p.getAttribute("data-name") }),
     ),
   );
-new MutationObserver(choices).observe(catalogue, { childList: true, subtree: true, attributes: true });
+catalogue.addEventListener("changed", choices);
 
 // Me: the employee I am, as who's in says
 const me = () => {
@@ -43,29 +43,25 @@ const me = () => {
   $<HTMLAnchorElement>("me").href = `#/employee/${mine?.getAttribute("data-employee") ?? ""}`;
   mark();
 };
-new MutationObserver(me).observe(members, { childList: true, subtree: true, attributes: true });
+members.addEventListener("changed", me);
 me();
 
-/** A form's fields by name, read and emptied once it is sent; nothing is sent while one it needs is empty. */
-function form(id: string, send: (v: Record<string, string>) => void) {
+/** A form's fields by name, read and cleared by `sent()` once written (keeping refused words). */
+function form(id: string, send: (v: Record<string, string>) => Promise<string>) {
   const f = $<HTMLFormElement>(id);
   f.addEventListener("submit", (e) => {
     e.preventDefault();
+    const data = new FormData(f);
     const fields = [...f.querySelectorAll("input")];
-    const v = Object.fromEntries(fields.map((i) => [i.name, i.value.trim()]));
+    const v = Object.fromEntries(fields.map((i) => [i.name, text(data, i.name).trim()]));
     if (fields.some((i) => i.required && !v[i.name])) return;
-    send(v);
-    f.reset();
+    void sent(send(v), ...fields);
   });
 }
-form("take-order", (v) => void list.add("an-order", { customer: v.customer }));
-form("add-customer", (v) => void list.add("a-customer", { code: v.code, name: v.name, country: v.country || null }));
-form("add-supplier", (v) => void list.add("a-supplier", { name: v.name, country: v.country || null }));
-form("add-line", (v) => {
-  const product = [...catalogue.querySelectorAll("a-product")].find((p) => p.getAttribute("data-name") === v.product);
-  if (!product) return say(`${v.product} isn't one of our products`);
-  void here.add("an-order-line", { product: Number(product.getAttribute("key")), qty: Number(v.qty || 1) });
-});
+form("take-order", (v) => list.add("an-order", { customer: v.customer }));
+form("add-customer", (v) => list.add("a-customer", { code: v.code, name: v.name, country: v.country || null }));
+form("add-supplier", (v) => list.add("a-supplier", { name: v.name, country: v.country || null }));
+form("add-line", (v) => here.add("an-order-line", { product: v.product, qty: Number(v.qty || 1) }));
 
 // an employee is invited from their own page, by whoever is above them
 here.addEventListener("invite", (e) => void members.add("a-member", { name: (e as CustomEvent).detail }));

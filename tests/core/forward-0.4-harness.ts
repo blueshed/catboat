@@ -62,7 +62,7 @@ export const held = (db: Database) => {
     ? all(`select * from catboat_account`)
     : all(`select * from member_account`);
   const sessions = has(db, "catboat_session")
-    ? all(`select * from catboat_session`)
+    ? all(`select token, member, made from catboat_session`)
     : all(`select * from member_session`);
   const assemblies_ = has(db, "catboat_assembly")
     ? all(`select id, says, by, via, at, draft, tested, fails, approved, approver, version, against, places

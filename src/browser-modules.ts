@@ -1,31 +1,38 @@
 // In-memory browser ES module bundler for `/_catboat/*` (import map targets and Preview's `frame.js`).
-// Reads browser `.ts` sources from disk beside this module at startup rather than via a Bun macro, because Bun
-// refuses to execute macros from inside `node_modules` (todos 248, 272).
-import { readFileSync } from "node:fs";
+// Embeds browser `.ts` sources via `with { type: "bytes" }` rather than reading from disk, using a Bun macro, or
+// `with { type: "text" }` (which Bun 1.5 `--parallel --coverage` merges as uncovered), so `/_catboat/*` builds
+// identically from source, inside `node_modules`, and in `bun build --compile` binaries (todos 248, 272, 293).
+import aLink from "./a-link.ts" with { type: "bytes" };
+import aMember from "./a-member.ts" with { type: "bytes" };
+import attrs from "./attrs.ts" with { type: "bytes" };
+import catboatDoc from "./catboat-doc.ts" with { type: "bytes" };
+import code from "./code.ts" with { type: "bytes" };
+import frame from "./frame.ts" with { type: "bytes" };
+import qr from "./qr.ts" with { type: "bytes" };
+import relay from "./relay.ts" with { type: "bytes" };
+import route from "./route.ts" with { type: "bytes" };
+import said from "./said.ts" with { type: "bytes" };
+import theMembers from "./the-members.ts" with { type: "bytes" };
+import thing from "./thing.ts" with { type: "bytes" };
 
-const FILES = [
-  "a-link.ts",
-  "a-member.ts",
-  "attrs.ts",
-  "catboat-doc.ts",
-  "code.ts",
-  "frame.ts",
-  "qr.ts",
-  "relay.ts",
-  "route.ts",
-  "said.ts",
-  "the-members.ts",
-  "thing.ts",
-] as const;
-
-function readSources(): Record<string, string> {
-  const out: Record<string, string> = { "/doc.ts": `export * from "./catboat-doc.ts";\n` };
-  for (const name of FILES) out[`/${name}`] = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
-  return out;
-}
+const utf8 = new TextDecoder();
 
 /** Browser `.ts` sources (reused by trial validation so `catboat/*` library exports are checked). */
-export const BROWSER_SOURCES: Record<string, string> = readSources();
+export const BROWSER_SOURCES: Record<string, string> = {
+  "/doc.ts": `export * from "./catboat-doc.ts";\n`,
+  "/a-link.ts": utf8.decode(aLink),
+  "/a-member.ts": utf8.decode(aMember),
+  "/attrs.ts": utf8.decode(attrs),
+  "/catboat-doc.ts": utf8.decode(catboatDoc),
+  "/code.ts": utf8.decode(code),
+  "/frame.ts": utf8.decode(frame),
+  "/qr.ts": utf8.decode(qr),
+  "/relay.ts": utf8.decode(relay),
+  "/route.ts": utf8.decode(route),
+  "/said.ts": utf8.decode(said),
+  "/the-members.ts": utf8.decode(theMembers),
+  "/thing.ts": utf8.decode(thing),
+};
 
 /** Public `catboat/*` modules served under `/_catboat/` and allowed in assemblies. */
 export const PUBLIC_MODULES = ["thing", "route", "said", "qr", "doc", "a-member", "a-link", "the-members"] as const;

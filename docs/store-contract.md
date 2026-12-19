@@ -21,7 +21,7 @@ One async boundary at runtime phase 8 (`query-again`) keeps the phases above it 
 
 ## `DocStore` interface (`catboat/store`)
 
-Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`, which `catboat()` now accepts directly) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`). `catboat()`'s synchronous `s.write()` stays intact underneath; `DocStore` gives local SQLite, fenced snapshots (todo `297`), and future Postgres (todo `304`) one commit-before-publish seam:
+Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`, which `catboat()` now accepts directly) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`, wired via `snapshotApp()` in `catboat/app`). `catboat()`'s synchronous `s.write()` stays intact underneath; `DocStore` gives local SQLite, fenced snapshots (`todo 297`), and future Postgres (`todo 304`) one commit-before-publish seam:
 
 ```ts
 export type Who = string | number;
@@ -30,6 +30,9 @@ export type Written = { changed: boolean; touched: string[] }; // table names, [
 export type Refusal = { no: string };
 
 export interface DocStore {
+  /** Account, invitation, and session persistence for `catboat/sign-in`. */
+  readonly auth: AuthStore;
+
   /** Authorise a raw browser link or agent bearer token (`agent = true` never opens pages; never returns `ANYONE`). */
   who(token: string, agent: boolean): Promise<Who | null>;
 
@@ -55,14 +58,14 @@ On local SQLite the underlying work stays synchronous; the interface is async so
 
 ### Async correctness invariants
 
-Already enforced in standalone `src/snapshot.ts` (not yet wired into `app()`, todo `297`):
+Already enforced in `src/snapshot.ts` (wired via `snapshotApp()` in `src/app.ts`, `todos 297 & 303`):
 
 - **Store-wide write serialization:** one mutex serializes every persistent write. Triggers write across tables and one write touches many docs, so per-doc locking is insufficient.
 - **No phantom rollback on ambiguous commits:** network timeouts or `5xx` responses on a conditional `PUT` never report rollback unless an abort barrier succeeds against the original generation.
 - **Fencing primitive:** when a snapshot lease is lost or its deadline expires, `handle.db` throws `FencedError` and `onFence` fires.
 - **Staging-copy isolation:** each snapshot mutation deserializes a staging copy while `handle.db` serves the last durable snapshot, swapping atomically on durable commit.
 
-Required when wiring `todo 303` and `todo 297` (not yet built):
+Also enforced across the wired SQLite backends (`todos 303 & 297`; Postgres remains `todo 304`):
 
 - **Never publish before durability:** `delta`, WebSocket publish, and publishing a new `a-plan` on approval (`app-again`) all wait until the write commits durably.
 - **Side-effect tables commit with their write:** sign-in sessions, link rotation, file metadata and sweep, trail rows, `catboat_present`, and `catboat_assembly_seen` commit inside the same durable boundary as the mutation they belong to.

@@ -298,14 +298,24 @@ when new.doc like 'order/%' and new.kind = 'an-order-line'
   select raise(abort, 'only we change an order')
     where not exists (select 1 from us where who = new.who);
   select raise(abort, 'a shipped order is only read')
-    from orders where id = cast(substr(new.doc, 7) as integer) and shipped is not null;
+    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and shipped is not null;
+  select raise(abort, trim(new.fields ->> 'product') || ' isn''t one of our products')
+    where typeof(new.fields ->> 'product') = 'text'
+      and not exists (select 1 from product where name = trim(new.fields ->> 'product'));
   select raise(abort, 'no such product')
-    where not exists (select 1 from product where id = new.fields ->> 'product');
+    where typeof(new.fields ->> 'product') <> 'text'
+      and not exists (select 1 from product where id = new.fields ->> 'product');
   select raise(abort, 'a discontinued product can''t be ordered')
-    from product where id = new.fields ->> 'product' and discontinued;
+    from product
+    where (case when typeof(new.fields ->> 'product') = 'text'
+      then name = trim(new.fields ->> 'product') else id = new.fields ->> 'product' end)
+      and discontinued;
   insert into order_line (ord, product, price, qty)
-  select cast(substr(new.doc, 7) as integer), id, price, iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')
-  from product where id = new.fields ->> 'product'
+  select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer), id, price,
+    iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')
+  from product
+  where (case when typeof(new.fields ->> 'product') = 'text'
+    then name = trim(new.fields ->> 'product') else id = new.fields ->> 'product' end)
   on conflict (ord, product) do update set qty = qty + excluded.qty;
 end;
 
@@ -314,7 +324,7 @@ when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.fields ->> 'open';
   update order_line set qty = new.fields ->> 'qty', discount = new.fields ->> 'discount'
-    where ord = cast(substr(old.doc, 7) as integer) and product = old.key
+    where ord = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and product = old.key
       and (qty is not new.fields ->> 'qty' or discount is not new.fields ->> 'discount');
 end;
 
@@ -322,7 +332,7 @@ create trigger drop_line instead of delete on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.fields ->> 'open';
-  delete from order_line where ord = cast(substr(old.doc, 7) as integer) and product = old.key;
+  delete from order_line where ord = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and product = old.key;
 end;
 
 -- Customers: any of us adds one, by a code of five letters and a name.

@@ -246,7 +246,7 @@ when new.doc glob 'window/?*' and new.kind = 'the-window'
   select raise(abort, 'that tab belongs to another member')
     where exists (
       select 1 from tab_window w join asks a on a.who = new.who
-      where w.id = substr(new.doc, 8) and w.owner <> a.member
+      where w.id = substr(new.doc, instr(new.doc, '/') + 1) and w.owner <> a.member
     );
   select raise(abort, 'you cannot filter to that calendar')
     where nullif(new.fields ->> 'calendar', '') is not null
@@ -256,7 +256,7 @@ when new.doc glob 'window/?*' and new.kind = 'the-window'
       );
   delete from tab_window where seen < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days');
   insert into tab_window (id, owner, mode, anchor, calendar, q, cursor_starts, cursor_id, page_size, seen)
-    select substr(new.doc, 8), a.member,
+    select substr(new.doc, instr(new.doc, '/') + 1), a.member,
       coalesce(nullif(new.fields ->> 'mode', ''), 'month'),
       coalesce(nullif(new.fields ->> 'anchor', ''), '2027-01-15'),
       cast(nullif(new.fields ->> 'calendar', '') as integer),

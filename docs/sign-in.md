@@ -25,14 +25,16 @@ phishing-resistant authenticators at level 2). The earlier local-account and SES
 
 ## Next for family and workspace groups
 
-Todos 208 to 213 complete external sign-in for small and workspace deployments:
+Todos 208 to 213 are built for small and workspace deployments:
 
-- **Invitations and store lock-in (todo 208):** invitations expire in a few days, open once, and show the inviter which
-  account took them. Once bound, the members doc shows no link and startup makes none. Invitation writes keep only the
-  name and app fields in `member.said`, keeping account identifiers out of assembly-readable SQL. Removing a lost
-  account's binding lets a member be invited again. The store records that it uses accounts so a start by links refuses
-  it even outside `NODE_ENV=production` (guarding against accidents, not an approver). Writing `member_account` or
-  `member_session` calls `s.changed()` once the members doc reads them.
+- **Invitations and store lock-in (todo 208):** invitations expire in 7 days (including pre-existing unbound links
+  when a store moves to accounts and links created at startup), open once, and show the inviter which account took
+  them. `ROOT_TOKEN` does not expire while Root is unbound; rotating `ROOT_TOKEN` ends Root's sessions and clears
+  Root's account binding so Root can rebind without SQL. Once bound, the members doc shows no link and startup makes
+  none. Invitation writes keep only the name and app fields in `member.said`, keeping account identifiers out of
+  assembly-readable SQL. Removing a lost account's binding lets a member be invited again. The store records that it
+  uses accounts so a start by links refuses it even outside `NODE_ENV=production` (guarding against accidents, not an
+  approver). Writing `member_account` or `member_session` calls `s.changed()` once the members doc reads them.
 - **Guests and public files (todo 209):** guest links via an app's `link` view refuse member and agent identities even
   if an assembly replaces `link` or `asks`. A deployment can disable guest links and `anyone` public files independently
   of what a view says.

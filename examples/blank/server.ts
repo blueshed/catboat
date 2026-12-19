@@ -21,14 +21,17 @@ export type BlankOptions = {
   signIn?: SignIn;
 };
 
+/** Default data directory: beside this module from source, or `process.cwd()` inside a compiled binary (`/$bunfs`). */
+export const defaultDir = (dir = import.meta.dir) => (dir.startsWith("/$bunfs") ? process.cwd() : dir);
+
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
  * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said; a
  * `signIn` is how someone signs in with a browser in place of a link, as `catboat/app` has it unless said. */
-export function blank(file = process.env.BLANK ?? `${import.meta.dir}/blank.sqlite`, options?: BlankOptions) {
+export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options?: BlankOptions) {
   const {
     port = Number(process.env.PORT ?? 3433),
     root,
-    store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
+    store = folder(process.env.FILES ?? `${defaultDir()}/files`),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
     max,

@@ -21,12 +21,12 @@ const display = template(
     `<form part="editor" hidden>` +
     `<label part="field">Name<input part="f-name" name="name" required /></label>` +
     `<label part="field">Mode<select part="f-mode" name="mode">${MODE_OPTIONS}</select></label>` +
-    `<label part="field">Day<input part="f-day" name="day" placeholder="YYYY-MM-DD" /></label>` +
-    `<label part="field">Start<input part="f-start" name="start" placeholder="HH:MM" /></label>` +
-    `<label part="field">Mins<input part="f-mins" name="mins" inputmode="numeric" /></label>` +
+    `<label part="field">Day<input part="f-day" name="day" type="date" /></label>` +
+    `<label part="field">Start<input part="f-start" name="start" type="time" /></label>` +
+    `<label part="field">Mins<input part="f-mins" name="mins" type="number" min="1" /></label>` +
     `<label part="field">Area<input part="f-area" name="area" /></label>` +
-    `<label part="field">Lat<input part="f-lat" name="lat" inputmode="decimal" /></label>` +
-    `<label part="field">Lng<input part="f-lng" name="lng" inputmode="decimal" /></label>` +
+    `<label part="field">Lat<input part="f-lat" name="lat" type="number" step="any" /></label>` +
+    `<label part="field">Lng<input part="f-lng" name="lng" type="number" step="any" /></label>` +
     `<label part="field wide">Notes<textarea part="f-notes" name="notes" rows="2"></textarea></label>` +
     `<label part="field wide">Photo URL<input part="f-photo" name="photo" placeholder="https://…" /></label>` +
     `<div part="editor-actions"><button type="submit" part="save">Save</button>` +

@@ -20,9 +20,9 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
   its own too, matching its nested copy ([The query](query.md), Nested things).
 - Each kind renders itself: a square its ground, a piece its picture, with a `<slot>` in the square's display for
   what stands on it. A piece moved is published inside the square it is on now, and its element is moved there.
-- Never an element that renders nothing, read by another that renders everything: there is no event for "the doc
-  changed", and a `MutationObserver` over the doc, with each thing telling the page it was rendered, is what a board
-  of nested things doesn't need.
+- Never an element that renders nothing, read by another that renders everything: use `<catboat-doc>`'s non-bubbling
+  `changed` event ([Page and routes](page-and-routes.md), Writing, and the line of words) instead of a
+  `MutationObserver` over the doc.
 - What each person sees is the view's to return, per `who`: a square out of sight shows only what was seen there, and
   has no children. The page shows what it is sent.
 - An agent is told apart from a person by `asks`' `agent` (1 for an agent): a game's master that sees all is an

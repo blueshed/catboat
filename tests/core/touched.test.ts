@@ -39,11 +39,8 @@ function start() {
 }
 
 /** What each doc someone has open reads now, beside what they were last told of it. */
-function behind(db: Database) {
-  const heard = db
-    .query<{ who: number; doc: string; rev: string }, []>(`select who, doc, rev from catboat_heard`)
-    .all();
-  return heard.filter(({ who, doc, rev: was }) => {
+function behind(db: Database, s: ReturnType<typeof catboat>) {
+  return s.heard().filter(({ who, doc, rev: was }) => {
     const view = `doc_${doc.split("/")[0]}`;
     const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
     const rows = there
@@ -51,7 +48,7 @@ function behind(db: Database) {
           .query<{ kind: string; key: number; fields: string }, [number, string]>(
             `select kind, key, json(fields) fields from ${view} where who = ? and doc = ?`,
           )
-          .all(who, doc)
+          .all(who as number, doc)
       : [];
     return rev(rows.reduce((sum, r) => sum + hash(name(r), r.fields), 0n)) !== was;
   });
@@ -84,7 +81,7 @@ test("a write asks again only the docs whose view reads a table it changed", () 
   expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_lists", "doc_members"]);
   // nothing written, nothing asked
   expect(asked(db, () => s.changed())).toEqual([]);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 });
 
 test("when the store's shape changes, every doc is asked again, as it may read otherwise", () => {
@@ -105,7 +102,7 @@ test("when the store's shape changes, every doc is asked again, as it may read o
   expect(asked(db, () => s.changed())).toEqual(["doc_list", "doc_words"]);
   db.run(`insert into words values ('hello')`);
   expect(asked(db, () => s.changed())).toContain("doc_words");
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 });
 
 test("after many writes, of every kind and by every hand, no doc anyone has open is behind", () => {
@@ -130,7 +127,7 @@ test("after many writes, of every kind and by every hand, no doc anyone has open
     } catch {
       // refused, or nothing changed: as a page's write may be
     }
-    expect(behind(db)).toEqual([]);
+    expect(behind(db, s)).toEqual([]);
   }
 });
 
@@ -151,7 +148,7 @@ test("a write by another connection to the store asks every open doc again, as n
     other.run(`update list set name = 'Food by hand' where id = 1`);
     other.close();
     expect(asked(db, () => s.changed())).toEqual(["doc_lists", "doc_members"]);
-    expect(behind(db)).toEqual([]);
+    expect(behind(db, s)).toEqual([]);
     // and then only what this connection writes
     expect(asked(db, () => s.changed())).toEqual([]);
     // once a write is told, another hand's write is still seen, and a write here still taken (todo 155)
@@ -160,7 +157,7 @@ test("a write by another connection to the store asks every open doc again, as n
     again.run(`update list set name = 'Food again' where id = 1`);
     again.close();
     expect(asked(db, () => s.changed())).toEqual(["doc_lists", "doc_members"]);
-    expect(behind(db)).toEqual([]);
+    expect(behind(db, s)).toEqual([]);
     expect(s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: "Food" } }).length).toBe(1);
     expect(db.query(`select name from list where id = 1`).get()).toEqual({ name: "Food" });
     db.close();
@@ -195,7 +192,7 @@ test("a view made again while its doc is open: each thing is told by what it say
     { kind: "a-heading", key: 0, fields: { text: "Notes" }, after: null },
     { kind: "a-note", key: 1, fields: { text: "one!" }, after: undefined },
   ]);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 });
 
 test("a write finds its thing by its key's index: the number its words say plainly, or the words (todo 159)", () => {
@@ -294,7 +291,7 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   const id = (db.query(`select id from item where text = 'milk'`).get() as { id: number }).id;
   // Sam, 2 in the view, said as words: one doc open, told as Root's write is
   expect(s.open("2", "list/1")).toEqual(s.read(2, "list/1"));
-  expect(db.query(`select n from catboat_heard where who = 2 and doc = 'list/1'`).get()).toEqual({ n: 2 });
+  expect(s.heard().find((h) => h.who === 2 && h.doc === "list/1")?.n).toBe(2);
   expect(s.list("2")).toEqual(s.list(2));
   expect(s.holds("2", "list/1", "milk")).toBe(true);
   expect(
@@ -305,7 +302,7 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   // closed as a number, it is closed once; as words, again, and no longer open
   s.close(2, ["list/1"]);
   s.close("2", ["list/1"]);
-  expect(db.query(`select 1 from catboat_heard where who = 2 and doc = 'list/1'`).get()).toBeNull();
+  expect(s.heard().find((h) => h.who === 2 && h.doc === "list/1")).toBeUndefined();
   // an agent's who is words, and stays so
   db.run(`insert into catboat_link (token, member, label) values (encrypt('a-token'), 1, 'claude')`);
   const agent = s.who("a-token", true)!;
@@ -365,14 +362,14 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
   expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: 3 } })).toThrow(Unchanged);
   expect(() => s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: { x: -1 } })).toThrow("off the board");
   expect(asked(db, () => s.changed())).toEqual(["doc_members"]);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 
   // deleting the last row of a real table leaves it empty, yet is a real change and fires recorder
   const gone = s.write(1, { doc: "board", kind: "a-piece", key: 1, fields: null });
   expect(gone).toContainEqual(expect.objectContaining({ doc: "board", kind: "a-piece", key: 1, fields: null }));
   expect(db.query(`select 1 from piece`).get()).toBeNull();
   expect(recorded).toHaveLength(2);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 
   // schema change before a write: drain refreshes triggers for a newly created staging table and marks reshaped
   db.run(`create table scratch (v);
@@ -437,7 +434,7 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
   expect(db.query(`select 1 from ask_fts`).get()).toBeNull();
   // a staged no-op on a regular table still throws Unchanged even when the store has an FTS5 virtual table
   expect(() => s.write(1, { doc: "scratch", kind: "an-item", key: 1, fields: { v: "a" } })).toThrow(Unchanged);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 });
 
 test("a staging table of several rows, in a store with an FTS5 table: a no-op is unchanged, a move and a note are told", () => {
@@ -489,5 +486,5 @@ test("a staging table of several rows, in a store with an FTS5 table: a no-op is
   const noted = s.write(1, { doc: "board", kind: "a-note", fields: { text: "hello" } });
   expect(noted).toContainEqual(expect.objectContaining({ kind: "a-note", fields: { text: "hello" } }));
   expect(recorded).toHaveLength(2);
-  expect(behind(db)).toEqual([]);
+  expect(behind(db, s)).toEqual([]);
 });

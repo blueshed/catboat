@@ -25,7 +25,8 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_forward: ["name", "at"],
   catboat_link: ["id", "token", "member", "label", "until"],
   catboat_account: ["issuer", "subject", "member"],
-  catboat_session: ["token", "member", "made"],
+  catboat_session: ["token", "member", "made", "used", "sid"],
+  catboat_auth: ["mode", "at", "max_age", "idle"],
   catboat_present: ["who"],
   catboat_assembly: [
     "id",
@@ -61,7 +62,9 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_invite: "trigger",
   catboat_name_member: "trigger",
   catboat_replace_member_link: "trigger",
+  catboat_rebind_member: "trigger",
   catboat_remove_member: "trigger",
+  catboat_drop_session: "trigger",
   catboat_agent_link: "trigger",
   catboat_name_link: "trigger",
   catboat_end_link: "trigger",
@@ -339,6 +342,15 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
   step("a link may have an end", () => {
     if (!has(db, "catboat_link", "until")) db.run(`alter table catboat_link add column until`);
   });
+  step("sessions track last use and public id, and store records auth mode", () => {
+    if (!has(db, "catboat_session", "used"))
+      db.run(`alter table catboat_session add column used integer not null default 0`);
+    if (!has(db, "catboat_session", "sid")) {
+      db.run(`alter table catboat_session add column sid not null default ''`);
+      db.run(`update catboat_session set sid = lower(hex(randomblob(8))), used = made where sid = ''`);
+    }
+    db.run(`create table if not exists catboat_auth (mode primary key, at integer not null) without rowid`);
+  });
   const app = typeof sql === "string" ? () => sql : sql;
   const appSql = (on: Database) => remade(said_(app(on)));
   const remake = Object.assign(
@@ -384,19 +396,32 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
       );
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
-  // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere, as a replaced link does
+  // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere and clears their account binding
   db.run(
     `delete from catboat_session where member = 1
+      and not exists (select 1 from catboat_link where member = 1 and label is null and token = encrypt(?))`,
+    [root],
+  );
+  db.run(
+    `delete from catboat_account where member = 1
       and not exists (select 1 from catboat_link where member = 1 and label is null and token = encrypt(?))`,
     [root],
   );
   // update in place so member 1's own link keeps a stable row id
   const kept = db.run(`update catboat_link set token = encrypt(?) where member = 1 and label is null`, [root]).changes;
   if (!kept) db.run(`insert into catboat_link (token, member) values (encrypt(?), 1)`, [root]);
-  // every member has a link of their own
+  // every unbound member has a link of their own (bound members in AUTH mode keep none; non-Root person links expire)
   db.run(
-    `insert into catboat_link (token, member) select encrypt(lower(hex(randomblob(16)))), id from member m
-     where not exists (select 1 from catboat_link where member = m.id and label is null)`,
+    `insert into catboat_link (token, member, until)
+     select encrypt(lower(hex(randomblob(16)))), id,
+       iif(
+         exists (select 1 from catboat_auth where mode = 'accounts') and not m.agent and m.id <> 1,
+         strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'),
+         null
+       )
+     from member m
+     where not exists (select 1 from catboat_link where member = m.id and label is null)
+       and not exists (select 1 from catboat_account where member = m.id)`,
   );
   return remake;
 }

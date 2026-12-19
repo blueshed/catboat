@@ -119,7 +119,7 @@ test("each departure can end another link before the write is published", async 
 for (const join of [false, true]) {
   test(`a departure during ${join ? "a second open" : "a delayed publish"} reaches a separate members doc`, async () => {
     let here = true;
-    const { page, s, db } = start((link) => (link === "sam" ? 2 : here ? 3 : null));
+    const { page, s } = start((link) => (link === "sam" ? 2 : here ? 3 : null));
     const sam = await page("sam");
     const fred = await page("fred");
     await sam({ open: "members" });
@@ -140,14 +140,14 @@ for (const join of [false, true]) {
     expect([left.key, left.fields.present]).toEqual([3, null]);
     expect((await sam({ open: "members" })).rev).toBe(left.rev);
     expect((await sam({ open: "note" })).rev).toBe(note.rev);
-    expect(db.query("select 1 from catboat_heard where who = 3").get()).toBeNull();
+    expect(s.heard().find((h) => h.who === 3)).toBeUndefined();
   });
 }
 
 for (const stay of [true, false]) {
   test(`a page joining a doc behind ${stay ? "gets its current top once" : "can itself be closed"}`, async () => {
     let here = true;
-    const { page, s, db } = start((link) => {
+    const { page, s } = start((link) => {
       if (link === "fred") return here ? 3 : null;
       return here || stay ? 2 : null;
     });
@@ -175,7 +175,7 @@ for (const stay of [true, false]) {
     } else {
       expect(joined).toEqual(shut);
       expect(await desk()).toEqual(shut);
-      expect(db.query("select 1 from catboat_heard where who = 2").get()).toBeNull();
+      expect(s.heard().find((h) => h.who === 2)).toBeUndefined();
     }
   });
 }

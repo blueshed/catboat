@@ -587,6 +587,7 @@ test("Stage 6 retained-code upgrade sets aside un-carriable live/waiting code, i
       unsubscribe() {},
     } as unknown as Parameters<typeof rep.s.websocket.message>[0];
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
+    rep.s.websocket.message(ws, JSON.stringify({ try: 4, seen: 1 }));
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
     rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 3 } } });
     expect(has(rep.db, "extra_tbl")).toBe(true);

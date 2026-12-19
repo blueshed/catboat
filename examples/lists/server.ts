@@ -72,5 +72,5 @@ export function lists(
     },
     websocket: s.websocket,
   });
-  return { db, server };
+  return { db, server, s };
 }

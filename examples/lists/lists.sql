@@ -91,13 +91,13 @@ create trigger share_list instead of insert on doc_list when new.kind = 'a-share
     where not exists (select 1 from doc_list where who = new.who and doc = new.doc and kind = 'the-list' and fields ->> 'mine');
   select raise(abort, 'it is shared with them already')
     from share h join member m on m.id = h.member
-    where m.name = trim(new.fields ->> 'name') and h.list = cast(substr(new.doc, 6) as integer);
+    where m.name = trim(new.fields ->> 'name') and h.list = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer);
   insert into share (list, member)
-    select cast(substr(new.doc, 6) as integer), id from member
+    select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer), id from member
     where name = trim(new.fields ->> 'name') and id is not (select member from asks where who = new.who);
 end;
 
 create trigger unshare_list instead of delete on doc_list when old.kind = 'a-share' begin
   select raise(abort, 'only its maker stops sharing a list') where not old.fields ->> 'mine';
-  delete from share where member = old.key and list = cast(substr(old.doc, 6) as integer);
+  delete from share where member = old.key and list = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer);
 end;

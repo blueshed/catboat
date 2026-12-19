@@ -395,6 +395,7 @@ button[disabled] { opacity: 0.4; }
       unsubscribe() {},
     } as unknown as Parameters<typeof srv.s.websocket.message>[0];
     srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, open: "items" }));
+    srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, seen: 1 }));
     srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, shut: 1 }));
 
     // Approve, verify live app and that seed.step.sql did NOT re-run

@@ -74,7 +74,7 @@ route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* wh
   `catboat/said` renders a refusal in `#no`, and clears it once something is written, and a notice at the page's top
   (`#said`), gone a few seconds after; `say(words)` and `notice(words)` show something there itself (Northwind
   clears `#no` on a new route).
-- A thing taken away sends `gone` (its kind and key) from its doc.
+- A thing taken away sends `gone` (its kind and key) from its doc. Each `<catboat-doc>` also dispatches a non-bubbling `changed` event after whole fills, patches, deletions, and clears (`4401` or `doc` change/removal).
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
 - While the websocket is lost, every doc's element is `:state(lost)`. When it isn't let in, every doc's element
   is `:state(out)`. In both it is `inert`, and a write is refused in words. Grey the forms too:
