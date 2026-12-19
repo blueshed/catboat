@@ -48,13 +48,22 @@ const isRef = (v: unknown): v is { kind: string; key: string | number } =>
 
 const isRefOrThing = (v: unknown): v is { kind: string; key: string | number } | Thing => isRef(v) || isThing(v);
 
+/** Whether a row's raw JSON `fields` holds at least one `{ kind, key }` reference or inline child thing. */
+export function hasRef(fields: string | null): boolean {
+  if (!fields || !fields.includes('"kind":')) return false;
+  const obj = JSON.parse(fields) as unknown;
+  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return false;
+  return Object.values(obj).some((v) => isRefOrThing(v) || (Array.isArray(v) && v.length > 0 && v.every(isRefOrThing)));
+}
+
 const MAX_DEPTH = 32;
 
 /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing once as a row
  * (so a write finds it), and a holder names the children it holds by `{ kind, key }` reference (or legacy inline
- * `{ kind, key, fields }`), resolved here from the doc's own rows (todo 250). Expansion is bounded in depth and
- * total nodes (per-call budget charged on cache hits) while unmatched or cyclic refs are dropped uniformly. */
-export function tops(things: string): Thing[] & { nested?: true } {
+ * `{ kind, key, fields }`), resolved here from the doc's own rows (todo 250). Expansion is bounded in depth (32) and
+ * total nodes (`max(rows * 32, 32_768)`, charged on cache hits). Unmatched or cyclic refs are dropped; rows cut by
+ * the depth or node limit stay at the doc's top level and log a warning. */
+export function tops(things: string, doc?: string): Thing[] & { nested?: true } {
   const all = JSON.parse(things) as Thing[];
   // a thing held or referenced says its kind as each row does: with no more of them than rows, nothing is held
   if (!holding(things, all.length)) return all;
@@ -63,15 +72,16 @@ export function tops(things: string): Thing[] & { nested?: true } {
     const n = name(t);
     if (!byName.has(n)) byName.set(n, t);
   }
-  const budget = Math.max(all.length * 8, 4096);
+  const budget = Math.max(all.length * 32, 32_768);
   const inside = new Set<string>();
   const resolved = new Map<string, Thing>();
   const sizes = new Map<string, number>();
+  const heights = new Map<string, number>();
   const visiting = new Set<string>();
   let cycles = 0;
   let expanded = 0;
   let truncated = 0;
-  const resolveRef = (ref: { kind: string; key: string | number }, depth: number): Thing | null => {
+  const resolveRef = (ref: { kind: string; key: string | number }, depth: number): [Thing, number] | null => {
     const rn = name(ref);
     const child = byName.get(rn);
     if (!child) return null;
@@ -86,13 +96,14 @@ export function tops(things: string): Thing[] & { nested?: true } {
     const hit = resolved.get(rn);
     if (hit) {
       const size = sizes.get(rn)!;
-      if (expanded + size > budget) {
+      const h = heights.get(rn)!;
+      if (depth + h >= MAX_DEPTH || expanded + size > budget) {
         truncated++;
         return null;
       }
       expanded += size;
       inside.add(rn);
-      return hit;
+      return [hit, h];
     }
     const out = resolveRow(child, depth);
     inside.add(rn);
@@ -101,58 +112,69 @@ export function tops(things: string): Thing[] & { nested?: true } {
   const resolveFields = (
     fields: Record<string, unknown> | null,
     depth: number,
-  ): [Record<string, unknown> | null, boolean] => {
-    if (!fields) return [fields, false];
+  ): [Record<string, unknown> | null, boolean, number] => {
+    if (!fields) return [fields, false, 0];
     let next: Record<string, unknown> | undefined;
+    let maxHeight = 0;
     for (const [k, v] of Object.entries(fields)) {
       if (isRef(v)) {
-        const child = resolveRef(v, depth + 1);
+        const res = resolveRef(v, depth + 1);
         next ??= { ...fields };
-        if (child) next[k] = child;
-        else delete next[k];
+        if (res) {
+          next[k] = res[0];
+          if (res[1] + 1 > maxHeight) maxHeight = res[1] + 1;
+        } else delete next[k];
       } else if (isThing(v)) {
-        const [rf, changed] = resolveFields(v.fields, depth + 1);
+        const [rf, changed, ch] = resolveFields(v.fields, depth + 1);
         if (changed) (next ??= { ...fields })[k] = { ...v, fields: rf };
+        if (ch + 1 > maxHeight) maxHeight = ch + 1;
         inside.add(name(v));
       } else if (Array.isArray(v) && v.length && v.every(isRefOrThing)) {
         const arr: Thing[] = [];
         for (const x of v as ({ kind: string; key: string | number } | Thing)[]) {
           if (isThing(x)) {
-            const [rf, changed] = resolveFields(x.fields, depth + 1);
+            const [rf, changed, ch] = resolveFields(x.fields, depth + 1);
             arr.push(changed ? { ...x, fields: rf } : x);
+            if (ch + 1 > maxHeight) maxHeight = ch + 1;
             inside.add(name(x));
           } else {
-            const child = resolveRef(x, depth + 1);
-            if (child) arr.push(child);
+            const res = resolveRef(x, depth + 1);
+            if (res) {
+              arr.push(res[0]);
+              if (res[1] + 1 > maxHeight) maxHeight = res[1] + 1;
+            }
           }
         }
         (next ??= { ...fields })[k] = arr;
       }
     }
-    return [next ?? fields, next != null];
+    return [next ?? fields, next != null, maxHeight];
   };
-  const resolveRow = (t: Thing, depth: number): Thing => {
+  const resolveRow = (t: Thing, depth: number): [Thing, number] => {
     const n = name(t);
     const before = cycles;
     const beforeTruncated = truncated;
     const start = expanded;
     expanded++;
     visiting.add(n);
-    const [fields, changed] = resolveFields(t.fields, depth);
+    const [fields, changed, height] = resolveFields(t.fields, depth);
     visiting.delete(n);
     const out = changed ? { ...t, fields } : t;
     // Do not memoize anything that encountered a cycle or truncation, or the dropped edge would be cached.
     if (cycles === before && truncated === beforeTruncated) {
       resolved.set(n, out);
       sizes.set(n, expanded - start);
+      heights.set(n, height);
     }
-    return out;
+    return [out, height];
   };
   const out: Thing[] = [];
   for (const t of all) {
     if (inside.has(name(t))) continue;
-    out.push(resolveRow(t, 0));
+    out.push(resolveRow(t, 0)[0]);
   }
+  if (truncated > 0)
+    console.warn(`doc ${doc ?? "?"}: reference expansion hit depth (${MAX_DEPTH}) or node (${budget}) limit`);
   return inside.size
     ? Object.assign(
         out.filter((t) => !inside.has(name(t))),
@@ -184,8 +206,14 @@ function flat(things: Thing[]) {
 
 /** What is to be told of a doc, kept as it was told (`before`) and read now (its rev `next`); and what is kept of it
  * now. Nothing where they read the same. */
-export function delta(before: Kept, now: string, next: string, moved?: (name: string) => boolean): [Said[], Kept] {
-  const after = tops(now);
+export function delta(
+  before: Kept,
+  now: string,
+  next: string,
+  moved?: (name: string) => boolean,
+  doc?: string,
+): [Said[], Kept] {
+  const after = tops(now, doc);
   const kept = keep(after);
   const names = after.map(name);
   // a thing is told by its kind and key, wherever it stands: when what is its own changes, or what it holds. One the doc

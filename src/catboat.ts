@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, type Fields, split } from "./attrs.ts";
-import { delta, hash, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
+import { delta, hash, hasRef, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
 import { seals } from "./seal.ts";
 import { FencedError } from "./snapshot.ts";
 import {
@@ -330,7 +330,7 @@ export function catboat(
     if (sorted(view)) rows.sort((a, b) => first(a.sort, b.sort));
     const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
     const parts = gots.map((g) => g.part);
-    const mayHold = rows.some((r) => r.fields?.includes('"kind":'));
+    const mayHold = rows.some((r) => hasRef(r.fields));
     return { gots, parts, things, rev: revOf(parts), mayHold };
   }
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
@@ -655,7 +655,7 @@ export function catboat(
       }
       const moved = [...now.keys()];
       if (!moved.length) continue;
-      if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => r.fields?.includes('"kind":')))) {
+      if (o.kept || moved.some((i) => now.get(i)!.rows.some((r) => hasRef(r.fields)))) {
         wholly.push(o);
         continue;
       }
@@ -675,12 +675,12 @@ export function catboat(
     const all = ask(view, [...parts.keys()], wholly);
     for (const o of wholly) {
       const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
-      const top = tops(now.things);
+      const top = tops(now.things, o.doc);
       if (o.kept || top.nested || now.mayHold) {
         // a doc that held another (or may hold one), kept as `delta` keeps it; one that didn't, kept by its names alone
         const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
         const p = places(o.view, o.parts, now.parts);
-        const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)));
+        const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)), o.doc);
         o.kept = kept.top || now.mayHold ? kept : undefined;
         tell(o, news, now.parts);
         continue;
@@ -853,7 +853,7 @@ export function catboat(
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && still() ? fill.now : whole(me, doc);
-    const top = tops(now.things);
+    const top = tops(now.things, doc);
     const n = (was?.n ?? 0) + 1;
     opened.set(at(me, doc), {
       who: me,
@@ -873,7 +873,7 @@ export function catboat(
   const open = (me: Who, doc: string) => join(me, doc)!.top;
 
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
-  const read = (me: Who, doc: string) => tops(whole(me, doc).things);
+  const read = (me: Who, doc: string) => tops(whole(me, doc).things, doc);
 
   function close(as: Who, docs: string[]) {
     const me = both(as)[0];
@@ -1018,7 +1018,7 @@ export function catboat(
                     for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
                     filled.set(at(me, doc), { gen, t, now });
                     el.setAttribute("rev", now.rev);
-                    el.setInnerContent(tops(now.things).map(tag).join(""), { html: true });
+                    el.setInnerContent(tops(now.things, doc).map(tag).join(""), { html: true });
                   },
                 })
                 .transform(raw);

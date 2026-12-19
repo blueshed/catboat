@@ -238,7 +238,7 @@ export abstract class Thing extends HTMLElement {
 
   /** Ask to apply RFC 6902 JSON Patch ops (including `test` preconditions) to this thing. */
   protected patch(ops: PatchOp[]) {
-    const asked: Asked = new CustomEvent("write", { detail: ops, bubbles: true });
+    const asked: Asked = new CustomEvent("patch", { detail: ops, bubbles: true });
     this.dispatchEvent(asked);
     return asked.answered ?? Promise.resolve("");
   }

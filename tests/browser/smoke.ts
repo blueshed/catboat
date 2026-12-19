@@ -383,6 +383,56 @@ async function main() {
           state.sw <= state.iw + 1,
           `lists (phone 375×812 open) overflowed horizontally: scrollWidth=${state.sw} > innerWidth=${state.iw}`,
         );
+        // Verify <the-undo> causes no vertical jump on phone and stays uncovered by #no on refusal (Finding 11, 18).
+        await waitFor(
+          async () => Boolean(await v.evaluate(`Boolean(document.querySelector("main the-list"))`)),
+          "lists the-list rendered",
+        );
+        const beforeTop = Number(
+          await v.evaluate(`document.querySelector("main the-list").getBoundingClientRect().top`),
+        );
+        await v.evaluate(`(() => {
+          const input = document.getElementById("new-item");
+          input.value = "Milk";
+          input.form.requestSubmit();
+        })()`);
+        await waitFor(
+          async () =>
+            Boolean(
+              await v.evaluate(
+                `Boolean(document.querySelector("#undo > the-undo")) && Boolean(document.querySelector("main an-item"))`,
+              ),
+            ),
+          "lists the-undo and item rendered",
+        );
+        const afterTop = Number(
+          await v.evaluate(`document.querySelector("main the-list").getBoundingClientRect().top`),
+        );
+        assert(
+          Math.abs(afterTop - beforeTop) <= 1,
+          `lists (phone 375×812) shifted vertically when <the-undo> appeared: ${beforeTop} -> ${afterTop}`,
+        );
+        await v.evaluate(`document.getElementById("list").write("an-item", null, { text: " " })`);
+        await waitFor(
+          async () => Boolean(await v.evaluate(`document.getElementById("no").textContent.trim().length > 0`)),
+          "lists refusal shown in #no",
+        );
+        const uncovered = Boolean(
+          await v.evaluate(`(() => {
+            const el = document.querySelector("#undo > the-undo");
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return hit === el || el.contains(hit);
+          })()`),
+        );
+        assert(uncovered, "lists (phone 375×812) #no covered <the-undo>");
+        await v.evaluate(
+          `document.querySelector("#undo > the-undo").shadowRoot.querySelector('[part="undo"]').click()`,
+        );
+        await waitFor(
+          async () => Boolean(await v.evaluate(`document.querySelector("main an-item") === null`)),
+          "lists item undone via button",
+        );
       },
     );
     await smokeApp(

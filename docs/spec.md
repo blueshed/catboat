@@ -126,8 +126,9 @@ order.
 
 A child nested inside a parent is declared once as a row of the doc in its own right (so a write finds it by its kind
 and key); its parent names it in its fields by reference (`{ kind, key }`, with `key` matching the child row's JSON type),
-and phase 3 fills the child's fields from that row. Any reference that matches no row (or cycles, or exceeds the expansion
-depth/node budget) is dropped. Inline `{ kind, key, fields }` children remain accepted as a query shape, and must match
+and phase 3 fills the child's fields from that row. Any reference that matches no row or cycles is dropped; expansion
+is capped at depth 32 and `max(rows × 32, 32,768)` nodes (rows cut by either limit stay at the doc's top level and log
+a warning). Inline `{ kind, key, fields }` children remain accepted as a query shape, and must match
 their row. The doc's top-level things are those with no parent in it. The JSON's text is what is compared, hashed and
 published: nothing else stands for it.
 
@@ -147,9 +148,10 @@ children render where its display has a `<slot>`. It never writes to the server 
 
 ### 6. The write
 
-A component asks for a write by a `write` event: the fields to change, an RFC 6902 `patch` array (`this.patch(ops)` /
-`doc.patch(kind, key, ops)` for `test` preconditions and exact `null` vs `remove`, addressing the thing's own stored row
-with held children as `{ kind, key }` references — edit a held child by its own kind and key), or `null` to take the thing away. Text entry
+A component asks for a write by a `write` event (fields to change, or `null` to take the thing away) or a `patch`
+event (`this.patch(ops)` / `doc.patch(kind, key, ops)` for RFC 6902 `test` preconditions and exact `null` vs `remove`,
+addressing the thing's own stored row with held children as `{ kind, key }` references — edit a held child by its own
+kind and key). Text entry
 uses native HTML `<form>` elements with `submit` and `required` (cleared with `sent()` once done). The doc's
 element it is in hears the event, and makes the message from the thing's kind, its `key`, and the doc's name. An
 add is asked of the doc's element itself (`doc.add()`), with no key. While the doc's websocket is lost or the page is shut out

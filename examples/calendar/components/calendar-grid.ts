@@ -92,8 +92,10 @@ export class CalendarGrid extends HTMLElement {
     const target = id ? document.getElementById(id) : null;
     if (!target) return;
     this.#target = target;
+    // Observe attributes on `<catboat-doc>` alone: `rev` updates once on the final message of every delta (and `inert`
+    // on close), avoiding O(N) full grid rebuilds across multi-event window switches.
     this.#observer = new MutationObserver(() => this.draw());
-    this.#observer.observe(target, { childList: true, subtree: true, attributes: true });
+    this.#observer.observe(target, { attributes: true });
     this.draw();
   }
   disconnectedCallback() {

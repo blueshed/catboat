@@ -19,7 +19,8 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 ## Before
 
 - The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
-  macOS's, and a test can pass on one alone.
+  macOS's, and a test can pass on one alone. What isn't pushed yet can be run on Linux first, in Docker
+  ([CLAUDE.md](../../../CLAUDE.md#the-tests-and-the-stores)).
 - `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` (and `feedback/archive/`) is mended or
   made a todo, and the CHANGELOG says which.
 - What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after

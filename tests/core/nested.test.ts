@@ -532,6 +532,20 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
        select 1, 'd', 'a-card', 1, '{"a":1}'`,
     );
     expect(findTwice(db)).toBe("a-card 1 is said twice in d, differently");
+    // Equal JSON values with different text encodings pass (Finding 15)
+    db.run(`drop view docs;
+      create view docs (who, doc, kind, key, fields) as
+        select 1, 'd', 'a-card', 1, '{"n":1.0,"s":"\\u00e9"}'
+        union all
+        select 1, 'd', 'a-card', 1, '{"n":1,"s":"é"}';`);
+    expect(findTwice(db)).toBeUndefined();
+    // Trail rows carrying serialized `"fields":"..."` strings are not treated as inline children (Finding 15)
+    db.run(`drop view docs;
+      create view docs (who, doc, kind, key, fields) as
+        select 1, 'trail', 'a-write', 1, '{"fields":"{\\"kind\\":\\"an-item\\",\\"key\\":1}"}'
+        union all
+        select 1, 'trail', 'an-item', 1, '{"x":2}';`);
+    expect(findTwice(db)).toBeUndefined();
     // Single-pass inline check fetches rows via doc_* view when present and via docs when absent
     db.run(`drop view docs;
       create view doc_d (who, doc, kind, key, fields) as
@@ -550,41 +564,113 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
     db.close();
   }
 
-  // Depth-21 diamond DAG stays bounded by node budget (no exponential JSON blowup)
-  const dag = Array.from({ length: 22 }, (_, i) => ({
-    kind: "a-node",
-    key: i,
-    fields: i < 21 ? { l: { kind: "a-node", key: i + 1 }, r: { kind: "a-node", key: i + 1 } } : { leaf: 1 },
-  }));
-  const t0 = performance.now();
-  const root = tops(JSON.stringify(dag));
-  expect(performance.now() - t0).toBeLessThan(100);
-  expect(JSON.stringify(root).length).toBeLessThan(1_000_000);
-  expect(root[0]!.key).toBe(0);
+  const maxDepthOf = (list: { fields: Record<string, unknown> | null }[]): number => {
+    let best = 0;
+    const walk = (node: { fields: Record<string, unknown> | null }, d: number) => {
+      if (d > best) best = d;
+      for (const v of Object.values(node.fields ?? {})) {
+        if (v && typeof v === "object" && !Array.isArray(v) && "kind" in v && "fields" in v)
+          walk(v as { fields: Record<string, unknown> | null }, d + 1);
+      }
+    };
+    for (const n of list) walk(n, 1);
+    return best;
+  };
+  const nodeCountOf = (list: { fields: Record<string, unknown> | null }[]): number => {
+    let n = 0;
+    const walk = (node: { fields: Record<string, unknown> | null }) => {
+      n++;
+      for (const v of Object.values(node.fields ?? {})) {
+        if (v && typeof v === "object" && !Array.isArray(v) && "kind" in v && "fields" in v)
+          walk(v as { fields: Record<string, unknown> | null });
+      }
+    };
+    for (const x of list) walk(x);
+    return n;
+  };
 
-  // Cyclic 20-row diamond terminates fast under node budget
-  const cycDag = Array.from({ length: 20 }, (_, i) => ({
-    kind: "a-node",
-    key: i,
-    fields: { l: { kind: "a-node", key: (i + 1) % 20 }, r: { kind: "a-node", key: (i + 1) % 20 } },
-  }));
-  const t1 = performance.now();
-  const cycRoot = tops(JSON.stringify(cycDag));
-  expect(performance.now() - t1).toBeLessThan(100);
-  expect(cycRoot.length).toBeGreaterThan(0);
-
-  // 10,000-row plain chain completes in both tops() and delta() without RangeError
-  const chain = JSON.stringify(
-    Array.from({ length: 10_000 }, (_, i) => ({
-      kind: "a-link",
-      key: i,
-      fields: i < 9_999 ? { next: { kind: "a-link", key: i + 1 } } : { leaf: 1 },
+  // Ordinary shared-subtree doc (365 meals x 40 recipes x 10 ingredients = 525 rows) expands completely uncut (Finding 1)
+  const meals = [
+    ...Array.from({ length: 120 }, (_, i) => ({ kind: "an-ing", key: i, fields: { name: `ing-${i}` } })),
+    ...Array.from({ length: 40 }, (_, r) => ({
+      kind: "a-recipe",
+      key: r,
+      fields: { items: Array.from({ length: 10 }, (_, j) => ({ kind: "an-ing", key: (r * 3 + j) % 120 })) },
     })),
-  );
-  const chainTop = tops(chain);
-  expect(chainTop.length).toBeGreaterThan(1);
-  const [said] = delta(keep(chainTop), chain, "rev1");
-  expect(said).toEqual([]);
+    ...Array.from({ length: 365 }, (_, d) => ({
+      kind: "a-meal",
+      key: d,
+      fields: { recipe: { kind: "a-recipe", key: d % 40 } },
+    })),
+  ];
+  const warns: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => warns.push(args.join(" "));
+  try {
+    const mealTop = tops(JSON.stringify(meals), "meals");
+    expect(mealTop).toHaveLength(365);
+    expect(mealTop.every((m) => Boolean(m.fields?.recipe))).toBe(true);
+    expect(warns).toEqual([]);
+
+    // Depth-21 diamond DAG stays bounded by node budget and logs doc name (no exponential blowup)
+    const dag = Array.from({ length: 22 }, (_, i) => ({
+      kind: "a-node",
+      key: i,
+      fields: i < 21 ? { l: { kind: "a-node", key: i + 1 }, r: { kind: "a-node", key: i + 1 } } : { leaf: 1 },
+    }));
+    const root = tops(JSON.stringify(dag), "dag-doc");
+    expect(nodeCountOf(root)).toBeLessThanOrEqual(32_768);
+    expect(root[0]!.key).toBe(0);
+    expect(warns.some((w) => w.includes("dag-doc"))).toBe(true);
+
+    // Cyclic 20-row diamond terminates bounded by node budget
+    const cycDag = Array.from({ length: 20 }, (_, i) => ({
+      kind: "a-node",
+      key: i,
+      fields: { l: { kind: "a-node", key: (i + 1) % 20 }, r: { kind: "a-node", key: (i + 1) % 20 } },
+    }));
+    const cycRoot = tops(JSON.stringify(cycDag), "cyc-doc");
+    expect(nodeCountOf(cycRoot)).toBeLessThanOrEqual(32_768);
+    expect(cycRoot.length).toBeGreaterThan(0);
+
+    // 40-reply thread stays <= 32 deep in BOTH root-first and leaf-first order (Finding 6)
+    const rootFirst = Array.from({ length: 40 }, (_, i) => ({
+      kind: "a-reply",
+      key: i,
+      fields: i < 39 ? { next: { kind: "a-reply", key: i + 1 } } : { leaf: 1 },
+    }));
+    const leafFirst = [...rootFirst].reverse();
+    const rfTop = tops(JSON.stringify(rootFirst), "rf");
+    const lfTop = tops(JSON.stringify(leafFirst), "lf");
+    expect(maxDepthOf(rfTop)).toBe(32);
+    expect(maxDepthOf(lfTop)).toBe(32);
+    expect(rfTop.length).toBe(2);
+    expect(lfTop.length).toBe(2);
+
+    // 10,000-row plain chain completes in both tops() and delta() without RangeError
+    const chain = JSON.stringify(
+      Array.from({ length: 10_000 }, (_, i) => ({
+        kind: "a-link",
+        key: i,
+        fields: i < 9_999 ? { next: { kind: "a-link", key: i + 1 } } : { leaf: 1 },
+      })),
+    );
+    const chainTop = tops(chain, "chain");
+    expect(maxDepthOf(chainTop)).toBe(32);
+    expect(chainTop.length).toBe(Math.ceil(10_000 / 32));
+    const [said] = delta(keep(chainTop), chain, "rev1", undefined, "chain");
+    expect(said).toEqual([]);
+  } finally {
+    console.warn = origWarn;
+  }
+
+  // hasRef distinguishes real refs from plain "kind" fields or non-object JSON (Finding 16)
+  const { hasRef } = await import("../../src/delta.ts");
+  expect(hasRef(null)).toBe(false);
+  expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);
+  expect(hasRef('["kind"]')).toBe(false);
+  expect(hasRef('{"item":{"kind":"an-item","key":1}}')).toBe(true);
+  expect(hasRef('{"items":[{"kind":"an-item","key":1}]}')).toBe(true);
 
   // All-unmatched array refs and self-cyclic array refs become []
   const kept = tops(

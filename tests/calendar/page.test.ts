@@ -139,7 +139,10 @@ test("month grid, week time grid, navigation, search/calendar filter, and agenda
 
   // Switch to Agenda and page forward/backward with keyset cursor state.
   modeBtns[2]!.click();
-  await until(() => win().getAttribute("data-mode") === "agenda", "agenda mode");
+  await until(
+    () => win().getAttribute("data-mode") === "agenda" && grid.hidden && all("#win > an-event").length === 25,
+    "agenda mode",
+  );
   await drawn();
   expect(grid.hidden).toBe(true);
   expect(part(win(), "cursor").textContent).toBe("First page");
@@ -221,7 +224,13 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   const win = () => $("#win > the-window");
   const grid = $("#grid");
   [...win().shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="mode"]`)][0]!.click();
-  await until(() => win().getAttribute("data-mode") === "month", "back to month mode");
+  await until(
+    () =>
+      win().getAttribute("data-mode") === "month" &&
+      !grid.hidden &&
+      Boolean(grid.shadowRoot!.querySelector('[data-day="2027-01-31"]')),
+    "back to month mode",
+  );
   await drawn();
 
   // Open quick-create dialog via `+ New event` button and Cancel, then via clicking an empty month cell.

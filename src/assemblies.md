@@ -40,7 +40,7 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
 - `an-item.js`: a web component: a native browser ES module, run once. It imports from catboat
   (`import { Thing, define, template } from "catboat/thing"`, `import { route } from "catboat/route"`, `import { say, notice } from "catboat/said"`: `say` puts
   words on the page's line, a refusal, and `notice` says them at the page's top, for a few seconds; `import { qr } from
-"catboat/qr"`; there is no global `catboat`) and from sibling scripts (`import { Fields } from "./fields.js"`,
+"catboat/qr"`, `import { diffPatch, guardedPatch } from "catboat/patch"`; there is no global `catboat`) and from sibling scripts (`import { Fields } from "./fields.js"`,
   including default imports, namespace imports, `export default`, and re-exports). Relative imports resolve across
   assemblies in the same app version. A script that needs another to have run imports it (`import "./workings.js"`).
   One left importing what isn't there, a missing export, or in a circle fails on the copy. A kind of thing is rendered
@@ -68,7 +68,7 @@ hidden from you would be lost.
 
 A parent thing can nest children, and its element renders theirs: a field that is a child reference (`kind`, `key`) or a
 list of them is resolved from that child's own row in the doc and rendered as children, in order; any other object or
-list (or an unmatched reference) is an attribute of its JSON text. In SQL, a parent builds references with
+list is an attribute of its JSON text, while an unmatched or cyclic reference is dropped. In SQL, a parent builds references with
 `json_object('kind', 'an-item', 'key', i.id)` inside `json_group_array`, wrapped in `json(…)` when it comes from a
 subquery. Every child thing is declared once as a row of the doc of its own, so a write finds it; the page shows at its
 top level only things no parent nests. (Legacy inline `fields` are still accepted, and must match the child's own row

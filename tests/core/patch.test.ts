@@ -375,6 +375,9 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
     ).toBe("");
     await until(() => el.getAttribute("data-status") === "open", "status patched");
     expect(await el.patchSelf([{ op: "test", path: "/status", value: "done" }])).toBe("it changed since you read it");
+    // Finding 12: Thing.patch(null) dispatches dedicated "patch" event and never deletes via "write".
+    expect(await el.patchSelf(null as unknown as PatchOp[])).toBe("a patch is an array of operations");
+    expect(s.read(1, "notes").some((x) => x.key === 1)).toBe(true);
   } finally {
     await leave();
   }
@@ -418,7 +421,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   const bomb: PatchOp[] = Array.from({ length: 20 }, (_, i) => ({ op: "copy", from: "", path: `/c${i}` }));
   expect(() => applyPatch({ x: "a".repeat(128), n: 1, b: true, u: null }, bomb)).toThrow(PatchError);
   expect(() => applyPatch({ x: "a".repeat(600_000) }, [{ op: "copy", from: "/x", path: "/y" }])).toThrow(
-    "patch result is too large",
+    "patch result is too large (max 1 MiB)",
   );
   // Direct applyPatch rejects descendant move even without validatePatch.
   expect(() => applyPatch({ arr: [{ x: 1 }, { x: 2 }] }, [{ op: "move", from: "/arr/0", path: "/arr/0/x" }])).toThrow(
@@ -509,13 +512,46 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
     properties: { op: { enum: ["add", "remove", "replace", "move", "copy", "test"] } },
   });
 
-  // Findings 3 & 13b: op count, value depth, and cumulative copy/remove budget are capped.
+  // Findings 3, 4, 13 & 14: op count, unified depth (not test), deepening move/copy, missing from, zero-clone move,
+  // and no leaked open doc on bad edit_thing shape (Finding 5).
   expect(() =>
     validatePatch(Array.from({ length: 257 }, () => ({ op: "test", path: "/status", value: "open" }))),
-  ).toThrow("a patch has too many operations");
+  ).toThrow("a patch has at most 256 operations");
+  expect(() => validatePatch([{ op: "move", path: "/a" }])).toThrow("patch move needs a from path");
+  expect(() => validatePatch([{ op: "copy", path: "/a" }])).toThrow("patch copy needs a from path");
   let deep: unknown = 1;
   for (let i = 0; i < 34; i++) deep = { next: deep };
-  expect(() => validatePatch([{ op: "add", path: "/deep", value: deep }])).toThrow("patch value is nested too deeply");
+  expect(() => validatePatch([{ op: "add", path: "/deep", value: deep }])).toThrow(
+    "value is nested too deeply (max depth 32)",
+  );
+  // test op is uncapped; fields writes enforce the same depth cap (Finding 13).
+  expect(() => validatePatch([{ op: "test", path: "/deep", value: deep }])).not.toThrow();
+  expect(() => s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { deep } })).toThrow(
+    "value is nested too deeply (max depth 32)",
+  );
+  // Deepening move/copy cannot exceed depth 32 (Finding 13).
+  let depth20: unknown = 1;
+  for (let i = 0; i < 20; i++) depth20 = { n: depth20 };
+  const holder: Record<string, unknown> = { x: 1 };
+  const deepTarget = Array.from({ length: 15 }, () => "d").join("/");
+  let cur = holder;
+  for (let i = 0; i < 15; i++) {
+    const next: Record<string, unknown> = {};
+    cur.d = next;
+    cur = next;
+  }
+  holder.src = depth20;
+  expect(() => applyPatch(holder, [{ op: "move", from: "/src", path: `/${deepTarget}/end` }])).toThrow(
+    "value is nested too deeply (max depth 32)",
+  );
+  expect(() => applyPatch(holder, [{ op: "copy", from: "/src", path: `/${deepTarget}/end` }])).toThrow(
+    "value is nested too deeply (max depth 32)",
+  );
+  // Missing parent names stored-row / reference semantics (Finding 14).
+  expect(() =>
+    applyPatch({ items: [{ kind: "an-item", key: 1 }] }, [{ op: "replace", path: "/items/0/fields/text", value: "x" }]),
+  ).toThrow("held children as { kind, key } references");
+  // Repeated copy/remove stays bounded by cumulative 1 MiB budget (Finding 3).
   expect(() =>
     applyPatch({ big: "x".repeat(350_000) }, [
       { op: "copy", from: "/big", path: "/c1" },
@@ -524,7 +560,21 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
       { op: "remove", path: "/c2" },
       { op: "copy", from: "/big", path: "/c3" },
     ]),
-  ).toThrow("patch result is too large");
+  ).toThrow("patch result is too large (max 1 MiB)");
+  // 15 self-copies + 240 moves run fast without cloning on move (Finding 4).
+  const moveOps: PatchOp[] = [
+    { op: "add", path: "/a", value: [{}, {}, {}, {}, {}, {}, {}, {}] },
+    ...Array.from({ length: 15 }, () => ({ op: "copy" as const, from: "/a", path: "/a/-" })),
+    ...Array.from({ length: 240 }, (_, i) => ({
+      op: "move" as const,
+      from: i % 2 === 0 ? "/a" : "/b",
+      path: i % 2 === 0 ? "/b" : "/a",
+    })),
+  ];
+  expect(validatePatch(moveOps)).toHaveLength(256);
+  expect(applyPatch({}, moveOps)).toBeDefined();
+  // Bad edit_thing shape never leaks an open doc refcount (Finding 5).
+  expect(s.heard()).toEqual([]);
 
   // Pure test-only patch skips UPDATE -> Unchanged and no spurious trail row.
   const trailBefore = db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;

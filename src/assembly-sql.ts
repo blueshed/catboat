@@ -8,6 +8,7 @@ import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
+import { deepEqual } from "./patch.ts";
 import { plain, seals } from "./seal.ts";
 import { begins, past, remade, remadeHead, statementKind, statements, unquote } from "./sql.ts";
 import { viewIn } from "./store.ts";
@@ -124,16 +125,26 @@ export function findTwice(on: Database, redact = false) {
     .query<{ who: string | number; doc: string; kind: string; key: string | number; dup: number; inline: number }, []>(
       `select who, doc, kind, key,
               count(distinct coalesce(json(fields), 'null')) > 1 as dup,
-              max(json(fields) like '%"fields":%') as inline
+              max(json(fields) like '%"fields":{%' or json(fields) like '%"fields":null%') as inline
        from docs
        group by who, doc, kind, key
        having dup or inline`,
     )
     .all();
-  const dup = hits.find((h) => h.dup);
-  if (dup) return format(dup.doc, dup.kind, dup.key);
+  for (const h of hits) {
+    if (!h.dup) continue;
+    const view = viewIn(on, h.doc);
+    const table = view ? `"${view}"` : "docs";
+    const vals = on
+      .query<{ fields: string | null }, [string | number, string, string, string | number]>(
+        `select '' || json(fields) fields from ${table} where who = ? and doc = ? and kind = ? and key = ?`,
+      )
+      .all(h.who, h.doc, h.kind, h.key)
+      .map((r) => (r.fields ? (JSON.parse(r.fields) as unknown) : null));
+    if (vals.slice(1).some((v) => !deepEqual(vals[0], v))) return format(h.doc, h.kind, h.key);
+  }
   const inlineDocs = new Map<string, [string | number, string]>();
-  for (const h of hits) inlineDocs.set(JSON.stringify([h.who, h.doc]), [h.who, h.doc]);
+  for (const h of hits) if (h.inline) inlineDocs.set(JSON.stringify([h.who, h.doc]), [h.who, h.doc]);
   for (const [who, doc] of inlineDocs.values()) {
     const view = viewIn(on, doc);
     const table = view ? `"${view}"` : "docs";

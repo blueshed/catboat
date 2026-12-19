@@ -13,7 +13,7 @@ In catboat's repository, shown working in `examples/northwind/index.html`, `exam
 ## The page
 
 Grown from blank, the page is what `home-page.js` renders inside `<home-page>` (with `display: contents`), and
-`<catboat-doc>`, `<the-members>`, `#no` and `page.css` are there already: no `index.html`, no script of its own, and
+`<catboat-doc>`, `<the-members>`, `<the-undo>` (`#undo`), `#no` and `page.css` are there already: no `index.html`, no script of its own, and
 no `@import`. What follows is that page's body.
 
 The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
@@ -98,7 +98,7 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
   it has a non-empty `doc`, and treats `main:has(catboat-doc[doc]:not([doc=""]))` as an open detail pane
   on a phone (hiding `nav`, showing `.back`, and sticking `main > :is(input, form):first-of-type` to the foot).
 - A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
-  corner at top right (`#assemblies-btn`, `#trail-btn`): leave it room.
+  corner at top right (`#undo`, `#assemblies-btn`, `#trail-btn`): leave it room.
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
   `42rem`.
 - Let each column lay out its rows by its own width: `container-type: inline-size` on it, and

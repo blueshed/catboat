@@ -169,8 +169,8 @@ an-item::part(toggle) {
   }
 }
 
-/* Undo/redo controls sit at the top right while the member has history; leave top breathing room so rows stay clear. */
-body:has(> #undo > the-undo) {
+/* Always reserve top-right undo space when #undo is present so the first tick never shifts rows; keep #no below it on narrow screens. */
+body:has(> #undo) {
   padding-block-start: calc(3.25rem + env(safe-area-inset-top, 0px));
 }
 body > #undo > the-undo {
@@ -178,4 +178,9 @@ body > #undo > the-undo {
   inset-block-start: calc(0.75rem + env(safe-area-inset-top, 0px));
   inset-inline-end: max(1rem, env(safe-area-inset-right, 0px));
   z-index: 9;
+}
+@media (max-width: 42rem) {
+  body:has(> #undo):has(main catboat-doc[doc]:not([doc=""])) #no {
+    top: calc(3.25rem + env(safe-area-inset-top, 0px));
+  }
 }

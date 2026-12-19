@@ -38,7 +38,7 @@ const fields = { type: "object", description: "the thing's fields" };
 const patch = {
   type: "array",
   description:
-    "RFC 6902 JSON Patch ops (add, remove, replace, move, copy, test) for atomic preconditions and exact null vs remove",
+    "RFC 6902 JSON Patch ops (add, remove, replace, move, copy, test; max 256 ops, depth 32, 1 MiB copy limit) applied to the thing's own stored fields (held children are { kind, key } references; edit them by their own kind and key)",
   items: {
     type: "object",
     properties: {
@@ -295,8 +295,6 @@ export function mcp(
     if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(a.doc)))
       throw new Error(`no doc called ${a.doc}: see list_docs`);
     if (name === "read_doc") return s.read(me, a.doc);
-    // the doc is open for the length of the write, so it answers what changed in it
-    const things = s.open(me, a.doc);
     let msg: Write;
     if (name === "edit_thing") {
       const hasFields = Object.hasOwn(a, "fields");
@@ -316,6 +314,8 @@ export function mcp(
     } else {
       msg = Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write;
     }
+    // the doc is open for the length of the write, so it answers what changed in it
+    const things = s.open(me, a.doc);
     try {
       return (await s.writeAsync(me, msg, undefined, () => s.who(link, true) === me))
         .filter((t) => t.who === me && t.doc === a.doc)

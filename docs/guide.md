@@ -78,8 +78,9 @@ only its table, is deferred (`docs/deferred.md`, A, 12).
 
 A parent row names each child it holds by `{ kind, key }` reference (matching the child row's key type), and the child
 is declared once as a row of the doc in its own right so writes stay flat by `(doc, kind, key)`. Phase 3 (`tops()`)
-resolves references from the doc's rows (with depth/node caps so shared or cyclic links stay bounded; unmatched
-references are dropped), and the filled children render inside the parent's `<slot>`. Legacy inline
+resolves references from the doc's rows (with depth 32 and `max(rows × 32, 32,768)` node caps; unmatched or cyclic
+references are dropped, while rows cut by either limit stand at the top level and log a warning), and the filled children
+render inside the parent's `<slot>`. Legacy inline
 `{ kind, key, fields }` children remain accepted and must match their row. Moving a child between a
 parent and the doc's top level moves the existing DOM element in place, and editing a nested child sends
 only that thing (`held: 1`) without re-sending its parent. A new top-level thing says what it comes `after`
@@ -608,15 +609,9 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 
 `catboat/patch` provides pure, zero-dependency RFC 6902 validation and atomic application (`validatePatch`,
 `applyPatch`, `diffPatch`, `guardedPatch`, `PatchError`, `parsePointer`, `escapePointer`, `deepEqual`) shared by
-`catboat/store`, `catboat/mcp`, `catboat/trail`, and browser elements.
-
-- An edit sends either `fields` (merged with `json_patch`) or `patch` (an array of `add`, `remove`, `replace`, `move`,
-  `copy`, or `test` ops), never both — from a component (`this.patch(ops)`), `<catboat-doc>.patch(kind, key, ops)`,
-  WebSocket `/live`, `DocStore.write()`, or MCP `edit_thing`.
-- A patch applies to the thing's own **stored row** fields (where held children are `{ kind, key }` references, not
-  filled-in children). Edit a held child by its own `kind` and `key`.
-- Failed `test` ops refuse with `"it changed since you read it"` without writing anything; `replace` with `null` stays
-  distinct from `remove`. Ops are capped at 256 per patch, value nesting at 32, and cumulative `copy` size at 1 MiB.
+`catboat/store`, `catboat/mcp`, `catboat/trail`, and browser elements. An edit sends either `fields` or `patch` (never
+both) via `this.patch(ops)`, `<catboat-doc>.patch(kind, key, ops)`, WebSocket `/live`, `DocStore.write()`, or MCP
+`edit_thing`; see [spec.md](spec.md#8-the-query-again) for stored-row semantics, refusals, and caps.
 
 ## Undo and redo
 
@@ -679,7 +674,7 @@ Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan`, `c
   wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and `main.ts` starting `Bun.serve`;
   `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`) and `page.ts` importing
   each web component from `components/`. A component renders in shadow DOM, names its parts for `::part()`, and never
-  writes directly — it dispatches `write` (fields to change, or `null` to delete) to the enclosing `<catboat-doc>`.
+  writes directly — it dispatches `write` (fields to change, or `null` to delete) or `patch` (RFC 6902 ops) to the enclosing `<catboat-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
   assemblies written through the MCP endpoint, ours in `examples/assemblies/` (including apps of two pages, each a web
   component, and ES-module components importing each other by name, as `examples/assemblies/northwind.ts` does).

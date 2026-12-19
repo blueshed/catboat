@@ -13,13 +13,13 @@ const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 const OPS = new Set(["add", "remove", "replace", "move", "copy", "test"]);
 const INDEX = /^(0|[1-9][0-9]*)$/;
 const MAX_PATCH_OPS = 256;
-const MAX_PATCH_DEPTH = 32;
+export const MAX_VALUE_DEPTH = 32;
 
-function checkDepth(v: unknown, depth: number): void {
-  if (depth > MAX_PATCH_DEPTH) throw new Error("patch value is nested too deeply");
+export function checkDepth(v: unknown, depth = 0, Err: new (m: string) => Error = Error): void {
+  if (depth > MAX_VALUE_DEPTH) throw new Err(`value is nested too deeply (max depth ${MAX_VALUE_DEPTH})`);
   if (v === null || typeof v !== "object") return;
-  if (Array.isArray(v)) for (const x of v) checkDepth(x, depth + 1);
-  else for (const x of Object.values(v)) checkDepth(x, depth + 1);
+  if (Array.isArray(v)) for (const x of v) checkDepth(x, depth + 1, Err);
+  else for (const x of Object.values(v)) checkDepth(x, depth + 1, Err);
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
@@ -59,19 +59,20 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 /** Validate an untrusted RFC 6902 patch array, throwing plain `Error` for programmer/syntax errors. */
 export function validatePatch(ops: unknown): PatchOp[] {
   if (!Array.isArray(ops)) throw new Error("a patch is an array of operations");
-  if (ops.length > MAX_PATCH_OPS) throw new Error("a patch has too many operations");
+  if (ops.length > MAX_PATCH_OPS) throw new Error(`a patch has at most ${MAX_PATCH_OPS} operations`);
   for (const raw of ops) {
     if (!isPlainObject(raw) || typeof raw.op !== "string" || !OPS.has(raw.op))
       throw new Error("each patch operation names add, remove, replace, move, copy, or test");
-    parsePointer(raw.path as string);
+    const segs = parsePointer(raw.path as string);
     const op = raw.op;
     if (op === "add" || op === "replace" || op === "test") {
       if (!("value" in raw) || raw.value === undefined) throw new Error(`patch ${op} needs a value`);
-      checkDepth(raw.value, 0);
+      if (op !== "test") checkDepth(raw.value, segs.length);
     }
     if (op === "move" || op === "copy") {
-      parsePointer(raw.from as string);
-      if (op === "move" && (raw.path as string).startsWith(`${raw.from as string}/`))
+      if (typeof raw.from !== "string") throw new Error(`patch ${op} needs a from path`);
+      parsePointer(raw.from);
+      if (op === "move" && (raw.path as string).startsWith(`${raw.from}/`))
         throw new Error("a move cannot target inside its own path");
     }
   }
@@ -86,15 +87,18 @@ function arrayIndex(seg: string, length: number, allowEnd: boolean): number {
   return n;
 }
 
+const NO_PARENT =
+  "patch path parent does not exist (patches address the thing's own fields, with held children as { kind, key } references)";
+
 function resolveParent(root: unknown, segs: string[]): { parent: unknown; key: string } {
   let cur = root;
   for (let i = 0; i < segs.length - 1; i++) {
     const seg = segs[i]!;
     if (Array.isArray(cur)) cur = cur[arrayIndex(seg, cur.length, false)];
     else if (isPlainObject(cur) && Object.hasOwn(cur, seg)) cur = cur[seg];
-    else throw new PatchError("patch path parent does not exist");
+    else throw new PatchError(NO_PARENT);
   }
-  if (cur === null || typeof cur !== "object") throw new PatchError("patch path parent does not exist");
+  if (cur === null || typeof cur !== "object") throw new PatchError(NO_PARENT);
   return { parent: cur, key: segs.at(-1)! };
 }
 
@@ -113,27 +117,30 @@ function getAt(root: unknown, segs: string[]): { exists: boolean; value: unknown
   return { exists: true, value: cur };
 }
 
-function addAt(root: Record<string, unknown>, segs: string[], value: unknown): Record<string, unknown> {
+function addAt(root: Record<string, unknown>, segs: string[], value: unknown, clone = true): Record<string, unknown> {
+  const put = () => (clone ? structuredClone(value) : value);
   if (!segs.length) {
     if (!isPlainObject(value)) throw new PatchError("patch root must be an object");
-    return structuredClone(value);
+    return put() as Record<string, unknown>;
   }
   const { parent, key } = resolveParent(root, segs);
-  if (Array.isArray(parent)) parent.splice(arrayIndex(key, parent.length, true), 0, structuredClone(value));
-  else (parent as Record<string, unknown>)[key] = structuredClone(value);
+  if (Array.isArray(parent)) parent.splice(arrayIndex(key, parent.length, true), 0, put());
+  else (parent as Record<string, unknown>)[key] = put();
   return root;
 }
 
-function removeAt(root: Record<string, unknown>, segs: string[]): Record<string, unknown> {
+function removeAt(root: Record<string, unknown>, segs: string[]): [Record<string, unknown>, unknown] {
   if (!segs.length) throw new PatchError("cannot remove the root fields");
   const { parent, key } = resolveParent(root, segs);
-  if (Array.isArray(parent)) parent.splice(arrayIndex(key, parent.length, false), 1);
-  else {
-    const obj = parent as Record<string, unknown>;
-    if (!Object.hasOwn(obj, key)) throw new PatchError("patch path does not exist");
-    delete obj[key];
+  if (Array.isArray(parent)) {
+    const [removed] = (parent as unknown[]).splice(arrayIndex(key, parent.length, false), 1);
+    return [root, removed];
   }
-  return root;
+  const obj = parent as Record<string, unknown>;
+  if (!Object.hasOwn(obj, key)) throw new PatchError("patch path does not exist");
+  const removed = obj[key];
+  delete obj[key];
+  return [root, removed];
 }
 
 const MAX_PATCH_BYTES = 1_048_576;
@@ -149,10 +156,17 @@ function measure(v: unknown, left: number): number {
   return rem;
 }
 
+/** Approximate serialized JSON size of `v`, returning `limit + 1` as soon as it exceeds `limit`. */
+const sizeOf = (v: unknown, limit = MAX_PATCH_BYTES) => {
+  const left = measure(v, limit);
+  return left < 0 ? limit + 1 : limit - left;
+};
+
 /** Atomically apply RFC 6902 patch ops to a cloned object, throwing `PatchError` on failed `test` or bad targets. */
 export function applyPatch(doc: Record<string, unknown>, ops: PatchOp[]): Record<string, unknown> {
   let root = structuredClone(doc);
   let copyBudget = MAX_PATCH_BYTES;
+  let rootBytes = -1;
   for (const step of ops) {
     const segs = parsePointer(step.path);
     switch (step.op) {
@@ -163,10 +177,14 @@ export function applyPatch(doc: Record<string, unknown>, ops: PatchOp[]): Record
       }
       case "add":
         root = addAt(root, segs, step.value);
+        rootBytes = -1;
         break;
-      case "remove":
-        root = removeAt(root, segs);
+      case "remove": {
+        const [nextRoot, removed] = removeAt(root, segs);
+        root = nextRoot;
+        if (rootBytes >= 0) rootBytes = Math.max(0, rootBytes - sizeOf(removed, rootBytes));
         break;
+      }
       case "replace":
         if (!segs.length) {
           if (!isPlainObject(step.value)) throw new PatchError("patch root must be an object");
@@ -180,14 +198,19 @@ export function applyPatch(doc: Record<string, unknown>, ops: PatchOp[]): Record
             obj[key] = structuredClone(step.value);
           }
         }
+        rootBytes = -1;
         break;
       case "copy": {
-        const found = getAt(root, parsePointer(step.from));
+        const fromSegs = parsePointer(step.from);
+        const found = getAt(root, fromSegs);
         if (!found.exists) throw new PatchError("patch source path does not exist");
-        const afterTotal = measure(root, MAX_PATCH_BYTES);
-        copyBudget = measure(found.value, copyBudget);
-        if (afterTotal < 0 || copyBudget < 0 || measure(found.value, afterTotal) < 0)
-          throw new PatchError("patch result is too large");
+        if (segs.length > fromSegs.length) checkDepth(found.value, segs.length, PatchError);
+        if (rootBytes < 0) rootBytes = sizeOf(root);
+        const cap = Math.min(copyBudget, Math.max(0, MAX_PATCH_BYTES - rootBytes));
+        const copied = sizeOf(found.value, cap);
+        if (copied > cap) throw new PatchError("patch result is too large (max 1 MiB)");
+        copyBudget -= copied;
+        rootBytes += copied;
         root = addAt(root, segs, found.value);
         break;
       }
@@ -197,8 +220,9 @@ export function applyPatch(doc: Record<string, unknown>, ops: PatchOp[]): Record
         if (!found.exists) throw new PatchError("patch source path does not exist");
         if (step.from === step.path) continue;
         if (step.path.startsWith(`${step.from}/`)) throw new PatchError("a move cannot target inside its own path");
-        root = removeAt(root, fromSegs);
-        root = addAt(root, segs, found.value);
+        if (segs.length > fromSegs.length) checkDepth(found.value, segs.length, PatchError);
+        [root] = removeAt(root, fromSegs);
+        root = addAt(root, segs, found.value, false);
         break;
       }
     }

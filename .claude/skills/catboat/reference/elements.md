@@ -20,8 +20,7 @@ Each kind is an element of its name, made from `Thing`. Its display is a shadow 
 `[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes. Name each kind
 for what it means rather than how it looks (`a-need`, `a-song`, `a-happening`, not `a-point` or `a-box`), and keep
 visual classes, colours and widths out of a thing's fields. Write a short comment beside the class saying what it means
-and when to choose it; styling lives in the app's or assembly's stylesheet via `::part()` (`patterns.md`,
-`page-and-routes.md`):
+and when to choose it; styling lives in the app's or assembly's stylesheet via `::part()` (`patterns`, `page`):
 
 ```js
 import { define, template, Thing } from "catboat/thing";
@@ -103,8 +102,8 @@ define("a-sum", ASum);
 - `icon(PERSON, part, label)` and `icon(AGENT, …)` render person/agent icons. `CLIP` is a paperclip for files, `COPY` two sheets for copy buttons.
 - `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
   to be scanned from the screen or printed.
-- `<the-undo>` (`catboat/the-undo`) renders Undo/Redo buttons for `<catboat-doc doc="undo">` (hidden while both stacks
-  are empty) and binds Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside editable inputs.
+- `<the-undo>` (`catboat/the-undo`) renders Undo/Redo for `<catboat-doc doc="undo">` (only while history exists) and
+  binds Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, and Ctrl+Y outside text inputs.
 
 ## What the person may do
 

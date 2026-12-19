@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import { both, type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
 import { forward } from "./forward.ts";
 import type { SQL } from "./members.ts";
-import { deepEqual, diffPatch, guardedPatch, parsePointer, type PatchOp } from "./patch.ts";
+import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import { remade } from "./sql.ts";
 import {
   applyWithHooks,
@@ -52,25 +52,73 @@ function checkMax(max: number) {
   return max;
 }
 
-/** Whether `view` has an `instead of <event>` trigger that may handle `kind` (header checked before `begin`). */
-function canReverse(on: Database, view: string, event: "insert" | "update" | "delete", kind: string): boolean {
-  const triggers = on
-    .query<{ sql: string }, [string]>(
-      `select sql from sqlite_master where type = 'trigger' and tbl_name = ? and sql is not null`,
-    )
-    .all(view);
-  const re = new RegExp(`\\binstead\\s+of\\s+${event}\\b`, "i");
-  for (const { sql } of triggers) {
-    const head = sql.split(/\bbegin\b/i)[0]!;
-    if (!re.test(head)) continue;
-    const mentions = [...head.matchAll(/\b(?:new|old)\.kind\s*(?:=\s*'([^']*)'|in\s*\(([^)]*)\))/gi)];
-    if (!mentions.length) return true;
-    for (const m of mentions) {
-      if (m[1] === kind) return true;
-      if (m[2] && [...m[2].matchAll(/'([^']*)'/g)].some((x) => x[1] === kind)) return true;
-    }
+class SpentError extends No {}
+
+/** Probe whether deleting `(doc, kind, key)` works and removes the row, then roll back via savepoint. */
+function probeReverseDelete(
+  on: Database,
+  view: string,
+  me: Who,
+  doc: string,
+  kind: string,
+  key: string | number,
+): boolean {
+  on.run(`savepoint catboat_undo_probe`);
+  try {
+    const delta = applyWrite(on, view, me, { doc, kind, key, fields: null });
+    return delta > 0 && !readRow(on, view, me, doc, kind, key);
+  } catch {
+    return false;
+  } finally {
+    on.run(`rollback to catboat_undo_probe`);
+    on.run(`release catboat_undo_probe`);
   }
-  return false;
+}
+
+/** Probe whether re-inserting `(doc, kind, fieldsJson)` creates exactly one row of `kind`, then roll back. */
+function probeReverseInsert(
+  on: Database,
+  view: string,
+  me: Who,
+  doc: string,
+  kind: string,
+  fieldsJson: string | null,
+): boolean {
+  const before = new Set(allKeys(on, view, me, doc, kind).map(String));
+  on.run(`savepoint catboat_undo_probe`);
+  try {
+    const delta = applyWrite(on, view, me, { doc, kind, fields: parseFields(fieldsJson) });
+    if (delta === 0) return false;
+    return allKeys(on, view, me, doc, kind).filter((k) => !before.has(String(k))).length === 1;
+  } catch {
+    return false;
+  } finally {
+    on.run(`rollback to catboat_undo_probe`);
+    on.run(`release catboat_undo_probe`);
+  }
+}
+
+/** Spend other members' steps on a removed key and any non-remove steps in `doc` whose row disappeared (cascades). */
+function spendRemoved(on: Database, view: string, who: string, doc: string, kind: string, key: string | number) {
+  const keys = both(key);
+  on.run(`delete from catboat_undo where who <> ? and doc = ? and kind = ? and key in (?, ?)`, [
+    who,
+    doc,
+    kind,
+    ...keys,
+  ]);
+  const rows = on
+    .query<
+      { id: number; who: string; kind: string; key: string | number },
+      [string, string, string, string | number, string]
+    >(
+      `select id, who, kind, key from catboat_undo
+       where doc = ? and op <> 'remove' and not (who = ? and kind = ? and key in (?, ?))`,
+    )
+    .all(doc, who, kind, ...keys);
+  for (const r of rows) {
+    if (!readRow(on, view, r.who, doc, r.kind, r.key)) on.run(`delete from catboat_undo where id = ?`, [r.id]);
+  }
 }
 
 const whoKey = (me: Who) => String(both(me)[0]);
@@ -97,6 +145,25 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   const skipped = new Set([...DEFAULT_SKIP, ...(options.skip ?? [])]);
   optionsByServer.set(s, { max, skip: skipped });
 
+  const dropIds = (ids: number[], on: Database) => {
+    if (!ids.length) return;
+    const marks = ids.map(() => "?").join(",");
+    if (isLocalDocStore(s.store)) {
+      on.run(`delete from catboat_undo where id in (${marks})`, ids);
+      queueMicrotask(() => s.changed());
+    } else {
+      const cleanup = () => {
+        if (pendingDrops.get(s) === drop) pendingDrops.delete(s);
+      };
+      const drop: Promise<void> = s.store
+        .mutate((db) => {
+          db.run(`delete from catboat_undo where id in (${marks})`, ids);
+        })
+        .then(cleanup, cleanup);
+      pendingDrops.set(s, drop);
+    }
+  };
+
   const undoAround: Around = (me, w, run, on) => {
     if (w.doc !== "undo") return run();
     const who = whoKey(me);
@@ -105,65 +172,89 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const step = (w.fields as { step?: unknown }).step;
     if (step !== "undo" && step !== "redo") throw new No('write {"step": "undo"} or {"step": "redo"} to undo');
     const isUndo = step === "undo";
-    const entry = on
-      .query<Entry, [string, number]>(
-        `select * from catboat_undo where who = ? and undone = ? order by ${isUndo ? "id desc" : "id asc"} limit 1`,
-      )
-      .get(who, isUndo ? 0 : 1);
-    if (!entry) throw new No(isUndo ? "nothing to undo" : "nothing to redo");
+    const verb = isUndo ? "undone" : "redone";
+    const staleIds: number[] = [];
+    let entryId: number | null = null;
 
     try {
       on.transaction(() => {
-        const verb = isUndo ? "undone" : "redone";
-        const targetView = viewIn(on, entry.doc);
-        if (!targetView) throw new No(`that couldn't be ${verb}`);
+        let entry: Entry | null;
+        for (;;) {
+          entry = on
+            .query<Entry, [string, number]>(
+              `select * from catboat_undo where who = ? and undone = ? order by ${isUndo ? "id desc" : "id asc"} limit 1`,
+            )
+            .get(who, isUndo ? 0 : 1);
+          if (!entry) {
+            if (staleIds.length) throw new SpentError(`that can't be ${verb} any more`);
+            throw new No(isUndo ? "nothing to undo" : "nothing to redo");
+          }
+          const view = viewIn(on, entry.doc);
+          const needsRow = entry.op === "edit" || (entry.op === "add" && isUndo) || (entry.op === "remove" && !isUndo);
+          if (needsRow && (!view || !readRow(on, view, me, entry.doc, entry.kind, entry.key))) {
+            staleIds.push(entry.id);
+            on.run(`delete from catboat_undo where id = ?`, [entry.id]);
+            continue;
+          }
+          entryId = entry.id;
+          break;
+        }
+        const curEntry = entry;
+        const targetView = viewIn(on, curEntry.doc);
+        if (!targetView) throw new SpentError(`that couldn't be ${verb}`);
         const runTarget = (msg: Write) => {
           let delta: number;
           try {
             delta = applyWithHooks(s.store, on, me, msg, undoAround, undoRecorder);
           } catch (e) {
             if (/^cannot modify doc_\w+ because it is a view$/.test((e as Error).message))
-              throw new No(`that couldn't be ${verb}`, { cause: e });
+              throw new SpentError(`that couldn't be ${verb}`, { cause: e });
             throw e;
           }
-          if (delta === 0) throw new No(`that couldn't be ${verb}`);
+          if (delta === 0) throw new SpentError(`that couldn't be ${verb}`);
         };
 
-        if (entry.op === "edit") {
-          const cur = readRow(on, targetView, me, entry.doc, entry.kind, entry.key);
-          if (!cur) throw new No("it changed since you read it");
+        if (curEntry.op === "edit") {
+          const cur = readRow(on, targetView, me, curEntry.doc, curEntry.kind, curEntry.key)!;
           const curObj = parseFields(cur.fields);
-          const patch = JSON.parse(isUndo ? entry.undo_data! : entry.redo_data!) as PatchOp[];
+          const patch = JSON.parse(isUndo ? curEntry.undo_data! : curEntry.redo_data!) as PatchOp[];
           const tested = new Set(patch.filter((op) => op.op === "test").map((op) => op.path));
           for (const op of patch) {
             if (op.op === "add" && !tested.has(op.path) && Object.hasOwn(curObj, parsePointer(op.path)[0]!))
-              throw new No("it changed since you read it");
+              throw new SpentError("it changed since you read it");
           }
-          runTarget({ doc: entry.doc, kind: entry.kind, key: entry.key, patch });
-        } else if ((entry.op === "add" && isUndo) || (entry.op === "remove" && !isUndo)) {
-          const cur = readRow(on, targetView, me, entry.doc, entry.kind, entry.key);
-          if (!cur || !deepEqual(parseFields(cur.fields), parseFields(entry.undo_data)))
-            throw new No("it changed since you read it");
-          runTarget({ doc: entry.doc, kind: entry.kind, key: entry.key, fields: null });
+          runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch });
+        } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
+          const cur = readRow(on, targetView, me, curEntry.doc, curEntry.kind, curEntry.key)!;
+          if (!deepEqual(parseFields(cur.fields), parseFields(curEntry.undo_data)))
+            throw new SpentError("it changed since you read it");
+          runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, fields: null });
+          spendRemoved(on, targetView, who, curEntry.doc, curEntry.kind, curEntry.key);
         } else {
-          const before = new Set(allKeys(on, targetView, me, entry.doc, entry.kind).map(String));
+          const before = new Set(allKeys(on, targetView, me, curEntry.doc, curEntry.kind).map(String));
           runTarget({
-            doc: entry.doc,
-            kind: entry.kind,
-            fields: parseFields(entry.op === "add" ? entry.redo_data : entry.undo_data),
+            doc: curEntry.doc,
+            kind: curEntry.kind,
+            fields: parseFields(curEntry.op === "add" ? curEntry.redo_data : curEntry.undo_data),
           });
-          const added = allKeys(on, targetView, me, entry.doc, entry.kind).filter((k) => !before.has(String(k)));
+          const added = allKeys(on, targetView, me, curEntry.doc, curEntry.kind).filter((k) => !before.has(String(k)));
+          if (added.length === 0) throw new SpentError(`that couldn't be ${verb}`);
           if (added.length === 1) {
             const createdKey = added[0]!;
-            const created = readRow(on, targetView, me, entry.doc, entry.kind, createdKey);
+            const created = readRow(on, targetView, me, curEntry.doc, curEntry.kind, createdKey);
             let snapshot = created?.fields ?? "{}";
-            if (entry.op === "remove") {
-              const rest = diffPatch(parseFields(created?.fields ?? "{}"), parseFields(entry.undo_data));
+            if (curEntry.op === "remove") {
+              const rest = diffPatch(parseFields(created?.fields ?? "{}"), parseFields(curEntry.undo_data));
               if (rest.length) {
                 on.run(`savepoint catboat_undo_restore`);
                 try {
-                  applyWrite(on, targetView, me, { doc: entry.doc, kind: entry.kind, key: createdKey, patch: rest });
-                  const after = readRow(on, targetView, me, entry.doc, entry.kind, createdKey);
+                  applyWrite(on, targetView, me, {
+                    doc: curEntry.doc,
+                    kind: curEntry.kind,
+                    key: createdKey,
+                    patch: rest,
+                  });
+                  const after = readRow(on, targetView, me, curEntry.doc, curEntry.kind, createdKey);
                   if (!after) {
                     on.run(`rollback to catboat_undo_restore`);
                     on.run(`release catboat_undo_restore`);
@@ -178,11 +269,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
                 }
               }
             }
-            on.run(`update catboat_undo set undo_data = ? where id = ?`, [snapshot, entry.id]);
-            if (String(createdKey) !== String(entry.key)) {
-              const oldKeys = both(entry.key);
+            on.run(`update catboat_undo set undo_data = ? where id = ?`, [snapshot, curEntry.id]);
+            if (String(createdKey) !== String(curEntry.key)) {
+              const oldKeys = both(curEntry.key);
               const newKey = both(createdKey)[0];
-              if (entry.op === "remove")
+              if (curEntry.op === "remove")
                 on.run(
                   `update catboat_undo set key = ?
                    where who = ? and doc = ? and kind = ? and key in (?, ?) and id <= ?
@@ -191,15 +282,15 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
                   [
                     newKey,
                     who,
-                    entry.doc,
-                    entry.kind,
+                    curEntry.doc,
+                    curEntry.kind,
                     ...oldKeys,
-                    entry.id,
+                    curEntry.id,
                     who,
-                    entry.doc,
-                    entry.kind,
+                    curEntry.doc,
+                    curEntry.kind,
                     ...oldKeys,
-                    entry.id,
+                    curEntry.id,
                   ],
                 );
               else
@@ -211,15 +302,15 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
                   [
                     newKey,
                     who,
-                    entry.doc,
-                    entry.kind,
+                    curEntry.doc,
+                    curEntry.kind,
                     ...oldKeys,
-                    entry.id,
+                    curEntry.id,
                     who,
-                    entry.doc,
-                    entry.kind,
+                    curEntry.doc,
+                    curEntry.kind,
                     ...oldKeys,
-                    entry.id,
+                    curEntry.id,
                   ],
                 );
             }
@@ -228,22 +319,16 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         run();
       })();
     } catch (e) {
-      if (!isAppRefusal(e)) throw e;
-      if (isLocalDocStore(s.store)) {
-        on.run(`delete from catboat_undo where id = ?`, [entry.id]);
-        queueMicrotask(() => s.changed());
-      } else {
-        const cleanup = () => {
-          if (pendingDrops.get(s) === drop) pendingDrops.delete(s);
-        };
-        const drop: Promise<void> = s.store
-          .mutate((db) => {
-            db.run(`delete from catboat_undo where id = ?`, [entry.id]);
-          })
-          .then(cleanup, cleanup);
-        pendingDrops.set(s, drop);
+      if (e instanceof SpentError || e instanceof PatchError) {
+        dropIds(entryId != null ? [...staleIds, entryId] : staleIds, on);
+        throw new No(`that can't be ${verb} any more`, { cause: e });
       }
-      throw new No(`that can't be ${isUndo ? "undone" : "redone"} any more`, { cause: e });
+      if (!isAppRefusal(e)) {
+        dropIds(entryId != null ? [...staleIds, entryId] : staleIds, on);
+        throw e;
+      }
+      dropIds(staleIds, on);
+      throw e;
     }
   };
   s.around(undoAround);
@@ -289,12 +374,12 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     };
 
     if (w.key == null) {
-      if (!canReverse(on, view, "delete", w.kind)) return;
       const before = new Set(allKeys(on, view, me, w.doc, w.kind).map(String));
       return () => {
         const added = allKeys(on, view, me, w.doc, w.kind).filter((k) => !before.has(String(k)));
         if (added.length !== 1) return;
         const key = added[0]!;
+        if (!probeReverseDelete(on, view, me, w.doc, w.kind, key)) return;
         const row = readRow(on, view, me, w.doc, w.kind, key);
         push("add", both(key)[0], row?.fields ?? "{}", JSON.stringify(w.fields ?? {}));
       };
@@ -303,21 +388,14 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const before = readRow(on, view, me, w.doc, w.kind, w.key);
     if (!before) return;
     if (w.fields == null && w.patch == null) {
-      const reversible = canReverse(on, view, "insert", w.kind);
       return () => {
         if (readRow(on, view, me, w.doc, w.kind, w.key!)) return;
-        const key = both(w.key!);
-        on.run(`delete from catboat_undo where who <> ? and doc = ? and kind = ? and key in (?, ?)`, [
-          who,
-          w.doc,
-          w.kind,
-          ...key,
-        ]);
-        if (reversible) push("remove", key[0], before.fields ?? "{}", null);
+        spendRemoved(on, view, who, w.doc, w.kind, w.key!);
+        if (probeReverseInsert(on, view, me, w.doc, w.kind, before.fields))
+          push("remove", both(w.key!)[0], before.fields ?? "{}", null);
       };
     }
 
-    if (!canReverse(on, view, "update", w.kind)) return;
     return () => {
       const after = readRow(on, view, me, w.doc, w.kind, w.key!);
       if (!after) return;

@@ -6,6 +6,33 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Door-instruction audit fixes and closed-todo sweep (`.claude/skills/catboat/reference/{query,elements,page-and-routes}.md`, `src/assemblies.md`, `todo.jsonl`, `docs/archive/todo-closed.jsonl`):**
+  Synced `query.md` (`catboat_auth`, `catboat_undo`, `doc_undo`, and `data-<field>` attribute mapping), replaced repo
+  filenames in `elements.md` with served reference names (`patterns`, `page`), noted `<the-undo>` (`#undo`) in
+  `page-and-routes.md`, listed `catboat/patch` in `src/assemblies.md`, and swept the 27 fixed todos (`208`–`210`,
+  `212`–`213`, `250`, `257`, `271`, `280`, `282`–`285`, `293`–`294`, `297`–`300`, `303`, `306`–`307`, `312`, `315`,
+  `317`, `319`–`320`) into `docs/archive/todo-closed.jsonl`.
+
+- **The gate on Linux before a push (`CLAUDE.md`, the releasing skill):** how to run `bun run verify` in Bun's Docker
+  image on a copy of what a push carries, on the machine's own chip, so Linux's SQLite is checked before CI is.
+
+- **Review 079 mends (`feedback/079-c53163b.md`) & CI calendar fix:**
+  Raised `tops()` node budget to `max(rows * 32, 32_768)`, tracked subtree `heights` so `MAX_DEPTH = 32` holds
+  regardless of row order, logged warnings when either limit cuts expansion, and added `hasRef()` so docs with a plain
+  `"kind"` field or trail strings stay off the nested path (`src/{delta,catboat,store}.ts`, findings 1, 6, and 16).
+  Made `move` zero-clone with running `rootBytes` copy tracking, unified `MAX_VALUE_DEPTH = 32` across `fields` writes
+  and `add`/`replace`/deepening `move`/`copy` (leaving `test` uncapped), clarified patch refusal messages and schema,
+  moved `edit_thing` shape checks before `s.open()`, and split `Thing.patch()` onto a dedicated `patch` event
+  (`src/{patch,store,mcp,thing,catboat-doc}.ts`, findings 4, 5, 12, 13, and 14). Replaced regex `canReverse()` with
+  SQLite savepoint probes, added `spendRemoved()` for replayed removes and cascades, swept gone steps in one press,
+  distinguished `SpentError` from transient app refusals, refused zero-row reverse inserts, and spent store errors
+  (`src/undo.ts`, findings 2, 3, 7, 8, 9, and 10). Updated `findTwice()` to confirm differing rows by parsed value and
+  match `"fields":{` / `"fields":null` only (`src/assembly-sql.ts`, finding 15). Reserved top padding for `#undo` and
+  shifted `#no` below it on narrow screens (`examples/lists/lists.css`, finding 11), fixed the six doc lines
+  (`docs/{spec,guide}.md`, `src/assemblies.md`, `.claude/skills/catboat/reference/`, finding 17), and expanded
+  `nested.test.ts` and `tests/browser/smoke.ts` (finding 18). Coalesced `CalendarGrid` observer to `{ attributes: true }`
+  on `<catboat-doc>` so `tests/calendar/page.test.ts` runs ~10× faster and stops timing out on Linux CI.
+
 - **Review 078 mends (`feedback/078-7100802.md`):**
   Hardened `edit_thing` to reject non-object `fields` and non-array `patch` (`src/mcp.ts`, finding 1) and added
   `patch.items` schema (finding 12). Bounded `tops()` expansion with `MAX_DEPTH = 32`, a per-call node budget charged

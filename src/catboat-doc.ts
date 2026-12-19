@@ -128,10 +128,23 @@ export class CatboatDoc extends HTMLElement {
     this.addEventListener("write", (e) => {
       const thing = e.target as Element;
       if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("catboat-doc") === this) {
-        const detail = (e as Asked).detail;
-        (e as Asked).answered = Array.isArray(detail)
-          ? this.patch(thing.localName, thing.getAttribute("key")!, detail, thing)
-          : this.write(thing.localName, thing.getAttribute("key"), detail, thing);
+        (e as Asked).answered = this.write(
+          thing.localName,
+          thing.getAttribute("key"),
+          (e as Asked).detail as Fields | null,
+          thing,
+        );
+      }
+    });
+    this.addEventListener("patch", (e) => {
+      const thing = e.target as Element;
+      if (thing !== this && thing.hasAttribute("key") && thing.parentElement?.closest("catboat-doc") === this) {
+        (e as Asked).answered = this.patch(
+          thing.localName,
+          thing.getAttribute("key")!,
+          (e as Asked).detail as PatchOp[],
+          thing,
+        );
       }
     });
   }

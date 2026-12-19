@@ -37,7 +37,7 @@ Bun.serve({
 
 - `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members`, then `catboat`, and optionally wires
   `trail`, `files`, and `mcp` into `s.routes`, reading `ROOT_TOKEN` and `LINK_KEY` unless told them:
-  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp, undo })`.
+  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp, undo, preview, guestLinks, publicFiles, session })`.
 - Run table-creation and schema-change migrations (`forward`) between `database` and `app`, because they create or
   update the tables the views and triggers in `sql` read.
 - Put a genuinely new database's seed rows in a `forward` migration after `app` (when `member` 1 and `encrypt()` are

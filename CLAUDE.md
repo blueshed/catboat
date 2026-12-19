@@ -94,6 +94,21 @@ phase changes; the tests fail while it is behind. `bun run test:browser` runs th
 overrides) across Blank Preview and all six examples at desk and phone widths. `bun run lighthouse` checks lists'
 page in Chrome (100 on all four is the bar).
 
+To see before a push whether the gate passes on Linux, run it in Docker, in Bun's own image at `package.json`'s
+`packageManager` version, on a copy of what the push would carry: the tracked files and the new ones, and nothing
+`.gitignore` leaves out, so no store and no `.env`. Run it on the machine's own chip (`linux/arm64` on Apple silicon).
+An emulated chip runs too slowly, and assembly trials and 5 s tests time out. Ubuntu's runner has the `sqlite3` command
+and the image hasn't, so it is installed first. This checks Linux's SQLite, not the runner's chip, and not the
+`browser` job.
+
+```bash
+D=$(mktemp -d) && git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$D" && echo "$D"
+```
+
+```bash
+docker run --rm --platform linux/arm64 -v "$D":/app -w /app oven/bun:1.5.0 sh -c 'apt-get update -qq && apt-get install -y -qq sqlite3 && bun install --frozen-lockfile && bun run verify'
+```
+
 Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
 `examples/cafe/cafe.sqlite`, `examples/northwind/northwind.sqlite`,
 `examples/japan/japan.sqlite`, `examples/calendar/calendar.sqlite`, `examples/blank/blank.sqlite`), unless `LISTS`, `CAFE`, `NORTHWIND`, `JAPAN`, `CALENDAR` or `BLANK` says where. `.env.example` says each setting. A store, its link

@@ -5,7 +5,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { Unchanged } from "catboat";
+import { No, Unchanged } from "catboat";
 import { app, snapshotApp } from "catboat/app";
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
@@ -355,10 +355,11 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   db.run(`update item set done = 1 where id = ?`, [butter.key]);
   expect(() => u!.undo(1)).toThrow("that can't be undone any more");
 
-  // Delete entry before edit undo -> spent and throws "that can't be undone any more"
+  // Delete entry before edit undo -> sweeps gone edit and undoes Jam beneath it
   s.write(1, { doc: "list/1", kind: "an-item", key: butter.key, fields: { text: "Salted Butter" } });
   db.run(`delete from item where id = ?`, [butter.key]);
-  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
+  u!.undo(1);
+  expect(s.read(1, "list/1").some((t) => t.fields?.text === "Jam")).toBe(false);
 
   db.close();
 });
@@ -892,5 +893,118 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   expect(
     db.query<{ n: number }, []>(`select count(*) n from catboat_undo where who in ('2', 'agent/${linkId2}')`).get()!.n,
   ).toBe(0);
+  db.close();
+});
+
+test("review 079 mends: replayed remove spends others, wrong-kind insert refused, store error spent, cascade sweep, savepoint probe, transient refusal kept", () => {
+  const db = new Database(":memory:");
+  db.run(`
+    pragma foreign_keys = on;
+    create table list (id integer primary key, name text not null);
+    create table item (id integer primary key, list integer not null references list on delete cascade, text text not null unique);
+    create table tag (id integer primary key, label text not null);
+    insert into list (id, name) values (1, 'Shop');
+  `);
+  const sql = `
+    create view doc_items (who, doc, kind, key, fields) as
+      select a.who, 'items', 'the-list', l.id, json_object('name', l.name) from asks a join list l
+      union all
+      select a.who, 'items', 'an-item', i.id, json_object('list', i.list, 'text', i.text) from asks a join item i
+      union all
+      select a.who, 'items', 'a-tag', t.id, json_object('label', t.label) from asks a join tag t;
+    create trigger add_item instead of insert on doc_items when new.kind = 'an-item' begin
+      insert into item (list, text) values (coalesce(new.fields ->> 'list', 1), new.fields ->> 'text');
+    end;
+    create trigger add_not_tag instead of insert on doc_items when not (new.kind = 'a-tag') begin
+      select 1;
+    end;
+    create trigger add_tag instead of insert on doc_items when new.kind = 'a-tag' begin
+      insert into tag (label) values (new.fields ->> 'label');
+    end;
+    create trigger drop_tag instead of delete on doc_items when old.kind = 'a-tag' begin
+      delete from tag where id = old.key;
+    end;
+    create trigger edit_item instead of update on doc_items when new.kind = 'an-item' begin
+      update item set text = new.fields ->> 'text' where id = old.key;
+    end;
+    create trigger drop_item instead of delete on doc_items when old.kind = 'an-item' begin
+      delete from item where id = old.key;
+    end;
+    create trigger drop_list instead of delete on doc_items when old.kind = 'the-list' begin
+      delete from list where id = old.key;
+    end;
+  `;
+  const { s, undo: u } = app(db, sql, { root: "ann", undo: true });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cy" } });
+
+  // Finding 2: replayed remove (Ann undoes her add) spends Bo's steps on that key so Bo can't touch Cy's reused PK.
+  s.write(1, { doc: "items", kind: "an-item", fields: { text: "Bread" } });
+  const breadId = s.read(1, "items").find((t) => t.kind === "an-item")!.key as number;
+  s.write(2, { doc: "items", kind: "an-item", key: breadId, fields: { text: "Toast" } });
+  s.write(2, { doc: "items", kind: "an-item", key: breadId, fields: { text: "Bread" } });
+  u!.undo(1);
+  s.write(3, { doc: "items", kind: "an-item", fields: { text: "Bread" } });
+  expect(s.read(2, "undo")).toEqual([]);
+
+  // Finding 3: undo of remove that creates no row of its kind is refused, rolled back, and spent.
+  db.run(
+    `delete from catboat_undo; delete from item; delete from tag; insert into tag (id, label) values (7, 'urgent');`,
+  );
+  s.write(1, { doc: "items", kind: "a-tag", key: 7, fields: null });
+  db.run(`drop trigger add_tag;
+    create trigger add_tag instead of insert on doc_items when new.kind = 'a-tag' begin
+      insert into item (list, text) values (1, new.fields ->> 'label');
+    end;`);
+  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
+  expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
+  expect(s.read(1, "undo")).toEqual([]);
+
+  // Finding 9: savepoint probe handles `when not (new.kind = 'a-tag')` accurately (a-tag insert still probes via add_tag).
+  db.run(`drop trigger add_tag;
+    create trigger add_tag instead of insert on doc_items when new.kind = 'a-tag' begin
+      insert into tag (label) values (new.fields ->> 'label');
+    end;
+    insert into tag (id, label) values (8, 'keep-tag');`);
+  s.write(1, { doc: "items", kind: "a-tag", key: 8, fields: null });
+  expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
+  db.run(`delete from catboat_undo`);
+
+  // Finding 7: UNIQUE store error during replay spends the step and logs/returns "that couldn't be written".
+  s.write(1, { doc: "items", kind: "an-item", fields: { text: "Milk" } });
+  const milkId = s.read(1, "items").find((t) => t.fields?.text === "Milk")!.key as number;
+  s.write(1, { doc: "items", kind: "an-item", key: milkId, fields: null });
+  s.write(2, { doc: "items", kind: "an-item", fields: { text: "Milk" } });
+  expect(() => u!.undo(1)).toThrow("that couldn't be written");
+  expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 }); // remove spent; add stays beneath it
+
+  // Finding 8: deleting a list clears cascade-deleted item steps immediately; direct DB deletes sweep in one press.
+  db.run(`delete from catboat_undo; delete from item;`);
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "A" } });
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "B" } });
+  s.write(1, { doc: "items", kind: "the-list", key: 1, fields: null });
+  expect(s.read(1, "undo")).toEqual([]);
+  db.run(`insert into list (id, name) values (1, 'Shop')`);
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Live" } });
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Gone1" } });
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Gone2" } });
+  db.run(`delete from item where text in ('Gone1', 'Gone2')`);
+  u!.undo(1); // One press sweeps Gone2 and Gone1, then undoes Live!
+  expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
+
+  // Finding 10: transient app refusal from s.around keeps the step and returns the app's own words.
+  let locked = false;
+  s.around((_me, w, run) => {
+    if (locked && w.doc === "items") throw new No("locked for now");
+    return run();
+  });
+  db.run(`delete from catboat_undo; delete from item;`);
+  s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Temp" } });
+  locked = true;
+  expect(() => u!.undo(1)).toThrow("locked for now");
+  expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
+  locked = false;
+  u!.undo(1);
+  expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
   db.close();
 });

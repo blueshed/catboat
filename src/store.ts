@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import { enforceEncrypted } from "./members.ts";
-import { applyPatch, deepEqual, PatchError, type PatchOp, validatePatch } from "./patch.ts";
+import { applyPatch, checkDepth, deepEqual, PatchError, type PatchOp, validatePatch } from "./patch.ts";
 import { seals } from "./seal.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 import { type Invalidation, partQueries, type Touched, touched } from "./touched.ts";
@@ -313,6 +313,7 @@ export function validateWrite({ doc, kind, key, fields, patch }: Write) {
   }
   if (fields != null && (typeof fields !== "object" || Array.isArray(fields)))
     throw new Error("fields are a set of named values");
+  if (fields != null) checkDepth(fields);
 }
 
 /** True only for deliberate app refusals (`No`, `PatchError`, trigger `raise`, or named `CHECK`), never store failures. */
@@ -384,7 +385,7 @@ export function readDoc(db: Database, me: Who, doc: string): { things: Thing[]; 
   }
   if (found.sort) rows.sort((a, b) => first(a.sort, b.sort));
   const json = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
-  return { things: tops(json), rev: rev(sum) };
+  return { things: tops(json, doc), rev: rev(sum) };
 }
 
 const storeHooks = new WeakMap<SqliteDocStore, { arounds: Around[]; recorders: Recorded[] }>();
