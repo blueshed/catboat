@@ -4,7 +4,7 @@
 // (the store's transaction not kept, a publish that throws) is put back behind and asked again at the next tick, and a
 // page that can't be checked is closed to come back while the others are told (review 050).
 import { Database } from "bun:sqlite";
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -29,6 +29,7 @@ const TOLD = `what changed couldn't be told:`;
 
 const stops: (() => void)[] = [];
 afterEach(() => {
+  jest.useRealTimers();
   for (const stop of stops.splice(0)) stop();
 });
 
@@ -165,6 +166,7 @@ test("a view mended by a write while a turn waits is asked by that turn: none is
 });
 
 test("what the store doesn't keep isn't told: the docs are put back, behind, and the next tick tells them", async () => {
+  jest.useFakeTimers();
   const { db, s, page, error, revs } = start();
   const writer = await page("first");
   const other = await page("p2");
@@ -181,10 +183,11 @@ test("what the store doesn't keep isn't told: the docs are put back, behind, and
   expect(db.query(`select text from note`).get()).toEqual({ text: '{"a":1}' });
   expect({ note: revs("note"), shout: revs("shout") }).toEqual(before);
   expect(s.behind()).toBe(4);
-  await Bun.sleep(50);
+  await new Promise<void>((r) => setImmediate(r));
   expect([writer.heard, other.heard]).toEqual([[], []]);
   // mended, the next tick tells them all, once
   breaking(false);
+  jest.advanceTimersByTime(1000);
   const told = [await writer(), await writer(), await other(), await other()];
   expect(told.map((m) => [m.doc, m.fields]).sort()).toEqual([
     ["note", { text: '{"a":1}' }],
@@ -197,6 +200,7 @@ test("what the store doesn't keep isn't told: the docs are put back, behind, and
 });
 
 test("a publish that throws leaves its docs behind, and the next tick tells them, though the store kept them", async () => {
+  jest.useFakeTimers();
   const { s, server, page, error, revs } = start();
   const writer = await page("first");
   const other = await page("p2");
@@ -211,6 +215,7 @@ test("a publish that throws leaves its docs behind, and the next tick tells them
     // the store keeps the writer's rev; what was told isn't, so both are behind
     const kept = revs("note");
     expect(s.behind()).toBe(2);
+    jest.advanceTimersByTime(1000);
     const told = [await writer(), await other()];
     expect(told.map((m) => m.fields)).toEqual([{ text: "two" }, { text: "two" }]);
     expect(told.map((m) => m.rev)).toEqual([kept[0]!.rev, kept[0]!.rev]);
@@ -241,6 +246,7 @@ test("a page whose link can't be checked is closed to come back, and the pages t
 });
 
 test("the tick that asks after another's write logs what fails, and a later tick tells it", async () => {
+  jest.useFakeTimers();
   const dir = mkdtempSync(`${tmpdir()}/catboat-failed-`);
   const { db, page, error } = start(`${dir}/store.sqlite`);
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -251,9 +257,10 @@ test("the tick that asks after another's write logs what fails, and a later tick
   const another = new Database(`${dir}/store.sqlite`);
   another.run(`update note set text = 'theirs'`);
   another.close();
-  expect(await until(() => error.mock.calls.some((c) => c[0] === TOLD))).toBe(true);
+  jest.advanceTimersByTime(1000);
   expect(error).toHaveBeenCalledWith(TOLD, "FOREIGN KEY constraint failed");
   expect(writer.heard).toEqual([]);
   breaking(false);
+  jest.advanceTimersByTime(1000);
   expect((await writer()).fields).toEqual({ text: "theirs" });
 });

@@ -9,6 +9,28 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `CHANGELOG.md` into `docs/archive/changelog-0.1-0.3.md`, sweep remaining `fixed` todos to
   `docs/archive/todo-closed.jsonl`, and trim duplicated history from open todos' notes.
 
+- **Parallel test gate, `Bun.WebView` browser smoke suite, and test coverage gaps (`package.json`, `.github/workflows/verify.yml`, `CLAUDE.md`, `tests/core/`, `tests/blank/`, `tests/calendar/page.test.ts`, `tests/lists/page.test.ts`, `tests/browser/smoke.ts`; todo 317, review 071, findings 1–3 mended):**
+  `bun run verify` ran 56 test files serially under `--isolate` (~30s), left real-browser behaviour (Preview CSP,
+  Top Layer popovers, `:state()`, `dialog::backdrop`) unchecked in CI, left six Blank pattern UIs unexecuted, and
+  left `tests/core` and `tests/lists` short of 100% standalone coverage. Switched `test` and `verify` to
+  `--parallel` (preserving isolation and 100% merged coverage, bringing `verify` to ~4.7s), replaced real wall-clock
+  waits in `clock.test.ts`, `doc.test.ts`, `failed-view.test.ts`, and `calendar/page.test.ts` with
+  `jest.useFakeTimers()` held over the steps that need them, split `assemblies.test.ts` and `forward-0.4.test.ts`
+  for parallel runs, replaced fixed `5ms` sweep sleeps in `files.test.ts` with polls, and awaited `settled(db)`
+  before closing databases in `assemblies-trials`, `assemblies-order`, and `forward-0.4` (leaving `src/` unchanged).
+  Added `bun run test:browser` (`tests/browser/smoke.ts`, plus a parallel `browser` job in
+  `.github/workflows/verify.yml`) on Bun's built-in `Bun.WebView` with no added dependency (verified on macOS
+  WKWebView and Chrome), exercising Blank Preview (CSP, SHA-256 import map, Blob Worker `connect-src 'none'`,
+  double-Escape popover disarm, approval) and all six example apps at desk and phone widths. Added
+  `tests/core/quality.test.ts` (`Bun.build` on all nine example HTML entrypoints, fallback-free CSS `var(--*)`
+  resolution, a `Bun.Transpiler`-backed `confirm`/`alert`/`prompt` scan across `src/` and `examples/`, and
+  `write.ts` CLI argument checks), ISO/IEC 18004 round-trip decoding and Reed-Solomon syndrome checks in
+  `tests/core/qr.test.ts`, Happy-DOM UI tests for the remaining six Blank patterns (`tests/blank/patterns-pages.test.ts`),
+  and tests restoring 100% standalone coverage for `tests/core` and `tests/lists`. Mended all three findings of
+  review 071 (fake timers replacing the six added spies, `src/assemblies.ts` reverted in favour of awaiting trials
+  in the tests, `quality.test.ts` scanner trimmed with `Bun.Transpiler`, `test:browser` noted in `CLAUDE.md`, and
+  this entry); the four pre-existing timer spies (`doc.test.ts:47`, `thing.test.ts:205`, `said.test.ts:53`,
+  `blank/order.test.ts:111`) are tracked as todo 317.
 
 - **Guide, spec, and skill terminology aligned with 0.4 (`docs/spec.md`, `docs/guide.md`, `src/assemblies.md`, `README.md`, `.claude/skills/catboat/`, `.claude/skills/modelling-catboat/`; todo 253, review 070):**
   Stage 9 prose still used pre-0.4 terms (`store`, `the door`, `draw`, `step`, `Try`/`tried`, `sealed`, `turn`,

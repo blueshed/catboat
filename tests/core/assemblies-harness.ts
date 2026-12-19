@@ -1,0 +1,75 @@
+// Shared helpers for `catboat/assemblies` tests (excluded from coverage under `tests/**`).
+import { Database } from "bun:sqlite";
+import { expect } from "bun:test";
+
+import { catboat, type Who } from "catboat";
+import { assemblies } from "catboat/assemblies";
+import { members } from "catboat/members";
+
+export const assembly = (code: Record<string, string>, says?: string) => ({
+  doc: "assemblies",
+  kind: "an-assembly",
+  fields: { says, code },
+});
+
+export const edit = (id: number, body: object | null) => ({
+  doc: "assemblies",
+  kind: "an-assembly",
+  key: id,
+  fields: body,
+});
+
+export const approve = (draft: number, ver: number) => ({ approve: { draft, version: ver } });
+
+export const no = (write: () => unknown) => {
+  try {
+    write();
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+
+export const RUNS = "It runs on a copy of the store, and a start after it.";
+
+/** What a trial says that ran with no app doc views: its words alone, with no built-in view noise (todo 270). */
+export const ran = (words: string) => `${RUNS} ${words}`;
+
+/** What a trial says that ran with app doc views: its words, then how its doc views are asked (`health`). */
+export const ranWithViews = (words: string) =>
+  expect.stringContaining(`${RUNS} ${words} Its doc views, as asked for one doc: `);
+
+/** The app's version, as a store's `assemblies` doc shows it to the root: what a page approving one sends. */
+export const version = (t: { read: (me: Who, doc: string) => { fields?: Record<string, unknown> | null }[] }) =>
+  (t.read(1, "assemblies")[0]?.fields?.version as number) ?? 0;
+
+/** An assembly written is tried in a worker after its write is answered: a test waits for it. */
+export const settled = async (on: Database) => {
+  await Bun.sleep(5);
+  for (
+    let i = 0;
+    i < 200 && on.query(`select 1 from catboat_assembly where tested is null and approved is null`).get();
+    i++
+  )
+    await Bun.sleep(5);
+};
+
+/** A fresh in-memory assemblies store with root `foo`, plus convenience readers. */
+export function makeAssemblyStore(sql = "") {
+  const db = new Database(":memory:");
+  db.run(`pragma foreign_keys = on`);
+  const a = assemblies(db, sql);
+  const remake = members(db, a.sql, { root: "foo" });
+  const s = catboat(db);
+  const routes = a.serve(s, remake);
+  const read = (me: Who, doc: string) => {
+    const things = s.open(me, doc);
+    s.close(me, [doc]);
+    return things.map((t) => ({ key: t.key, ...t.fields }) as Record<string, any>);
+  };
+  const page = (me: Who) =>
+    read(me, "code")
+      .filter((t) => t.code != null)
+      .map((t) => t.key);
+  const last = (me: Who = 1) => read(me, "assemblies").at(-1)!;
+  return { db, a, remake, s, routes, read, page, last, settled: (on: Database = db) => settled(on) };
+}

@@ -1,0 +1,404 @@
+// Real-browser smoke suite built on `Bun.WebView` (zero npm dependencies, pure Bun).
+// Uses Bun's native WebView (`webkit` on macOS, `chrome` on Linux; override with `WEBVIEW_BACKEND=chrome|webkit`).
+// Verifies what Happy-DOM cannot: real CSP + SHA-256 import map + Blob Worker `connect-src 'none'` inside Blank's
+// Preview iframe, real Popover Top Layer + double-Escape disarm, real `:state(in)` CustomStateSet CSS, real
+// `dialog::backdrop`, and zero runtime/console/same-origin HTTP errors or horizontal overflow across all 6 example
+// apps at desktop (1280×800) and phone (375×812) viewports.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { folder } from "catboat/files";
+
+import { blank } from "../../examples/blank/server.ts";
+import { cafe } from "../../examples/cafe/server.ts";
+import { calendar } from "../../examples/calendar/server.ts";
+import { japan } from "../../examples/japan/server.ts";
+import { lists } from "../../examples/lists/server.ts";
+import { northwind } from "../../examples/northwind/server.ts";
+
+interface BunWebView {
+  navigate(url: string): Promise<void>;
+  evaluate(expression: string): Promise<unknown>;
+  press(key: string): Promise<void>;
+  resize(width: number, height: number): Promise<void>;
+  close(): void;
+}
+
+type WebViewCtor = (new (options: {
+  width: number;
+  height: number;
+  backend?: "webkit" | "chrome" | { type: "chrome"; path?: string; argv?: string[] };
+  dataStore?: "ephemeral" | { directory: string };
+  console?: (type: string, ...args: unknown[]) => void;
+}) => BunWebView) & { closeAll?: () => void };
+
+const WebView = (Bun as unknown as { WebView: WebViewCtor }).WebView;
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(`Assertion failed: ${msg}`);
+}
+
+async function waitFor<T>(fn: () => Promise<T>, label: string, timeoutMs = 10_000): Promise<NonNullable<T>> {
+  const start = Date.now();
+  let lastErr: unknown;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const val = await fn();
+      if (val) return val as NonNullable<T>;
+    } catch (e) {
+      lastErr = e;
+    }
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${label}${lastErr ? ` (${lastErr})` : ""}`);
+}
+
+/** Install page-side error & unhandled-rejection collectors so every uncaught error is caught on both WebKit & Chrome. */
+async function installPageErrorHooks(view: BunWebView) {
+  await view.evaluate(`(() => {
+    window.__smokeErrors = [];
+    window.addEventListener("error", (e) => window.__smokeErrors.push("error: " + (e.message || e.error)));
+    window.addEventListener("unhandledrejection", (e) => window.__smokeErrors.push("rejection: " + e.reason));
+  })()`);
+}
+
+async function collectFailures(view: BunWebView, origin: string, consoleErrors: string[], allowCsp = false) {
+  const page = (await view.evaluate(`(() => ({
+    errors: window.__smokeErrors ?? [],
+    badHttp: performance
+      .getEntriesByType("resource")
+      .filter((r) => r.name.startsWith(${JSON.stringify(origin)}) && typeof r.responseStatus === "number" && r.responseStatus >= 400)
+      .map((r) => r.responseStatus + " " + r.name),
+  }))()`)) as { errors: string[]; badHttp: string[] };
+
+  const allErrors = [...consoleErrors, ...page.errors].filter((msg) =>
+    allowCsp
+      ? !msg.includes("Refused to connect to") &&
+        !msg.includes("Content Security Policy") &&
+        !msg.includes("Fetch API cannot load")
+      : true,
+  );
+  return { errors: allErrors, badHttp: page.badHttp };
+}
+
+async function testBlankPreviewAndPopover(view: BunWebView, consoleErrors: string[], dir: string) {
+  const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-preview`) });
+  const origin = `http://localhost:${srv.server.port}`;
+  try {
+    // Assembly with SQL, a component, a canvas, and a Blob Worker that verifies `connect-src 'none'` blocks fetch().
+    srv.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Smoke assembly with canvas and worker.",
+        code: {
+          "smoke.migration.sql": `create table smoke_card (id integer primary key, text text not null);
+            insert into smoke_card (text) values ('Hello from preview');`,
+          "smoke.sql": `create view doc_smoke (who, doc, kind, key, fields) as
+            select a.who, 'smoke', 'a-card', c.id, json_object('text', c.text) from asks a, smoke_card c;`,
+          "a-card.js": `import { define, template, Thing } from "catboat/thing";
+            const display = template('<span part="words"></span>');
+            define("a-card", class extends Thing {
+              constructor() { super(display); }
+              render() { this.$("words").textContent = this.field("text") ?? ""; }
+            });`,
+          "home-page.js": `import { define } from "catboat/thing";
+            define("home-page", class extends HTMLElement {
+              connectedCallback() {
+                if (this.drawn) return;
+                this.drawn = true;
+                this.insertAdjacentHTML("beforebegin",
+                  '<main><h1>Smoke</h1><catboat-doc id="smoke" doc="smoke"></catboat-doc><canvas id="cv" width="16" height="16"></canvas></main>');
+                const ctx = document.getElementById("cv").getContext("2d");
+                ctx.fillStyle = "#1d5fd1";
+                ctx.fillRect(0, 0, 16, 16);
+                const pixel = ctx.getImageData(4, 4, 1, 1).data[3];
+                const probeUrl = (document.documentElement.dataset.origin || location.origin) + "/in/foo";
+                const workerSrc = 'self.onmessage = async (e) => { let blocked = false; try { await fetch(e.data); } catch { blocked = true; } self.postMessage({ pong: true, blocked }); };';
+                const w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+                w.onmessage = (ev) => {
+                  w.terminate();
+                  const poll = () => {
+                    const card = document.querySelector("a-card")?.shadowRoot?.querySelector('[part="words"]')?.textContent ?? "";
+                    if (!card) return setTimeout(poll, 20);
+                    if (window.parent !== window) {
+                      window.parent.postMessage({ __smokePreview: { card, pixel, worker: ev.data } }, "*");
+                    }
+                  };
+                  poll();
+                };
+                w.postMessage(probeUrl);
+              }
+            });`,
+        },
+      },
+    });
+    await waitFor(
+      async () =>
+        Boolean(
+          srv.db.query<{ tested: string | null }, []>(`select tested from catboat_assembly where id = 1`).get()?.tested,
+        ),
+      "assembly 1 settled",
+    );
+
+    consoleErrors.length = 0;
+    await view.navigate(`${origin}/in/foo`);
+    await view.resize(1280, 800);
+    await installPageErrorHooks(view);
+    await view.evaluate(`(() => {
+      window.__smokePreviewResult = null;
+      window.addEventListener("message", (e) => {
+        if (e.data && e.data.__smokePreview) window.__smokePreviewResult = e.data.__smokePreview;
+      });
+    })()`);
+
+    await waitFor(
+      async () =>
+        Boolean(
+          await view.evaluate(
+            `Boolean(document.querySelector("catboat-doc:state(in)")) && !document.getElementById("assemblies-btn").hidden && document.querySelector("#assemblies > an-assembly") !== null`,
+          ),
+        ),
+      "Blank connected with waiting assembly",
+    );
+
+    // Open #assemblies-panel via real Popover API
+    await view.evaluate(`document.getElementById("assemblies-btn").click()`);
+    await waitFor(
+      async () => Boolean(await view.evaluate(`document.getElementById("assemblies-panel").matches(":popover-open")`)),
+      "assemblies popover open",
+    );
+
+    // Verify double-Escape disarming inside real Top Layer Popover
+    await view.evaluate(`(() => {
+      const btn = document.querySelector("an-assembly").shadowRoot.querySelector('[part~="drop"]');
+      btn.focus();
+      btn.click();
+    })()`);
+    const armed = String(
+      await view.evaluate(
+        `document.querySelector("an-assembly").shadowRoot.querySelector('[part~="drop"]').textContent.trim()`,
+      ),
+    );
+    assert(armed === "Remove?", `Expected armed drop label "Remove?", got ${JSON.stringify(armed)}`);
+
+    await view.press("Escape");
+    await Bun.sleep(60);
+    const afterFirstEsc = (await view.evaluate(`({
+      open: document.getElementById("assemblies-panel").matches(":popover-open"),
+      label: document.querySelector("an-assembly").shadowRoot.querySelector('[part~="drop"]').textContent.trim(),
+    })`)) as { open: boolean; label: string };
+    assert(afterFirstEsc.open === true, "First Escape should keep #assemblies-panel open while disarming drop");
+    assert(afterFirstEsc.label !== "Remove?", "First Escape should disarm drop button");
+
+    await view.press("Escape");
+    await Bun.sleep(60);
+    const openAfterSecondEsc = Boolean(
+      await view.evaluate(`document.getElementById("assemblies-panel").matches(":popover-open")`),
+    );
+    assert(openAfterSecondEsc === false, "Second Escape should dismiss #assemblies-panel");
+
+    // Reopen panel and launch Preview
+    await view.evaluate(`document.getElementById("assemblies-btn").click()`);
+    await waitFor(
+      async () => Boolean(await view.evaluate(`document.getElementById("assemblies-panel").matches(":popover-open")`)),
+      "assemblies popover reopened",
+    );
+    await view.evaluate(`document.querySelector("an-assembly").shadowRoot.querySelector('[part~="try"]').click()`);
+
+    await waitFor(
+      async () =>
+        Boolean(
+          await view.evaluate(
+            `(document.querySelector("an-assembly").shadowRoot.querySelector('[part="ran"]')?.textContent ?? "").includes("It runs on the page.")`,
+          ),
+        ),
+      "Preview frame settled",
+    );
+
+    const previewBackdrop = String(
+      await view.evaluate(
+        `getComputedStyle(document.querySelector("an-assembly").shadowRoot.querySelector('[part="trying"]'), "::backdrop").backgroundColor`,
+      ),
+    );
+    assert(
+      previewBackdrop !== "rgba(0, 0, 0, 0)" && previewBackdrop !== "transparent",
+      `Preview dialog::backdrop should be non-transparent, got ${previewBackdrop}`,
+    );
+
+    // Check Agent popover trial ID is populated
+    await view.evaluate(
+      `document.querySelector("an-assembly").shadowRoot.querySelector('[part="agent-toggle"]').click()`,
+    );
+    const trialId = await waitFor(
+      async () =>
+        String(
+          await view.evaluate(
+            `(document.querySelector("an-assembly").shadowRoot.querySelector('[part="trial"]')?.textContent ?? "").trim()`,
+          ),
+        ),
+      "Preview Agent trial ID",
+    );
+    assert(trialId.length >= 8, `Expected non-empty trial ID, got ${JSON.stringify(trialId)}`);
+
+    // Wait for sandboxed Preview iframe report (card rendered, canvas drawn, Blob Worker ran & CSP blocked fetch)
+    const frameCheck = await waitFor(
+      async () =>
+        (await view.evaluate(`window.__smokePreviewResult`)) as {
+          card: string;
+          pixel: number;
+          worker: { pong: boolean; blocked: boolean };
+        } | null,
+      "Preview iframe card + canvas + worker result",
+    );
+    assert(frameCheck.card === "Hello from preview", `Preview card mismatch: ${frameCheck.card}`);
+    assert(frameCheck.pixel === 255, `Preview canvas alpha expected 255, got ${frameCheck.pixel}`);
+    assert(
+      frameCheck.worker.pong === true && frameCheck.worker.blocked === true,
+      `Expected worker pong + CSP-blocked fetch, got ${JSON.stringify(frameCheck.worker)}`,
+    );
+
+    // Approve directly from Preview bar and verify live page renders <a-card>
+    await view.evaluate(
+      `document.querySelector("an-assembly").shadowRoot.querySelector('[part="trying"] [part~="approve"]').click()`,
+    );
+    await waitFor(
+      async () =>
+        Boolean(
+          await view.evaluate(
+            `document.querySelector("a-card")?.shadowRoot?.querySelector('[part="words"]')?.textContent === "Hello from preview"`,
+          ),
+        ),
+      "Live approved <a-card> rendered",
+    );
+
+    const { errors, badHttp } = await collectFailures(view, origin, consoleErrors, true);
+    assert(errors.length === 0, `Blank Preview had unexpected errors:\n${errors.join("\n")}`);
+    assert(badHttp.length === 0, `Blank Preview had same-origin HTTP failures:\n${badHttp.join("\n")}`);
+    console.log("  ✓ blank preview (CSP, import map, Blob Worker connect-src 'none', double-Escape popover, approve)");
+  } finally {
+    srv.server.stop(true);
+    srv.db.close();
+  }
+}
+
+async function smokeApp(
+  view: BunWebView,
+  consoleErrors: string[],
+  name: string,
+  start: () => { server: { port?: number; stop: (close?: boolean) => void }; db: { close: () => void } },
+  extra?: (view: BunWebView) => Promise<void>,
+) {
+  const started = start();
+  const origin = `http://localhost:${started.server.port}`;
+  try {
+    consoleErrors.length = 0;
+    await view.navigate(`${origin}/in/foo`);
+    await view.resize(1280, 800);
+    await installPageErrorHooks(view);
+    await waitFor(
+      async () => Boolean(await view.evaluate(`Boolean(document.querySelector("catboat-doc:state(in)"))`)),
+      `${name} :state(in)`,
+    );
+    await Bun.sleep(100);
+
+    for (const [label, w, h] of [
+      ["desktop", 1280, 800],
+      ["phone", 375, 812],
+    ] as const) {
+      await view.resize(w, h);
+      await Bun.sleep(50);
+      const layout = (await view.evaluate(`({
+        sw: document.documentElement.scrollWidth,
+        iw: window.innerWidth,
+      })`)) as { sw: number; iw: number };
+      assert(
+        layout.sw <= layout.iw + 1,
+        `${name} (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${layout.sw} > innerWidth=${layout.iw}`,
+      );
+    }
+
+    await view.resize(1280, 800);
+    if (extra) await extra(view);
+
+    const { errors, badHttp } = await collectFailures(view, origin, consoleErrors, false);
+    assert(errors.length === 0, `${name} had browser errors:\n${errors.join("\n")}`);
+    assert(badHttp.length === 0, `${name} had same-origin HTTP failures:\n${badHttp.join("\n")}`);
+    console.log(`  ✓ ${name} (desktop 1280×800 & phone 375×812, :state(in), 0 errors)`);
+  } finally {
+    started.server.stop(true);
+    started.db.close();
+  }
+}
+
+async function main() {
+  const t0 = performance.now();
+  const dir = mkdtempSync(`${tmpdir()}/catboat-browser-smoke-`);
+  const backendEnv = process.env.WEBVIEW_BACKEND as "webkit" | "chrome" | undefined;
+  const chromePath = process.env.CHROME_PATH || process.env.BUN_CHROME_PATH || undefined;
+  const backend: "webkit" | "chrome" | { type: "chrome"; path?: string; argv?: string[] } | undefined =
+    backendEnv === "webkit"
+      ? "webkit"
+      : backendEnv === "chrome" || process.platform === "linux"
+        ? {
+            type: "chrome",
+            ...(chromePath ? { path: chromePath } : {}),
+            ...(process.platform === "linux" ? { argv: ["--no-sandbox", "--disable-dev-shm-usage"] } : {}),
+          }
+        : undefined;
+  const consoleErrors: string[] = [];
+  const view = new WebView({
+    width: 1280,
+    height: 800,
+    dataStore: "ephemeral",
+    ...(backend ? { backend } : {}),
+    console: (type, ...args) => {
+      if (type !== "error") return;
+      const text = args
+        .map((a) => (typeof a === "string" ? a : ((a as { description?: string })?.description ?? JSON.stringify(a))))
+        .join(" ");
+      consoleErrors.push(`console.error: ${text}`);
+    },
+  });
+  try {
+    const label = backend ? (typeof backend === "string" ? backend : "chrome") : "webkit (macOS WKWebView)";
+    console.log(`Running Bun.WebView smoke suite [${label}]...`);
+
+    await testBlankPreviewAndPopover(view, consoleErrors, dir);
+
+    await smokeApp(view, consoleErrors, "lists", () => lists(":memory:", 0, "foo", "", folder(`${dir}/lists`)));
+    await smokeApp(view, consoleErrors, "cafe", () => cafe(":memory:", 0, "foo", ""));
+    await smokeApp(view, consoleErrors, "northwind", () => northwind(":memory:", 0, "foo", ""));
+    await smokeApp(view, consoleErrors, "japan", () => japan(":memory:", 0, "foo", "", folder(`${dir}/japan`)));
+    await smokeApp(
+      view,
+      consoleErrors,
+      "calendar",
+      () => calendar(":memory:", 0, "foo", ""),
+      async (v) => {
+        await v.evaluate(`document.getElementById("new-event-btn").click()`);
+        const dlg = (await v.evaluate(`(() => {
+          const d = document.getElementById("new-event-dialog");
+          return { open: d.open, backdrop: getComputedStyle(d, "::backdrop").backgroundColor };
+        })()`)) as { open: boolean; backdrop: string };
+        assert(dlg.open === true, "Calendar #new-event-dialog did not open");
+        assert(
+          dlg.backdrop !== "rgba(0, 0, 0, 0)" && dlg.backdrop !== "transparent",
+          `Calendar dialog::backdrop should be non-transparent, got ${dlg.backdrop}`,
+        );
+      },
+    );
+    await smokeApp(view, consoleErrors, "blank", () =>
+      blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank`) }),
+    );
+
+    const secs = ((performance.now() - t0) / 1000).toFixed(2);
+    console.log(`All 7 Bun.WebView smoke checks passed in ${secs}s.`);
+  } finally {
+    view.close();
+    WebView.closeAll?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+await main();

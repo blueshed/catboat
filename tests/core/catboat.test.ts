@@ -2053,3 +2053,69 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
   }
 });
 
+test("a sorted doc transitioning between nested and flat computes moved deltas and keeps flat state cleanly", async () => {
+  const on = new Database(":memory:");
+  on.run(`
+    create table group_t (id integer primary key, name text, ord integer);
+    create table child_t (id integer primary key, grp integer, name text);
+    create view link (token, who, agent) as select 'tok', 1, 0;
+    create view doc_board (who, doc, kind, key, fields, sort) as
+      select 1, 'board', 'a-group', g.id,
+        case when exists (select 1 from child_t c where c.grp = g.id)
+          then json_object('name', g.name, 'items', json((
+            select json_group_array(json_object('kind', 'a-child', 'key', c.id, 'fields', json_object('name', c.name)))
+            from child_t c where c.grp = g.id
+          )))
+          else json_object('name', g.name)
+        end,
+        g.ord
+      from group_t g
+      union all
+      select 1, 'board', 'a-child', c.id, json_object('name', c.name), c.id
+      from child_t c;
+    insert into group_t (id, name, ord) values (1, 'A', 1), (2, 'B', 2);
+  `);
+  const s = catboat(on);
+  const srv = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  try {
+    const ws = new WebSocket(`ws://localhost:${srv.port}/live`, {
+      headers: { cookie: "link=tok" },
+    } as unknown as string[]);
+    const inbox: Record<string, unknown>[] = [];
+    ws.onmessage = (e) => inbox.push(JSON.parse(String(e.data)));
+    await new Promise<void>((res, rej) => {
+      ws.onopen = () => res();
+      ws.onerror = () => rej(new Error("ws failed"));
+    });
+    const wait = async (pred: () => boolean) => {
+      for (let i = 0; i < 200 && !pred(); i++) await Bun.sleep(5);
+      expect(pred()).toBe(true);
+    };
+    // Open flat (no nested children yet -> o.kept is undefined)
+    ws.send(JSON.stringify({ open: "board" }));
+    await wait(() => inbox.some((m) => Array.isArray(m.things)));
+    inbox.length = 0;
+
+    // Transition flat -> nested (exercises o.parts.flatMap in src/catboat.ts)
+    on.run(`insert into child_t (id, grp, name) values (10, 1, 'one')`);
+    s.changed();
+    await wait(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
+    inbox.length = 0;
+
+    // Reorder while nested (exercises sort-order move check callback on nested delta)
+    on.run(`update group_t set ord = 3 where id = 1`);
+    s.changed();
+    await wait(() => inbox.some((m) => m.kind === "a-group" && m.after !== undefined));
+    inbox.length = 0;
+
+    // Transition nested -> flat (exercises non-nested keep() in src/delta.ts)
+    on.run(`delete from child_t`);
+    s.changed();
+    await wait(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
+    expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)?.fields).toEqual({ name: "A" });
+    ws.close();
+  } finally {
+    srv.stop(true);
+    on.close();
+  }
+});

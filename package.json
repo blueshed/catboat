@@ -22,8 +22,9 @@
     "blank:dungeon": "bun examples/assemblies/write.ts pattern dungeon",
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:in": "bun examples/assemblies/write.ts in",
-    "test": "bun test --isolate",
-    "verify": "bun fmt --check && bun check && bun test --isolate --coverage",
+    "test": "bun test --parallel",
+    "test:browser": "bun tests/browser/smoke.ts",
+    "verify": "bun fmt --check && bun check && bun test --parallel --coverage",
     "bench": "bun tests/lists/difference.ts",
     "phases": "bun -e 'const { drawn } = await import(\"./docs/spec.ts\"); await Bun.write(\"docs/spec.svg\", await drawn())'",
     "lighthouse": "bun tests/lists/lighthouse.ts"

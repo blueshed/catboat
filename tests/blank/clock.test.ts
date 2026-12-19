@@ -1,7 +1,7 @@
 // The clock, written into the blank page through the door from its files (`examples/assemblies/clock/`), approved, and
 // opened at /clock in happy-dom against the real server: a Swiss railway clock that keeps its own time, in the zone
 // its attribute says, and sends and hears nothing on the page's socket as it ticks.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -9,7 +9,7 @@ import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/carry.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, sockets, states, until } from "../dom.ts";
+import { browser, drawn, enter, leave, sockets, states, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-clock-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -64,32 +64,56 @@ test("at /clock, a Swiss railway clock, telling Zurich's time", () => {
 test("it ticks by itself: the page's socket sends and hears nothing", async () => {
   const socket = sockets.at(-1)!;
   let heard = 0;
-  socket.addEventListener("message", () => heard++);
+  const onMessage = () => heard++;
+  socket.addEventListener("message", onMessage);
   const send = socket.send;
   let sent = 0;
   socket.send = (...a) => (sent++, send.apply(socket, a));
-  const was = second();
-  await until(() => second() !== was, "a tick");
-  const then = second();
-  await until(() => second() !== then, "another tick");
-  socket.send = send;
+  jest.useFakeTimers();
+  try {
+    // redraw once under fake timers so the active tick is driven by them, without detaching the clock
+    clock().setAttribute("data-zone", clock().getAttribute("data-zone")!);
+    await drawn();
+    await drawn();
+    const was = second();
+    jest.advanceTimersByTime(1000);
+    const then = second();
+    expect(then).not.toBe(was);
+    jest.advanceTimersByTime(1000);
+    expect(second()).not.toBe(then);
+  } finally {
+    jest.useRealTimers();
+    socket.removeEventListener("message", onMessage);
+    socket.send = send;
+  }
   expect([sent, heard]).toEqual([0, 0]);
 });
 
 test("its zone is an attribute: another redraws it", async () => {
   clock().setAttribute("data-zone", "Asia/Tokyo");
   await until(() => said()?.endsWith(" in Asia/Tokyo"), "Tokyo's time");
+  expect(said()).toEndWith(" in Asia/Tokyo");
   clock().setAttribute("data-zone", "Europe/Zurich");
   await until(() => said()?.endsWith(" in Europe/Zurich"), "Zurich's again");
+  expect(said()).toEndWith(" in Europe/Zurich");
 });
 
-test("taken off the page it stops, and put back it goes again", async () => {
-  const it = clock();
-  const where = it.parentElement!;
-  it.remove();
-  const was = second(it);
-  await Bun.sleep(1100);
-  expect(second(it)).toBe(was);
-  where.append(it);
-  await until(() => second(it) !== was, "a tick");
+test("taken off the page it stops, and put back it goes again", () => {
+  jest.useFakeTimers();
+  try {
+    const it = clock();
+    const where = it.parentElement!;
+    it.remove();
+    const was = second(it);
+    jest.advanceTimersByTime(2000);
+    expect(second(it)).toBe(was);
+    // put back: redraws and resumes ticking
+    where.append(it);
+    const afterAttach = second(it);
+    expect(afterAttach).not.toBe(was);
+    jest.advanceTimersByTime(1000);
+    expect(second(it)).not.toBe(afterAttach);
+  } finally {
+    jest.useRealTimers();
+  }
 });

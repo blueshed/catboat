@@ -1,6 +1,6 @@
 // The doc element, in happy-dom, against a real server: a page of nothing but `<catboat-doc>`s (the things
 // in them are plain elements), walked in order. Lost, back, what it's told and asks and leaves, lost again, out.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -187,39 +187,61 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   $("#no").textContent = "";
 });
 
+test("doc.say sends a custom message on the shared page socket", async () => {
+  const ws = sockets.at(-1)!;
+  const sent = spyOn(ws, "send");
+  try {
+    expect(await $<CatboatDoc>("#lists").say({ ping: 1 })).toBe(true);
+    expect(sent).toHaveBeenCalledWith(JSON.stringify({ ping: 1 }));
+  } finally {
+    sent.mockRestore();
+  }
+});
+
 test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
   const food = $("#lists > a-list");
-  // a write while it closes is not sent, and the page says so; what's open is opened again by the next
-  const sent = spyOn(lost, "send");
-  lost.close();
-  $<CatboatDoc>("#lists").write("a-list", null, { name: "Lost" });
-  await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
-  expect(sent).not.toHaveBeenCalled();
-  // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
-  await until(() => lost.readyState === WebSocket.CLOSED, "the socket to close");
-  const tries = sockets.length;
-  // the store changes while the page is away, as by another's write it wasn't there to hear
-  db.run(`insert into list (name, maker) values ('Away', 1)`);
-  // a doc named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
-  // there could be written through the new name. Named as it was again, it is opened when the socket comes
-  expect(things("#list").length).toBeGreaterThan(0);
-  $("#list").setAttribute("doc", "list/9");
-  expect(things("#list")).toEqual([]);
-  $("#list").setAttribute("doc", "list/1");
-  // every doc says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
-  expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
-  $<CatboatDoc>("#members").open();
-  const stray = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
-  stray.setAttribute("doc", "lists");
-  expect(stands(stray)).toBe("lost!");
-  // a write made meanwhile isn't kept to be sent late: it isn't sent, and its doc says so
-  $("#no").textContent = "";
-  stray.write("a-list", null, { name: "Late" });
-  await until(() => said() === "That wasn’t sent: try again in a moment.", "the page to say so");
-  stray.remove();
-  await Bun.sleep(20);
-  expect(sockets.length).toBe(tries);
+  jest.useFakeTimers();
+  let tries = 0;
+  try {
+    // a write while it closes is not sent, and the page says so; what's open is opened again by the next
+    const sent = spyOn(lost, "send");
+    const closed = new Promise<void>((resolve) => lost.addEventListener("close", () => resolve(), { once: true }));
+    lost.close();
+    expect(await $<CatboatDoc>("#lists").write("a-list", null, { name: "Lost" })).toBe(
+      "That wasn’t sent: try again in a moment.",
+    );
+    expect(said()).toBe("That wasn’t sent: try again in a moment.");
+    expect(sent).not.toHaveBeenCalled();
+    // while it waits to try again, nothing asked of it opens a socket early: it waits for the one to come
+    await closed;
+    tries = sockets.length;
+    // the store changes while the page is away, as by another's write it wasn't there to hear
+    db.run(`insert into list (name, maker) values ('Away', 1)`);
+    // a doc named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
+    // there could be written through the new name. Named as it was again, it is opened when the socket comes
+    expect(things("#list").length).toBeGreaterThan(0);
+    $("#list").setAttribute("doc", "list/9");
+    expect(things("#list")).toEqual([]);
+    $("#list").setAttribute("doc", "list/1");
+    // every doc says it's lost, and nothing in one can be used; one put on the page meanwhile is the same
+    expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["lost!", "lost!", "lost!"]);
+    $<CatboatDoc>("#members").open();
+    const stray = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
+    stray.setAttribute("doc", "lists");
+    expect(stands(stray)).toBe("lost!");
+    // a write made meanwhile isn't kept to be sent late: it isn't sent, and its doc says so
+    $("#no").textContent = "";
+    expect(await stray.write("a-list", null, { name: "Late" })).toBe("That wasn’t sent: try again in a moment.");
+    expect(said()).toBe("That wasn’t sent: try again in a moment.");
+    stray.remove();
+    // just before the reconnect delay, no socket has opened yet; at the delay it opens
+    jest.advanceTimersByTime(999);
+    expect(sockets.length).toBe(tries);
+    jest.advanceTimersByTime(1);
+  } finally {
+    jest.useRealTimers();
+  }
   await until(
     () => sockets.at(-1) !== lost && $("#list > the-list") && $("#members > a-member"),
     "the page to come back",
@@ -235,26 +257,37 @@ test("a socket lost is opened again, and every document with it", async () => {
     { doc: "lists", n: 1 },
     { doc: "members", n: 1 },
   ]);
-}, 10_000);
+});
 
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
   db.run(`update catboat_link set token = encrypt('bar') where token = encrypt('foo')`);
+  const ws = sockets.at(-1)!;
   const tries = sockets.length;
   let nos = 0;
   addEventListener("no", () => nos++);
-  // a write sent as it's shut out is answered why, and that is said once, by the page
-  const mine = $<CatboatDoc>("#lists").write("a-list", null, { name: "Mine still?" });
-  await until(() => said() === "That link opens nothing.", "the page to say so");
-  expect(await mine).toBe("That link opens nothing.");
-  // out, not lost: it isn't trying, and nothing can be used
-  expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
-  // what's written after is not sent, and the page goes on saying why
-  $("#no").textContent = "";
-  $<CatboatDoc>("#lists").write("a-list", null, { name: "And now?" });
-  await until(() => said() === "That link opens nothing.", "the page to say so again");
-  await Bun.sleep(1100);
-  expect(sockets.length).toBe(tries);
-  // neither was written: there are still the two lists
-  expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 2 });
+  jest.useFakeTimers();
+  try {
+    const closed = new Promise<void>((resolve) =>
+      ws.readyState === WebSocket.CLOSED ? resolve() : ws.addEventListener("close", () => resolve(), { once: true }),
+    );
+    // a write sent as it's shut out is answered why, and that is said once, by the page
+    const mine = $<CatboatDoc>("#lists").write("a-list", null, { name: "Mine still?" });
+    expect(await mine).toBe("That link opens nothing.");
+    await closed;
+    expect(said()).toBe("That link opens nothing.");
+    // out, not lost: it isn't trying, and nothing can be used
+    expect([things("#members"), nos, stands("#members"), stands("#lists")]).toEqual([[], 1, "out!", "out!"]);
+    // what's written after is not sent, and the page goes on saying why
+    $("#no").textContent = "";
+    expect(await $<CatboatDoc>("#lists").write("a-list", null, { name: "And now?" })).toBe("That link opens nothing.");
+    expect(said()).toBe("That link opens nothing.");
+    // advance well past any backoff window: no reconnect is ever attempted
+    jest.advanceTimersByTime(60_000);
+    expect(sockets.length).toBe(tries);
+    // neither was written: there are still the two lists
+    expect(db.query(`select count(*) n from list`).get()).toEqual({ n: 2 });
+  } finally {
+    jest.useRealTimers();
+  }
 });

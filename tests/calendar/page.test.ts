@@ -1,7 +1,7 @@
 // Calendar page in happy-dom against the real server: per-tab window creation, Month/Week/Agenda switching,
 // Prev/Today/Next navigation, calendar and search filters, agenda keyset cursor paging (Next/Previous),
 // creating an event, editing across Jan 31 -> Feb 1, deleting via <dialog>, and calendar/share management.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 
 import {
   addDays,
@@ -292,11 +292,17 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   pointer(document, "pointerup", 220, 130, 0, "touch");
   expect(row.getAttribute("data-starts")).toBe("2027-01-31T15:00");
   // Holding touch past 300ms arms drag.
-  const holdChip = grid.shadowRoot!.querySelector<HTMLElement>(`[part~="chip"][data-key="${eventId}"]`)!;
-  pointer(holdChip, "pointerdown", 220, 110, 0, "touch");
-  await until(() => holdChip.getAttribute("part")?.includes("dragging") === true, "touch long-press armed drag");
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  expect(row.getAttribute("data-starts")).toBe("2027-01-31T15:00");
+  jest.useFakeTimers();
+  try {
+    const holdChip = grid.shadowRoot!.querySelector<HTMLElement>(`[part~="chip"][data-key="${eventId}"]`)!;
+    pointer(holdChip, "pointerdown", 220, 110, 0, "touch");
+    jest.advanceTimersByTime(300);
+    expect(holdChip.getAttribute("part")?.includes("dragging")).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(row.getAttribute("data-starts")).toBe("2027-01-31T15:00");
+  } finally {
+    jest.useRealTimers();
+  }
 
   // Move Launch prep from Jan 31 -> Jan 29.
   const chip2 = grid.shadowRoot!.querySelector<HTMLElement>(`[part~="chip"][data-key="${eventId}"]`)!;
@@ -388,11 +394,17 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   const downHandle = grid.shadowRoot!.querySelector<HTMLButtonElement>(
     `[part~="block"][data-key="${eventId}"] [part="resize"]`,
   )!;
-  downHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-  await until(() => evRow()?.getAttribute("data-ends") === "2027-01-30T17:30", "resized by ArrowUp");
   const live = grid.shadowRoot!.querySelector(`[part="live"]`)!;
-  expect(live.textContent).toContain("Resized Launch prep");
-  await until(() => live.textContent === "", "live announcement cleared");
+  jest.useFakeTimers();
+  try {
+    downHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(live.textContent).toContain("Resized Launch prep");
+    jest.advanceTimersByTime(1000);
+    expect(live.textContent).toBe("");
+  } finally {
+    jest.useRealTimers();
+  }
+  await until(() => evRow()?.getAttribute("data-ends") === "2027-01-30T17:30", "resized by ArrowUp");
 
   // Open event side panel / bottom sheet `#/event/<id>`: calendar stays visible beside it.
   location.hash = `#/event/${eventId}`;

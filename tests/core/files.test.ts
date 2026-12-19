@@ -294,7 +294,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
   files(catboat(db), folder(dir), { after: 0 });
-  await Bun.sleep(5);
+  for (let i = 0; i < 200 && (await Bun.file(`${dir}/${raw}`).exists()); i++) await Bun.sleep(2);
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(false);
   const kept = db.query<{ name: string }, []>(`select name from catboat_file`).all();
   expect(kept.map((k) => k.name).sort()).toEqual([...new Set(holding.map((h) => h.file))].sort());
@@ -306,19 +306,22 @@ test("a file a view stops saying is swept only once it has been held by none for
   db.run(`insert into item (list, text, file) values (1, 'held', ?)`, [name]);
   // kept long ago, and held: a sweep finds it held
   db.run(`update catboat_file set at = 0, unheld = 0 where name = ?`, [name]);
-  const sweep = async () => (files(catboat(db), folder(dir), { after: DAY }), await Bun.sleep(5));
   const since = () =>
     db.query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`).get(name);
-  await sweep();
+  const sweep = async (ready: () => boolean) => {
+    files(catboat(db), folder(dir), { after: DAY });
+    for (let i = 0; i < 200 && !ready(); i++) await Bun.sleep(2);
+  };
+  await sweep(() => since()?.unheld === null);
   expect(since()).toEqual({ unheld: null });
   // its view stops saying it: a sweep a day after it was kept finds it held by none, and keeps it a day more
   db.run(`update item set file = null where text = 'held'`);
-  await sweep();
+  await sweep(() => (since()?.unheld ?? 0) > 0);
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(true);
   expect(since()!.unheld).toBeGreaterThan(0);
   // said again, it is held again, and its file is there
   db.run(`update item set file = ? where text = 'held'`, [name]);
-  await sweep();
+  await sweep(() => since()?.unheld === null);
   expect([since(), await Bun.file(`${dir}/${raw}`).exists()]).toEqual([{ unheld: null }, true]);
   db.run(`delete from item where text = 'held'`);
 });
@@ -346,6 +349,7 @@ test("a file nothing holds is kept for good, unless SWEEP_FILES says how many da
     db.run(`delete from item where text = 'used'`);
     await start();
     await start("1");
+    for (let i = 0; i < 200 && (await Bun.file(`${dir}/${old!.slice(5)}`).exists()); i++) await Bun.sleep(2);
     expect(await there()).toEqual([false, true]);
     // what isn't a number of days stops the start, and says so
     for (const days of ["0", "-1", "yes", "Infinity"])
@@ -437,7 +441,7 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
   files(catboat(db), { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never, {
     after: 0,
   });
-  await Bun.sleep(5);
+  for (let i = 0; i < 200 && error.mock.calls.length === 0; i++) await Bun.sleep(2);
   expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
   error.mockRestore();
   db.run(`delete from catboat_file where name = ?`, [name]);
@@ -686,7 +690,8 @@ test("a file said only to `anyone` is held: the sweep leaves it", async () => {
   const loose = `file:${"2".repeat(64)}.pdf`;
   only.run(`insert into catboat_file values (?, 1, 3, 0, 0), (?, 1, 3, 0, 0)`, [name, loose]);
   files(s, folder(dir), { after: 0 });
-  await Bun.sleep(5);
+  for (let i = 0; i < 200 && only.query(`select 1 from catboat_file where name = ?`).get(loose); i++)
+    await Bun.sleep(2);
   expect(only.query(`select name, unheld from catboat_file`).all()).toEqual([{ name, unheld: null }]);
   expect(await Bun.file(`${dir}/${name.slice(5)}`).exists()).toBe(true);
 });

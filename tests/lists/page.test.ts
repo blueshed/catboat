@@ -359,6 +359,22 @@ test("a store from before an item could hold a file is brought forward", () => {
   again.server.stop(true);
   again.db.close();
   rmSync(file, { force: true });
+
+  // upgrading a legacy lists store whose item points at an unkept file refuses before altering `item`
+  const bad = `${tmpdir()}/catboat-lists-unkept-${process.pid}.sqlite`;
+  const badDb = new Database(bad);
+  badDb.run(`create table list (id integer primary key, name, maker integer)`);
+  badDb.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
+  badDb.run(`create table item (id integer primary key, list integer, text, done integer default 0, file)`);
+  badDb.run(`insert into item (list, text, file) values (1, 'milk', 'file:ghost.png')`);
+  badDb.close();
+  try {
+    expect(() => lists(bad, 0, "foo", "a key", folder(dir))).toThrow(
+      "items hold unkept files (file:ghost.png): clear or keep them before upgrading",
+    );
+  } finally {
+    rmSync(bad, { force: true });
+  }
 });
 
 test("my own link replaced by me, the browser goes in by the new one", async () => {
