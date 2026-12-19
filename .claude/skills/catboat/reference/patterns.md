@@ -2,7 +2,7 @@
 
 ## Contents
 
-- [A board is things holding things](#a-board-is-things-holding-things)
+- [A board is nested things](#a-board-is-nested-things)
 - [A move, and an event](#a-move-and-an-event)
 - [What is said once](#what-is-said-once)
 - [The look, and a phone](#the-look-and-a-phone)
@@ -13,18 +13,18 @@ meant to be used, not a new part of it.
 
 In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dungeon an agent is the master of.
 
-## A board is things holding things
+## A board is nested things
 
-- Each square is a thing, and holds what stands on it: a field that is a list of things (`'here'`,
+- Each square is a parent thing, with its children in a field (`'here'`,
   `json_group_array(json_object('kind', 'a-piece', 'key', p.id, 'fields', …))`). Each piece is a row of the doc of
-  its own too, said alike ([The query](query.md), Things inside things).
-- Each kind draws itself: a square its ground, a piece its picture, with a `<slot>` in the square's display for
-  what stands on it. A piece moved is told inside the square it is on now, and its element is moved there.
-- Never an element that draws nothing, read by another that draws everything: there is no event for "the doc
-  changed", and a `MutationObserver` over the doc, with each thing telling the page it was drawn, is what a board
-  of things holding things doesn't need.
-- What each person sees is the view's to say, per `who`: a square out of sight says only what was seen there, and
-  holds nothing. The page shows what it is told.
+  its own too, matching its nested copy ([The query](query.md), Nested things).
+- Each kind renders itself: a square its ground, a piece its picture, with a `<slot>` in the square's display for
+  what stands on it. A piece moved is published inside the square it is on now, and its element is moved there.
+- Never an element that renders nothing, read by another that renders everything: there is no event for "the doc
+  changed", and a `MutationObserver` over the doc, with each thing telling the page it was rendered, is what a board
+  of nested things doesn't need.
+- What each person sees is the view's to return, per `who`: a square out of sight shows only what was seen there, and
+  has no children. The page shows what it is sent.
 - An agent is told apart from a person by `asks`' `agent` (1 for an agent): a game's master that sees all is an
   agent's view of the same doc.
 
@@ -43,11 +43,11 @@ In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dung
   One thing's element doesn't write another thing: the page, which knows what a tap or a key means, writes each
   through its doc (`board.write("a-piece", key, { x, y })`).
 - A key the page listens for is its own only outside a field: read the event's `composedPath()`, not its `target`,
-  for a key typed in a field in a shadow root (who's in, a name being changed) reaches the page as the element that
+  for a key typed in a field in a shadow root (members, a name being changed) reaches the page as the element that
   holds the field.
-- A step that way means what is there: the page reads the square it would step onto, as drawn, and writes what
+- A step that way means what is there: the page reads the square it would step onto, as rendered, and writes what
   that is (a monster there, a blow; a shut door, `open`; else the step). One at a time: the next waits for the last
-  one's answer (`await` the write), for it is worked out from what the last one drew.
+  one's answer (`await` the write), for it is worked out from what the last one rendered.
 
 ## What is said once
 

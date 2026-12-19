@@ -135,7 +135,7 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="261.5" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="371.25" y="902">The door</text>
 <text class="s" x="371.25" y="922">door</text>
-<text class="n" x="371.25" y="944">257 313</text>
+<text class="n" x="371.25" y="944">257</text>
 </g>
 <g class="side"><rect x="493" y="880" width="219.5" height="96" rx="8"/>
 <text class="h" x="602.75" y="902">Files</text>
@@ -155,8 +155,8 @@ rect{stroke-width:1} #bg{fill:#fff} .a{fill:none;stroke:#888780;stroke-width:1.5
 <g class="side"><rect x="261.5" y="992" width="219.5" height="101" rx="8"/>
 <text class="h" x="371.25" y="1014">Apps and process</text>
 <text class="s" x="371.25" y="1034">apps, process</text>
-<text class="n" x="371.25" y="1056">284 285 306 247 253 293 297</text>
-<text class="n" x="371.25" y="1073">298 307</text>
+<text class="n" x="371.25" y="1056">284 285 306 247 293 297 298</text>
+<text class="n" x="371.25" y="1073">307 316</text>
 </g>
 <g class="app"><rect x="30" y="50" width="20" height="20" rx="4"/></g>
 <text class="n l t" x="58" y="60">Green: the app writes it once (queries, triggers, components, assemblies)</text>

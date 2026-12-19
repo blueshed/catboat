@@ -66,6 +66,8 @@ assemblies, each a migration, web components and a description of the change for
   bun run blank:aisles <door>   # group items into aisles
   bun run blank:tasks <door>    # visual task-dependency wall (run & edit modes)
   bun run blank:in <door> examples/assemblies/clock   # a Swiss railway clock at /clock, no SQL
+  bun run blank:in <door> examples/assemblies/desktop # a note desktop at /, exporting register()
+  bun run blank:in <door> examples/assemblies/words   # hot-appends "Count words" onto it without reloading
   ```
   Or, into a fresh blank page, a whole multi-route app in one assembly: Northwind's orders, customers,
   products and suppliers, with its 830 orders and a page for each customer, or Japan's travel card decks,
@@ -107,7 +109,7 @@ assemblies, each a migration, web components and a description of the change for
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
-- **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-store)
+- **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-database)
   while it runs or stopped.
 
 ---
@@ -120,8 +122,8 @@ Every doc's query is a view, named `doc_` and the first word of the doc's name, 
 
 ```sql
 create view doc_lists (who, doc, kind, key, fields) as
-select m.id, 'lists', 'a-list', l.id, json_object('name', l.name)
-from member m join list l on l.maker = m.id;
+select a.who, 'lists', 'a-list', l.id, json_object('name', l.name)
+from asks a join list l on l.maker = a.member;
 ```
 
 1. **Read:** CatBoat asks a doc's own view for the current user, and renders the initial HTML on the
@@ -184,6 +186,7 @@ Set these environment variables in production (see [`.env.example`](.env.example
 - `WRITER_TOKEN` — for `blank`; sets the agent MCP endpoint (`/mcp/<WRITER_TOKEN>`).
 - `FILES` or `S3_BUCKET` — persistent folder or S3 bucket for uploaded files.
 - `LINK_KEY` _(optional)_ — encrypts stored links at rest in SQLite.
+- `TRAIL=1` _(optional)_ — for `blank`; records every write in the audit trail (capped at 1,000 rows / 90 days) and shows the **Trail** popover to auditors.
 
 ---
 

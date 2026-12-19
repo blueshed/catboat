@@ -12,7 +12,7 @@ In catboat's repository, shown working in `examples/northwind/index.html`, `exam
 
 ## The page
 
-Grown from blank, the page is what `home-page.js` draws just before `<home-page>`, as the body's own, and
+Grown from blank, the page is what `home-page.js` renders just before `<home-page>`, as the body's own, and
 `<catboat-doc>`, `<the-members>`, `#no` and `page.css` are there already: no `index.html`, no script of its own, and
 no `@import`. What follows is that page's body.
 
@@ -30,7 +30,7 @@ The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
 <p id="no" role="status"></p>
 ```
 
-In an app of its own, its script imports what the page draws (grown from blank, it has them):
+In an app of its own, its script imports what the page renders (grown from blank, it has them):
 
 ```js
 import "catboat/doc";
@@ -38,7 +38,7 @@ import "catboat/the-members";
 import "./components/an-order.js";
 ```
 
-`<the-members>` is who's in: an avatar, a strip or a list.
+`<the-members>` is members: an avatar, a strip or a list.
 
 ## Routes
 
@@ -71,8 +71,8 @@ route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* wh
 - `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
   refusal's words.
 - A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
-  `catboat/said` says a refusal in `#no`, and clears it once something is written, and a notice at the page's top
-  (`#said`), gone a few seconds after; `say(words)` and `notice(words)` say something there itself (Northwind
+  `catboat/said` renders a refusal in `#no`, and clears it once something is written, and a notice at the page's top
+  (`#said`), gone a few seconds after; `say(words)` and `notice(words)` show something there itself (Northwind
   clears `#no` on a new route).
 - A thing taken away sends `gone` (its kind and key) from its doc.
 - A page may have 64 docs open at once. Past that, opening another is refused in words.
@@ -84,7 +84,7 @@ route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* wh
 
 `catboat/page.css` is the page, its line of words, a doc's things by their parts, a thing's main action, the
 dialog, a member's row and each member's colour. Grown from blank it is there already; in an app of its own, the
-app's stylesheet starts `@import "catboat/page.css";`. Either draws its own parts with `::part()`:
+app's stylesheet starts `@import "catboat/page.css";`. Either styles its own parts with `::part()`:
 
 ```css
 catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
@@ -98,20 +98,20 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
   corner at top right (`#assemblies-btn`, `#trail-btn`): leave it room.
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
   `42rem`.
-- Let each column draw its rows by its own width: `container-type: inline-size` on it, and
+- Let each column lay out its rows by its own width: `container-type: inline-size` on it, and
   `@container (max-width: 34rem)` for compact rows.
 - Show a form with the list it adds to: `#lists:has(> #list[doc="orders"]) #take-order`.
 - Name a thing's main action, where it has one, `part="action"` (the café's next step for an order): page.css fills
   it in the page's blue, and the app gives it its shape (its border, padding and size).
-- Hide a control from those it isn't for, by who's in:
+- Hide a control from those it isn't for, by members:
   `body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses { display: none; }`. The trigger still refuses
-  the rest. A page grown from blank does the same: who's in is in its light DOM, and in Try too. A control on a
+  the rest. A page grown from blank does the same: members are in its light DOM, and in Preview too. A control on a
   thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
 - A field in the page (`body > * > form > input`) has page.css's look; one in a thing's display starts plain, as the words
-  it is, and is the app's to draw by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
+  it is, and is the app's to style by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
-  page's own look is said where its element is, `:root:has(customer-page) { … }`: the page draws before its element,
+  page's own look is said where its element is, `:root:has(customer-page) { … }`: the page renders before its element,
   so nothing is inside it.
 - Mark UI state on a thing with a class (`.selected`, `.picked`) or a non-`data-*` attribute (`aria-current`), or a
-  style rule where it may not be drawn yet, as the router marks the open row. Server fields own all `data-*` attributes
+  style rule where it may not be rendered yet, as the router marks the open row. Server fields own all `data-*` attributes
   and leave non-`data-*` attributes untouched.

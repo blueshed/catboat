@@ -5,6 +5,43 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Todo 316 open: archive pre-0.4.0 reviews (`001`–`043`) into `feedback/archive/`, move `0.1.0`–`0.3.16` out of
+  `CHANGELOG.md` into `docs/archive/changelog-0.1-0.3.md`, sweep remaining `fixed` todos to
+  `docs/archive/todo-closed.jsonl`, and trim duplicated history from open todos' notes.
+
+
+- **Guide, spec, and skill terminology aligned with 0.4 (`docs/spec.md`, `docs/guide.md`, `src/assemblies.md`, `README.md`, `.claude/skills/catboat/`, `.claude/skills/modelling-catboat/`; todo 253, review 070):**
+  Stage 9 prose still used pre-0.4 terms (`store`, `the door`, `draw`, `step`, `Try`/`tried`, `sealed`, `turn`,
+  `everyone's`, `taken back`, `who's in`, `first member`, `holder`, `skill` doc) alongside a few stale references.
+  Updated `docs/spec.md`'s Words table and body, `src/assemblies.md`, `docs/guide.md`, `SKILL.md`, all nine `catboat`
+  skill references (keeping served references under 10 KB, `elements` at 9,611 bytes), and `modelling-catboat/SKILL.md`
+  to the settled vocabulary (`database`, `MCP endpoint`, `render`, `migration`, `Preview`/`tested`, `encrypted`,
+  `version`/`draft`, `live`, `reverted`, `members`, `owner`, `parent`/`children`, `instructions` doc), fixed the broken
+  `#the-door-and-files` TOC anchor in `server.md`, removed the dead `bun run blank:forward` line in `blank.md`, and
+  replaced `catboat.route` with `catboat/route` in `docs/guide.md`. Mended all 4 findings of review 070: updated
+  `docs/spec.md` and `src/assemblies.md`, cleared remaining leftovers in `blank.md` (`#starting-it-and-its-mcp-endpoint`,
+  `<url>`) and `docs/guide.md` (`## A database is brought forward`, `## Backing up a database` + `README.md` link,
+  `blob store`, `blank:in <url>`, `a folder copied by blank:out`), and clarified that the stored kind `a-migration`
+  holds an assembly's whole SQL (both views/triggers and run-once migrations). Left `src/door.md` as-is (pinned by
+  `tests/core/catboat.test.ts` and flagged as a separate reader).
+
+- **MCP `2026-07-28` and `2025-11-25` on the door (`src/mcp.ts`, `docs/guide.md`, `tests/core/catboat.test.ts`; todo 313, reviews 067 and 069):**
+  Clients speaking MCP `2026-07-28` were refused with HTTP `400`. Added `2026-07-28` and `2025-11-25` to the door
+  (`initialize` and `ping` stay for `<= 2025-11-25` and answer `404`/`-32601` under `2026-07-28`), added
+  `server/discover` with private caching hints (`CACHE_TTL_MS`), and moved version/header checks after parsing so
+  `-32022` and `-32020` carry the request `id` (and notifications carrying an unsupported version still return `400`
+  `-32022`). Mended all 6 findings of review 069: required `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (on
+  `tools/call`) and `_meta` version on `2026-07-28`; `404` on unknown/retired methods under `2026-07-28`; simplified
+  `instructions` and renamed `DISCOVER_TTL_MS` to `CACHE_TTL_MS`; preserved notification version refusal; updated
+  `docs/guide.md` and this entry.
+
+- **Pre-release todo archive and doc sync (`todo.jsonl`, `docs/archive/todo-closed.jsonl`, `README.md`, `.claude/skills/catboat/reference/elements.md`; todos 284, 285, 303):**
+  Archived the 10 `fixed` todos (`211`, `279`, `301`, `302`, `305`, `308–311`, `314`) from `todo.jsonl` to
+  `docs/archive/todo-closed.jsonl`, leaving the 30 open todos. Synced stale notes on todo `303` (`309–311` are fixed)
+  and todo `285` (Calendar uses the 6th `sort` column). Updated `README.md`'s example `doc_lists` view to join `asks`
+  instead of `member` (matching `query.md`), documented `desktop` + `words` hot-append and `TRAIL=1`, and added the
+  custom-element `kind` naming rule (`src/attrs.ts` `element()`) to the `catboat` skill's elements reference.
+
 - **Shared stylesheet for the static examples and Calendar event panel (`examples/examples.css`, `examples/{lists,cafe,northwind,japan,calendar}/*.css`, `examples/assemblies/`, `examples/calendar/{index.html,page.ts}`, `docs/guide.md`, `README.md`, `.claude/skills/catboat/reference/blank.md`, `tests/calendar/page.test.ts`; review 068):**
   Added `examples/examples.css` over `catboat/page.css` so the five static examples share `--surface`, `--wash`,
   `--hover`, zero-specificity control defaults, uniform `:focus-visible` outlines (2px offset across light-DOM controls

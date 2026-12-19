@@ -30,7 +30,7 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 
 1. `enter(url)`, from `tests/dom.ts`.
 2. Put the page's body html into `document.body`, set `browser.link = "foo"`, then import the page's script.
-3. `await until(() => …, "what")` waits for what the websocket brings. `await drawn()` waits for an element to draw.
+3. `await until(() => …, "what")` waits for what the websocket sends. `await drawn()` waits for an element to render.
 4. `part(thing, "name")` is a part of a thing's display. `type(field, words, "Enter")` types into an input
    and presses a keyboard key.
 5. `leave()` in `afterAll`.
@@ -48,17 +48,17 @@ what runs. An example's tests cover all of it.
 
 Unlooked at, it doesn't work yet.
 
-- Start it on a port of its own, on a store in memory: `PORT=3461 NORTHWIND=:memory: bun examples/northwind/main.ts`.
+- Start it on a port of its own, on an in-memory database: `PORT=3461 NORTHWIND=:memory: bun examples/northwind/main.ts`.
   It doesn't watch for changes, so restart it after any change to `src/` or the app.
-- A store in memory is lost when the server stops. Walk blank on a store in a file, or a person's
+- An in-memory database is lost when the server stops. Walk blank on a database file, or a person's
   approval is lost with it.
 - If `bun --watch` says "Failed to load bundled module" in the middle of an edit, restart the server.
 - Look at every route at a desk and on a phone (the browser pane's `mobile`). Walk it as each person: someone who
-  isn't the first member sees no control the SQL would refuse them.
+  isn't the owner sees no control the SQL would refuse them.
 - Show each change in a screenshot.
 - If you can't open a browser, say so when you hand it over. The person tries it, and the look is theirs to judge.
 
 ## An agent
 
-Give a fresh model only a link and one request ("Ship order 11074"). Read what it did against the store, and what
-it said. Where it misreads, the door's words are wrong.
+Give a fresh model only a sign-in link and one request ("Ship order 11074"). Read what it did against the database, and
+what it said. Where it misreads, the MCP endpoint's instructions are wrong.

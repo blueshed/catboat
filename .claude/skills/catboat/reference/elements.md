@@ -1,4 +1,4 @@
-# Elements: a thing drawn
+# Elements: a thing rendered
 
 ## Contents
 
@@ -39,17 +39,17 @@ export class ASum extends Thing {
 define("a-sum", ASum);
 ```
 
+- A `kind` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/` (`a-list`, not `list`): non-matching top-level things are
+  silently dropped; held ones become JSON text in `data-<field>`.
 - Do not declare `observedAttributes`: one shared `MutationObserver` watches every connected `Thing` for any
   `data-*` attribute change automatically.
-- `render()` draws it from its `data-*` attributes, once per microtask batch after all that change together: a line
-  told its qty and its subtotal draws once. Override `render()`, not `attributeChangedCallback`.
-- An element that needs the change itself (which field, what it was, what it is now) overrides
-  `changed(name, was, now)`, as `<a-member>` does.
-- Off the page, it doesn't draw: it is in no doc. It draws when it is put on the page. An element with its
-  own `connectedCallback` calls `super.connectedCallback()` first, as `<a-member>` does.
-- `this.$("words")` is a part of its display, by name: one name among the part's (`part="does drop"` is
-  `this.$("drop")` too).
-- `render()` draws nothing unless it is overridden: an element that draws nothing of its fields needs none.
+- `render()` updates from `data-*` attributes, once per microtask batch: a line told its qty and subtotal renders
+  once. Override `render()`, not `attributeChangedCallback`.
+- For transitions (which field, old and new value), override `changed(name, was, now)`, as `<a-member>` does.
+- Off the page, it doesn't render (not in a doc). It renders on connect; any subclass `connectedCallback` calls
+  `super.connectedCallback()` first, as `<a-member>` does.
+- `this.$("words")` finds a part by name (`part="does drop"` matches `this.$("drop")`).
+- `render()` is a no-op unless overridden.
 - A row in a list is an `<a part="open">` to its own doc (`#/order/11074`). The router marks the open one.
 - Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` leaves
   the words alone where `doc` is null.
@@ -67,8 +67,7 @@ define("a-sum", ASum);
   that field or the component itself sets `this.dataset.*`; if a state rule never fires, check that the attribute is
   actually written on the host element.
 - An object or a list that isn't things is JSON text: `JSON.parse(this.field("shippers") ?? "[]")`.
-- A thing it holds (or a growing, item-edited list) is a child element, drawn by its own element, shown with `<slot>`
-  (unseen without).
+- A child thing (or growing list) is a child element, rendered by its own class, shown with `<slot>`.
 
 ## Fields written where they stand
 
@@ -87,10 +86,9 @@ define("a-sum", ASum);
 ## Writing, and asking first
 
 - An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields, and
-  `this.write(null)` asks it to take it away. A thing held writes where it stands, by its own kind and key. It
+  `this.write(null)` asks it to take it away. A nested child writes in place, by its own kind and key. It
   answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
-  back what it showed. A field whose words are written is emptied by `sent(write, field)` (`catboat/thing`), once
-  done; refused, it keeps them, to be put right.
+  back what it showed. `sent(write, field)` (`catboat/thing`) clears an input once done and keeps it on refusal.
 - `drop(label, sure)` and `asks(question, sure)` (`catboat/thing`) are HTML, put in the display's template.
   `drop(label)` is a × (`part="does drop"`) that `Thing` wires itself: it writes `null` at once; with `asks(…)` in
   the display too, it asks first, in that `<dialog>`; with `sure` and no dialog, it is tapped twice.
@@ -101,8 +99,7 @@ define("a-sum", ASum);
 - `this.copy()` copies its `path` and says so (`said`), or says why it couldn't (`no`).
 - `this.doc` is its doc's element. `this.doc.keep(file)` keeps a file and answers its name, and
   `this.doc.href(name)` is where to read it.
-- `icon(PERSON, part, label)` and `icon(AGENT, …)` draw a person and an agent. `CLIP` is a paperclip for giving a
-  file, and `COPY` two sheets, for a button that copies what it says.
+- `icon(PERSON, part, label)` and `icon(AGENT, …)` render person/agent icons. `CLIP` is a paperclip for files, `COPY` two sheets for copy buttons.
 - `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
   to be scanned from the screen or printed.
 
@@ -116,8 +113,7 @@ by the element's attribute, in the stylesheet:
 an-order-line:not([data-open="1"])::part(drop) { display: none; }
 ```
 
-`Thing`'s shadow root also enforces `[hidden] { display: none !important }`, so `part.hidden = true` works on any
-part even when a stylesheet gives it a `display`. Grey a field in the element, `input.readOnly = !this.yes("open")`.
+`part.hidden = true` works even when a stylesheet sets `display`. Grey a field in the element, `input.readOnly = !this.yes("open")`.
 A refusal is for what slips past, never for what the page offered.
 
 ## A canvas, a worker, and sound

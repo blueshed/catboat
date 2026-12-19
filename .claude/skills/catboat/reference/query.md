@@ -6,7 +6,7 @@
 - [Who sees what](#who-sees-what)
 - [A doc's view](#a-docs-view)
 - [A thing's fields](#a-things-fields)
-- [Things inside things](#things-inside-things)
+- [Nested things](#nested-things)
 - [Speed](#speed)
 
 In catboat's repository, shown working in `examples/northwind/northwind.sql`. The smallest is
@@ -83,8 +83,8 @@ union all
 - A file is saved by the `name` beside it in its doc, or by its hash.
 - A file said to `anyone` is public: with a `doc_public` of `select 'anyone', 'public', 'a-leaflet', id,
   json_object('file', file, 'name', name) from leaflet`, whoever has `/file/<its name>?doc=public` (using the full
-  `file:<sha256>.<ext>` name) opens it, with no link. No member sees that doc: say its address in theirs.
-- Who's in is the doc `members`: catboat says it as `doc_members`, from the view `members`. To say more of each
+  `file:<sha256>.<ext>` name) opens it, with no sign-in link. No member sees that doc: put its address in theirs.
+- Members are the doc `members`: catboat defines it as `doc_members`, from the view `members`. To add fields for each
   member, make your own `doc_members` reading `members`: Northwind's adds each member's `employee` and `boss` with
   `json_patch`.
 
@@ -100,9 +100,9 @@ union all
 - Don't name a field after an HTML attribute (`title`, `hidden`, `style`, `slot`, `inert`). On the element it
   acts as that attribute, and stays so: Northwind's `title` shows as a tooltip.
 
-## Things inside things
+## Nested things
 
-A thing that holds others says them in its fields, as a list of things:
+A parent thing lists its children in its fields, as a list of things:
 
 ```sql
 select u.who, 'products', 'a-category', c.id,
@@ -113,9 +113,9 @@ union all
 select u.who, 'products', 'a-product', p.id, p.fields from us u join a_product p
 ```
 
-- Each thing held is a row of the doc too, so a write finds it.
-- Say it exactly as its own row does. Northwind uses one view, `a_product`, for both. If they differ, the page
-  shows whichever came first, and the assembly fails its trial.
+- Each child thing is a row of the doc too, so a write finds it.
+- Match its own row exactly. Northwind uses one view, `a_product`, for both. If they differ, the page
+  shows whichever came first, and the assembly fails its test.
 - Wrap fields from a subquery in `json(…)`, or they arrive as text.
 
 ## Speed
@@ -127,6 +127,6 @@ each branch must be quick for one `who` alone, and is never cut by `limit`, whic
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
 - Make what the view reads twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
-- An assembly's `tried` says what a write to each of its tables costs, on the copy.
+- An assembly's `tested` reports what a write to each of its tables costs, on the test copy.
 
 In catboat's repository, `bun run bench` says what a write costs.

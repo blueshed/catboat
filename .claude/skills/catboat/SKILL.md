@@ -1,14 +1,14 @@
 ---
 name: catboat
-description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their links, an MCP door for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other links, the door's words, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its door.
+description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
 ---
 
 # Building an app on catboat
 
 **An app is a SQL view for each doc, `doc_<name> (who, doc, kind, key, fields)`, and a page that opens docs by their
-what.** What someone sees is the rows the view gives for their `who`. A write goes through its doc's view, and a
-trigger on it says what it means, or refuses in the app's own words. A page, a customer's link and an agent at the
-door all go through the same views: write a rule once, in SQL, never again in the page.
+name.** What someone sees is the rows the view returns for their `who`. A write goes through its doc's view, and a
+trigger on it says what it means, or refuses in the app's own words (a validation error). A page, a customer's guest
+link and an agent at the MCP endpoint all go through the same views: write a rule once, in SQL, never again in the page.
 
 The words, and the two loops an app takes part in, phase by phase, are `docs/spec.md`: read its Words first. How to
 work in this repo, and the gate, are `CLAUDE.md`'s. Northwind (`examples/northwind/`) uses nearly all of it; lists
@@ -23,14 +23,14 @@ Copy this, and tick each step as it passes:
 
 ```
 - [ ] 1 The map: docs/<app>/map.ts draws map.svg; the person approves it before anything is built
-- [ ] 2 The query: tables with named checks; who sees what; a branch per doc; who's in
+- [ ] 2 The query: tables with named checks; who sees what; a branch per doc; members
 - [ ] 3 The triggers: on their doc's view, guarded by kind; an insert checks the writer; `is not` for each field
 - [ ] 4 The story test: every rule and refusal, written as each who
-- [ ] 5 Who's in: members as the app's people; other links; the door's words
+- [ ] 5 Members: members as the app's people; other sign-in links; the MCP endpoint's instructions
 - [ ] 6 The server, in call order
 - [ ] 7 The page, its routes, its elements, its look
 - [ ] 8 The page test, in happy-dom
-- [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a link
+- [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a sign-in link
 ```
 
 An assembly grown from blank takes them as [Grown from blank](reference/blank.md) says.
@@ -49,22 +49,23 @@ are the rules' own: when a rule changes in the SQL, its line on the map changes 
 Read the file for the step at hand. Each stands alone, and says each thing once.
 
 - **[The query: docs in SQL](reference/query.md)** (step 2): an app's SQL file, who sees what, a doc's
-  view, a thing's fields, things inside things, speed.
+  view, a thing's fields, nested things, speed.
 - **[Writes and refusals](reference/writes-and-rules.md)** (3): triggers, guards, `nothing changed`, refusals in
   words.
 - **[Tests and the walk](reference/tests-and-walk.md)** (4, 8, 9): the rules in SQL, the page in happy-dom, the gate,
   the walk, an agent.
-- **[Who's in, links and the door](reference/members-and-links.md)** (5): members, the app's own people and their
-  who, other links, sealed links, agents, the door's words.
-- **[The server](reference/server.md)** (6): the call order, pages, the door and files, a store, steps.
+- **[Members, sign-in links and the MCP endpoint](reference/members-and-links.md)** (5): members, the app's own
+  people and their who, other links, encrypted links, agents, the MCP endpoint's instructions.
+- **[The server](reference/server.md)** (6): the call order, pages, the MCP endpoint and files, a database, migrations.
 - **[The page, its routes and its look](reference/page-and-routes.md)** (7): places, routes, forms, the line of
   words, the stylesheet.
-- **[Elements: a thing drawn](reference/elements.md)** (7): `Thing`, `render`, fields to element, inputs, asking
+- **[Elements: a thing rendered](reference/elements.md)** (7): `Thing`, `render`, fields to element, inputs, asking
   first.
-- **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, trying
+- **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, previewing
   and approving.
-- **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): things holding things, a move and an
+- **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): nested things, a move and an
   event, what is said once, a phone.
 
-Blank's door serves `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the query, writes,
-elements, page and patterns references by name (`modelling`, `query`…): write them for a reader who has only the door.
+Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the query,
+writes, elements, page and patterns references by name (`modelling`, `query`…): write them for a reader who has only
+the MCP endpoint.

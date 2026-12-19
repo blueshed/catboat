@@ -8,7 +8,12 @@ import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, type Store } from "./files.ts";
 
-const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const MODERN = "2026-07-28";
+const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const VERSIONS = [MODERN, ...LEGACY_VERSIONS];
+const PROTO_META = "io.modelcontextprotocol/protocolVersion";
+const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
+const CACHE_TTL_MS = 300_000;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_ATTEMPTS = 8;
@@ -296,8 +301,8 @@ export function mcp(
   return async function handle(req: BunRequest<"/mcp/:token">) {
     const rpc = (id: unknown, answer: object, status = 200) =>
       Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
-    const fail = (id: unknown, code: number, message: string, status = 200) =>
-      rpc(id, { error: { code, message } }, status);
+    const fail = (id: unknown, code: number, message: string, status = 200, data?: object) =>
+      rpc(id, { error: { code, message, ...(data ? { data } : {}) } }, status);
     if (req.method !== "POST")
       return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
     // an agent's link alone opens the door (404 when unknown because the token is part of the path, todo 277)
@@ -307,10 +312,7 @@ export function mcp(
     // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
     const here = new URL(req.url);
     const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
-    // MCP 2025-06-18 header checks: reject unsupported protocol versions (400) and cross-origin browser calls (403) (review 060, finding 5)
-    const proto = req.headers.get("mcp-protocol-version");
-    if (proto && !VERSIONS.includes(proto))
-      return fail(null, -32600, `unsupported MCP-Protocol-Version: ${proto}`, 400);
+    // reject cross-origin browser calls before reading the body (review 060, finding 5)
     const origin = req.headers.get("origin");
     if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
     const m = await req.json().catch(() => null);
@@ -319,22 +321,59 @@ export function mcp(
     if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 404);
     if (!m || typeof m !== "object" || Array.isArray(m))
       return fail(null, -32700, "one JSON-RPC message at a time", 400);
+    // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
+    // check after parsing so HeaderMismatch (-32020) and UnsupportedProtocolVersionError (-32022) carry the request id (todo 313, review 069)
+    const headerProto = req.headers.get("mcp-protocol-version");
+    const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? (m.params._meta[PROTO_META] as string) : null;
+    if (headerProto && metaProto && headerProto !== metaProto)
+      return fail(m.id ?? null, -32020, "HeaderMismatch: MCP-Protocol-Version differs from params._meta", 400);
+    const proto = metaProto ?? headerProto;
+    if (proto && !VERSIONS.includes(proto))
+      return fail(m.id ?? null, -32022, "Unsupported protocol version", 400, { supported: VERSIONS, requested: proto });
     if (m.id === undefined) return new Response(null, { status: 202 });
+    const modern = proto === MODERN;
+    const headerMethod = req.headers.get("mcp-method");
+    const headerName = req.headers.get("mcp-name");
+    if (modern && !headerProto) return fail(m.id, -32020, "HeaderMismatch: missing MCP-Protocol-Version header", 400);
+    if (modern && !metaProto) return fail(m.id, -32602, `missing params._meta["${PROTO_META}"]`, 400);
+    if (modern && !headerMethod) return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Method header", 400);
+    if (headerMethod && headerMethod !== m.method)
+      return fail(m.id, -32020, "HeaderMismatch: Mcp-Method differs from body method", 400);
+    if (modern && m.method === "tools/call" && !headerName)
+      return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Name header", 400);
+    if (headerName && m.method === "tools/call" && headerName !== m.params?.name)
+      return fail(m.id, -32020, "HeaderMismatch: Mcp-Name differs from tool name", 400);
+    const instructions = `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`;
     const done = (result: object) => rpc(m.id, { result });
 
     switch (m.method) {
-      case "initialize":
+      case "server/discover":
         return done({
-          protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0],
+          resultType: "complete",
+          supportedVersions: VERSIONS,
+          capabilities: { tools: {} },
+          instructions,
+          _meta: { [SERVER_INFO_META]: { name: "catboat", version } },
+          ttlMs: CACHE_TTL_MS,
+          cacheScope: "private",
+        });
+      case "initialize":
+        if (modern) break;
+        return done({
+          protocolVersion: LEGACY_VERSIONS.includes(m.params?.protocolVersion)
+            ? m.params.protocolVersion
+            : LEGACY_VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "catboat", version },
-          instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`,
+          instructions,
         });
       case "ping":
+        if (modern) break;
         return done({});
       case "tools/list":
-        return done({ tools });
-      case "tools/call":
+        return done(modern ? { resultType: "complete", tools, ttlMs: CACHE_TTL_MS, cacheScope: "private" } : { tools });
+      case "tools/call": {
+        const complete = modern ? { resultType: "complete" } : {};
         try {
           const name = m.params?.name;
           const args = m.params?.arguments ?? {};
@@ -364,14 +403,16 @@ export function mcp(
           const images =
             name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
           return done({
+            ...complete,
             content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }, ...images],
             structuredContent,
           });
         } catch (e) {
           // a refusal changes nothing and says why, in the app's words
-          return done({ content: [{ type: "text", text: (e as Error).message }], isError: true });
+          return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
         }
+      }
     }
-    return fail(m.id, -32601, `no method called ${m.method}`);
+    return fail(m.id, -32601, `no method called ${m.method}`, modern ? 404 : 200);
   };
 }

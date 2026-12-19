@@ -574,7 +574,8 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect((await post("[]")).status).toBe(400);
   expect((await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }))).status).toBe(202);
   expect((await claude.rpc("ping")).result).toEqual({});
-  expect((await claude.rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-06-18");
+  expect((await claude.rpc("initialize", { protocolVersion: "2025-11-25" })).result.protocolVersion).toBe("2025-11-25");
+  expect((await claude.rpc("initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion).toBe("2025-11-25");
   expect(await claude.call("list_docs")).toEqual(expect.arrayContaining(["lists", doc, "members"]));
   expect(await claude.call("read_doc", { doc })).toEqual(
     expect.arrayContaining([{ kind: "an-item", key: milk.key, fields: milk.fields }]),
@@ -1830,12 +1831,128 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     return { status: res.status, body: (await res.json()) as any };
   };
   try {
-    // 1. Unknown token returns HTTP 404; unsupported MCP-Protocol-Version returns 400; cross-origin Origin returns 403 (todo 277, review 060)
+    // 1. Unknown token returns HTTP 404; unsupported version returns 400 (-32022); mismatched headers return 400 (-32020); cross-origin Origin returns 403 (todos 277, 313; reviews 060, 067)
     expect((await rpc("nope", "ping")).status).toBe(404);
-    expect((await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2099-01-01" })).status).toBe(400);
+    const badHeaderProto = await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2099-01-01" });
+    expect(badHeaderProto.status).toBe(400);
+    expect(badHeaderProto.body).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32022,
+        message: "Unsupported protocol version",
+        data: {
+          supported: ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
+          requested: "2099-01-01",
+        },
+      },
+    });
+    const badMetaProto = await rpc("agent-tok", "server/discover", {
+      _meta: { "io.modelcontextprotocol/protocolVersion": "2099-01-01" },
+    });
+    expect([badMetaProto.status, badMetaProto.body.error.code, badMetaProto.body.error.data.requested]).toEqual([
+      400,
+      -32022,
+      "2099-01-01",
+    ]);
+    expect(
+      (
+        await rpc(
+          "agent-tok",
+          "server/discover",
+          { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+          { "mcp-protocol-version": "2025-11-25" },
+        )
+      ).body.error.code,
+    ).toBe(-32020);
+    expect((await rpc("agent-tok", "server/discover", undefined, { "mcp-method": "tools/list" })).body.error.code).toBe(
+      -32020,
+    );
+    expect(
+      (await rpc("agent-tok", "tools/call", { name: "list_docs" }, { "mcp-name": "read_doc" })).body.error.code,
+    ).toBe(-32020);
     expect((await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2025-06-18" })).status).toBe(200);
+    expect((await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2025-11-25" })).status).toBe(200);
     expect((await rpc("agent-tok", "ping", undefined, { origin: "https://evil.example" })).status).toBe(403);
     expect((await rpc("agent-tok", "ping", undefined, { origin: srv.url.origin })).status).toBe(200);
+
+    // 1b. MCP 2026-07-28 stateless discovery, required headers, cached private tools/list, complete tools/call, and retired initialize/ping (todo 313, review 069)
+    const modernMeta = { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } };
+    const modernHeaders = { "mcp-protocol-version": "2026-07-28" };
+    // unsupported version on a notification still answers 400 (-32022, id: null)
+    const badNotif = await fetch(`${srv.url}mcp/agent-tok`, {
+      method: "POST",
+      headers: { "mcp-protocol-version": "2099-01-01" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    expect([badNotif.status, ((await badNotif.json()) as any).error.code]).toEqual([400, -32022]);
+    // missing required headers / _meta version on 2026-07-28 requests
+    const noHeaderProto = await rpc("agent-tok", "server/discover", modernMeta);
+    expect([noHeaderProto.status, noHeaderProto.body.error.code]).toEqual([400, -32020]);
+    const noMetaProto = await rpc("agent-tok", "server/discover", undefined, {
+      ...modernHeaders,
+      "mcp-method": "server/discover",
+    });
+    expect([noMetaProto.status, noMetaProto.body.error.code]).toEqual([400, -32602]);
+    const noMethod = await rpc("agent-tok", "server/discover", modernMeta, modernHeaders);
+    expect([noMethod.status, noMethod.body.error.code]).toEqual([400, -32020]);
+    const noName = await rpc(
+      "agent-tok",
+      "tools/call",
+      { ...modernMeta, name: "list_docs" },
+      {
+        ...modernHeaders,
+        "mcp-method": "tools/call",
+      },
+    );
+    expect([noName.status, noName.body.error.code]).toEqual([400, -32020]);
+    const disc = await rpc("agent-tok", "server/discover", modernMeta, {
+      ...modernHeaders,
+      "mcp-method": "server/discover",
+    });
+    expect(disc.status).toBe(200);
+    expect(disc.body.result).toMatchObject({
+      resultType: "complete",
+      supportedVersions: ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
+      capabilities: { tools: {} },
+      instructions: expect.stringContaining("Your who here is agent/"),
+      _meta: { "io.modelcontextprotocol/serverInfo": { name: "catboat", version: expect.any(String) } },
+      ttlMs: expect.any(Number),
+      cacheScope: "private",
+    });
+    expect(disc.body.result.serverInfo).toBeUndefined();
+    expect(disc.body.result.protocolVersion).toBeUndefined();
+    const modernInit = await rpc("agent-tok", "initialize", modernMeta, {
+      ...modernHeaders,
+      "mcp-method": "initialize",
+    });
+    expect([modernInit.status, modernInit.body.error.code]).toEqual([404, -32601]);
+    const modernPing = await rpc("agent-tok", "ping", modernMeta, { ...modernHeaders, "mcp-method": "ping" });
+    expect([modernPing.status, modernPing.body.error.code]).toEqual([404, -32601]);
+    const modernList = await rpc("agent-tok", "tools/list", modernMeta, {
+      ...modernHeaders,
+      "mcp-method": "tools/list",
+    });
+    expect(modernList.body.result).toMatchObject({
+      resultType: "complete",
+      ttlMs: expect.any(Number),
+      cacheScope: "private",
+    });
+    const modernCall = await rpc(
+      "agent-tok",
+      "tools/call",
+      { ...modernMeta, name: "list_docs", arguments: {} },
+      { ...modernHeaders, "mcp-method": "tools/call", "mcp-name": "list_docs" },
+    );
+    expect(modernCall.body.result.resultType).toBe("complete");
+    expect(modernCall.body.result.structuredContent).toEqual({ docs: ["members"] });
+    const modernErr = await rpc(
+      "agent-tok",
+      "tools/call",
+      { ...modernMeta, name: "no_such_tool", arguments: {} },
+      { ...modernHeaders, "mcp-method": "tools/call", "mcp-name": "no_such_tool" },
+    );
+    expect([modernErr.body.result.resultType, modernErr.body.result.isError]).toEqual(["complete", true]);
 
     // 2. tools/list includes accurate annotations (no destructiveHint: false on unconstrained writes) and outputSchema on every tool
     const listed = (await rpc("agent-tok", "tools/list")).body.result.tools as any[];
@@ -1935,3 +2052,4 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     rmSync(dir, { recursive: true, force: true });
   }
 });
+

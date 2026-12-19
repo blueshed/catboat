@@ -9,16 +9,16 @@ Before you design an app, or a change to who sees or writes what, call `read_ins
 
 ## The app itself
 
-This app is grown from blank by assemblies kept in its store, and you may write one. An assembly is a migration
-(tables, indexes and seeds in `*.migration.sql`, views and triggers in `*.sql`, with a description of the change for
-agents in its `instructions` doc), web components (what is run, in js) and, if it needs them, styles (how it looks,
-in css), and nothing else. Write it whole: everything one thing needs, in one call, with what it
-does in words, and what it makes public, for the person who approves it.
+This app is grown from blank by assemblies stored in its database, and you may write one. An assembly holds SQL
+(run-once migrations for tables, indexes and seeds in `*.migration.sql`, views and triggers in `*.sql`, and a
+description of the change for agents in its `instructions` doc), web components (what runs, in js) and, if it needs
+them, styles (how it looks, in css), and nothing else. Write it whole: everything one thing needs, in one call, with
+what it does in words, and what it makes public, for the person who approves it.
 
-- `code`: the app as it stands, what every page is drawn with: its live SQL, web components and styles, each by its
-  name, a thing of its kind (`a-migration`, `a-component`, `a-style`: its key is its name; `code`). The plan its web
-  components run by (`a-plan`: `scripts`, each name in its place, and `version`). And the store's tables, as SQLite
-  keeps them (`a-table`: `sql`). Read it before you write.
+- `code`: the app as it stands, what every page is rendered with: its live SQL, web components and styles, each by its
+  name, a thing of its kind (`a-migration` holds an assembly's SQL — both `*.migration.sql` and `*.sql` — `a-component`,
+  `a-style`: its key is its name; `code`). The plan its web components run by (`a-plan`: `scripts`, each name in its
+  place, and `version`). And the database's tables, as SQLite keeps them (`a-table`: `sql`). Read it before you write.
 - `assemblies`: every assembly not yet live, whoever's (`an-assembly`: `says`, `by`, `via` the agent that wrote it,
   `draft`, `tested`, `fails` — `0` passed, `1` failed, `null` pending — `mine`, `code`, its SQL, web components and
   styles by name as a JSON object, `against` and `version`, the app's version when it was written and now, `changed`,
@@ -43,17 +43,16 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
 "catboat/qr"`; there is no global `catboat`) and from sibling scripts (`import { Fields } from "./fields.js"`,
   including default imports, namespace imports, `export default`, and re-exports). Relative imports resolve across
   assemblies in the same app version. A script that needs another to have run imports it (`import "./workings.js"`).
-  One left importing what isn't there, a missing export, or in a circle fails on the copy. A kind of thing is drawn by
-  the element of its name: `define("an-item", …)`. `route` opens the doc a route names (`#/order/11074`) in the page's
-  place for it, and a thing's own beside its list.
+  One left importing what isn't there, a missing export, or in a circle fails on the copy. A kind of thing is rendered
+  by the element of its name: `define("an-item", …)`. `route` opens the doc a route names (`#/order/11074`) in the
+  page's place for it, and a thing's own beside its list.
 - `home-page.js`: the web component the page at `/` is: the page places `<home-page>`, and the web component that
-  defines it draws what the page holds just before itself, as the body's own (no shadow root: the page's
+  defines it renders what the page holds just before itself, as the body's own (no shadow root: the page's
   stylesheet lays it out), where a doc is
-  `<catboat-doc doc="…">` and a thing in it is drawn by the element of its kind. Another page is named by its
-  path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a link in its
-  address (`/customer?link=…`) and leaving the browser's own alone, so one of the app's own links (a customer's, a
-  guest's) opens it; such a bearer reads the web components and styles, and none of the migrations.
-- `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`): a page's web component draws before itself, so nothing is inside it. A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
+  `<catboat-doc doc="…">` and a thing in it is rendered by the element of its kind. Another page is named by its
+  path: the page at `/customer` places `<customer-page>` (and `/my-orders` `<my-orders-page>`), defined by `customer-page.js`, opened by a guest link in its
+  address (`/customer?link=…`) and leaving the browser's own alone; such a bearer reads the web components and styles, and none of the SQL.
+- `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`): a page's web component renders before itself, so nothing is inside it. A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
   (`["z.css", "a.css"]`, beside `code`); replaced, one keeps its place. An
   element's display is its shadow DOM, reached by `::part()`.
 
@@ -67,15 +66,15 @@ There is one `instructions` doc, and an assembly that adds words writes `instruc
 yours, or replace the one of your name. Never write it from what `read_doc` of `instructions` answers you: a word
 hidden from you would be lost.
 
-A thing can hold others, and its element holds theirs: a field that is a thing (`kind`, `key`, `fields`) or a list
-of them is drawn as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
-holder says them with `json_object('kind', 'an-item', 'key', i.id, 'fields', json_object(…))` inside
-`json_group_array`, wrapped in `json(…)` when it comes from a subquery. Every thing is still a row of the doc of
-its own, so a write finds it; the page shows at its top only what nothing holds. A thing said twice must be said
-alike, or the assembly fails on the copy. Its element shows what it holds with a `<slot>` in its display, as
+A parent thing can nest children, and its element renders theirs: a field that is a thing (`kind`, `key`, `fields`) or a
+list of them is rendered as children, in order; any other object or list is an attribute of its JSON text. In SQL, a
+parent builds them with `json_object('kind', 'an-item', 'key', i.id, 'fields', json_object(…))` inside
+`json_group_array`, wrapped in `json(…)` when it comes from a subquery. Every child thing is still a row of the doc of
+its own, so a write finds it; the page shows at its top level only things no parent nests. A child must match its own
+row, or the assembly fails on the copy. Its element shows its children with a `<slot>` in its display, as
 `an-aisle`'s `<slot>` does; without one, they are there and not seen.
 
-Who's in needs no web component of the app's: the page has them as an avatar at the top right, with where to
+Members need no web component of the app's: the page has them as an avatar at the top right, with where to
 invite and make a link for an agent. To have them elsewhere, put `<the-members as="avatar">`,
 `<the-members as="strip">` or `<the-members as="list">` in what a page holds, with no script; `no-agents` leaves out
 the agent's link, and `agent-invite` lets an invite be an agent's. An `<a>` in it as `slot="mine"` heads its panel.
@@ -83,14 +82,14 @@ The corner's goes when a page places its own.
 
 Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
 aisle.", "code": {"aisles.migration.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
-nobody's page: it is tested on a copy of the store a moment after you write it (your write is answered with
+nobody's page: it is tested on a copy of the database a moment after you write it (your write is answered with
 `tested` and `fails` empty), and `tested` (with `fails: 0` or `1`) says whether it runs there, and a start after it,
 and whether any rows or instructions are lost.
 Read `assemblies` again for it before you say it is done. A person sees it with Preview: the page as it would
 be, in a CSP-locked opaque-origin frame (`connect-src 'none'`, `form-action 'none'`; external fetches, tiles, and
 external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, a worker starts only from a
 Blob (`worker-src blob:`; how one is written is in `elements`), and a custom page shell is
-previewed in blank's shell), on a copy of the store of their own. What is live is the last of each name approved, so a later
+previewed in blank's shell), on a copy of the database of their own. What is live is the last of each name approved, so a later
 assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 
 - Written again, `edit_thing` of the an-assembly with `code` (merges changed files; `null` drops a file from the

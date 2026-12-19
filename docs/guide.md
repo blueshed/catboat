@@ -42,10 +42,10 @@ answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a 
 carries a `mark` (a number of its own), and is answered with it: `{ "doc", "done": 7 }` once what it changed is
 published to the writer's own open docs (and others', where 32 or fewer are behind; more are told after it, a
 view at a time for 10 ms a turn, the pages checked once a turn, and `s.behind()` says how many are still to be
-told), or `{ "doc", "no", "mark": 7 }`. A write the store has kept is answered done whatever telling it meets: a
+told), or `{ "doc", "no", "mark": 7 }`. A write the database has stored is answered done whatever telling it meets: a
 doc whose view's query fails then (the app's: words read as JSON that aren't) is logged, by its view's name, and
 left behind, and the next write asks it again, even in a turn already waiting, while the other docs are told. What
-the store doesn't keep, or a publish that throws, leaves its docs behind as they were, and what a timer asks (the
+the database doesn't store, or a publish that throws, leaves its docs behind as they were, and what a timer asks (the
 turns after a write, the tick) logs what fails and goes on: the next tick, a second later, asks again. A page whose
 link can't be checked then is closed to come back (1011), and the other pages are told. So `doc.write()` and a thing's `this.write()` answer `""` when it's
 done, or why not, and the refusal is a `no` event on the thing that asked. A page that imports `catboat/said` says it
@@ -65,7 +65,7 @@ asked as one text a doc (`json_group_array`), for every open doc of the view tog
 `asking`, or so and by who first) or each alone, whichever has been seen to cost a doc least for those parts. A part whose text hashes as it did is passed
 over unread; in one that doesn't, each thing whose hash isn't as it was is told. What is kept of an open doc is a
 hash for each thing, in the process; its `rev` is those added, modulo 2^64. A doc where a thing holds another is
-kept the same way, each thing at any depth by its hash, and beside them which are at its top (`src/delta.ts`). The app says nothing of it. When the store's shape changes, or another connection
+kept the same way, each thing at any depth by its hash, and beside them which are at its top (`src/delta.ts`). The app says nothing of it. When the database's shape changes, or another connection
 has written to it (`pragma data_version`, also looked at each second while a doc is open), every part is asked; a
 part whose plan calls a date function or `current_time` and the like is asked again each minute while open.
 
@@ -76,14 +76,14 @@ only its table, is deferred (`docs/deferred.md`, A, 12).
 
 ### Things in things
 
-A field that holds a thing (`{ kind, key, fields }`) or a list of things is rendered as child elements
-inside its holder's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a thing between a
-holder and the doc's top moves the existing DOM element in place, and editing a held thing sends
-only that thing (`held: 1`) without re-sending its parent. A thing new at the top says what it comes `after`
+A field that holds a nested thing (`{ kind, key, fields }`) or a list of things is rendered as child elements
+inside its parent's `<slot>`, while writes stay flat by `(doc, kind, key)`. Moving a child between a
+parent and the doc's top level moves the existing DOM element in place, and editing a nested child sends
+only that thing (`held: 1`) without re-sending its parent. A new top-level thing says what it comes `after`
 there (`null`: first), as the doc's JSON orders them, unless it is last. Keep non-thing JSON objects
 and arrays small (read-only lookup lists or metadata): they are serialized whole into a single HTML
 attribute and re-parsed on render, whereas a list that grows or is written one item at a time belongs
-as held child things.
+as nested child things.
 
 ```mermaid
 flowchart LR
@@ -113,9 +113,9 @@ flowchart LR
 
 ## A link is who you are
 
-An app says whose each link is, as a table or a view: `link (token, who, agent)`, where `agent` is `0`
+An app says whose each sign-in link is, as a table or a view: `link (token, who, agent)`, where `agent` is `0`
 for a person's or guest's link and `1` for one made for an agent. By default catboat asks only `link`:
-`/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the door an agent's opens,
+`/in/<token>` signs a browser in by a person's link, `/mcp/<token>` is the MCP endpoint an agent's opens,
 and a page opened with `?link=<token>` in its address comes in by that link, and by the browser's
 cookie when its address has none (with `referrer-policy: no-referrer`, never setting the cookie).
 `/out` signs the browser out: it forgets its link, which still opens what it did. It is a thing
@@ -126,25 +126,25 @@ says so. One page is spared: the one whose own write replaced its own link. It s
 one and hears it, so it can send its browser there. (So a person has one link of their own. And
 another page of theirs, though in the same browser, is closed with the rest: it is loaded again.)
 
-**Signing in with another's account.** Where `AUTH` names a sign-in, someone signs in with an account they have
-elsewhere (Google's, as it might be), and catboat keeps their session in the store.
+**Signing in with another's account.** Where `AUTH` names a sign-in (an identity provider), someone signs in with an
+account they have elsewhere (Google's, as it might be), and catboat stores their session in the database.
 The two halves are apart. A sign-in proves whose account someone has, and may wait on another's
-service to; catboat keeps the session, and every check on it, whichever sign-in proved it (`catboat/sign-in`).
+service to; catboat stores the session, and every check on it, whichever sign-in proved it (`catboat/sign-in`).
 
 - **A sign-in** is `{ routes(signedIn) }`: routes where someone signs in, `/sign-in` first. The last ends with
   `signedIn(req, account)`, where an account is `{ issuer, subject }`: who says so, and its own name for them (Google's
   `sub`), never an email address. What `signedIn` answers, the route answers.
-- **An invitation** is a member's own link, as it is today. Opened (`/in/<link>`), it sends the browser to
+- **An invitation** is a member's own sign-in link, as it is today. Opened (`/in/<token>`), it sends the browser to
   `/sign-in`, and the account it signs in with is that member's from then on (`catboat_account`). It opens once: a
-  member with an account is invited by it no more, and an agent's link is no invitation. The first member's is
+  member with an account is invited by it no more, and an agent's link is no invitation. The owner's is
   `ROOT_TOKEN`. An account no member has is refused, though its service knows it.
 - **A session** is one browser signed in: a phone and a desk are two. Its cookie, `session`, holds a random value,
-  and the store keeps a row with the value's hash, never the value (`catboat_session`), so a copy of the store opens
-  nothing. Asked at every message and before each publish, a session is one read of its row, and never waits.
+  and the database stores a row with the value's hash, never the value (`catboat_session`), so a copy of the database
+  opens nothing. Asked at every message and before each publish, a session is one read of its row, and never waits.
 - **Ending one** takes its row away, and its cookie opens nothing from then on, wherever a copy of it is. `/out`,
   posted by a page of the site, ends this browser's session and closes its pages; another browser's stays. Replacing
   a member's own link ends all their sessions, which signs them out everywhere, and closes their pages at that
-  write; the first member's is replaced by a new `ROOT_TOKEN`, at the start. A member removed takes their account and sessions, so whoever has their id next isn't signed in by them.
+  write; the owner's is replaced by a new `ROOT_TOKEN`, at the start. A member removed takes their account and sessions, so whoever has their id next isn't signed in by them.
   A session past its days (30) opens nothing, and its row goes at a later sign-in.
 
 **Installing one** is a setting, with no code of the app's changed: `bun add` the package, or put a file in the app,
@@ -174,7 +174,7 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 ```
 
 **Beneath it, a provider says who is using a browser.** `catboat(db, secret, provider)` asks a provider in place
-of looking up a person's link; `catboat/sign-in`'s `sessions(db, signIn)`, on a store `members()` has made, makes the one above, and a test
+of looking up a person's link; `catboat/sign-in`'s `sessions(db, signIn)`, on a database `members()` has set up, makes the one above, and a test
 can give its own. A provider is `{ cookie, who, out?, routes? }`. `who(session)` answers at once, from what is kept
 here, with a `Who` or `null`, for the filled page, the socket and files. Its `routes` are added to `s.routes`; one
 may answer `/in/:link`, which opens nothing without it, and none replaces `/out` or `/live`. An app spreads
@@ -199,18 +199,18 @@ An open page keeps the same `Who`, including its type. If `who` changes its answ
 `2` to `"2"`, names someone else or refuses the session, catboat closes the page. If it throws,
 catboat logs the failure without the provider's words and treats the session as refused. A write already kept
 still reaches the other pages allowed to hear it. Catboat never retries a refusal against `link`.
-The door still looks up agents there.
+The MCP endpoint still looks up agents there.
 
 **A link may be kept encrypted.** Among people who trust each other a link is kept as it is, and
 `catboat(db)` asks for nothing. Say a secret, `catboat(db, secret)`, and `token` is the link as it's
-kept, never as it opens: a copy of the store's file, without the secret, gives no link. The same link
+kept, never as it opens: a copy of the database file, without the secret, gives no link. The same link
 is always encrypted the same way, so one is found by its ciphertext; and with the secret it is opened again,
 to say a link to whoever may be told it. Both are SQL's either way: a trigger that makes a link keeps
 `encrypt(lower(hex(randomblob(16))))`, and the view says `'/in/' || decrypt(token)`; with no secret they say
-what they're given (and without a secret, `plain()` strips them so the SQLite file stays plain SQLite). A secret is long, unguessable, and kept where the store isn't (the examples read
+what they're given (and without a secret, `plain()` strips them so the SQLite file stays plain SQLite). A secret is long, unguessable, and kept where the database isn't (the examples read
 `LINK_KEY`). Said for the first time, it encrypts each link the `link` view says where it stands, a
 table's `token`, and temp triggers guard every table behind `link` against unencrypted writes. After that it is needed, and
-isn't changed: a store's links are opened only by the secret that encrypted them, and a start without it,
+isn't changed: a database's links are opened only by the secret that encrypted them, and a start without it,
 or with another, says so.
 
 A page's socket (`/live`) is always let in, and one with no link, or a link that opens nothing, is
@@ -233,68 +233,68 @@ stateDiagram-v2
 
 ## The trust network
 
-It is a doc like any other: `members` holds who's in and the links you may see; inviting is an
+It is a doc like any other: `members` holds members and the sign-in links you may see; inviting is an
 add to it, removing is a delete, and the rules are its triggers. It is written once, for an app to
 take (`catboat/members`). An app starts in one order, which `catboat/app` keeps:
 
 ```ts
-const db = database(file); // the store, opened as catboat keeps one
+const db = database(file); // the SQLite database, opened as catboat keeps one
 const step = forward(db);
 step("lists tables", () => db.run(tables)); // tables, indexes and changes run once (`catboat/forward`)
 const { s } = app(db, sql); // views and triggers remade at every start, inside members, then catboat
 ```
 
-`app` reads ROOT_TOKEN (the first member's link: `foo` on your own machine) and LINK_KEY (only if links are to be
-kept sealed) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
-`database` lets one server at a time have a store: it says which process has it, and on which machine, in `<file>.pid`
+`app` reads ROOT_TOKEN (the owner's sign-in token: `foo` on your own machine) and LINK_KEY (only if links are to be
+kept encrypted) unless it is told them, as a test tells it; `dev` says whether it runs on your own machine.
+`database` lets one server at a time have a database: it says which process has it, and on which machine, in `<file>.pid`
 beside it, and refuses a second while that process lives. A process that ends takes its own away, and one told to
 stop by SIGTERM (a deploy, `bun --watch`) or SIGINT does too, as it is told, leaving one another has written over.
 An app listening for the signal itself says what follows; with none, the process ends as the signal ends it. One left by a process that has gone
-(killed outright), or by another machine (a container before this one), is taken over; a store in memory has none. In a store it opens, a rename checks every view, on a Mac as on Linux.
+(killed outright), or by another machine (a container before this one), is taken over; an in-memory database has none. In a database it opens, a rename checks every view, on a Mac as on Linux.
 
-Who's in is the doc `members` (`doc_members`, made by catboat from the view `members`; an app may say
-its own `doc_members` reading `members` to say more, as the café's roles): an `a-member` for each, its `name`,
+Members are the doc `members` (`doc_members`, made by catboat from the view `members`; an app may define
+its own `doc_members` reading `members` to add fields, as the café's roles): an `a-member` for each, its `name`,
 `by` (who invited them), `me` (1 on your own row), `yours` (1 if you may remove them), `colour`, `agent`, `present`
 (1 while they have a live page open), and `path`
-(their link, said to them and to whoever invited them). The app asks for whom a who asks with
+(their link, returned to them and to whoever invited them). The app asks for whom a who asks with
 `asks (who, member, agent)`. The rules:
 
 - you invite as yourself, and the invitation is a link, made in SQL;
 - you name only yourself;
-- you remove only those you invited (the first member, anyone); those they invited, and what
+- you remove only those you invited (the owner, anyone); those they invited, and what
   they made, move up to whoever invited them;
 - a member's link is on the member (`path`, read-only), seen by whose it is and by whoever invited them; writing
   `{ replace: 1 }` replaces it in place; replaced by its own member, their page goes in by the new one;
 - a member makes links of their own for agents (`a-link`, also replaced in place with `{ replace: 1 }`, keeping
   `agent/<id>` stable, and its `id` is never reused once deleted). An agent has a who of its own, which
-  stands for its member: it sees and does what they may, but for links and members. It is told no
+  stands for its member: it sees and does what they may, but for links and members. It is given no
   link (not its member's own, not one they gave, not another agent's) and deals in none; it invites,
   names and removes nobody, its member and itself included (`yours` is none of them);
 - such a link may have an end (`until`, a moment: `2027-01-31T00:00:00Z`). Past it, it opens
   nothing and says so (`ended`); given a later end, or none, it opens again;
-- an invitation that says `agent` is an agent's: a member itself, who comes in by the door.
+- an invitation that says `agent` is an agent's: a member itself, who comes in through the MCP endpoint.
 
-The first member (`member.id = 1`, `Root` until renamed) comes in by `ROOT_TOKEN`: said at each start, never
-made.
+The owner (`member.id = 1`, `Root` until renamed) comes in by `ROOT_TOKEN`: set at each start, never
+stored.
 
 What an app adds to it, on its own tables (what goes with a member removed, what an invitation said, links of its
 own, a rule it would rather not have), is the `catboat` skill's (`reference/members-and-links.md`).
 
-`catboat/a-link` is the row such a link is drawn as: an app's page imports it. `catboat/a-member` is a
-member's row, for any app (what an app's rows say of their own, it says on its members' doc: the
-`catboat` skill's `reference/members-and-links.md`), and `catboat/the-members` is who's in as one
+`catboat/a-link` is the row such a link is rendered as: an app's page imports it. `catboat/a-member` is a
+member's row, for any app (what an app's rows include of their own, it puts on its members' doc: the
+`catboat` skill's `reference/members-and-links.md`), and `catboat/the-members` renders members as one
 element a page places with no script: `<the-members as="avatar">` (the default), `as="strip"` or
 `as="list"`, with `no-agents` and `agent-invite`. It holds the members' doc in its light DOM and adds
 where to invite.
 What the page puts in it as `slot="mine"` heads its panel: the page's own links (Northwind's "My page"),
 still the page's for its stylesheet and script, and one taken closes the panel.
 
-## A store is brought forward
+## A database is brought forward
 
 The views and triggers are dropped and made anew at each start; every-start SQL passed to `app()` / `members()`
 (whether a string or a callback) may contain only top-level persistent `create`/`drop` statements for views and
 triggers (tables, indexes, temporary views or triggers, `alter table` and DML such as `insert`/`update`/`delete` are
-refused at startup). Tables, indexes, schema changes and initial data seeds live in run-once steps (`catboat/forward`):
+refused at startup). Tables, indexes, schema changes and initial data seeds live in run-once migrations (`catboat/forward`):
 
 ```ts
 const step = forward(db); // asked before anything is made
@@ -306,42 +306,40 @@ step("lists tables", () => {
 });
 ```
 
-A step is named, and run once on every store, a new one too: in one transaction with the record that it was, so a store says how
-far it has come (`catboat_forward`), and a step that fails leaves the store and its record as they stood. Guard
-legacy steps written before 0.4.0 with `has()` so they are safe no-ops on fresh stores where the tables migration
-creates the current shape; put data seeds in a step after `app()` (so `member` 1 and `encrypt()` are ready). Before
-`app()` has told the store its secret, SQL has `encrypt`, `decrypt`, `seal` and `unseal` by name and no answer from
-them: a rename reads every view and trigger, a sealed store's say them, and a step that asks one for an answer is
-refused. While a step runs, a row may point at one that
-isn't there yet, so a table can be made again (another made, and named as the first was); once it is
-done none may. `members`, `assemblies`, `trail`, and `files` each create and migrate their own tables in run-once
-steps, and an app whose members were once its
-own has a step before it: the café's stores from then keep their members, links and all
-they held.
+A migration is named, and run once on every database, a new one too: in one transaction with its record, so a database
+says how far it has come (`catboat_forward`), and a migration that fails leaves the database and its record as they
+stood. Guard legacy migrations written before 0.4.0 with `has()` so they are safe no-ops on fresh databases where the
+tables migration creates the current shape; put data seeds in a migration after `app()` (so `member` 1 and `encrypt()`
+are ready). Before `app()` has told the database its secret, SQL has `encrypt`, `decrypt`, `seal` and `unseal` by name
+and no answer from them: a rename reads every view and trigger, an encrypted database's reference them, and a migration
+that asks one for an answer is refused. While a migration runs, a row may point at one that isn't there yet, so a table
+can be made again (another made, and named as the first was); once it is done none may. `members`, `assemblies`,
+`trail`, and `files` each create and migrate their own tables in run-once migrations, and an app whose members were once
+its own has a migration before it: the café's databases from then keep their members, links and all they held.
 
-0.4.0 brings forward stores that start cleanly on 0.3.16: at first start, `forward()` bootstraps `catboat_forward`
-atomically from `brought_forward` (preserving every recorded step name and timestamp, and refusing to start if both
-tables exist). Back up a live store, or try the upgrade on a copy, before replacing it. A store 0.4 has opened once
-isn't for 0.3.16 again, whether or not 0.4 started on it: its record of steps has moved, so 0.3.16 runs its own
-again (and may stop on one), and leaves both tables, which 0.4 then refuses. If a 0.4 start stops, the way on is a
+0.4.0 brings forward databases that start cleanly on 0.3.16: at first start, `forward()` bootstraps `catboat_forward`
+atomically from `brought_forward` (preserving every recorded migration name and timestamp, and refusing to start if both
+tables exist). Back up a live database, or test the upgrade on a copy, before replacing it. A database 0.4 has opened
+once isn't for 0.3.16 again, whether or not 0.4 started on it: its record of migrations has moved, so 0.3.16 runs its
+own again (and may stop on one), and leaves both tables, which 0.4 then refuses. If a 0.4 start stops, the way on is a
 later version or the copy, not the version before.
 
-## Backing up a store
+## Backing up a database
 
-`database` keeps a store in SQLite's write-ahead mode: a write is kept in `<file>-wal` beside it until SQLite moves
+`database` keeps a SQLite database in write-ahead mode: a write is kept in `<file>-wal` beside it until SQLite moves
 it into the file. So the file alone, copied while its server runs, can be without the last writes, and it opens as if
 nothing were missing. A copy is whole taken one of two ways:
 
 - **with the server stopped**: copy the file, and its `-wal` if one was left beside it;
-- **while it runs**: from a connection of your own, `vacuum into` a new file, which reads the store at one moment:
+- **while it runs**: from a connection of your own, `vacuum into` a new file, which reads the database at one moment:
 
 ```sh
 bun -e 'new (require("bun:sqlite").Database)(process.argv[1]).run("vacuum into ?", [process.argv[2]])' store.sqlite copy.sqlite
 ```
 
-What the store doesn't hold goes beside it: files are in their folder (`FILES`) or bucket, and a store whose links
-are sealed opens them only with the `LINK_KEY` they were sealed with. To restore one, stop the server, put the copy
-where the store was and the files where they were, and start it with the same `LINK_KEY`.
+What the database doesn't hold goes beside it: files are in their folder (`FILES`) or bucket, and a database whose links
+are encrypted opens them only with the `LINK_KEY` they were encrypted with. To restore one, stop the server, put the
+copy where the database was and the files where they were, and start it with the same `LINK_KEY`.
 
 ## Files
 
@@ -393,12 +391,12 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
   - A member's browser keeps the file for a year, and what it was called with it: a name changed since is seen by
     whoever hasn't opened it yet.
 
-- Each file kept is recorded in the store once it is kept (`catboat_file`: who kept it first, how big, when; apps that
+- Each file stored is recorded in the database once it is stored (`catboat_file`: who uploaded it first, how big, when; apps that
   reference `catboat_file (name)` call `fileTables(db)` before `app(db, sql)`). One
   that no doc holds counts against its keeper, so far and no further (`{ unheld }`, 64 MiB unless said). It is kept
   for good, unless `SWEEP_FILES` says a number of days (or `{ after }`, in ms): once no doc has held it for that
   long (kept again, from then) it is swept away, at a start and every hour after. A file being swept is copied
-  first beside it in the store (`<name>.sweeping`), and its name noted (`catboat_sweeping`): one a doc holds again
+  first beside it in the blob store (`<name>.sweeping`), and its name noted (`catboat_sweeping`): one a doc holds again
   meanwhile is put back from the copy, which is let out in its place until it is, and a sweep that stops partway
   is finished by the next. Since when none has held it is
   found either way, so `SWEEP_FILES` can be said later. Whether a doc
@@ -414,112 +412,113 @@ On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to wri
 ## Assemblies: the building loop
 
 An app can be grown from blank while it runs, an assembly at a time, written as its things are: by a member, or by
-their agent at the door. What an assembly is, and each phase of this loop, is the [specification](spec.md)'s (the
-building loop); what it may hold, by name, is what an agent is told (`src/assemblies.md`). An app says so
-(`catboat/assemblies`), and starts with nothing but who's in; the rest is written, live, while it is used.
+their agent at the MCP endpoint. What an assembly is, and each phase of this loop, is the [specification](spec.md)'s (the
+building loop); what it may hold, by name, is what an agent is told (`src/assemblies.md`). An app enables it
+(`catboat/assemblies`), and starts with only members; the rest is written, live, while it is used.
 
 ```ts
 const a = assemblies(db, sql); // around the app's own SQL, as the members are
 const { s, remake } = app(db, a.sql);
-const tries = a.serve(s, remake); // an assembly written is tried; one approved is run; Bun.serve's routes: ...tries
-// and the door tells an agent of them, and of what has been written: mcp(s, a.words)
+const tries = a.serve(s, remake); // an assembly written is tested; one approved is run; Bun.serve's routes: ...tries
+// and the MCP endpoint tells an agent of them, and of what has been written: mcp(s, a.words)
 ```
 
 Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`, every assembly waiting
 (`doc_assemblies`).
 
 - Each is held by its name, which says what it is (`src/assemblies.md`). In `code`, each is a thing of its kind:
-  `a-migration` (made again at every start, after the app's own SQL; a step run once, when approved),
-  `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the store's tables,
+  `a-migration` (an assembly's SQL: its views and triggers, remade at every start after the app's own SQL, and its run-once migration, run when approved),
+  `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the database's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
-  approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which keeps what it was told in its storage).
-- **Each style and web component has a place** (`catboat_assembly_live.since`), then its name, said as `doc_code`'s
-  `sort`, so a doc asked for many pages at once is in that order too, and a place changed changes the doc's `rev`.
-  A style's sheet is drawn inside its `a-style`, so the sheets stand in the doc's order however its things are
-  moved (a page back after a while is told the doc whole, and moves them). One view says where each name an
-  assembly holds would stand (`catboat_assembly_place`), and approving it and a Try's copy both put them there: replaced,
-  a name keeps its place (an upsert keeps `since`); new, it comes after every name that is everyone's, by name
-  within the assembly, or in the order the assembly gives (`places`, a list of its names, as a folder carried
-  gives it); taken away and written again, it comes in anew. Approval keeps where each of its names stood before
-  it (`catboat_assembly_code.since`), and a take-back carries those places, so a name it puts back stands where it stood.
-  A new name is always the newest, so an open page, which puts a new style after the others, has it where a page
-  opened fresh does. Migrations stay by name, as they run. A store from before puts every name at 0, by name, as
-  a fresh page drew them, and a name it took away is put back there.
+  approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which stores what it was shown in its storage).
+- **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
+  `doc_code`'s `sort`, so a doc asked for many pages at once is in that order too, and a sort order change updates the
+  doc's `rev`. A style's sheet is rendered inside its `a-style`, so the sheets stand in the doc's order however its
+  things are moved (a page back after a while receives the whole doc, and moves them). One view sets where each name an
+  assembly holds would stand (`catboat_assembly_place`), and approving it and a Preview's copy both put them there:
+  replaced, a name keeps its place (an upsert keeps `since`); new, it comes after every live name, by name within the
+  assembly, or in the order the assembly gives (`places`, a list of its names, as a folder copied by `blank:out` gives it); removed
+  and written again, it comes in anew. Approval stores where each of its names stood before it
+  (`catboat_assembly_code.since`), and a revert carries those places, so a name it restores stands where it stood. A new
+  name is always the newest, so an open page, which puts a new style after the others, has it where a page opened fresh
+  does. Migrations stay by name, as they run. A database from before puts every name at 0, by name, as a fresh page
+  rendered them, and a name it removed is put back there.
 - **A page runs its web components by the plan** (`a-plan` in `code`, todo 223): each script's name, in its place,
-  with the assembly its code is from (each `a-component` says it too), and the app's turn. A doc's changes come a
+  with the assembly its code is from (each `a-component` says it too), and the app's version. A doc's changes come a
   thing at a time, so `catboat/code` runs nothing until the plan and every script it names, with that code, have
   come; then it runs them as modules run (`docs/archive/blank-spec.md`, section 3): each in its place, after what it
   imports, in the order it imports them, and each once. One that doesn't read as a script, imports one that isn't
-  there, is in a circle of imports, or imports one that failed, doesn't run, and says why under its name. Told a
+  there, is in a circle of imports, or imports one that failed, doesn't run, and says why under its name. Sent a
   new plan, an open page runs only what follows what it ran, if what it ran is how the plan begins, unchanged;
-  any other (a script replaced, taken away, or imported in another order) loads the page again, once, and runs
-  none of it first (todo 224).
-- **Adding a command to an open desktop.** In a fresh blank, use `bun run blank:in <door> examples/assemblies/desktop`
+  any other (a script replaced, removed, or imported in another order) reloads the page once, and runs none of it first
+  (todo 224).
+- **Adding a command to an open desktop.** In a fresh blank, use `bun run blank:in <url> examples/assemblies/desktop`
   and approve it. Start typing a note. With the page still open, bring in `examples/assemblies/words` the same way
   and approve it. Count words now works on the unfinished note. The new script imports the desktop's
   `register` function and adds a button to the existing bar. The desktop knows nothing about word counting.
   Editing the desktop script to import each new command would reload the page and lose the note.
   A fresh page gets both commands and layout from the approved scripts, with an empty note. See
-  [the story test](../tests/blank/desktop.test.ts) and the desktop example in the door's `patterns` reference.
+  [the story test](../tests/blank/desktop.test.ts) and the desktop example in the MCP endpoint's `patterns` reference.
 - **A page is a web component.** The page at `/` places `<home-page>`, and the page at `/customer`
-  `<customer-page>` (opened by a link in its address, leaving the browser's own alone), before the doc that holds
+  `<customer-page>` (opened by a guest link in its address, leaving the browser's own alone), before the doc that holds
   the code, taking no place of its own (`display: contents`); the web component that defines it (`home-page.js`)
-  draws what the page holds just before itself, as the body's own, where `page.css` lays it out, so
+  renders what the page holds just before itself, as the body's own, where `page.css` lays it out, so
   its docs are found by their ids and styled by the app's stylesheet. One assembly can put its own beside
   another's page by a script that imports it (`import "./home-page.js"`), as blank's tasks do beside lists.
 - **What an agent is told is the migration's**: a doc, `instructions` (`doc_instructions`), each thing's `text`, as
   the one who asks reads it, read through `/mcp/:token` after its own words. Pre-0.2.0 `.html` and `.md` leftovers
   are no longer supported in 0.4.0 and are refused on upgrade.
 - **An assembly is written whole**, with one `says`, in one call: aisles is a column, what is said of it and how
-  an item shows it. It is written, tried, approved and taken back as one, never half. Written again, it is the
-  same assembly, a version on; only whoever wrote it writes it again or takes it away.
-- **An assembly written is tried on a copy of the store** (in memory, with no link that opens anything, in a
+  an item shows it. It is written, tested, approved and reverted as one, never half. Written again, it is the
+  same assembly, a draft on; only whoever wrote it writes it again or removes it.
+- **An assembly written is tested on a copy of the database** (in memory, with no link that opens anything, in a
   child process off the server's thread so a query that never ends is killed after a few seconds and never blocks the
-  server or a restart: `src/try.ts`, todo 242; Try refuses any assembly still being tried or that failed): as approving it would, and a start after it. It is tried once its
-  write is answered (the server's next turn, never inside the write), and again only when its code changes or
-  another is approved; until then it can't be. What it did is said beside it (`tried`): that it runs, or how it
-  fails; any rows lost; the tables it makes; and how each doc view is asked (`health` in `src/touched.ts`): its parts,
-  `sort`, the clock, each table a part reads row by row for one doc (by SQLite's plan, its tables' sizes
-  forgotten), and what a write to each table costs, timed on the copy: one
-  of its rows written as it is and undone, and each part that reads it asked for one doc. One that fails isn't approved until it is written again. A draft's SQL
-  runs over every member's rows there, so the copy seals by a throwaway secret, and the words say only what the
-  SQL says: a `raise` or a quoted value it built from a row is `'…'`, or "a rule refused it, in words its SQL
-  doesn't say". Its SQL is read before it is run, tried or approved (`src/sql.ts`): a statement that begins `attach`,
-  `vacuum` or `pragma` is refused, as the first two reach a file beside the store (the live store is one, and a draft
-  is run before anyone approves it) and a pragma may set the server's SQLite for every store it holds; and one that
-  begins `begin`, `commit`, `end`, `rollback`, `savepoint` or `release`, as it ends the transaction it is run in, or
-  opens one inside it, and what was written before would be kept though the rest is refused. The `end` a trigger
-  closes with is its own. A comment `/*` left open is refused, as it would take in what is run after it.
-- **It is on nobody's page until it is approved.** Try opens the page as it would be with it, in a frame of no
-  origin of its own (`sandbox="allow-scripts allow-forms"`: its scripts run and its forms and dialogs answer), over the page: what the assembly runs there can't reach the page,
-  its link or its socket. The frame's socket is the page holding it (`src/frame.ts`): what it says goes on the
-  page's socket marked as the assembly's, and the server answers from a copy of the store of that page's own,
-  with the assembly made, made again when it is written again and let go when the frame closes or the page goes. What is written in
-  the frame is kept only in the copy; who's in is read there, as the page will have it, and not written; the assemblies are not in it. It reads a file by a pass
-  of its own, through the copy's docs, and keeps none. Any member may try any assembly (a guest by an app's own link
-  may not), and the frame says whether the page runs, or what failed, and the order its scripts ran in (`order`
-  in `catboat/code`), which Try shows.
-- **Approved, it is everyone's**: in one transaction, its migration is run (its steps, each kept as `forward`'s
-  are, and its views, triggers and rules made again), and every open page has it. Approve names the version it
-  was shown, and the app's turn it was shown on (`seen`, a name the row doesn't have, as an update's fields are
-  patched over the row's: a page from before sends none, and is asked to load again). One written since, or shown
-  before another was approved, is refused. Each assembly keeps the turn it was last written against (`against`),
-  and its number is never given again (`autoincrement`), so a frame open on one taken away approves nothing. The
-  app moved past it, it is approved by a person the store has seen try it on the app as it is: `catboat_assembly_seen`,
-  kept when the server makes their copy. Its row says what it adds, replaces (`replaces`) and takes away, what has
-  changed since (`changed`), and whether whoever reads it has tried it (`yours`). An open frame is let go on
-  approval and answered no until it is shut; the page says why and offers Try again. Written again while it is
-  open, it is shut and drawn again; a frame not drawn by the time another is approved, or closed, isn't drawn at
-  all; and a doc the frame is refused is said as a failure, not as a page that runs. Approving is a person's,
-  never an agent's; which person is the app's
-  to say, by a view of its own, `approvers (member)` (blank's: the first member; with none, any person). The
-  assemblies doc says it to each (`approves`), so Approve is offered to nobody it would refuse.
-- **Taken back**: the last assembly approved, by an assembly that puts back what was everyone's before it, each
-  name where it stood, approved as any is. What its steps made of the tables stays.
-- Every assembly is kept, with who wrote it, the agent it was written by, who approved it, and in what turn
-  (`catboat_assembly`, `catboat_assembly_code`); what is everyone's is `catboat_assembly_live`.
-- On the page, `<catboat-doc doc="code">` holds the code that is everyone's (`catboat/code` places the page's
-  element, draws an `a-style` as its look, and imports each planned module from `/code/v/<version>/<name>` or
+  server or a restart: `src/try.ts`, todo 242; Preview refuses any assembly still being tested or that failed): as
+  approving it would, and a start after it. It is tested once its write is answered (the server's next turn, never
+  inside the write), and again only when its code changes or another is approved; until then it can't be. What it did
+  is recorded beside it (`tested`): that it runs, or how it fails; any rows lost; the tables it makes; and how each doc
+  view is asked (`health` in `src/touched.ts`): its parts, `sort`, the clock, each table a part reads row by row for one
+  doc (by SQLite's plan, its tables' sizes forgotten), and what a write to each table costs, timed on the copy: one
+  of its rows written as it is and undone, and each part that reads it asked for one doc. One that fails isn't approved
+  until it is written again. A draft's SQL runs over every member's rows there, so the copy encrypts by a throwaway
+  secret, and the words say only what the SQL says: a `raise` or a quoted value it built from a row is `'…'`, or
+  "a rule refused it, in words its SQL doesn't say". Its SQL is read before it is run, tested or approved (`src/sql.ts`):
+  a statement that begins `attach`, `vacuum` or `pragma` is refused, as the first two reach a file beside the database
+  (the live database is one, and a draft is run before anyone approves it) and a pragma may set the server's SQLite for
+  every database it holds; and one that begins `begin`, `commit`, `end`, `rollback`, `savepoint` or `release`, as it
+  ends the transaction it is run in, or opens one inside it, and what was written before would be kept though the rest
+  is refused. The `end` a trigger closes with is its own. A comment `/*` left open is refused, as it would take in what
+  is run after it.
+- **It is on nobody's page until it is approved.** Preview opens the page as it would be with it, in a frame of no
+  origin of its own (`sandbox="allow-scripts allow-forms"`: its scripts run and its forms and dialogs answer), over the
+  page: what the assembly runs there can't reach the page, its link or its socket. The frame's socket is the page holding
+  it (`src/frame.ts`): what it sends goes on the page's socket marked as the assembly's, and the server answers from a
+  copy of the database of that page's own, with the assembly applied, made again when it is written again and let go
+  when the frame closes or the page goes. What is written in the frame is stored only in the copy; members are read
+  there, as the page will have them, and not written; the assemblies are not in it. It reads a file by a pass of its
+  own, through the copy's docs, and keeps none. Any member may preview any assembly (a guest by an app's own link may
+  not), and the frame reports whether the page runs, or what failed, and the order its scripts ran in (`order` in
+  `catboat/code`), which Preview shows.
+- **Approved, it is live**: in one transaction, its migrations run (each recorded as `forward`'s are, and its views,
+  triggers and rules made again), and every open page has it. Approve names the draft it was shown, and the app's
+  version it was shown on (`seen`, a name the row doesn't have, as an update's fields are patched over the row's: a page
+  from before sends none, and is asked to load again). One written since, or shown before another was approved, is
+  refused. Each assembly keeps the version it was last written against (`against`), and its number is never given again
+  (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, it is approved by
+  a person the database has seen preview it on the app as it is: `catboat_assembly_seen`, recorded when the server makes
+  their copy. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
+  whether whoever reads it has previewed it (`yours`). An open frame is let go on approval and answered no until it is
+  shut; the page explains why and offers Preview again. Written again while it is open, it is shut and rendered again;
+  a frame not rendered by the time another is approved, or closed, isn't rendered at all; and a doc the frame is refused
+  is reported as a failure, not as a page that runs. Approving is a person's, never an agent's; which person is the app's
+  to say, by a view of its own, `approvers (member)` (blank's: the owner; with none, any person). The assemblies doc
+  sets `approves` for each reader, so Approve is offered to nobody it would refuse.
+- **Reverted**: the last assembly approved, by an assembly that puts back what was live before it, each
+  name where it stood, approved as any is. What its migrations made of the tables stays.
+- Every assembly is stored, with who wrote it, the agent it was written by, who approved it, and in what version
+  (`catboat_assembly`, `catboat_assembly_code`); what is live is `catboat_assembly_live`.
+- On the page, `<catboat-doc doc="code">` holds the live code (`catboat/code` places the page's
+  element, renders an `a-style` as its look, and imports each planned module from `/code/v/<version>/<name>` or
   `/code/p/<pass>/v/<version>/<name>` via the page's import map to `/_catboat/*.js`), and
   `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Preview,
   Approve, ×). `serve` answers the module and preview routes (`/_catboat/:name`, `/code/v/:version/:name`,
@@ -529,12 +528,12 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `about:srcdoc`). Styles change where they stand;
   appended modules hot-load against the pinned version without reloading, while replaced or removed modules reload
   the page once.
-- **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each name that is
-  everyone's, and `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with
-  those places, so its styles and scripts stand in the same order there. A folder without `places.json` is
-  written in by name. Carrying by files is for step-free stores: any store that has approved a step (including the
-  supplied Lists, Japan and Northwind assemblies) is refused, because a folder of live names cannot reconstruct the
-  order earlier steps ran in.
+- **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each live name, and
+  `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with those places, so its
+  styles and scripts stand in the same order there. A folder without `places.json` is written in by name. Carrying by
+  files is for migration-free databases: any database that has approved a migration (including the supplied Lists, Japan
+  and Northwind assemblies) is refused, because a folder of live names cannot reconstruct the order earlier migrations
+  ran in.
 
 ```mermaid
 sequenceDiagram
@@ -552,7 +551,7 @@ sequenceDiagram
   S->>Live: Save tested report & fails (0/1)
   S-->>Hu: Assemblies menu updates live
 
-  Hu->>Fr: Click "Try" on an-assembly (modal dialog + sandboxed iframe)
+  Hu->>Fr: Click "Preview" on an-assembly (modal dialog + sandboxed iframe)
   Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
   S->>Mem: Serve per-user copy (members read, not written; no assemblies)
   S-->>Fr: Stream docs + { opened: 1 }
@@ -562,21 +561,21 @@ sequenceDiagram
   Note over S,Live: Refused if agent, stale draft or version, untried on a version moved past, pending/failed test, or combined with edit
   S->>Live: Single TX: approve + *.migration.sql + remake SQL views & triggers + FK check
   S->>Live: Re-run tests on remaining pending assemblies
-  S-->>Hu: Live pages update; door instructions update
+  S-->>Hu: Live pages update; MCP endpoint instructions update
 ```
 
-SQL can't change a store's shape from within a write, so catboat lets a module act around one
-(`s.around`): `assemblies` runs an assembly's steps there, and refuses in words (`No`).
-A page trying an assembly speaks on the page's own socket: catboat lets a module hear each
-message first, read and known whose it is (`s.hear`), and `assemblies` takes those of a trial for
-its copy of the store, leaving the rest to catboat.
+SQL can't change a database's shape from within a write, so catboat lets a module act around one
+(`s.around`): `assemblies` runs an assembly's migrations there, and refuses in words (`No`).
+A page previewing an assembly speaks on the page's own socket: catboat lets a module hear each
+message first, read and known whose it is (`s.hear`), and `assemblies` takes those of a preview for
+its copy of the database, leaving the rest to catboat.
 
-Taking this is saying that what the store's rules let in is run in each member's page, as them, and
-in the store, as the app. It is for people who trust each other, as the rest is.
+Taking this is saying that what the database's rules let in is run in each member's page, as them, and
+in the database, as the app. It is for people who trust each other, as the rest is.
 
 ## The audit trail
 
-`catboat/trail` keeps a record of every write that changed the store, in the same transaction as the write, with a
+`catboat/trail` records every write that changed the database, in the same transaction as the write, with a
 snapshot of who wrote and by which hand (a person's own, or the agent link that acted for them), so history stays
 legible if a member leaves or an agent link is rotated.
 
@@ -591,27 +590,35 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
   that newly appears to its writer in that doc (or `null` when none or several do).
 - **Read-only doc:** `trail` (and `doc_trail`, which an app may override) shows the last `limit` writes (200 by
   default), newest first (`sort = -id`), as `a-write` things to human members named by `auditors (member)` (the
-  first member by default, never agents).
+  owner by default, never agents).
 - **Size and retention:** an assembly's `code` object is stored by its file names (the source is already in
   `catboat_assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
   `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
-- **On the page:** `catboat/a-write` draws one entry with a person or agent icon, who and via badge, operation,
+- **On the page:** `catboat/a-write` renders one entry with a person or agent icon, who and via badge, operation,
   target doc/kind/key, local timestamp, and expandable fields. `blank` enables it only when `TRAIL=1` (off by
   default; `keep: { rows: 1000, days: 90 }`), behind a **Trail** popover at the top right shown only once writes
-  exist and only to auditors; assembly trial copies start with an empty `catboat_trail`. Starting an existing store
+  exist and only to auditors; assembly test copies start with an empty `catboat_trail`. Starting an existing database
   without `TRAIL=1` drops the `trail` views and stops recording while keeping existing `catboat_trail` rows intact
   (unswept while off, and visible again if `TRAIL=1` is turned back on).
 
-## The door
+## The MCP endpoint
 
-`src/mcp.ts`: `/mcp/<token>`, MCP (2025-06-18 and older) over one POST route, nothing kept between
-requests. Unknown or revoked tokens answer `404`; unsupported `MCP-Protocol-Version` headers answer `400`; and
-cross-origin browser `Origin` headers answer `403` (alongside the unguessable path token). Six tools, the
+`src/mcp.ts`: `/mcp/<token>`, MCP (`2026-07-28`, plus `2025-11-25` and older via `initialize`/`ping`) over one POST
+route, nothing kept between requests. Unknown or revoked tokens answer `404`; cross-origin browser `Origin` headers
+answer `403` (alongside the unguessable path token); unsupported versions in `MCP-Protocol-Version` or
+`params._meta["io.modelcontextprotocol/protocolVersion"]` (including on notifications) answer `400` (`-32022` with
+`supported` and `requested`); and mismatched headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) answer `400`
+(`-32020`). On `2026-07-28`, requests must carry `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (on `tools/call`) —
+missing headers answer `400` (`-32020`) — and `params._meta["io.modelcontextprotocol/protocolVersion"]` (missing
+answers `400`, `-32602`); unknown or retired methods (`initialize`, `ping`) answer `404` (`-32601`). `server/discover`
+reports `supportedVersions`, capabilities, per-member instructions, `_meta["io.modelcontextprotocol/serverInfo"]`,
+`ttlMs`, and `cacheScope: "private"` (and `2026-07-28` `tools/list` / `tools/call` carry `resultType: "complete"`,
+with caching hints on `tools/list`). Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
 `remove_thing`, and `read_instructions`. A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.
 
-The instructions an agent reads are `src/door.md`, served by the door's `read_instructions`. An app adds its own
+The instructions an agent reads are `src/door.md`, served by `read_instructions`. An app adds its own
 words about its docs: `mcp(s, words)`. What is written for the member the link stands for is a
 doc of its SQL, `instructions` (`doc_instructions`), read as that member reads it (each thing's `text`) and given first: the agent is
 told whom it works for and what they may do, not what someone might. A server may also give references by name,
@@ -623,26 +630,26 @@ told whom it works for and what they may do, not what someone might. A server ma
 
 A route is `#/` and a doc's name, and `route(places, home, beside)` (`catboat/route`) opens it in the
 page's place for it: a list in `list`, a thing's own in `here` with its list beside it in `list`, its row
-marked. There is no table of routes: the doc's kinds choose the elements that draw it. A script kept in the store
-has it as `catboat.route`. Northwind's page is the one to read.
+marked. There is no table of routes: the doc's kinds choose the elements that render it. A script stored in the
+database imports it from `catboat/route`. Northwind's page is the one to read.
 
 ## App layout & examples
 
 Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan`, `calendar` — see the
 [README](../README.md#examples) for commands and ports) follows the same layout:
 
-- **Static app (`lists`, `cafe`, `northwind`, `japan`, `calendar`):** a SQL file for tables, `doc_` views, and
-  triggers; `server.ts` wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and
-  `main.ts` starting `Bun.serve`; `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`)
-  and `page.ts` importing each web component from `components/`. A component renders in shadow DOM,
-  names its parts for `::part()`, and never writes directly — it dispatches `write` (fields to change,
-  or `null` to delete) to the enclosing `<catboat-doc>`.
+- **Static app (`lists`, `cafe`, `northwind`, `japan`, `calendar`):** a `.tables.sql` migration run once via
+  `forward()` for tables and indexes; a SQL file for `doc_` views and triggers remade at every start; `server.ts`
+  wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and `main.ts` starting `Bun.serve`;
+  `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`) and `page.ts` importing
+  each web component from `components/`. A component renders in shadow DOM, names its parts for `::part()`, and never
+  writes directly — it dispatches `write` (fields to change, or `null` to delete) to the enclosing `<catboat-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
-  assemblies written through the door, ours in `examples/assemblies/` (including apps of two pages, each a web component, and ES-module components importing
-  each other by name, as `examples/assemblies/northwind.ts` does).
-- **Environment:** locally `/in/foo` signs in as the first member. In production (`NODE_ENV=production`),
-  set `ROOT_TOKEN` (required), `WRITER_TOKEN` (for `blank`'s agent door), `FILES` or `S3_BUCKET` for
-  file storage, and optionally `LINK_KEY` to seal links at rest. `.env.example` lists every setting.
+  assemblies written through the MCP endpoint, ours in `examples/assemblies/` (including apps of two pages, each a web
+  component, and ES-module components importing each other by name, as `examples/assemblies/northwind.ts` does).
+- **Environment:** locally `/in/foo` signs in as the owner. In production (`NODE_ENV=production`),
+  set `ROOT_TOKEN` (required), `WRITER_TOKEN` (for `blank`'s agent MCP endpoint), `FILES` or `S3_BUCKET` for
+  file storage, and optionally `LINK_KEY` to encrypt links at rest. `.env.example` lists every setting.
 
 For a step-by-step workflow to design and build a new app (starting from a map like
 `docs/northwind/map.svg`), see `.claude/skills/catboat/`.

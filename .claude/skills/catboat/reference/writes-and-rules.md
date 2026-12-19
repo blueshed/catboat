@@ -27,8 +27,8 @@ An edit or a removal finds only a row the writer can read. An add has no row to 
 the writer itself.
 
 Test each rule as each writer. In an app of its own, through `s.write(who, { doc, kind, key, fields })`, before
-there is a page. Grown from blank, an assembly's docs are only on the trial's copy and in Try's frame until a
-person approves it: then through the door (`add_thing`, `edit_thing`), as each writer would.
+there is a page. Grown from blank, an assembly's docs are only on the test copy and in Preview's frame until a
+person approves it: then through the MCP endpoint (`add_thing`, `edit_thing`), as each writer would.
 
 ## A trigger on its doc's view, per kind
 
@@ -53,7 +53,7 @@ end;
   `when … and new.fields ->> 'reports_to' is not old.fields ->> 'reports_to'` (Northwind's `change_employee`). When
   two triggers' `when` both hold, both run.
 - A thing is removed only through the docs its delete trigger allows. Northwind's lines are removed only through
-  `order/<id>`. Anywhere else the door says "`an-order-line 11 isn't taken away through …`".
+  `order/<id>`. Anywhere else the MCP endpoint returns "`an-order-line 11 isn't taken away through …`".
 - In a subquery, name each column's table: `where l.ord = old.key`, never a bare `id`. SQLite reads a bare `id` as
   the nearest table's. The café's "void the order instead" counted the wrong rows that way.
 
@@ -67,7 +67,7 @@ update product set price = new.fields ->> 'price', stock = new.fields ->> 'stock
   where id = old.key and (price is not new.fields ->> 'price' or stock is not new.fields ->> 'stock');
 ```
 
-At the door, an agent is told more exactly which nothing it was: no such doc, no such thing, or "it is already
+At the MCP endpoint, an agent is told more exactly which nothing it was: no such doc, no such thing, or "it is already
 so, or those fields are read, not written".
 
 ## Refusals in words
@@ -79,7 +79,7 @@ so, or those fields are read, not written".
   is for what slips past.
 - Today is `date('now')`, in UTC, not the person's own day. A rule about today goes in a trigger, because a check
   can't call `date('now')`.
-- An assembly's rules are its SQL alone. In an app of its own, where SQL can't do it alone (a change to the store's
+- An assembly's rules are its SQL alone. In an app of its own, where SQL can't do it alone (a change to the database's
   shape), `s.around((me, write, run, db) => …)` wraps each write, and `throw new No("…")` refuses in words (`No` is
-  from `catboat`). Read and write on the `db` it is given: on a store kept as a snapshot that is the staging copy,
-  and an outer handle is not the one that is kept.
+  from `catboat`). Read and write on the `db` it is given: on a snapshot-backed database that is the staging copy,
+  and an outer handle is not the one that is saved.

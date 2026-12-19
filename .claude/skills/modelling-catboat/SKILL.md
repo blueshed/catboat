@@ -21,8 +21,8 @@ the action fails? What would they do next?
 Use the stories the app already has. Ordinary sentences are enough. Keep exploration proportionate to the
 change. A request to move a button rarely calls for a new model.
 
-At the door, the assembly's `says` carries the story for whoever approves it, and the rules and refusals
-future agents must know live in the app's `skill` doc (approved assemblies leave `assemblies` and stay in
+At the MCP endpoint, the assembly's `says` carries the story for whoever approves it, and the rules and refusals
+future agents must know live in the app's `instructions` doc (approved assemblies leave `assemblies` and stay in
 `code` only briefly as `a-change`).
 
 In catboat's repository, a story is kept as a test in `tests/<app>/story.test.ts`, its title the story's
@@ -37,7 +37,7 @@ A page can open several docs at once. The same doc can serve several activities.
 
 - Split docs where readers, access, useful lifetime or the amount someone needs differ. Keep together
   what someone must see together to make a decision. Challenge both a doc per table and a single doc
-  holding the whole store.
+  holding the whole database.
 - Trace a fact across the docs that use it. Identify the shared key, what each reader may learn from it,
   and which values are computed. A doc that leads to another doesn't let its reader into it. Check labels,
   counts, the way back from a thing to what holds it, and disappearance from a list as carefully as the
@@ -46,7 +46,7 @@ A page can open several docs at once. The same doc can serve several activities.
   other people, other routes and other devices. When two people act at once, walk both write orders:
   what happens if the other person's write arrives just before yours, and just after?
 
-## Derive what the store must keep
+## Derive what the database must keep
 
 Work backwards from the docs and writes to the facts a person recognises, and then to the tables that keep
 them. Give each independent fact one home, each thing a stable identity and each relationship its actual
@@ -76,7 +76,7 @@ one taking part in it. Introduce a separate agent only when the work calls for o
 
 Use the same SQL views and write rules for every way in. Express a real difference in authority in SQL.
 Test it as the who of each link that lets someone in. Explain available actions, their consequences and
-refusals in the app's `skill` doc. Instructions and hidden controls cannot enforce a permission.
+refusals in the app's `instructions` doc. Instructions and hidden controls cannot enforce a permission.
 
 ## Work an example through
 
@@ -93,7 +93,7 @@ Peter changes his order from three chairs to twelve while Nora is looking at the
   much room remains. Nora must see no extra load. If nine units are free and two people simultaneously
   claim them, show that only one succeeds. Count the existing reservation only once.
 - Ask whether Peter's agent can change a booking or only suggest alternatives. Exercise that distinction
-  through its door. Only introduce an agent if Peter wants one.
+  through its MCP endpoint. Only introduce an agent if Peter wants one.
 
 ## Put the model to work
 
@@ -107,18 +107,18 @@ another, the facts, who may do what, and what each person sees change. Surface u
 example of how each changes what someone sees. Stop at the design when that is what was asked for.
 
 The design ends as the map: each doc's route, its kinds, who reads it, who writes what, and a rule in a line.
-The person approves the map before anything is built. At the door, a small change is confirmed with the person
+The person approves the map before anything is built. At the MCP endpoint, a small change is confirmed with the person
 in words, and what the assembly says carries it.
 
 In catboat's repository, the map is drawn by `docs/<app>/map.ts` (step 1 of the `catboat` skill,
 `.claude/skills/catboat/SKILL.md`), and the building instructions are that skill and its references.
 
 For an implementation, translate the decisions directly into the docs' SQL views and triggers, web
-components and the app's `instructions` doc. At the door, the references `read_instructions` lists say how each part of
-an assembly is written. The story and the map are enough to build from: nothing between them and the SQL.
+components and the app's `instructions` doc. At the MCP endpoint, the references `read_instructions` lists say how each
+part of an assembly is written. The story and the map are enough to build from: nothing between them and the SQL.
 
-Try the story on a copy: check refusals, what the page displays, and what an agent reads. Because each
-person's Try frame has its own copy, check what reaches another person across two members of a disposable app
-(or in the story test in a checkout). If only the SQL was exercised, say so. The person approves the tried
+Test the story on a copy: check refusals, what the page displays, and what an agent reads. Because each
+person's Preview frame has its own copy, check what reaches another person across two members of a disposable app
+(or in the story test in a checkout). If only the SQL was exercised, say so. The person approves the tested
 change separately from the map: only they approve it. When the prototype reveals a misunderstanding, revise
-the story with them and try the change again.
+the story with them and test the change again.
