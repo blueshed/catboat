@@ -5,6 +5,7 @@
 - [The order](#the-order)
 - [Pages](#pages)
 - [MCP and files](#mcp-and-files)
+- [Compute](#compute)
 - [A database](#a-database)
 - [Migrations](#migrations)
 
@@ -37,7 +38,7 @@ Bun.serve({
 
 - `database`, `app` and `dev` are `catboat/app`'s. `app` calls `members`, then `catboat`, and optionally wires
   `trail`, `files`, and `mcp` into `s.routes`, reading `ROOT_TOKEN` and `LINK_KEY` unless told them:
-  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp, undo, preview, guestLinks, publicFiles, session })`.
+  `app(db, sql, { root, secret, owner, signIn, trail, files, mcp, compute, undo, preview, guestLinks, publicFiles, session })`.
 - Run table-creation and schema-change migrations (`forward`) between `database` and `app`, because they create or
   update the tables the views and triggers in `sql` read.
 - Put a genuinely new database's seed rows in a `forward` migration after `app` (when `member` 1 and `encrypt()` are
@@ -69,6 +70,19 @@ Bun.serve({
   `blank(file, { port, root, store, writer, trail, undo, max, signIn })`. Passing both `files` and `mcp` to `app()` wires
   `paths(s)` automatically so agents can keep files.
 - A field holds a file by its name. Check it on the table, as lists' `item.file` is checked.
+
+## Compute
+
+- Pass `compute: true` to `app()` (or call `compute(s)` from `catboat/compute`) for each member's cells: values,
+  and formulas over other cells, kept in the database and shared between members, on the page's own socket. The
+  server runs each member's sources (`~/sources/<id>`: a cron, a bag, a fetch or a doc) from when it starts, and keeps
+  their credentials for their fetches, encrypted. `blank()` passes it.
+- With `mcp` too, the MCP endpoint lists a `compute` tool, and an agent asks as the member it works for. With
+  `preview`, a draft's page in Preview has its copy's own compute.
+- A page imports `catboat/the-compute` in a web component, as `src/assemblies.md` shows, and may place `<the-cells>` and
+  `<the-credentials>`, the member's panels (`catboat/the-cells`, `catboat/the-credentials`), opened by `show()`, as
+  blank's page does from the avatar's panel. Each is in the page's import map, as blank's `index.html` has them.
+- How it works is `docs/guide.md`'s Compute.
 
 ## A database
 

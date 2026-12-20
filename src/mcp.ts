@@ -145,7 +145,7 @@ const TOOLS = [
 const COMPUTE = {
   name: "compute",
   description:
-    "The app's compute, as the member you work for: cells that hold a value or a formula over other cells, ~/… yours, /<member>/… what another shares with you. A verb and its args: get [path], set [path, value], def [path, formula], rm [path], ls [path] (a path ending / lists what is under it), share [path, member or *], unshare [path, member or *], credentials [] (the names of the member's credentials, for a fetch source), check [credential's name, url] (how the address answers it: its status alone). Answers what the verb gives.",
+    "The app's compute, as the member you work for: cells that hold a value or a formula over other cells, ~/… yours, /<member>/… what another shares with you. A verb and its args: get [path], set [path, value, { type }?], def [path, formula, { type }?] (type a media type, as application/json; shows=money; currency=EUR: read_instructions says which), rm [path], ls [path] (a path ending / lists what is under it), share [path, member or *], unshare [path, member or *], credentials [] (the names of the member's credentials, for a fetch source), check [credential's name, url] (how the address answers it: its status alone). Answers what the verb gives.",
   inputSchema: {
     type: "object",
     properties: {

@@ -36,6 +36,11 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 5. `leave()` in `afterAll`.
 
 - Test what was asked, in its words: a write in the order is heard in its row beside it.
+- Compute on a page: start the server with `app(db, "", { compute: true })`, and import `catboat/the-compute` once the
+  page is there (in `beforeAll`, after `enter`): it needs `HTMLElement`. A connection takes 100 requests a second, so a
+  test that asks a lot starts on a second of its own. `sockets.at(-1)!.close()` loses the page's socket.
+- Sources run on a clock the test moves (`Timers`, `tests/core/sources.test.ts`), and a fetch on a `Net` of the
+  test's (`src/credentials.ts`), so nothing waits or reaches the network.
 - happy-dom has no popover, so mock `hidePopover`. Set `part` by its attribute, because happy-dom has no `a.part`.
   `tests/dom.ts` already gives elements their states (`:state`).
 

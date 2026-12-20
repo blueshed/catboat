@@ -67,6 +67,24 @@ still hold at the instant of writing. Recheck those rules in the write, includin
 claims on the same resource. A live display can be out of date. Give a refusal in the person's words.
 Preserve their work wherever the story permits.
 
+## Decide what is a doc and what is a cell
+
+Where the app serves compute, a member also keeps cells: values, and formulas over other cells, kept up as they
+change. Ask of each value in the story where it comes from and who may change it.
+
+- What the app holds as fact and members share as one is a doc: its rules are triggers, and it is refused in the
+  app's words. Who is coming to supper is a doc.
+- What is worked out from it for a member, or comes from outside, is a cell. The cost of supper is a formula over a
+  `doc` source that brings the guests in; the euro rate is a `fetch` source; the time is a `cron`. A formula reaches
+  no clock, network or host, so whatever it needs from those comes in by a source.
+- A cell writes no doc. If a worked-out value must change what others are allowed to do, it is the query's to derive,
+  not a cell's.
+- A cell is its member's own until they share it, with one member or with everyone. Say who should see it.
+- A fetch that needs a key names a credential the member gives at their own page. An agent never holds one: name
+  the credential the story needs, and ask the person to give it.
+- Say how each cell should show (a number, money in a currency, a list as a line), so its type is written with it
+  and never guessed.
+
 ## Name the people and agents
 
 For each kind of member the app names, say which rows and fields they read, which actions they may take and

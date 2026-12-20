@@ -30,6 +30,10 @@ Bun.serve({ routes: { …, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) },
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
+Blank serves compute (`app(db, a.sql, { …, compute: true })`): each member's Compute and Credentials open from the
+avatar's panel, and its MCP endpoint lists a `compute` tool. An assembly's page reads cells by `catboat/the-compute`
+(`src/assemblies.md`); Preview tries it on its copy's own compute.
+
 ## Starting it, and its MCP endpoint
 
 - `bun run blank` starts `examples/blank/main.ts` (`server.ts` only exports `blank()`). On your own machine it

@@ -81,6 +81,9 @@ theirs, but for a sign-in link (or guest link), which is never `<a>` or `<link>`
 | formula           | what a cell is worked out by: an expression that reads only the cells it names (`{~/guests} * 2`), and reaches no clock, network or host                                                                                           | SQL; a web component                  |
 | source            | what a member's `~/sources/<id>` says the server runs for them, into a cell: a cron (the time), a bag (a cell's last values), a fetch (what an address answers) or a doc (its things, as they read it)                             | an assembly's code                    |
 | credential        | what a service asks for (an API key, a token), kept for a member by its name, given at their page and sent by a fetch to its own host alone, over https; never said again                                                          | the `secret`; a token                 |
+| type              | what a cell says it is, and how it shows, as a media type: `text/plain`, `text/markdown` or `application/json`, with `shows=` its way                                                                                              |
+| way               | how a cell is drawn (`shows=`): text, number, money, markdown, tree or line, each by a reader, with its own parameters (`currency=EUR`)                                                                                            |
+| card              | a cell in the member's Compute panel: its front draws it its way, and Edit turns it to its back, where it is changed                                                                                                               |
 
 **Borrowed, in their owner's sense**
 

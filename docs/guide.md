@@ -413,6 +413,71 @@ routes: { ...s.routes, ...files(s, store) } // catboat/files
 On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to write, and
 `this.doc.href(name)` is where it's read from.
 
+## Compute
+
+Each member's cells, beside the app's docs: `app(db, sql, { compute: true })` wires it, or `compute(s)` on a catboat
+of one's own (`src/compute.ts`). It is shinko (`src/shinko/`, a copy), each member a person named by their member id:
+`~/guests` is one's own cell, `/2/guests` member 2's, read only once member 2 shares it (`share [path, member or "*"]`).
+A cell is a value, or a formula over other cells, kept up as they change. A formula is shinko's language
+(`src/shinko/formula.ts`): it reads only the cells it names, in braces (`{~/guests} * 2`), and reaches no clock,
+network or host, so a member writes one with no approval. Each person is kept in the store
+(`catboat_compute_snapshot`, `catboat_compute_change`), and nothing leaves until it is kept.
+
+A cell may carry a media type (`set [path, value, { type }]`, `def [path, formula, { type }]`), which says what its
+value is and how it shows: `text/plain`, `text/markdown` or `application/json`, with `shows=` the way it is drawn and
+the way's own parameters, as `application/json; shows=money; currency=EUR`. The type goes with the cell wherever it is
+shared, so every page shows it alike.
+
+**Sources.** What a formula can't reach comes in by a source, an entry at `~/sources/<id>` that the server runs as the
+member from when it starts, page or none (`src/sources.ts`), into a cell of their own (`into`, not under
+`~/sources`, fed by one source):
+
+- `{ kind: "cron", every }` the time, as ISO text, at once and every so many milliseconds (a second to a day), not
+  kept; `{ kind: "cron", at: "0 9 * * 1" }` at each minute a schedule says, in UTC (`src/cron.ts`), kept.
+- `{ kind: "bag", from, keep }` `from`'s last `keep` values (1 to 500), the latest last.
+- `{ kind: "fetch", url, every or at, credential? }` what `url` answers, JSON or its text, kept, and when it was fetched
+  said beside it (`fetched`): a server started again reads what it kept, and fetches once `every` has passed since.
+  An entry changed fetches at once; one that fails keeps what it had.
+- `{ kind: "doc", doc }` the doc's things as the member reads them, through its own view, again after each write that
+  changes how it reads.
+
+One that can't run says why beside it (`error`), the rest run, and at most 20 do. What is said beside an entry is the
+server's, no part of what the entry says.
+
+**Credentials.** A fetch names a credential, kept for the member by its name (`src/credentials.ts`,
+`catboat_compute_credential`): the host it goes to, and a header or a query parameter, its value sealed as sign-in
+tokens are. It is given at the member's own page and never said again, to a page, a cell or an agent; it goes to its
+own host alone, over https. A fetch reaches only a public address, follows no redirect, waits 10 s and takes at most
+1 MB. `check [credential, url]` says how an address answers one, by its status alone, so a mistake is found before a
+source runs on it. One kept is changed with its value left out, which keeps the one given, for the same host.
+
+**On the socket.** A page asks on `/live`: `{ compute: { id, verb, args } }`, answered `{ compute: { id, ok | error }
+}`, and a watch is told `{ compute: { watch, value, type? } }` as it changes. `{ compute: "hello" }` is answered with
+who the page is. A guest, an agent, or someone who isn't a member is answered that compute is a member's. A connection
+takes 100 requests a second, 100 watches and 1 MiB a message.
+
+`catboat/the-compute` is that for a web component: `await compute()` is the member as a shinko person (`get set def rm
+ls watch share unshare`, and `name`), with the credential verbs (`credential`, `credentials`, `forget`, `check`). One
+member for the page, whichever socket it has: when the socket is lost, each ask fails until it is back and each watch
+is told why (`watch(path, value => …, why => …)`); back, each watch is set up again and told what it is now, so what
+showed it shows it again.
+
+**The panels.** `catboat/the-cells` shows the member's cells as cards. A card's front is its name, its type and way,
+its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-text`, `show-number`, `show-money`,
+`show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree. Edit, or Add a cell,
+turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON or a
+formula), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
+and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
+media type. A card turned over keeps what is written on it as the list changes. `catboat/the-credentials` gives and
+forgets the member's credentials, and tries one. Both share `src/panel.ts`, and blank opens them from the avatar's
+panel, as Compute and Credentials.
+
+**At the door, and in Preview.** An app that serves compute lists a `compute` tool at its MCP endpoint: a verb and its
+args, as the member the agent works for (`get set def rm ls share unshare credentials check`). A credential is never
+given there, and is checked by its name. A draft's page in Preview asks its trial's copy of the store, which has a
+compute of its own (`computeIn`, `catboat/assemblies`): the member's cells as they were, their sources running there,
+and what the page sets there gone with the copy.
+
 ## Assemblies: the building loop
 
 An app can be grown from blank while it runs, an assembly at a time, written as its things are: by a member, or by
@@ -646,7 +711,8 @@ reports `supportedVersions`, capabilities, per-member instructions, `_meta["io.m
 `ttlMs`, and `cacheScope: "private"` (and `2026-07-28` `tools/list` / `tools/call` carry `resultType: "complete"`,
 with caching hints on `tools/list`). Six tools, the
 page's one message as named verbs: `list_docs`, `read_doc`, `add_thing`, `edit_thing`,
-`remove_thing`, and `read_instructions`. A write answers what changed in that doc, and every open
+`remove_thing`, and `read_instructions`; an app that serves files adds `file_path`, and one that serves compute adds
+`compute` ([Compute](#compute)). A write answers what changed in that doc, and every open
 page hears it. A refusal is in the app's words.
 
 The instructions an agent reads are `src/door.md`, served by `read_instructions`. An app adds its own

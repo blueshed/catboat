@@ -76,6 +76,9 @@ the same one. Then a copy of the database, without the secret, opens nothing.
 
 - A member makes a link for an agent: an `a-link` added to `members`. Its who is `agent/<id>`. It sees and does
   what its member may, but it is given no link and can't make one; what else holds for it is `docs/guide.md`'s.
+- Where the app serves compute, an agent's `compute` asks are its member's cells. A credential is never given through
+  the MCP endpoint: the member gives it at their own page (Credentials, in the avatar's panel), and an agent checks one
+  by its name (`check [name, url]`).
 
 ## The MCP endpoint's instructions
 
@@ -96,4 +99,5 @@ An agent comes in at `/mcp/<token>`. It reads `read_instructions` first: the MCP
    worked call, and each refusal (validation error) with what to do about it.
 
 Write practical help: what to call, with what, and what it answers. The MCP endpoint's verbs are `list_docs`,
-`read_doc`, `add_thing`, `edit_thing` and `remove_thing`, and `file_path` where the app keeps files.
+`read_doc`, `add_thing`, `edit_thing` and `remove_thing`, `file_path` where the app keeps files, and `compute` where it
+serves compute.

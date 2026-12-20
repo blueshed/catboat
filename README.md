@@ -111,6 +111,11 @@ assemblies, each a migration, web components and a description of the change for
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
+- **Each member's compute.** With `app(..., { compute: true })`, each member keeps cells beside the app's docs:
+  values, and formulas over other cells, kept up as they change and shared with other members if they choose. A
+  formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc), and a fetch
+  sends a key the member gave at their own page to its own host alone. Agents use them through the same MCP endpoint
+  ([Compute](docs/guide.md#compute)).
 - **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-database)
   while it runs or stopped.
 

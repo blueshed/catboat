@@ -62,6 +62,14 @@ another member shares with them, as `/2/guests`. A call is a verb and its args, 
 says, in braces: `{~/guests} * 2`, or `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` for each member's
 together; it reaches no clock, network or host, and one that can't work says why.
 
+A cell may say what it is and how it shows, as a media type: `set [path, value, { "type": "…" }]` or
+`def [path, formula, { "type": "…" }]`, and `ls` tells each one's. `text/plain` is words, `text/markdown` markdown,
+and `application/json` a number, a list or an object; `shows=` is the way the member's page draws it: `text`,
+`number`, `money` (with `currency=`, its three letters), `markdown`, `tree` (a value's parts) or `line` (a list of
+numbers, as a line). `application/json; shows=money; currency=EUR` is a sum in euros. Say the type a value is: a
+postcode set as `"02134"` with `text/plain` stays words, and is never read as a number. Left out, the page draws a
+value by what it is.
+
 What a formula can't reach comes in by a source, a cell under `~/sources` that the server runs as the member, into
 a cell of their own:
 

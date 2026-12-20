@@ -1,6 +1,6 @@
 ---
 name: catboat
-description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
+description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, each member's compute (cells, formulas and sources), an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server, compute, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
 ---
 
 # Building an app on catboat
@@ -58,7 +58,8 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
   the walk, an agent.
 - **[Members, sign-in links and the MCP endpoint](reference/members-and-links.md)** (5): members, the app's own
   people and their who, other links, encrypted links, agents, the MCP endpoint's instructions.
-- **[The server](reference/server.md)** (6): the call order, pages, the MCP endpoint and files, a database, migrations.
+- **[The server](reference/server.md)** (6): the call order, pages, the MCP endpoint and files, compute, a database,
+  migrations.
 - **[The page, its routes and its look](reference/page-and-routes.md)** (7): places, routes, forms, the line of
   words, the stylesheet.
 - **[Elements: a thing rendered](reference/elements.md)** (7): `Thing`, `render`, fields to element, inputs, asking
