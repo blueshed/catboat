@@ -6,6 +6,26 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Compute mended where reviews 083 and 084 found it wrong (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/trail.ts`, `src/undo.ts`, `src/assemblies.ts`, `src/assembly-sql.ts`, `src/credentials.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `docs/guide.md`, `src/door.md`, `compute-todo.jsonl` 39–45, 54–59; 10 and 16 mended again; 18 reopened; 46–53, 60 and 61 open):**
+  a credential's value was said again: a patch passed every check a credential's write is held to, so an agent could
+  point one at another host and have its check send the value there; `catboat/undo` kept the value given, in words,
+  after Forget; `catboat/trail` kept it and told it to every auditor; and a copy of the store carried each one. Now a
+  patch on `credentials` is refused, the doc's triggers hold an agent and a new host to the same rules, credentials
+  are never undone, the trail keeps their writes without the value, and a copy keeps none. The formulas a write
+  reaches were worked out until none changed, counted by visits, so a long chain stopped at the wrong answer, and a
+  cycle changed values fifty times before it was caught; now they are put in the order they read each other and each
+  worked out once, and a cycle keeps its values and says so. What reads a cell is found by the `ref_path` index, a
+  path and those above it exactly and those below as a range, so a name outside ASCII is read below and into as it is
+  written. A source's set is checked, in the transaction that keeps it, against its entry as it began, so an
+  answer that comes after its source or its member is taken away sets nothing. A source fed by what it sets stops at
+  the tenth set heard from the last, and says so; a doc source reads no `cells`, a bag not its own `into`, `into` is
+  named as a cell is, and a cell holds at most 1 MiB. A fenced store stops compute as it next writes or fetches, and
+  a check the store can't keep is let go. An assembly's migrations have their cells worked out as they go live, and a
+  cell moved is heard where it was. A formula with no value can be changed, and a change that says each field as it
+  is writes nothing. Add with a name taken is refused in the panels, not a replacement. A source keeps the way its
+  cell shows; `shared` holds member ids or `"*"`; `100::/64` isn't public; a trial leaves `doc_cells` and
+  `doc_credentials` out of its report; a member's first source after a start fetches at once. A store that holds the
+  first trial's cells is refused at start, in words that say what to do, instead of losing them.
 - **Compute is rebuilt inside catboat: a member's cells are rows, read and written as docs, and worked out in the write (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/credentials.ts`, `src/app.ts`, `src/assemblies.ts`, `src/members.ts`, `src/mcp.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `examples/assemblies/headcount/`, `docs/guide.md`, `src/door.md`, `src/assemblies.md`, `docs/spec.md`, the `catboat` skill, `compute-todo.jsonl` 4, 8, 11–15, 17, 18, 26, 32, 34, 35):**
   compute ran beside the doc loop, as a copy of shinko with its own socket messages, watches, MCP tool and kept
   snapshots, so a page, an agent and a test each learned a second way to read and write. Now a cell is a row of

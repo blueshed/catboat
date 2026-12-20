@@ -200,6 +200,7 @@ test("a public address is out on the internet: not this machine, its network, a 
     "2001:db8::1",
     "fec0::1",
     "FE80::1",
+    "100::1",
     "1:2:3",
     "1::2::3",
     "::ffff:300.1.1.1",
@@ -217,6 +218,7 @@ test("a public address is out on the internet: not this machine, its network, a 
     "64:ff9b::808:808",
     "2002:808:808::1",
     "1:2:3:4:5:6:7:8",
+    "100:0:0:1::1",
   ])
     expect([out, isPublic(out)]).toEqual([out, true]);
 });

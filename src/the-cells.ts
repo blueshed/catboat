@@ -386,7 +386,10 @@ export class TheCells extends HTMLElement {
     // its type and its way, kept in its media type, so they go with it
     const currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
     const type = `${AS[as].media}; shows=${this.#way}${this.#way === "money" ? `; currency=${currency}` : ""}`;
-    const was = this.#rows.get(name);
+    // added or changed as the back was turned (its name kept only for a change), never by what the list holds: a cell
+    // added with a name taken is refused, and says so
+    const changing = this.#$<HTMLInputElement>("name").readOnly;
+    const was = changing ? this.#rows.get(name) : undefined;
     const others = (was?.shared ?? []).filter((s) => s !== "*");
     const shared = this.#$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
     const said = this.#$("editing-said");
@@ -395,7 +398,7 @@ export class TheCells extends HTMLElement {
         as === "formula"
           ? { formula: what.replace(/^\s*=/, "").trim() }
           : { formula: null, json: JSON.stringify(valueAs(as, what)) };
-      const no = was
+      const no = changing
         ? await doc.write("a-cell", name, { ...value, type, shared }, this)
         : await doc.write("a-cell", null, { name, ...value, type, shared }, this);
       if (no) throw new Error(no);

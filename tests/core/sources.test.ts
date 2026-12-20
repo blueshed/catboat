@@ -6,6 +6,7 @@ import { expect, spyOn, test } from "bun:test";
 import type { Json } from "../../src/shinko/formula.ts";
 import {
   type Cells,
+  DEEPEST,
   type Docs,
   LONGEST,
   MAX_SOURCES,
@@ -51,9 +52,9 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
   const at = new Map<string, string>();
   const types = new Map<string, string | undefined>();
   const errors = new Map<string, string>();
-  const hears = new Set<() => void>();
+  const hears = new Set<(depth: number) => void>();
   const fault = { on: false, say: false };
-  const told = () => queueMicrotask(() => [...hears].forEach((hear) => hear()));
+  const told = (depth = 0) => queueMicrotask(() => [...hears].forEach((hear) => hear(depth)));
   const path = (p: string) => p.replace(/^~\//, "");
   const cells: Cells = {
     entries: () =>
@@ -63,12 +64,14 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
         .map(([p, v]) => [p.slice("sources/".length), v]),
     get: (p) => values.get(path(p)),
     at: (p) => at.get(path(p)),
-    set: (p, value, type) => {
+    set: (p, value, type, by) => {
       if (fault.on) return Promise.reject(new Error("the disk is full"));
+      // as the store checks it: set only while its entry says what it said as it began
+      if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return Promise.resolve();
       values.set(path(p), value);
       at.set(path(p), timers.now().toISOString());
       types.set(path(p), type);
-      told();
+      told(by.depth);
       return Promise.resolve();
     },
     say: (id, why) => {
@@ -314,6 +317,31 @@ test("a fetch started again with the server fetches once every has passed since 
   await settled();
   expect([n, me.get("~/rate")]).toEqual([5, 5]);
   emptied();
+  // a member's first sources, said after the server started, aren't resumed: each fetches at once
+  const theirs = sources(cells, timers, { web, resumed: false });
+  await settled();
+  expect(n).toBe(6);
+  theirs();
+});
+
+test("a source fed by what it sets stops, and says so; a doc source reads no cells, and a bag not its own into", async () => {
+  const { timers } = clock();
+  let sets = 0;
+  // a doc that holds what the source sets, so each set reads anew
+  const { me, cells } = member(timers, { docs: { read: () => ({ n: ++sets, at: me.get("~/loop") ?? null }) } });
+  me.set("~/sources/loop", { kind: "doc", doc: "mine", into: "~/loop" });
+  await Bun.sleep(30);
+  expect(sets).toBe(DEEPEST + 1);
+  expect(me.why("loop")).toBe(`it feeds itself, round about, ${DEEPEST} times: it stops until it is changed`);
+  expect(cells.get("~/loop")).toMatchObject({ n: DEEPEST });
+  me.set("~/sources/cells", { kind: "doc", doc: "cells/2", into: "~/theirs" });
+  me.set("~/sources/self", { kind: "bag", from: "~/seen", into: "~/seen", keep: 3 });
+  me.set("~/sources/under", { kind: "bag", from: "~/seen/0", into: "~/seen", keep: 3 });
+  me.set("~/sources/up", { kind: "cron", every: 1000, into: "~/../sources/x" });
+  await settled();
+  expect(me.why("cells")).toBe("a doc source reads a doc of the app's: a formula reads cells");
+  for (const id of ["self", "under"]) expect(me.why(id)).toBe("a bag keeps what another cell was, not its own into");
+  expect(me.why("up")).toBe("into is a path of your own, ~/…, not under ~/sources");
 });
 
 test("a fetch that fails says why, tries again, and takes the why away once it works", async () => {
@@ -428,25 +456,25 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   expect([me.get("~/list"), me.type("~/list")]).toEqual([things, "application/json"]);
   expect(me.why("gone")).toBe("no doc called list/9");
   things = [...(things as Json[]), { kind: "item", key: 2, fields: { text: "eggs" } }];
-  for (const hear of hears) hear();
+  for (const hear of hears) hear(0);
   await settled();
   expect(me.get("~/list")).toHaveLength(2);
   // a write that changes nothing it reads sets nothing
   const before = reads;
-  for (const hear of hears) hear();
+  for (const hear of hears) hear(0);
   await settled();
   expect(reads).toBe(before + 2); // once by each doc source
   // one whose cell can't be set says why
   fault.on = true;
   things = [];
-  for (const hear of hears) hear();
+  for (const hear of hears) hear(0);
   await settled();
   expect(me.why("list")).toBe("the disk is full");
   // a doc that can no longer be read says why
   docs.read = () => {
     throw new Error("the doc is gone");
   };
-  for (const hear of hears) hear();
+  for (const hear of hears) hear(0);
   await settled();
   expect(me.why("list")).toBe("the doc is gone");
   stop();

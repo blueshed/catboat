@@ -43,7 +43,7 @@ import {
 } from "./assembly-sql.ts";
 import { browserModules } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
-import { attachCompute } from "./compute.ts";
+import { attachCompute, settle } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
@@ -90,6 +90,8 @@ function copy(db: Database, remake: Remake) {
   ])
     if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(cleared))
       it.run(`delete from "${cleared}"`);
+  // a credential's value goes nowhere a copy goes: the copy keeps where each goes, and asks for its value again
+  if (has(it, "catboat_compute_credential")) it.run(`update catboat_compute_credential set value = ''`);
   return it;
 }
 
@@ -299,6 +301,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         runSteps(on, assembly);
         again(remake, on);
         checkGuards(on);
+        // what its migrations changed of the cells is worked out in the same transaction, as a write's is
+        if (has(on, "catboat_cell_dirty")) settle(on);
       })();
     } finally {
       on.run(`pragma foreign_keys = ${foreign_keys}`);

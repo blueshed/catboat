@@ -64,6 +64,15 @@ test("one given there is kept by the server for the member, and told without its
     { who: "1", name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token" },
   ]);
   expect(panel().innerHTML).not.toContain(KEY);
+  // given again by Add, with the name one has, it is refused, and says so: the one kept is as it was
+  $("add").click();
+  for (const [id, value] of Object.entries({ name: "finnhub", host: "elsewhere.example", place: "X-K", value: "v" }))
+    $<HTMLInputElement>(id).value = value;
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => $("giving-said").textContent !== "", "the refusal");
+  expect($("giving-said").textContent).toBe("there is a credential called finnhub: change it");
+  $<HTMLDialogElement>("giving").close();
+  expect(db.query(`select host from catboat_compute_credential`).all()).toEqual([{ host: "finnhub.io" }]);
 });
 
 test("Compute, beside it, opens the member's cells over the page; each opens by its icon and name", async () => {

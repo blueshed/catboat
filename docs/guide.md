@@ -419,8 +419,8 @@ Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, 
 (`src/compute.ts`, its docs and rules `src/compute.sql`). A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and when its value was last set. `cells` is a member's own, each an `a-cell` keyed by its name, its fields
-`json` (its value as JSON text), `formula`, `type`, `error` (why its formula has no value now), `shared` (member ids,
-or `"*"` for everyone) and `at`. `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone,
+`json` (its value as JSON text, at most 1 MiB), `formula`, `type`, `error` (why its formula has no value now), `shared`
+(member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes nothing. `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone,
 never their formulas. A page opens them, and writes them, as it does any doc; so does an agent at the door, with the
 door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps none.
 
@@ -433,10 +433,12 @@ says why (`error`).
 
 **Worked out in the write.** Each cell a write changes, however it is changed, is marked (`catboat_cell_dirty`); before
 the write is done, compute works out again every formula that reads what changed (each formula's references are kept
-as it is written, `catboat_cell_input`), until none changes. So a cell and all that reads it, another member's
-included, change together, and a page hears them as one delta. Formulas that read each other round about stop, and say
-so; a write that would work out more than 10,000 is refused. Preview's copy of the store works its formulas out as the
-app does (`attachCompute`), and runs no source.
+as it is written, `catboat_cell_input`): those reached, once each, in the order they read each other. So a cell and all
+that reads it, another member's included, change together, and a page hears them as one delta. Formulas that read each
+other round about aren't worked out: they keep their values, and say so. A write that would work out more than 10,000
+is refused. What an assembly's migrations change of the cells is worked out in the transaction that makes it live, and
+a cell moved is heard where it was too. Preview's copy of the store works its formulas out as the app does
+(`attachCompute`), and runs no source.
 
 A cell's media type says what its value is and how it shows: `text/plain`, `text/markdown` or `application/json`, with
 `shows=` the way it is drawn and the way's own parameters, as `application/json; shows=money; currency=EUR`. It goes
@@ -444,23 +446,33 @@ with the cell wherever it is shared, so every page shows it alike.
 
 **Sources.** What a formula can't reach comes in by a source: a cell under `sources/` (`sources/<id>`) whose value says
 it, run by the server for its member from when it starts, page or none (`src/sources.ts`), into a cell of their own
-(`into`, not under `sources/`, fed by one source), with the type of what it holds:
+(`into`, named as a cell is, not under `sources/`, fed by one source), with the type of what it holds (a way the
+member chose for that cell kept, where the type is the same):
 
 - `{ kind: "cron", every }` the time, as ISO text, at once and every so many milliseconds (a second to a day);
   `{ kind: "cron", at: "0 9 * * 1" }` at each minute a schedule says, in UTC (`src/cron.ts`).
-- `{ kind: "bag", from, keep }` `from`'s last `keep` values (1 to 500), the latest last.
+- `{ kind: "bag", from, keep }` `from`'s last `keep` values (1 to 500), the latest last; `from` isn't its own `into`,
+  nor above or below it.
 - `{ kind: "fetch", url, every or at, credential? }` what `url` answers, JSON or its text: a server started again
-  fetches once `every` has passed since `into` was set, not at once. One that fails keeps what it had.
+  fetches once `every` has passed since `into` was set, not at once (a member's first, said later, fetches at once).
+  One that fails keeps what it had.
 - `{ kind: "doc", doc }` the doc's things as an agent of the member reads them (`compute/<id>`, in `asks`), so no link,
-  again after each write that changes how it reads.
+  again after each write that changes how it reads; a doc of the app's, not `cells`, which a formula reads.
 
-Each runs from when it is said until it is changed or taken away, the others running on as they were. One that can't
-run says why on its own cell (its `error`), the rest run, and at most 20 do.
+Each runs from when it is said until it is changed or taken away, the others running on as they were. What it sets is
+set only while its entry says what it said as it began, checked in the transaction that sets it, so an answer that
+comes after its source is changed or taken away sets nothing. One that can't run says why on its own cell (its
+`error`), the rest run, and at most 20 do. A source fed by what it sets, as each set is heard and leads to the next, is
+stopped at the tenth, and says so until it is changed. A fenced snapshot store stops compute as it next writes or
+fetches.
 
 **Credentials.** A fetch names a credential, kept for the member by its name (`src/credentials.ts`,
 `catboat_compute_credential`): the host it goes to, and a header or a query parameter, its value sealed as sign-in
 tokens are. The `credentials` doc lists them, never a value. One is given (`value`) at the member's own page, never by
-an agent, and never said again, to a page, a cell or an agent; it goes to its own host alone, over https. A fetch
+an agent, and never said again, to a page, a cell or an agent, nor kept anywhere else: `catboat/undo` never undoes a
+credential, `catboat/trail` keeps its write without its value, and a copy of the store (Preview, a trial) keeps none.
+It is written by its fields, never a patch, and the doc's triggers hold an agent and a new host to the same rules. It
+goes to its own host alone, over https. A fetch
 reaches only a public address, follows no redirect, waits 10 s and takes at most 1 MB. Written with `check` (an
 address on its host), as it is given or later, by its member or their agent, the server asks that address and says
 how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source runs on

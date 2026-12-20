@@ -134,6 +134,13 @@ test("opened, it lists none; Add a cell turns a new card to its back, and each s
     ["seats", "formula, shown as number", "= {~/guests} * 2", "6"],
   ]);
   expect([turned(), el.shadowRoot!.querySelector("#cells show-number")?.textContent]).toEqual([undefined, "3"]);
+  // added with a name a cell has, it is refused, and says so: the cell is as it was
+  $("add").click();
+  save({ name: "seats", as: "text", what: "many" });
+  await until(() => $("editing-said").textContent !== "", "the refusal");
+  expect($("editing-said").textContent).toBe("there is a cell called seats: change it");
+  $("edit-up").click();
+  expect(listed()[1]).toEqual(["seats", "formula, shown as number", "= {~/guests} * 2", "6"]);
 });
 
 test("Edit turns a card to its back, as it is; a value changed is kept up in the list, and in each formula over it", async () => {

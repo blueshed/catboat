@@ -40,7 +40,8 @@ type Entry = {
   undone: number;
 };
 
-const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members"];
+// a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`)
+const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members", "credentials"];
 
 const optionsByServer = new WeakMap<Catboat, UndoOptions>();
 const pendingDrops = new WeakMap<Catboat, Promise<unknown>>();

@@ -62,7 +62,9 @@ export type Docs = { read: (doc: string) => Json };
 /** What a fetch source asks the server for: what `url` answers, fetched with the member's credential if named. */
 export type Web = (url: string, credential?: string) => Promise<Json>;
 
-const OWN = /^~\/(?!sources(\/|$))[^\s]+$/;
+/** A path of one's own, as a cell's name is (`src/compute.sql`): words, no ~, *, { or }, no part empty or a dot, and
+ * not under `sources`. */
+const OWN = /^~\/(?!sources(\/|$))(?!(.*\/)?\.\.?(\/|$))[^\s~*{}/]+(\/[^\s~*{}/]+)*$/;
 
 /** An object's fields, or nothing for anything else. */
 const fieldsOf = (v: Json) =>
@@ -95,6 +97,8 @@ function read(said: Json): Source | string {
     if (typeof from !== "string" || !/^(~|\/(\d+|\*))\/[^\s]+$/.test(from))
       return "from is a path, as ~/now or /2/guests";
     if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return "keep is 1 to 500";
+    if (from === into || from.startsWith(`${into}/`) || into.startsWith(`${from}/`))
+      return "a bag keeps what another cell was, not its own into";
     return entry as Bag;
   }
   if (kind === "doc") {
@@ -104,17 +108,26 @@ function read(said: Json): Source | string {
   return 'kind is "cron", "bag", "fetch" or "doc"';
 }
 
+/** Who sets a cell: the source by its id, as its entry said it (JSON text), and how many sets of sources, each heard
+ * from the last, led to this one (1 for one a clock or a person's write began). */
+export type By = { id: string; said: string; depth: number };
+
 /** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id; what a path holds
- * and when it was set; a cell set, with its type if one is said; why a source can't run, said on its own cell; and
- * each change to the store, heard once it is committed. */
+ * and when it was set; a cell set by a source, with its type if one is said, only while its entry says what it said;
+ * why a source can't run, said on its own cell; and each change to the store, heard once it is committed, with the
+ * depth of the deepest source's set among what is heard (0 for none). */
 export type Cells = {
   entries(): [string, Json][];
   get(path: string): Json;
   at(path: string): string | undefined;
-  set(path: string, value: Json, type?: string): Promise<unknown>;
+  set(path: string, value: Json, type: string | undefined, by: By): Promise<unknown>;
   say(id: string, why: string | undefined): Promise<unknown>;
-  heard(hear: () => void): () => void;
+  heard(hear: (depth: number) => void): () => void;
 };
+
+/** The most sets of sources, each heard from the last, that one change leads to: a source past it feeds itself, round
+ * about, and stops until it is changed. */
+export const DEEPEST = 10;
 
 /** What each source sets its cell as: the time is words, and what a bag or a doc holds is JSON; a fetch's is JSON or
  * words, as it is answered. */
@@ -123,19 +136,28 @@ const JSON_ = "application/json";
 
 /** Run a member's sources, each from when it is said, until it is changed or taken away, and the rest as they were;
  * gives what stops them all. */
-export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { web?: Web; docs?: Docs } = {}) {
+export function sources(
+  cells: Cells,
+  timers: Timers = TIMERS,
+  { web, docs, resumed = true }: { web?: Web; docs?: Docs; resumed?: boolean } = {},
+) {
   /** Each entry running, by its id: what it said, and what stops it. */
   const running = new Map<string, { said: string; stop: () => void }>();
-  let first = true;
+  // a member's sources run as the server starts are resumed; those of a member who says their first, later, aren't
+  let first = resumed;
   const time = () => timers.now().toISOString();
   /** Why an entry can't run, said on its cell, or taken away; what can't be said is the store's to say, not each
    * source's, and is let go. */
   const say = (id: string, why?: string) => void cells.say(id, why).catch(() => undefined);
 
   /** One entry's source, run: why it can't be, or what stops it. */
-  function start(id: string, source: Source, starting: boolean): () => void {
+  function start(id: string, said: string, source: Source, starting: boolean): () => void {
     let live = true;
     const stops: (() => unknown)[] = [];
+    const halt = () => {
+      live = false;
+      for (const stop of stops.splice(0)) void stop();
+    };
     const says = (why?: string) => void (live && say(id, why));
     /** Run `work` every so often, at once or after `wait0` ms, or at each minute a schedule says, each time once the
      * last is done. */
@@ -147,9 +169,17 @@ export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { 
       else if (wait0 === undefined) run();
       else stops.push(timers.after(wait0, run));
     };
-    /** What a source sets, while it is still the one said. */
-    const set = (path: string, value: Json, type: string) =>
-      live ? cells.set(path, value, type).then(() => says()) : Promise.resolve();
+    /** What a source sets, while it is still the one said, heard `depth` sets of sources after what began it: past the
+     * deepest, it feeds itself and stops, and says so. */
+    const set = (path: string, value: Json, type: string, depth = 0) => {
+      if (!live) return Promise.resolve();
+      if (depth >= DEEPEST) {
+        says(`it feeds itself, round about, ${DEEPEST} times: it stops until it is changed`);
+        halt();
+        return Promise.resolve();
+      }
+      return cells.set(path, value, type, { id, said, depth: depth + 1 }).then(() => says());
+    };
     const fails = (e: Error) => says(e.message);
 
     if (source.kind === "cron") {
@@ -175,8 +205,11 @@ export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { 
       );
     } else if (source.kind === "doc") {
       if (!docs) throw new Error("this server reads no docs");
+      // the cells are what its own cell is among: a formula reads them
+      if (/^cells(\/|$)/.test(source.doc))
+        throw new Error("a doc source reads a doc of the app's: a formula reads cells");
       let was: string | undefined;
-      const look = () => {
+      const look = (depth = 0) => {
         let now: string;
         try {
           now = JSON.stringify(docs.read(source.doc));
@@ -185,7 +218,7 @@ export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { 
         }
         if (now === was) return;
         was = now;
-        void set(source.into, JSON.parse(now) as Json, JSON_).catch(fails);
+        void set(source.into, JSON.parse(now) as Json, JSON_, depth).catch(fails);
       };
       look();
       stops.push(cells.heard(look));
@@ -196,21 +229,18 @@ export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { 
       let kept: Json[] = cells.get(from) === undefined ? [] : [cells.get(from)];
       void set(into, kept, JSON_).catch(fails);
       stops.push(
-        cells.heard(() => {
+        cells.heard((depth) => {
           const value = cells.get(from);
           const now = JSON.stringify(value);
           if (now === seen) return;
           seen = now;
           if (value === undefined) return;
           kept = [...kept, value].slice(-keep);
-          void set(into, kept, JSON_).catch(fails);
+          void set(into, kept, JSON_, depth).catch(fails);
         }),
       );
     }
-    return () => {
-      live = false;
-      for (const stop of stops.splice(0)) void stop();
-    };
+    return halt;
   }
 
   /** Each entry as it is now: one changed or gone is stopped, one new or changed started, the rest left running. */
@@ -239,7 +269,7 @@ export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { 
       else
         try {
           say(id);
-          stop = start(id, source, first);
+          stop = start(id, now.get(id)!, source, first);
         } catch (e) {
           say(id, (e as Error).message);
         }

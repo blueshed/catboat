@@ -38,6 +38,9 @@ type Hand = { by: number | null; by_name: string | null; via: string | null };
 function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
   const raw = w.patch ?? w.fields;
   if (raw == null) return null;
+  // a credential's value is never said again (`catboat/compute`), here as anywhere, whatever `redact` says
+  if (w.doc === "credentials")
+    return JSON.stringify(Array.isArray(raw) ? { ops: raw.length } : { ...raw, value: undefined });
   const given = redact ? redact(w) : undefined;
   if (given === null) return null;
   let body: object = given ?? raw;

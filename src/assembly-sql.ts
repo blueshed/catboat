@@ -29,7 +29,15 @@ export type Outcome = { words: string; fails: 0 | 1 };
 const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savepoint", "release", "pragma"];
 
 /** Built-in doc views omitted from trial query-health prose unless an assembly changes them (todo 270). */
-const BUILTIN_DOCS = new Set(["doc_assemblies", "doc_code", "doc_members", "doc_trail", "doc_undo"]);
+const BUILTIN_DOCS = new Set([
+  "doc_assemblies",
+  "doc_code",
+  "doc_members",
+  "doc_trail",
+  "doc_undo",
+  "doc_cells",
+  "doc_credentials",
+]);
 
 /** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of `BARRED`,
  * or a comment is left open, which would take in what is run after it. */

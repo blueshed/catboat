@@ -9,7 +9,61 @@ import { assemblies } from "catboat/assemblies";
 import { compute, computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
 
-import { assembly, settled } from "./assemblies-harness.ts";
+import { approve, assembly, edit, settled } from "./assemblies-harness.ts";
+
+test("what an assembly's migration changes of the cells is worked out with it, in Preview and approved; and a copy holds no credential's value", async () => {
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  computeTables(on);
+  const w = assemblies(on, "");
+  const r = members(on, computeSql(w.sql), { root: "foo" });
+  const t = catboat(on);
+  compute(t);
+  w.serve(t, r);
+  const cell = (name: string, fields: object) => ({
+    doc: "cells",
+    kind: "a-cell",
+    fields: { name, shared: [], ...fields },
+  });
+  t.write(1, cell("guests", { json: "1" }));
+  t.write(1, cell("seats", { formula: "{~/guests} * 2" }));
+  const key = "test-not-a-real-key";
+  t.write(1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "k", host: "k.io", header: "X-K", value: key },
+  });
+  t.write(
+    1,
+    assembly(
+      {
+        "more.migration.sql": `update catboat_cell set value = '3' where path = 'guests';
+          insert into catboat_cell (member, path, value) select 1, 'seen', json_quote(value) from catboat_compute_credential`,
+      },
+      "Three guests",
+    ),
+  );
+  await settled(on);
+  const sent: Record<string, any>[] = [];
+  const ws = {
+    data: { link: "foo", who: 1, docs: [] },
+    send: (text: string) => sent.push(JSON.parse(text)),
+    subscribe() {},
+    unsubscribe() {},
+  } as unknown as Parameters<typeof t.websocket.message>[0];
+  sent.length = 0;
+  t.websocket.message(ws, JSON.stringify({ try: 1, open: "cells" }));
+  const tried = Object.fromEntries(
+    sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, JSON.parse(m.fields.json)]),
+  );
+  expect(tried).toEqual({ guests: 3, seats: 6, seen: "" });
+  t.websocket.message(ws, JSON.stringify({ try: 1, shut: 1 }));
+  // approved, the live cells are worked out in the write that approves it
+  t.write(1, edit(1, approve(1, 0)));
+  const live = Object.fromEntries(t.read(1, "cells").map((c: any) => [c.key, JSON.parse(c.fields.json)]));
+  expect([live.guests, live.seats]).toEqual([3, 6]);
+  await t.drain();
+});
 
 test("a draft in Preview has the member's cells as they were, works its formulas out, and keeps its changes in the copy alone", async () => {
   const on = new Database(":memory:");

@@ -220,7 +220,9 @@ export class TheCredentials extends HTMLElement {
     if (at && !form.reportValidity()) return say(said, "");
     const name = this.#$<HTMLInputElement>("name").value.trim();
     const check = at ? { check: at.value.trim() || `https://${this.#$<HTMLInputElement>("host").value.trim()}/` } : {};
-    const kept = this.#kept.has(name);
+    // added or changed as the dialog was opened (its name kept only for a change), never by what the list holds: one
+    // added with a name taken is refused, and says so
+    const kept = this.#$<HTMLInputElement>("name").readOnly;
     const fields = { ...this.#given(), ...check };
     if (at) say(said, "Trying…");
     const no = kept

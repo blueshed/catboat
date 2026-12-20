@@ -174,7 +174,7 @@ export function isPublic(address: string): boolean {
     (g[0]! & 0xffc0) === 0xfec0 ||
     (g[0]! & 0xff00) === 0xff00 ||
     (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) ||
-    (g[0] === 0x100 && zeros(4))
+    (g[0] === 0x100 && g[1] === 0 && g[2] === 0 && g[3] === 0)
   );
 }
 

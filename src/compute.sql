@@ -30,13 +30,17 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
     where new.fields ->> 'name' glob '*[~*{}]*' or trim(new.fields ->> 'name', ' /') glob '*//*'
       or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/./*' or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/../*';
   select raise(abort, 'a cell is a value (json) or a formula, not both')
-    where new.fields ->> 'formula' is not null and json_type(new.fields, '$.json') is not null;
+    where new.fields ->> 'formula' is not null and new.fields ->> 'json' is not null;
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
-    where json_type(new.fields, '$.json') is not null
+    where json_type(new.fields, '$.json') <> 'null'
       and (json_type(new.fields, '$.json') <> 'text' or not json_valid(new.fields ->> 'json'));
+  select raise(abort, 'a value is at most 1 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 1048576;
   select raise(abort, 'formula is words, as {~/guests} * 2')
     where json_type(new.fields, '$.formula') not in ('text', 'null');
-  select raise(abort, 'shared is a list of members, or "*" for everyone') where json_type(new.fields, '$.shared') <> 'array';
+  select raise(abort, 'shared is a list of members, or "*" for everyone')
+    where json_type(new.fields, '$.shared') <> 'array'
+      or exists (select 1 from json_each(new.fields -> 'shared') s
+        where not (s.value = '*' and s.type = 'text' or s.type = 'integer' and s.value > 0));
   select raise(abort, 'there is a cell called ' || trim(new.fields ->> 'name', ' /') || ': change it')
     where exists (select 1 from catboat_cell where member = (select member from asks where who = new.who)
       and path = trim(new.fields ->> 'name', ' /'));
@@ -48,17 +52,21 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
 end;
 
 -- A cell is changed as its fields are said to become: one with a `formula` is worked out by it; one with none holds
--- its `json` (`{ "formula": null, "json": "5" }` makes a formula a value). Its `error` and `at` are compute's to say.
+-- its `json` (`{ "formula": null, "json": "5" }` makes a formula a value; a formula's `json`, its result, none while it
+-- has none, is let be). Its `error` and `at` are compute's to say. Said as it is, nothing is written.
 create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 'a-cell' begin
   select raise(abort, 'a cell is changed by its member, in their own cells') where new.doc <> 'cells';
   select raise(abort, 'compute is a member''s') where new.who glob 'compute/*';
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
-    where json_type(new.fields, '$.json') is not null
+    where json_type(new.fields, '$.json') <> 'null'
       and (json_type(new.fields, '$.json') <> 'text' or not json_valid(new.fields ->> 'json'));
+  select raise(abort, 'a value is at most 1 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 1048576;
   select raise(abort, 'formula is words, as {~/guests} * 2')
     where json_type(new.fields, '$.formula') not in ('text', 'null');
   select raise(abort, 'shared is a list of members, or "*" for everyone')
-    where json_type(new.fields, '$.shared') not in ('array', 'null');
+    where json_type(new.fields, '$.shared') not in ('array', 'null')
+      or exists (select 1 from json_each(new.fields -> 'shared') s
+        where not (s.value = '*' and s.type = 'text' or s.type = 'integer' and s.value > 0));
   update catboat_cell set
     formula = new.fields ->> 'formula',
     value = iif(new.fields ->> 'formula' is null, json(new.fields ->> 'json'), value),
@@ -67,7 +75,10 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
     shared = coalesce(new.fields -> 'shared', '[]'),
     at = iif(new.fields ->> 'formula' is null and new.fields ->> 'json' is not old.fields ->> 'json',
       strftime('%Y-%m-%dT%H:%M:%fZ'), at)
-  where member = (select member from asks where who = new.who) and path = old.key;
+  where member = (select member from asks where who = new.who) and path = old.key
+    and (formula is not new.fields ->> 'formula' or type is not new.fields ->> 'type'
+      or shared is not coalesce(new.fields -> 'shared', '[]')
+      or new.fields ->> 'formula' is null and (value is not json(new.fields ->> 'json') or error is not null));
 end;
 
 create trigger catboat_cell_remove instead of delete on doc_cells when old.kind = 'a-cell' begin
@@ -77,15 +88,23 @@ create trigger catboat_cell_remove instead of delete on doc_cells when old.kind 
 end;
 
 -- Each cell changed, however it is (a write, a source, a formula worked out), is marked, for compute to work out the
--- formulas that read it again before the write is done.
+-- formulas that read it again before the write is done. A mark is made where there is none (not `or ignore`, which an
+-- upsert's own conflict rule would override).
 create trigger catboat_cell_added after insert on catboat_cell begin
-  insert or ignore into catboat_cell_dirty (member, path) values (new.member, new.path);
+  insert into catboat_cell_dirty (member, path) select new.member, new.path
+    where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
 end;
 create trigger catboat_cell_changed after update on catboat_cell begin
-  insert or ignore into catboat_cell_dirty (member, path) values (new.member, new.path);
+  insert into catboat_cell_dirty (member, path) select new.member, new.path
+    where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
+  -- moved, what read it where it was is worked out again too
+  insert into catboat_cell_dirty (member, path) select old.member, old.path
+    where (old.member is not new.member or old.path is not new.path)
+      and not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
 end;
 create trigger catboat_cell_gone after delete on catboat_cell begin
-  insert or ignore into catboat_cell_dirty (member, path) values (old.member, old.path);
+  insert into catboat_cell_dirty (member, path) select old.member, old.path
+    where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
 end;
 
 -- A member taken away takes their compute: their cells, their credentials, and what was shared with them. A member
@@ -109,13 +128,24 @@ from asks a join catboat_compute_credential k on k.who = a.member
 where a.who not glob 'compute/*'
 order by k.name;
 
+-- What `catboat/compute` checks is held here too: an agent only asks for a check, and a value is given again for a new
+-- host.
 create trigger catboat_credential_add instead of insert on doc_credentials when new.kind = 'a-credential' begin
+  select raise(abort, 'a credential is given at your own page, never by an agent')
+    where exists (select 1 from asks where who = new.who and agent);
   insert into catboat_compute_credential (who, name, host, header, query, value, checking)
   values ((select member from asks where who = new.who), new.fields ->> 'name', new.fields ->> 'host',
     new.fields ->> 'header', new.fields ->> 'query', encrypt(new.fields ->> 'value'), new.fields ->> 'check');
 end;
 
 create trigger catboat_credential_edit instead of update on doc_credentials when old.kind = 'a-credential' begin
+  select raise(abort, 'a credential is given at your own page, never by an agent')
+    where exists (select 1 from asks where who = new.who and agent)
+      and (new.fields ->> 'host' is not old.fields ->> 'host' or new.fields ->> 'header' is not old.fields ->> 'header'
+        or new.fields ->> 'query' is not old.fields ->> 'query' or coalesce(new.fields ->> 'value', '') <> '');
+  select raise(abort, old.key || '''s value was given for ' || (old.fields ->> 'host') || ': give it again for '
+      || (new.fields ->> 'host'))
+    where new.fields ->> 'host' is not old.fields ->> 'host' and coalesce(new.fields ->> 'value', '') = '';
   update catboat_compute_credential set
     host = new.fields ->> 'host', header = new.fields ->> 'header', query = new.fields ->> 'query',
     value = iif(coalesce(new.fields ->> 'value', '') = '', value, encrypt(new.fields ->> 'value')),
