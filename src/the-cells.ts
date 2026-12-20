@@ -243,22 +243,36 @@ export class TheCells extends HTMLElement {
       };
     });
     this.#rows = new Map(cells.map((cell) => [cell.name, cell]));
-    this.#lay(cells.map((cell) => this.#card(cell)));
+    this.#lay(cells.map((cell) => this.#cardOf(cell)));
     this.#$("none").hidden = cells.length > 0 || this.#turned === "";
   }
 
-  /** The cards in the list, the one turned over kept where it is, so what is being written there stays as it is. */
+  /** Each card drawn, by its cell's name, with the cell as it was drawn: one whose cell is as it was is kept. */
+  #cards = new Map<string, { said: string; li: HTMLLIElement }>();
+
+  /** A cell's card: the one drawn for it as it is, or one drawn now. */
+  #cardOf(cell: Cell) {
+    const said = JSON.stringify(cell);
+    const had = this.#cards.get(cell.name);
+    if (had?.said === said) return had.li;
+    const li = this.#card(cell);
+    this.#cards.set(cell.name, { said, li });
+    return li;
+  }
+
+  /** The cards in the list, in order, the one turned over kept where it is, so what is being written there stays as it
+   * is; only a card out of its place is moved, and one gone taken away. */
   #lay(cards: HTMLLIElement[]) {
     const list = this.#$("cells");
     const back = this.#$("edit").closest("li");
     const at = cards.findIndex((card) => card.dataset.name === this.#turned);
     // the cell turned over is gone (removed elsewhere): its card turns back
     if (back && at < 0 && this.#turned !== "") this.#turn();
-    if (!back || this.#turned === undefined) return void list.replaceChildren(...cards);
-    for (const li of [...list.children]) if (li !== back) li.remove();
-    if (this.#turned === "") return void back.after(...cards);
-    back.before(...cards.slice(0, at));
-    back.after(...cards.slice(at + 1));
+    const turned = this.#$("edit").closest("li");
+    const wanted = !turned ? cards : this.#turned === "" ? [turned, ...cards] : cards.with(at, turned);
+    wanted.forEach((li, i) => list.children[i] !== li && list.insertBefore(li, list.children[i] ?? null));
+    while (list.children.length > wanted.length) list.lastElementChild!.remove();
+    for (const name of this.#cards.keys()) if (!this.#rows.has(name)) this.#cards.delete(name);
   }
 
   /** One cell's card, its front: its name, type and way, its formula, its value drawn that way or why it has none,
@@ -328,8 +342,10 @@ export class TheCells extends HTMLElement {
     // gone, goes. What a save changes redraws it once it is told.
     if (was) {
       const cell = this.#rows.get(was.dataset.name ?? "");
-      if (cell) was.replaceWith(this.#card(cell));
-      else was.remove();
+      if (cell) {
+        this.#cards.delete(cell.name);
+        was.replaceWith(this.#cardOf(cell));
+      } else was.remove();
     }
     this.#turned = name;
     this.#$("none").hidden = this.#rows.size > 0 || name === "";

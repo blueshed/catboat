@@ -57,11 +57,12 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
 Where the app keeps compute, the member you work for has cells beside its docs, in docs of their own. `cells` is
 theirs: each an `a-cell`, keyed by its name (a path of words, as `guests` or `cart/total`), with `json` (its value as
 JSON text, as `"3"` or `"\"words\""`, at most 1 MiB), or `formula` (worked out over other cells, kept up as they
-change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `error` (why a formula has no value now) and `at`
-(when its value was last set). `cells/<member>` is what another member shares with them, values alone. Read them with
-`read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with `edit_thing`
-(only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula a value), and
-take it away with `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
+change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `error`
+(why a formula has no value now) and `at` (when its value was last set), in name order. `cells/<member>` is what
+another member shares with them, values alone. Read them with `read_doc`; add one with `add_thing`
+(`{ "name": "guests", "json": "3", "shared": [] }`), change it with `edit_thing` (only the fields that change:
+`{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula a value), and take it away with
+`remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
 `{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each member's
 together; it reaches no clock, network or host. One that can't be read is refused; one that can't be worked out says
 why in its `error`, and formulas that read each other round about say so and keep their values. What reads a cell
@@ -87,15 +88,16 @@ the server runs as the member, into a cell of their own:
 - `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: an app doc's things, as you may read them, again each time a
   write changes them (not `cells`: a formula reads those).
 
-One that can't run, or a fetch that fails, says why in its own cell's `error`, and the why goes once it works. One fed
-by what it sets, round about, stops after ten sets and says so until it is changed.
+One that can't run, or a fetch that fails, says why in its own cell's `error`, and the why goes once it works. At most
+20 run, the first by name, and each `into` is fed by one. One fed by what it sets, round about, stops after ten sets
+and says so until it is changed.
 
 A credential is what a service asks for, as an API key. `credentials` lists the member's, each an `a-credential` by its
 name, with its `host` and where it goes there (`header` or `query`), never a value. The member gives one at their own
 page, never through the door: if a fetch needs one they haven't given, ask them to. It is sent to its own host alone,
 over https. To find a mistake in one before a source runs on it, `edit_thing` it with `{ "check": "<an address on its
-host>" }` (in `fields`: a `patch` on a credential is refused): a moment later its `checked` says how the address answered, by its status alone (`{ "said": "finnhub.io
-answered 401", "fails": true }`).
+host>" }` (in `fields`: a `patch` on a credential is refused): a moment later its `checked` says how the address
+answered, by its status alone (`{ "said": "finnhub.io answered 401", "fails": true }`).
 
 ## Refused
 

@@ -40,7 +40,8 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
   test writes Alice's as another page of hers would, `s.write(1, { doc: "cells", kind: "a-cell", fields })`.
   `sockets.at(-1)!.close()` loses the page's socket.
 - Sources run on a clock the test moves (`Timers`, `tests/core/sources.test.ts`), and a fetch on a `Net` of the
-  test's (`src/credentials.ts`), so nothing waits or reaches the network.
+  test's (`src/credentials.ts`), so nothing waits or reaches the network. Its `fetch` is asked the address its
+  `lookup` answered, with the name as the `Host` header and `tls.serverName`.
 - happy-dom has no popover, so mock `hidePopover`. Set `part` by its attribute, because happy-dom has no `a.part`.
   `tests/dom.ts` already gives elements their states (`:state`).
 

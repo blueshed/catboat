@@ -9,7 +9,8 @@
 //                                                       UTC)
 //   { kind: "bag", from: "~/now", into: "~/seen", keep: 10 }
 //                                                       `from`'s last `keep` values (1 to 500), the latest last, as a
-//                                                       list in `into`, begun with what `from` is
+//                                                       list in `into`: its value at each commit, begun with what
+//                                                       `from` is, or, started again as it was, what it kept
 //   { kind: "fetch", url, every: 60000, into: "~/aapl", credential: "finnhub" }
 //                                                       what `url` answers (JSON, or its text), every so often or
 //                                                       `at` a schedule, fetched by the server for the member, with
@@ -23,8 +24,9 @@
 //
 // `into` is the member's own (`~/…`), not under `~/sources`, and fed by one source; `from` is any path they can read.
 // Each sets `into` with the type of what it holds (`text/plain` for the time and a fetch's words, `application/json`
-// for the rest). One that can't run says why on its own cell (its `error`), and the rest run; at most 20 run. Each
-// runs from when it is said until it is changed or taken away, the others running on as they were.
+// for the rest). One that can't run says why on its own cell (its `error`), and the rest run: at most 20, the first in
+// the order they are kept, worked out again as they change. Each runs from when it is said until it is changed or taken
+// away, the others running on as they were.
 import { next, schedule } from "./cron.ts";
 import type { Json } from "./shinko/formula.ts";
 
@@ -114,8 +116,9 @@ export type By = { id: string; said: string; depth: number };
 
 /** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id; what a path holds
  * and when it was set; a cell set by a source, with its type if one is said, only while its entry says what it said;
- * why a source can't run, said on its own cell; and each change to the store, heard once it is committed, with the
- * depth of the deepest source's set among what is heard (0 for none). */
+ * why a source can't run, said on its own cell; each change to the store, heard once it is committed, with the
+ * depth of the deepest source's set among what is heard (0 for none); and each commit told at once, one by one, for
+ * what must see each (a bag), before those heard together. */
 export type Cells = {
   entries(): [string, Json][];
   get(path: string): Json;
@@ -123,6 +126,7 @@ export type Cells = {
   set(path: string, value: Json, type: string | undefined, by: By): Promise<unknown>;
   say(id: string, why: string | undefined): Promise<unknown>;
   heard(hear: (depth: number) => void): () => void;
+  tap(see: () => void): () => void;
 };
 
 /** The most sets of sources, each heard from the last, that one change leads to: a source past it feeds itself, round
@@ -208,7 +212,9 @@ export function sources(
       // the cells are what its own cell is among: a formula reads them
       if (/^cells(\/|$)/.test(source.doc))
         throw new Error("a doc source reads a doc of the app's: a formula reads cells");
-      let was: string | undefined;
+      // what it has written is moved on once the write is kept: one refused is written again at the next commit
+      let written: string | undefined;
+      let writing: string | undefined;
       const look = (depth = 0) => {
         let now: string;
         try {
@@ -216,64 +222,78 @@ export function sources(
         } catch (e) {
           return fails(e as Error);
         }
-        if (now === was) return;
-        was = now;
-        void set(source.into, JSON.parse(now) as Json, JSON_, depth).catch(fails);
+        if (now === written || now === writing) return;
+        writing = now;
+        void set(source.into, JSON.parse(now) as Json, JSON_, depth)
+          .then(() => (written = now), fails)
+          .finally(() => writing === now && (writing = undefined));
       };
       look();
       stops.push(cells.heard(look));
     } else {
       const { from, into, keep } = source;
-      // `from`'s values as it changes, the latest last; one taken away (no value) is kept as nothing
-      let seen = JSON.stringify(cells.get(from));
-      let kept: Json[] = cells.get(from) === undefined ? [] : [cells.get(from)];
-      void set(into, kept, JSON_).catch(fails);
-      stops.push(
-        cells.heard((depth) => {
-          const value = cells.get(from);
-          const now = JSON.stringify(value);
-          if (now === seen) return;
-          seen = now;
-          if (value === undefined) return;
-          kept = [...kept, value].slice(-keep);
-          void set(into, kept, JSON_, depth).catch(fails);
-        }),
-      );
+      // `from`'s values as it changes, the latest last, each commit's, seen as it is made; one taken away (no value) is
+      // kept as nothing. Started again as it was, it goes on from what it kept
+      const had = cells.get(into);
+      let kept: Json[] = starting && Array.isArray(had) ? had.slice(-keep) : [];
+      const first = cells.get(from);
+      let seen = JSON.stringify(first);
+      if (first !== undefined && seen !== JSON.stringify(kept.at(-1))) kept = [...kept, first].slice(-keep);
+      let fresh = JSON.stringify(kept) !== JSON.stringify(had);
+      const see = () => {
+        const value = cells.get(from);
+        const now = JSON.stringify(value);
+        if (now === seen) return;
+        seen = now;
+        if (value === undefined) return;
+        kept = [...kept, value].slice(-keep);
+        fresh = true;
+      };
+      const write = (depth = 0) => {
+        if (!fresh) return;
+        fresh = false;
+        void set(into, kept, JSON_, depth).catch(fails);
+      };
+      write();
+      stops.push(cells.tap(see), cells.heard(write));
     }
     return halt;
   }
 
-  /** Each entry as it is now: one changed or gone is stopped, one new or changed started, the rest left running. */
+  /** Each entry as it is now, and which of them may run, worked out afresh: the first `MAX_SOURCES` in the order they
+   * are kept, each `into` fed by the first that names it. One gone, changed or no longer let in is stopped; one new,
+   * changed or let in now is started; the rest are left running. */
   function look() {
-    const entries = cells.entries();
-    const now = new Map(entries.map(([id, said]) => [id, JSON.stringify(said)]));
-    for (const [id, was] of running)
-      if (now.get(id) !== was.said) {
+    const fed = new Set<string>();
+    const now = cells.entries().map(([id, entry], i) => {
+      let source = i < MAX_SOURCES ? read(entry) : `at most ${MAX_SOURCES} sources run`;
+      if (typeof source !== "string")
+        if (fed.has(source.into)) source = `${source.into} is fed by another source`;
+        else fed.add(source.into);
+      return { id, said: JSON.stringify(entry), source };
+    });
+    const may = new Map(now.map((e) => [e.id, e]));
+    for (const [id, was] of running) {
+      const is = may.get(id);
+      if (!is || is.said !== was.said || typeof is.source === "string") {
         was.stop();
         running.delete(id);
       }
-    const fed = new Set<string>();
-    for (const [i, [id, said]] of entries.entries()) {
-      const source = i < MAX_SOURCES ? read(said) : `at most ${MAX_SOURCES} sources run`;
-      if (typeof source !== "string") {
-        if (fed.has(source.into)) {
-          say(id, `${source.into} is fed by another source`);
-          continue;
-        }
-        fed.add(source.into);
-      }
+    }
+    for (const { id, said, source } of now) {
       if (running.has(id)) continue;
-      // why it couldn't run before goes as it starts, before what it says as it runs
-      let stop = () => {};
-      if (typeof source === "string") say(id, source);
-      else
-        try {
-          say(id);
-          stop = start(id, now.get(id)!, source, first);
-        } catch (e) {
-          say(id, (e as Error).message);
-        }
-      running.set(id, { said: now.get(id)!, stop });
+      // why one can't run is said (once: what is said already isn't written again), and goes as it starts, before what
+      // it says as it runs
+      if (typeof source === "string") {
+        say(id, source);
+        continue;
+      }
+      try {
+        say(id);
+        running.set(id, { said, stop: start(id, said, source, first) });
+      } catch (e) {
+        say(id, (e as Error).message);
+      }
     }
     first = false;
   }

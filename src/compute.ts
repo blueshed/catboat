@@ -5,7 +5,8 @@
 // reads only the cells it names, `{~/price}` one's own, `{/2/guests}` member 2's where they share it, `{/*/guests}`
 // everyone's who does, as `{ "2": 3, … }`, and `{./b}` or `{../b}` beside it; so a member writes one with no approval.
 // Every formula a write reaches is worked out again inside that write, before it is done, so a cell and all that reads
-// it change together, as one delta. A member's sources (`src/sources.ts`), a cron, a bag, a fetch or a doc said in a
+// it change together, as one delta; one the app's own SQL changes (`store.mutate`) is worked out in a commit of its
+// own, once that commit is heard. A member's sources (`src/sources.ts`), a cron, a bag, a fetch or a doc said in a
 // cell under `sources/`, are run by the server from when it starts, page or none. `app(db, sql, { compute: true })`
 // wires it; Preview's copy of the store works its formulas out too (`attachCompute`), and runs no source.
 import type { Database } from "bun:sqlite";
@@ -17,6 +18,7 @@ import { forward, has } from "./forward.ts";
 import { check, FormulaError, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
+import { type Touched, touched } from "./touched.ts";
 
 /** Compute's tables, made once: each member's cells, what each formula reads, and what a write has changed. */
 export function computeTables(db: Database) {
@@ -396,6 +398,34 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     throw e;
   };
   const mutate = (work: (on: Database) => void) => s.store.mutate(work as (on: Database) => never).catch(fenced);
+  // what sources set and say at once (clocks that tick together, answers that come in together) is one commit, so one
+  // upload on a snapshot store: each in a savepoint of its own, so one refused is refused alone
+  let together: { work: (on: Database) => void; kept: (why?: Error) => void }[] = [];
+  const batched = (work: (on: Database) => void) =>
+    new Promise<void>((resolve, reject) => {
+      if (!together.length) setTimeout(commit);
+      together.push({ work, kept: (why) => (why === undefined ? resolve() : reject(why)) });
+    });
+  function commit() {
+    const now = together;
+    together = [];
+    const refused = new Map<(typeof now)[number], Error>();
+    void mutate((on) => {
+      for (const one of now) {
+        on.run(`savepoint catboat_compute_set`);
+        try {
+          one.work(on);
+        } catch (e) {
+          on.run(`rollback to catboat_compute_set`);
+          refused.set(one, e as Error);
+        }
+        on.run(`release catboat_compute_set`);
+      }
+    }).then(
+      () => now.forEach((one) => one.kept(refused.get(one))),
+      (e: Error) => now.forEach((one) => one.kept(e)),
+    );
+  }
   attachCompute(s);
   const keys = credentials(() => s.db, net); // the store's database as it is now: a snapshot commit closes the last
 
@@ -403,9 +433,27 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
   // what each member's sources say, the docs they read, and the credentials asked to be checked; with how deep among
   // sets of sources, each heard from the last, the deepest set heard is
   const hearing = new Set<(depth: number) => void>();
+  // and what must see each commit (a bag's from) is told at once, one by one, as each is made
+  const seeing = new Set<() => void>();
   let soon: ReturnType<typeof setTimeout> | undefined;
   let deepest = 0;
-  const unwatch = s.store.watch(() => {
+  // what each member's doc sources last read, kept by member and doc until a commit writes a table its view reads;
+  // which those are is worked out as catboat works out its own (`src/touched.ts`), for the store's database as it is
+  const read = new Map<string, { things: Json; reads: Set<string> }>();
+  const trackers = new WeakMap<Database, Touched>();
+  const tracker = () => trackers.get(s.db) ?? trackers.set(s.db, touched(s.db, false)).get(s.db)!;
+  const unwatch = s.store.watch((tables) => {
+    if (stopped) return;
+    for (const [key, { reads }] of read) if (tables.includes("*") || tables.some((t) => reads.has(t))) read.delete(key);
+    try {
+      // a cell changed by the app's own SQL (`store.mutate`) is marked and not worked out, as no write was: it is
+      // worked out now, in a commit of its own, before what follows reads it
+      if (s.db.query(`select 1 from catboat_cell_dirty limit 1`).get()) void mutate((on) => settle(on));
+      for (const see of [...seeing]) see();
+    } catch (e) {
+      if (!(e instanceof FencedError)) throw e;
+      return stop();
+    }
     soon ??= setTimeout(() => {
       soon = undefined;
       const depth = deepest;
@@ -440,7 +488,7 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         .get(member, path.replace(/^~\//, ""))?.at ?? undefined,
     set: (path, value, type, by) => {
       deepest = Math.max(deepest, by.depth);
-      return mutate((on) => setCell(on, member, path.replace(/^~\//, ""), value, type, by));
+      return batched((on) => setCell(on, member, path.replace(/^~\//, ""), value, type, by));
     },
     // what is said already is not written again: a write is an upload, on a snapshot store
     say: (id, why) =>
@@ -450,14 +498,24 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         )
         .get(member, `sources/${id}`)?.error === (why ?? null)
         ? Promise.resolve()
-        : mutate((on) => sayCell(on, member, `sources/${id}`, why)),
+        : batched((on) => sayCell(on, member, `sources/${id}`, why)),
     heard,
+    tap: (see) => (seeing.add(see), () => void seeing.delete(see)),
   });
   const docsOf = (member: number) => ({
     read(doc: string) {
-      if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(doc)))
+      const key = `${member} ${doc}`;
+      const kept = read.get(key);
+      if (kept) return kept.things;
+      const view = viewOf(doc);
+      if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view))
         throw new Error(`no doc called ${doc}`);
-      return s.read(`compute/${member}`, doc); // as an agent of theirs: no link reaches a cell
+      const things = s.read(`compute/${member}`, doc) as Json; // as an agent of theirs: no link reaches a cell
+      // kept until a commit writes what its view reads; one that reads what isn't known, or the clock, isn't kept
+      const parts = tracker().parts(view);
+      if (parts.every((p) => p.reads && !p.clock))
+        read.set(key, { things, reads: new Set(parts.flatMap((p) => [...p.reads!])) });
+      return things;
     },
   });
 
@@ -498,15 +556,28 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         );
   };
 
-  // a credential asked to be checked is checked, and how its address answered is said on it
+  // a credential asked to be checked is checked, and how its address answered is said on it: on the credential as it
+  // was asked, so one changed while its check is out is checked again, not told the last one's answer
+  type Asked = {
+    who: string;
+    name: string;
+    url: string;
+    host: string;
+    header: string | null;
+    query: string | null;
+    value: string;
+  };
   const checking = new Set<string>();
   const checks = () => {
-    for (const { who, name, url } of s.db
-      .query<{ who: string; name: string; url: string }, []>(
-        `select who, name, checking url from catboat_compute_credential where checking is not null`,
+    if (stopped) return;
+    for (const asked of s.db
+      .query<Asked, []>(
+        `select who, name, checking url, host, header, query, value from catboat_compute_credential
+         where checking is not null`,
       )
       .all()) {
-      const key = `${who}/${name}/${url}`;
+      const { who, name, url } = asked;
+      const key = `${who}/${name}`;
       if (checking.has(key)) continue;
       checking.add(key);
       void keys
@@ -519,14 +590,18 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
           mutate((on) =>
             on.run(
               `update catboat_compute_credential set checked = ?, checking = null
-               where who = ? and name = ? and checking = ?`,
-              [said, who, name, url],
+               where who = ? and name = ? and checking = ? and host = ? and header is ? and query is ? and value = ?`,
+              [said, who, name, url, asked.host, asked.header, asked.query, asked.value],
             ),
           ),
         )
         // what the store can't keep is the store's to say (a fenced store stops compute, above)
         .catch(() => undefined)
-        .finally(() => checking.delete(key));
+        .finally(() => {
+          checking.delete(key);
+          // one changed while this was out is still asked
+          checks();
+        });
     }
   };
   heard(members);

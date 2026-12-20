@@ -180,11 +180,16 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
   expect([chosen(), $<HTMLTextAreaElement>("what").value]).toEqual(["formula", "{~/guests} * 2"]);
   $("edit-up").click();
   expect(turned()).toBeUndefined();
-  // JSON is written and opened as JSON, and shows as a tree
+  // JSON is written and opened as JSON, and shows as a tree; the cards whose cells didn't change are kept as drawn
+  const drawn = [...$("cells").children];
   $("add").click();
   save({ name: "plan", as: "json", what: '{"a":1}' });
   await until(() => listed().length === 3, "the object");
   expect(cardOf("plan")).toEqual(["plan", "json, shown as tree", "{1}a: 1"]);
+  expect(["guests", "seats"].map((n) => drawn.includes($("cells").querySelector(`li[data-name="${n}"]`)!))).toEqual([
+    true,
+    true,
+  ]);
   button("Edit plan").click();
   expect([chosen(), $<HTMLTextAreaElement>("what").value, pressed("ways")]).toEqual([
     "json",

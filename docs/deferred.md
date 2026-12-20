@@ -131,11 +131,12 @@ an assembly in `blank` intentionally carries no server-side scripts.
 
 What comes in is compute's to fetch (`src/sources.ts`): a member's fetch source asks an address the server reaches
 for them, every so often or at a schedule, and puts what it answers in a cell. A credential it names
-(`src/credentials.ts`) is given at the member's own page, kept encrypted as sign-in tokens are, and sent to the host
-it was given for alone, over https; it is never said again, to a page, a cell or an agent. A fetch reaches only a
-public address, never the server's own or its network's, follows no redirect, and says what went wrong by its host
-alone. The address is looked up before the fetch, and looked up again by the fetch itself, so a name that answers
-otherwise in between is reached (todo 322). What goes out, and has an effect there, still goes by the outbox:
+(`src/credentials.ts`) is given at the member's own page, sealed as sign-in tokens are (encrypted with `LINK_KEY`,
+kept as given without it), and sent to the host it was given for alone, over https; it is never said again, to a
+page, a cell or an agent. A fetch reaches only a public address, never the server's own or its network's, follows no
+redirect, and says what went wrong by its host alone. It reaches the address its name was looked up as and found
+public, its name sent as the `Host` and checked against its certificate (compute-todo 3). What goes out, and has an
+effect there, still goes by the outbox:
 
 When an app needs external side effects — payments, email, webhooks, retries on transient `503`s,
 or waking an agent when it is its turn (todo 25) — the boundary is an **outbox**:

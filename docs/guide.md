@@ -420,9 +420,11 @@ Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, 
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and when its value was last set. `cells` is a member's own, each an `a-cell` keyed by its name, its fields
 `json` (its value as JSON text, at most 1 MiB), `formula`, `type`, `error` (why its formula has no value now), `shared`
-(member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes nothing. `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone,
-never their formulas. A page opens them, and writes them, as it does any doc; so does an agent at the door, with the
-door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps none.
+(member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes nothing.
+`cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas. Both are
+in name order (their `sort`). A page opens them, and writes them, as it does any doc; so does an agent at the door,
+with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps
+none.
 
 A formula is shinko's language (`src/shinko/formula.ts`, copied from blueshed/shinko): it reads only the cells it
 names, in braces, and reaches no clock, network or host, so a member writes one with no approval. `{~/guests}` is one's
@@ -451,32 +453,40 @@ member chose for that cell kept, where the type is the same):
 
 - `{ kind: "cron", every }` the time, as ISO text, at once and every so many milliseconds (a second to a day);
   `{ kind: "cron", at: "0 9 * * 1" }` at each minute a schedule says, in UTC (`src/cron.ts`).
-- `{ kind: "bag", from, keep }` `from`'s last `keep` values (1 to 500), the latest last; `from` isn't its own `into`,
-  nor above or below it.
+- `{ kind: "bag", from, keep }` `from`'s last `keep` values (1 to 500), the latest last: its value at each commit,
+  seen as the commit is made, though commits are heard together; started again with its entry as it was, it goes on
+  from what it kept. `from` isn't its own `into`, nor above or below it.
 - `{ kind: "fetch", url, every or at, credential? }` what `url` answers, JSON or its text: a server started again
   fetches once `every` has passed since `into` was set, not at once (a member's first, said later, fetches at once).
-  One that fails keeps what it had.
+  One that fails keeps what it had. The address reached is the one its name was looked up as and found public, its
+  name sent as the `Host` and checked against its certificate, so a name that answers otherwise when asked again
+  isn't asked.
 - `{ kind: "doc", doc }` the doc's things as an agent of the member reads them (`compute/<id>`, in `asks`), so no link,
-  again after each write that changes how it reads; a doc of the app's, not `cells`, which a formula reads.
+  again after each commit that writes a table its view reads (one that reads the clock, after each); a doc of the
+  app's, not `cells`, which a formula reads. One whose write is refused writes it again at the next commit.
 
 Each runs from when it is said until it is changed or taken away, the others running on as they were. What it sets is
 set only while its entry says what it said as it began, checked in the transaction that sets it, so an answer that
-comes after its source is changed or taken away sets nothing. One that can't run says why on its own cell (its
-`error`), the rest run, and at most 20 do. A source fed by what it sets, as each set is heard and leads to the next, is
-stopped at the tenth, and says so until it is changed. A fenced snapshot store stops compute as it next writes or
-fetches.
+comes after its source is changed or taken away sets nothing. What sources set and say in one turn of the clock is one
+commit (one upload, on a snapshot store), each in a savepoint, so one refused is refused alone. One that can't run says
+why on its own cell (its `error`), the rest run: at most 20, the first in name order, each `into` fed by the first that
+names it, worked out again as they change. A source fed by what it sets, as each set is heard and leads to the next,
+is stopped at the tenth, and says so until it is changed. A cell changed by the app's own SQL (`store.mutate`), which
+no write works out, is worked out in a commit of its own once it is heard. A fenced snapshot store stops compute as it
+next writes or fetches.
 
 **Credentials.** A fetch names a credential, kept for the member by its name (`src/credentials.ts`,
 `catboat_compute_credential`): the host it goes to, and a header or a query parameter, its value sealed as sign-in
-tokens are. The `credentials` doc lists them, never a value. One is given (`value`) at the member's own page, never by
-an agent, and never said again, to a page, a cell or an agent, nor kept anywhere else: `catboat/undo` never undoes a
-credential, `catboat/trail` keeps its write without its value, and a copy of the store (Preview, a trial) keeps none.
-It is written by its fields, never a patch, and the doc's triggers hold an agent and a new host to the same rules. It
-goes to its own host alone, over https. A fetch
-reaches only a public address, follows no redirect, waits 10 s and takes at most 1 MB. Written with `check` (an
-address on its host), as it is given or later, by its member or their agent, the server asks that address and says
-how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source runs on
-it. One kept is changed with its value left out, which keeps the one given, for the same host.
+tokens are: encrypted with `LINK_KEY`, and with none said, kept as it was given. The `credentials` doc lists them by
+name, never a value. One is given (`value`) at the member's own page, never by an agent, and never said again, to a
+page, a cell or an agent, nor kept anywhere else: `catboat/undo` never undoes a credential, `catboat/trail` keeps its
+write without its value, and a copy of the store (Preview, a trial) keeps none. It is written by its fields, never a
+patch, and the doc's triggers hold an agent and a new host to the same rules. It goes to its own host alone, over
+https. A fetch reaches only a public address, follows no redirect, waits 10 s and takes at most 1 MiB. Written with
+`check` (an address on its host), as it is given or later, by its member or their agent, the server asks that address
+and says how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source
+runs on it; the answer is kept on the credential as it was asked, so one changed while its check is out is asked
+again. One kept is changed with its value left out, which keeps the one given, for the same host.
 
 **The panels.** `catboat/the-cells` shows the member's `cells` as cards. A card's front is its name, its type and way,
 its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-text`, `show-number`, `show-money`,
@@ -484,7 +494,8 @@ its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-t
 turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON or a
 formula), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
-media type. A card turned over keeps what is written on it as the list changes. `catboat/the-credentials` gives,
+media type. A card turned over keeps what is written on it as the list changes, and a card is drawn again only when
+its cell changes. `catboat/the-credentials` gives,
 changes, tries and forgets the member's credentials through the `credentials` doc. Both open their doc inside
 themselves, share `src/panel.ts`, and blank opens them from the avatar's panel, as Compute and Credentials.
 

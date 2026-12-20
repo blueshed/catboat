@@ -53,8 +53,13 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
   const types = new Map<string, string | undefined>();
   const errors = new Map<string, string>();
   const hears = new Set<(depth: number) => void>();
+  const taps = new Set<() => void>();
   const fault = { on: false, say: false };
-  const told = (depth = 0) => queueMicrotask(() => [...hears].forEach((hear) => hear(depth)));
+  // each change is told at once to what taps, and heard after, as the store's commits are
+  const told = (depth = 0) => {
+    for (const see of [...taps]) see();
+    queueMicrotask(() => [...hears].forEach((hear) => hear(depth)));
+  };
   const path = (p: string) => p.replace(/^~\//, "");
   const cells: Cells = {
     entries: () =>
@@ -81,6 +86,7 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
       return Promise.resolve();
     },
     heard: (hear) => (hears.add(hear), () => void hears.delete(hear)),
+    tap: (see) => (taps.add(see), () => void taps.delete(see)),
   };
   /** What the member writes, and reads. */
   const me = {
@@ -136,6 +142,39 @@ test("a bag keeps what a path was, the latest last, as many as it says, as JSON"
   me.rm("~/now");
   await settled();
   expect(me.get("~/seen")).toHaveLength(3);
+});
+
+test("a bag keeps each value from's commits had, though they are heard together", async () => {
+  const { timers } = clock();
+  const { me } = member(timers);
+  me.set("~/x", 0);
+  me.set("~/sources/seen", { kind: "bag", from: "~/x", into: "~/seen", keep: 5 });
+  await settled();
+  for (const n of [1, 2, 3]) me.set("~/x", n);
+  await settled();
+  expect(me.get("~/seen")).toEqual([0, 1, 2, 3]);
+});
+
+test("a bag started again as it was goes on from what it kept; one changed begins again", async () => {
+  const { timers } = clock();
+  const { me, stop, cells } = member(timers);
+  me.set("~/x", 3);
+  me.set("~/seen", [1, 2, 3]);
+  me.set("~/sources/seen", { kind: "bag", from: "~/x", into: "~/seen", keep: 3 });
+  stop();
+  // the server starts again, with from as it was and then moved on
+  const again = sources(cells, timers);
+  await settled();
+  expect(me.get("~/seen")).toEqual([1, 2, 3]);
+  me.set("~/x", 4);
+  await settled();
+  expect(me.get("~/seen")).toEqual([2, 3, 4]);
+  again();
+  // a member's first, said after the server started, begins from what from is
+  const theirs = sources(cells, timers, { resumed: false });
+  await settled();
+  expect(me.get("~/seen")).toEqual([4]);
+  theirs();
 });
 
 test("a bag of nothing yet begins empty", async () => {
@@ -236,13 +275,35 @@ test("a bag of what is not a path says why", async () => {
 });
 
 test("at most so many sources run; and the platform's clock tells the time and waits", async () => {
-  const { timers } = clock();
+  const { timers, waiting } = clock();
   const { me } = member(timers);
   for (let i = 0; i <= MAX_SOURCES; i++)
     me.set(`~/sources/s${String(i).padStart(2, "0")}`, { kind: "cron", every: 1000, into: `~/n${i}` });
   await settled();
   expect(me.why(`s${MAX_SOURCES}`)).toBe("at most 20 sources run");
   expect(TIMERS.now()).toBeInstanceOf(Date);
+  // which run is worked out again as they change: one said before them all puts out the last, which runs again once
+  // a place is free
+  const ticks = () => waiting.length;
+  expect(ticks()).toBe(MAX_SOURCES);
+  me.set("~/sources/a0", { kind: "cron", every: 1000, into: "~/first" });
+  await settled();
+  expect([ticks(), me.why("s19"), me.why(`s${MAX_SOURCES}`)]).toEqual([
+    MAX_SOURCES,
+    "at most 20 sources run",
+    "at most 20 sources run",
+  ]);
+  me.rm("~/sources/a0");
+  me.rm("~/sources/s00");
+  await settled();
+  expect([ticks(), me.why("s19"), me.why(`s${MAX_SOURCES}`)]).toEqual([MAX_SOURCES, undefined, undefined]);
+  // one fed by another runs once the other no longer feeds it
+  me.set("~/sources/s01", { kind: "cron", every: 1000, into: "~/n2" });
+  await settled();
+  expect([ticks(), me.why("s02")]).toEqual([MAX_SOURCES - 1, "~/n2 is fed by another source"]);
+  me.rm("~/sources/s01");
+  await settled();
+  expect([ticks(), me.why("s02")]).toEqual([MAX_SOURCES - 1, undefined]);
   let ran = false;
   TIMERS.after(1, () => (ran = true));
   TIMERS.after(1, () => (ran = false))();
@@ -470,6 +531,11 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   for (const hear of hears) hear(0);
   await settled();
   expect(me.why("list")).toBe("the disk is full");
+  // what wasn't kept is written at the next commit, though the doc is as it was then
+  fault.on = false;
+  for (const hear of hears) hear(0);
+  await settled();
+  expect([me.get("~/list"), me.why("list")]).toEqual([[], undefined]);
   // a doc that can no longer be read says why
   docs.read = () => {
     throw new Error("the doc is gone");

@@ -73,6 +73,20 @@ test("two members share a formula, and one's change reaches the other's in the s
   expect((s.read(1, "cells/2") as { fields: object }[])[0]!.fields).not.toHaveProperty("formula");
 });
 
+test("cells and credentials are each doc's in name order, whatever order they were given in", () => {
+  const { s } = start();
+  for (const name of ["zeta", "alpha", "mid"]) add(s, 1, { name, json: "1", shared: ["*"] });
+  expect(Object.keys(cells(s, 1))).toEqual(["alpha", "mid", "zeta"]);
+  expect(Object.keys(cells(s, 2, "cells/1"))).toEqual(["alpha", "mid", "zeta"]);
+  for (const name of ["zed", "abc"])
+    s.write(1, {
+      doc: "credentials",
+      kind: "a-credential",
+      fields: { name, host: "api.example.com", header: "X-Key", value: "test-not-a-real-key" },
+    });
+  expect((s.read(1, "credentials") as { key: string }[]).map((c) => c.key)).toEqual(["abc", "zed"]);
+});
+
 test("a page hears a cell change, and what reads it, as its doc's delta", async () => {
   const { s } = start();
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
@@ -124,10 +138,15 @@ test("a cell said as it is writes nothing; one moved is read where it is now, an
   const before = changes.get()!.n;
   expect(edit(s, 1, "n", { ...said })).toBe("nothing changed");
   expect(changes.get()!.n).toBe(before);
-  // moved by a migration's SQL, what read it where it was is worked out again with the next write
+  // moved by the app's own SQL, what read it where it was is worked out again in a commit of its own
   await s.store.mutate((on) => on.run(`update catboat_cell set path = 'm' where member = 1 and path = 'n'`));
-  add(s, 1, { name: "other", json: "1" });
+  for (let i = 0; i < 100 && cells(s, 1).twice !== 0; i++) await Bun.sleep(5);
   expect(cells(s, 1).twice).toBe(0);
+  // and what reads one changed there, with no write after it
+  add(s, 1, { name: "n", json: "2" });
+  await s.store.mutate((on) => on.run(`update catboat_cell set value = '5' where member = 1 and path = 'n'`));
+  for (let i = 0; i < 100 && cells(s, 1).twice !== 10; i++) await Bun.sleep(5);
+  expect(cells(s, 1).twice).toBe(10);
 });
 
 test("a cell is named as a path of words; and is a member's own, written by them alone", () => {
@@ -311,6 +330,60 @@ test("a member's sources run from when the server starts, with no page open, and
   await s.drain();
 });
 
+test("what sources set together is one commit, and one refused among them is refused alone", async () => {
+  const due = new Set<() => void>();
+  let at = Date.parse("2026-12-21T09:00:00Z");
+  const answers: ((r: Response) => void)[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => new Promise((answer) => answers.push(answer)),
+  };
+  const { s } = start(database(":memory:"), {
+    net,
+    timers: { now: () => new Date(at), after: (_, run) => (due.add(run), () => void due.delete(run)) },
+  });
+  for (const n of [1, 2, 3, 4, 5])
+    add(s, 1, { name: `sources/c${n}`, json: JSON.stringify({ kind: "cron", every: 1000, into: `~/c${n}` }) });
+  for (let i = 0; i < 100 && due.size < 5; i++) await Bun.sleep(5);
+  let commits = 0;
+  const mutate = s.store.mutate.bind(s.store);
+  s.store.mutate = (work: never) => (commits++, mutate(work));
+  at += 1000;
+  for (const run of [...due]) {
+    due.delete(run);
+    run();
+  }
+  for (let i = 0; i < 100 && cells(s, 1).c5 !== "2026-12-21T09:00:01.000Z"; i++) await Bun.sleep(5);
+  expect([1, 2, 3, 4, 5].map((n) => cells(s, 1)[`c${n}`])).toEqual(Array(5).fill("2026-12-21T09:00:01.000Z"));
+  expect(commits).toBe(1);
+  // two answers at once: words a byte short of what an answer may be are more than a value may hold, as JSON
+  for (const name of ["big", "small"])
+    add(s, 1, {
+      name: `sources/${name}`,
+      json: JSON.stringify({ kind: "fetch", url: `https://example.com/${name}`, every: 60_000, into: `~/${name}` }),
+    });
+  for (let i = 0; i < 100 && answers.length < 2; i++) await Bun.sleep(5);
+  answers[0]!(new Response("x".repeat((1 << 20) - 1)));
+  answers[1]!(new Response("y"));
+  for (let i = 0; i < 100 && cells(s, 1).small !== "y"; i++) await Bun.sleep(5);
+  expect([cells(s, 1).small, cells(s, 1).big, cells(s, 1)["sources/big"]]).toEqual([
+    "y",
+    undefined,
+    "a value is at most 1 MiB, as JSON",
+  ]);
+});
+
+test("a bag keeps each value its from was written as, though the writes come together", async () => {
+  const { s } = start();
+  add(s, 1, { name: "guests", json: "0" });
+  add(s, 1, { name: "twice", formula: "{~/guests} * 2" });
+  add(s, 1, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/twice", into: "~/seen", keep: 5 }) });
+  for (let i = 0; i < 100 && !cells(s, 1).seen; i++) await Bun.sleep(5);
+  for (const n of [1, 2, 3]) edit(s, 1, "guests", { json: String(n) });
+  for (let i = 0; i < 100 && cells(s, 1).seen.length < 4; i++) await Bun.sleep(5);
+  expect(cells(s, 1).seen).toEqual([0, 2, 4, 6]);
+});
+
 test("what a source answers once it, or its member, is taken away sets nothing; and what it sets keeps the way it shows", async () => {
   const db = database(":memory:");
   const answers: ((answer: Response) => void)[] = [];
@@ -397,14 +470,48 @@ test("an agent at the door reads and writes its member's cells as docs, and give
   expect((await call("list_docs", {})).docs).toContain("cells");
 });
 
+test("a credential changed while its check is out is checked again, not told the last one's answer", async () => {
+  const held: { header: string; answer: (r: Response) => void }[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: (_url, init) => new Promise((answer) => held.push({ header: Object.keys(init.headers)[0]!, answer })),
+  };
+  const { s } = start(database(":memory:"), { net });
+  const url = "https://finnhub.io/api/v1/quote";
+  const credential = (key: string | null, fields: object) =>
+    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
+  expect(
+    credential(null, {
+      name: "finnhub",
+      host: "finnhub.io",
+      header: "X-Wrong",
+      value: "test-not-a-real-key",
+      check: url,
+    }),
+  ).toBe("");
+  for (let i = 0; i < 100 && !held.length; i++) await Bun.sleep(5);
+  // mended and checked again at the same address while the first is out
+  expect(credential("finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", check: url })).toBe("");
+  held.shift()!.answer(new Response("", { status: 401 }));
+  for (let i = 0; i < 100 && !held.length; i++) await Bun.sleep(5);
+  const checked = () => (s.read(1, "credentials")[0]!.fields as { checked: unknown }).checked;
+  // the first's 401 isn't the mended one's: it is asked again, with the header it has now
+  expect(checked()).toBeNull();
+  expect(held.map((h) => h.header)).toEqual(["X-Finnhub-Token"]);
+  held.shift()!.answer(new Response("", { status: 200 }));
+  for (let i = 0; i < 100 && !checked(); i++) await Bun.sleep(5);
+  expect(checked()).toEqual({ said: "finnhub.io answered 200" });
+});
+
 test("a member keeps a credential at their page, a fetch of theirs takes it to its host unseen, and it is checked", async () => {
   const db = database(":memory:");
   const asked: { url: string; headers: Record<string, string> }[] = [];
   let status = 200;
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: (url, init) => (
-      asked.push({ url: url.href, headers: init.headers }),
+    // kept by the name it was asked by (`credentials.test.ts` holds the address it reaches)
+    fetch: (url, { headers: { Host, ...headers } }) => (
+      asked.push({ url: url.href.replace(url.host, Host ?? url.host), headers }),
       Promise.resolve(Response.json({ c: 271.5 }, { status }))
     ),
   };
@@ -578,28 +685,63 @@ test("a doc source reads the doc as an agent of its member may, and again when a
   expect(names(2)).toEqual(["Alice", "Brenda", "Cara"]);
 });
 
+test("a doc source reads its doc again only when a commit writes what its view reads", async () => {
+  const { s, db } = start();
+  db.run(`create table note (id integer primary key, text text);
+    create view doc_notes (who, doc, kind, key, fields) as
+      select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
+    insert into note (text) values ('milk')`);
+  const reads: string[] = [];
+  const read = s.read.bind(s);
+  s.read = (who: string | number, doc: string) => (doc === "notes" && reads.push(String(who)), read(who, doc));
+  add(s, 1, { name: "sources/notes", json: JSON.stringify({ kind: "doc", doc: "notes", into: "~/notes" }) });
+  for (let i = 0; i < 100 && !cells(s, 1).notes; i++) await Bun.sleep(5);
+  expect(cells(s, 1).notes).toHaveLength(1);
+  // writes to what it doesn't read: each heard, none reads it again
+  for (const n of [1, 2, 3]) add(s, 1, { name: `n${n}`, json: String(n) });
+  await Bun.sleep(30);
+  expect(reads).toEqual(["compute/1"]);
+  // one to what it reads: read again, and set
+  await s.store.mutate((on) => on.run(`insert into note (text) values ('eggs')`));
+  for (let i = 0; i < 100 && cells(s, 1).notes.length < 2; i++) await Bun.sleep(5);
+  expect([reads.length, cells(s, 1).notes.length]).toEqual([2, 2]);
+});
+
 test("a store whose lease another instance holds is read no more: its compute stops", async () => {
   const { s } = start();
-  let fenced = false;
-  let told = () => {};
-  // the store as a snapshot store is once fenced: its database is no longer this instance's to read
-  const on = Object.create(s, {
-    db: {
-      get: () => {
-        if (fenced) throw new FencedError();
-        return s.db;
+  /** The store as a snapshot store is once fenced: its database is no longer this instance's to read. */
+  const fencing = () => {
+    const at = { fenced: false, told: (_: string[]) => {} };
+    const on = Object.create(s, {
+      db: {
+        get: () => {
+          if (at.fenced) throw new FencedError();
+          return s.db;
+        },
       },
-    },
-    store: { value: { ...s.store, watch: (hear: () => void) => ((told = hear), () => undefined) } },
-  }) as typeof s;
-  const stopped = compute(on);
-  fenced = true;
-  told();
+      store: {
+        value: { ...s.store, watch: (hear: (tables: string[]) => void) => ((at.told = hear), () => undefined) },
+      },
+    }) as typeof s;
+    return { at, stopped: compute(on) };
+  };
+  // fenced before a commit is heard
+  const before = fencing();
+  before.at.fenced = true;
+  before.at.told([]);
   await Bun.sleep(5);
   // stopped, a commit heard starts nothing
-  told();
+  before.at.told([]);
   await Bun.sleep(5);
-  stopped.stop();
+  before.stopped.stop();
+  // and fenced once one is heard, before what it changed is read
+  const between = fencing();
+  between.at.told([]);
+  between.at.fenced = true;
+  await Bun.sleep(5);
+  between.at.told([]);
+  await Bun.sleep(5);
+  between.stopped.stop();
 });
 
 test("a fenced store's compute stops as it next writes or fetches, idle or not: its waits end, and nothing is left unhandled", async () => {
@@ -622,7 +764,10 @@ test("a fenced store's compute stops as it next writes or fetches, idle or not: 
   const asked: string[] = [];
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: (url) => (asked.push(url.href), Promise.resolve(Response.json(1))),
+    fetch: (url, { headers }) => (
+      asked.push(url.href.replace(url.host, headers.Host!)),
+      Promise.resolve(Response.json(1))
+    ),
   };
   const waiting = new Set<() => void>();
   const timers: Timers = {

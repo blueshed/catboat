@@ -6,6 +6,31 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **The harbour: an assembly that shows what compute is for (`examples/assemblies/harbour/`,
+  `tests/blank/harbour.test.ts`, `examples/blank/server.ts`, the `catboat` skill's blank reference,
+  `compute-todo.jsonl` 62 open):** "Do we sail?" for a boat's crew. A fetch source brings the wind at Cowes from
+  Open-Meteo every ten minutes, a bag keeps the last 48 heard, a doc source brings the new `crew` doc (who is aboard,
+  each saying it for themself), and each member shares the most wind they will sail in; formulas work out the wind,
+  the next 24 hours, who aboard is most cautious, whether to sail and why, and when it is fair again. The page works
+  out nothing: it gives a member their fourteen cells the first time they open it, as headcount gives its two, and
+  draws what they say: the harbour by day or night, its sea and clouds moving with the wind, the catboat heeling away
+  from it, the crew aboard her or on the quay, and the quay's flag green or red; the wind heard and forecast against
+  the crew's limit; and each cell's formula and value. `blank()` takes `compute` (its clock and net), so a test runs
+  the harbour's sources on its own. An assembly says no cells, sources or credentials it needs, and a page that gives
+  them can't mend a formula it gave before: todo 62.
+- **Compute's open todos mended (`src/compute.ts`, `src/compute.sql`, `src/credentials.ts`, `src/sources.ts`, `src/the-cells.ts`, `docs/guide.md`, `docs/deferred.md`, `src/door.md`, the `catboat` skill's server and tests references, `compute-todo.jsonl` 3, 18, 21, 22, 47–50, 60 and 61 fixed; 20 fixed as said; 46, 51–53 open):**
+  a fetch looked its host up to find it public and then let fetch look it up again, so a name that answered a
+  private address the second time was reached; now it reaches the address it checked, its name sent as the `Host`
+  and checked against the certificate. What sources set in one turn of the clock was a commit each, an upload each
+  on the snapshot store; now it is one, each set in a savepoint so one refused is refused alone. A bag read `from`
+  only when commits were heard, together, so writes in a row left it the last; it now sees each commit as it is made,
+  and started again as it was goes on from what it kept. A doc source read its doc at every commit; now again only
+  when a commit writes a table its view reads, and a write of it that was refused is tried at the next. Which
+  sources run is worked out afresh as they change, so the 20 that may are the 20 that do. A credential changed while
+  its check was out was told the old one's answer; the answer is now kept only on the credential as it was asked. A
+  cell changed by the app's own `store.mutate` is worked out once that commit is heard. The panel draws again only
+  the cards whose cells changed. `cells` and `credentials` promise name order. A credential is kept as given when no
+  `LINK_KEY` is said, as a link is, and the guide now says so.
 - **Compute mended where reviews 083 and 084 found it wrong (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/trail.ts`, `src/undo.ts`, `src/assemblies.ts`, `src/assembly-sql.ts`, `src/credentials.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `docs/guide.md`, `src/door.md`, `compute-todo.jsonl` 39–45, 54–59; 10 and 16 mended again; 18 reopened; 46–53, 60 and 61 open):**
   a credential's value was said again: a patch passed every check a credential's write is held to, so an agent could
   point one at another host and have its check send the value there; `catboat/undo` kept the value given, in words,

@@ -18,7 +18,13 @@ function kept(answer: (url: URL) => Response | Promise<Response> = () => Respons
   const net: Net = {
     lookup: (host) =>
       Promise.resolve(host === "inside.example" ? [{ address: "10.0.0.5" }] : [{ address: "93.184.215.14" }]),
-    fetch: async (url, init) => (asked.push({ url: url.href, headers: init.headers }), answer(url)),
+    // kept as it was asked for, by its name: the address it reaches is the next test's
+    fetch: async (url, { headers: { Host, ...headers }, tls }) => {
+      const named = new URL(url);
+      if (tls) named.host = Host!;
+      asked.push({ url: named.href, headers });
+      return answer(named);
+    },
   };
   const keys = credentials(() => db, net);
   /** Keep one as the `credentials` doc does: as `given` says it, encrypted. */
@@ -163,6 +169,31 @@ test("a fetch reaches only a public address, and what goes wrong is said by its 
   expect(await no("https://alphavantage.co/", "alpha")).toBe(
     "alpha can't be opened with this server's LINK_KEY: give it again",
   );
+});
+
+test("a fetch reaches the address it checked, by its name: a name that answers otherwise when asked again isn't asked", async () => {
+  const db = new Database(":memory:");
+  seals(db, "the store's secret");
+  credentialTables(db);
+  // public when checked, this machine after
+  const answers = [[{ address: "93.184.215.14" }], [{ address: "127.0.0.1" }]];
+  const reached: { url: string; host?: string; tls?: { serverName: string } }[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve(answers.shift() ?? []),
+    fetch: (url, { headers, tls }) => (
+      reached.push({ url: url.href, host: headers.Host, tls }),
+      Promise.resolve(Response.json(1))
+    ),
+  };
+  const keys = credentials(() => db, net);
+  expect(await keys.fetched("1", "https://rebinds.example:8443/q")).toBe(1);
+  expect(reached).toEqual([
+    { url: "https://93.184.215.14:8443/q", host: "rebinds.example:8443", tls: { serverName: "rebinds.example" } },
+  ]);
+  expect(answers).toHaveLength(1); // looked up once
+  // an address said as one is reached as it is
+  await keys.fetched("1", "http://[2606:4700::1]/");
+  expect(reached[1]).toEqual({ url: "http://[2606:4700::1]/", host: undefined, tls: undefined });
 });
 
 test("a public address is out on the internet: not this machine, its network, a link's own or one for many", () => {

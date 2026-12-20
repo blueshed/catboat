@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
-import { app, database, dev, snapshotApp } from "catboat/app";
+import { app, type AppOptions, database, dev, snapshotApp } from "catboat/app";
 import { assemblies, preflightRetainedUpgrade } from "catboat/assemblies";
 import { fileTables, folder, type Store } from "catboat/files";
 import { forward } from "catboat/forward";
@@ -24,6 +24,8 @@ export type BlankOptions = {
   undo?: boolean;
   max?: number;
   signIn?: SignIn;
+  /** What compute runs its sources on: the platform clock and net, or a test's own (`src/compute.ts`). */
+  compute?: AppOptions["compute"];
 };
 
 export type BlankSnapshotOptions = BlankOptions & {
@@ -98,6 +100,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     undo = true,
     max,
     signIn,
+    compute = true,
   } = options ?? {};
   const db = database(file);
   preflightRetainedUpgrade(db);
@@ -114,7 +117,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     undo,
     files: { store, max },
     mcp: a.words,
-    compute: true,
+    compute,
     preview: a.preview,
   });
   const tries = a.serve(s, remake);

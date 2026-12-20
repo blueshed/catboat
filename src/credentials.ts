@@ -1,9 +1,12 @@
 // A member's credentials, and what their fetch sources reach with them. A credential is what a service asks for (an
 // API key, a bearer token), kept by its name for the member who gave it: the host it goes to, and where it goes there
-// (a header, or a query parameter), with its value encrypted as sign-in tokens are (`src/seal.ts`). It is given at the
-// member's own page and never said again, to a page, a cell or an agent: what is told of one is its name, its host and
-// where it goes. Where it goes is changed with its value left out, which keeps the one given, for the same host. A fetch source names it, and the server puts it in the request, to that host alone and over https.
-// A fetch reaches only a public address: never the server's own, or its network's.
+// (a header, or a query parameter), with its value sealed as sign-in tokens are (`src/seal.ts`: encrypted with the
+// store's secret, kept as given without one). It is given at the member's own page and never said again, to a page, a
+// cell or an agent: what is told of one is its name, its host and where it goes. Where it goes is changed with its
+// value left out, which keeps the one given, for the same host. A fetch source names it, and the server puts it in the
+// request, to that host alone and over https.
+// A fetch reaches only a public address: never the server's own, or its network's; and the address it found public,
+// not one its name answers when asked again.
 import type { Database } from "bun:sqlite";
 
 import { readBounded } from "./files.ts";
@@ -14,7 +17,12 @@ import type { Json } from "./shinko/formula.ts";
 export type Net = {
   fetch: (
     url: URL,
-    init: { headers: Record<string, string>; redirect: "error"; signal: AbortSignal },
+    init: {
+      headers: Record<string, string>;
+      tls?: { serverName: string };
+      redirect: "error";
+      signal: AbortSignal;
+    },
   ) => Promise<Response>;
   lookup: (host: string) => Promise<{ address: string }[]>;
 };
@@ -111,8 +119,16 @@ export function credentials(db: () => Database, net: Net = NET) {
     const addresses = isIP(host) ? [host] : (await net.lookup(host).catch(() => [])).map((a) => a.address);
     if (!addresses.length) throw new Error(`${at.hostname} can't be found`);
     if (!addresses.every(isPublic)) throw new Error(`${at.hostname} is not a public address`);
+    // the address checked is the one reached: a name looked up again could answer another, private one. Its name goes
+    // as the Host, and is what the certificate is checked against
+    const to = new URL(at);
+    const tls = isIP(host) ? undefined : { serverName: host };
+    if (tls) {
+      to.hostname = addresses[0]!.includes(":") ? `[${addresses[0]}]` : addresses[0]!;
+      headers.Host = at.host;
+    }
     const answer = await net
-      .fetch(at, { headers, redirect: "error", signal: AbortSignal.timeout(WAIT) })
+      .fetch(to, { headers, ...(tls && { tls }), redirect: "error", signal: AbortSignal.timeout(WAIT) })
       .catch((e: Error) => {
         throw new Error(
           e.name === "TimeoutError" ? `${at.host} didn't answer in ${WAIT / 1000} s` : `${at.host} couldn't be reached`,

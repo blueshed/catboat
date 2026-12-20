@@ -8,13 +8,14 @@
 -- everyone) and `at` (when its value was last set). `cells/<id>` is member <id>'s cells shared with whoever asks, their
 -- values alone, never their formulas. A member's cells are written by them and their agents; their sources read their
 -- docs as `compute/<id>`, an agent of theirs, so a cell holds nothing an agent may not see.
-create view doc_cells (who, doc, kind, key, fields) as
+create view doc_cells (who, doc, kind, key, fields, sort) as
 select a.who, 'cells', 'a-cell', c.path,
-  json_object('json', c.value, 'formula', c.formula, 'type', c.type, 'error', c.error, 'shared', json(c.shared), 'at', c.at)
+  json_object('json', c.value, 'formula', c.formula, 'type', c.type, 'error', c.error, 'shared', json(c.shared), 'at', c.at),
+  c.path
 from asks a join catboat_cell c on c.member = a.member
 union all
 select a.who, 'cells/' || c.member, 'a-cell', c.path,
-  json_object('json', c.value, 'type', c.type, 'error', c.error, 'at', c.at)
+  json_object('json', c.value, 'type', c.type, 'error', c.error, 'at', c.at), c.path
 from asks a join catboat_cell c on c.member <> a.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member));
 
@@ -121,12 +122,11 @@ end;
 -- given (`value`) at the member's own page, never by an agent: `catboat/compute` checks what is given before it is
 -- kept. Writing `check` (an address), as it is given or later, asks the server how that address answers it, and the
 -- answer comes back as `checked`.
-create view doc_credentials (who, doc, kind, key, fields) as
+create view doc_credentials (who, doc, kind, key, fields, sort) as
 select a.who, 'credentials', 'a-credential', k.name,
-  json_object('host', k.host, 'header', k.header, 'query', k.query, 'checked', json(k.checked))
+  json_object('host', k.host, 'header', k.header, 'query', k.query, 'checked', json(k.checked)), k.name
 from asks a join catboat_compute_credential k on k.who = a.member
-where a.who not glob 'compute/*'
-order by k.name;
+where a.who not glob 'compute/*';
 
 -- What `catboat/compute` checks is held here too: an agent only asks for a check, and a value is given again for a new
 -- host.
