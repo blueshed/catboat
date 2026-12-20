@@ -1,0 +1,290 @@
+-- What a write to `assemblies` means beneath it, on `doc_assemblies` for Postgres (`catboat/postgres`).
+
+create or replace function catboat_doc_assemblies_insert() returns trigger language plpgsql as $$
+declare
+  actor_member integer;
+  agent_name text;
+  new_id integer;
+  last_id integer;
+  last_says text;
+  has_mig boolean;
+begin
+  if new.doc <> 'assemblies' or new.kind <> 'an-assembly' then
+    return null;
+  end if;
+  select member into actor_member from asks where who = new.who;
+  if actor_member is null then
+    return null;
+  end if;
+  select name into agent_name from catboat_agent_name where who = new.who;
+
+  -- Revert branch
+  if new.fields ? 'revert' and new.fields -> 'revert' <> 'null'::jsonb then
+    if jsonb_typeof(new.fields -> 'revert') <> 'number'
+      or (new.fields ->> 'revert') <> '1'
+      or (new.fields ? 'code' and new.fields -> 'code' <> 'null'::jsonb)
+    then
+      raise exception 'a revert is written as {"revert": 1}, with no code' using errcode = 'P0001';
+    end if;
+    select id, says into last_id, last_says
+    from catboat_assembly
+    where version is not null
+    order by version desc
+    limit 1;
+    if last_id is null then
+      raise exception 'nothing has been approved to revert' using errcode = 'P0001';
+    end if;
+    if not exists (
+      select 1 from catboat_assembly_code where assembly = last_id and name not like '%.migration.sql'
+    ) then
+      raise exception 'the last assembly approved had only migrations, and what they made of the tables stays' using errcode = 'P0001';
+    end if;
+    has_mig := exists (
+      select 1 from catboat_assembly_code where assembly = last_id and name like '%.migration.sql'
+    );
+    insert into catboat_assembly (says, by, via, against)
+    values (
+      'Reverts: ' || coalesce(last_says, 'an assembly')
+        || case when has_mig then ' (what its migrations made of the tables stays)' else '' end,
+      actor_member,
+      agent_name,
+      (select coalesce(max(version), 0) from catboat_assembly)
+    )
+    returning id into new_id;
+    insert into catboat_assembly_code (assembly, name, code, since)
+    select new_id, name, code, since from catboat_revert_restoring;
+    return new;
+  end if;
+
+  -- New assembly branch
+  if not (new.fields ? 'code')
+    or jsonb_typeof(new.fields -> 'code') <> 'object'
+    or not exists (select 1 from jsonb_each(new.fields -> 'code'))
+  then
+    raise exception 'an assembly holds its code by name: {"lists.sql": "…"}' using errcode = 'P0001';
+  end if;
+
+  if new.fields ? 'places' and new.fields -> 'places' <> 'null'::jsonb then
+    if jsonb_typeof(new.fields -> 'places') <> 'array'
+      or exists (select 1 from jsonb_array_elements(new.fields -> 'places') as e(v) where jsonb_typeof(e.v) <> 'string')
+    then
+      raise exception 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if exists (
+    select 1 from jsonb_object_keys(new.fields -> 'code') as k
+    where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql)$'
+  ) then
+    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css' using errcode = 'P0001';
+  end if;
+
+  insert into catboat_assembly (says, by, via, against, places)
+  values (
+    new.fields ->> 'says',
+    actor_member,
+    agent_name,
+    (select coalesce(max(version), 0) from catboat_assembly),
+    case when new.fields ? 'places' and new.fields -> 'places' <> 'null'::jsonb then new.fields -> 'places' else null end
+  )
+  returning id into new_id;
+
+  insert into catboat_assembly_code (assembly, name, code)
+  select new_id, key, coalesce(value, '')
+  from jsonb_each_text(new.fields -> 'code');
+
+  return new;
+end;
+$$;
+
+create or replace function catboat_doc_assemblies_update() returns trigger language plpgsql as $$
+declare
+  target_id integer;
+  code_changed boolean;
+  says_changed boolean;
+  places_changed boolean;
+  approver_names text;
+begin
+  if old.kind <> 'an-assembly' then
+    return null;
+  end if;
+  target_id := old.key;
+  code_changed := coalesce(new.fields -> 'code', 'null'::jsonb) is distinct from coalesce(old.fields -> 'code', 'null'::jsonb);
+  says_changed := (new.fields ->> 'says') is distinct from (old.fields ->> 'says');
+  places_changed := coalesce(new.fields -> 'places', 'null'::jsonb) is distinct from coalesce(old.fields -> 'places', 'null'::jsonb);
+
+  -- Approve branch
+  if new.fields ? 'approve' and new.fields -> 'approve' <> 'null'::jsonb then
+    if exists (select 1 from asks where who = old.who and agent <> 0) then
+      raise exception 'approving is a person''s' using errcode = 'P0001';
+    end if;
+    if coalesce((old.fields ->> 'approves')::integer, 0) = 0 then
+      select string_agg(name, ' or ' order by id) into approver_names
+      from member
+      where id in (select member from approvers);
+      if approver_names is null then
+        raise exception 'nobody here approves what is everyone''s yet' using errcode = 'P0001';
+      end if;
+      raise exception 'what is everyone''s is approved by %', approver_names using errcode = 'P0001';
+    end if;
+    if code_changed or says_changed or places_changed then
+      raise exception 'an assembly is approved, or written again: not both at once' using errcode = 'P0001';
+    end if;
+    if jsonb_typeof(new.fields -> 'approve') <> 'object'
+      or jsonb_typeof(new.fields -> 'approve' -> 'draft') <> 'number'
+      or (new.fields -> 'approve' ->> 'draft') !~ '^-?[0-9]+$'
+      or jsonb_typeof(new.fields -> 'approve' -> 'version') <> 'number'
+      or (new.fields -> 'approve' ->> 'version') !~ '^-?[0-9]+$'
+    then
+      raise exception 'approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}' using errcode = 'P0001';
+    end if;
+    if (new.fields -> 'approve' ->> 'draft') is distinct from (old.fields ->> 'draft') then
+      raise exception 'it has been written again since: look at it again' using errcode = 'P0001';
+    end if;
+    if (new.fields -> 'approve' ->> 'version') is distinct from (old.fields ->> 'version') then
+      raise exception 'another assembly has been approved since it was shown: look at it again' using errcode = 'P0001';
+    end if;
+    if (old.fields ->> 'against') is distinct from (old.fields ->> 'version')
+      and (old.fields ->> 'seen') is distinct from (old.fields ->> 'version')
+    then
+      raise exception 'the app has changed since it was written: try it on the app as it is, then approve it' using errcode = 'P0001';
+    end if;
+    if old.fields ->> 'tested' is null then
+      raise exception 'it is being tested on a copy of the store: look again in a moment' using errcode = 'P0001';
+    end if;
+    if coalesce((select fails from catboat_assembly where id = target_id), 0) <> 0 then
+      raise exception 'it failed on a copy of the store: it is written again first' using errcode = 'P0001';
+    end if;
+    if (old.fields ->> 'draft')::integer > 1
+      and (old.fields ->> 'seen') is distinct from (old.fields ->> 'version')
+    then
+      raise exception 'it has been edited: preview it before approving' using errcode = 'P0001';
+    end if;
+
+    update catboat_assembly
+    set approved = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        approver = (select member from asks where who = old.who),
+        version = (select coalesce(max(version), 0) + 1 from catboat_assembly)
+    where id = target_id;
+
+    update catboat_assembly_code
+    set since = coalesce((select since from catboat_assembly_live l where l.name = catboat_assembly_code.name), since)
+    where assembly = target_id;
+
+    delete from catboat_assembly_live
+    where name in (select name from catboat_assembly_code where assembly = target_id and code = '');
+
+    insert into catboat_assembly_live (name, assembly, since)
+    select name, assembly, since from catboat_assembly_place where assembly = target_id
+    on conflict (name) do update set assembly = excluded.assembly;
+
+    return new;
+  end if;
+
+  -- Edit branch
+  if not (code_changed or says_changed or places_changed) then
+    return null;
+  end if;
+
+  if coalesce((old.fields ->> 'mine')::integer, 0) = 0 then
+    raise exception 'an assembly is written again by whoever wrote it' using errcode = 'P0001';
+  end if;
+
+  if code_changed then
+    if not (new.fields ? 'code')
+      or jsonb_typeof(new.fields -> 'code') <> 'object'
+      or not exists (select 1 from jsonb_each(new.fields -> 'code'))
+    then
+      raise exception 'an assembly holds its code by name: {"lists.sql": "…"}' using errcode = 'P0001';
+    end if;
+    if exists (
+      select 1 from jsonb_object_keys(new.fields -> 'code') as k
+      where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql)$'
+    ) then
+      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if new.fields ? 'places' and new.fields -> 'places' <> 'null'::jsonb then
+    if jsonb_typeof(new.fields -> 'places') <> 'array'
+      or exists (select 1 from jsonb_array_elements(new.fields -> 'places') as e(v) where jsonb_typeof(e.v) <> 'string')
+    then
+      raise exception 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if code_changed then
+    delete from catboat_assembly_code
+    where assembly = target_id
+      and name not in (select key from jsonb_each(new.fields -> 'code'));
+
+    insert into catboat_assembly_code (assembly, name, code)
+    select target_id, key, coalesce(value, '')
+    from jsonb_each_text(new.fields -> 'code')
+    on conflict (assembly, name) do update set code = excluded.code;
+  end if;
+
+  update catboat_assembly
+  set says = new.fields ->> 'says',
+      places = case when new.fields ? 'places' and new.fields -> 'places' <> 'null'::jsonb then new.fields -> 'places' else null end,
+      draft = draft + 1,
+      tested = case when code_changed or places_changed then null else tested end,
+      fails = case when code_changed or places_changed then null else fails end,
+      via = (select name from catboat_agent_name where who = old.who),
+      at = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      against = (select coalesce(max(version), 0) from catboat_assembly)
+  where id = target_id;
+
+  return new;
+end;
+$$;
+
+create or replace function catboat_doc_assemblies_delete() returns trigger language plpgsql as $$
+begin
+  if old.kind <> 'an-assembly' then
+    return null;
+  end if;
+  if coalesce((old.fields ->> 'mine')::integer, 0) = 0 then
+    raise exception 'an assembly is taken away by whoever wrote it' using errcode = 'P0001';
+  end if;
+  delete from catboat_assembly_code where assembly = old.key;
+  delete from catboat_assembly_seen where assembly = old.key;
+  delete from catboat_assembly where id = old.key;
+  return old;
+end;
+$$;
+
+create or replace function catboat_assembly_member_leaves_fn() returns trigger language plpgsql as $$
+begin
+  delete from catboat_assembly_code where assembly in (select id from catboat_assembly where by = old.id and approved is null);
+  delete from catboat_assembly_seen where member = old.id
+    or assembly in (select id from catboat_assembly where by = old.id and approved is null);
+  delete from catboat_assembly where by = old.id and approved is null;
+  update catboat_assembly set by = null where by = old.id;
+  update catboat_assembly set approver = null where approver = old.id;
+  return old;
+end;
+$$;
+
+drop trigger if exists catboat_doc_assemblies_i on doc_assemblies;
+create trigger catboat_doc_assemblies_i instead of insert on doc_assemblies
+for each row execute function catboat_doc_assemblies_insert();
+
+drop trigger if exists catboat_doc_assemblies_u on doc_assemblies;
+create trigger catboat_doc_assemblies_u instead of update on doc_assemblies
+for each row execute function catboat_doc_assemblies_update();
+
+drop trigger if exists catboat_doc_assemblies_d on doc_assemblies;
+create trigger catboat_doc_assemblies_d instead of delete on doc_assemblies
+for each row execute function catboat_doc_assemblies_delete();
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = current_schema() and c.relname = 'member' and t.tgname = 'catboat_assembly_member_leaves'
+  ) then
+    execute 'create trigger catboat_assembly_member_leaves before delete on member for each row execute function catboat_assembly_member_leaves_fn()';
+  end if;
+end;
+$$;

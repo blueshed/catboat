@@ -52,11 +52,11 @@ export function untold(db: Database) {
   for (const fn of ["encrypt", "decrypt", "seal", "unseal"]) db.function(fn, { deterministic: true }, refuse);
 }
 
-function make(db: Database, secret: string) {
+/** Pure in-process link sealer/unsealer (`LINK_KEY` never leaves the server process; shared by SQLite and Postgres). */
+export function sealer(secret = "") {
   if (!secret) {
-    // no secret said: a link is kept as it is. The names are still SQL's, and say what they're given
+    // no secret said: a link is kept as it is.
     const same = (link: string | null) => link ?? null;
-    for (const fn of ["encrypt", "decrypt", "seal", "unseal"]) db.function(fn, { deterministic: true }, same);
     return { secret, seal: same, unseal: same, sealed: false };
   }
   if (!halves.has(secret)) {
@@ -86,9 +86,12 @@ function make(db: Database, secret: string) {
     return timingSafeEqual(mark(link), from) ? link : null;
   }
 
-  db.function("encrypt", { deterministic: true }, seal);
-  db.function("decrypt", { deterministic: true }, unseal);
-  db.function("seal", { deterministic: true }, seal);
-  db.function("unseal", { deterministic: true }, unseal);
   return { secret, seal, unseal, sealed: true };
+}
+
+function make(db: Database, secret: string) {
+  const all = sealer(secret);
+  for (const fn of ["encrypt", "seal"]) db.function(fn, { deterministic: true }, all.seal);
+  for (const fn of ["decrypt", "unseal"]) db.function(fn, { deterministic: true }, all.unseal);
+  return all;
 }

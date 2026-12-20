@@ -6,6 +6,20 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **PostgreSQL store adapter, Blank on PostgreSQL, S3/R2 file wiring, and SQLite-to-PostgreSQL migrator (`src/postgres*.ts`, `src/*.pg*.sql`, `examples/blank/`, `examples/assemblies/write.ts`, `.claude/skills/`, `.github/workflows/verify.yml`, `docs/{spec,store-contract,create}.md`, todos 304, 323):**
+  Added `catboat/postgres` on Bun's built-in `Bun.SQL` with zero runtime dependencies, lifting `catboat()`, `sign-in()`,
+  and `mcp()` onto the async `DocStore` seam while keeping SQLite rungs 1 and 2 unchanged. Writes and DDL serialize per
+  schema under a bounded advisory lock (`lock_timeout`), authorize on the active transaction without nested pool
+  checkouts, guard views without `INSTEAD OF` triggers, seal and unseal `LINK_KEY` tokens strictly in-process, and fan
+  changes across Bun replicas over session-mode `LISTEN`/`NOTIFY` with multi-replica `catboat_pass` tickets and
+  database-clock presence heartbeats. Blank on PostgreSQL runs background trials and Preview in isolated `trial_*`
+  schemas (requiring a separate non-superuser `POSTGRES_TRIAL_URL` role with no live-schema privileges for draft SQL,
+  alongside static `ownPg()` checks, per-trial advisory-lock cleanup, and orphan sweeping), transactional DDL approval
+  with unique version numbers, versioned `/code/*` modules, files (with `Bun.s3` / R2 via `S3_BUCKET`), `AUTH`,
+  `TRAIL=1`, and undo/redo — alongside `bun run blank:to-postgres` for migrating an existing SQLite Blank store,
+  PostgreSQL builder/MCP reference guidance, and a Postgres 17 CI gate. Interactive Preview remains process-local and
+  requires sticky routing across replicas (todo 323).
+
 - **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
   Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in
   `releasing-catboat` step 4, and removed dangling links from `CLAUDE.md` and `reviewing-catboat`.

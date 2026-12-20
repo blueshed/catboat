@@ -8,6 +8,7 @@
 - [Northwind, as an assembly](#northwind-as-an-assembly)
 - [Writing one](#writing-one)
 - [The owner and the corner](#the-owner-and-the-corner)
+- [Blank on PostgreSQL](#blank-on-postgresql)
 
 What an assembly is, is `docs/spec.md`'s (the building loop); how it is stored, tested and approved, `docs/guide.md`'s;
 and what it may hold, by name, and how it is written, `src/assemblies.md`'s, which the MCP endpoint serves in
@@ -102,3 +103,50 @@ Write an assembly with a small script that reads the app's files and calls the M
 - The owner is "Root" until renamed, by the person or by a migration. Northwind's migration names them the VP.
 - Blank keeps a strip at the top while its corner holds something: an assembly waiting, or members. A page that
   places `<the-members>` itself takes away the corner's.
+
+## Blank on PostgreSQL
+
+`examples/blank/main.ts` switches to `blankPostgres` (`catboat/postgres`) automatically when `POSTGRES_URL` or
+`DATABASE_URL` is set (unless `BLANK` explicitly pins a SQLite path):
+
+```ts
+import { SQL } from "bun";
+import { blankPostgres } from "catboat/postgres";
+
+const started = await blankPostgres(new SQL(pgUrl), page, {
+  root: ROOT,
+  secret: process.env.LINK_KEY ?? "",
+  store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files"),
+  schema: process.env.POSTGRES_SCHEMA || "public",
+  trialSql: process.env.POSTGRES_TRIAL_URL ? new SQL(process.env.POSTGRES_TRIAL_URL) : undefined,
+  fresh: dev,
+});
+```
+
+- **Full Blank parity**: assemblies, background `trial_*` schema trials (claimed by one replica at a time and swept if
+  orphaned), Preview iframe + MCP `trial` join, transactional approval + cross-replica `NOTIFY "*"`, versioned `/code/*`,
+  revert, files (`Bun.s3` / GCS / folder), undo/redo, `AUTH`, and `TRAIL=1` all work on PostgreSQL. Live pages, guest
+  `/code/p/:pass/*`, and agent `/file/:name?pass=*` passes are backed by `catboat_pass` and work across replicas without
+  sticky sessions; interactive Preview sessions (`try` WebSocket + MCP `trial` join) live in the replica that opened
+  them (use session affinity when previewing on multiple replicas; see todo 323).
+- **Trial isolation**: draft `*.sql` on PostgreSQL requires `POSTGRES_TRIAL_URL` pointing at a dedicated non-superuser
+  login role with zero privileges on the live schema (`CREATE ROLE catboat_trial LOGIN PASSWORD '...' NOSUPERUSER
+  NOCREATEDB NOCREATEROLE NOINHERIT; GRANT CONNECT ON DATABASE <db> TO catboat_trial;`). Without `POSTGRES_TRIAL_URL`,
+  JS/CSS-only drafts still run and draft `*.sql` is refused. `ownPg()` also blocks `DO`, dynamic `EXECUTE`,
+  `U&"..."`, `SET SCHEMA`, `set_config`, role/search_path changes, advisory locks, notifications, server I/O, and
+  cross-schema qualifiers.
+- **MCP instructions**: `postgresAssemblies.words` appends `src/assemblies.pg.md` to `read_instructions` and serves
+  [PostgreSQL in CatBoat](postgres.md) as the `postgres` named reference so agents write PostgreSQL views, triggers,
+  and migrations directly.
+- **Migrating an existing SQLite Blank store to PostgreSQL** (e.g. Railway volume → Railway Postgres + S3/R2):
+  1. Keep `BLANK=/data/blank.sqlite` set while taking a clean copy of `blank.sqlite` (and `files/` if moving to S3/R2).
+  2. Run `bun run blank:to-postgres blank.sqlite "$DATABASE_URL" ./pg-export [--files-from ./files] [--schema public]`:
+     copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), `catboat_account`, `catboat_auth`,
+     `catboat_session`, `catboat_file`, `catboat_trail`, and all app tables + rows + FKs + indexes + sequences; uploads
+     files to `Bun.s3` when `S3_BUCKET` is set (or `--files-to <dir>`); and exports live `*.js`, `*.css`,
+     `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`.
+  3. Unset `BLANK` (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`, and `S3_*`) so Blank boots on
+     PostgreSQL with every existing member and agent link working immediately.
+  4. Translate `./pg-export/sqlite-sql/*.sql` to PostgreSQL in `./pg-export/*.sql` (using [postgres.md](postgres.md)),
+     push with `bun run blank:in <writer-door> ./pg-export "PostgreSQL views and triggers"`, verify in Preview against
+     the migrated rows, and click Approve.

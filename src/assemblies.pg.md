@@ -1,0 +1,9 @@
+## PostgreSQL (`catboat/postgres`)
+
+This app is backed by **PostgreSQL**, not SQLite. Call `read_instructions` with `{"name": "postgres"}` before writing any SQL (`query`, `writes`, and `patterns` explain CatBoat's doc and trigger model using SQLite examples; `postgres` gives the PostgreSQL syntax and translation table).
+
+Quick rules:
+
+- Put tables, `alter table`, indexes, and seeds (`on conflict do nothing`) in `*.migration.sql` — `*.sql` holds only persistent views, functions, and triggers in the current schema (no `security definer` or schema-qualified targets).
+- Build `fields` as `jsonb` with `jsonb_build_object(...)`, nested child arrays with `coalesce(jsonb_agg(...) filter (...), '[]'::jsonb)`, and `1`/`0` integer flags where CSS matches `[data-*="1"]`.
+- Write `INSTEAD OF` triggers with `plpgsql` functions (`returns trigger`), `is distinct from` for no-op guards, explicit casts on `new.fields ->> '...'`, and `raise exception '…' using errcode = 'P0001';` for refusals.

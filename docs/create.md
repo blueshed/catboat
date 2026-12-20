@@ -41,7 +41,8 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 
 ### Files in the template repo
 
-- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, unless said), or
+- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, or `S3_BUCKET` via `Bun.s3`),
+  `blankPostgres()` on PostgreSQL when `POSTGRES_URL` or `DATABASE_URL` is set (unless `BLANK` pins a SQLite file), or
   `blankSnapshot()` on Google Cloud Storage when `GCS_BUCKET` is set, and on your own machine says the first member's
   link and the agent's door, as `examples/blank/main.ts` does.
 - `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), its
@@ -49,7 +50,8 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
   (`node_modules/catboat/src/*.d.ts`), which a type check of the app doesn't otherwise see.
 - `.env.example`: blank's settings only (`ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `AUTH`, `TRAIL`, `PORT`, `BLANK`,
-  `FILES`, `GCS_BUCKET`, `GCS_PREFIX`, `SWEEP_FILES`, `NODE_ENV`).
+  `POSTGRES_URL`, `POSTGRES_SCHEMA`, `POSTGRES_TRIAL_URL`, `FILES`, `S3_*`, `GCS_BUCKET`, `GCS_PREFIX`,
+  `SWEEP_FILES`, `NODE_ENV`).
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
 - `gcp/deploy.sh`, `gcp/setup.sh`, `gcp/Dockerfile`, `app.json`, `google.md`: Google Cloud Run deployment scripts and
   guide (container file kept under `gcp/` and built remotely via Cloud Build or `app.json`'s `prebuild` hook so
@@ -128,6 +130,24 @@ From Railway's pricing pages (December 2026):
 - A deploy runs from the template's repo until the visitor ejects it (**Upstream Repo** in the service's
   settings) into a copy of their own.
 - A published open-source template earns a share of what its deploys spend (Railway's kickback program).
+
+### Growing onto Railway PostgreSQL and S3 / R2
+
+When a Railway SQLite Blank app outgrows one replica or one volume:
+
+1. Attach a Railway PostgreSQL service (which sets `DATABASE_URL`) and optionally an S3 / Cloudflare R2 bucket
+   (`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). Leave `BLANK=/data/blank.sqlite`
+   set while migrating so the running app stays on SQLite until you switch over.
+2. Take a clean copy of `/data/blank.sqlite` (and `/data/files` if moving uploads to S3/R2) and run:
+   `bun run blank:to-postgres blank.sqlite "$DATABASE_URL" ./pg-export --files-from ./files`
+   This copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), auth/file/trail tables, and every
+   app table + row + FK + named check + index + sequence into PostgreSQL, copies kept files to `Bun.s3`, and exports live
+   `*.js`, `*.css`, `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`.
+3. Remove `BLANK` from the Railway service's variables (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`,
+   and `S3_*`). Blank restarts on PostgreSQL with every existing member and agent link working immediately.
+4. Translate `./pg-export/sqlite-sql/*.sql` to PostgreSQL in `./pg-export/*.sql`, run
+   `bun run blank:in <writer-door> ./pg-export "PostgreSQL views and triggers"`, verify in Preview against the migrated
+   rows, and approve.
 
 ## Try it on Google Cloud Run
 

@@ -42,7 +42,9 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 ## The gate
 
 `bun run verify` checks the format and the types, and runs the tests, which must reach every line and function of
-what runs. An example's tests cover all of it.
+what runs. An example's tests cover all of it. When touching PostgreSQL code (`src/postgres*.ts`), also run
+`POSTGRES_URL=postgres://… bun run verify` against a live PostgreSQL instance (each test uses an isolated schema and
+cleans it up in `afterAll`) so every Postgres line and function hits 100% too.
 
 ## The walk
 

@@ -219,7 +219,7 @@ const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
 /** What is wrong with the web components of some code, in words: each that uses macros or doesn't parse as a JS
  * module, imports from an unknown specifier or missing sibling, imports a name a sibling doesn't export, or imports in
  * a circle (runs inside the isolated trial subprocess with `macro: false` — todo 248, review 060 finding 1). */
-async function faults(code: Map<string, string>) {
+export async function faults(code: Map<string, string>) {
   const from = new Map<string, string[]>();
   const valid = new Map<string, string>();
   const said: string[] = [];
@@ -453,7 +453,7 @@ const stepDepth = (d: number, t: Token) =>
 
 /** Literal string/numeric values written directly as the 4th (`key`) column of `doc_instructions` (todo 268,
  * review 054 finding 4). Only these keys may be named in trial prose; dynamic keys are counted as `N other`. */
-function literalInstructionKeys(viewSql: string | undefined) {
+export function literalInstructionKeys(viewSql: string | undefined) {
   const keys = new Set<string>();
   if (!viewSql) return keys;
   const tokens = sqlTokens(viewSql);

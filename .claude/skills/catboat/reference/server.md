@@ -7,6 +7,7 @@
 - [MCP and files](#mcp-and-files)
 - [A database](#a-database)
 - [Migrations](#migrations)
+- [PostgreSQL](#postgresql)
 
 Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.ts` with a secret, files and a migration.
 
@@ -100,3 +101,44 @@ step("lists tables", () => {
   `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux. A migration that renames a table
   drops the views that read it first, as `src/assemblies.ts`' own migrations do.
 - Test a migration on a copy of an old database before it goes live.
+
+## PostgreSQL
+
+Multi-replica apps run on PostgreSQL through `catboat/postgres` using Bun's built-in `SQL` client (zero extra packages):
+
+```ts
+import { SQL } from "bun";
+import { dev, ROOT } from "catboat/app";
+import { folder } from "catboat/files";
+import { postgresApp } from "catboat/postgres";
+
+const sql = new SQL(process.env.POSTGRES_URL ?? process.env.DATABASE_URL!);
+await sql.begin(async (tx) => {
+  await tx.unsafe(tablesSql);                                 // run-once DDL / idempotent schema setup
+});
+const { s, stop } = await postgresApp(sql, viewsSql, {
+  root: ROOT,
+  secret: process.env.LINK_KEY ?? "",
+  schema: process.env.POSTGRES_SCHEMA || "public",
+  files: { store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files") },
+  trail: process.env.TRAIL === "1" ? { keep: { rows: 1000, days: 90 } } : false,
+  undo: true,
+  mcp: words,
+});
+const server = Bun.serve({
+  port,
+  routes: { ...s.page("/", page, { fresh: dev }), ...s.routes },
+  websocket: s.websocket,
+});
+process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
+```
+
+- **Connection pool**: `LISTEN`/`NOTIFY` requires a direct Postgres connection or session-mode pooler (not transaction-mode
+  PgBouncer). `postgresApp` keeps a dedicated listener connection alongside the query pool.
+- **SQL dialect**: write `tablesSql` and `viewsSql` in PostgreSQL syntax — see [PostgreSQL in CatBoat](postgres.md).
+- **Files across replicas**: set `S3_BUCKET` (plus `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
+  `S3_SECRET_ACCESS_KEY`) so `Bun.s3` shares uploads across instances, or `GCS_BUCKET` for `gcsFileStore`.
+- **`LINK_KEY`**: stays inside Bun (never passed to PostgreSQL); `postgresMembers` seals links in-process before writing
+  to `catboat_link` and unseals them on read.
+- **Shutdown**: call `stop()` on `SIGINT`/`SIGTERM` so the `LISTEN` client, presence heartbeats, and file sweep timers
+  close cleanly.

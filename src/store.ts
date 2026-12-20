@@ -57,10 +57,16 @@ export type Written = { changed: boolean; touched: string[] };
 /** Result of a write refused in the app's own words. */
 export type Refusal = { no: string };
 
-/** Auth/session persistence on a `DocStore`, keeping `catboat/sign-in` independent of direct SQLite handles (todo 312). */
+/** Auth/session persistence on a `DocStore`, keeping `catboat/sign-in` independent of direct SQLite handles (todo 312).
+ * Read methods may return synchronously (SQLite) or asynchronously (Postgres, todo 304). */
 export interface AuthStore {
   markAccounts(now: number, maxAgeMs?: number, idleMs?: number): Promise<void>;
-  findSession(tokenHash: string, madeAfter: number, usedAfter: number): { member: number; sid: string } | null;
+  findSession(
+    tokenHash: string,
+    madeAfter: number,
+    usedAfter: number,
+    tx?: unknown,
+  ): { member: number; sid: string } | null | Promise<{ member: number; sid: string } | null>;
   touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
   createSession(
     tokenHash: string,
@@ -72,9 +78,16 @@ export interface AuthStore {
     replaceTokenHash?: string,
   ): Promise<void>;
   deleteSession(tokenHash: string): Promise<void>;
+  findAccount(issuer: string, subject: string): number | null | Promise<number | null>;
+  checkInvite(rawToken: string): boolean | Promise<boolean>;
+  bindInvite(rawToken: string, issuer: string, subject: string): Promise<number | null>;
+}
+
+/** Synchronous-read specialization of `AuthStore` used by SQLite-backed stores. */
+export interface SyncAuthStore extends AuthStore {
+  findSession(tokenHash: string, madeAfter: number, usedAfter: number): { member: number; sid: string } | null;
   findAccount(issuer: string, subject: string): number | null;
   checkInvite(rawToken: string): boolean;
-  bindInvite(rawToken: string, issuer: string, subject: string): Promise<number | null>;
 }
 
 /** Database-neutral async boundary at runtime phase 8 (`query-again`). */
@@ -96,6 +109,8 @@ export interface DocStore {
 
 /** SQLite-backed `DocStore` adding `mutate()` and write hooks (`around`/`recorded`) on the same durable transaction. */
 export interface SqliteDocStore extends DocStore {
+  /** Synchronous-read auth persistence on SQLite. */
+  readonly auth: SyncAuthStore;
   /** Currently committed database handle (on `SnapshotStore`, always read freshly; never cache across commits). */
   readonly db: Database;
   /** True when a fenced snapshot store has lost ownership (or been released). */
@@ -122,7 +137,7 @@ type LocalHooks = {
 /** Internal hooks shared between `src/store.ts` and `src/catboat.ts` so `writeSync` stays off the public
  * `LocalDocStore` interface (todo 311) and `catboat` receives structured `Invalidation`s (todo 310). */
 const locals = new WeakMap<LocalDocStore, LocalHooks>();
-export const isLocalDocStore = (store: SqliteDocStore): store is LocalDocStore => locals.has(store as LocalDocStore);
+export const isLocalDocStore = (store: DocStore): store is LocalDocStore => locals.has(store as LocalDocStore);
 export const localHooks = (store: LocalDocStore) => locals.get(store);
 
 type SnapshotHooks = {
@@ -135,7 +150,60 @@ type SnapshotHooks = {
   ) => Promise<Written | Refusal>;
 };
 const snapshots = new WeakMap<SqliteDocStore, SnapshotHooks>();
-export const snapshotHooks = (store: SqliteDocStore) => snapshots.get(store);
+export const snapshotHooks = (store: DocStore) => snapshots.get(store as SqliteDocStore);
+export const isSqliteDocStore = (store: DocStore): store is SqliteDocStore =>
+  locals.has(store as LocalDocStore) || snapshots.has(store as SqliteDocStore);
+
+/** Metadata for one `union all` part of a `doc_*` view on an async backend (todo 304). */
+export type DocViewPart = {
+  reads: Set<string> | null;
+  clock: boolean;
+  sort: boolean;
+};
+
+/** Internal engine hooks registered by async SQL backends (e.g. `catboat/postgres`) so `catboat()` can run the full
+ * runtime loop (SSR, delta, publish, presence, auth, MCP, files) without a SQLite `Database` handle (todo 304). */
+export type AsyncHooks = {
+  readonly presence: boolean;
+  readonly hasAccountMode: boolean;
+  readonly hasValidLink: boolean;
+  seal(link: string | null): string | null;
+  unseal(kept: string | null): string | null;
+  hasView(doc: string): Promise<boolean>;
+  hasAssembliesFor(me: Who): Promise<boolean>;
+  partsOf(view: string): Promise<DocViewPart[]>;
+  invalidateParts(): void;
+  ask(
+    view: string,
+    which: number[],
+    docs: { who: Who; doc: string }[],
+    tx?: unknown,
+  ): Promise<Map<string, Map<number, string>>>;
+  /** Run a read-only consistent snapshot across multiple views (`againAsync`); `isolate` wraps each view in a savepoint. */
+  snapshot<T>(work: (isolate: <R>(fn: (tx: unknown) => Promise<R>) => Promise<R>) => Promise<T>): Promise<T>;
+  /** Run batched read-only queries inside one transaction (e.g. `checkPagesAsync`). */
+  read<T>(work: (tx: unknown) => Promise<T>): Promise<T>;
+  authTouched(inv: Invalidation): Promise<boolean>;
+  who(kept: string, agent: boolean, allowGuests: boolean, tx?: unknown): Promise<Who | null>;
+  guestWhose(kept: string, tx?: unknown): Promise<Who | null>;
+  ownToken(who: Who, tx?: unknown): Promise<string | null>;
+  list(who: Who): Promise<string[]>;
+  holds(who: Who, doc: string, value: string): Promise<boolean>;
+  called(who: Who, doc: string, value: string): Promise<string | null>;
+  present(who: Who, online: boolean): Promise<void>;
+  close(): Promise<void>;
+  writeAsync(
+    me: Who,
+    msg: Write,
+    onCommitted: (flushed: string[]) => Promise<void>,
+    skipWatcher?: (touched: string[]) => void,
+    authorize?: (tx: unknown) => Promise<boolean>,
+  ): Promise<Written | Refusal>;
+  watch(onChanged: (touched: string[]) => void, onResubscribe: () => void): () => void;
+};
+const asyncStores = new WeakMap<DocStore, AsyncHooks>();
+export const registerAsyncHooks = (store: DocStore, hooks: AsyncHooks) => void asyncStores.set(store, hooks);
+export const asyncHooks = (store: DocStore) => asyncStores.get(store);
 
 export type SqliteDocStoreOptions = {
   /** Secret used to seal links on every opened/deserialized `Database` handle (`catboat/seal`). */
@@ -204,7 +272,7 @@ export function sqliteAuth(
   getDb: () => Database,
   run: <T>(work: (db: Database) => T) => Promise<T>,
   secret?: string,
-): AuthStore {
+): SyncAuthStore {
   const invitee = (db: Database, rawToken: string) => {
     const sealed = seals(db, secret).seal(rawToken)!;
     return (

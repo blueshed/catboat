@@ -18,6 +18,7 @@ const sql = `create view approvers (member) as select 1;`;
 export type BlankOptions = {
   port?: number;
   root?: string;
+  secret?: string;
   store?: Store;
   writer?: string;
   trail?: boolean;
@@ -35,6 +36,10 @@ export type BlankSnapshotOptions = BlankOptions & {
 
 /** Default data directory: beside this module from source, or `process.cwd()` inside a compiled binary (`/$bunfs`). */
 export const defaultDir = (dir = import.meta.dir) => (dir.startsWith("/$bunfs") ? process.cwd() : dir);
+
+/** Default file store: S3/R2 when `S3_BUCKET` is set (Bun reads `S3_*`), else a local folder. */
+export const defaultStore = (env: Record<string, string | undefined> = process.env, dir = defaultDir()): Store =>
+  env.S3_BUCKET?.trim() ? Bun.s3 : folder(env.FILES ?? `${dir}/files`);
 
 /** Ensure member 1 has a Writer agent link (using `WRITER_TOKEN` when set, else creating one once) and return its path. */
 function seedWriter(db: Database, token?: string): string {
@@ -92,7 +97,8 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
   const {
     port = Number(process.env.PORT ?? 3433),
     root,
-    store = folder(process.env.FILES ?? `${defaultDir()}/files`),
+    secret,
+    store = defaultStore(),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
     undo = true,
@@ -109,6 +115,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
   forward(db)("lists' SQL is a change of its own", () => {});
   const { s, remake } = app(db, a.sql, {
     root,
+    secret,
     signIn,
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,
@@ -128,7 +135,8 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
   const {
     port = Number(process.env.PORT ?? 3433),
     root,
-    store = folder(process.env.FILES ?? `${defaultDir()}/files`),
+    secret,
+    store = defaultStore(),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
     undo = true,
@@ -141,6 +149,7 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
   const composed = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
   const started = await snapshotApp(objects, composed, {
     root,
+    secret,
     signIn,
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,

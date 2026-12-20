@@ -18,7 +18,7 @@ what it does in words, and what it makes public, for the person who approves it.
 - `code`: the app as it stands, what every page is rendered with: its live SQL, web components and styles, each by its
   name, a thing of its kind (`a-migration` holds an assembly's SQL — both `*.migration.sql` and `*.sql` — `a-component`,
   `a-style`: its key is its name; `code`). The plan its web components run by (`a-plan`: `scripts`, each name in its
-  place, and `version`). And the database's tables, as SQLite keeps them (`a-table`: `sql`). Read it before you write.
+  place, and `version`). And the database's tables, as the database keeps them (`a-table`: `sql`). Read it before you write.
 - `assemblies`: every assembly not yet live, whoever's (`an-assembly`: `says`, `by`, `via` the agent that wrote it,
   `draft`, `tested`, `fails` — `0` passed, `1` failed, `null` pending — `mine`, `code`, its SQL, web components and
   styles by name as a JSON object, `against` and `version`, the app's version when it was written and now, `changed`,

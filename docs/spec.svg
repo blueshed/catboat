@@ -136,8 +136,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The query, again</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="646.8" y="582" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todo 304</text>
+<text class="slug" x="680" y="591">query-again</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -222,7 +221,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="781">4 · The frame</text>
 <text class="xf" x="936" y="803">CSP srcdoc iframe · viewer copy</text>
 <text class="xf" x="936" y="818">postMessage relay · records seen</text>
-<text class="slug" x="936" y="845">frame</text>
+<rect class="todo-bg" x="902.8" y="836" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="936" y="845">todo 323</text>
 </g>
 <g class="note"><rect x="1088" y="760" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="782">Agent in Preview</text>

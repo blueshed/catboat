@@ -1,6 +1,6 @@
 ---
 name: catboat
-description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
+description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite or PostgreSQL views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server (SQLite, GCS snapshots, or PostgreSQL via `catboat/postgres`), the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
 ---
 
 # Building an app on catboat
@@ -64,10 +64,12 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
 - **[Elements: a thing rendered](reference/elements.md)** (7): `Thing`, `render`, fields to element, inputs, asking
   first.
 - **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, previewing
-  and approving.
+  and approving, running blank on PostgreSQL, and migrating from SQLite.
+- **[PostgreSQL in CatBoat](reference/postgres.md)** (2, 3): tables, views, `jsonb`, `plpgsql` `INSTEAD OF` triggers,
+  `P0001` refusals, and SQLite → PostgreSQL translation (also served to Blank's MCP endpoint on PostgreSQL as `postgres`).
 - **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): nested things, a move and an
   event, what is said once, a phone.
 
-Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the query,
-writes, elements, page and patterns references by name (`modelling`, `query`…): write them for a reader who has only
-the MCP endpoint.
+Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions` (plus `src/assemblies.pg.md` on PostgreSQL), and
+the `modelling-catboat` skill and the query, writes, elements, page, patterns (and `postgres` on PostgreSQL) references
+by name (`modelling`, `query`…): write them for a reader who has only the MCP endpoint.

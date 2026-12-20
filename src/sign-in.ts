@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { BunRequest } from "bun";
 
 import { type Provider, secure } from "./catboat.ts";
-import { type DocStore, sqliteAuth } from "./store.ts";
+import { type DocStore, isSqliteDocStore, sqliteAuth } from "./store.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
  * (Google's `sub`), never an email address. */
@@ -60,9 +60,9 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
   const touchGrainMs = idleMs > 0 ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => console.error("failed to mark account mode:", e));
   let notify: (() => void) | undefined;
-  const active = (session: string) => {
+  const active = (session: string, tx?: unknown) => {
     const now = Date.now();
-    return auth.findSession(hash(session), now - maxAgeMs, idleMs ? now - idleMs : -1);
+    return auth.findSession(hash(session), now - maxAgeMs, idleMs ? now - idleMs : -1, tx);
   };
   const set = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
@@ -80,7 +80,8 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
     if (![issuer, subject].every((s) => typeof s === "string" && s.trim()))
       return new Response("The sign-in named no account.", { status: 403 });
     const who =
-      auth.findAccount(issuer, subject) ?? (await auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
+      (await auth.findAccount(issuer, subject)) ??
+      (await auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
     if (who == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
     const prev = req.cookies.get("session");
@@ -105,9 +106,19 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
   const routes = signIn.routes(signedIn);
   if (typeof routes?.["/sign-in"] !== "function")
     throw new Error("A sign-in begins at /sign-in, and this one has no such route");
+  const isSync = direct || isSqliteDocStore(source);
   return {
     cookie: "session",
-    who: (session) => active(session)?.member ?? null,
+    who: isSync
+      ? (session) => (active(session) as { member: number; sid: string } | null)?.member ?? null
+      : () => {
+          throw new Error("use whoAsync() on an async store");
+        },
+    ...(isSync
+      ? {}
+      : {
+          whoAsync: async (session: string, tx?: unknown) => (await active(session, tx))?.member ?? null,
+        }),
     touch: (session) => {
       const now = Date.now();
       return auth.touchSession(hash(session), now, now - touchGrainMs);
@@ -122,14 +133,15 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */
-      "/in/:link"(req: BunRequest) {
-        if (!auth.checkInvite(req.params.link!)) return new Response("That link opens nothing.", { status: 401 });
+      async "/in/:link"(req: BunRequest) {
+        if (!(await auth.checkInvite(req.params.link!)))
+          return new Response("That link opens nothing.", { status: 401 });
         set(req, "invited", req.params.link!, HOUR);
         return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });
       },
       /** `/session`: the current browser's public session id (`a-session` key in `members`, todo 213). */
-      "/session"(req: BunRequest) {
-        const found = active(req.cookies.get("session") ?? "");
+      async "/session"(req: BunRequest) {
+        const found = await active(req.cookies.get("session") ?? "");
         if (!found) return new Response("Sign in to come in.", { status: 401 });
         return Response.json({ sid: found.sid }, { headers: { "cache-control": "no-store" } });
       },

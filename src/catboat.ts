@@ -13,9 +13,13 @@ import { FencedError } from "./snapshot.ts";
 import {
   ANYONE,
   type Around,
+  asyncHooks,
   both,
+  type DocStore,
+  type DocViewPart,
   first,
   isLocalDocStore,
+  isSqliteDocStore,
   listIn,
   localHooks,
   No,
@@ -24,7 +28,6 @@ import {
   refusal,
   RevokedError,
   snapshotHooks,
-  type SqliteDocStore,
   sqliteDocStore,
   Unchanged,
   validateWrite,
@@ -45,6 +48,8 @@ export type Provider = {
   cookie: string;
   /** Whose a session is now, or null to refuse it. Asked with the value as the browser sends it. */
   who(session: string): Who | null;
+  /** Async session lookup on async `DocStore` backends (`tx` reuses an open transaction so writes never nest pool checkouts). */
+  whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
   /** A browser signs out: the session ends, and may wait to. Its pages are closed by catboat whatever this does;
    * without it, the session still opens what it did for whoever holds its value. */
   out?(session: string): void | Promise<void>;
@@ -83,7 +88,7 @@ export type Catboat = ReturnType<typeof catboat>;
 /** A part that hears a page's messages (`hear`): each, read, and whose page it is, before catboat does anything
  * with it; answering true, it was the part's own, and catboat does no more. It hears a page go too. */
 export type Hearer = {
-  message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean;
+  message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean | Promise<boolean>;
   close: (ws: Socket) => void;
 };
 
@@ -137,7 +142,7 @@ export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean)
  * `catboat(db)` has the same. A provider takes the place of the `link` view for people alone. When `relay` is
  * supplied, it replaces `server.publish` for every published change (used by Preview copies). */
 export function catboat(
-  source: Database | SqliteDocStore,
+  source: Database | DocStore,
   secret?: string,
   provider?: Provider,
   relay?: (change: Told) => void,
@@ -145,12 +150,18 @@ export function catboat(
 ) {
   const allowGuests = options.guestLinks ?? envFlag("GUEST_LINKS");
   const allowPublicFiles = options.publicFiles ?? envFlag("PUBLIC_FILES");
-  const store = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
+  const store: DocStore = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
   const hooks = isLocalDocStore(store) ? localHooks(store) : undefined;
   const snapHooks = snapshotHooks(store);
-  if (!hooks && !snapHooks) throw new Error("catboat() takes a store made by sqliteDocStore() or snapshotDocStore()");
-  const db = () => store.db;
-  const isUnavailable = () => (options.unavailable?.() ?? false) || (store.fenced ?? false);
+  const pg = asyncHooks(store);
+  if (!hooks && !snapHooks && !pg)
+    throw new Error("catboat() takes a store made by sqliteDocStore(), snapshotDocStore(), or openPostgresDocStore()");
+  const sqliteStore = isSqliteDocStore(store) ? store : undefined;
+  const db = () => {
+    if (!sqliteStore) throw new Error("this DocStore has no SQLite Database handle");
+    return sqliteStore.db;
+  };
+  const isUnavailable = () => (options.unavailable?.() ?? false) || (sqliteStore?.fenced ?? false);
   const FENCED = [1001, "Store lease lost: reconnect."] as const;
   const toInv = (tables: string[]): Invalidation => ({
     whole: tables.includes("*"),
@@ -160,7 +171,13 @@ export function catboat(
   // a cookie no browser keeps would sign nobody in, unseen: Bun's own cookie says so at the start
   if (provider) {
     new Bun.Cookie(provider.cookie, "");
-    provider.attach?.(() => void stored(() => tell()));
+    provider.attach?.(() => {
+      if (pg) queueTell({ whole: true, blind: false, tables: [] });
+      else stored(() => tell());
+    });
+  } else if (pg) {
+    if (pg.hasAccountMode) throw new Error("This store uses accounts (AUTH): refusing to start in link mode");
+    if (!pg.hasValidLink) throw new Error(`"link" does not have the columns catboat expects (token, who, agent)`);
   } else {
     refuseLinkModeOnAccountStore(db(), false);
     const cols = new Set(
@@ -172,8 +189,8 @@ export function catboat(
     if (["token", "who", "agent"].some((c) => !cols.has(c)))
       throw new Error(`"link" does not have the columns catboat expects (token, who, agent)`);
   }
-  const seal = (link: string | null) => seals(db(), secret).seal(link);
-  const unseal = (kept: string | null) => seals(db(), secret).unseal(kept);
+  const seal = (link: string | null) => (pg ? pg.seal(link) : seals(db(), secret).seal(link));
+  const unseal = (kept: string | null) => (pg ? pg.unseal(kept) : seals(db(), secret).unseal(kept));
   const hasTable = (name: string) =>
     db().query(`select 1 from sqlite_master where type in ('table', 'view') and name = ?`).get(name) != null;
   /** Resolve a guest link under a provider, refusing member, numeric-coercible, agent, and `catboat_link` tokens. */
@@ -191,7 +208,7 @@ export function catboat(
   let hasGuest = false;
   // who has a live page open right now: `members.sql` creates `catboat_present`, and catboat clears it at start
   // (or inside `snapshotApp`'s startup commit) and updates it on first socket open and last close
-  const presence = hasTable("catboat_present");
+  const presence = pg ? pg.presence : hasTable("catboat_present");
   if (presence && hooks) db().run(`delete from catboat_present`);
   // each doc someone has open (by how many pages), and its rev, live in memory (`opened`)
   const askingReady = new WeakSet<Database>();
@@ -318,20 +335,42 @@ export function catboat(
     seen.set(h, g);
     return g;
   }
-  /** One person's one doc, whole, as its view orders it (asked so, the view reads only what is theirs; or as `texts`
-   * says it): each part, its text as `delta` reads it, and its rev. */
-  function whole(who: Who, doc: string, texts?: Map<number, string>, seen = new Map<bigint, Got>()) {
-    const view = viewOf(doc);
-    const n = partsOf(view).length;
-    texts ??= n ? ask(view, [...Array(n).keys()], [{ who, doc }]).get(at(who, doc)) : undefined;
+  /** Build one whole doc from part JSON texts (shared by sync SQLite and async backends). */
+  function buildWhole(n: number, isSorted: boolean, texts: Map<number, string> | undefined, seen: Map<bigint, Got>) {
     const gots = Array.from({ length: n }, (_, i) => got(texts?.get(i) ?? "[]", seen));
     // where the view says each thing's place, the doc is in that order
     const rows = gots.flatMap((g) => g.rows);
-    if (sorted(view)) rows.sort((a, b) => first(a.sort, b.sort));
+    if (isSorted) rows.sort((a, b) => first(a.sort, b.sort));
     const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
     const parts = gots.map((g) => g.part);
     const mayHold = rows.some((r) => hasRef(r.fields));
     return { gots, parts, things, rev: revOf(parts), mayHold };
+  }
+  /** One person's one doc, whole, as its view orders it (asked so, the view reads only what is theirs; or as `texts`
+   * says it): each part, its text as `delta` reads it, and its rev. */
+  function whole(who: Who, doc: string, texts?: Map<number, string>, seen = new Map<bigint, Got>()) {
+    const view = viewOf(doc);
+    const parts = partsOf(view);
+    texts ??= parts.length ? ask(view, [...parts.keys()], [{ who, doc }]).get(at(who, doc)) : undefined;
+    return buildWhole(parts.length, !!parts[0]?.sort, texts, seen);
+  }
+  const partCounts = new Map<string, number>();
+  const partsAsync = async (view: string): Promise<DocViewPart[]> => {
+    const parts = /^doc_[a-z][a-z0-9_]*$/.test(view) ? await pg!.partsOf(view) : [];
+    partCounts.set(view, parts.length);
+    return parts;
+  };
+  async function wholeAsync(
+    who: Who,
+    doc: string,
+    texts?: Map<number, string>,
+    seen = new Map<bigint, Got>(),
+    tx?: unknown,
+  ) {
+    const view = viewOf(doc);
+    const parts = await partsAsync(view);
+    texts ??= parts.length ? (await pg!.ask(view, [...parts.keys()], [{ who, doc }], tx)).get(at(who, doc)) : undefined;
+    return buildWhole(parts.length, !!parts[0]?.sort, texts, seen);
   }
   // a thing, and what it holds inside it (`attrs`); a kind that isn't an element's makes none
   const tag = ({ kind, key, fields }: Thing): string => {
@@ -387,9 +426,26 @@ export function catboat(
     }
     return me;
   };
+  const whoseAsync = async (kept: string, agent = false, tx?: unknown): Promise<Who | null> => {
+    if (!pg) return whose(kept, agent);
+    if (provider && !agent) {
+      const session = unseal(kept);
+      if (!session) return null;
+      try {
+        const me = provider.whoAsync ? await provider.whoAsync(session, tx) : provider.who(session);
+        return me === ANYONE ? null : me;
+      } catch {
+        console.error(FAILED);
+        return null;
+      }
+    }
+    return pg.who(kept, agent, allowGuests, tx);
+  };
 
   /** Whose link this is, or null: a person's own opens a page, one made for an agent opens the door. */
   const who = (link: string | null | undefined, agent = false) => whose(seal(link ?? "")!, agent);
+  const whoAsync = (link: string | null | undefined, agent = false, tx?: unknown) =>
+    whoseAsync(seal(link ?? "")!, agent, tx);
 
   /** Resolve a request's identity, allowing guest `?link=` alongside a provider when enabled (todo 209). */
   const resolve = (req: BunRequest, guest: boolean) => {
@@ -410,11 +466,35 @@ export function catboat(
     const kept = seal(token)!;
     return { me: whose(kept), token, kept, isGuest: false };
   };
+  const resolveAsync = async (req: BunRequest, guest: boolean) => {
+    if (!pg) return resolve(req, guest);
+    if (provider) {
+      if (guest && allowGuests) {
+        const link = new URL(req.url).searchParams.get("link");
+        if (link) {
+          const kept = seal(link)!;
+          const me = await pg.guestWhose(kept);
+          if (me != null) return { me, token: link, kept, isGuest: true };
+        }
+      }
+      const token = req.cookies.get(provider.cookie) ?? "";
+      const kept = seal(token)!;
+      return { me: await whoseAsync(kept), token, kept, isGuest: false };
+    }
+    const token = linkOf(req, guest && allowGuests) ?? "";
+    const kept = seal(token)!;
+    return { me: await whoseAsync(kept), token, kept, isGuest: false };
+  };
 
   /** A session can only keep the page it opened for the same person. */
   const current = (ws: Socket) => {
     const me = ws.data.guest ? guestWhose(ws.data.link) : whose(ws.data.link);
     return provider && me !== ws.data.who ? null : me;
+  };
+  const currentAsync = async (ws: Socket, tx?: unknown) => {
+    if (!pg) return current(ws);
+    const me = ws.data.guest ? await pg.guestWhose(ws.data.link, tx) : await whoseAsync(ws.data.link, false, tx);
+    return provider && String(me) !== String(ws.data.who) ? null : me;
   };
 
   /** Only a page let in by link can follow a replacement link. */
@@ -426,15 +506,14 @@ export function catboat(
           .get(...both(w));
 
   /** Each thing's place in a doc, then and now, where its view says them. */
-  const sorted = (view: string) => !!partsOf(view)[0]?.sort;
   const placesOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...(p.places ?? [])]));
-  const places = (view: string, then: Had[], now: Had[]) =>
-    sorted(view) ? ([placesOf(then), placesOf(now)] as const) : undefined;
+  const places = (isSorted: boolean, then: Had[], now: Had[]) =>
+    isSorted ? ([placesOf(then), placesOf(now)] as const) : undefined;
   /** A doc's things by name, in its order: as its parts say them, or, where its view says each thing's place, by
    * that (each part's order kept among things in one place). */
-  const placed = (view: string, parts: Had[]) => {
+  const placed = (isSorted: boolean, parts: Had[]) => {
     const names = parts.flatMap((p) => [...p.kept.keys()]);
-    if (!sorted(view)) return names;
+    if (!isSorted) return names;
     const there = placesOf(parts);
     return names.sort((a, b) => first(there.get(a), there.get(b)));
   };
@@ -490,7 +569,8 @@ export function catboat(
   const stamps = new Map<string, number[]>();
   // and one whose view has been remade with more parts or fewer, or none (review 025)
   const behind = (o: Open) =>
-    (stamps.get(o.view) ?? []).some((g) => g > o.gen) || o.parts.length !== partsOf(o.view).length;
+    (stamps.get(o.view) ?? []).some((g) => g > o.gen) ||
+    o.parts.length !== (pg ? (partCounts.get(o.view) ?? o.parts.length) : partsOf(o.view).length);
   /** How many docs, past the writer's own, are told before a write is answered; more behind than that are told after,
    * a view at a time (`drain`), and a doc behind on many writes is asked once. */
   const AT_ONCE = 32;
@@ -620,33 +700,29 @@ export function catboat(
       }
       return told;
     })();
-  /** One view's docs, asked again inside `again`'s transaction so one that fails takes back what it kept of them. */
-  const viewAgain = (view: string, docs: Open[], told: Told[]) => {
-    // a part's text read once, however many docs say it; and a doc that read as another did, before and now, is
-    // told as it was: one list shared by many is worked out once
+  const applyDirty = (
+    docs: Open[],
+    partCount: number,
+    isSorted: boolean,
+    dirty: number[],
+    asked: Map<string, Map<number, string>>,
+    told: Told[],
+  ) => {
     const { seen, worked } = reading;
-    // what is kept of a doc now, and what is told of it, the last saying its rev
-    const tell = (o: Open, news: Said[], parts: Had[]) => {
+    const emit = (o: Open, news: Said[], parts: Had[]) => {
       o.parts = parts;
       const now = revOf(parts);
       if (now === o.rev) return;
       o.rev = now;
       news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
     };
-    const parts = partsOf(view);
-    const stamp = stamps.get(view)!;
-    const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
-    for (const o of docs) o.gen = gen;
-    const asked = ask(view, dirty, docs);
-    // where a thing holds another, or the view's parts have changed, the doc is asked whole
     const wholly: Open[] = [];
     for (const o of docs) {
-      if (o.parts.length !== parts.length) {
+      if (o.parts.length !== partCount) {
         wholly.push(o);
         continue;
       }
       const texts = asked.get(at(o.who, o.doc));
-      // a part that reads as it did is known so by its text's hash, and read no further
       const now = new Map<number, Got>();
       for (const i of dirty) {
         const text = texts?.get(i) ?? "[]";
@@ -666,35 +742,93 @@ export function catboat(
         const is = new Map(moved.flatMap((i) => [...now.get(i)!.things]));
         worked.set(
           both,
-          plain(was, is, () => placed(o.view, next), places(o.view, o.parts, next)),
+          plain(was, is, () => placed(isSorted, next), places(isSorted, o.parts, next)),
         );
       }
-      tell(o, worked.get(both)!, next);
+      emit(o, worked.get(both)!, next);
     }
-    if (!wholly.length) return;
-    const all = ask(view, [...parts.keys()], wholly);
+    return { wholly, emit };
+  };
+  const applyWholly = (
+    wholly: Open[],
+    partCount: number,
+    isSorted: boolean,
+    all: Map<string, Map<number, string>>,
+    emit: (o: Open, news: Said[], parts: Had[]) => void,
+  ) => {
+    const { seen } = reading;
     for (const o of wholly) {
-      const now = whole(o.who, o.doc, all.get(at(o.who, o.doc)) ?? new Map(), seen);
+      const now = buildWhole(partCount, isSorted, all.get(at(o.who, o.doc)) ?? new Map(), seen);
       const top = tops(now.things, o.doc);
       if (o.kept || top.nested || now.mayHold) {
-        // a doc that held another (or may hold one), kept as `delta` keeps it; one that didn't, kept by its names alone
         const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
-        const p = places(o.view, o.parts, now.parts);
+        const p = places(isSorted, o.parts, now.parts);
         const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)), o.doc);
         o.kept = kept.top || now.mayHold ? kept : undefined;
-        tell(o, news, now.parts);
+        emit(o, news, now.parts);
         continue;
       }
       const is = new Map<string, [bigint, Row]>();
       for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
       const was = new Map(o.parts.flatMap((p) => [...p.kept]));
-      tell(
+      emit(
         o,
-        plain(was, is, () => placed(o.view, now.parts), places(o.view, o.parts, now.parts)),
+        plain(was, is, () => placed(isSorted, now.parts), places(isSorted, o.parts, now.parts)),
         now.parts,
       );
     }
   };
+  /** One view's docs, asked again inside `again`'s transaction so one that fails takes back what it kept of them. */
+  const viewAgain = (view: string, docs: Open[], told: Told[]) => {
+    const parts = partsOf(view);
+    const stamp = stamps.get(view)!;
+    const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
+    for (const o of docs) o.gen = gen;
+    const asked = ask(view, dirty, docs);
+    const isSorted = !!parts[0]?.sort;
+    const { wholly, emit } = applyDirty(docs, parts.length, isSorted, dirty, asked, told);
+    if (!wholly.length) return;
+    applyWholly(wholly, parts.length, isSorted, ask(view, [...parts.keys()], wholly), emit);
+  };
+  const viewAgainAsync = async (view: string, docs: Open[], told: Told[], tx: unknown) => {
+    const parts = await partsAsync(view);
+    const stamp = stamps.get(view) ?? [];
+    const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
+    for (const o of docs) o.gen = gen;
+    const asked = await pg!.ask(view, dirty, docs, tx);
+    const isSorted = !!parts[0]?.sort;
+    const { wholly, emit } = applyDirty(docs, parts.length, isSorted, dirty, asked, told);
+    if (!wholly.length) return;
+    applyWholly(wholly, parts.length, isSorted, await pg!.ask(view, [...parts.keys()], wholly, tx), emit);
+  };
+  const againAsync = (late: Open[]) =>
+    pg!.snapshot(async (isolate) => {
+      const told: Told[] = [];
+      if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+      for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
+        const back = asNow(docs);
+        const n = told.length;
+        try {
+          await isolate((tx) => viewAgainAsync(view, docs, told, tx));
+        } catch (e) {
+          back();
+          told.length = n;
+          failed.set(view, gen);
+          console.error(`${view} couldn't be asked:`, (e as Error).message);
+        }
+      }
+      return told;
+    });
+  async function deliverAsync(late: Open[]) {
+    if (!late.length) return [];
+    const back = asNow(late);
+    try {
+      return publish(await againAsync(late));
+    } catch (e) {
+      back();
+      throw e;
+    }
+  }
 
   /** Whether a page's link opens nothing now. One whose check fails (the app's link view, as it might be) is closed
    * to come back, not refused, so it is told nothing its link may no longer open, and the other pages are checked
@@ -758,13 +892,100 @@ export function catboat(
     }
     return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer, merged);
   }
+  async function checkPagesAsync(by?: Socket, inv?: Invalidation) {
+    if (!pages.size) return;
+    if (inv && !inv.whole && !(await pg!.authTouched(inv))) return;
+    const active = [...pages];
+    try {
+      await pg!.read(async (tx) => {
+        for (const ws of active) {
+          if (!pages.has(ws)) continue;
+          let ok: boolean;
+          try {
+            ok = (await currentAsync(ws, tx)) != null;
+          } catch (e) {
+            console.error("a page couldn't be checked:", (e as Error).message);
+            ws.close(...UNCHECKED);
+            continue;
+          }
+          if (ok) continue;
+          const mine = ws === by && !provider ? await pg!.ownToken(ws.data.who, tx) : null;
+          if (mine) ws.data.link = mine;
+          else ws.close(...SHUT);
+        }
+      });
+    } catch (e) {
+      console.error("a page couldn't be checked:", (e as Error).message);
+      for (const ws of active) if (pages.has(ws)) ws.close(...UNCHECKED);
+    }
+  }
+  async function markAsync(inv: Invalidation) {
+    if (inv.whole) pg!.invalidateParts();
+    gen++;
+    for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
+      const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
+      const parts = await partsAsync(view);
+      stamp.length = Math.min(stamp.length, parts.length);
+      for (const [i, p] of parts.entries())
+        if (inv.whole || (inv.clock && p.clock) || p.reads == null || [...p.reads].some((t) => inv.tables.includes(t)))
+          stamp[i] = gen;
+    }
+  }
+  let tellTail: Promise<unknown> = Promise.resolve();
+  let coalesced: Invalidation | undefined;
+  let tellPending = false;
+  function mergeInv(a: Invalidation, b: Invalidation): Invalidation {
+    return {
+      whole: a.whole || b.whole,
+      blind: a.blind || b.blind,
+      clock: a.clock || b.clock,
+      tables: a.whole || b.whole ? [] : [...new Set([...a.tables, ...b.tables])],
+    };
+  }
+  function tellAsync(opts: { writer?: Who; by?: Socket; inv?: Invalidation; late?: Open[] } = {}): Promise<Told[]> {
+    const run = async () => {
+      if (isUnavailable()) return [];
+      if (opts.late) {
+        await checkPagesAsync(opts.by);
+        return deliverAsync(opts.late.filter((o) => opened.get(at(o.who, o.doc)) === o));
+      }
+      const inv = opts.inv ?? { whole: true, blind: false, tables: [] };
+      await checkPagesAsync(opts.by, inv);
+      await markAsync(inv);
+      const all = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
+      const mine = all.filter((o) => opts.writer != null && String(o.who) === String(opts.writer));
+      const others = all.filter((o) => !mine.includes(o));
+      const told = await deliverAsync(mine);
+      told.push(...(await deliverAsync(others)));
+      return told;
+    };
+    const next = tellTail.then(run, run);
+    tellTail = next.catch((e: unknown) => {
+      console.error("what changed couldn't be told:", (e as Error).message);
+    });
+    return next;
+  }
+  function queueTell(inv: Invalidation) {
+    coalesced = coalesced ? mergeInv(coalesced, inv) : inv;
+    if (tellPending) return;
+    tellPending = true;
+    queueMicrotask(() => {
+      const next = coalesced;
+      coalesced = undefined;
+      tellPending = false;
+      if (next) void Promise.allSettled([tellAsync({ inv: next })]);
+    });
+  }
   const snapWatcher = (tables: string[]) => {
     stored(() => tell({ inv: toInv(tables) }));
   };
+  const pgWatcher = (tables: string[]) => queueTell(toInv(tables));
+  let unwatchPg: (() => void) | undefined;
   if (hooks)
     hooks.watchDetail((inv) => {
       if (!ownWrite) stored(() => tell({ inv }));
     });
+  else if (pg) unwatchPg = pg.watch(pgWatcher, () => queueTell({ whole: true, blind: false, tables: [] }));
   else store.watch(snapWatcher);
   const closeAll = (code: number = FENCED[0], reason: string = FENCED[1]) => {
     for (const ws of [...pages]) ws.close(code, reason);
@@ -794,6 +1015,10 @@ export function catboat(
       // and what couldn't be told is asked again (`owed`)
       const due = clock || owed;
       owed = false;
+      if (pg) {
+        if (due) queueTell({ whole: false, blind: false, clock, tables: [] });
+        return;
+      }
       const run = () => {
         if (since) return (due || since.others()) && tell();
         if (due) return tell({ inv: { whole: false, blind: false, clock: true, tables: [] } });
@@ -869,11 +1094,58 @@ export function catboat(
     return { top, rev: now.rev };
   }
 
+  /** Async open a doc for someone (used on Postgres / async `DocStore`, and delegates to `join()` on SQLite). */
+  async function joinAsync(as: Who, doc: string, ws?: Socket) {
+    if (!pg) return join(as, doc, ws);
+    const me = both(as)[0];
+    if (ws && !pages.has(ws)) return;
+    // Flush any queued invalidation or lagging open entry before overwriting `opened` (reviews 025, 039).
+    if (coalesced) {
+      const next = coalesced;
+      coalesced = undefined;
+      await tellAsync({ inv: next });
+    }
+    if (ws && !pages.has(ws)) return;
+    const was = opened.get(at(me, doc));
+    if (was && behind(was)) {
+      await tellAsync({ late: [was] });
+      if (ws && !pages.has(ws)) return;
+    }
+    const fill = filled.get(at(me, doc));
+    filled.delete(at(me, doc));
+    let g = gen;
+    let now = fill?.gen === g ? fill.now : await wholeAsync(me, doc);
+    for (let tries = 0; tries < 4 && gen !== g; tries++) {
+      if (ws && !pages.has(ws)) return;
+      g = gen;
+      now = await wholeAsync(me, doc);
+    }
+    if (ws && !pages.has(ws)) return;
+    const top = tops(now.things, doc);
+    const again = opened.get(at(me, doc));
+    const n = (again?.n ?? 0) + 1;
+    opened.set(at(me, doc), {
+      who: me,
+      doc,
+      view: viewOf(doc),
+      parts: now.parts,
+      rev: now.rev,
+      kept: top.nested || now.mayHold ? keep(top) : undefined,
+      gen: g,
+      n,
+    });
+    ticks();
+    return { top, rev: now.rev };
+  }
+
   /** Open a doc: what's in it now, and from here on its changes are told. */
   const open = (me: Who, doc: string) => join(me, doc)!.top;
+  const openAsync = async (me: Who, doc: string) => (await joinAsync(me, doc))!.top;
 
   /** What's in a doc now, read once: its changes aren't told, and nothing is kept of it. */
   const read = (me: Who, doc: string) => tops(whole(me, doc).things, doc);
+  const readAsync = async (me: Who, doc: string) =>
+    pg ? tops((await wholeAsync(me, doc)).things, doc) : read(me, doc);
 
   function close(as: Who, docs: string[]) {
     const me = both(as)[0];
@@ -919,23 +1191,45 @@ export function catboat(
     return said;
   }
 
-  /** Async write through a doc (commit-before-publish on `SnapshotStore`; sync underneath on `LocalDocStore`). */
-  async function writeAsync(me: Who, msg: Write, by?: Socket, authorize?: () => boolean): Promise<Told[]> {
+  /** Async write through a doc (commit-before-publish on `SnapshotStore` and `PostgresDocStore`; sync underneath on `LocalDocStore`). */
+  async function writeAsync(
+    me: Who,
+    msg: Write,
+    by?: Socket,
+    authorize?: (tx?: unknown) => boolean | Promise<boolean>,
+  ): Promise<Told[]> {
     if (hooks) return write(me, msg, by);
     validateWrite(msg);
     let said: Told[] = [];
     let result: Awaited<ReturnType<NonNullable<typeof snapHooks>["writeAsync"]>>;
-    const check = by ? () => current(by) === me : authorize;
     try {
-      result = await snapHooks!.writeAsync(
-        me,
-        msg,
-        (flushed) => {
-          stored(() => (said = tell({ writer: me, by, inv: toInv(flushed) })));
-        },
-        snapWatcher,
-        check,
-      );
+      if (pg) {
+        const check = by
+          ? async (tx: unknown) => String(await currentAsync(by, tx)) === String(me)
+          : authorize
+            ? async (tx: unknown) => Boolean(await authorize(tx))
+            : undefined;
+        result = await pg.writeAsync(
+          me,
+          msg,
+          async (flushed) => {
+            said = await tellAsync({ writer: me, by, inv: toInv(flushed) });
+          },
+          pgWatcher,
+          check,
+        );
+      } else {
+        const check = by ? () => current(by) === me : authorize ? () => Boolean(authorize()) : undefined;
+        result = await snapHooks!.writeAsync(
+          me,
+          msg,
+          (flushed) => {
+            stored(() => (said = tell({ writer: me, by, inv: toInv(flushed) })));
+          },
+          snapWatcher,
+          check,
+        );
+      }
     } catch (e) {
       if (e instanceof FencedError || e instanceof RevokedError) throw e;
       throw new Error(refusal(e), { cause: e });
@@ -960,20 +1254,32 @@ export function catboat(
 
   /** Upgrade a page's socket, from this site's own pages alone. One that isn't let in is told so by its socket,
    * closed with 4401 and the words for why. A guest socket takes `?link=…` first, and the cookie with none. */
+  const finishUpgrade = (
+    req: BunRequest,
+    s: Server<Socket["data"]>,
+    { me, token, kept, isGuest }: ReturnType<typeof resolve>,
+  ) => {
+    const no = me != null ? undefined : token || provider ? SHUT[1] : "You need your link to come in.";
+    if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
+      return new Response(null, { status: 400 });
+  };
   const upgrade = (guest: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => {
     server = s;
     if (isUnavailable()) return unavailableResponse();
     if (!here(req)) return new Response("not from here", { status: 403 });
+    if (pg) {
+      return resolveAsync(req, guest).then(
+        (resolved) => finishUpgrade(req, s, resolved),
+        (e: unknown) => orUnavailable(e),
+      );
+    }
     let resolved: ReturnType<typeof resolve>;
     try {
       resolved = resolve(req, guest);
     } catch (e) {
       return orUnavailable(e);
     }
-    const { me, token, kept, isGuest } = resolved;
-    const no = me != null ? undefined : token || provider ? SHUT[1] : "You need your link to come in.";
-    if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
-      return new Response(null, { status: 400 });
+    return finishUpgrade(req, s, resolved);
   };
 
   /** Routes for one page to spread into `Bun.serve({ routes })`: its shell bundle, the filled page at `path`
@@ -996,32 +1302,49 @@ export function catboat(
     const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
       if (isUnavailable()) return unavailableResponse();
       try {
-        const { me, token, isGuest } = resolve(req, guest);
+        const { me, token, isGuest } = await resolveAsync(req, guest);
         if (me == null && !guest && hasSignIn)
           return new Response(null, { status: 302, headers: { location: "/sign-in" } });
         if (me != null && token && !isGuest && provider?.touch) await provider.touch(token);
         const raw = await (fresh ? load(s) : kept(s)).catch((e: Error) => e);
         if (raw instanceof Error) return new Response(raw.message, { status: 503 });
+        const fillElement = (el: HTMLRewriterTypes.Element, now: ReturnType<typeof whole>, doc: string, g = gen) => {
+          const t = performance.now();
+          for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
+          filled.set(at(me!, doc), { gen: g, t, now });
+          el.setAttribute("rev", now.rev);
+          el.setInnerContent(tops(now.things, doc).map(tag).join(""), { html: true });
+        };
         const body =
           me == null && !guest
             ? raw
-            : new HTMLRewriter()
-                .on("catboat-doc", {
-                  element(el) {
-                    if (guest) el.setAttribute("guest", "");
-                    else if (hasSignIn) el.setAttribute("data-sign-in", "");
-                    if (me == null) return;
-                    const doc = el.getAttribute("doc");
-                    if (!doc) return;
-                    const now = whole(me, doc);
-                    const t = performance.now();
-                    for (const [k, f] of filled) if (t - f.t > 60_000) filled.delete(k);
-                    filled.set(at(me, doc), { gen, t, now });
-                    el.setAttribute("rev", now.rev);
-                    el.setInnerContent(tops(now.things, doc).map(tag).join(""), { html: true });
-                  },
-                })
-                .transform(raw);
+            : pg
+              ? await new HTMLRewriter()
+                  .on("catboat-doc", {
+                    async element(el) {
+                      if (guest) el.setAttribute("guest", "");
+                      else if (hasSignIn) el.setAttribute("data-sign-in", "");
+                      if (me == null) return;
+                      const doc = el.getAttribute("doc");
+                      if (!doc) return;
+                      const g = gen;
+                      fillElement(el, await wholeAsync(me, doc), doc, g);
+                    },
+                  })
+                  .transform(new Response(raw))
+                  .text()
+              : new HTMLRewriter()
+                  .on("catboat-doc", {
+                    element(el) {
+                      if (guest) el.setAttribute("guest", "");
+                      else if (hasSignIn) el.setAttribute("data-sign-in", "");
+                      if (me == null) return;
+                      const doc = el.getAttribute("doc");
+                      if (!doc) return;
+                      fillElement(el, whole(me, doc), doc);
+                    },
+                  })
+                  .transform(raw);
         const headers: Record<string, string> = {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
@@ -1055,15 +1378,101 @@ export function catboat(
         ]),
       )
     : undefined;
+  const parseJsonWs = (ws: Socket, text: string | Buffer): Record<string, unknown> | undefined => {
+    let m: Record<string, unknown> | undefined;
+    try {
+      m = JSON.parse(String(text)) as Record<string, unknown>;
+    } catch {
+      // malformed JSON is handled below as not a message
+    }
+    if (!m || typeof m !== "object" || Array.isArray(m)) {
+      ws.send(JSON.stringify({ no: "that isn't a message" }));
+      return undefined;
+    }
+    return m;
+  };
+  const closeWsDoc = (ws: Socket, m: Record<string, unknown>, me: Who): boolean => {
+    if (typeof m.close !== "string") return false;
+    const i = ws.data.docs.indexOf(m.close);
+    if (i >= 0) {
+      ws.data.docs.splice(i, 1);
+      if (!ws.data.docs.includes(m.close)) ws.unsubscribe(at(me, m.close));
+      close(me, [m.close]);
+    }
+    return true;
+  };
+  const parseWs = (ws: Socket, text: string | Buffer, me: Who): Record<string, unknown> | undefined => {
+    const m = parseJsonWs(ws, text);
+    if (!m) return undefined;
+    if (hearers.some((h) => h.message(ws, m, me) === true)) return undefined;
+    return closeWsDoc(ws, m, me) ? undefined : m;
+  };
+  const checkWsWrite = (m: Record<string, unknown>) => {
+    if (
+      "fields" in m === "patch" in m ||
+      Object.keys(m).some(
+        (k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "patch" && k !== "mark",
+      )
+    )
+      throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
+  };
+  const finishOpen = (ws: Socket, me: Who, doc: string, revSeen: unknown, joined: { top: Thing[]; rev: string }) => {
+    ws.data.docs.push(doc);
+    ws.subscribe(at(me, doc));
+    if (revSeen !== joined.rev) ws.send(JSON.stringify({ doc, rev: joined.rev, things: joined.top }));
+  };
+  const wsTails = new WeakMap<Socket, Promise<void>>();
+  const handleAsyncMessage = async (ws: Socket, text: string | Buffer) => {
+    if (isUnavailable() || !pages.has(ws)) return;
+    const me = await currentAsync(ws);
+    if (!pages.has(ws)) return;
+    if (me == null) return void ws.close(...SHUT);
+    const m = parseJsonWs(ws, text);
+    if (!m) return;
+    for (const h of hearers) if (await h.message(ws, m, me)) return;
+    if (!pages.has(ws) || closeWsDoc(ws, m, me)) return;
+    if (typeof m.open === "string") {
+      if (ws.data.docs.length >= OPEN)
+        return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
+      const joined = await joinAsync(me, m.open, ws);
+      if (joined && pages.has(ws)) finishOpen(ws, me, m.open, m.rev, joined);
+      return;
+    }
+    const mark = typeof m.mark === "number" ? m.mark : undefined;
+    try {
+      checkWsWrite(m);
+      await writeAsync(me, m as Write, ws);
+      if (mark !== undefined && pages.has(ws)) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
+    } catch (e) {
+      if (e instanceof RevokedError) return void ws.close(...SHUT);
+      if (pages.has(ws)) ws.send(JSON.stringify({ doc: m.doc, no: (e as Error).message, mark }));
+    }
+  };
+
+  const logFail = () => console.error(FAILED);
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
-    around: (f: Around) => store.around(f),
+    around: (f: Around) => {
+      if (!sqliteStore) throw new Error("around() requires a SQLite DocStore");
+      sqliteStore.around(f);
+    },
     /** Do something inside each write's transaction once rows are written (`catboat/trail`). */
-    recorded: (f: Recorded) => store.recorded(f),
+    recorded: (f: Recorded) => {
+      if (!sqliteStore) throw new Error("recorded() requires a SQLite DocStore");
+      sqliteStore.recorded(f);
+    },
     /** Hear each page's messages before catboat does, and each page go: an assembly tried is so. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what changed in the store outside a write: what is done after one, as an assembly tried. */
-    changed: () => void stored(() => tell()),
+    changed: () => {
+      if (pg) queueTell({ whole: true, blind: false, tables: [] });
+      else stored(() => tell());
+    },
+    /** Async `changed()` that awaits publishing all pending deltas (for Postgres / async stores). */
+    changedAsync: async () => {
+      if (pg) await tellAsync({ inv: { whole: true, blind: false, tables: [] } });
+      else stored(() => tell());
+    },
     /** How many open docs are behind what has been written: told after a write was answered, a view at a time. */
     behind: () => [...opened.values()].filter(behind).length,
     /** Snapshot of currently open docs, their refcounts, and last published revs. */
@@ -1072,32 +1481,61 @@ export function catboat(
     onStop: (fn: () => void | Promise<void>) => void stoppers.push(fn),
     /** Run and await registered shutdown callbacks once. */
     drain: async () => {
+      if (ticking) {
+        clearInterval(ticking);
+        ticking = undefined;
+      }
+      unwatchPg?.();
+      unwatchPg = undefined;
+      await tellTail;
       for (const fn of stoppers.splice(0)) await fn();
+      await pg?.close();
     },
     /** The store, for what keeps its own record in it beside the app's (`catboat/files`). Always read freshly. */
     get db() {
-      return store.db;
+      return db();
     },
-    /** The underlying `SqliteDocStore` (local SQLite or fenced snapshot). */
+    /** The underlying `DocStore` (local SQLite, fenced snapshot, or Postgres). */
     store,
     /** True when fenced or draining; HTTP routes answer `503` and WebSockets close with `1001`. */
     unavailable: isUnavailable,
     /** Close every open WebSocket immediately (used on lease loss and graceful shutdown; never `4401`). */
     closeAll,
     who,
+    whoAsync,
     /** Who a request comes in as, allowing guest `?link=` alongside a provider when enabled (`catboat/files`). */
     whoOf: (req: BunRequest, guest = false) => resolve(req, guest).me,
+    whoOfAsync: async (req: BunRequest, guest = false) => (await resolveAsync(req, guest)).me,
     /** Re-check a WebSocket's credential right now, answering its current `who` or `null` if revoked. */
     current,
+    currentAsync,
     /** Whether any page registered via `s.page(..., { guest: true })` accepts `?link=…` (`catboat/files` reads this). */
     guest: () => hasGuest && allowGuests,
     /** Whether `catboat/files` may serve `who = 'anyone'` files without auth (`PUBLIC_FILES`, todo 209). */
     publicFiles: () => allowPublicFiles,
     list,
+    listAsync: (me: Who) => (pg ? pg.list(me) : Promise.resolve(list(me))),
     holds,
+    holdsAsync: (me: Who, doc: string, value: string) =>
+      pg ? pg.holds(me, doc, value) : Promise.resolve(holds(me, doc, value)),
     called,
+    calledAsync: (me: Who, doc: string, value: string) =>
+      pg ? pg.called(me, doc, value) : Promise.resolve(called(me, doc, value)),
+    hasViewAsync: (doc: string) => (pg ? pg.hasView(doc) : Promise.resolve(viewFor(doc) != null)),
+    hasAssembliesForAsync: (me: Who) =>
+      pg
+        ? pg.hasAssembliesFor(me)
+        : Promise.resolve(
+            hasTable("doc_assemblies") &&
+              hasTable("asks") &&
+              db()
+                .query(`select 1 from asks where who in (?, ?)`)
+                .get(...both(me)) != null,
+          ),
     read,
+    readAsync,
     open,
+    openAsync,
     close,
     write,
     writeAsync,
@@ -1111,15 +1549,20 @@ export function catboat(
        * signs nobody in, unless its routes say what one does (`catboat/sign-in`: an invitation). */
       "/in/:link"(req: BunRequest<"/in/:link">) {
         if (isUnavailable()) return unavailableResponse();
-        if (provider || who(req.params.link) == null) return new Response(SHUT[1], { status: 401 });
-        req.cookies.set("link", req.params.link, {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: secure(req),
-          maxAge: 31536000,
-          path: "/",
-        });
-        return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
+        const finish = (ok: boolean) => {
+          if (!ok) return new Response(SHUT[1], { status: 401 });
+          req.cookies.set("link", req.params.link, {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: secure(req),
+            maxAge: 31536000,
+            path: "/",
+          });
+          return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
+        };
+        if (provider) return finish(false);
+        if (pg) return whoAsync(req.params.link).then((me) => finish(me != null));
+        return finish(who(req.params.link) != null);
       },
       ...providerRoutes,
       /** `/out`: this browser is signed out. Its link is forgotten here, and still opens what it did; with a
@@ -1138,7 +1581,7 @@ export function catboat(
           const held = () => [...pages].filter((ws) => !ws.data.guest && ws.data.link === kept);
           try {
             kept = seal(session ?? "")!;
-            known = !!session && (held().length > 0 || whose(kept) != null);
+            known = !!session && (held().length > 0 || (await whoseAsync(kept)) != null);
           } catch (e) {
             return orUnavailable(e);
           }
@@ -1169,8 +1612,10 @@ export function catboat(
           if (hooks) {
             db().run(`insert or ignore into catboat_present (who) values (?)`, [whoKey]);
             tell();
+          } else if (pg) {
+            void pg.present(whoKey, true).catch(logFail);
           } else
-            void store
+            void sqliteStore!
               .mutate((cur) => {
                 cur.run(`insert or ignore into catboat_present (who) values (?)`, [whoKey]);
               })
@@ -1181,39 +1626,30 @@ export function catboat(
         }
       },
       message(ws: Socket, text: string | Buffer) {
+        if (pg) {
+          const prev = wsTails.get(ws) ?? Promise.resolve();
+          const next = prev.then(() => handleAsyncMessage(ws, text));
+          wsTails.set(
+            ws,
+            next.catch((e: unknown) => {
+              console.error("websocket message failed:", (e as Error).message);
+            }),
+          );
+          return;
+        }
         if (isUnavailable()) return ws.close(...FENCED);
         // A session may have ended without a write.
         const me = current(ws);
         if (me == null) return ws.close(...SHUT);
-        let m: Record<string, unknown> | undefined;
-        try {
-          m = JSON.parse(String(text)) as Record<string, unknown>;
-        } catch {
-          // malformed JSON is handled below as not a message
-        }
-        if (!m || typeof m !== "object" || Array.isArray(m))
-          return void ws.send(JSON.stringify({ no: "that isn't a message" }));
-        if (hearers.some((h) => h.message(ws, m, me))) return;
-        if (typeof m.close === "string") {
-          const i = ws.data.docs.indexOf(m.close);
-          if (i < 0) return;
-          ws.data.docs.splice(i, 1);
-          if (!ws.data.docs.includes(m.close)) ws.unsubscribe(at(me, m.close));
-          return close(me, [m.close]);
-        }
+        const m = parseWs(ws, text, me);
+        if (!m) return;
         if (typeof m.open === "string") {
           if (ws.data.docs.length >= OPEN)
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
           // First catch up the pages already subscribed. This one starts with the current top.
           const joined = join(me, m.open, ws);
           if (!joined) return;
-          const { top, rev: now } = joined;
-          ws.data.docs.push(m.open);
-          ws.subscribe(at(me, m.open));
-          // a page that has it already (filled, or open before its socket went) says its rev: as it is, it is
-          // told nothing; else it is told its top whole, in one, and puts it right where it stands (a page that
-          // has none, too: told a thing at a time, it looked through the doc for each, todo 156)
-          if (m.rev !== now) ws.send(JSON.stringify({ doc: m.open, rev: now, things: top }));
+          finishOpen(ws, me, m.open, m.rev, joined);
           return;
         }
         // a write may carry a mark of the page's own (a number): it is answered with it, done or refused, to the
@@ -1221,13 +1657,7 @@ export function catboat(
         // `fields` and known write keys so an old/malformed edit (`id`/`body`) never becomes an insert (review 055)
         const mark = typeof m.mark === "number" ? m.mark : undefined;
         try {
-          if (
-            "fields" in m === "patch" in m ||
-            Object.keys(m).some(
-              (k) => k !== "doc" && k !== "kind" && k !== "key" && k !== "fields" && k !== "patch" && k !== "mark",
-            )
-          )
-            throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
+          checkWsWrite(m);
           if (hooks) {
             write(me, m as Write, ws);
             if (mark !== undefined) ws.send(JSON.stringify({ doc: m.doc, done: mark }));
@@ -1259,8 +1689,10 @@ export function catboat(
               if (telling) pending = true;
               else tell();
             });
-          else if (!isUnavailable())
-            void store
+          else if (pg) {
+            if (!isUnavailable()) void pg.present(whoKey, false).catch(logFail);
+          } else if (!isUnavailable())
+            void sqliteStore!
               .mutate((cur) => {
                 cur.run(`delete from catboat_present where who = ?`, [whoKey]);
               })

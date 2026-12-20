@@ -2,7 +2,7 @@
 
 One async boundary at runtime phase 8 (`query-again`) keeps the phases above it (`delta`, `publish`, `dom-change`, `component-again`), the building loop's UI/MCP layer, and web components unchanged across three Bun built-in backends.
 
-> **Spec note:** `docs/spec.md` keeps `store` as "an app's SQLite file", and names the async boundary `DocStore` (`catboat/store`) to stay distinct from `store` and `catboat/files`'s blob `Store`. Extending `store` itself to Postgres (todo `304`) is still a breaking change under `docs/spec.md`'s rule and must update `docs/spec.md` first.
+> **Spec note:** `docs/spec.md` defines `database` as an app's SQLite file or its Postgres database (`catboat/postgres`), and names the async boundary `DocStore` (`catboat/store`) to stay distinct from `database` and `catboat/files`'s blob `Store`.
 
 ## The async pipeline
 
@@ -21,7 +21,7 @@ One async boundary at runtime phase 8 (`query-again`) keeps the phases above it 
 
 ## `DocStore` interface (`catboat/store`)
 
-Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`, which `catboat()` now accepts directly) and `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`, wired via `snapshotApp()` in `catboat/app`). `catboat()`'s synchronous `s.write()` stays intact underneath; `DocStore` gives local SQLite, fenced snapshots (`todo 297`), and future Postgres (`todo 304`) one commit-before-publish seam:
+Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`), `snapshotDocStore(snapshot, { secret })` (over `catboat/snapshot`, wired via `snapshotApp()` in `catboat/app`), and `openPostgresDocStore(sql, { secret, schema })` (`catboat/postgres`, `todo 304`), all accepted directly by `catboat()`. `catboat()`'s synchronous `s.write()` stays intact underneath for local SQLite; `DocStore` gives all three rungs one commit-before-publish seam:
 
 ```ts
 export type Who = string | number;
@@ -66,7 +66,7 @@ Already enforced in `src/snapshot.ts` (wired via `snapshotApp()` in `src/app.ts`
 - **Keyless GCS storage:** `gcsObjectStore()` and `gcsFileStore()` share one auth chain (`STORAGE_EMULATOR_HOST` -> `GOOGLE_APPLICATION_CREDENTIALS` / gcloud ADC -> Cloud Run metadata server), so `store/` snapshots and `files/` blobs use one bucket and `roles/storage.objectUser` with no static keys.
 - **Staging-copy isolation:** each snapshot mutation deserializes a staging copy while `handle.db` serves the last durable snapshot, swapping atomically on durable commit.
 
-Also enforced across the wired SQLite backends (`todos 303 & 297`; Postgres remains `todo 304`):
+Also enforced across all three backends (`todos 303, 297 & 304`):
 
 - **Never publish before durability:** `delta`, WebSocket publish, and publishing a new `a-plan` on approval (`app-again`) all wait until the write commits durably.
 - **Side-effect tables commit with their write:** sign-in sessions, link rotation, file metadata and sweep, trail rows, `catboat_present`, and `catboat_assembly_seen` commit inside the same durable boundary as the mutation they belong to.
@@ -88,14 +88,15 @@ Also enforced across the wired SQLite backends (`todos 303 & 297`; Postgres rema
 
 Blank's architecture ports to Postgres; existing SQLite-dialect SQL (`json_group_array`, `json_each`, `raise(abort, ...)`, `sqlite_master`) and binary `db.serialize()` snapshots do not auto-translate.
 
-| Blank piece                                                        | SQLite / `:memory:` + GCS             | Postgres (`Bun.SQL`)                                                                                |
-| ------------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `code`, `assemblies`, `version`, `seen`                            | SQLite tables                         | Postgres tables                                                                                     |
-| **Dry-run trial** (building phase 3)                               | `db.serialize()` + child process      | Isolated `trial_<id>` schema (`search_path`), template DB, or `PGlite`                              |
-| **Frame copy** (building phase 4, shared browser + MCP `trial` ID) | In-memory copy + `relay` + `trial` ID | Same `mcp.ts` + `an-assembly.ts` pointing at the frame's `Store` handle                             |
-| **Approve** (atomic install)                                       | SQLite transaction                    | Transactional Postgres DDL (`BEGIN` -> DDL + views + triggers + version -> `COMMIT` + `NOTIFY`)     |
-| **App again** (open pages)                                         | Single-process publish of `a-plan`    | `NOTIFY` wakes every Bun -> each publishes `a-plan` to its sockets                                  |
-| **Assembly SQL**                                                   | SQLite views + `INSTEAD OF` triggers  | Postgres-native views + `INSTEAD OF` triggers + RLS, or compiled from a portable declarative subset |
+| Blank piece                                                        | SQLite / `:memory:` + GCS             | Postgres (`Bun.SQL`)                                                                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`, `assemblies`, `version`, `seen`                            | SQLite tables                         | Postgres tables (`src/assemblies.pg.{tables,rules,}.sql`, wired via `postgresAssemblies()`)                                             |
+| **Dry-run trial** (building phase 3)                               | `db.serialize()` + child process      | JS validation (`faults()`) + isolated `trial_bg_*` schema (`search_path`, timeouts, `trialSql` required for draft SQL, orphan sweep)    |
+| **Frame copy** (building phase 4, shared browser + MCP `trial` ID) | In-memory copy + `relay` + `trial` ID | Same `mcp.ts` + `an-assembly.ts` pointing at the frame's `trial_pv_*` `PostgresDocStore` handle (sticky sessions per preview, todo 323) |
+| **Approve** (atomic install)                                       | SQLite transaction                    | Advisory-locked transactional Postgres DDL (`BEGIN` -> DDL + views + triggers + unique `version` -> `COMMIT` + `NOTIFY "*"`)            |
+| **App again** (open pages)                                         | Single-process publish of `a-plan`    | `NOTIFY "*"` wakes every Bun -> each invalidates view cache and publishes `a-plan` to its sockets                                       |
+| **Assembly SQL**                                                   | SQLite views + `INSTEAD OF` triggers  | Postgres-native views + PL/pgSQL `INSTEAD OF` triggers (guided by `.claude/skills/catboat/reference/postgres.md`)                       |
+| **Files, trail & undo**                                            | `catboat/files`, `trail`, `undo`      | `postgresFiles` (multi-replica `catboat_pass`), `postgresTrail`, `postgresUndo` (savepoint probes, MCP `file_path`/image blocks)        |
 
 ## Two authoring modes
 

@@ -48,7 +48,7 @@ import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { remade } from "./sql.ts";
-import { isLocalDocStore } from "./store.ts";
+import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
 
 // In a compiled single binary (`bun build --compile`, todo 293), trial child processes re-exec the binary with
@@ -431,7 +431,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             if (isLocal) {
               save(cur());
               ran = true;
-            } else await s.store.mutate((on) => void save(on) as never);
+            } else await (s.store as SqliteDocStore).mutate((on) => void save(on) as never);
           }
           if (ran) s.changed();
         } catch (e) {
@@ -491,7 +491,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           save(cur());
           s.changed();
         } else
-          void s.store
+          void (s.store as SqliteDocStore)
             .mutate((on) => void save(on) as never)
             .catch((e) => console.error("recording preview seen failed:", e));
       };
