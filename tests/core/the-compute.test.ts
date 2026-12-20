@@ -45,6 +45,30 @@ test("a page's compute is its member, the same each time, and told what it watch
   await expect(me.watch("nowhere", () => {})).rejects.toThrow();
 });
 
+test("another copy of the-compute on the page shares its member, and its hello changes nothing here", async () => {
+  const { compute } = await import("catboat/the-compute");
+  const me = await compute();
+  // a page bundled with its own copy, and an app's code importing /_catboat/the-compute.js, find the one member
+  const held = (globalThis as unknown as Record<symbol, { met?: Promise<unknown> }>)[Symbol.for("catboat.compute")];
+  expect(await held!.met).toBe(me);
+  const told: unknown[] = [];
+  const stop = await me.watch(
+    "~/headcount",
+    (n) => told.push(n),
+    (why) => told.push(why),
+  );
+  // a hello said on the socket by another, answered: this member speaks on as it was, its watches as they were
+  await document.querySelector<HTMLElement & { say(m: object): Promise<boolean> }>("catboat-doc")!.say({
+    compute: "hello",
+  });
+  await Bun.sleep(50);
+  await me.set("~/headcount", 6);
+  await until(() => told.length, "the change heard");
+  expect(told).toEqual([6]);
+  await stop();
+  await me.set("~/headcount", 4);
+});
+
 test("the socket lost tells each watch why; back, the same member sets each up again, told what it is now", async () => {
   const { compute } = await import("catboat/the-compute");
   const me = await compute();

@@ -35,13 +35,17 @@ export type Member = Person & {
   ): Promise<string>;
 };
 
-let met: Promise<Member> | undefined;
+/** One member for the window, however many copies of this module it has loaded (a page bundled with its own, and
+ * `/_catboat/the-compute.js` an app's code imports), as `catboat/thing` shares its state: two would each say hello,
+ * and number their asks alike, on the one socket. */
+const KEY = Symbol.for("catboat.compute");
+const window_ = ((globalThis as Record<symbol, { met?: Promise<Member> }>)[KEY] ??= {});
 
 /** The member, as a shinko person, once the server has said who they are. */
 export function compute(): Promise<Member> {
   const doc = document.querySelector<CatboatDoc>("catboat-doc");
   if (!doc) return Promise.reject(new Error("compute speaks by the page's socket, and this page has no <catboat-doc>"));
-  return (met ??= meet(doc));
+  return (window_.met ??= meet(doc));
 }
 
 /** A watch the page holds: set up again on each socket, until it is let go of. */
@@ -81,8 +85,8 @@ function meet(doc: CatboatDoc) {
     const lose = (why: string) => {
       // compute() asked until it is back gives the member then
       if (client) {
-        met = new Promise((resolve, reject) => (back = { resolve, reject }));
-        met.catch(() => undefined); // shut out with no one asking, it is said to no one
+        window_.met = new Promise((resolve, reject) => (back = { resolve, reject }));
+        window_.met.catch(() => undefined); // shut out with no one asking, it is said to no one
       }
       client?.close(why);
       client = undefined;
@@ -99,7 +103,7 @@ function meet(doc: CatboatDoc) {
       removeEventListener("compute", heard);
       removeEventListener("stands", stands);
       lose(why);
-      met = undefined;
+      window_.met = undefined;
       held.clear();
       reject(new Error(why));
       back?.reject(new Error(why));
@@ -124,6 +128,7 @@ function meet(doc: CatboatDoc) {
         return "error" in m && m.error ? mine.reject(new Error(m.error)) : mine.resolve((m as { ok?: unknown }).ok);
       }
       if ("hello" in m && typeof m.hello === "string") {
+        if (client) return; // it speaks on this socket already: a hello now is another's
         const on = (client = connect(m.hello, (request) => void doc.say({ compute: request })));
         lost = "the page's socket was lost";
         if (member) {

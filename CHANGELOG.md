@@ -65,7 +65,7 @@ credentials`; watch goes on telling, and the door answers once) and its args, as
   person for the page, whichever socket it has: the socket lost fails what waits and each ask until it is back, and
   tells each watch why; `compute()` asked meanwhile gives the same member once it is. Then it says hello on the new
   socket, and each watch is set up again and told what it is now, so what showed it shows it again; one refused as it
-  is (more than compute takes in a second) is let go of, and says why. Shut out, `compute()` says so. `<catboat-doc>` hands `{ compute }` to the page as a `compute` event, and says each
+  is (more than compute takes in a second) is let go of, and says why. Shut out, `compute()` says so. The member is the window's, however many copies of `catboat/the-compute` it loads (a page bundled with its own, and `/_catboat/the-compute.js` an app's code imports), as `catboat/thing` shares its state, and a hello heard while it speaks is another's and changes nothing: before, a panel's copy saying hello made the other set its watches up again on the same socket, where their numbers were taken ("watch 2 is already in use"). `<catboat-doc>` hands `{ compute }` to the page as a `compute` event, and says each
   change of how it stands (in, lost, out) as a `stands` event. Assemblies may import it; its shinko files are in
   the browser bundle, the copy's imports given `.ts` so it bundles. A draft tried in Preview has a compute of its own,
   on its trial's copy of the store (`computeIn`, made from the same state as the live app's, which opens each member
