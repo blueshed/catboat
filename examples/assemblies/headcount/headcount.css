@@ -1,0 +1,46 @@
+/* headcount: one column, what I bring, everyone's together large, and the formula it is worked out by */
+main.headcount {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1rem;
+  /* a definite width: a grid item with auto margins shrinks to its content, which the shell lets be none */
+  inline-size: min(100%, 36rem);
+  justify-self: center;
+}
+main.headcount form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+main.headcount label {
+  min-inline-size: 7rem;
+}
+#guests {
+  inline-size: 6rem;
+}
+#formula {
+  flex: 1 1 16rem;
+  font-family: ui-monospace, monospace;
+}
+main.headcount input,
+main.headcount button {
+  min-block-size: 44px;
+}
+main.headcount button {
+  font: inherit;
+  padding-inline: 1rem;
+}
+main.headcount .total {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0;
+}
+#total {
+  font-size: 3rem;
+  font-weight: 600;
+}
+#why:empty {
+  display: none;
+}

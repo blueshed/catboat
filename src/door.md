@@ -52,6 +52,37 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
   kept (`file:…`): write that into the thing's field with `add_thing` or `edit_thing`.
 - `read`: GET it, with `NAME` the name as kept (`file:…`) and `DOC` the doc holding it.
 
+## Compute
+
+Where the door offers `compute`, the app's members keep cells beside its docs: each a value, or a formula over
+other cells, kept up as they change. You ask as the member you work for: `~/…` is theirs, `/<member>/…` what
+another member shares with them, as `/2/guests`. A call is a verb and its args, in order: `get [path]`,
+`set [path, value]`, `def [path, formula]`, `rm [path]`, `ls [path]` (ending `/`, what is under it),
+`share [path, member or "*"]`, `unshare [path, member or "*"]`, `credentials []`, `check [name, url]`. A formula reads only the cells it
+says, in braces: `{~/guests} * 2`, or `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` for each member's
+together; it reaches no clock, network or host, and one that can't work says why.
+
+What a formula can't reach comes in by a source, a cell under `~/sources` that the server runs as the member, into
+a cell of their own:
+
+- `{ "kind": "cron", "every": 60000, "into": "~/now" }`: the time, every so many milliseconds (1000 to a day).
+- `{ "kind": "cron", "at": "0 9 * * 1", "into": "~/week" }`: the time at each minute a cron schedule says, in UTC.
+- `{ "kind": "bag", "from": "~/now", "into": "~/seen", "keep": 10 }`: a cell's last values.
+- `{ "kind": "fetch", "url": "https://finnhub.io/api/v1/quote?symbol=AAPL", "every": 60000, "into": "~/aapl", "credential": "finnhub" }`:
+  what the address answers, JSON or its text, every so often or `at` a schedule. A formula picks out what is wanted:
+  `{~/aapl}.c`. Only a public address is reached, and no redirect is followed. What it answered is kept, and when
+  it was fetched is said at `~/sources/<id>/fetched`: a server started again fetches once `every` has passed since,
+  not at once, and one that fails keeps what it had.
+- `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: the doc's things, as the member may read them, again each
+  time a write changes them.
+
+One that can't run, or a fetch that fails, says why at `~/sources/<id>/error`, and the why goes once it works. A
+credential is what a service asks for, as an API key: `credentials []` says the member's, by name, host and where
+each goes, never a value; `check [name, url]` says how an address on its host answers it, by its status alone
+("finnhub.io answered 401 Unauthorized"), so a mistake in it is found before a source runs on it. The member gives one at their own page, never through the door: if a fetch needs one
+they haven't given, ask them to. It is sent to its own host alone, over https. The `compute` tool takes no `trial`: it is the member's live
+cells, and a draft's page in Preview has its copy's own.
+
 ## Refused
 
 A refusal changes nothing and says why. Never make the same write twice.

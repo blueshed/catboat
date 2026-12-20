@@ -10,6 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
+import { compute as makeCompute } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
@@ -78,6 +79,8 @@ export type AppOptions = Partial<Options> & {
   /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`). Adds
    * `/mcp/:token` to `s.routes`. */
   mcp?: boolean | Instructions;
+  /** Members' shared values and formulas on the page's socket, `{ compute }` (`catboat/compute`). */
+  compute?: boolean;
   /** Optional lookup exposing a member's active Preview copy to their agent over MCP (`trial`). */
   preview?: Preview;
   /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS`). */
@@ -100,8 +103,10 @@ function wire(
   files: AppOptions["files"],
   mcp: AppOptions["mcp"],
   preview: Preview | undefined,
+  compute: boolean | undefined,
 ) {
   audited?.serve(s);
+  const computed = compute ? makeCompute(s) : undefined;
   undone?.serve(s);
   let fileStore: Store | undefined;
   if (files) {
@@ -111,7 +116,9 @@ function wire(
   }
   if (mcp) {
     const words = mcp === true ? "" : mcp;
-    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview) });
+    Object.assign(s.routes, {
+      "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview, computed?.ask),
+    });
   }
 }
 
@@ -127,6 +134,7 @@ export function app(
     undo,
     files,
     mcp,
+    compute,
     preview,
     guestLinks,
     publicFiles,
@@ -139,7 +147,7 @@ export function app(
   const remake = members(db, undone ? undone.sql : audited ? audited.sql : sql, { root, secret, owner });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
-  wire(s, audited, undone, files, mcp, preview);
+  wire(s, audited, undone, files, mcp, preview, compute);
   return { s, remake, ...(audited && { trail: audited }), ...(undone && { undo: undone }) };
 }
 
@@ -167,6 +175,7 @@ export async function snapshotApp(
     undo,
     files,
     mcp,
+    compute,
     preview,
     guestLinks,
     publicFiles,
@@ -219,7 +228,7 @@ export async function snapshotApp(
     });
     holder.server = s;
     ready = true;
-    wire(s, audited, undone, files, mcp, preview);
+    wire(s, audited, undone, files, mcp, preview, compute);
   } catch (e) {
     ready = false;
     await snap.release();

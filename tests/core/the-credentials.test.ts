@@ -1,0 +1,199 @@
+// The member's credentials as one element (`catboat/the-credentials`), opened over a page against the real server:
+// one given in a dialog and listed without its value, a refusal said in the dialog, one tried before it is saved and
+// beside it once kept, and one forgotten in another. A try reaches nothing here: each is refused before it would.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+
+import { app, database } from "catboat/app";
+
+import { browser, enter, leave, sockets, until } from "../dom.ts";
+
+const db = database(":memory:");
+const { s } = app(db, "", { root: "alice", compute: true });
+const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+const KEY = "test-not-a-real-key";
+
+type Shown = HTMLElement & { show(): void };
+let el: Shown;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  el.shadowRoot!.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+const open = (id: string) => $<HTMLDialogElement>(id).open;
+const listed = () => [...el.shadowRoot!.querySelectorAll("#kept li > span:first-child")].map((s) => s.textContent);
+const button = (label: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+/** Fill the dialog's fields as a person does, then Save. */
+function give(fields: Record<string, string>) {
+  $("add").click();
+  for (const [id, value] of Object.entries(fields)) {
+    $<HTMLInputElement>(id).value = value;
+    $(id).dispatchEvent(new Event(id === "where" ? "change" : "input", { bubbles: true }));
+  }
+  $<HTMLFormElement>("give").requestSubmit();
+}
+
+beforeAll(async () => {
+  browser.link = "alice";
+  enter(`http://localhost:${server.port}/`);
+  await import("catboat/the-credentials");
+});
+afterAll(async () => {
+  await leave();
+  await server.stop(true);
+});
+
+test("opened on a page with no socket to speak by, it says so", async () => {
+  document.body.innerHTML = `<the-credentials></the-credentials>`;
+  el = document.querySelector<Shown>("the-credentials")!;
+  el.show();
+  expect(open("panel")).toBe(true);
+  await until(() => $("why").textContent, "why");
+  expect($("why").textContent).toBe("compute speaks by the page's socket, and this page has no <catboat-doc>");
+});
+
+test("opened, it lists none; one given is listed by its name, host and where it goes, never its value", async () => {
+  document.body.innerHTML = `<catboat-doc doc="members"></catboat-doc><the-credentials></the-credentials>`;
+  el = document.querySelector<Shown>("the-credentials")!;
+  el.show();
+  await until(() => !$("none").hidden, "none yet");
+  expect([open("panel"), $("why").textContent]).toEqual([true, ""]);
+  give({ name: "finnhub", host: "Finnhub.io", where: "header", place: "X-Finnhub-Token", value: KEY });
+  await until(() => listed().length === 1, "listed");
+  expect(listed()).toEqual(["finnhub to finnhub.io, in the header X-Finnhub-Token"]);
+  expect([open("giving"), $("none").hidden]).toEqual([false, true]);
+  give({ name: "alpha", host: "alphavantage.co", where: "query", place: "apikey", value: KEY });
+  await until(() => listed().length === 2, "both listed");
+  expect(listed()[0]).toBe("alpha to alphavantage.co, as the parameter apikey");
+  expect($<HTMLInputElement>("place").placeholder).toBe("apikey");
+  $("where").dispatchEvent(new Event("change"));
+  expect(el.shadowRoot!.innerHTML).not.toContain(KEY);
+});
+
+test("one said wrongly is refused in the dialog, which stays open; Cancel closes it", async () => {
+  give({ name: "q", host: "https://q.example", where: "header", place: "X-Key", value: KEY });
+  await until(() => $("giving-said").textContent, "why");
+  expect([$("giving-said").textContent, $("giving-said").dataset.fails, open("giving")]).toEqual([
+    "host is a host's name, as api.example.com",
+    "1",
+    true,
+  ]);
+  $("give-up").click();
+  expect([open("giving"), listed().length]).toEqual([false, 2]);
+});
+
+test("one is tried in the dialog before it is saved: a field left empty is asked for, and nothing is sent", async () => {
+  $("add").click();
+  for (const [id, value] of Object.entries({ name: "q", host: "q.example", place: "X-Key", value: "" }))
+    $<HTMLInputElement>(id).value = value;
+  $("give-try").click();
+  expect([$("giving-said").textContent, $<HTMLInputElement>("value").validity.valueMissing]).toEqual(["", true]);
+  $<HTMLInputElement>("value").value = KEY;
+  $<HTMLInputElement>("give-at").value = "http://q.example/ping";
+  $("give-try").click();
+  expect($("giving-said").textContent).toBe("Trying…");
+  await until(() => $("giving-said").dataset.fails, "tried");
+  expect($("giving-said").textContent).toBe("q goes only to https://q.example");
+  $("give-up").click();
+  expect(listed().length).toBe(2);
+});
+
+test("a kept one is tried beside it, at an address on its host, which is kept for the next try", async () => {
+  $("kept").querySelector("b")!.click();
+  expect(open("trying")).toBe(false);
+  button("Try finnhub").click();
+  expect([open("trying"), $("tried").textContent, $<HTMLInputElement>("try-at").value]).toEqual([
+    true,
+    "finnhub",
+    "https://finnhub.io/",
+  ]);
+  $<HTMLInputElement>("try-at").value = "https://evil.example/quote";
+  $<HTMLFormElement>("try").requestSubmit();
+  await until(() => $("trying-said").dataset.fails, "tried");
+  expect($("trying-said").textContent).toBe("finnhub goes only to https://finnhub.io");
+  $<HTMLInputElement>("try-at").value = "https://finnhub.io/api/v1/quote?symbol=AAPL";
+  $("try-done").click();
+  expect(open("trying")).toBe(false);
+  button("Try finnhub").click();
+  expect([$<HTMLInputElement>("try-at").value, $("trying-said").textContent]).toEqual([
+    "https://finnhub.io/api/v1/quote?symbol=AAPL",
+    "",
+  ]);
+  $("try-done").click();
+});
+
+test("a kept one is changed in its dialog, filled in but its value, which left empty is kept; Add is empty again", async () => {
+  document.body.innerHTML = `<catboat-doc doc="members"></catboat-doc><the-credentials></the-credentials>`;
+  el = document.querySelector<Shown>("the-credentials")!;
+  el.show();
+  await until(() => !$("none").hidden || listed().length > 0, "met");
+  give({ name: "edited", host: "edited.example", where: "header", place: "X-Key", value: KEY });
+  await until(() => listed().includes("edited to edited.example, in the header X-Key"), "listed");
+  button("Edit edited").click();
+  const value = $<HTMLInputElement>("value");
+  expect([
+    open("giving"),
+    $("giving-title").textContent,
+    $<HTMLInputElement>("name").value,
+    $<HTMLInputElement>("name").readOnly,
+    $<HTMLInputElement>("host").value,
+    $<HTMLSelectElement>("where").value,
+    $<HTMLInputElement>("place").value,
+    value.value,
+    value.required,
+    value.placeholder,
+  ]).toEqual([
+    true,
+    "Change edited",
+    "edited",
+    true,
+    "edited.example",
+    "header",
+    "X-Key",
+    "",
+    false,
+    "kept: type a new one to replace it",
+  ]);
+  $<HTMLSelectElement>("where").value = "query";
+  $<HTMLInputElement>("place").value = "key";
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("edited to edited.example, as the parameter key"), "changed");
+  expect(open("giving")).toBe(false);
+  // another host asks for its value again, in the dialog, which stays open
+  button("Edit edited").click();
+  $<HTMLInputElement>("host").value = "elsewhere.example";
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => $("giving-said").textContent, "refused");
+  expect([$("giving-said").textContent, open("giving")]).toEqual([
+    "edited's value was given for edited.example: give it again for elsewhere.example",
+    true,
+  ]);
+  // Add is the empty dialog again, its name and value asked for
+  $("give-up").click();
+  $("add").click();
+  expect([
+    $("giving-title").textContent,
+    $<HTMLInputElement>("name").value,
+    $<HTMLInputElement>("name").readOnly,
+    value.required,
+    value.placeholder,
+  ]).toEqual(["Add a credential", "", false, true, ""]);
+  // and forgotten, as it came
+  $("give-up").click();
+  button("Forget edited").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => !listed().some((said) => said?.startsWith("edited ")), "forgotten");
+});
+
+test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes says why", async () => {
+  button("Forget alpha").click();
+  expect([open("forgetting"), $("forgotten").textContent]).toEqual([true, "alpha"]);
+  $("keep").click();
+  expect([open("forgetting"), listed().length]).toEqual([false, 2]);
+  button("Forget alpha").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => listed().length === 1, "forgotten");
+  expect([listed(), open("forgetting")]).toEqual([["finnhub to finnhub.io, in the header X-Finnhub-Token"], false]);
+  button("Forget finnhub").click();
+  sockets.at(-1)!.close();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => $("why").textContent, "why");
+  expect([$("why").textContent, open("forgetting")]).toEqual(["the page's socket was lost", false]);
+  $("close").click();
+});

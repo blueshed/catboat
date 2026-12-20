@@ -114,6 +114,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     undo,
     files: { store, max },
     mcp: a.words,
+    compute: true,
     preview: a.preview,
   });
   const tries = a.serve(s, remake);
@@ -146,6 +147,7 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
     undo,
     files: { store, max },
     mcp: assemblies.words,
+    compute: true,
     preview: (agent, id) => a?.preview(agent, id),
     snapshot,
     signals,

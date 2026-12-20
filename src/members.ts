@@ -51,6 +51,9 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_undo: ["id", "at", "who", "doc", "kind", "key", "op", "undo_data", "redo_data", "undone"],
   catboat_file: ["name", "who", "size", "at", "unheld"],
   catboat_sweeping: ["name"],
+  catboat_compute_snapshot: ["who", "n", "json"],
+  catboat_compute_change: ["who", "n", "json"],
+  catboat_compute_credential: ["who", "name", "host", "header", "query", "value"],
 };
 
 /** Non-table `catboat_*` objects owned by the library and their exact SQLite kind. */

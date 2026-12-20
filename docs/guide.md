@@ -510,7 +510,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   refused. Each assembly keeps the version it was last written against (`against`), and its number is never given again
   (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, or once it has been
   edited (`draft > 1`), it is approved by a person the database has seen preview that draft on the app as it is:
-  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
+  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). Until then its row's Approve says "Preview to approve", and a tap on it opens Preview, where it is approved; it is disabled only while its trial on a copy runs, or after it failed, as the row says. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
   whether whoever reads it has previewed it (`yours`). An open frame is let go on approval and answered no until it is
   shut; the page explains why and offers Preview again. Written again while it is open, it is shut and rendered again;
   a frame not rendered by the time another is approved, or closed, isn't rendered at all; and a doc the frame is refused

@@ -1,0 +1,1 @@
+A headcount, at /headcount, kept in each member's compute (`catboat/the-compute`), not in SQL. A member's `~/guests` is how many they bring, shared with everyone; `~/total` is a formula of their own, at first `Object.values({/*/guests}).reduce((a, n) => a + n, 0)`, everyone's together. A member may write their total as any formula they like over what is shared with them.

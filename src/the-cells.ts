@@ -1,0 +1,423 @@
+import { PANEL_CSS } from "./panel.ts";
+// The member's compute, composed: their cells, as one element a page places and opens (`show()`), a panel of its own
+// over the page (`catboat/the-compute`). Each cell is a card. Its front shows it: its name, its type and the way it
+// shows, its formula if it has one, and its value drawn that way (`show-<way>`, `src/shows.ts`), or why it has none,
+// kept up as they change; and whether it is shared with everyone. Edit turns the card over to its back, where it is
+// changed: its type is chosen before it is written (text, number, markdown, JSON, or a formula over other cells, as
+// {~/price} * 2), and what is written is read as that type alone, never guessed at, so a postcode kept as text stays
+// text; the way it shows is chosen from those its type offers; and it is shared with everyone or not, or removed, which
+// a dialog asks first. Save or Cancel turns it back. Both its type and its way are kept in its media type
+// (`application/json; shows=money; currency=EUR`), so they go with it wherever it is shared. Add a cell opens a new card
+// on its back. Blank opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
+//
+//   <the-cells id="cells"></the-cells>
+//   <button slot="mine" onclick="cells.show()">Compute</button>
+import type { Row } from "./shinko/person.ts";
+import "./shows.ts";
+import type { Shows, Way } from "./shows.ts";
+import { compute, type Member } from "./the-compute.ts";
+import { define } from "./thing.ts";
+
+const HTML = `<style>${PANEL_CSS}
+#cells { gap: 0.75rem; }
+#cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
+.front header { display: flex; align-items: center; gap: 0.5rem; }
+.front header b { overflow-wrap: anywhere; }
+.front header small { margin-inline-end: auto; font-size: 0.8rem; opacity: 0.75; }
+.front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+.front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
+.front .everyone { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
+[data-fails="1"] { color: light-dark(#b3261e, #ff8a80); }
+show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
+show-text { display: block; white-space: pre-wrap; }
+show-markdown { display: block; }
+show-markdown > :first-child { margin-block-start: 0; }
+show-markdown > :last-child { margin-block-end: 0; }
+show-tree { display: block; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+show-tree details { margin-inline-start: 1rem; }
+show-tree summary { margin-inline-start: -1rem; cursor: pointer; }
+show-tree b { font-weight: normal; opacity: 0.75; }
+show-line { display: block; }
+show-line svg { display: block; inline-size: 100%; block-size: 5rem; }
+show-line polyline { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
+show-line small { font-size: 0.8rem; opacity: 0.75; }
+/* a card turned over, as a widget's was, to its other side */
+/* the back turns in each time it is put on a card: an element put in the page again starts its animation again */
+#cells #edit { animation: turn 0.3s ease-out; }
+@keyframes turn { from { transform: perspective(60rem) rotateY(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #cells #edit { animation: none; } }
+/* the type and the way, each chosen as one of its buttons: each in sight, one press away */
+#as, #ways { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+#ways button { text-transform: capitalize; }
+#as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
+#remove-this { margin-inline-end: auto; }
+</style>
+<dialog part="panel" aria-labelledby="title"><div>
+  <h2 id="title">Compute</h2>
+  <p>Your cells: each a value, or a formula over other cells, as <code>{~/price} * 2</code>, shown the way you choose; Edit turns one over. One shared with everyone reaches every member, under your name; a source under <code>~/sources</code> brings in what a formula can't reach.</p>
+  <ul id="cells"></ul>
+  <p id="none" hidden>None yet.</p>
+  <p id="why" role="status"></p>
+  <form method="dialog" class="answers"><button id="add" type="button" class="does">Add a cell</button><button id="close">Close</button></form>
+</div></dialog>
+<div id="kept" hidden>
+  <form id="edit" aria-labelledby="editing-title">
+    <h2 id="editing-title">Add a cell</h2>
+    <label for="name">Name</label><input id="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
+    <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button></div>
+    <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><textarea id="what" required rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <label id="ways-is">Shows as</label><div id="ways" role="group" aria-labelledby="ways-is"></div>
+    <div id="money" hidden><label for="currency">Currency <small>(its three letters, as EUR)</small></label><input id="currency" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EUR" /></div>
+    <label class="check"><input id="everyone" type="checkbox" /> Shared with everyone</label>
+    <p id="editing-said" role="status"></p>
+    <div class="answers"><button type="button" id="remove-this">Remove</button><button type="button" id="edit-up">Cancel</button><button class="does">Save</button></div>
+  </form>
+</div>
+<dialog id="removing" aria-labelledby="removing-title">
+  <form id="remove">
+    <h2 id="removing-title">Remove <span id="removed"></span>?</h2>
+    <p>A formula that names it will say why, until it is there again.</p>
+    <div class="answers"><button type="button" id="keep">Keep it</button><button class="sure">Remove</button></div>
+  </form>
+</dialog>`;
+
+type Cell = Row & { value: unknown };
+/** How long the changes told are gathered before the list is asked for again, in ms. */
+const GATHER = 50;
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** What a cell can be, chosen before it is written: its media type, how its field is labelled, an example of one, and
+ * the ways it may show, the first its own. */
+const AS = {
+  text: {
+    media: "text/plain",
+    is: "Value",
+    hint: "(words, kept as written)",
+    example: "Doors at seven",
+    ways: ["text", "markdown"],
+  },
+  number: {
+    media: "application/json",
+    is: "Value",
+    hint: "(a number, as 60 or 2.5)",
+    example: "60",
+    ways: ["number", "money", "text"],
+  },
+  markdown: {
+    media: "text/markdown",
+    is: "Value",
+    hint: "(markdown, kept as written)",
+    example: "### Tonight",
+    ways: ["markdown", "text"],
+  },
+  json: {
+    media: "application/json",
+    is: "Value",
+    hint: "(JSON)",
+    example: '{ "base": "GBP" }',
+    ways: ["tree", "line", "text"],
+  },
+  formula: {
+    media: "application/json",
+    is: "Formula",
+    hint: "(over other cells, as {~/guests} * 2)",
+    example: "{~/guests} * 2",
+    ways: ["number", "money", "text", "markdown", "tree", "line"],
+  },
+} satisfies Record<string, { media: string; is: string; hint: string; example: string; ways: Way[] }>;
+type As = keyof typeof AS;
+const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
+
+/** What is written, as the value its type says, or why it can't be: nothing is guessed. */
+function valueAs(as: Exclude<As, "formula">, text: string): unknown {
+  if (as === "number") {
+    const number = text.trim();
+    if (!NUMBER.test(number) || !Number.isFinite(Number(number)))
+      throw new Error(`a number is written as 60, 2.5 or -3, and ${JSON.stringify(number)} isn't one: keep it as text`);
+    return Number(number);
+  }
+  if (as !== "json") return text;
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error(`that isn't JSON: ${why(e)}`, { cause: e });
+  }
+}
+
+/** A cell's media type, read: what its value is, the way it shows, and that way's options. */
+function kept(type = "") {
+  const [media = "", ...parameters] = type.split(";").map((p) => p.trim());
+  const options: Record<string, string> = {};
+  for (const p of parameters) options[p.slice(0, p.indexOf("="))] = p.slice(p.indexOf("=") + 1);
+  const { shows, ...rest } = options;
+  return { media, shows, options: rest };
+}
+
+/** A cell's type, as it is kept: a formula, markdown by its media type, or what its value is. */
+function asOf({ fn, type, value }: Cell): As {
+  if (fn != null) return "formula";
+  if (kept(type).media === "text/markdown") return "markdown";
+  return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
+}
+
+/** The way a cell shows: the one it keeps, or its type's own, or, for a formula that keeps none, what its value is. */
+function wayOf(cell: Cell): string {
+  const { shows } = kept(cell.type);
+  if (shows) return shows;
+  const as = asOf(cell);
+  if (as !== "formula") return AS[as].ways[0]!;
+  return typeof cell.value === "number" ? "number" : typeof cell.value === "string" ? "text" : "tree";
+}
+
+export class TheCells extends HTMLElement {
+  readonly #root = this.attachShadow({ mode: "open" });
+  /** The member, met on the first `show()`, and the watch that keeps the list as the cells are. */
+  #me?: Member;
+  #watching = false;
+  /** A list is asked for once the changes told within a moment are in. */
+  #listing = false;
+  /** The cells as last listed, by name. */
+  #rows = new Map<string, Cell>();
+  /** The card turned over to its back: a cell's name, "" for a new one, or none. */
+  #turned?: string;
+  /** The way chosen on the back. */
+  #way = "";
+
+  constructor() {
+    super();
+    this.#root.innerHTML = HTML;
+    const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
+    $("add").addEventListener("click", () => this.#editing());
+    $("edit-up").addEventListener("click", () => this.#turn());
+    $("keep").addEventListener("click", () => $<HTMLDialogElement>("removing").close());
+    $("remove-this").addEventListener("click", () => {
+      $("removed").textContent = this.#turned!;
+      $<HTMLDialogElement>("removing").showModal();
+    });
+    for (const [id, pick] of [
+      ["as", (b: HTMLButtonElement) => this.#choose(b.dataset.as as As)],
+      ["ways", (b: HTMLButtonElement) => this.#show(b.dataset.way!)],
+    ] as const)
+      $(id).addEventListener("click", (e) => {
+        const b = (e.target as Element).closest<HTMLButtonElement>("button");
+        if (b) pick(b);
+      });
+    for (const [id, does] of [
+      ["edit", () => this.#save()],
+      ["remove", () => this.#remove()],
+    ] as const)
+      $(id).addEventListener("submit", (e) => {
+        e.preventDefault();
+        void does();
+      });
+    $("cells").addEventListener("click", (e) => {
+      const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
+      if (button) this.#editing(this.#rows.get(button.dataset.name!));
+    });
+  }
+
+  /** Open the panel over the page, with the member's cells as they are, kept up as they change. */
+  show() {
+    this.#$<HTMLDialogElement>("panel").showModal();
+    void this.#list();
+  }
+
+  #$<T extends HTMLElement = HTMLElement>(id: string) {
+    return this.#root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+  }
+
+  /** The cells, as the member's compute tells them: each one's row, and what is there now. */
+  async #list() {
+    try {
+      this.#me ??= await compute();
+      if (!this.#watching) {
+        this.#watching = true;
+        // the changes told within a moment are listed once: a save is told as its value and then its type, each
+        // in a message of its own, and a list is two requests of the hundred a second compute takes
+        await this.#me.watch("~/", () => {
+          if (this.#listing) return;
+          this.#listing = true;
+          setTimeout(() => {
+            this.#listing = false;
+            void this.#list();
+          }, GATHER);
+        });
+      }
+      const [rows, values] = await Promise.all([this.#me.ls("~/"), this.#me.get("~/")]);
+      const now = (values ?? {}) as Record<string, unknown>;
+      this.#rows = new Map(rows.map((row) => [row.name, { ...row, value: now[row.name] }]));
+      this.#lay([...this.#rows.values()].map((cell) => this.#card(cell)));
+      this.#$("none").hidden = rows.length > 0 || this.#turned === "";
+      this.#$("why").textContent = "";
+    } catch (e) {
+      this.#$("why").textContent = why(e);
+    }
+  }
+
+  /** The cards in the list, the one turned over kept where it is, so what is being written there stays as it is. */
+  #lay(cards: HTMLLIElement[]) {
+    const list = this.#$("cells");
+    const back = this.#$("edit").closest("li");
+    const at = cards.findIndex((card) => card.dataset.name === this.#turned);
+    // the cell turned over is gone (removed elsewhere): its card turns back
+    if (back && at < 0 && this.#turned !== "") this.#turn();
+    if (!back || this.#turned === undefined) return void list.replaceChildren(...cards);
+    for (const li of [...list.children]) if (li !== back) li.remove();
+    if (this.#turned === "") return void back.after(...cards);
+    back.before(...cards.slice(0, at));
+    back.after(...cards.slice(at + 1));
+  }
+
+  /** One cell's card, its front: its name, type and way, its formula, its value drawn that way or why it has none,
+   * whether it is everyone's, and its Edit. */
+  #card(cell: Cell) {
+    const li = document.createElement("li");
+    li.dataset.name = cell.name;
+    const front = document.createElement("div");
+    front.className = "front";
+    front.innerHTML = `<header><b></b><small></small><button type="button">Edit</button></header><code hidden></code><output></output><small class="everyone" hidden>shared with everyone</small>`;
+    const [name, types, edit] = front.querySelector("header")!.children as unknown as [
+      HTMLElement,
+      HTMLElement,
+      HTMLButtonElement,
+    ];
+    const way = wayOf(cell);
+    name.textContent = cell.name;
+    types.textContent = `${asOf(cell)}, shown as ${way}`;
+    Object.assign(edit.dataset, { name: cell.name });
+    edit.setAttribute("aria-label", `Edit ${cell.name}`);
+    if (cell.fn != null) Object.assign(front.querySelector("code")!, { hidden: false, textContent: `= ${cell.fn}` });
+    const now = front.querySelector("output")!;
+    if (cell.error != null || cell.value === undefined) {
+      now.textContent = cell.error ?? "nothing yet";
+      now.dataset.fails = cell.error == null ? "" : "1";
+    } else {
+      const shown = document.createElement(customElements.get(`show-${way}`) ? `show-${way}` : "show-tree") as Shows;
+      shown.options = kept(cell.type).options;
+      shown.value = cell.value;
+      now.append(shown);
+    }
+    front.querySelector<HTMLElement>(".everyone")!.hidden = !cell.shared?.includes("*");
+    li.append(front);
+    return li;
+  }
+
+  /** Turn a card over to its back, for a new cell or for one as it is: its name kept, as a name is what others'
+   * formulas reach it by. */
+  #editing(cell?: Cell) {
+    const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
+    $<HTMLFormElement>("edit").reset();
+    $("editing-said").textContent = "";
+    $("editing-title").textContent = cell ? `Change ${cell.name}` : "Add a cell";
+    $("remove-this").hidden = !cell;
+    const name = $<HTMLInputElement>("name");
+    name.readOnly = cell != null;
+    if (cell) {
+      const as = asOf(cell);
+      name.value = cell.name;
+      this.#choose(as, wayOf(cell));
+      $<HTMLTextAreaElement>("what").value =
+        as === "formula" ? cell.fn! : as === "json" ? (JSON.stringify(cell.value) ?? "") : String(cell.value);
+      $<HTMLInputElement>("currency").value = kept(cell.type).options.currency ?? "";
+      $<HTMLInputElement>("everyone").checked = cell.shared?.includes("*") ?? false;
+    } else this.#choose("text");
+    this.#turn(cell?.name ?? "");
+    (cell ? $("what") : name).focus();
+  }
+
+  /** Turn the card named over to its back, or, named none, every card to its front. */
+  #turn(name?: string) {
+    const back = this.#$("edit");
+    const was = back.closest("li");
+    this.#$("kept").append(back);
+    // the card turned back is drawn again as its cell is now, asking nothing; one for a new cell, or one whose cell is
+    // gone, goes. What a save changes redraws it once it is told.
+    if (was) {
+      const cell = this.#rows.get(was.dataset.name ?? "");
+      if (cell) was.replaceWith(this.#card(cell));
+      else was.remove();
+    }
+    this.#turned = name;
+    this.#$("none").hidden = this.#rows.size > 0 || name === "";
+    if (name === undefined) return;
+    let card = this.#$("cells").querySelector<HTMLLIElement>(`li[data-name="${CSS.escape(name)}"]`);
+    if (!card) {
+      card = Object.assign(document.createElement("li"), { className: "new" });
+      this.#$("cells").prepend(card);
+    }
+    card.querySelector<HTMLElement>(".front")?.setAttribute("hidden", "");
+    card.append(back);
+  }
+
+  /** The type chosen on the back: its button pressed, the value's field labelled for it, and the ways it may show
+   * offered, the one given or its own pressed. */
+  #choose(as: As, way?: string) {
+    for (const b of this.#root.querySelectorAll<HTMLButtonElement>("#as button"))
+      b.setAttribute("aria-pressed", String(b.dataset.as === as));
+    const { is, hint, example, ways } = AS[as];
+    this.#$("what-is").textContent = is;
+    this.#$("what-hint").textContent = hint;
+    this.#$<HTMLTextAreaElement>("what").placeholder = example;
+    const offered: string[] = way && !(ways as string[]).includes(way) ? [...ways, way] : ways;
+    this.#$("ways").replaceChildren(
+      ...offered.map((w) => {
+        const b = Object.assign(document.createElement("button"), { type: "button", textContent: w });
+        b.dataset.way = w;
+        return b;
+      }),
+    );
+    this.#show(way ?? offered[0]!);
+  }
+
+  /** The way chosen on the back: its button pressed, and a currency asked for where it is money. */
+  #show(way: string) {
+    this.#way = way;
+    for (const b of this.#root.querySelectorAll<HTMLButtonElement>("#ways button"))
+      b.setAttribute("aria-pressed", String(b.dataset.way === way));
+    this.#$("money").hidden = way !== "money";
+    this.#$<HTMLInputElement>("currency").required = way === "money";
+  }
+
+  #as() {
+    return this.#root.querySelector<HTMLButtonElement>('#as [aria-pressed="true"]')!.dataset.as as As;
+  }
+
+  async #save() {
+    const me = this.#me!;
+    const name = this.#$<HTMLInputElement>("name").value.trim();
+    const path = `~/${name}`;
+    const what = this.#$<HTMLTextAreaElement>("what").value;
+    const everyone = this.#$<HTMLInputElement>("everyone").checked;
+    const as = this.#as();
+    // its type and its way, kept in its media type, so they go with it
+    const currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
+    const type = `${AS[as].media}; shows=${this.#way}${this.#way === "money" ? `; currency=${currency}` : ""}`;
+    try {
+      if (as === "formula") await me.def(path, what.replace(/^\s*=/, "").trim(), { type });
+      else await me.set(path, valueAs(as, what), { type });
+      const was = this.#rows.get(name)?.shared?.includes("*") ?? false;
+      if (everyone && !was) await me.share(path, "*");
+      if (!everyone && was) await me.unshare(path, "*");
+      this.#turn();
+      // a watch is told what a value changes to, not a change of its type or its way alone: asked for again
+      await this.#list();
+    } catch (e) {
+      const said = this.#$("editing-said");
+      said.textContent = why(e);
+      said.dataset.fails = "1";
+    }
+  }
+
+  async #remove() {
+    this.#$<HTMLDialogElement>("removing").close();
+    try {
+      await this.#me!.rm(`~/${this.#$("removed").textContent}`);
+      this.#turn();
+      // one that was nothing yet changes no value as it goes, so a watch isn't told: asked for again
+      await this.#list();
+    } catch (e) {
+      this.#turn();
+      this.#$("why").textContent = why(e);
+    }
+  }
+}
+define("the-cells", TheCells);

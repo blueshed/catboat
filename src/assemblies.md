@@ -81,6 +81,17 @@ invite and make a link for an agent. To have them elsewhere, put `<the-members a
 the agent's link, and `agent-invite` lets an invite be an agent's. An `<a>` in it as `slot="mine"` heads its panel.
 The corner's goes when a page places its own.
 
+Each member's compute (Compute, above) reaches a page by `catboat/the-compute`, in a web component: `const me =
+await compute()` is the member, with the door's verbs (`get`, `set`, `def`, `rm`, `ls`, `share`, `unshare`), and
+`me.watch(path, (value) => …, (why) => …)`, which tells each value it changes to, says why while it can't (the page's
+socket lost), and tells what it is again once the socket is back (`get`
+it first for the value it has now); `me.name` is their member id, as another member's cells are named (`/2/guests`).
+Keep in a doc what the app holds as fact and members share as one, and in cells what is worked out from it, or comes
+from outside by a source: a doc comes into a cell by a `doc` source, and a cell writes no doc. The avatar's panel
+already has each member's Compute and Credentials, to keep their cells and give their keys: a page needs neither of
+its own. Preview tries compute on its copy: the member's cells as they were, their sources running there, and what
+the page sets there gone with the copy.
+
 Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
 aisle.", "code": {"aisles.migration.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on
 nobody's page: it is tested on a copy of the database a moment after you write it (your write is answered with

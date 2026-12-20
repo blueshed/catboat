@@ -37,6 +37,7 @@
     ".": "./src/catboat.ts",
     "./app": "./src/app.ts",
     "./mcp": "./src/mcp.ts",
+    "./compute": "./src/compute.ts",
     "./members": "./src/members.ts",
     "./seal": "./src/seal.ts",
     "./snapshot": "./src/snapshot.ts",
@@ -61,6 +62,9 @@
     "./a-write": "./src/a-write.ts",
     "./undo": "./src/undo.ts",
     "./the-undo": "./src/the-undo.ts",
+    "./the-compute": "./src/the-compute.ts",
+    "./the-credentials": "./src/the-credentials.ts",
+    "./the-cells": "./src/the-cells.ts",
     "./page.css": "./src/page.css",
     "./blank": "./examples/blank/server.ts"
   }

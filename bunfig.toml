@@ -8,6 +8,8 @@ coveragePathIgnorePatterns = [
   "tests/**",
   # virtual assembly modules served dynamically over HTTP by the happy-dom test plugin
   "catboat-mod:*/**",
+  # a copy of blueshed/shinko, held by shinko's own tests; tests/core/compute.test.ts holds catboat's use of it
+  "src/shinko/**",
 ]
 
 [fmt]
@@ -31,3 +33,22 @@ files = ["tests/**"]
 "@typescript-eslint/no-unsafe-return" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
 "@typescript-eslint/require-await" = "off"
+
+[[lint.overrides]]
+# a copy of blueshed/shinko, kept as shinko wrote it so the two can be compared by hand
+files = ["src/shinko/**"]
+
+[lint.overrides.rules]
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/no-unnecessary-type-assertion" = "off"
+"@typescript-eslint/prefer-promise-reject-errors" = "off"
+"@typescript-eslint/no-unused-expressions" = "off"
+"@typescript-eslint/no-misused-promises" = "off"
+"@typescript-eslint/only-throw-error" = "off"
+"no-control-regex" = "off"

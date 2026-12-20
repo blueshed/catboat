@@ -408,18 +408,21 @@ test("an assembly's row: what it says, whose it is, what it did on a copy, and w
   sams!.setAttribute("data-fails", "0");
   await drawn();
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(false);
-  // edited draft (draft > 1) disables list Approve and prompts for preview until seen on the current version (todo 299)
+  // an edited draft (draft > 1) is previewed before it is approved, as its Approve says, until seen on the current
+  // version (todo 299)
   expect([
     part<HTMLButtonElement>(mine, "approve").disabled,
+    part(mine, "approve").textContent,
     part(mine, "version").textContent,
     part(mine, "version").hidden,
-  ]).toEqual([true, "Edited — preview before approving.", false]);
+  ]).toEqual([false, "Preview to approve", "Edited — preview before approving.", false]);
   mine!.setAttribute("data-seen", "0");
   await drawn();
-  expect([part<HTMLButtonElement>(mine, "approve").disabled, part(mine, "version").textContent]).toEqual([
-    false,
-    "You have previewed it on the app as it is.",
-  ]);
+  expect([
+    part<HTMLButtonElement>(mine, "approve").disabled,
+    part(mine, "approve").textContent,
+    part(mine, "version").textContent,
+  ]).toEqual([false, "Approve", "You have previewed it on the app as it is."]);
   part(mine, "approve").click();
   part(sams, "approve").click();
   // × is tapped twice: the first asks, in its own words, and writes nothing; the second takes it away
@@ -501,9 +504,10 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
     "Adds cal.js. Replaces home-page.js, from “Workings”. Takes away old.css. Runs once: dates.migration.sql.",
   ]);
   // the app moved on since it was written: it is tried on the app as it is before it is approved from the list
-  expect([part(row, "version").textContent, approveBtn.disabled]).toEqual([
+  expect([part(row, "version").textContent, approveBtn.disabled, approveBtn.textContent]).toEqual([
     "Since it was written, the app has moved from version 1 to version 3, changing home-page.js, old.css. Preview it on the app as it is before approving it.",
-    true,
+    false,
+    "Preview to approve",
   ]);
   row.setAttribute("data-seen", "3");
   await drawn();
@@ -522,14 +526,34 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   ]);
   row.setAttribute("data-seen", "2");
   await drawn();
-  expect([part(row, "version").textContent, part(row, "version").hidden, approveBtn.disabled]).toEqual([
+  expect([part(row, "version").textContent, part(row, "version").hidden, approveBtn.textContent]).toEqual([
     "Edited — preview before approving.",
     false,
-    true,
+    "Preview to approve",
   ]);
   row.setAttribute("data-draft", "1");
   await drawn();
-  expect([part(row, "version").hidden, approveBtn.disabled]).toEqual([true, false]);
+  expect([part(row, "version").hidden, approveBtn.disabled, approveBtn.textContent]).toEqual([true, false, "Approve"]);
+});
+
+test("an Approve held back until it is previewed says so, and a tap on it opens Preview, approving nothing", async () => {
+  document.body.innerHTML = `<catboat-doc><an-assembly key="7" data-says="A fix." data-draft="1" data-against="5" data-version="6"
+    data-tested="It runs." data-fails="0" data-code='{"a.css":"p{}"}'></an-assembly></catboat-doc>`;
+  const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
+  doc.say = mock(async (_m: object) => true);
+  const row = document.querySelector("an-assembly")!;
+  await drawn();
+  const listed = part<HTMLButtonElement>(row, "approve");
+  expect([listed.disabled, listed.textContent, listed.title]).toEqual([
+    false,
+    "Preview to approve",
+    "See it on the app as it is first: Approve is there",
+  ]);
+  listed.click();
+  await drawn();
+  expect(part<HTMLDialogElement>(row, "trying").open).toBe(true);
+  expect(asked.splice(0)).toEqual([]);
+  part(row, "close").click();
 });
 
 test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress (todos 243, 258, 272; review 056)", async () => {
@@ -572,6 +596,8 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(frame.srcdoc).toContain(`<link rel="stylesheet" href="${origin}/style.css">`);
   expect(frame.srcdoc).toContain(`<script type="importmap">`);
   expect(frame.srcdoc).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);
+  // every module an assembly may import is mapped in the frame, so a draft that imports one starts
+  expect(frame.srcdoc).toContain(`"catboat/the-compute":"${origin}/_catboat/the-compute.js"`);
   expect(frame.srcdoc).toContain(`<script type="module" src="${origin}/_catboat/frame.js"></script>`);
   expect(frame.srcdoc).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
   expect(frame.srcdoc).toContain(

@@ -19,7 +19,10 @@
           "catboat/a-member": "/_catboat/a-member.js",
           "catboat/a-link": "/_catboat/a-link.js",
           "catboat/the-members": "/_catboat/the-members.js",
-          "catboat/the-undo": "/_catboat/the-undo.js"
+          "catboat/the-undo": "/_catboat/the-undo.js",
+          "catboat/the-compute": "/_catboat/the-compute.js",
+          "catboat/the-credentials": "/_catboat/the-credentials.js",
+          "catboat/the-cells": "/_catboat/the-cells.js"
         }
       }
     </script>
@@ -30,7 +33,11 @@
       <catboat-doc id="undo" doc="undo"></catboat-doc>
       <button id="assemblies-btn" popovertarget="assemblies-panel"></button>
       <button id="trail-btn" popovertarget="trail-panel" hidden>Trail</button>
-      <the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members>
+      <the-members id="shell-members" as="avatar"
+        ><button slot="mine" id="compute-btn" type="button">Compute</button
+        ><button slot="mine" id="credentials-btn" type="button">Credentials</button
+        ><catboat-doc id="members" doc="members"></catboat-doc
+      ></the-members>
     </header>
     <aside id="assemblies-panel" popover="auto" aria-label="Assemblies">
       <h2>Assemblies</h2>
@@ -47,6 +54,8 @@
       <button id="start-copy" type="button">Copy</button>
       <p>Each change it writes waits at the top right, for you to try and approve.</p>
     </section>
+    <the-cells id="cells"></the-cells>
+    <the-credentials id="credentials"></the-credentials>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>
   </body>

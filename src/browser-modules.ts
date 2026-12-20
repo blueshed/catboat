@@ -8,11 +8,22 @@ import attrs from "./attrs.ts" with { type: "bytes" };
 import catboatDoc from "./catboat-doc.ts" with { type: "bytes" };
 import code from "./code.ts" with { type: "bytes" };
 import frame from "./frame.ts" with { type: "bytes" };
+import panel from "./panel.ts" with { type: "bytes" };
 import patch from "./patch.ts" with { type: "bytes" };
+import { PUBLIC_MODULES } from "./public-modules.ts";
 import qr from "./qr.ts" with { type: "bytes" };
 import relay from "./relay.ts" with { type: "bytes" };
 import route from "./route.ts" with { type: "bytes" };
 import said from "./said.ts" with { type: "bytes" };
+import shinkoCore from "./shinko/core.ts" with { type: "bytes" };
+import shinkoFormula from "./shinko/formula.ts" with { type: "bytes" };
+import shinkoLimits from "./shinko/limits.ts" with { type: "bytes" };
+import shinkoPerson from "./shinko/person.ts" with { type: "bytes" };
+import shinkoWire from "./shinko/wire.ts" with { type: "bytes" };
+import shows from "./shows.ts" with { type: "bytes" };
+import theCells from "./the-cells.ts" with { type: "bytes" };
+import theCompute from "./the-compute.ts" with { type: "bytes" };
+import theCredentials from "./the-credentials.ts" with { type: "bytes" };
 import theMembers from "./the-members.ts" with { type: "bytes" };
 import theUndo from "./the-undo.ts" with { type: "bytes" };
 import thing from "./thing.ts" with { type: "bytes" };
@@ -33,24 +44,22 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/relay.ts": utf8.decode(relay),
   "/route.ts": utf8.decode(route),
   "/said.ts": utf8.decode(said),
+  "/shinko/core.ts": utf8.decode(shinkoCore),
+  "/shinko/formula.ts": utf8.decode(shinkoFormula),
+  "/shinko/limits.ts": utf8.decode(shinkoLimits),
+  "/shinko/person.ts": utf8.decode(shinkoPerson),
+  "/shinko/wire.ts": utf8.decode(shinkoWire),
+  "/panel.ts": utf8.decode(panel),
+  "/shows.ts": utf8.decode(shows),
+  "/the-cells.ts": utf8.decode(theCells),
+  "/the-compute.ts": utf8.decode(theCompute),
+  "/the-credentials.ts": utf8.decode(theCredentials),
   "/the-members.ts": utf8.decode(theMembers),
   "/the-undo.ts": utf8.decode(theUndo),
   "/thing.ts": utf8.decode(thing),
 };
 
-/** Public `catboat/*` modules served under `/_catboat/` and allowed in assemblies. */
-export const PUBLIC_MODULES = [
-  "thing",
-  "route",
-  "said",
-  "qr",
-  "doc",
-  "patch",
-  "a-member",
-  "a-link",
-  "the-members",
-  "the-undo",
-] as const;
+export { PUBLIC_MODULES };
 
 const ENTRYPOINTS = [...PUBLIC_MODULES.map((m) => `/${m}.ts`), "/frame.ts"];
 

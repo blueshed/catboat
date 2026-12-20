@@ -2,7 +2,8 @@
 // in the store and drawn as they are told (`catboat/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
 // places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
-// and until anything is approved, the way in for an agent.
+// and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), and their
+// credentials, for their fetch sources (`the-credentials`), open from the avatar's panel, each by its icon and name.
 import "catboat/doc";
 import { notice, say } from "catboat/said";
 import "catboat/code";
@@ -11,8 +12,19 @@ import "catboat/a-write";
 // who's in, and the rows an app's page has of them, as lists' are
 import "catboat/the-members";
 import "catboat/the-undo";
+import "catboat/the-credentials";
+import "catboat/the-cells";
+import { CREDENTIAL, FORMULA, icon } from "catboat/thing";
 
 const $ = (id: string) => document.getElementById(id)!;
+
+for (const [button, panel, drawn] of [
+  ["compute-btn", "cells", FORMULA],
+  ["credentials-btn", "credentials", CREDENTIAL],
+] as const) {
+  $(button).insertAdjacentHTML("afterbegin", icon(drawn, "icon"));
+  $(button).addEventListener("click", () => ($(panel) as HTMLElement & { show(): void }).show());
+}
 
 // the button says how many assemblies wait; with none, it isn't there
 const count = () => {

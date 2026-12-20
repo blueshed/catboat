@@ -9,6 +9,7 @@
 // frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
 // backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
+import { PUBLIC_MODULES } from "./public-modules.ts";
 import { COPY, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
@@ -133,18 +134,7 @@ const stylesheetLinks = () =>
  * CSP hash so `script-src` needs neither `'unsafe-inline'` nor `'unsafe-eval'` (todos 243, 248, 272). */
 function importMapFor(origin: string) {
   const json = JSON.stringify({
-    imports: {
-      "catboat/thing": `${origin}/_catboat/thing.js`,
-      "catboat/route": `${origin}/_catboat/route.js`,
-      "catboat/said": `${origin}/_catboat/said.js`,
-      "catboat/qr": `${origin}/_catboat/qr.js`,
-      "catboat/doc": `${origin}/_catboat/doc.js`,
-      "catboat/patch": `${origin}/_catboat/patch.js`,
-      "catboat/a-member": `${origin}/_catboat/a-member.js`,
-      "catboat/a-link": `${origin}/_catboat/a-link.js`,
-      "catboat/the-members": `${origin}/_catboat/the-members.js`,
-      "catboat/the-undo": `${origin}/_catboat/the-undo.js`,
-    },
+    imports: Object.fromEntries(PUBLIC_MODULES.map((m) => [`catboat/${m}`, `${origin}/_catboat/${m}.js`])),
   });
   return { json, hash: sha256Base64(json) };
 }
@@ -178,7 +168,10 @@ export class AnAssembly extends Thing {
     super(display);
     // Approve names what the person was shown, never what has come since (review 040, todo 287)
     const [listed, framed] = this.#approves;
+    // held back until it is previewed on the app as it is, the list's Approve says so, and a tap opens Preview,
+    // where it is approved
     listed!.addEventListener("click", () => {
+      if (this.#held()) return void this.show();
       void this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } });
     });
     framed!.addEventListener("click", () => {
@@ -252,9 +245,15 @@ export class AnAssembly extends Thing {
     this.$("tested").textContent = this.field("tested") ?? "";
     this.$("names").textContent = names.join(", ");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
-    // pending, failed, or behind/edited without a preview on the current version can't be approved from the list (todos 258, 299; review 056)
-    this.#approves[0]!.disabled =
-      this.field("tested") == null || this.yes("fails") || (this.#needsPreview() && !this.#seen());
+    // pending or failed can't be approved, as `tested` says; behind or edited without a preview on the current
+    // version is previewed first, as the button itself says (todos 258, 299; review 056)
+    const listed = this.#approves[0]!;
+    listed.disabled = this.field("tested") == null || this.yes("fails");
+    const held = !listed.disabled && this.#held();
+    listed.textContent = held ? "Preview to approve" : "Approve";
+    listed.title = held
+      ? "See it on the app as it is first: Approve is there"
+      : "Make it live: every page has it at once";
   }
   /** This assembly's numeric key. */
   #key() {
@@ -272,6 +271,10 @@ export class AnAssembly extends Thing {
   /** Whether approval requires previewing this draft on the app as it is (moved on, or edited past draft 1). */
   #needsPreview() {
     return this.#behind() || Number(this.field("draft")) > 1;
+  }
+  /** Whether it is approved only once it has been previewed on the app as it is. */
+  #held() {
+    return this.#needsPreview() && !this.#seen();
   }
   #seen() {
     return this.number("seen") === this.#now();

@@ -1,0 +1,85 @@
+// The member's credentials and compute on the blank page, in happy-dom against the real server: each opened from the
+// avatar's panel (`the-members`, `slot="mine"`), which closes, as the library's own element (`catboat/the-credentials`,
+// `catboat/the-cells`), with none yet; a credential given there is kept by the server and told without its value. What
+// each element does is its own test's (`tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`).
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { folder } from "catboat/files";
+
+import { blank } from "../../examples/blank/server.ts";
+import { browser, enter, leave, until } from "../dom.ts";
+
+const dir = `${tmpdir()}/catboat-blank-credentials-${process.pid}`;
+const { db, server } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
+const at = `http://localhost:${server.port}`;
+const KEY = "test-not-a-real-key";
+const panel = () => document.getElementById("credentials")!.shadowRoot!;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => panel().querySelector<T>(`#${id}`)!;
+
+beforeAll(async () => {
+  browser.link = "foo";
+  enter(`${at}/`);
+  const html = await (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
+  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
+  await import("../../examples/blank/page.ts");
+});
+afterAll(async () => {
+  await leave();
+  await server.stop(true);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+});
+
+test("Credentials, in the avatar's panel, opens the member's credentials over the page, and the panel closes", async () => {
+  // happy-dom draws no popover: that the panel is shut, as a link of the page's own shuts it, is asked of it
+  const members = document.getElementById("shell-members")!;
+  let shut = 0;
+  members.shadowRoot!.querySelector<HTMLElement>(`[part~="panel"]`)!.hidePopover = () => void shut++;
+  const credentials = document.getElementById("credentials-btn")!;
+  expect([credentials.getAttribute("slot"), credentials.textContent]).toEqual(["mine", "Credentials"]);
+  credentials.click();
+  expect(shut).toBe(1);
+  expect(panel().querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => !$("none").hidden, "none yet");
+});
+
+test("one given there is kept by the server for the member, and told without its value", async () => {
+  $("add").click();
+  for (const [id, value] of Object.entries({
+    name: "finnhub",
+    host: "finnhub.io",
+    place: "X-Finnhub-Token",
+    value: KEY,
+  }))
+    $<HTMLInputElement>(id).value = value;
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => panel().querySelector("#kept li"), "listed");
+  expect(panel().querySelector("#kept li > span")!.textContent).toBe(
+    "finnhub to finnhub.io, in the header X-Finnhub-Token",
+  );
+  expect(db.query(`select who, name, host, header from catboat_compute_credential`).all()).toEqual([
+    { who: "1", name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token" },
+  ]);
+  expect(panel().innerHTML).not.toContain(KEY);
+});
+
+test("Compute, beside it, opens the member's cells over the page; each opens by its icon and name", async () => {
+  const members = document.getElementById("shell-members")!;
+  let shut = 0;
+  members.shadowRoot!.querySelector<HTMLElement>(`[part~="panel"]`)!.hidePopover = () => void shut++;
+  const mine = [...members.querySelectorAll<HTMLButtonElement>(`:scope > [slot="mine"]`)];
+  expect(mine.map((b) => [b.textContent, b.querySelector("svg")?.getAttribute("aria-hidden")])).toEqual([
+    ["Compute", "true"],
+    ["Credentials", "true"],
+  ]);
+  // side by side, sharing the panel's width: the row they stand in is the page's to draw (`::part(mine)`)
+  expect(members.shadowRoot!.querySelector(`slot[name="mine"]`)!.getAttribute("part")).toBe("mine");
+  mine[0]!.click();
+  expect(shut).toBe(1);
+  const cells = document.getElementById("cells")!.shadowRoot!;
+  expect(cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => !cells.querySelector<HTMLElement>("#none")!.hidden, "none yet");
+});

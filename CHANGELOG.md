@@ -6,6 +6,91 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
+- **Compute's sources, credentials, and compute at the door (`src/sources.ts`, `src/cron.ts`, `src/credentials.ts`, `src/compute.ts`, `src/the-compute.ts`, `src/mcp.ts`, `src/app.ts`, `src/members.ts`, `src/shows.ts`, `src/browser-modules.ts`, `tests/core/shows.test.ts`, `src/door.md`, `docs/spec.md`, `docs/deferred.md`, `src/the-credentials.ts`, `src/the-cells.ts`, `src/panel.ts`, `src/thing.ts`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/page.css`, `examples/blank/`, `tests/core/sources.test.ts`, `tests/core/cron.test.ts`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/the-compute.test.ts`, `tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`, `tests/blank/credentials.test.ts`, todo 322):**
+  one place in a member's compute is a cell: a value, or a formula over other cells. A formula reaches no clock,
+  network or host, so what it can't reach comes in by a source, an entry under the member's `~/sources` that the
+  server runs as them, into a cell of their own. `{ kind: "cron", every, into }` sets the time every so many
+  milliseconds (1000 to a day), not kept; `{ kind: "cron", at, into }` at each minute a five-field cron schedule
+  says, in UTC, kept; `{ kind: "bag", from, into, keep }` keeps a cell's last values (1 to 500), not kept;
+  `{ kind: "fetch", url, every or at, into, credential? }` sets what an address answers (JSON, or its text), every so
+  often or at a schedule, and keeps it, saying when it fetched beside it (`~/sources/<id>/fetched`): a server started
+  again reads what it kept and fetches once `every` has passed since, not at once, and an entry changed (not another
+  beside it) fetches at once; one that fails keeps what it had and says why until it works again; `{ kind: "doc", doc, into }`
+  sets a doc's things as the member reads them through its view, again after each write that changes how it reads,
+  not kept. `into` is one's own and not under `~/sources`, one source feeds a cell, a member has at most 20, and each
+  that can't run says why at its `error`. Every member with compute kept is opened when the server starts, so their
+  sources run with no page open; a change to `~/sources` runs them all again. A credential (an API key, a token) is
+  given at the member's own page (`credential`, `credentials`, `forget`, from `catboat/the-compute`), kept encrypted in
+  `catboat_compute_credential` as sign-in tokens are, and told only by its name, host and where it goes (a header or
+  a query parameter): never in a cell, to a page or through the door. A fetch that names one sends it to that host
+  alone, over https. A fetch reaches only a public address, follows no redirect, waits 10 s, takes at most 1 MB, and
+  says what went wrong by its host alone; a name looked up again by the fetch itself is todo 322.
+  `catboat/the-credentials` is one element for them that a page places and opens (`show()`), a panel over the page
+  giving and forgetting in dialogs of its own; blank opens it from the avatar's panel, a button among the page's own
+  links (`slot="mine"`, drawn as they are). Beside it, `catboat/the-cells` composes the member's compute, each cell a card kept up
+  as it changes: its front shows its name, its type and way, its formula, and what it is now, drawn the way it shows, or
+  why it is nothing; Edit, or Add a cell, turns the card to its back, where it is changed. There its type is chosen
+  before it is written (text, number, markdown, JSON, or a formula over other cells) and what is written is read as that
+  type alone, never guessed at: a postcode kept as text stays text, a number is refused unless it is written as one, and
+  markdown is kept with its media type, so no value changes kind as it is saved. The way it shows is chosen from those
+  its type offers and kept with it, in its media type (`application/json; shows=money; currency=EUR`), so the door and
+  every page show it alike; a way no reader is defined for shows as a tree. The readers are elements of their own
+  (`src/shows.ts`, served as `/shows.ts`): text, a number, money in a currency, markdown (escaped, links to https alone),
+  a tree of a value, and a line of a list of numbers. A card turned over keeps what is written on it as the cards
+  around it change, and turns back if its cell is removed elsewhere; the list is asked for again once the changes told
+  within a moment are in, so a page keeps within the hundred requests a second compute takes. On its back a cell is
+  shared with everyone or not, and removed once a dialog asks; blank opens it as Compute. The panel's own links stand side by side at its head, sharing its width, one more
+  beside them as it comes (`the-members::part(mine)`, `src/the-members.ts`, `src/page.css`). Each
+  opens by an icon of its own (`CREDENTIAL`, `FORMULA` in `catboat/thing`), and the panels share one look
+  (`src/panel.ts`): no taller than the window, their heading at the top and Add and Close in one row at the foot, the list
+  alone scrolling between, however long it grows. A kept credential is changed in its dialog, filled in with its name,
+  host and where it goes, its value left empty to keep the one given; changed to another host, its value is asked for
+  again, so it goes only where it was given for (`keep` and `check` take it so, `src/credentials.ts`).
+  At the door, an app that serves compute lists a `compute` tool: a verb (`get set def rm ls share unshare
+credentials`; watch goes on telling, and the door answers once) and its args, asked as the member the agent's link
+  works for, and taken by no Preview trial; `read_instructions` says how. The spec's Words gain compute, cell, formula,
+  source and credential, and deferred's addendum on side effects says what now comes in by fetch, and that what goes
+  out still goes by the outbox.
+  A credential is tried before a source runs on it: `check [credential, url]` fetches an address on its host with it,
+  through the same fences as a fetch, and says the status alone ("finnhub.io answered 401 Unauthorized"), never what
+  came back; answered otherwise than 2xx, it is said as a refusal is. A page tries one kept, by its name, or one only given, which is kept nowhere; the door tries one by its
+  name alone. The credentials panel has Try it in its dialog before Save, which asks for an empty field as Save
+  does, and beside each one kept.
+
+- **Compute from a page (`src/the-compute.ts`, `src/catboat-doc.ts`, `src/compute.ts`, `src/browser-modules.ts`, `src/shinko/`, `examples/blank/server.ts`, `examples/assemblies/headcount/`, `tests/core/the-compute*.test.ts`, `tests/blank/headcount.test.ts`):**
+  `catboat/the-compute`'s `await compute()` gives a web component the member as a shinko person, over the page's own
+  socket: it says `{ compute: "hello" }`, and the server answers who the page is (`{ compute: { hello } }`). One
+  person for the page, whichever socket it has: the socket lost fails what waits and each ask until it is back, and
+  tells each watch why; `compute()` asked meanwhile gives the same member once it is. Then it says hello on the new
+  socket, and each watch is set up again and told what it is now, so what showed it shows it again; one refused as it
+  is (more than compute takes in a second) is let go of, and says why. Shut out, `compute()` says so. `<catboat-doc>` hands `{ compute }` to the page as a `compute` event, and says each
+  change of how it stands (in, lost, out) as a `stands` event. Assemblies may import it; its shinko files are in
+  the browser bundle, the copy's imports given `.ts` so it bundles. A draft tried in Preview has a compute of its own,
+  on its trial's copy of the store (`computeIn`, made from the same state as the live app's, which opens each member
+  kept as it starts where the copy opens only who is asked for): the member's cells as they were, their sources
+  running there, a watch told as the copy changes, and what the page sets there gone with the copy, which ends its
+  sources; it never reaches the live member's (`src/assemblies.ts`, `tests/core/compute-preview.test.ts`). An agent
+  growing an app from blank is told how a page uses it (`src/assemblies.md`): `catboat/the-compute` in a web
+  component, what goes in a doc and what in a cell, and that Preview tries it on the copy. Blank serves compute, and `examples/assemblies/headcount` is a
+  page of it: what each member brings, shared with everyone, and a total each member writes as a formula; it
+  starts again once its socket is back, however many tries that found no server came first. The `catboat/*`
+  modules a page may import are one list (`src/public-modules.ts`): Preview's frame builds its import map from
+  it, where it was a copy that would have left a draft importing a new module unable to start, and a test holds
+  blank's `index.html` map, a static copy, to it.
+
+- **Compute: members' shared values and formulas on the page's socket (`src/compute.ts`, `src/shinko/`, `src/app.ts`, `src/members.ts`, `bunfig.toml`, `tests/core/compute.test.ts`, deferred J, 131):**
+  `app(db, sql, { compute: true })`, or `compute(s)`, hears `{ compute: { id, verb, args } }` on `/live` and answers
+  `{ compute: { id, ok | error } }`, a watch `{ compute: { watch, value } }`. The verbs are shinko's
+  (`get set def rm ls watch share unshare`), each member a shinko person named by their member id (`/2/headcount`), and a formula
+  shinko's language, which reads only the values it names. `src/shinko/` is a copy of blueshed/shinko's engine at
+  915f4fd, kept as shinko wrote it (its lint and coverage are shinko's). A member's peer is opened from the store
+  when their page or a message asks for it, so a member with no page open is shared with; each is kept in
+  `catboat_compute_snapshot` and `catboat_compute_change`, a change refused unless it follows the last saved. A
+  guest, an agent or a visitor who isn't a member is answered that compute is a member's. A message to a member
+  waits only for them to be opened from the store, not resumed, and starts their resume: resuming sends to those
+  they share with, so two members who share with each other, opened again after a restart, each waited on the
+  other, and neither answered.
 - **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
   Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in
   `releasing-catboat` step 4, and removed dangling links from `CLAUDE.md` and `reviewing-catboat`.

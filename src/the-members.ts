@@ -28,7 +28,7 @@ export class TheMembers extends HTMLElement {
     super();
     this.#root.innerHTML =
       `<button part="trigger" aria-label="Who’s in" aria-haspopup="true"></button>` +
-      `<div part="panel"><slot name="mine"></slot><slot></slot>` +
+      `<div part="panel"><slot name="mine" part="mine"></slot><slot></slot>` +
       `<form part="invite-row"><input part="invite" name="name" placeholder="Invite" aria-label="Invite someone by name" required />` +
       `<label part="agent-as"><input part="agent" type="checkbox" /> Agent</label></form>` +
       `<form part="agent-form"><input part="agent-link" name="name" placeholder="Link for an agent" aria-label="Name a link for an agent" required /></form></div>`;
