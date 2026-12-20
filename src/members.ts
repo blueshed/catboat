@@ -51,9 +51,10 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_undo: ["id", "at", "who", "doc", "kind", "key", "op", "undo_data", "redo_data", "undone"],
   catboat_file: ["name", "who", "size", "at", "unheld"],
   catboat_sweeping: ["name"],
-  catboat_compute_snapshot: ["who", "n", "json"],
-  catboat_compute_change: ["who", "n", "json"],
-  catboat_compute_credential: ["who", "name", "host", "header", "query", "value"],
+  catboat_cell: ["member", "path", "value", "formula", "type", "error", "shared", "at"],
+  catboat_cell_input: ["member", "path", "ref_member", "ref_path"],
+  catboat_cell_dirty: ["member", "path"],
+  catboat_compute_credential: ["who", "name", "host", "header", "query", "value", "checking", "checked"],
 };
 
 /** Non-table `catboat_*` objects owned by the library and their exact SQLite kind. */
@@ -84,6 +85,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_member_inviter: "index",
   catboat_link_own: "index",
   catboat_link_agent: "index",
+  catboat_member_compute: "index",
   catboat_session_member: "index",
   catboat_assembly_by: "index",
   catboat_assembly_live_assembly: "index",
@@ -93,6 +95,18 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_undo_up: "trigger",
   catboat_undo_who: "index",
   catboat_file_who: "index",
+  catboat_cell_input_ref: "index",
+  catboat_cell_input_of: "index",
+  catboat_cell_add: "trigger",
+  catboat_cell_edit: "trigger",
+  catboat_cell_remove: "trigger",
+  catboat_cell_added: "trigger",
+  catboat_cell_changed: "trigger",
+  catboat_cell_gone: "trigger",
+  catboat_compute_member_gone: "trigger",
+  catboat_credential_add: "trigger",
+  catboat_credential_edit: "trigger",
+  catboat_credential_forget: "trigger",
 };
 
 /** Required shared objects and their expected columns when `members()` runs. */

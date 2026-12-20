@@ -434,8 +434,8 @@ test("a write goes through the document, and those who can read it hear it", asy
     ]),
   );
 
-  // who can is data that can be asked
-  expect(db.query(`select distinct who from docs where doc = ?`).all(doc)).toEqual([{ who: 1 }]);
+  // who can is data that can be asked: Peter, and his compute, which reads as an agent of his
+  expect(db.query(`select distinct who from docs where doc = ?`).all(doc)).toEqual([{ who: 1 }, { who: "compute/1" }]);
 
   // closed, nothing is kept of what they had open
   peter.close();

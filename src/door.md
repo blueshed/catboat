@@ -54,42 +54,46 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
 
 ## Compute
 
-Where the door offers `compute`, the app's members keep cells beside its docs: each a value, or a formula over
-other cells, kept up as they change. You ask as the member you work for: `~/…` is theirs, `/<member>/…` what
-another member shares with them, as `/2/guests`. A call is a verb and its args, in order: `get [path]`,
-`set [path, value]`, `def [path, formula]`, `rm [path]`, `ls [path]` (ending `/`, what is under it),
-`share [path, member or "*"]`, `unshare [path, member or "*"]`, `credentials []`, `check [name, url]`. A formula reads only the cells it
-says, in braces: `{~/guests} * 2`, or `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` for each member's
-together; it reaches no clock, network or host, and one that can't work says why.
+Where the app keeps compute, the member you work for has cells beside its docs, in docs of their own. `cells` is
+theirs: each an `a-cell`, keyed by its name (a path of words, as `guests` or `cart/total`), with `json` (its value as
+JSON text, as `"3"` or `"\"words\""`), or `formula` (worked out over other cells, kept up as they change), `type`,
+`shared` (member ids, or `"*"` for everyone) and, said by the app, `error` (why a formula has no value now) and `at`
+(when its value was last set). `cells/<member>` is what another member shares with them, values alone. Read them with
+`read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with `edit_thing`
+(only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula a value), and
+take it away with `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
+`{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each member's
+together; it reaches no clock, network or host. One that can't be read is refused; one that can't be worked out says
+why in its `error`. What reads a cell changes with it, in the same write.
 
-A cell may say what it is and how it shows, as a media type: `set [path, value, { "type": "…" }]` or
-`def [path, formula, { "type": "…" }]`, and `ls` tells each one's. `text/plain` is words, `text/markdown` markdown,
+A cell's `type` says what it is and how it shows, as a media type. `text/plain` is words, `text/markdown` markdown,
 and `application/json` a number, a list or an object; `shows=` is the way the member's page draws it: `text`,
 `number`, `money` (with `currency=`, its three letters), `markdown`, `tree` (a value's parts) or `line` (a list of
 numbers, as a line). `application/json; shows=money; currency=EUR` is a sum in euros. Say the type a value is: a
-postcode set as `"02134"` with `text/plain` stays words, and is never read as a number. Left out, the page draws a
-value by what it is.
+postcode kept as `"\"02134\""` with `text/plain` stays words, and is never read as a number. Left out, the page draws
+a value by what it is.
 
-What a formula can't reach comes in by a source, a cell under `~/sources` that the server runs as the member, into
-a cell of their own:
+What a formula can't reach comes in by a source: a cell under `sources/` (as `sources/aapl`) whose value says it, which
+the server runs as the member, into a cell of their own:
 
 - `{ "kind": "cron", "every": 60000, "into": "~/now" }`: the time, every so many milliseconds (1000 to a day).
 - `{ "kind": "cron", "at": "0 9 * * 1", "into": "~/week" }`: the time at each minute a cron schedule says, in UTC.
 - `{ "kind": "bag", "from": "~/now", "into": "~/seen", "keep": 10 }`: a cell's last values.
 - `{ "kind": "fetch", "url": "https://finnhub.io/api/v1/quote?symbol=AAPL", "every": 60000, "into": "~/aapl", "credential": "finnhub" }`:
   what the address answers, JSON or its text, every so often or `at` a schedule. A formula picks out what is wanted:
-  `{~/aapl}.c`. Only a public address is reached, and no redirect is followed. What it answered is kept, and when
-  it was fetched is said at `~/sources/<id>/fetched`: a server started again fetches once `every` has passed since,
-  not at once, and one that fails keeps what it had.
-- `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: the doc's things, as the member may read them, again each
-  time a write changes them.
+  `{~/aapl}.c`. Only a public address is reached, and no redirect is followed. A server started again fetches once
+  `every` has passed since it last set `into`, not at once, and one that fails keeps what it had.
+- `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: the doc's things, as you may read them, again each time a
+  write changes them.
 
-One that can't run, or a fetch that fails, says why at `~/sources/<id>/error`, and the why goes once it works. A
-credential is what a service asks for, as an API key: `credentials []` says the member's, by name, host and where
-each goes, never a value; `check [name, url]` says how an address on its host answers it, by its status alone
-("finnhub.io answered 401 Unauthorized"), so a mistake in it is found before a source runs on it. The member gives one at their own page, never through the door: if a fetch needs one
-they haven't given, ask them to. It is sent to its own host alone, over https. The `compute` tool takes no `trial`: it is the member's live
-cells, and a draft's page in Preview has its copy's own.
+One that can't run, or a fetch that fails, says why in its own cell's `error`, and the why goes once it works.
+
+A credential is what a service asks for, as an API key. `credentials` lists the member's, each an `a-credential` by its
+name, with its `host` and where it goes there (`header` or `query`), never a value. The member gives one at their own
+page, never through the door: if a fetch needs one they haven't given, ask them to. It is sent to its own host alone,
+over https. To find a mistake in one before a source runs on it, `edit_thing` it with `{ "check": "<an address on its
+host>" }`: a moment later its `checked` says how the address answered, by its status alone (`{ "said": "finnhub.io
+answered 401", "fails": true }`).
 
 ## Refused
 

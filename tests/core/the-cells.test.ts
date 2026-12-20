@@ -14,8 +14,30 @@ const { s } = app(db, "", { root: "alice", compute: true });
 const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 
 type Shown = HTMLElement & { show(): void };
-/** The member, as the page meets them: once the page is there (`beforeAll`). */
-let compute: typeof import("catboat/the-compute").compute;
+const has = (name: string) => (s.read(1, "cells") as { key: string }[]).some((t) => t.key === name);
+/** Alice's cells written as another page of hers, or her agent, writes them: through the doc. */
+const me = {
+  set(path: string, value: unknown, { type }: { type?: string } = {}) {
+    const name = path.slice(2);
+    const fields = { formula: null, json: JSON.stringify(value), ...(type && { type }) };
+    s.write(1, {
+      doc: "cells",
+      kind: "a-cell",
+      ...(has(name) ? { key: name, fields } : { fields: { name, shared: [], ...fields } }),
+    });
+  },
+  def(path: string, formula: string) {
+    s.write(1, { doc: "cells", kind: "a-cell", fields: { name: path.slice(2), formula, shared: [] } });
+  },
+  rm: (path: string) => s.write(1, { doc: "cells", kind: "a-cell", key: path.slice(2), fields: null }),
+  types: () =>
+    Object.fromEntries(
+      (s.read(1, "cells") as { kind: string; key: string; fields: { type: string } }[]).map((t) => [
+        t.key,
+        t.fields.type,
+      ]),
+    ),
+};
 let el: Shown;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   el.shadowRoot!.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
@@ -28,6 +50,8 @@ const listed = () =>
       .filter((c) => !(c as HTMLElement).hidden && !c.closest("output > *"))
       .map((c) => c.textContent),
   );
+/** A cell's card as it reads, found by its name: the cards are in the order of their names. */
+const cardOf = (name: string) => listed().find(([n]) => n === name);
 /** Which card is turned over to its back: a cell's name, "" for a new one, or undefined, none. */
 const turned = () => {
   const card = $("edit").closest("li");
@@ -59,35 +83,20 @@ function save(fields: {
 }
 /** Take cells away, as compute does, and wait for their cards to go: what a test left, cleared. */
 async function cleared(...names: string[]) {
-  const me = await compute();
   for (const name of names) {
-    await me.rm(`~/${name}`);
+    me.rm(`~/${name}`);
     await until(() => !listed().some(([n]) => n === name), `${name} cleared`);
   }
 }
-
-/** A page may ask compute a hundred times a second, and a test asks far faster than a person: one that asks a lot
- * starts on a second of its own. */
-const aSecond = () => Bun.sleep(1000);
 
 beforeAll(async () => {
   browser.link = "alice";
   enter(`http://localhost:${server.port}/`);
   await import("catboat/the-cells");
-  ({ compute } = await import("catboat/the-compute"));
 });
 afterAll(async () => {
   await leave();
   await server.stop(true);
-});
-
-test("opened on a page with no socket to speak by, it says so", async () => {
-  document.body.innerHTML = `<the-cells></the-cells>`;
-  el = document.querySelector<Shown>("the-cells")!;
-  el.show();
-  expect(open("panel")).toBe(true);
-  await until(() => $("why").textContent, "why");
-  expect($("why").textContent).toContain("this page has no <catboat-doc>");
 });
 
 test("opened, it lists none; Add a cell turns a new card to its back, and each saved is a card shown its way", async () => {
@@ -144,7 +153,7 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
     pressed("ways"),
   ]).toEqual(["Change guests", "guests", true, "3", "number", ["number*", "money", "text"]]);
   save({ what: "5", everyone: true });
-  await until(() => listed()[1]?.[3] === "10", "kept up");
+  await until(() => cardOf("seats")?.[3] === "10", "kept up");
   expect(listed()).toEqual([
     ["guests", "number, shown as number", "5", "shared with everyone"],
     ["seats", "formula, shown as number", "= {~/guests} * 2", "10"],
@@ -158,8 +167,8 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
   button("Edit guests").click();
   expect($<HTMLInputElement>("everyone").checked).toBe(true);
   save({ as: "text", what: "many", everyone: false });
-  await until(() => listed()[0]?.[2] === "many", "words");
-  expect(listed()[0]).toEqual(["guests", "text, shown as text", "many"]);
+  await until(() => cardOf("guests")?.[2] === "many", "words");
+  expect(cardOf("guests")).toEqual(["guests", "text, shown as text", "many"]);
   button("Edit seats").click();
   expect([chosen(), $<HTMLTextAreaElement>("what").value]).toEqual(["formula", "{~/guests} * 2"]);
   $("edit-up").click();
@@ -168,7 +177,7 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
   $("add").click();
   save({ name: "plan", as: "json", what: '{"a":1}' });
   await until(() => listed().length === 3, "the object");
-  expect(listed()[2]).toEqual(["plan", "json, shown as tree", "{1}a: 1"]);
+  expect(cardOf("plan")).toEqual(["plan", "json, shown as tree", "{1}a: 1"]);
   button("Edit plan").click();
   expect([chosen(), $<HTMLTextAreaElement>("what").value, pressed("ways")]).toEqual([
     "json",
@@ -179,12 +188,11 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
 });
 
 test("what is written on a back is kept as the list changes around it, and a card whose cell goes turns back", async () => {
-  const me = await compute();
   // a card being changed: its words stay, and the cards around it are kept up
   button("Edit seats").click();
   $<HTMLTextAreaElement>("what").value = "{~/guests} * 3";
-  await me.set("~/plan", { a: 2 });
-  await until(() => listed()[2]?.[2] === "{1}a: 2", "kept up around it");
+  me.set("~/plan", { a: 2 });
+  await until(() => cardOf("plan")?.[2] === "{1}a: 2", "kept up around it");
   expect([
     turned(),
     $<HTMLTextAreaElement>("what").value,
@@ -194,8 +202,8 @@ test("what is written on a back is kept as the list changes around it, and a car
   // a new card: the same, at the top
   $("add").click();
   $<HTMLInputElement>("name").value = "half-written";
-  await me.set("~/plan", { a: 3 });
-  await until(() => listed()[2]?.[2] === "{1}a: 3", "kept up below it");
+  me.set("~/plan", { a: 3 });
+  await until(() => cardOf("plan")?.[2] === "{1}a: 3", "kept up below it");
   expect([
     turned(),
     $<HTMLInputElement>("name").value,
@@ -204,14 +212,12 @@ test("what is written on a back is kept as the list changes around it, and a car
   $("edit-up").click();
   // the cell whose card is turned over is removed elsewhere: the card turns back, and is gone
   button("Edit plan").click();
-  await me.rm("~/plan");
+  me.rm("~/plan");
   await until(() => listed().length === 2, "gone");
   expect(turned()).toBeUndefined();
 });
 
 test("the way a cell shows is chosen on its back, kept with it, and drawn on its front", async () => {
-  await aSecond();
-  const me = await compute();
   $("add").click();
   // money asks its currency, and is kept in the cell's media type
   save({ name: "price", as: "number", what: "71.73", way: "money" });
@@ -225,9 +231,7 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
     "number, shown as money",
     new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(71.73),
   ]);
-  expect((await me.ls("~/")).find((row) => row.name === "price")?.type).toBe(
-    "application/json; shows=money; currency=EUR",
-  );
+  expect(me.types().price).toBe("application/json; shows=money; currency=EUR");
   button("Edit price").click();
   expect([pressed("ways"), $<HTMLInputElement>("currency").value, $("money").hidden]).toEqual([
     ["number", "money*", "text"],
@@ -251,16 +255,16 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
   );
   expect(listed().find(([n]) => n === "menu")?.[1]).toBe("markdown, shown as markdown");
   // a way no element is defined for shows as a tree, and is offered as it is kept
-  await me.set("~/odd", [1], { type: "application/json; shows=candles" });
+  me.set("~/odd", [1], { type: "application/json; shows=candles" });
   await until(() => listed().some(([n]) => n === "odd"), "odd");
   expect(listed().find(([n]) => n === "odd")).toEqual(["odd", "json, shown as candles", "[1]0: 1"]);
   button("Edit odd").click();
   expect(pressed("ways")).toEqual(["tree", "line", "text", "candles*"]);
   $("edit-up").click();
   // a formula that keeps no way shows as what its value is
-  await me.def("~/sum", "1 + 1");
-  await me.def("~/words", '"a" + "b"');
-  await me.def("~/both", "[1, 2]");
+  me.def("~/sum", "1 + 1");
+  me.def("~/words", '"a" + "b"');
+  me.def("~/both", "[1, 2]");
   await until(() => listed().some(([n]) => n === "both"), "formulas");
   expect(["sum", "words", "both"].map((name) => listed().find(([n]) => n === name)?.[1])).toEqual([
     "formula, shown as number",
@@ -271,7 +275,6 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
 });
 
 test("what is written is never guessed at: text stays text, a number is a number, markdown is kept as markdown", async () => {
-  await aSecond();
   const kept = (name: string) => listed().find(([n]) => n === name);
   // words that read as JSON, and numbers that are words, are kept as written
   for (const [name, what] of [
@@ -317,8 +320,12 @@ test("what is written is never guessed at: text stays text, a number is a number
 });
 
 test("a formula that can't be worked out says why on its front, and one refused says why on its back", async () => {
-  await aSecond();
-  expect(listed()[1]).toEqual(["seats", "formula, shown as number", "= {~/guests} * 2", "expected a number, not text"]);
+  expect(cardOf("seats")).toEqual([
+    "seats",
+    "formula, shown as number",
+    "= {~/guests} * 2",
+    "expected a number, not text",
+  ]);
   expect(el.shadowRoot!.querySelectorAll('#cells output[data-fails="1"]').length).toBe(1);
   $("add").click();
   save({ name: "bad", as: "formula", what: "{~/guests" });
@@ -337,8 +344,7 @@ test("a formula that can't be worked out says why on its front, and one refused 
   ]);
 });
 
-test("one is removed from its back once the dialog asks, and kept if not; one asked as the socket goes says why", async () => {
-  await aSecond();
+test("one is removed from its back once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Edit later").click();
   $("remove-this").click();
   expect([open("removing"), $("removed").textContent]).toEqual([true, "later"]);
@@ -352,6 +358,10 @@ test("one is removed from its back once the dialog asks, and kept if not; one as
   sockets.at(-1)!.close();
   $<HTMLFormElement>("remove").requestSubmit();
   await until(() => $("why").textContent, "why");
-  expect([$("why").textContent, open("removing"), turned()]).toEqual(["the page's socket was lost", false, undefined]);
+  expect([$("why").textContent, open("removing"), turned()]).toEqual([
+    "That wasn’t sent: try again in a moment.",
+    false,
+    undefined,
+  ]);
   $("close").click();
 });

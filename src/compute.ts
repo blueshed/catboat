@@ -1,281 +1,422 @@
-// Compute: each member's cells, values and formulas over other cells, shared between members, on the page's own
-// socket. It is shinko (`src/shinko/`, a copy), and each member is a shinko person named by their member id, so
-// `/2/headcount` is member 2's headcount cell and `~/headcount` is one's own. A page sends
-// `{ compute: { id, verb, args } }` on `/live`, a verb of `get set def rm ls watch share unshare unwatch`, and is
-// answered `{ compute: { id, ok | error } }`; a watch is told `{ compute: { watch, value, type? } }` as it changes.
-// `{ compute: "hello" }` is answered `{ compute: { hello: name } }`, who the page is (`catboat/the-compute` asks it
-// first). A formula is shinko's language (`src/shinko/formula.ts`): pure and bounded, it reads only the cells it
-// names, so a member writes one with no approval. `app(db, sql, { compute: true })` wires it, or `compute(s)` on a
-// catboat of one's own. Each person is kept in the store, in `catboat_compute_snapshot` and `catboat_compute_change`,
-// and nothing leaves until it is. A member's sources (`src/sources.ts`), a cron, a bag, a fetch or a doc said at
-// `~/sources/<id>`, are run by the server from when it starts, page or none. A draft's page in Preview asks its
-// trial's copy of the store, which has a compute of its own (`computeIn`, `catboat/assemblies`). A page keeps the member's credentials
-// for their fetches (`src/credentials.ts`) with verbs of its own: `credential [name, { host, header or query,
-// value }]` keeps one, `credentials []` tells their names, hosts and where they go, `forget [name]` lets one go, and
-// `check [name or { name, host, header or query, value }, url]` says how an address answers one, kept or only given.
+// Compute: each member's cells, values and formulas over other cells, kept in the store and read and written as docs
+// (`src/compute.sql`): `cells` is a member's own, `cells/<id>` another's shared with them, and `credentials` the
+// member's credentials for their fetch sources. A page opens them as it opens any doc, and an agent reads and writes
+// them through the door's own tools. A formula is shinko's language (`src/shinko/formula.ts`): pure and bounded, it
+// reads only the cells it names, `{~/price}` one's own, `{/2/guests}` member 2's where they share it, `{/*/guests}`
+// everyone's who does, as `{ "2": 3, … }`, and `{./b}` or `{../b}` beside it; so a member writes one with no approval.
+// Every formula a write reaches is worked out again inside that write, before it is done, so a cell and all that reads
+// it change together, as one delta. A member's sources (`src/sources.ts`), a cron, a bag, a fetch or a doc said in a
+// cell under `sources/`, are run by the server from when it starts, page or none. `app(db, sql, { compute: true })`
+// wires it; Preview's copy of the store works its formulas out too (`attachCompute`), and runs no source.
 import type { Database } from "bun:sqlite";
 
-import { type Catboat, type Socket, viewOf, type Who } from "./catboat.ts";
-import { credentials, credentialTables, NET, type Net } from "./credentials.ts";
-import type { Json, Message } from "./shinko/core.ts";
-import { person } from "./shinko/person.ts";
-import { Peer, type Snapshot, type Transport } from "./shinko/shinko.ts";
-import type { Change, Store } from "./shinko/store.ts";
-import { type Event, type Reply, type Request, serve } from "./shinko/wire.ts";
-import { sources, TIMERS, type Timers } from "./sources.ts";
-import { isLocalDocStore } from "./store.ts";
+import { type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
+import rules from "./compute.sql" with { type: "text" };
+import { credentials, credentialTables, given, NET, type Net } from "./credentials.ts";
+import { forward } from "./forward.ts";
+import { check, FormulaError, type Json, refs, run } from "./shinko/formula.ts";
+import { FencedError } from "./snapshot.ts";
+import { type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 
-/** The tables a store keeps its members' compute in: a snapshot of each person, and the changes since. */
+/** Compute's tables, made once: each member's cells, what each formula reads, and what a write has changed. */
 export function computeTables(db: Database) {
-  db.run(`create table if not exists catboat_compute_snapshot (who text primary key, n integer not null,
-      json text not null);
-    create table if not exists catboat_compute_change (who text not null, n integer not null, json text not null,
-      primary key (who, n))`);
+  const step = forward(db);
+  db.run(`create table if not exists catboat_cell (member integer not null, path text not null, value text,
+      formula text, type text, error text, shared text not null default '[]', at text, primary key (member, path))
+      without rowid;
+    create table if not exists catboat_cell_input (member integer not null, path text not null, ref_member integer,
+      ref_path text not null);
+    create index if not exists catboat_cell_input_ref on catboat_cell_input (ref_path);
+    create index if not exists catboat_cell_input_of on catboat_cell_input (member, path);
+    create table if not exists catboat_cell_dirty (member integer not null, path text not null,
+      primary key (member, path)) without rowid`);
+  credentialTables(db);
+  // compute was shinko's peers, each kept as a snapshot and its changes: its cells are rows now, made anew
+  step("compute's cells are rows", () =>
+    db.run(`drop table if exists catboat_compute_snapshot; drop table if exists catboat_compute_change`),
+  );
 }
 
-/** A person's shinko store, in catboat's: a change is taken only if it is the next after the last saved. */
-function kept(s: Catboat, who: string, run: <T>(work: (on: Database) => T) => Promise<T>): Store {
-  return {
-    load() {
-      const row = s.db
-        .query<{ n: number; json: string }, [string]>(`select n, json from catboat_compute_snapshot where who = ?`)
-        .get(who);
-      if (!row) return Promise.resolve(undefined);
-      const changes = s.db
-        .query<{ json: string }, [string, number]>(
-          `select json from catboat_compute_change where who = ? and n > ? order by n`,
-        )
-        .all(who, row.n)
-        .map((c) => JSON.parse(c.json) as Change);
-      return Promise.resolve({ snapshot: JSON.parse(row.json) as Snapshot, n: row.n, changes });
-    },
-    append: (change) =>
-      run((on) => {
-        const { last } = on
-          .query<{ last: number | null }, [string, string]>(
-            `select coalesce((select max(n) from catboat_compute_change where who = ?),
-              (select n from catboat_compute_snapshot where who = ?)) last`,
-          )
-          .get(who, who)!;
-        if (last === null || change.n !== last + 1)
-          throw new Error(`change ${change.n} doesn't follow change ${last}: is another writer on this person?`);
-        on.run(`insert into catboat_compute_change (who, n, json) values (?, ?, ?)`, [
-          who,
-          change.n,
-          JSON.stringify(change),
-        ]);
-      }),
-    compact: (snapshot, n) =>
-      run((on) => {
-        on.run(`insert or replace into catboat_compute_snapshot (who, n, json) values (?, ?, ?)`, [
-          who,
-          n,
-          JSON.stringify(snapshot),
-        ]);
-        on.run(`delete from catboat_compute_change where who = ? and n <= ?`, [who, n]);
-      }),
-  };
+/** The app's SQL, with compute's docs and rules after it, as `members` takes it (as `catboat/trail` adds its own). */
+export const computeSql =
+  (sql: string | ((on: Database) => string)) =>
+  (on: Database): string =>
+    `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`;
+
+type Row = { member: number; path: string; value: string | null; formula: string | null; shared: string };
+
+/** The most formulas one write works out, and the most times one is worked out in it, before it is refused (a formula
+ * that reads itself, round about, is the second). */
+const MOST = 10_000;
+const ROUND = 50;
+
+/** Where a reference written in a formula at `at`, a cell of `owner`'s, points: a member's cell (`member` "*" for
+ * everyone's), or nowhere. */
+function resolve(owner: number, at: string, ref: string): { member: number | "*"; path: string } | undefined {
+  const own = /^~\/(.+)$/.exec(ref);
+  if (own) return { member: owner, path: own[1]! };
+  const theirs = /^\/(\d+|\*)\/(.+)$/.exec(ref);
+  if (theirs) return { member: theirs[1] === "*" ? "*" : Number(theirs[1]), path: theirs[2]! };
+  const parts = at.split("/").slice(0, -1);
+  for (const part of ref.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return undefined;
+      parts.pop();
+    } else if (part !== "." && part) parts.push(part);
+  }
+  return parts.length ? { member: owner, path: parts.join("/") } : undefined;
 }
 
-/** What a page says to compute and is answered: its ask, who it is, and how it is answered. */
-type Heard = { request: unknown; me: Who; guest: boolean; said: (message: Reply | Event | { hello: string }) => void };
+/** A formula of `owner`'s with each `{~/x}` written as theirs, `{/<owner>/x}`, as shinko's language reads it. */
+function absolute(formula: string, owner: number) {
+  let out = "";
+  let at = 0;
+  for (const { ref, start, end } of refs(formula, true))
+    if (ref.startsWith("~/")) {
+      out += `${formula.slice(at, start)}{/${owner}/${ref.slice(2)}}`;
+      at = end;
+    }
+  return out + formula.slice(at);
+}
 
-/** Compute over `s`'s store: each member's peer, opened when first asked for, and the sources it says. `all` opens
- * each member kept as it starts, so their sources run with no page open, as a live app's do; a copy of the store opens
- * only who is asked for. `stop` ends every source, for a store that is done with. */
-function computing(s: Catboat, { timers = TIMERS, net = NET, all }: { timers?: Timers; net?: Net; all: boolean }) {
-  const isLocal = isLocalDocStore(s.store);
-  const run = <T>(work: (on: Database) => T): Promise<T> =>
-    isLocal ? Promise.resolve(s.db.transaction(() => work(s.db))()) : s.store.mutate(work as (on: Database) => never);
-  const ready = run((on) => (computeTables(on), credentialTables(on)));
-  const keys = credentials(s.db, net);
-  /** The member's credential verbs, a page's: one is given at the member's own page, never at the door. */
-  const credential = (me: string, verb: string, args: Json[]): unknown =>
-    verb === "credentials"
-      ? keys.told(me)
-      : verb === "check"
-        ? keys.check(me, args[0], args[1])
-        : run(
-            (on) =>
-              void (verb === "credential"
-                ? credentials(on).keep(me, args[0], args[1])
-                : credentials(on).forget(me, args[0])),
-          );
+const parsed = (value: string | null): Json => (value === null ? undefined : (JSON.parse(value) as Json));
+const readable = (row: Row, reader: number) =>
+  row.member === reader || (JSON.parse(row.shared) as unknown[]).some((s) => s === "*" || s === reader);
 
-  // each write is heard by the doc sources, once it is done: each reads its doc again, to see if it reads otherwise
+/** What `reader` reads at a member's `path`: its value, where they may read it; or, where there is no cell there, the
+ * cells below it as an object, or what a cell above it holds there. */
+function read(db: Database, reader: number, member: number, path: string): Json {
+  const row = db
+    .query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`)
+    .get(member, path);
+  if (row) return readable(row, reader) ? parsed(row.value) : undefined;
+  const below = db
+    .query<Row, [number, string, number]>(
+      `select * from catboat_cell where member = ? and substr(path, 1, ?3) = ?2 order by path`,
+    )
+    .all(member, `${path}/`, path.length + 1)
+    .filter((r) => readable(r, reader));
+  if (below.length) {
+    const out: Record<string, Json> = {};
+    for (const r of below) {
+      const keys = r.path.slice(path.length + 1).split("/");
+      let into = out;
+      for (const key of keys.slice(0, -1))
+        into = (into[key] = typeof into[key] === "object" && into[key] !== null ? into[key] : {}) as Record<
+          string,
+          Json
+        >;
+      into[keys.at(-1)!] = parsed(r.value);
+    }
+    return out;
+  }
+  const parts = path.split("/");
+  for (let n = parts.length - 1; n > 0; n--) {
+    const above = db
+      .query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`)
+      .get(member, parts.slice(0, n).join("/"));
+    if (!above) continue;
+    if (!readable(above, reader)) return undefined;
+    let value = parsed(above.value);
+    for (const key of parts.slice(n))
+      value =
+        value !== null && typeof value === "object" && Object.hasOwn(value, key)
+          ? (value as Record<string, Json>)[key]
+          : undefined;
+    return value;
+  }
+  return undefined;
+}
+
+/** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id. */
+export function lookup(db: Database, owner: number, at: string, ref: string): Json {
+  const to = resolve(owner, at, ref);
+  if (!to) return undefined;
+  if (to.member !== "*") return read(db, owner, to.member, to.path);
+  const out: Record<string, Json> = {};
+  for (const row of db.query<Row, [string]>(`select * from catboat_cell where path = ? order by member`).all(to.path))
+    if (readable(row, owner) && row.value !== null) out[row.member] = parsed(row.value);
+  return out;
+}
+
+/** Work out again every formula the cells marked changed reach, inside the write that changed them, until none
+ * changes: each formula's references are kept as it is written (`catboat_cell_input`), so what reads a cell is found
+ * by it. A formula that can't be read is refused, and the write with it; one that fails as it runs keeps its last
+ * value and says why (`error`). */
+export function settle(db: Database) {
+  const taken = db.query<{ member: number; path: string }, []>(`delete from catboat_cell_dirty returning member, path`);
+  const cell = db.query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`);
+  const readers = db.query<{ member: number; path: string }, [number, string, number]>(
+    `select distinct member, path from catboat_cell_input
+     where (ref_member = ?1 or ref_member is null)
+       and (ref_path = ?2 or substr(?2, 1, length(ref_path) + 1) = ref_path || '/'
+         or substr(ref_path, 1, ?3) = ?2 || '/')`,
+  );
+  const put = db.query<unknown, [string | null, string | null, number, string]>(
+    `update catboat_cell set value = ?1, error = ?2
+     where member = ?3 and path = ?4 and (value is not ?1 or error is not ?2)`,
+  );
+  const times = new Map<string, number>();
+  /** What this settle has just put: changed by working it out, not by its formula, so not worked out again for it. */
+  const put_ = new Set<string>();
+  let work = 0;
+  for (let changed = taken.all(); changed.length; changed = taken.all()) {
+    const due = new Map<string, Row>();
+    for (const { member, path } of changed) {
+      const row = cell.get(member, path);
+      if (put_.delete(`${member}/${path}`)) {
+        for (const r of readers.all(member, path, path.length + 1)) {
+          const reading = cell.get(r.member, r.path);
+          if (reading?.formula != null) due.set(`${r.member}/${r.path}`, reading);
+        }
+        continue;
+      }
+      db.run(`delete from catboat_cell_input where member = ? and path = ?`, [member, path]);
+      if (row?.formula != null) {
+        try {
+          check(absolute(row.formula, member));
+        } catch (e) {
+          throw new No(`${path}: ${(e as Error).message}`);
+        }
+        for (const { ref } of refs(row.formula, true)) {
+          const to = resolve(member, path, ref);
+          if (to)
+            db.run(`insert into catboat_cell_input (member, path, ref_member, ref_path) values (?, ?, ?, ?)`, [
+              member,
+              path,
+              to.member === "*" ? null : to.member,
+              to.path,
+            ]);
+        }
+        due.set(`${member}/${path}`, row);
+      }
+      for (const r of readers.all(member, path, path.length + 1)) {
+        const reading = cell.get(r.member, r.path);
+        if (reading?.formula != null) due.set(`${r.member}/${r.path}`, reading);
+      }
+    }
+    for (const [key, row] of due) {
+      if (++work > MOST) throw new No("that is more to work out than one write may do");
+      const n = (times.get(key) ?? 0) + 1;
+      times.set(key, n);
+      let value = row.value;
+      let error: string | null = "it reads itself, round about";
+      if (n <= ROUND)
+        try {
+          const worked = run(absolute(row.formula!, row.member), (ref) => lookup(db, row.member, row.path, ref));
+          [value, error] = [worked === undefined ? null : JSON.stringify(worked), null];
+        } catch (e) {
+          if (!(e instanceof FormulaError)) throw e;
+          error = e.message;
+        }
+      if (put.run(value, error, row.member, row.path).changes) put_.add(key);
+    }
+  }
+}
+
+/** A cell of `member`'s at `path` set to `value` by the server (a source's), its type with it if one is said, and all
+ * that reads it worked out again. */
+function setCell(db: Database, member: number, path: string, value: Json, type?: string) {
+  const json = value === undefined ? null : JSON.stringify(value);
+  db.run(
+    `insert into catboat_cell (member, path, value, type, at) values (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ'))
+     on conflict (member, path) do update set value = ?3, formula = null, error = null,
+       type = coalesce(?4, type), at = strftime('%Y-%m-%dT%H:%M:%fZ')`,
+    [member, path, json, type ?? null],
+  );
+  settle(db);
+}
+
+/** Why a source can't run, said on its cell (or taken away), only where it differs. */
+function sayCell(db: Database, member: number, path: string, why: string | undefined) {
+  db.run(`update catboat_cell set error = ?3 where member = ?1 and path = ?2 and error is not ?3`, [
+    member,
+    path,
+    why ?? null,
+  ]);
+  settle(db);
+}
+
+/** Each write on `s` works out again the formulas it reaches, inside it; a credential given is checked as it is
+ * given. The live store has this, and each Preview copy. */
+export function attachCompute(s: Catboat) {
+  s.recorded((me, write, db) => {
+    if (write.doc === "credentials") credentialWritten(db, me, write);
+    return () => settle(db);
+  });
+}
+
+/** A credential written: given whole, and checked as `given` checks it, its value left out to keep the one given; or
+ * only asked to be checked (`check`, an address), which the member's agent may ask too. */
+function credentialWritten(db: Database, me: Who, { kind, key, fields: said_ }: Write) {
+  const fields = said_ as Record<string, unknown> | null | undefined;
+  const asks = db
+    .query<{ member: number; agent: number }, [Who]>(`select member, agent from asks where who = ?`)
+    .get(me);
+  if (!asks || String(me).startsWith("compute/")) throw new No("compute is a member's");
+  if (kind !== "a-credential" || fields == null) return;
+  if (Object.keys(fields).join() === "check") {
+    if (typeof fields.check !== "string") throw new No("check is an address, as https://api.example.com/");
+    return;
+  }
+  if (asks.agent) throw new No("a credential is given at your own page, never by an agent");
+  const who = String(asks.member);
+  const keys = credentials(() => db);
+  const was = key == null ? undefined : keys.told(who).find((t) => t.name === key);
+  if (key != null && !was) throw new No(`no credential called ${key}`);
+  // as the doc patches it: a field said null is taken away
+  const said = Object.fromEntries(Object.entries({ ...was, ...fields }).filter(([, v]) => v != null));
+  const { name = key, check: _, ...rest } = said;
+  if (key == null && keys.told(who).some((t) => t.name === name))
+    throw new No(`there is a credential called ${String(name)}: change it`);
+  try {
+    if (given(name, rest, (n) => keys.kept(who, n)).value === null)
+      throw new Error(`${String(name)} can't be opened with this server's LINK_KEY: give it again`);
+  } catch (e) {
+    throw new No((e as Error).message);
+  }
+}
+
+/** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. */
+export type ComputeOptions = { timers?: Timers; net?: Net };
+
+/** Compute on `s`'s live store: its writes worked out, each member's sources run from as it starts, and each
+ * credential asked to be checked, checked. */
+export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptions = {}) {
+  // what the server writes itself goes through the store, as a write does, so the pages that read it are told
+  const mutate = (work: (on: Database) => void) => s.store.mutate(work as (on: Database) => never);
+  attachCompute(s);
+  const keys = credentials(() => s.db, net); // the store's database as it is now: a snapshot commit closes the last
+
+  // each committed write is heard, once the store has it (on a snapshot store, once it is uploaded and read from):
+  // what each member's sources say, the docs they read, and the credentials asked to be checked
   const hearing = new Set<() => void>();
   let soon: ReturnType<typeof setTimeout> | undefined;
-  s.recorded(() => () => {
+  const unwatch = s.store.watch(() => {
     soon ??= setTimeout(() => {
       soon = undefined;
-      for (const hear of [...hearing]) hear();
+      try {
+        for (const hear of [...hearing]) hear();
+      } catch (e) {
+        // a snapshot store whose lease another instance holds is read no more: its compute stops, as the app does
+        if (!(e instanceof FencedError)) throw e;
+        stop();
+      }
     });
   });
-  /** A member's docs, read as they read them, through each doc's own view. */
-  const docsOf = (name: string) => ({
+  const heard = (hear: () => void) => {
+    hearing.add(hear);
+    return () => void hearing.delete(hear);
+  };
+
+  /** A member's cells, as their sources reach them. */
+  const cellsOf = (member: number): Cells => ({
+    entries: () =>
+      s.db
+        .query<{ path: string; value: string | null }, [number]>(
+          `select path, value from catboat_cell where member = ? and path glob 'sources/*' and path not glob 'sources/*/*'
+             and formula is null order by path`,
+        )
+        .all(member)
+        .map(({ path, value }) => [path.slice("sources/".length), parsed(value)]),
+    get: (path) => lookup(s.db, member, "", path),
+    at: (path) =>
+      s.db
+        .query<{ at: string | null }, [number, string]>(`select at from catboat_cell where member = ? and path = ?`)
+        .get(member, path.replace(/^~\//, ""))?.at ?? undefined,
+    set: (path, value, type) => mutate((on) => setCell(on, member, path.replace(/^~\//, ""), value, type)),
+    // what is said already is not written again: a write is an upload, on a snapshot store
+    say: (id, why) =>
+      s.db
+        .query<{ error: string | null }, [number, string]>(
+          `select error from catboat_cell where member = ? and path = ?`,
+        )
+        .get(member, `sources/${id}`)?.error === (why ?? null)
+        ? Promise.resolve()
+        : mutate((on) => sayCell(on, member, `sources/${id}`, why)),
+    heard,
+  });
+  const docsOf = (member: number) => ({
     read(doc: string) {
       if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(doc)))
         throw new Error(`no doc called ${doc}`);
-      return s.read(Number(name), doc);
-    },
-    heard(hear: () => void) {
-      hearing.add(hear);
-      return () => hearing.delete(hear);
+      return s.read(`compute/${member}`, doc); // as an agent of theirs: no link reaches a cell
     },
   });
-  const opened = new Map<string, Promise<Peer>>();
-  const resumed = new Map<string, Promise<Peer>>();
-  const served = new Map<object, Promise<ReturnType<typeof serve>>>();
-  const running: (() => unknown)[] = [];
+
+  // each member with a source runs it, from now; a member gone (or with none) runs none
+  const running = new Map<number, () => void>();
   let stopped = false;
-  const isMember = (me: Who) => !!s.db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`).get(me);
-
-  /** Made once a name and kept; one that failed is made again next time. */
-  function once(kept: Map<string, Promise<Peer>>, name: string, make: () => Promise<Peer>) {
-    let p = kept.get(name);
-    if (!p) {
-      p = make();
-      kept.set(name, p);
-      p.catch(() => kept.delete(name));
-    }
-    return p;
-  }
-
-  /** A member's peer, opened from the store the first time anyone asks for it (their page, or a message to them,
-   * so a member with no page open is shared with and asked as one with). */
-  const opening = (name: string) =>
-    once(opened, name, async () => {
-      await ready;
-      if (!isMember(name)) throw new Error(`no member called ${name}`);
-      return Peer.open(name, carry(name), kept(s, name, run));
-    });
-
-  /** And resumed: it says where it is to those it shares with, and asks those who share with it for a fresh copy.
-   * A page waits for that; a message to it waits only for it to be open, since resuming sends to the very peers
-   * that may be waiting for it (two members who share with each other, opened again after a restart). */
-  const peerOf = (name: string) =>
-    once(resumed, name, async () => {
-      const peer = await opening(name);
-      await peer.resume();
-      // and what it says the server runs for it, once, from now
-      const stop = await sources(person(peer), timers, {
-        web: (url, credential) => keys.fetched(name, url, credential),
-        docs: docsOf(name),
-      });
-      if (stopped) void stop();
-      else running.push(stop);
-      return peer;
-    });
-
-  // each member kept in the store is opened as the server starts, so their sources run with no page open
-  if (all)
-    void ready.then(() => {
-      const kept = s.db.query<{ who: string }, []>(`select who from catboat_compute_snapshot`).all();
-      for (const { who } of kept) void peerOf(who);
-    });
-
-  /** How a member's peer sends: to the peer it names, as JSON text would carry it, from whoever really sent it. */
-  const carry =
-    (from: string): Transport =>
-    async (message) => {
-      const to = await opening(message.to);
-      void peerOf(message.to);
-      await to.receive(from, JSON.parse(JSON.stringify(message)) as Message);
-    };
-
-  /** A page's ask, by `key` (its socket, or a frame's trial): a member's verbs, served as shinko serves a person.
-   * A guest, an agent, or someone who isn't a member is answered that compute is a member's. */
-  function hear(key: object, { request, me, guest, said }: Heard) {
-    const id = (request as { id?: unknown } | null)?.id as number;
-    if (guest || !isMember(me)) return said({ id, error: "compute is a member's" });
-    const { verb, args } = (request ?? {}) as { verb?: unknown; args?: unknown };
-    if (request !== "hello" && typeof verb === "string" && CREDENTIAL_VERBS.includes(verb))
-      return void Promise.resolve()
-        .then(() => credential(String(me), verb, Array.isArray(args) ? (args as Json[]) : []))
-        .then(
-          (ok) => said({ id, ok: (ok ?? null) as Json }),
-          (e: unknown) => said({ id, error: (e as Error).message }),
+  const members = () => {
+    if (stopped) return;
+    const now = new Set(
+      s.db
+        .query<{ member: number }, []>(
+          `select distinct c.member from catboat_cell c join member m on m.id = c.member and not m.agent
+           where c.path glob 'sources/*'`,
+        )
+        .all()
+        .map((r) => r.member),
+    );
+    for (const [member, stop] of running)
+      if (!now.has(member)) {
+        running.delete(member);
+        stop();
+      }
+    for (const member of now)
+      if (!running.has(member))
+        running.set(
+          member,
+          sources(cellsOf(member), timers, {
+            web: (url, credential) => keys.fetched(String(member), url, credential),
+            docs: docsOf(member),
+          }),
         );
-    let connection = served.get(key);
-    if (!connection) {
-      connection = peerOf(String(me)).then((peer) => serve(person(peer), said));
-      served.set(key, connection);
+  };
+
+  // a credential asked to be checked is checked, and how its address answered is said on it
+  const checking = new Set<string>();
+  const checks = () => {
+    for (const { who, name, url } of s.db
+      .query<{ who: string; name: string; url: string }, []>(
+        `select who, name, checking url from catboat_compute_credential where checking is not null`,
+      )
+      .all()) {
+      const key = `${who}/${name}/${url}`;
+      if (checking.has(key)) continue;
+      checking.add(key);
+      void keys
+        .check(who, name, url)
+        .then(
+          (said) => JSON.stringify({ said }),
+          (e: Error) => JSON.stringify({ said: e.message, fails: true }),
+        )
+        .then((said) =>
+          mutate((on) =>
+            on.run(
+              `update catboat_compute_credential set checked = ?, checking = null
+               where who = ? and name = ? and checking = ?`,
+              [said, who, name, url],
+            ),
+          ),
+        )
+        .finally(() => checking.delete(key));
     }
-    // a person that couldn't be opened is said on each ask from this page; a page that comes again tries again
-    // `"hello"` asks who the page is, as shinko's host says it (`{ hello: name }`), once the page's person is open
-    void connection.then(
-      (receive) => (request === "hello" ? said({ hello: String(me) }) : receive(request as Request)),
-      (e: unknown) => said({ id, error: (e as Error).message }),
-    );
-  }
+  };
+  heard(members);
+  heard(checks);
+  members();
+  checks();
 
-  /** The page gone: its watches end. */
-  function close(key: object) {
-    const connection = served.get(key);
-    served.delete(key);
-    // (one that couldn't be opened has nothing to close: it was said to the page)
-    void connection?.then(
-      (receive) => receive.close(),
-      () => undefined,
-    );
-  }
-
-  /** A verb asked once, as the member `me` (an agent at the door asks as the member its link stands for): any of a
-   * page's but watch and unwatch, which go on telling, and a door answers once. */
-  async function ask(me: Who, verb: unknown, args: unknown) {
-    // a link a member made for an agent is `agent/<id>`, and acts as that member (`asks`)
-    const member = s.db.query<{ member: Who }, [Who]>(`select member from asks where who = ?`).get(me)?.member;
-    if (member == null || !isMember(member)) throw new Error("compute is a member's");
-    if (verb === "credential" || verb === "forget")
-      throw new Error("a credential is given and forgotten at the member's own page, never through the door");
-    if (typeof verb !== "string" || !(ASKED as readonly string[]).includes(verb))
-      throw new Error(`a verb is one of ${ASKED.join(", ")}`);
-    if (verb === "credentials") return keys.told(String(member));
-    if (verb === "check") {
-      // a credential is checked at the door by its name: one given there would pass through the agent
-      if (!Array.isArray(args) || typeof args[0] !== "string")
-        throw new Error("at the door a credential is checked by its name: check [name, url]");
-      return keys.check(String(member), args[0], args[1]);
-    }
-    if (!Array.isArray(args)) throw new Error("args is a list, as the verb takes them: get's is [path]");
-    const verbs = person(await peerOf(String(member))) as unknown as Record<
-      string,
-      (...a: unknown[]) => Promise<unknown>
-    >;
-    return verbs[verb]!(...(args as unknown[]));
-  }
-
-  /** Every source ended, and none begun again. */
+  /** Every source ended, and none begun again: the app stops. */
   function stop() {
     stopped = true;
     clearTimeout(soon);
+    unwatch();
     hearing.clear();
-    for (const end of running.splice(0)) void end();
-    for (const key of [...served.keys()]) close(key);
+    for (const end of running.values()) end();
+    running.clear();
   }
-  return { hear, close, ask, stop };
+  s.onStop(stop); // a stopped app's sources stop with it, on a snapshot store before its lease goes
+  return { stop };
 }
-
-/** Hear `{ compute }` on every page's socket (`computing`), the live store's. A draft's page in Preview speaks
- * through the page it is tried in (`try`), and is the trial's to answer, on its copy of the store (`computeIn`). */
-export function compute(s: Catboat, options: { timers?: Timers; net?: Net } = {}) {
-  const live = computing(s, { ...options, all: true });
-  s.hear({
-    message(ws, m, me) {
-      if (!("compute" in m) || m.try != null) return false;
-      const said = (message: Reply | Event | { hello: string }) => void ws.send(JSON.stringify({ compute: message }));
-      live.hear(ws, { request: m.compute, me, guest: !!ws.data.guest, said });
-      return true;
-    },
-    close: (ws: Socket) => live.close(ws),
-  });
-  return { ask: live.ask };
-}
-
-/** Compute on a copy of the store, as a draft tried in Preview has (`catboat/assemblies`): the members' cells as they
- * were, with each source running from when one is asked for, and what is done there kept in the copy alone. */
-export const computeIn = (t: Catboat) => computing(t, { all: false });
-
-/** The verbs asked at the door: a page's, but watch and unwatch, and of the credential verbs credentials and check. */
-export const ASKED = ["get", "set", "def", "rm", "ls", "share", "unshare", "credentials", "check"] as const;
-const CREDENTIAL_VERBS = ["credential", "credentials", "forget", "check"];

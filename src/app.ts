@@ -10,7 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
-import { compute as makeCompute } from "./compute.ts";
+import { compute as makeCompute, type ComputeOptions, computeSql, computeTables } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
@@ -79,8 +79,9 @@ export type AppOptions = Partial<Options> & {
   /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`). Adds
    * `/mcp/:token` to `s.routes`. */
   mcp?: boolean | Instructions;
-  /** Members' shared values and formulas on the page's socket, `{ compute }` (`catboat/compute`). */
-  compute?: boolean;
+  /** Each member's cells, values and formulas over other cells, as the `cells` and `credentials` docs, and their
+   * sources run by the server (`catboat/compute`): `true`, or the clock and the net they run on. */
+  compute?: boolean | ComputeOptions;
   /** Optional lookup exposing a member's active Preview copy to their agent over MCP (`trial`). */
   preview?: Preview;
   /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS`). */
@@ -103,10 +104,10 @@ function wire(
   files: AppOptions["files"],
   mcp: AppOptions["mcp"],
   preview: Preview | undefined,
-  compute: boolean | undefined,
+  compute: AppOptions["compute"],
 ) {
   audited?.serve(s);
-  const computed = compute ? makeCompute(s) : undefined;
+  if (compute) makeCompute(s, compute === true ? {} : compute);
   undone?.serve(s);
   let fileStore: Store | undefined;
   if (files) {
@@ -117,7 +118,7 @@ function wire(
   if (mcp) {
     const words = mcp === true ? "" : mcp;
     Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview, computed?.ask),
+      "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview),
     });
   }
 }
@@ -142,9 +143,11 @@ export function app(
   }: AppOptions = {},
 ) {
   refuseLinkModeOnAccountStore(db, !!signIn);
-  const audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
-  const undone = undo ? makeUndo(db, audited ? audited.sql : sql, undo === true ? {} : undo) : undefined;
-  const remake = members(db, undone ? undone.sql : audited ? audited.sql : sql, { root, secret, owner });
+  if (compute) computeTables(db);
+  const own = compute ? computeSql(sql) : sql;
+  const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
+  const undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
+  const remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
   wire(s, audited, undone, files, mcp, preview, compute);
@@ -210,9 +213,11 @@ export async function snapshotApp(
       refuseLinkModeOnAccountStore(db, !!signIn);
       prepare?.(db);
       if (files) fileTables(db);
-      audited = trail ? makeTrail(db, sql, trail === true ? {} : trail) : undefined;
-      undone = undo ? makeUndo(db, audited ? audited.sql : sql, undo === true ? {} : undo) : undefined;
-      remake = members(db, undone ? undone.sql : audited ? audited.sql : sql, { root, secret, owner });
+      if (compute) computeTables(db);
+      const own = compute ? computeSql(sql) : sql;
+      audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
+      undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
+      remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
       if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get())
         db.run(`delete from catboat_present`);
       if (signIn) {

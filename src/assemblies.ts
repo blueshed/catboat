@@ -43,7 +43,7 @@ import {
 } from "./assembly-sql.ts";
 import { browserModules } from "./browser-modules.ts";
 import { both, type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
-import { computeIn } from "./compute.ts";
+import { attachCompute } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
@@ -324,8 +324,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       const fault = findTwice(cur());
       if (fault) console.warn(`catboat/assemblies: ${fault}`);
       const clearTrying = () => {
-        for (const [ws, { on, assembly, compute }] of trying) {
-          compute?.stop();
+        for (const [ws, { on, assembly }] of trying) {
           on.close();
           gone.set(ws, assembly);
         }
@@ -455,8 +454,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         t: Catboat;
         pass: string;
         expiresAt: number;
-        /** The copy's compute, once the frame asks it something: the members' cells as they were. */
-        compute?: ReturnType<typeof computeIn>;
       };
       const PREVIEW_MINUTES = 24 * 60;
       const PREVIEW_EXPIRED =
@@ -467,7 +464,6 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       /** Pages whose preview pass expired (todo 301, review 065 finding 2), until `shut` clears the tombstone. */
       const expired = new Map<Socket, Who>();
       const letGo = (ws: Socket) => {
-        trying.get(ws)?.compute?.stop();
         trying.get(ws)?.on.close();
         trying.delete(ws);
         gone.delete(ws);
@@ -550,7 +546,9 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
             if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
           });
           if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-          const active: Trying = {
+          // a copy of an app with compute works its formulas out as the app does, and runs no source
+          if (has(on, "catboat_cell")) attachCompute(t);
+          const active = {
             id: crypto.randomUUID(),
             assembly,
             draft: at.draft,
@@ -567,31 +565,9 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           throw e;
         }
       }
-      /** What a frame asks of compute, answered by the copy's own, in an app with compute: the member's cells and
-       * sources as they were, and what is set there is the copy's alone, gone with it. */
-      function computed(ws: Socket, m: Record<string, unknown>, me: Who) {
-        const tell = (said: object) => ws.send(JSON.stringify({ try: m.try, ...said }));
-        const id = (m.compute as { id?: unknown } | null)?.id;
-        try {
-          const hadId = trying.get(ws)?.id;
-          const active = copyFor(ws, m.try as Who, me);
-          if (hadId !== active.id) tell({ pass: active.pass, trial: active.id, expiresAt: active.expiresAt });
-          if (!has(active.on, "catboat_compute_snapshot")) throw new No("this app keeps no compute");
-          active.compute ??= computeIn(active.t);
-          active.compute.hear(active, {
-            request: m.compute,
-            me,
-            guest: false,
-            said: (message) => void (trying.get(ws) === active && tell({ compute: message })),
-          });
-        } catch (e) {
-          tell({ compute: { id, error: (e as Error).message }, ...(e instanceof PreviewExpired && { expired: 1 }) });
-        }
-      }
       /** What a page trying an assembly says (`try`, its key), done in its copy of the store. */
       function trial(ws: Socket, m: Record<string, unknown>, me: Who) {
         if (m.shut) return letGo(ws);
-        if ("compute" in m) return computed(ws, m, me);
         if (m.seen) {
           const active = trying.get(ws);
           if (

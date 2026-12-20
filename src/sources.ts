@@ -1,34 +1,32 @@
-// A member's sources: what a formula can't do, run by the server for them and said as data, at `~/sources/<id>`
-// (pips' cron and bag, as shinko's pips example has them, and a fetch and a doc). A formula is pure, so the time,
-// what came before, what an address answers and what a doc holds come in here, into a cell, and formulas read them
-// as any other cell:
+// A member's sources: what a formula can't do, run by the server for them and said as data, each in a cell of its own
+// under `sources/` (`sources/<id>`; pips' cron and bag, as shinko's pips example has them, and a fetch and a doc). A
+// formula is pure, so the time, what came before, what an address answers and what a doc holds come in here, into a
+// cell, and formulas read them as any other cell:
 //
 //   { kind: "cron", every: 60000, into: "~/now" }      the time, as ISO text, into `into` at once and then every so
-//                                                       many milliseconds (a second to a day): a fact of the moment,
-//                                                       so ephemeral, not saved, and set again once it runs again
+//                                                       many milliseconds (a second to a day)
 //   { kind: "cron", at: "0 9 * * 1", into: "~/week" }  the time, at each minute the schedule says (`src/cron.ts`, in
-//                                                       UTC), and kept
+//                                                       UTC)
 //   { kind: "bag", from: "~/now", into: "~/seen", keep: 10 }
 //                                                       `from`'s last `keep` values (1 to 500), the latest last, as a
-//                                                       list in `into`: ephemeral, begun again with what `from` is
+//                                                       list in `into`, begun with what `from` is
 //   { kind: "fetch", url, every: 60000, into: "~/aapl", credential: "finnhub" }
 //                                                       what `url` answers (JSON, or its text), every so often or
 //                                                       `at` a schedule, fetched by the server for the member, with
-//                                                       their credential if one is named (`src/credentials.ts`), and
-//                                                       kept: when is said beside it (`fetched`), so a server started
-//                                                       again reads what it kept, and fetches once `every` has passed
-//                                                       since, not at once; one that fails says why, keeps what it
-//                                                       had, and tries again
-//   { kind: "doc", doc: "list/1", into: "~/list" }     the doc's things as the member reads it, through its own view,
-//                                                       so only what they may see; again each time a write changes how
-//                                                       it reads: ephemeral, as the doc is what is kept
+//                                                       their credential if one is named (`src/credentials.ts`); a
+//                                                       server started again fetches once `every` has passed since
+//                                                       `into` was last set, not at once; one that fails says why,
+//                                                       keeps what it had, and tries again
+//   { kind: "doc", doc: "list/1", into: "~/list" }     the doc's things as the member's agent reads it, through its
+//                                                       own view, so no link; again each time a write changes how it
+//                                                       reads
 //
 // `into` is the member's own (`~/…`), not under `~/sources`, and fed by one source; `from` is any path they can read.
-// One that can't run is said beside it, at `~/sources/<id>/error`, and the rest run; at most 20 run. What is said
-// beside an entry (`error`, `fetched`) is the server's, and no part of what the entry says.
+// Each sets `into` with the type of what it holds (`text/plain` for the time and a fetch's words, `application/json`
+// for the rest). One that can't run says why on its own cell (its `error`), and the rest run; at most 20 run. Each
+// runs from when it is said until it is changed or taken away, the others running on as they were.
 import { next, schedule } from "./cron.ts";
-import type { Json } from "./shinko/core.ts";
-import type { Person } from "./shinko/person.ts";
+import type { Json } from "./shinko/formula.ts";
 
 /** The most sources a member runs, of those they say, in the order they are kept. */
 export const MAX_SOURCES = 20;
@@ -38,10 +36,16 @@ const MAX_KEEP = 500;
 
 /** What tells the time, and waits: the platform's, or a test's, which moves time itself. */
 export type Timers = { now: () => Date; after: (ms: number, run: () => void) => () => void };
+/** The longest a timer waits at once: setTimeout takes a signed 32-bit count, and runs a longer one at once. */
+export const LONGEST = 2 ** 31 - 1;
 export const TIMERS: Timers = {
   now: () => new Date(),
+  // a wait longer than a timer takes (a schedule a month off) is waited in steps
   after: (ms, run) => {
-    const t = setTimeout(run, ms);
+    let t: ReturnType<typeof setTimeout>;
+    const wait = (left: number) =>
+      (t = setTimeout(() => (left > LONGEST ? wait(left - LONGEST) : run()), Math.min(left, LONGEST)));
+    wait(ms);
     return () => clearTimeout(t);
   },
 };
@@ -52,8 +56,8 @@ type Fetch = { kind: "fetch"; url: string; every?: number; at?: string; into: st
 type Doc = { kind: "doc"; doc: string; into: string };
 type Source = Cron | Bag | Fetch | Doc;
 
-/** What a doc source reads, as the member: a doc's things, and a way to hear each write, to read it again. */
-export type Docs = { read: (doc: string) => Json; heard: (hear: () => void) => () => void };
+/** What a doc source reads, as the member: a doc's things, through its own view. */
+export type Docs = { read: (doc: string) => Json };
 
 /** What a fetch source asks the server for: what `url` answers, fetched with the member's credential if named. */
 export type Web = (url: string, credential?: string) => Promise<Json>;
@@ -66,9 +70,8 @@ const fieldsOf = (v: Json) =>
 
 /** What an entry says, less the error said beside it, or why it can't run. */
 function read(said: Json): Source | string {
-  const fields = fieldsOf(said);
-  if (!fields) return "a source is { kind: cron, bag, fetch or doc, … }";
-  const { error: _, fetched: __, ...entry } = fields;
+  const entry = fieldsOf(said);
+  if (!entry) return "a source is { kind: cron, bag, fetch or doc, … }";
   const { kind, into } = entry;
   if (typeof into !== "string" || !OWN.test(into)) return "into is a path of your own, ~/…, not under ~/sources";
   if (kind === "cron" || kind === "fetch") {
@@ -89,7 +92,8 @@ function read(said: Json): Source | string {
   if (kind === "bag") {
     const { from, keep } = entry;
     if (Object.keys(entry).length !== 4) return "a bag is { kind, from, into, keep }";
-    if (typeof from !== "string") return "from is a path";
+    if (typeof from !== "string" || !/^(~|\/(\d+|\*))\/[^\s]+$/.test(from))
+      return "from is a path, as ~/now or /2/guests";
     if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return "keep is 1 to 500";
     return entry as Bag;
   }
@@ -100,154 +104,155 @@ function read(said: Json): Source | string {
   return 'kind is "cron", "bag", "fetch" or "doc"';
 }
 
-/** Run a member's sources, and run them again as `~/sources` changes; resolves with what stops them. */
-export async function sources(me: Person, timers: Timers = TIMERS, { web, docs }: { web?: Web; docs?: Docs } = {}) {
-  let running = "";
-  /** What each entry said as its sources last started, to tell which are changed. */
-  let ran = new Map<string, string>();
-  let round = 0;
-  const stops: (() => unknown)[] = [];
-  const stop = () => {
-    round++;
-    for (const s of stops.splice(0)) void s();
-  };
-  /** Say why beside the entry as it is now, or take a why away, only where it differs, so the saying starts nothing
-   * again, and an entry taken away isn't put back by what it said as it went. A member whose store has failed
-   * can say nothing more: that is the peer's to say (`halted`), not each source's. */
-  const beside = async (id: string, field: "error" | "fetched", said: string | undefined) => {
-    const now = fieldsOf(await me.get(`~/sources/${id}`));
-    if (!now || now[field] === said) return;
-    const at = `~/sources/${id}/${field}`;
-    await (said === undefined ? me.rm(at) : me.set(at, said)).catch(() => undefined);
-  };
-  const say = (id: string, why: string | undefined) => beside(id, "error", why);
+/** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id; what a path holds
+ * and when it was set; a cell set, with its type if one is said; why a source can't run, said on its own cell; and
+ * each change to the store, heard once it is committed. */
+export type Cells = {
+  entries(): [string, Json][];
+  get(path: string): Json;
+  at(path: string): string | undefined;
+  set(path: string, value: Json, type?: string): Promise<unknown>;
+  say(id: string, why: string | undefined): Promise<unknown>;
+  heard(hear: () => void): () => void;
+};
+
+/** What each source sets its cell as: the time is words, and what a bag or a doc holds is JSON; a fetch's is JSON or
+ * words, as it is answered. */
+const TEXT = "text/plain";
+const JSON_ = "application/json";
+
+/** Run a member's sources, each from when it is said, until it is changed or taken away, and the rest as they were;
+ * gives what stops them all. */
+export function sources(cells: Cells, timers: Timers = TIMERS, { web, docs }: { web?: Web; docs?: Docs } = {}) {
+  /** Each entry running, by its id: what it said, and what stops it. */
+  const running = new Map<string, { said: string; stop: () => void }>();
+  let first = true;
   const time = () => timers.now().toISOString();
+  /** Why an entry can't run, said on its cell, or taken away; what can't be said is the store's to say, not each
+   * source's, and is let go. */
+  const say = (id: string, why?: string) => void cells.say(id, why).catch(() => undefined);
 
-  /** Run `work` every so often, at once or after `first` ms, or at each minute a schedule says, each time once the
-   * last is done. */
-  function repeat({ every, at }: { every?: number; at?: string }, work: () => Promise<unknown>, first?: number) {
-    const mine = round;
-    const when = at === undefined ? undefined : schedule(at);
-    const wait = () => (when ? next(when, timers.now()).getTime() - timers.now().getTime() : every!);
-    const run = () => void work().then(() => mine === round && stops.push(timers.after(wait(), run)));
-    if (!when) return first === undefined ? run() : void stops.push(timers.after(first, run));
-    wait(); // a schedule that never comes is said now, not when it is waited for
-    stops.push(timers.after(wait(), run));
-  }
+  /** One entry's source, run: why it can't be, or what stops it. */
+  function start(id: string, source: Source, starting: boolean): () => void {
+    let live = true;
+    const stops: (() => unknown)[] = [];
+    const says = (why?: string) => void (live && say(id, why));
+    /** Run `work` every so often, at once or after `wait0` ms, or at each minute a schedule says, each time once the
+     * last is done. */
+    const repeat = ({ every, at }: { every?: number; at?: string }, work: () => Promise<unknown>, wait0?: number) => {
+      const when = at === undefined ? undefined : schedule(at);
+      const wait = () => (when ? next(when, timers.now()).getTime() - timers.now().getTime() : every!);
+      const run = () => void work().then(() => live && stops.push(timers.after(wait(), run)));
+      if (when) stops.push(timers.after(wait(), run));
+      else if (wait0 === undefined) run();
+      else stops.push(timers.after(wait0, run));
+    };
+    /** What a source sets, while it is still the one said. */
+    const set = (path: string, value: Json, type: string) =>
+      live ? cells.set(path, value, type).then(() => says()) : Promise.resolve();
+    const fails = (e: Error) => says(e.message);
 
-  const cron = ({ every, at, into }: Cron, fails: (why: string) => void) =>
-    repeat({ every, at }, () =>
-      me.set(into, time(), { ephemeral: at === undefined }).catch((e: Error) => fails(e.message)),
-    );
-
-  /** A fetch keeps what it was answered, and says when beside it; it says why it failed, and takes the why away once
-   * it works again. */
-  const fetching = (
-    { url, every, at, into, credential }: Fetch,
-    id: string,
-    says: (why?: string) => void,
-    first?: number,
-  ) =>
-    repeat(
-      { every, at },
-      () =>
-        web!(url, credential)
-          .then((value) => me.set(into, value, { ephemeral: false }))
-          .then(() => beside(id, "fetched", time()))
-          .then(
-            () => says(),
-            (e: Error) => says(e.message),
-          ),
-      first,
-    );
-
-  /** How long a fetch every so often waits before it first runs: what is left of `every` since it was last fetched,
-   * when it still holds what it fetched then, and runs as it was said then (as the server starts, or it isn't changed);
-   * at once otherwise. */
-  async function due({ every, into }: Fetch, said: Json, same: boolean) {
-    const at = Date.parse(String(fieldsOf(said)?.fetched));
-    if (!same || every === undefined || Number.isNaN(at) || (await me.get(into)) === undefined) return undefined;
-    const left = at + every - timers.now().getTime();
-    return left > 0 ? left : undefined;
-  }
-
-  async function bag({ from, into, keep }: Bag, fails: (why: string) => void) {
-    const first = await me.get(from);
-    let kept: Json[] = first === undefined ? [] : [first];
-    const put = () => me.set(into, kept, { ephemeral: true }).catch((e: Error) => fails(e.message));
-    await put();
-    stops.push(
-      await me.watch(from, (value) => {
-        kept = [...kept, value].slice(-keep);
-        void put();
-      }),
-    );
-  }
-
-  /** A doc read as it is now, and again after each write that changes how it reads. */
-  async function reading({ doc, into }: Doc, fails: (why: string) => void) {
-    let was = JSON.stringify(docs!.read(doc));
-    await me.set(into, JSON.parse(was) as Json, { ephemeral: true });
-    stops.push(
-      docs!.heard(() => {
+    if (source.kind === "cron") {
+      if (source.at !== undefined) schedule(source.at); // a schedule that never comes is said now
+      repeat(source, () => set(source.into, time(), TEXT).catch(fails));
+    } else if (source.kind === "fetch") {
+      if (source.at !== undefined) schedule(source.at);
+      if (!web) throw new Error("this server fetches nothing");
+      // started again with the entry as it was, it waits out what is left of `every` since it last fetched, where it
+      // still holds what it fetched then
+      const at = Date.parse(cells.at(source.into) ?? "");
+      const left =
+        source.every !== undefined && starting && !Number.isNaN(at) && cells.get(source.into) !== undefined
+          ? at + source.every - timers.now().getTime()
+          : 0;
+      repeat(
+        source,
+        () =>
+          web(source.url, source.credential)
+            .then((value) => set(source.into, value, typeof value === "string" ? TEXT : JSON_))
+            .catch(fails),
+        left > 0 ? left : undefined,
+      );
+    } else if (source.kind === "doc") {
+      if (!docs) throw new Error("this server reads no docs");
+      let was: string | undefined;
+      const look = () => {
         let now: string;
         try {
-          now = JSON.stringify(docs!.read(doc));
+          now = JSON.stringify(docs.read(source.doc));
         } catch (e) {
-          return fails((e as Error).message);
+          return fails(e as Error);
         }
         if (now === was) return;
         was = now;
-        me.set(into, JSON.parse(now) as Json, { ephemeral: true }).catch((e: Error) => fails(e.message));
-      }),
-    );
+        void set(source.into, JSON.parse(now) as Json, JSON_).catch(fails);
+      };
+      look();
+      stops.push(cells.heard(look));
+    } else {
+      const { from, into, keep } = source;
+      // `from`'s values as it changes, the latest last; one taken away (no value) is kept as nothing
+      let seen = JSON.stringify(cells.get(from));
+      let kept: Json[] = cells.get(from) === undefined ? [] : [cells.get(from)];
+      void set(into, kept, JSON_).catch(fails);
+      stops.push(
+        cells.heard(() => {
+          const value = cells.get(from);
+          const now = JSON.stringify(value);
+          if (now === seen) return;
+          seen = now;
+          if (value === undefined) return;
+          kept = [...kept, value].slice(-keep);
+          void set(into, kept, JSON_).catch(fails);
+        }),
+      );
+    }
+    return () => {
+      live = false;
+      for (const stop of stops.splice(0)) void stop();
+    };
   }
 
-  async function start() {
-    const held = await me.get("~/sources");
-    const entries = Object.entries(fieldsOf(held) ?? {});
-    const plans = new Map(entries.map(([id, said]) => [id, JSON.stringify(read(said))]));
-    const plan = JSON.stringify([...plans]);
-    if (plan === running) return;
-    const starting = running === "";
-    running = plan;
-    const before = ran;
-    ran = plans;
-    stop();
+  /** Each entry as it is now: one changed or gone is stopped, one new or changed started, the rest left running. */
+  function look() {
+    const entries = cells.entries();
+    const now = new Map(entries.map(([id, said]) => [id, JSON.stringify(said)]));
+    for (const [id, was] of running)
+      if (now.get(id) !== was.said) {
+        was.stop();
+        running.delete(id);
+      }
     const fed = new Set<string>();
     for (const [i, [id, said]] of entries.entries()) {
       const source = i < MAX_SOURCES ? read(said) : `at most ${MAX_SOURCES} sources run`;
-      const fails = (why?: string) => void say(id, why);
-      let why: string | undefined = typeof source === "string" ? source : undefined;
       if (typeof source !== "string") {
-        if (fed.has(source.into)) why = `${source.into} is fed by another source`;
-        else {
-          fed.add(source.into);
-          try {
-            if (source.kind === "cron") cron(source, fails);
-            else if (source.kind === "fetch") {
-              if (!web) throw new Error("this server fetches nothing");
-              fetching(source, id, fails, await due(source, said, starting || before.get(id) === plans.get(id)));
-            } else if (source.kind === "doc") {
-              if (!docs) throw new Error("this server reads no docs");
-              await reading(source, fails);
-            } else await bag(source, fails);
-          } catch (e) {
-            why = (e as Error).message;
-          }
+        if (fed.has(source.into)) {
+          say(id, `${source.into} is fed by another source`);
+          continue;
         }
+        fed.add(source.into);
       }
-      await say(id, why);
+      if (running.has(id)) continue;
+      // why it couldn't run before goes as it starts, before what it says as it runs
+      let stop = () => {};
+      if (typeof source === "string") say(id, source);
+      else
+        try {
+          say(id);
+          stop = start(id, source, first);
+        } catch (e) {
+          say(id, (e as Error).message);
+        }
+      running.set(id, { said: now.get(id)!, stop });
     }
+    first = false;
   }
 
-  let queue = Promise.resolve();
-  const again = () => (queue = queue.then(start, start));
-  const unwatch = await me.watch("~/sources", () => void again());
-  await again();
-  return async () => {
-    running = "stopped";
-    stop();
-    await unwatch();
+  look();
+  const unheard = cells.heard(look);
+  return () => {
+    unheard();
+    for (const { stop } of running.values()) stop();
+    running.clear();
   };
 }

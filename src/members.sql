@@ -23,11 +23,14 @@ union all
 select 'agent/' || id, label from catboat_link where label is not null;
 
 -- Who asks, and for which member: a member for themself, an agent for the member whose link it has. An
--- agent sees and does what its member may, but for links: it is told none, and deals in none.
+-- agent sees and does what its member may, but for links: it is told none, and deals in none. A member's doc
+-- sources read as `compute/<id>`, an agent of theirs: what a cell holds an agent may read, and is never a link.
 create view asks (who, member, agent) as
 select id, id, agent from member
 union all
-select 'agent/' || id, member, 1 from catboat_link where label is not null;
+select 'agent/' || id, member, 1 from catboat_link where label is not null
+union all
+select 'compute/' || id, id, 1 from member where not agent;
 
 -- Each member's colour (one of six, by the order they joined): said once, read by members, assemblies and trail.
 create view catboat_member_colour (member, colour) as

@@ -1,6 +1,6 @@
 // The headcount, written into the blank page through the door from its files (`examples/assemblies/headcount/`),
 // approved, and opened at /headcount in happy-dom against the real server: what the member brings, everyone's
-// together worked out by the member's own formula, and the page started again once its socket is back.
+// together worked out by the member's own formula, and kept up again once its socket is back.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,19 +61,14 @@ test("a formula refused says why, and the total stays", async () => {
   await until(() => total() === "3" && why() === "", "everyone's again");
 });
 
-test("the socket lost, the page says so; back, after a try that found no server, it starts again and is heard", async () => {
-  let lost = 0;
-  const stands = (e: Event) => (e as CustomEvent<string>).detail === "lost" && lost++;
-  addEventListener("stands", stands);
+test("the socket lost and back, after a try that found no server, the page is heard again", async () => {
+  const tried = sockets.length;
   browser.down = true;
   sockets.at(-1)!.close();
-  await until(() => why() === "the page's socket was lost", "lost");
-  // tried again where nothing answers: lost is said again before the socket is in
-  await until(() => lost >= 2, "a try that found no server");
+  // tried again where nothing answers, before the socket is in
+  await until(() => sockets.length > tried, "a try that found no server");
   browser.down = false;
-  removeEventListener("stands", stands);
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "back");
-  await until(() => why() === "", "started again");
   say("guests", "4");
   await until(() => total() === "4", "heard again");
 });

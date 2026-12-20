@@ -597,7 +597,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(frame.srcdoc).toContain(`<script type="importmap">`);
   expect(frame.srcdoc).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);
   // every module an assembly may import is mapped in the frame, so a draft that imports one starts
-  expect(frame.srcdoc).toContain(`"catboat/the-compute":"${origin}/_catboat/the-compute.js"`);
+  expect(frame.srcdoc).toContain(`"catboat/the-cells":"${origin}/_catboat/the-cells.js"`);
   expect(frame.srcdoc).toContain(`<script type="module" src="${origin}/_catboat/frame.js"></script>`);
   expect(frame.srcdoc).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
   expect(frame.srcdoc).toContain(

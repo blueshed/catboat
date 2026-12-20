@@ -43,6 +43,27 @@ export async function openKept(store: Store, key: string): Promise<Kept | null> 
   return (await copy.exists()) ? copy : null;
 }
 
+/** Read up to `max` bytes from a stream, cancelling the reader immediately on overflow (review 057, finding 2). */
+export async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, total);
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** RFC 9110 weak comparison for `If-None-Match` (handles `*`, weak `W/"..."`, comma lists, and commas inside quotes). */
 function ifNoneMatch(header: string | null, etag: string): boolean {
   if (!header) return false;

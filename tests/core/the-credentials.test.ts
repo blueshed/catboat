@@ -1,6 +1,7 @@
 // The member's credentials as one element (`catboat/the-credentials`), opened over a page against the real server:
-// one given in a dialog and listed without its value, a refusal said in the dialog, one tried before it is saved and
-// beside it once kept, and one forgotten in another. A try reaches nothing here: each is refused before it would.
+// one given in a dialog and listed without its value, a refusal said in the dialog, one tried as it is given (and so
+// kept) and beside it once kept, and one forgotten in another, each through the `credentials` doc. A try reaches
+// nothing here: each is refused before it would.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { app, database } from "catboat/app";
@@ -39,15 +40,6 @@ afterAll(async () => {
   await server.stop(true);
 });
 
-test("opened on a page with no socket to speak by, it says so", async () => {
-  document.body.innerHTML = `<the-credentials></the-credentials>`;
-  el = document.querySelector<Shown>("the-credentials")!;
-  el.show();
-  expect(open("panel")).toBe(true);
-  await until(() => $("why").textContent, "why");
-  expect($("why").textContent).toBe("compute speaks by the page's socket, and this page has no <catboat-doc>");
-});
-
 test("opened, it lists none; one given is listed by its name, host and where it goes, never its value", async () => {
   document.body.innerHTML = `<catboat-doc doc="members"></catboat-doc><the-credentials></the-credentials>`;
   el = document.querySelector<Shown>("the-credentials")!;
@@ -78,7 +70,7 @@ test("one said wrongly is refused in the dialog, which stays open; Cancel closes
   expect([open("giving"), listed().length]).toEqual([false, 2]);
 });
 
-test("one is tried in the dialog before it is saved: a field left empty is asked for, and nothing is sent", async () => {
+test("one is tried as it is given: a field left empty is asked for and nothing sent; tried, it is kept, and how its address answered said", async () => {
   $("add").click();
   for (const [id, value] of Object.entries({ name: "q", host: "q.example", place: "X-Key", value: "" }))
     $<HTMLInputElement>(id).value = value;
@@ -90,8 +82,17 @@ test("one is tried in the dialog before it is saved: a field left empty is asked
   expect($("giving-said").textContent).toBe("Trying…");
   await until(() => $("giving-said").dataset.fails, "tried");
   expect($("giving-said").textContent).toBe("q goes only to https://q.example");
+  // kept as it was tried: the dialog changes it from here, its value kept unless another is typed
+  expect([
+    listed().length,
+    $("giving-title").textContent,
+    $<HTMLInputElement>("name").readOnly,
+    $<HTMLInputElement>("value").value,
+  ]).toEqual([3, "Change q", true, ""]);
   $("give-up").click();
-  expect(listed().length).toBe(2);
+  button("Forget q").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => listed().length === 2, "forgotten");
 });
 
 test("a kept one is tried beside it, at an address on its host, which is kept for the next try", async () => {
@@ -181,7 +182,7 @@ test("a kept one is changed in its dialog, filled in but its value, which left e
   await until(() => !listed().some((said) => said?.startsWith("edited ")), "forgotten");
 });
 
-test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes says why", async () => {
+test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Forget alpha").click();
   expect([open("forgetting"), $("forgotten").textContent]).toEqual([true, "alpha"]);
   $("keep").click();
@@ -194,6 +195,6 @@ test("one is forgotten once the dialog asks, and kept if not; one asked as the s
   sockets.at(-1)!.close();
   $<HTMLFormElement>("forget").requestSubmit();
   await until(() => $("why").textContent, "why");
-  expect([$("why").textContent, open("forgetting")]).toEqual(["the page's socket was lost", false]);
+  expect([$("why").textContent, open("forgetting")]).toEqual(["That wasn’t sent: try again in a moment.", false]);
   $("close").click();
 });

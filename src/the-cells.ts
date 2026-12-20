@@ -1,28 +1,28 @@
-import { PANEL_CSS } from "./panel.ts";
 // The member's compute, composed: their cells, as one element a page places and opens (`show()`), a panel of its own
-// over the page (`catboat/the-compute`). Each cell is a card. Its front shows it: its name, its type and the way it
-// shows, its formula if it has one, and its value drawn that way (`show-<way>`, `src/shows.ts`), or why it has none,
-// kept up as they change; and whether it is shared with everyone. Edit turns the card over to its back, where it is
-// changed: its type is chosen before it is written (text, number, markdown, JSON, or a formula over other cells, as
-// {~/price} * 2), and what is written is read as that type alone, never guessed at, so a postcode kept as text stays
-// text; the way it shows is chosen from those its type offers; and it is shared with everyone or not, or removed, which
-// a dialog asks first. Save or Cancel turns it back. Both its type and its way are kept in its media type
-// (`application/json; shows=money; currency=EUR`), so they go with it wherever it is shared. Add a cell opens a new card
-// on its back. Blank opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
+// over the page, reading and writing the member's `cells` doc (`catboat/compute`), in name order. Each cell is a card.
+// Its front shows it: its name, its type and the way it shows, its formula if it has one, and its value drawn that way
+// (`show-<way>`, `src/shows.ts`), or why it has none, kept up as they change; and whether it is shared with everyone.
+// Edit turns the card over to its back, where it is changed: its type is chosen before it is written (text, number,
+// markdown, JSON, or a formula over other cells, as {~/price} * 2), and what is written is read as that type alone,
+// never guessed at, so a postcode kept as text stays text; the way it shows is chosen from those its type offers; and it
+// is shared with everyone or not, or removed, which a dialog asks first. Save or Cancel turns it back. Both its type and
+// its way are kept in its media type (`application/json; shows=money; currency=EUR`), so they go with it wherever it is
+// shared. Add a cell opens a new card on its back. Blank opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
 //
 //   <the-cells id="cells"></the-cells>
 //   <button slot="mine" onclick="cells.show()">Compute</button>
-import type { Row } from "./shinko/person.ts";
+import "./catboat-doc.ts";
+import type { CatboatDoc } from "./catboat-doc.ts";
+import { PANEL_CSS } from "./panel.ts";
 import "./shows.ts";
 import type { Shows, Way } from "./shows.ts";
-import { compute, type Member } from "./the-compute.ts";
 import { define } from "./thing.ts";
 
 const HTML = `<style>${PANEL_CSS}
 #cells { gap: 0.75rem; }
 #cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
 .front header { display: flex; align-items: center; gap: 0.5rem; }
-.front header b { overflow-wrap: anywhere; }
+.front header b { overflow-wrap: break-word; max-width: 60%; }
 .front header small { margin-inline-end: auto; font-size: 0.8rem; opacity: 0.75; }
 .front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 .front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
@@ -54,7 +54,7 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 </style>
 <dialog part="panel" aria-labelledby="title"><div>
   <h2 id="title">Compute</h2>
-  <p>Your cells: each a value, or a formula over other cells, as <code>{~/price} * 2</code>, shown the way you choose; Edit turns one over. One shared with everyone reaches every member, under your name; a source under <code>~/sources</code> brings in what a formula can't reach.</p>
+  <p>Your cells: each a value, or a formula over other cells, as <code>{~/price} * 2</code>, shown the way you choose; Edit turns one over. One shared with everyone reaches every member, under your name; a source, a cell under <code>sources/</code>, brings in what a formula can't reach.</p>
   <ul id="cells"></ul>
   <p id="none" hidden>None yet.</p>
   <p id="why" role="status"></p>
@@ -63,7 +63,7 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 <div id="kept" hidden>
   <form id="edit" aria-labelledby="editing-title">
     <h2 id="editing-title">Add a cell</h2>
-    <label for="name">Name</label><input id="name" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
+    <label for="name">Name</label><input id="name" required pattern=".*[^ ].*" title="a name, not only spaces" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
     <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button></div>
     <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><textarea id="what" required rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
     <label id="ways-is">Shows as</label><div id="ways" role="group" aria-labelledby="ways-is"></div>
@@ -81,9 +81,9 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
   </form>
 </dialog>`;
 
-type Cell = Row & { value: unknown };
-/** How long the changes told are gathered before the list is asked for again, in ms. */
-const GATHER = 50;
+/** A cell, as the `cells` doc says it: its name, its value (none while it has none), its formula, its media type, why
+ * it has no value now, and who it is shared with. */
+type Cell = { name: string; value: unknown; formula?: string; type?: string; error?: string; shared: unknown[] };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What a cell can be, chosen before it is written: its media type, how its field is labelled, an example of one, and
  * the ways it may show, the first its own. */
@@ -153,8 +153,8 @@ function kept(type = "") {
 }
 
 /** A cell's type, as it is kept: a formula, markdown by its media type, or what its value is. */
-function asOf({ fn, type, value }: Cell): As {
-  if (fn != null) return "formula";
+function asOf({ formula, type, value }: Cell): As {
+  if (formula != null) return "formula";
   if (kept(type).media === "text/markdown") return "markdown";
   return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
 }
@@ -170,11 +170,8 @@ function wayOf(cell: Cell): string {
 
 export class TheCells extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
-  /** The member, met on the first `show()`, and the watch that keeps the list as the cells are. */
-  #me?: Member;
-  #watching = false;
-  /** A list is asked for once the changes told within a moment are in. */
-  #listing = false;
+  /** The member's `cells`, opened on the first `show()`, telling each change as it comes. */
+  #doc?: CatboatDoc;
   /** The cells as last listed, by name. */
   #rows = new Map<string, Cell>();
   /** The card turned over to its back: a cell's name, "" for a new one, or none. */
@@ -218,39 +215,36 @@ export class TheCells extends HTMLElement {
   /** Open the panel over the page, with the member's cells as they are, kept up as they change. */
   show() {
     this.#$<HTMLDialogElement>("panel").showModal();
-    void this.#list();
+    if (!this.#doc) {
+      this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
+      this.#doc.setAttribute("doc", "cells");
+      this.#doc.addEventListener("changed", () => this.#list());
+      this.#root.append(this.#doc);
+    }
+    this.#list();
   }
 
   #$<T extends HTMLElement = HTMLElement>(id: string) {
     return this.#root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
   }
 
-  /** The cells, as the member's compute tells them: each one's row, and what is there now. */
-  async #list() {
-    try {
-      this.#me ??= await compute();
-      if (!this.#watching) {
-        this.#watching = true;
-        // the changes told within a moment are listed once: a save is told as its value and then its type, each
-        // in a message of its own, and a list is two requests of the hundred a second compute takes
-        await this.#me.watch("~/", () => {
-          if (this.#listing) return;
-          this.#listing = true;
-          setTimeout(() => {
-            this.#listing = false;
-            void this.#list();
-          }, GATHER);
-        });
-      }
-      const [rows, values] = await Promise.all([this.#me.ls("~/"), this.#me.get("~/")]);
-      const now = (values ?? {}) as Record<string, unknown>;
-      this.#rows = new Map(rows.map((row) => [row.name, { ...row, value: now[row.name] }]));
-      this.#lay([...this.#rows.values()].map((cell) => this.#card(cell)));
-      this.#$("none").hidden = rows.length > 0 || this.#turned === "";
-      this.#$("why").textContent = "";
-    } catch (e) {
-      this.#$("why").textContent = why(e);
-    }
+  /** The cells, as the doc has them now: each one's card. */
+  #list() {
+    const json = (text: string | undefined): unknown => (text == null ? undefined : JSON.parse(text));
+    const cells = [...this.#doc!.children].map((el): Cell => {
+      const { json: value, formula, type, error, shared } = (el as HTMLElement).dataset;
+      return {
+        name: el.getAttribute("key")!,
+        value: json(value),
+        formula,
+        type,
+        error,
+        shared: (json(shared) as unknown[] | undefined) ?? [],
+      };
+    });
+    this.#rows = new Map(cells.map((cell) => [cell.name, cell]));
+    this.#lay(cells.map((cell) => this.#card(cell)));
+    this.#$("none").hidden = cells.length > 0 || this.#turned === "";
   }
 
   /** The cards in the list, the one turned over kept where it is, so what is being written there stays as it is. */
@@ -285,7 +279,8 @@ export class TheCells extends HTMLElement {
     types.textContent = `${asOf(cell)}, shown as ${way}`;
     Object.assign(edit.dataset, { name: cell.name });
     edit.setAttribute("aria-label", `Edit ${cell.name}`);
-    if (cell.fn != null) Object.assign(front.querySelector("code")!, { hidden: false, textContent: `= ${cell.fn}` });
+    if (cell.formula != null)
+      Object.assign(front.querySelector("code")!, { hidden: false, textContent: `= ${cell.formula}` });
     const now = front.querySelector("output")!;
     if (cell.error != null || cell.value === undefined) {
       now.textContent = cell.error ?? "nothing yet";
@@ -296,7 +291,7 @@ export class TheCells extends HTMLElement {
       shown.value = cell.value;
       now.append(shown);
     }
-    front.querySelector<HTMLElement>(".everyone")!.hidden = !cell.shared?.includes("*");
+    front.querySelector<HTMLElement>(".everyone")!.hidden = !cell.shared.includes("*");
     li.append(front);
     return li;
   }
@@ -316,9 +311,9 @@ export class TheCells extends HTMLElement {
       name.value = cell.name;
       this.#choose(as, wayOf(cell));
       $<HTMLTextAreaElement>("what").value =
-        as === "formula" ? cell.fn! : as === "json" ? (JSON.stringify(cell.value) ?? "") : String(cell.value);
+        as === "formula" ? cell.formula! : as === "json" ? (JSON.stringify(cell.value) ?? "") : String(cell.value);
       $<HTMLInputElement>("currency").value = kept(cell.type).options.currency ?? "";
-      $<HTMLInputElement>("everyone").checked = cell.shared?.includes("*") ?? false;
+      $<HTMLInputElement>("everyone").checked = cell.shared.includes("*");
     } else this.#choose("text");
     this.#turn(cell?.name ?? "");
     (cell ? $("what") : name).focus();
@@ -381,43 +376,42 @@ export class TheCells extends HTMLElement {
     return this.#root.querySelector<HTMLButtonElement>('#as [aria-pressed="true"]')!.dataset.as as As;
   }
 
+  /** Save the back: the cell added, or changed as it is said to become, written through the doc; refused, the back
+   * says why and stays. */
   async #save() {
-    const me = this.#me!;
+    const doc = this.#doc!;
     const name = this.#$<HTMLInputElement>("name").value.trim();
-    const path = `~/${name}`;
     const what = this.#$<HTMLTextAreaElement>("what").value;
-    const everyone = this.#$<HTMLInputElement>("everyone").checked;
     const as = this.#as();
     // its type and its way, kept in its media type, so they go with it
     const currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
     const type = `${AS[as].media}; shows=${this.#way}${this.#way === "money" ? `; currency=${currency}` : ""}`;
+    const was = this.#rows.get(name);
+    const others = (was?.shared ?? []).filter((s) => s !== "*");
+    const shared = this.#$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
+    const said = this.#$("editing-said");
     try {
-      if (as === "formula") await me.def(path, what.replace(/^\s*=/, "").trim(), { type });
-      else await me.set(path, valueAs(as, what), { type });
-      const was = this.#rows.get(name)?.shared?.includes("*") ?? false;
-      if (everyone && !was) await me.share(path, "*");
-      if (!everyone && was) await me.unshare(path, "*");
+      const value =
+        as === "formula"
+          ? { formula: what.replace(/^\s*=/, "").trim() }
+          : { formula: null, json: JSON.stringify(valueAs(as, what)) };
+      const no = was
+        ? await doc.write("a-cell", name, { ...value, type, shared }, this)
+        : await doc.write("a-cell", null, { name, ...value, type, shared }, this);
+      if (no) throw new Error(no);
       this.#turn();
-      // a watch is told what a value changes to, not a change of its type or its way alone: asked for again
-      await this.#list();
     } catch (e) {
-      const said = this.#$("editing-said");
       said.textContent = why(e);
       said.dataset.fails = "1";
     }
   }
 
+  /** Remove the cell the back is on, once the dialog has asked. */
   async #remove() {
     this.#$<HTMLDialogElement>("removing").close();
-    try {
-      await this.#me!.rm(`~/${this.#$("removed").textContent}`);
-      this.#turn();
-      // one that was nothing yet changes no value as it goes, so a watch isn't told: asked for again
-      await this.#list();
-    } catch (e) {
-      this.#turn();
-      this.#$("why").textContent = why(e);
-    }
+    const no = await this.#doc!.write("a-cell", this.#$("removed").textContent, null, this);
+    this.#turn();
+    this.#$("why").textContent = no;
   }
 }
 define("the-cells", TheCells);

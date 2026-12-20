@@ -31,8 +31,8 @@ Bun.serve({ routes: { …, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) },
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
 Blank serves compute (`app(db, a.sql, { …, compute: true })`): each member's Compute and Credentials open from the
-avatar's panel, and its MCP endpoint lists a `compute` tool. An assembly's page reads cells by `catboat/the-compute`
-(`src/assemblies.md`); Preview tries it on its copy's own compute.
+avatar's panel, and their cells and credentials are docs, at the page and its MCP endpoint. An assembly's page opens
+`cells` as any doc (`src/assemblies.md`); Preview's copy works its formulas out as the app does.
 
 ## Starting it, and its MCP endpoint
 

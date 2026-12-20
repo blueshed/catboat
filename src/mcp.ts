@@ -15,7 +15,7 @@ import {
 } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
-import { openKept, type Store } from "./files.ts";
+import { openKept, readBounded, type Store } from "./files.ts";
 import type { PatchOp } from "./patch.ts";
 import { FencedError } from "./snapshot.ts";
 import { RevokedError } from "./store.ts";
@@ -142,22 +142,6 @@ const TOOLS = [
   ),
 ];
 
-const COMPUTE = {
-  name: "compute",
-  description:
-    "The app's compute, as the member you work for: cells that hold a value or a formula over other cells, ~/… yours, /<member>/… what another shares with you. A verb and its args: get [path], set [path, value, { type }?], def [path, formula, { type }?] (type a media type, as application/json; shows=money; currency=EUR: read_instructions says which), rm [path], ls [path] (a path ending / lists what is under it), share [path, member or *], unshare [path, member or *], credentials [] (the names of the member's credentials, for a fetch source), check [credential's name, url] (how the address answers it: its status alone). Answers what the verb gives.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      verb: { type: "string", enum: ["get", "set", "def", "rm", "ls", "share", "unshare", "credentials", "check"] },
-      args: { type: "array", description: "what the verb takes, in order" },
-    },
-    required: ["verb", "args"],
-  },
-  outputSchema: { type: "object", properties: { value: {} }, required: [] as string[] },
-  annotations: CLOSED,
-};
-
 const FILE = tool(
   "file_path",
   "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept (`file:<sha256>.<ext>`), to write into a thing's field. GET `read` (NAME as returned by `keep`; DOC the doc that holds it).",
@@ -175,27 +159,6 @@ const FILE = tool(
 export type Instructions = string | { instructions: string; named: Record<string, string> };
 
 const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
-
-/** Read up to `max` bytes from a stream, cancelling the reader immediately on overflow (review 057, finding 2). */
-async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, total);
-      total += value.byteLength;
-      if (total > max) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 /** Collect unique image file keys (`<sha256>.<ext>`) held in a doc's things so `read_doc` can attach image blocks
  * (bounded per image, in total bytes, and in object attempts; failures isolated per image — todo 277, review 057). */
@@ -240,15 +203,13 @@ export type Preview = (
  * do, not what someone might; then `instructions`, and any server references listed by their `#` heading and read by
  * name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and when `store`
  * is passed, `read_doc` includes image content blocks for images held by the doc (todo 277). When `preview` is
- * passed, document tools accept an optional `trial` ID to join the member's active Preview copy. An app that serves
- * compute gives its `ask` (`catboat/compute`), and the door lists a `compute` tool, which takes no trial: a draft's page in Preview has its copy's own. */
+ * passed, document tools accept an optional `trial` ID to join the member's active Preview copy. */
 export function mcp(
   s: Catboat,
   instructions: Instructions = "",
   file?: (me: Who, at: string, link: string) => object,
   store?: Store,
   preview?: Preview,
-  compute?: (me: Who, verb: unknown, args: unknown) => Promise<unknown>,
 ) {
   const trial = {
     type: "string",
@@ -260,7 +221,7 @@ export function mcp(
         inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, trial } },
       }))
     : TOOLS;
-  const tools = [...docs, ...(file ? [FILE] : []), ...(compute ? [COMPUTE] : [])];
+  const tools = file ? [...docs, FILE] : docs;
   const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const references = new Map(
     Object.entries(named).map(([name, text]) => {
@@ -308,7 +269,6 @@ export function mcp(
     if (name === "read_instructions") return readInstructions(s, me, a.name);
     if (name === "list_docs") return s.list(me).filter((doc) => !refuses?.("read_doc", doc));
     if (name === "file_path") return file!(me, at, link);
-    if (name === "compute") return compute!(me, a.verb, a.args);
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
     // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
     if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(a.doc)))
@@ -486,24 +446,13 @@ export function mcp(
                   ? { docs: answer }
                   : name === "file_path"
                     ? (answer as Record<string, unknown>)
-                    : name === "compute"
-                      ? { value: answer }
-                      : { things: answer };
+                    : { things: answer };
             const images =
               name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
             return done({
               ...complete,
               content: [
-                {
-                  type: "text",
-                  // compute answers any value, nothing too: its text is its whole answer, `{}` for nothing
-                  text:
-                    name === "compute"
-                      ? JSON.stringify(structuredContent)
-                      : typeof answer === "string"
-                        ? answer
-                        : JSON.stringify(answer),
-                },
+                { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },
                 ...images,
               ],
               structuredContent,

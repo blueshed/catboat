@@ -73,15 +73,16 @@ Bun.serve({
 
 ## Compute
 
-- Pass `compute: true` to `app()` (or call `compute(s)` from `catboat/compute`) for each member's cells: values,
-  and formulas over other cells, kept in the database and shared between members, on the page's own socket. The
-  server runs each member's sources (`~/sources/<id>`: a cron, a bag, a fetch or a doc) from when it starts, and keeps
-  their credentials for their fetches, encrypted. `blank()` passes it.
-- With `mcp` too, the MCP endpoint lists a `compute` tool, and an agent asks as the member it works for. With
-  `preview`, a draft's page in Preview has its copy's own compute.
-- A page imports `catboat/the-compute` in a web component, as `src/assemblies.md` shows, and may place `<the-cells>` and
-  `<the-credentials>`, the member's panels (`catboat/the-cells`, `catboat/the-credentials`), opened by `show()`, as
-  blank's page does from the avatar's panel. Each is in the page's import map, as blank's `index.html` has them.
+- Pass `compute: true` to `app()` for each member's cells, as the docs `cells`, `cells/<id>` and `credentials`:
+  values, and formulas over other cells, kept in the database, worked out in the write that changes what they read,
+  and shared between members. The server runs each member's sources (cells under `sources/`: a cron, a bag, a fetch
+  or a doc) from when it starts, and keeps their credentials for their fetches, encrypted. `compute: { timers, net }`
+  runs them on a test's own clock and net. `blank()` passes it.
+- A page and an agent at the MCP endpoint read and write them as any doc. With `preview`, a draft's page in Preview
+  writes its copy's cells, and its formulas are worked out there.
+- A page may place `<the-cells>` and `<the-credentials>`, the member's panels (`catboat/the-cells`,
+  `catboat/the-credentials`), opened by `show()`, as blank's page does from the avatar's panel. Each is in the page's
+  import map, as blank's `index.html` has them.
 - How it works is `docs/guide.md`'s Compute.
 
 ## A database

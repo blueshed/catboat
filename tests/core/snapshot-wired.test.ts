@@ -994,3 +994,67 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   }
   expect(await fileStore.file(rawKey).exists()).toBe(true);
 });
+
+test("compute on the snapshot store: formulas are worked out in the write, and doc sources read the store as committed", async () => {
+  const mem = memoryObjects();
+  // each upload takes a while, as a bucket's does: a write is read only once its snapshot is up
+  const slow: ObjectStore = {
+    ...mem.objects,
+    put: (...a) => Bun.sleep(25).then(() => mem.objects.put(...a)),
+  };
+  const started = await snapshotApp(slow, sql, {
+    root: "root-tok",
+    secret: "snap-secret",
+    mcp: true,
+    compute: true,
+    signals: false,
+    prepare: (db) => db.run(tables),
+    snapshot: { owner: "inst-1", leaseTtlMs: 300_000 },
+  });
+  await started.store.mutate((db) => {
+    db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot')`);
+  });
+  const srv = Bun.serve({ port: 0, routes: started.s.routes, websocket: started.s.websocket });
+  stops.push(async () => {
+    await srv.stop(true);
+    await started.stop();
+  });
+  const door = async (name: string, args: object) =>
+    (
+      await (
+        await fetch(new URL("/mcp/bot-tok", srv.url), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        })
+      ).json()
+    ).result;
+  const cell = (name: string, fields: object) =>
+    door("add_thing", { doc: "cells", kind: "a-cell", fields: { name, shared: [], ...fields } });
+  const cells = async () =>
+    Object.fromEntries(
+      (
+        JSON.parse((await door("read_doc", { doc: "cells" })).content[0].text) as {
+          key: string;
+          fields: { json: string | null };
+        }[]
+      ).map(({ key, fields }) => [key, fields.json === null ? undefined : JSON.parse(fields.json)]),
+    );
+  // a cell written commits, and a commit closes the database the store started with; what reads it is worked out in it
+  expect((await cell("guests", { json: "3" })).isError).toBeUndefined();
+  expect((await cell("seats", { formula: "{~/guests} * 2" })).isError).toBeUndefined();
+  expect((await cells()).seats).toBe(6);
+
+  // a doc source reads its doc once a write to it is committed, never the store as it was
+  await cell("sources/members", { json: JSON.stringify({ kind: "doc", doc: "members", into: "~/members" }) });
+  const name = async () =>
+    ((await cells()).members as { kind: string; fields: { name: string } }[] | undefined)?.find(
+      (m) => m.kind === "a-member",
+    )?.fields.name;
+  await waitUntil(async () => (await name()) === "Root");
+  for (const renamed of ["Sam", "Pat"])
+    await started.store.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: renamed } });
+  await waitUntil(async () => (await name()) === "Pat");
+  await Bun.sleep(100);
+  expect(await name()).toBe("Pat");
+});

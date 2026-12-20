@@ -1,13 +1,14 @@
-// Compute on the page's socket: members' values and formulas, shared between them (`catboat/compute`).
-import { Database } from "bun:sqlite";
+// Compute (`catboat/compute`): each member's cells as the `cells` doc, formulas worked out inside the write that
+// changes what they read, shared between members, read and written at the door, and sources run by the server.
+import type { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 
-import { catboat } from "catboat";
 import { app, database } from "catboat/app";
-import { compute } from "catboat/compute";
-import { members } from "catboat/members";
+import { compute, lookup } from "catboat/compute";
+import { FencedError } from "catboat/snapshot";
 
 import type { Net } from "../../src/credentials.ts";
+import type { Timers } from "../../src/sources.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -15,375 +16,431 @@ afterEach(async () => {
 });
 
 /** An app with compute on `db`: Alice is member 1 (link `alice`), Brenda member 2 (link `brenda`). */
-function start(db: Database) {
-  const { s } = app(db, "", { root: "alice", compute: true });
+function start(
+  db: Database = database(":memory:"),
+  options: { timers?: Timers; net?: Net; mcp?: boolean; secret?: string } = {},
+) {
+  const { timers, net, ...rest } = options;
+  const { s } = app(db, "", { root: "alice", compute: { timers, net }, ...rest });
   db.run(`insert or ignore into member (id, name, inviter) values (2, 'Brenda', 1);
     insert or ignore into catboat_link (token, member) values (encrypt('brenda'), 2)`);
-  return serving(s);
+  stops.push(() => s.drain());
+  return { s, db };
 }
 
-function serving(s: ReturnType<typeof catboat>) {
+/** A cell's write through the doc, as `who`: refused, its words. */
+function write(s: ReturnType<typeof start>["s"], who: number | string, cell: Record<string, unknown>) {
+  try {
+    s.write(who, cell as never);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+const add = (s: ReturnType<typeof start>["s"], who: number | string, fields: Record<string, unknown>) =>
+  write(s, who, { doc: "cells", kind: "a-cell", fields: { shared: [], ...fields } });
+const edit = (
+  s: ReturnType<typeof start>["s"],
+  who: number | string,
+  key: string,
+  fields: Record<string, unknown> | null,
+) => write(s, who, { doc: "cells", kind: "a-cell", key, fields });
+
+/** A member's cells as the doc says them, by name: each one's value, or its error. */
+function cells(s: ReturnType<typeof start>["s"], who: number | string, doc = "cells") {
+  return Object.fromEntries(
+    (s.read(who, doc) as { kind: string; key: string; fields: { json: string | null; error: string | null } }[]).map(
+      ({ key, fields }) => [key, fields.error ?? (fields.json === null ? undefined : JSON.parse(fields.json))],
+    ),
+  );
+}
+
+test("two members share a formula, and one's change reaches the other's in the same write", () => {
+  const { s } = start();
+  expect(add(s, 1, { name: "invites", json: JSON.stringify(["Dan", "Eve", "Fran"]), shared: [2] })).toBe("");
+  expect(add(s, 2, { name: "headcount", formula: "{/1/invites}.length", shared: [1] })).toBe("");
+  expect(cells(s, 2)).toEqual({ headcount: 3 });
+  // one write, and what reads it with it: Alice's cost reads Brenda's headcount, which reads Alice's invites
+  add(s, 1, { name: "cost", formula: "{/2/headcount} * 50" });
+  edit(s, 1, "invites", { json: JSON.stringify(["Dan", "Eve", "Fran", "Gus"]) });
+  expect([cells(s, 2).headcount, cells(s, 1).cost]).toEqual([4, 200]);
+  // what isn't shared isn't seen: not in `cells/1`, and a formula reads nothing there
+  add(s, 1, { name: "secret", json: '"the cake"' });
+  add(s, 2, { name: "peek", formula: "{/1/secret} ?? 'nothing'" });
+  expect(Object.keys(cells(s, 2, "cells/1"))).toEqual(["invites"]);
+  expect(cells(s, 2).peek).toBe("nothing");
+  // shared with them, another's formula isn't: only its value
+  expect((s.read(1, "cells/2") as { fields: object }[])[0]!.fields).not.toHaveProperty("formula");
+});
+
+test("a page hears a cell change, and what reads it, as its doc's delta", async () => {
+  const { s } = start();
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   stops.push(() => server.stop(true));
-  return { page: (link: string) => page(server.port!, link), stop: () => server.stop(true) };
-}
-
-/** A page signed in by `link`, asking compute's verbs and hearing what its watches are told. */
-async function page(port: number, link: string) {
-  const ws = new WebSocket(`ws://localhost:${port}/live`, {
+  add(s, 1, { name: "guests", json: "3" });
+  add(s, 1, { name: "total", formula: "{~/guests} * 2" });
+  const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
     // @ts-expect-error Bun's WebSocket takes headers
-    headers: { cookie: `link=${link}` },
+    headers: { cookie: "link=alice" },
   });
-  const replies = new Map<number, (m: any) => void>();
-  const events: any[] = [];
-  let wake = () => {};
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data).compute;
-    if ("watch" in m) {
-      events.push(m);
-      wake();
-    } else replies.get(m.id)?.(m);
-  };
+  const heard: any[] = [];
+  ws.onmessage = (e) => heard.push(JSON.parse(e.data));
   await new Promise((resolve) => (ws.onopen = resolve));
-  let n = 0;
-  /** Ask a verb, as the page's own. (A draft's, in Preview, is its trial's: `compute-preview.test.ts`.) */
-  const asked = (verb: string, args: unknown[]) => {
-    const id = ++n;
-    ws.send(JSON.stringify({ compute: { id, verb, args } }));
-    return new Promise<any>((resolve, reject) =>
-      replies.set(id, (m) => (m.error ? reject(new Error(m.error)) : resolve(m.ok))),
+  ws.send(JSON.stringify({ open: "cells" }));
+  for (let i = 0; i < 100 && !heard.some((m) => m.doc === "cells"); i++) await Bun.sleep(5);
+  heard.length = 0;
+  edit(s, 1, "guests", { json: "5" });
+  for (let i = 0; i < 100 && !heard.length; i++) await Bun.sleep(5);
+  expect(JSON.stringify(heard)).toContain('"json":"10"');
+  ws.close();
+});
+
+test("a formula is said in words it can read; one that fails as it runs says why and keeps its last value", () => {
+  const { s } = start();
+  expect(add(s, 1, { name: "x", formula: "x = " })).toMatch(/^x: /);
+  expect(add(s, 1, { name: "env", formula: "process.env" })).toBe("");
+  expect(cells(s, 1).env).toMatch(/process/);
+  add(s, 1, { name: "n", json: "2" });
+  add(s, 1, { name: "half", formula: "{~/n}.toFixed(1)" });
+  edit(s, 1, "n", { json: '"two"' });
+  expect(cells(s, 1).half).toMatch(/toFixed/);
+  expect(JSON.parse((s.read(1, "cells") as any[]).find((t) => t.key === "half").fields.json)).toBe("2.0");
+  // changed back to a value, a formula is a value again, its error gone
+  edit(s, 1, "half", { formula: null, json: "1" });
+  expect(cells(s, 1).half).toBe(1);
+});
+
+test("a cell is named as a path of words; and is a member's own, written by them alone", () => {
+  const { s, db } = start();
+  const refused = (fields: Record<string, unknown>) => add(s, 1, fields);
+  expect(refused({ name: "" })).toBe("a cell needs a name");
+  expect(refused({ name: " / " })).toBe("a cell needs a name");
+  expect(refused({ name: 5 })).toBe("a cell needs a name");
+  for (const name of ["~/x", "a*", "a{b}", "a//b", "a/./b", "../b"])
+    expect(refused({ name, json: "1" })).toBe(
+      "a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot",
     );
-  };
-  return {
-    ask: (verb: string, ...args: unknown[]) => asked(verb, args),
-    async told() {
-      while (!events.length) await new Promise<void>((resolve) => (wake = resolve));
-      return events.shift();
-    },
-    close: () => ws.close(),
-  };
-}
-
-test("two members share a formula, and one's change reaches the other's", async () => {
-  const { page } = start(database(":memory:"));
-  const alice = await page("alice");
-  const brenda = await page("brenda");
-  await alice.ask("set", "~/invites", ["Dan", "Eve", "Fran"]);
-  await alice.ask("share", "~/invites", "2");
-  await brenda.ask("def", "~/headcount", "{/1/invites}.length");
-  expect(await brenda.ask("get", "~/headcount")).toBe(3);
-  await brenda.ask("watch", "~/headcount");
-  await alice.ask("set", "~/invites/-", "Gus");
-  expect(await brenda.told()).toEqual({ watch: 3, value: 4 });
-  // and back again: Alice works out the cost from Brenda's headcount
-  await brenda.ask("share", "~/headcount", "1");
-  await alice.ask("def", "~/cost", "{/2/headcount} * 50");
-  expect(await alice.ask("get", "~/cost")).toBe(200);
-  // what isn't shared isn't seen
-  await alice.ask("set", "~/secret", "the cake");
-  expect(await brenda.ask("ls", "/1/")).toEqual([expect.objectContaining({ name: "invites" })]);
+  expect(refused({ name: "a", json: "1", formula: "1" })).toBe("a cell is a value (json) or a formula, not both");
+  expect(refused({ name: "a", json: "{" })).toBe('json is the value as JSON text, as "3" or "\\"words\\""');
+  expect(refused({ name: "a", json: 3 })).toBe('json is the value as JSON text, as "3" or "\\"words\\""');
+  expect(refused({ name: "a", formula: 3 })).toBe("formula is words, as {~/guests} * 2");
+  expect(refused({ name: "a", json: "1", shared: "*" })).toBe('shared is a list of members, or "*" for everyone');
+  expect(refused({ name: " cart/total/ ", json: "1" })).toBe("");
+  expect(Object.keys(cells(s, 1))).toEqual(["cart/total"]);
+  expect(refused({ name: "cart/total", json: "1" })).toBe("there is a cell called cart/total: change it");
+  // changed only in one's own, by fields said as they are
+  expect(write(s, 1, { doc: "cells/2", kind: "a-cell", fields: { name: "a", shared: [] } })).toBe(
+    "a cell is added to your own cells",
+  );
+  add(s, 2, { name: "theirs", json: "1", shared: ["*"] });
+  expect(write(s, 1, { doc: "cells/2", kind: "a-cell", key: "theirs", fields: { json: "2" } })).toBe(
+    "a cell is changed by its member, in their own cells",
+  );
+  expect(write(s, 1, { doc: "cells/2", kind: "a-cell", key: "theirs", fields: null })).toBe(
+    "a cell is removed by its member, from their own cells",
+  );
+  expect(edit(s, 1, "cart/total", { json: 3 })).toBe('json is the value as JSON text, as "3" or "\\"words\\""');
+  expect(edit(s, 1, "cart/total", { formula: 3 })).toBe("formula is words, as {~/guests} * 2");
+  expect(edit(s, 1, "cart/total", { shared: "*" })).toBe('shared is a list of members, or "*" for everyone');
+  expect(edit(s, 1, "cart/total", null)).toBe("");
+  // compute's own reader, and a member who is an agent, keep none
+  add(s, 1, { name: "mine", json: "1" });
+  expect(add(s, "compute/1", { name: "a", json: "1" })).toBe("compute is a member's");
+  expect(edit(s, "compute/1", "mine", { json: "2" })).toBe("compute is a member's");
+  expect(edit(s, "compute/1", "mine", null)).toBe("compute is a member's");
+  db.run(`insert into member (id, name, inviter, agent) values (3, 'Bot', 1, 1)`);
+  expect(add(s, 3, { name: "a", json: "1" })).toBe("compute is a member's");
 });
 
-test("a formula reaches nothing but the values it names", async () => {
-  const { page } = start(database(":memory:"));
-  const alice = await page("alice");
-  await expect(alice.ask("def", "~/x", "x = 1")).rejects.toThrow();
-  await alice.ask("def", "~/env", "process.env");
-  const [row] = await alice.ask("ls", "~/env");
-  expect(row.error).toMatch(/process/);
-  expect(await alice.ask("get", "~/env")).toBeUndefined();
+test("everyone's cell of a name is gathered by a pattern, by member, and kept up", () => {
+  const { s } = start();
+  add(s, 1, { name: "guests", json: "3", shared: ["*"] });
+  add(s, 2, { name: "guests", json: "4", shared: ["*"] });
+  add(s, 1, { name: "all", formula: "{/*/guests}" });
+  expect(cells(s, 1).all).toEqual({ 1: 3, 2: 4 });
+  edit(s, 2, "guests", { json: "6" });
+  expect(cells(s, 1).all).toEqual({ 1: 3, 2: 6 });
+  edit(s, 2, "guests", { shared: [] });
+  expect(cells(s, 1).all).toEqual({ 1: 3 });
 });
 
-test("what a member keeps is in the store, and there again after a restart", async () => {
+test("a path reads a cell, the cells below it, or into what a cell above it holds; beside it by ./ and ../", () => {
+  const { s, db } = start();
+  add(s, 1, { name: "cart/milk", json: "2" });
+  add(s, 1, { name: "cart/eggs", json: "3" });
+  add(s, 1, { name: "cart/deep/tea", json: "1" });
+  add(s, 1, { name: "cart/total", formula: "{./milk} + {./eggs}" });
+  add(s, 1, { name: "box", json: JSON.stringify({ a: { b: 7 } }) });
+  add(s, 1, { name: "sums/b", formula: "{../box/a/b} * 2" });
+  add(s, 2, { name: "hid", json: JSON.stringify({ a: 1 }) });
+  expect(cells(s, 1)["cart/total"]).toBe(5);
+  expect(cells(s, 1)["sums/b"]).toBe(14);
+  expect(lookup(db, 1, "", "~/cart")).toEqual({ deep: { tea: 1 }, eggs: 3, milk: 2, total: 5 });
+  expect(lookup(db, 1, "", "~/box/a/none")).toBeUndefined();
+  expect(lookup(db, 1, "", "~/box/a/b/c")).toBeUndefined();
+  expect(lookup(db, 1, "", "/2/hid/a")).toBeUndefined();
+  expect(lookup(db, 1, "", "~/nowhere")).toBeUndefined();
+  expect(lookup(db, 1, "x", "../y")).toBeUndefined();
+  expect(lookup(db, 1, "x", "./")).toBeUndefined();
+  // a cell above changed is heard below it, and one below by what reads above
+  edit(s, 1, "box", { json: JSON.stringify({ a: { b: 8 } }) });
+  add(s, 1, { name: "count", formula: "Object.keys({~/cart}).length" });
+  add(s, 1, { name: "cart/jam", json: "1" });
+  expect([cells(s, 1)["sums/b"], cells(s, 1).count]).toEqual([16, 5]);
+});
+
+test("formulas that read each other round about stop and say so; and one write may only do so much", () => {
+  const { s, db } = start();
+  add(s, 1, { name: "a", formula: "({~/b} ?? 0) + 1" });
+  add(s, 1, { name: "b", formula: "({~/a} ?? 0) + 1" });
+  expect(cells(s, 1).b).toBe("it reads itself, round about");
+  // ten thousand formulas on one cell are more than a write does: it is refused, and nothing changes
+  add(s, 1, { name: "base", json: "1" });
+  db.run(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 10001)
+    insert into catboat_cell (member, path, formula) select 1, 'f/' || i, '{~/base} + 1' from n`);
+  expect(edit(s, 1, "base", { json: "2" })).toBe("that is more to work out than one write may do");
+  expect(cells(s, 1).base).toBe(1);
+});
+
+test("what a member keeps is in the store, and there again after a restart", () => {
   const db = database(":memory:");
   const first = start(db);
-  const alice = await first.page("alice");
-  await alice.ask("set", "~/invites", ["Dan", "Eve"]);
-  await alice.ask("def", "~/count", "{./invites}.length");
-  await first.stop();
-  expect(db.query(`select who from catboat_compute_snapshot`).values().flat()).toEqual(["1"]);
-  const again = await start(db).page("alice");
-  expect(await again.ask("get", "~/invites")).toEqual(["Dan", "Eve"]);
-  expect(await again.ask("get", "~/count")).toBe(2);
+  add(first.s, 1, { name: "invites", json: '["Dan","Eve"]' });
+  add(first.s, 1, { name: "count", formula: "{~/invites}.length" });
+  const { s } = start(db);
+  expect(cells(s, 1)).toEqual({ count: 2, invites: ["Dan", "Eve"] });
 });
 
-test("members who share with each other are both there again after a restart, and still shared", async () => {
+test("a member taken away takes their compute, and what was shared with them", () => {
+  const { s, db } = start();
+  add(s, 1, { name: "x", json: "1", shared: [2, "*"] });
+  add(s, 2, { name: "y", json: "1" });
+  db.run(`insert into catboat_compute_credential (who, name, host, value) values (2, 'k', 'example.com', 'v')`);
+  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  expect(db.query(`select member, path, shared from catboat_cell`).all()).toEqual([
+    { member: 1, path: "x", shared: '["*"]' },
+  ]);
+  expect(db.query(`select count(*) n from catboat_compute_credential`).get()).toEqual({ n: 0 });
+});
+
+test("a member's sources run from when the server starts, with no page open, and stop with it", async () => {
   const db = database(":memory:");
-  const first = start(db);
-  const alice = await first.page("alice");
-  const brenda = await first.page("brenda");
-  await alice.ask("set", "~/guests", 3);
-  await alice.ask("share", "~/guests", "2");
-  await brenda.ask("set", "~/guests", 2);
-  await brenda.ask("share", "~/guests", "1");
-  await alice.ask("def", "~/total", "{~/guests} + {/2/guests}");
-  await brenda.ask("def", "~/total", "{~/guests} + {/1/guests}");
-  await first.stop();
-  // each, opened again, tells the other where it is: neither waits on the other to have opened first
-  const again = start(db);
-  const alice2 = await again.page("alice");
-  expect(await alice2.ask("get", "~/total")).toBe(5);
-  const brenda2 = await again.page("brenda");
-  await brenda2.ask("set", "~/guests", 4);
-  await brenda2.ask("watch", "~/total");
-  await alice2.ask("watch", "~/total");
-  await alice2.ask("set", "~/guests", 1);
-  expect(await alice2.told()).toEqual({ watch: 2, value: 5 });
-  expect(await brenda2.told()).toEqual({ watch: 2, value: 5 });
-});
-
-test("a second writer on the same person is refused, not let through", async () => {
-  const db = database(":memory:");
-  const one = await start(db).page("alice");
-  const two = await start(db).page("alice");
-  await one.ask("ls", "~/");
-  await two.ask("ls", "~/");
-  await one.ask("set", "~/n", 1);
-  await expect(two.ask("set", "~/n", 2)).rejects.toThrow(/another writer/);
-});
-
-test("someone who isn't a member is told compute is a member's", async () => {
-  const db = new Database(":memory:");
-  members(db, "", { root: "first" });
-  const s = catboat(db, undefined, { cookie: "link", who: () => "visitor" });
-  compute(s);
-  const visitor = await serving(s).page("anything");
-  await expect(visitor.ask("get", "~/x")).rejects.toThrow("compute is a member's");
-});
-
-test("a person the store can't give back is said, and a page that comes again tries again", async () => {
-  const db = database(":memory:");
-  const { page } = start(db);
-  db.run(`insert into catboat_compute_snapshot (who, n, json) values ('2', 0, 'not json')`);
-  const brenda = await page("brenda");
-  await expect(brenda.ask("get", "~/x")).rejects.toThrow();
-  await expect(brenda.ask("get", "~/x")).rejects.toThrow();
-  brenda.close();
-  db.run(`delete from catboat_compute_snapshot where who = '2'`);
-  const again = await page("brenda");
-  expect(await again.ask("get", "~/x")).toBeUndefined();
-});
-
-test("a member with no page open is shared with, and sees it when they come; no one else can be", async () => {
-  const { page } = start(database(":memory:"));
-  const alice = await page("alice");
-  await alice.ask("set", "~/invites", ["Dan"]);
-  await alice.ask("share", "~/invites", "2");
-  await expect(alice.ask("share", "~/invites", "9")).rejects.toThrow("no member called 9");
-  const brenda = await page("brenda");
-  expect(await brenda.ask("get", "/1/invites")).toEqual(["Dan"]);
-});
-
-test("what each member shares with everyone is gathered by a pattern, once looked at, and kept up", async () => {
-  const { page } = start(database(":memory:"));
-  const alice = await page("alice");
-  const brenda = await page("brenda");
-  await alice.ask("set", "~/guests", 2);
-  await alice.ask("share", "~/guests", "*");
-  await alice.ask("share", "~/guests", "*");
-  await brenda.ask("set", "~/guests", 3);
-  await brenda.ask("share", "~/guests", "*");
-  await brenda.ask("get", "/1/guests");
-  await brenda.ask("def", "~/total", "Object.values({/*/guests}).reduce((a, n) => a + n, 0)");
-  expect(await brenda.ask("get", "~/total")).toBe(5);
-  await brenda.ask("watch", "~/total");
-  await alice.ask("set", "~/guests", 4);
-  expect(await brenda.told()).toEqual(expect.objectContaining({ value: 7 }));
-});
-
-test("a member's sources run from when the server starts, with no page open", async () => {
-  const db = database(":memory:");
-  const first = start(db);
-  const alice = await first.page("alice");
-  await alice.ask("set", "~/sources/morning", { kind: "cron", at: "0 9 * * *", into: "~/morning" });
-  await first.stop();
+  add(start(db).s, 1, {
+    name: "sources/morning",
+    json: JSON.stringify({ kind: "cron", at: "0 9 * * *", into: "~/morning" }),
+  });
+  for (const stop of stops.splice(0)) await stop();
   // started again, on a clock whose first wait comes at once: no page comes, and Alice's morning is kept
-  const { s } = app(db, "", { root: "alice" });
-  let waited = 0;
+  const waits: number[] = [];
   const now = () => new Date("2026-12-21T09:00:00Z");
-  compute(s, { timers: { now, after: (_, run) => (waited++ === 0 && queueMicrotask(run), () => undefined) } });
-  const kept = () => db.query(`select json from catboat_compute_change where who = '1'`).values().flat().join();
-  for (let i = 0; i < 200 && !kept().includes("2026-12-21T09:00:00.000Z"); i++) await Bun.sleep(5);
-  expect(kept()).toContain("2026-12-21T09:00:00.000Z");
+  const { s } = start(db, {
+    timers: { now, after: (ms, run) => (waits.push(ms) === 1 && queueMicrotask(run), () => undefined) },
+  });
+  for (let i = 0; i < 100 && !cells(s, 1).morning; i++) await Bun.sleep(5);
+  expect(cells(s, 1).morning).toBe("2026-12-21T09:00:00.000Z");
+  expect((s.read(1, "cells") as any[]).find((t) => t.key === "morning").fields.type).toBe("text/plain");
+  // one said wrongly says why on its own cell; Brenda's start as she says hers, and go as she does
+  edit(s, 1, "sources/morning", { json: JSON.stringify({ kind: "clock", into: "~/morning" }) });
+  await Bun.sleep(20);
+  expect(cells(s, 1)["sources/morning"]).toBe('kind is "cron", "bag", "fetch" or "doc"');
+  add(s, 2, { name: "sources/tick", json: JSON.stringify({ kind: "cron", every: 1000, into: "~/now" }) });
+  add(s, 2, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/now", into: "~/seen", keep: 2 }) });
+  await Bun.sleep(20);
+  expect([cells(s, 2).now, cells(s, 2).seen]).toEqual(["2026-12-21T09:00:00.000Z", ["2026-12-21T09:00:00.000Z"]]);
+  for (const name of ["sources/tick", "sources/seen", "now", "seen"]) edit(s, 2, name, null);
+  await Bun.sleep(20);
+  expect(cells(s, 2)).toEqual({});
+  await s.drain();
 });
 
-test("an agent at the door asks compute as the member it works for, and watches nothing", async () => {
+test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
   const db = database(":memory:");
-  const { s } = app(db, "", { root: "alice", compute: true, mcp: true });
+  const { s } = start(db, { mcp: true });
   db.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
-  const { page } = serving(s);
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   stops.push(() => server.stop(true));
-  const door = async (method: string, params: object) =>
-    (
-      await (
-        await fetch(`http://localhost:${server.port}/mcp/alices-agent`, {
-          method: "POST",
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        })
-      ).json()
-    ).result;
-  const ask = async (verb: unknown, args: unknown) => {
-    const result = await door("tools/call", { name: "compute", arguments: { verb, args } });
-    return result.isError ? { no: result.content[0].text } : result.structuredContent.value;
+  const call = async (name: string, args: object) => {
+    const { result } = await (
+      await fetch(`http://localhost:${server.port}/mcp/alices-agent`, {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      })
+    ).json();
+    return result.isError ? { no: result.content[0].text } : result.structuredContent;
   };
-  expect((await door("tools/list", {})).tools.map((t: { name: string }) => t.name)).toContain("compute");
-  await ask("set", ["~/guests", 3]);
-  await ask("def", ["~/total", "{~/guests} * 2"]);
-  expect(await ask("get", ["~/total"])).toBe(6);
-  // its text is its whole answer, and a verb that answers nothing says `{}`
-  const said = async (verb: string, args: unknown[]) =>
-    (await door("tools/call", { name: "compute", arguments: { verb, args } })).content[0].text;
-  expect(await said("get", ["~/total"])).toBe('{"value":6}');
-  expect(await said("set", ["~/y", 1])).toBe("{}");
-  expect(await ask("ls", ["~/"])).toEqual(expect.arrayContaining([expect.objectContaining({ name: "total" })]));
-  // what the agent said is Alice's: her page sees it
-  const alice = await page("alice");
-  expect(await alice.ask("get", "~/total")).toBe(6);
-  expect(await ask("watch", ["~/total"])).toEqual({
-    no: "a verb is one of get, set, def, rm, ls, share, unshare, credentials, check",
-  });
-  expect(await ask("get", "~/total")).toEqual({ no: "args is a list, as the verb takes them: get's is [path]" });
-  expect(await ask("def", ["~/x", "x = 1"])).toMatchObject({ no: expect.any(String) });
-  // a door without compute lists no such tool; and one who is no member asks nothing
-  const other = database(":memory:");
-  const { s: plain } = app(other, "", { root: "alice", mcp: true });
-  other.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
-  const plainServer = Bun.serve({ port: 0, routes: plain.routes, websocket: plain.websocket });
-  stops.push(() => plainServer.stop(true));
-  const listed = await (
-    await fetch(`http://localhost:${plainServer.port}/mcp/alices-agent`, {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
-    })
-  ).json();
-  expect(listed.result.tools.map((t: { name: string }) => t.name)).not.toContain("compute");
   expect(
-    await compute(plain)
-      .ask(99, "get", ["~/x"])
-      .catch((e: Error) => e.message),
-  ).toBe("compute is a member's");
-});
-
-test("compute is asked in no Preview trial at the door, as on the page", async () => {
-  const db = database(":memory:");
-  const { s } = app(db, "", {
-    root: "alice",
-    compute: true,
-    mcp: true,
-    preview: () => ({ t: s, refuses: () => false }),
+    await call("add_thing", { doc: "cells", kind: "a-cell", fields: { name: "guests", json: "3", shared: [] } }),
+  ).not.toHaveProperty("no");
+  await call("add_thing", {
+    doc: "cells",
+    kind: "a-cell",
+    fields: { name: "total", formula: "{~/guests} * 2", shared: [] },
   });
-  db.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
-  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
-  stops.push(() => server.stop(true));
-  const { result } = await (
-    await fetch(`http://localhost:${server.port}/mcp/alices-agent`, {
-      method: "POST",
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "compute", arguments: { verb: "set", args: ["~/x", 1], trial: "t" } },
-      }),
-    })
-  ).json();
-  expect(result.content[0].text).toBe("That operation is unavailable in a trial.");
-  expect(db.query(`select count(*) from catboat_compute_change`).values()[0]![0]).toBe(0);
+  expect(cells(s, 1).total).toBe(6);
+  expect(JSON.stringify(await call("read_doc", { doc: "cells" }))).toContain('"json":"6"');
+  expect(
+    await call("add_thing", {
+      doc: "credentials",
+      kind: "a-credential",
+      fields: { name: "k", host: "example.com", header: "X-Key", value: "test-not-a-real-key" },
+    }),
+  ).toEqual({ no: "a credential is given at your own page, never by an agent" });
+  expect((await call("list_docs", {})).docs).toContain("cells");
 });
 
-test("a member keeps a credential at their page, and a fetch of theirs takes it to its host, unseen", async () => {
+test("a member keeps a credential at their page, a fetch of theirs takes it to its host unseen, and it is checked", async () => {
   const db = database(":memory:");
-  const { s } = app(db, "", { root: "alice", secret: "the store's secret" });
   const asked: { url: string; headers: Record<string, string> }[] = [];
+  let status = 200;
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: (url, init) => (
       asked.push({ url: url.href, headers: init.headers }),
-      Promise.resolve(Response.json({ c: 271.5 }))
+      Promise.resolve(Response.json({ c: 271.5 }, { status }))
     ),
   };
-  const { ask } = compute(s, { net });
+  const { s } = start(db, { net, secret: "the store's secret" });
   db.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
   const agent = `agent/${db.query<{ id: number }, []>(`select id from catboat_link where label = 'claude'`).get()!.id}`;
-  const alice = await serving(s).page("alice");
+  const credential = (who: number | string, key: string | null, fields: object | null) =>
+    write(s, who, { doc: "credentials", kind: "a-credential", key, fields });
   const key = "test-not-a-real-key";
-  expect(
-    await alice.ask("credential", "finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", value: key }),
-  ).toBeNull();
-  await alice.ask("def", "~/price", "{~/aapl}.c");
-  await alice.ask("set", "~/sources/aapl", {
-    kind: "fetch",
-    url: "https://finnhub.io/api/v1/quote?symbol=AAPL",
-    every: 60_000,
-    into: "~/aapl",
-    credential: "finnhub",
+  expect(credential(1, null, { name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token", value: key })).toBe("");
+  add(s, 1, { name: "price", formula: "{~/aapl}.c" });
+  add(s, 1, {
+    name: "sources/aapl",
+    json: JSON.stringify({
+      kind: "fetch",
+      url: "https://finnhub.io/api/v1/quote?symbol=AAPL",
+      every: 60_000,
+      into: "~/aapl",
+      credential: "finnhub",
+    }),
   });
-  for (let i = 0; i < 100 && (await alice.ask("get", "~/price")) === undefined; i++) await Bun.sleep(5);
-  expect(await alice.ask("get", "~/price")).toBe(271.5);
+  for (let i = 0; i < 100 && cells(s, 1).price !== 271.5; i++) await Bun.sleep(5);
+  expect(cells(s, 1).price).toBe(271.5);
   expect(asked[0]).toEqual({ url: "https://finnhub.io/api/v1/quote?symbol=AAPL", headers: { "X-Finnhub-Token": key } });
-  // told by its name, host and where it goes, to the page and the door; given and forgotten at the page alone
-  const told = [{ name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token" }];
-  expect(await alice.ask("credentials")).toEqual(told);
-  expect(await ask(agent, "credentials", [])).toEqual(told);
-  expect(await ask(agent, "credential", ["x", {}]).catch((e: Error) => e.message)).toBe(
-    "a credential is given and forgotten at the member's own page, never through the door",
-  );
-  expect(await alice.ask("credential", "bad name", {}).catch((e: Error) => e.message)).toBe(
+  // told by its name, host and where it goes, never its value; and not to compute's own reader
+  const told = {
+    kind: "a-credential",
+    key: "finnhub",
+    fields: { host: "finnhub.io", header: "X-Finnhub-Token", query: null, checked: null },
+  };
+  expect(s.read(1, "credentials")).toEqual([told]);
+  expect(s.read(agent, "credentials")).toEqual([told]);
+  expect(s.read("compute/1", "credentials")).toEqual([]);
+  // given wrongly, given twice, changed where it isn't, or by an agent, it is refused
+  expect(credential(1, null, { name: "bad name", host: "x.io", header: "h", value: "v" })).toBe(
     "a credential's name is letters, digits, - or _",
   );
-  // checked by how its host answers, at the page kept or only given, at the door by its name alone
-  const quote = "https://finnhub.io/api/v1/quote?symbol=AAPL";
-  expect(await alice.ask("check", "finnhub", quote)).toBe("finnhub.io answered 200");
-  expect(
-    await alice.ask(
-      "check",
-      { name: "alpha", host: "alphavantage.co", query: "apikey", value: key },
-      "https://alphavantage.co/q",
-    ),
-  ).toBe("alphavantage.co answered 200");
-  expect(asked.at(-1)!.url).toBe(`https://alphavantage.co/q?apikey=${key}`);
-  expect(await ask(agent, "check", ["finnhub", quote])).toBe("finnhub.io answered 200");
-  expect(await ask(agent, "check", [{ name: "a" }, quote]).catch((e: Error) => e.message)).toBe(
-    "at the door a credential is checked by its name: check [name, url]",
+  expect(credential(1, null, { name: "finnhub", host: "finnhub.io", header: "h", value: "v" })).toBe(
+    "there is a credential called finnhub: change it",
   );
-  expect(await ask(agent, "check", "finnhub").catch((e: Error) => e.message)).toBe(
-    "at the door a credential is checked by its name: check [name, url]",
+  expect(credential(1, "nowhere", { host: "x.io" })).toBe("no credential called nowhere");
+  expect(credential(agent, "finnhub", { header: "X-Other" })).toBe(
+    "a credential is given at your own page, never by an agent",
   );
-  expect(await alice.ask("credentials")).toEqual(told);
-  // nowhere it is kept or told says it: not a cell, the store's compute, or its credentials
-  expect(JSON.stringify(await alice.ask("get", "~/"))).not.toContain(key);
-  const stored = JSON.stringify([
-    db.query(`select * from catboat_compute_change`).all(),
-    db.query(`select * from catboat_compute_credential`).all(),
+  expect(credential(agent, "finnhub", null)).toBe("a credential is forgotten at your own page, never by an agent");
+  expect(credential("compute/1", null, { name: "x" })).toBe("compute is a member's");
+  expect(credential(99, null, { name: "x" })).toBe("compute is a member's");
+  // asked to be checked, at the page or by an agent, its address answers it, said as it was answered
+  const checked = async () => {
+    for (let i = 0; i < 100 && !(s.read(1, "credentials") as any[])[0]?.fields.checked; i++) await Bun.sleep(5);
+    return (s.read(1, "credentials") as any[])[0].fields.checked;
+  };
+  expect(credential(1, "finnhub", { check: 5 })).toBe("check is an address, as https://api.example.com/");
+  expect(credential(agent, "finnhub", { check: "https://finnhub.io/api/v1/quote?symbol=AAPL" })).toBe("");
+  expect(await checked()).toEqual({ said: "finnhub.io answered 200" });
+  status = 401;
+  expect(credential(1, "finnhub", { check: "https://finnhub.io/" })).toBe("");
+  expect(await checked()).toEqual({ said: "finnhub.io answered 401", fails: true });
+  // changed with its value left out, the one given is kept, and what it said of a check goes
+  expect(credential(1, "finnhub", { header: null, query: "token" })).toBe("");
+  expect(s.read(1, "credentials")).toEqual([
+    { ...told, fields: { host: "finnhub.io", header: null, query: "token", checked: null } },
   ]);
-  expect(stored).not.toContain(key);
-  await alice.ask("forget", "finnhub");
-  expect(await alice.ask("credentials")).toEqual([]);
+  // given and tried at once, it is kept and checked
+  status = 200;
+  expect(
+    credential(1, null, {
+      name: "alpha",
+      host: "alphavantage.co",
+      query: "apikey",
+      value: key,
+      check: "https://alphavantage.co/q",
+    }),
+  ).toBe("");
+  for (let i = 0; i < 100 && !asked.some((a) => a.url.startsWith("https://alphavantage.co/")); i++) await Bun.sleep(5);
+  expect(asked.find((a) => a.url.startsWith("https://alphavantage.co/"))!.url).toBe(
+    `https://alphavantage.co/q?apikey=${key}`,
+  );
+  // one kept with another server's key can't be changed with its value left out: it is given again
+  const sealed = db
+    .query<{ value: string }, []>(`select value from catboat_compute_credential where name = 'alpha'`)
+    .get()!;
+  db.run(`update catboat_compute_credential set value = 'sealed.not-this-servers' where name = 'alpha'`);
+  expect(credential(1, "alpha", { query: "key" })).toBe(
+    "alpha can't be opened with this server's LINK_KEY: give it again",
+  );
+  db.run(`update catboat_compute_credential set value = ? where name = 'alpha'`, [sealed.value]);
+  // nowhere it is kept or told says it
+  expect(
+    JSON.stringify([
+      s.read(1, "cells"),
+      s.read(1, "credentials"),
+      db.query(`select * from catboat_compute_credential`).all(),
+    ]),
+  ).not.toContain(key);
+  expect(credential(1, "finnhub", null)).toBe("");
+  expect((s.read(1, "credentials") as { key: string }[]).map((t) => t.key)).toEqual(["alpha"]);
 });
 
-test("a doc source reads the doc as its member may, and again when a write changes it", async () => {
+test("a doc source reads the doc as an agent of its member may, and again when a write changes it", async () => {
   const db = database(":memory:");
-  const { s } = app(db, "", { root: "alice", compute: true });
-  db.run(`insert or ignore into member (id, name, inviter) values (2, 'Brenda', 1), (3, 'Cara', 2);
-    insert or ignore into catboat_link (token, member) values (encrypt('brenda'), 2), (encrypt('caras-own'), 3)`);
-  const { page } = serving(s);
-  const alice = await page("alice");
-  const brenda = await page("brenda");
-  await alice.ask("set", "~/sources/members", { kind: "doc", doc: "members", into: "~/members" });
-  await brenda.ask("set", "~/sources/members", { kind: "doc", doc: "members", into: "~/members" });
-  await brenda.ask("set", "~/sources/nothing", { kind: "doc", doc: "nowhere", into: "~/nothing" });
+  const { s } = start(db);
+  db.run(`insert or ignore into member (id, name, inviter) values (3, 'Cara', 2);
+    insert or ignore into catboat_link (token, member) values (encrypt('caras-own'), 3)`);
+  const source = JSON.stringify({ kind: "doc", doc: "members", into: "~/members" });
+  add(s, 1, { name: "sources/members", json: source });
+  add(s, 2, { name: "sources/members", json: source });
+  add(s, 2, { name: "sources/nothing", json: JSON.stringify({ kind: "doc", doc: "nowhere", into: "~/nothing" }) });
   await Bun.sleep(20);
-  const names = async (who: typeof alice) =>
-    ((await who.ask("get", "~/members")) as { kind: string; fields: { name: string } }[])
+  const names = (who: number) =>
+    (cells(s, who).members as { kind: string; fields: { name: string } }[])
       .filter((t) => t.kind === "a-member")
       .map((t) => t.fields.name);
-  expect(await names(alice)).toEqual(["Root", "Brenda", "Cara"]);
-  // Cara's link is said to whose it is and who invited her (Brenda), and not to Alice
-  expect(JSON.stringify(await brenda.ask("get", "~/members"))).toContain("caras-own");
-  expect(JSON.stringify(await alice.ask("get", "~/members"))).not.toContain("caras-own");
-  expect(await brenda.ask("get", "~/sources/nothing/error")).toBe("no doc called nowhere");
+  expect(names(1)).toEqual(["Root", "Brenda", "Cara"]);
+  // read as an agent of its member reads it: Brenda's page shows her Cara's link, and her cell (which her agent and
+  // anyone she shares it with read) holds no link at all
+  for (const who of [1, 2]) expect(JSON.stringify(cells(s, who).members)).not.toMatch(/caras-own|alice|brenda"/);
+  expect(JSON.stringify(s.read(2, "members"))).toContain("caras-own");
+  expect(cells(s, 2)["sources/nothing"]).toBe("no doc called nowhere");
   // a write through the doc is heard, and the cell reads it
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Alice" } });
   await Bun.sleep(20);
-  expect(await names(brenda)).toEqual(["Alice", "Brenda", "Cara"]);
+  expect(names(2)).toEqual(["Alice", "Brenda", "Cara"]);
+});
+
+test("a store whose lease another instance holds is read no more: its compute stops", async () => {
+  const { s } = start();
+  let fenced = false;
+  let told = () => {};
+  // the store as a snapshot store is once fenced: its database is no longer this instance's to read
+  const on = Object.create(s, {
+    db: {
+      get: () => {
+        if (fenced) throw new FencedError();
+        return s.db;
+      },
+    },
+    store: { value: { ...s.store, watch: (hear: () => void) => ((told = hear), () => undefined) } },
+  }) as typeof s;
+  const stopped = compute(on);
+  fenced = true;
+  told();
+  await Bun.sleep(5);
+  // stopped, a commit heard starts nothing
+  told();
+  await Bun.sleep(5);
+  stopped.stop();
 });

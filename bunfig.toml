@@ -8,7 +8,8 @@ coveragePathIgnorePatterns = [
   "tests/**",
   # virtual assembly modules served dynamically over HTTP by the happy-dom test plugin
   "catboat-mod:*/**",
-  # a copy of blueshed/shinko, held by shinko's own tests; tests/core/compute.test.ts holds catboat's use of it
+  # shinko's formula language, copied from blueshed/shinko and held by its own tests there; tests/core/compute.test.ts
+  # holds catboat's use of it
   "src/shinko/**",
 ]
 
@@ -35,7 +36,7 @@ files = ["tests/**"]
 "@typescript-eslint/require-await" = "off"
 
 [[lint.overrides]]
-# a copy of blueshed/shinko, kept as shinko wrote it so the two can be compared by hand
+# shinko's formula language, kept as shinko wrote it so the two can be compared by hand
 files = ["src/shinko/**"]
 
 [lint.overrides.rules]
