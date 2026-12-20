@@ -6,6 +6,12 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **JavaScript called from SQL is deferred (`feedback/080-cf4c260.md`, `docs/deferred.md` S):**
+  Review 080 read a proposed `js(source,input)` SQLite function against `cf4c260`. On snapshot Blank, a write through
+  it can't find the function, its time limit makes its answer depend on load, and a store that calls it fails on a host
+  without it. It also adds a runtime dependency. The proposal isn't built, so its findings stay with deferred S, and
+  the review's proposed todos 371–379 apply only if it is taken up.
+
 ## [0.4.4] - 2026-12-19
 
 - **Google Cloud Run + GCS Blank support and cooperative lease handoff (`src/{snapshot,app}.ts`, `examples/blank/{server,main}.ts`, `.env.example`, `docs/{create,store-contract}.md`, `tests/{core,blank}/snapshot.test.ts`, todo 321):**

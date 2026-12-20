@@ -455,3 +455,18 @@ Patterns deliberately avoided:
 **When:** 1 is to be the next of the three made a todo. 2, when an app's people have no Google or Microsoft account,
 or a link alone is too little for them (L). 3, when people wait on each other from their phones (the task wall, the
 dungeon), or the outbox (todo 25) is built.
+
+## S. JavaScript called from SQL (review 080)
+
+A single SQLite function, `js(source,input)`, would let an assembly's SQL call a reviewed JavaScript function on one
+JSON value, in a fresh QuickJS context. It was tried over 100 successive changes to a sailing club and a radio station.
+The sailing club, given a JSON record for each job and a worked example from its own domain, used it in 72 of 100
+checks. Two radio stations, built independently and free to choose their schema, first reached for it at change 65,
+for Unicode case conversion: SQLite's `upper()` and `lower()` convert ASCII only. Review 080 found costs in
+correctness (a snapshot write can't find the function, and its answer depends on load), portability (a store that
+calls it fails on a host without it), performance (77 µs a call, once per row in a view) and a runtime dependency. A
+Unicode-aware function registered with `db.function`, as `seal.ts` registers its own, would meet the radio stations'
+need without an interpreter.
+
+**When:** a real app, free to choose its own schema, meets rules that are demonstrably easier to write, understand
+and change correctly in JavaScript than in SQL.
