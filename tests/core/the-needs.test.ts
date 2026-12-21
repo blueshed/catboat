@@ -299,3 +299,49 @@ test("a credential is asked for, by its name, host and where it goes, never set 
   el.show();
   expect($("why").textContent).toBe("");
 });
+
+test("what an app taken away left is said to be left, and is taken away together, once asked; what another needs stays", async () => {
+  const LEFT = {
+    cells: {
+      "tide/height": { formula: "{./raw}?.height" },
+      "tide/mark": { json: 2 },
+      "tide/odd": { formula: "1" },
+      "sources/tide": { json: { kind: "bag", from: "~/tide/mark", keep: 5, into: "~/tide/raw" }, example: [1] },
+      "sources/tide-kept": { json: { kind: "bag", from: "~/tide/height", keep: 5, into: "~/harbour/notes" } },
+    },
+  };
+  await live({ "tide.needs.json": JSON.stringify(LEFT) });
+  // what an example shows is Preview's, not the member's
+  expect(need(1, "sources/tide").need).toEqual({ json: LEFT.cells["sources/tide"].json });
+  for (const key of Object.keys(LEFT.cells)) expect([key, use(1, key, "mine")]).toEqual([key, ""]);
+  expect(need(1, "tide/mark")).toMatchObject({ met: true, left: false });
+  // her own way of one, and a value changed
+  cell(1, "tide/odd", { formula: "2" });
+  cell(1, "tide/mark", { json: "3" });
+  await until(() => read(1, "cells").some((c) => c.key === "tide/raw"), "fed");
+  await live({ "tide.needs.json": "" });
+  const left = () =>
+    read(1, "needs")
+      .filter((n) => n.left)
+      .map((n) => n.key);
+  // one made her own since is hers, and Ben, who set none up, is left none
+  expect(left()).toEqual(["sources/tide", "sources/tide-kept", "tide/height", "tide/mark"]);
+  expect(read(2, "needs").some((n) => n.left)).toBe(false);
+  expect(use(1, "tide/mark", "mine")).toBe('nothing needs tide/mark now: use is "none", to take it away');
+  await until(() => !$("left").hidden, "offered");
+  expect(listed()).toMatchObject({ "tide/mark": "Not needed now" });
+  expect($("needs").textContent).toContain("left by tide");
+  $("left").click();
+  expect([$<HTMLDialogElement>("taking").open, $("taken").textContent]).toEqual([
+    true,
+    "sources/tide, sources/tide-kept, tide/height, tide/mark: no app needs them now. A source goes with the cell it fed. A formula of yours that reads one will say why, until it is there again.",
+  ]);
+  $("keep").click();
+  expect([$<HTMLDialogElement>("taking").open, left().length]).toEqual([false, 4]);
+  $("left").click();
+  $<HTMLFormElement>("take").requestSubmit();
+  await until(() => $("left").hidden, "taken away");
+  // the cell a source fed goes with it, but not one the harbour needs
+  const kept = read(1, "cells").map((c) => c.key);
+  expect(kept.filter((k) => /tide|notes/.test(k))).toEqual(["harbour/notes", "tide/odd"]);
+});

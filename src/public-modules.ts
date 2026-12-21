@@ -13,6 +13,7 @@ export const PUBLIC_MODULES = [
   "the-members",
   "the-undo",
   "the-credentials",
+  "the-cell",
   "the-cells",
   "the-needs",
 ] as const;

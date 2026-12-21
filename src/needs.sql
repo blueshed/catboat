@@ -12,6 +12,10 @@
 -- sources, so a source feeds a cell already made with its type, and credentials last. A need said by two assemblies is
 -- said once, by the first file by name (one said to be something else fails its trial), shared, or to post, where any
 -- says so. An agent's compute reads none.
+--
+-- And what an app taken away left: a cell or a source of the member's, still as some file once live said it (its
+-- formula, its source's entry, or a value by its name), that nothing live needs. It is `left`, by the `file` that last said it, and is taken
+-- away only when asked. A need's `example` (what its source brings, for Preview) is the file's alone, and isn't said.
 create view doc_needs (who, doc, kind, key, fields, sort) as
 with live as (
   select l.name file, c.code from catboat_assembly_live l
@@ -19,7 +23,7 @@ with live as (
   where l.name glob '*.needs.json' and json_valid(c.code)
 ),
 every_one as (
-  select file, n.key key, iif(n.key glob 'sources/*', 'source', 'cell') what, n.value need
+  select file, n.key key, iif(n.key glob 'sources/*', 'source', 'cell') what, json_remove(n.value, '$.example') need
     from live, json_each(live.code, '$.cells') n
   union all
   select file, 'credentials/' || n.key, 'credential', n.value from live, json_each(live.code, '$.credentials') n
@@ -38,9 +42,17 @@ said as (
 -- the cell each need is: its own name, or the cell a source feeds
 named as (
   select file, key, what, need, everyone, posts, iif(what = 'source', substr(json_extract(need, '$.json.into'), 3), key) cell from said
+),
+-- each cell or source a file once live said, that none live says now, the latest first
+once as (
+  select c.name file, n.key key, iif(n.key glob 'sources/*', 'source', 'cell') what,
+    json_remove(n.value, '$.example') need, p.version version
+  from catboat_assembly_code c join catboat_assembly p on p.id = c.assembly and p.version is not null,
+    json_each(iif(json_valid(c.code), c.code, '{}'), '$.cells') n
+  where c.name glob '*.needs.json' and n.key not in (select key from said)
 )
 select a.who, 'needs', 'a-need', n.key,
-  json_object('what', n.what, 'need', json(n.need), 'file', n.file,
+  json_object('what', n.what, 'need', json(n.need), 'file', n.file, 'left', json('false'),
     'optional', json(iif(json_extract(n.need, '$.optional') = 1, 'true', 'false')),
     'met', json(iif(case n.what
       when 'credential' then exists (select 1 from catboat_compute_credential k
@@ -62,7 +74,18 @@ select a.who, 'needs', 'a-need', n.key,
         and c.member <> a.member and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member)))),
   printf('%s %d %s', n.file, case n.what when 'cell' then 1 when 'source' then 2 else 3 end, n.key)
 from asks a join named n
-where a.who not glob 'compute/*';
+where a.who not glob 'compute/*'
+union all
+select who, 'needs', 'a-need', key, json_object('what', what, 'need', json(need), 'file', file, 'left', json('true'),
+    'optional', json('false'), 'met', json('true'), 'differs', json('false'), 'unshared', json('false'), 'shared', json('[]')),
+  '~ ' || key
+from (select a.who, n.*, row_number() over (partition by a.who, n.key order by n.version desc) nth
+  from asks a join once n join catboat_cell c on c.member = a.member and c.path = n.key
+  where a.who not glob 'compute/*' and case
+    when json_extract(n.need, '$.formula') is not null then c.formula is json_extract(n.need, '$.formula')
+    when n.what = 'source' then c.value is json(json_extract(n.need, '$.json'))
+    else c.formula is null end)
+where nth = 1;
 
 -- A need is set up by the member, or their agent, one at a time and only when asked: `{ "use": "mine" }` adds the
 -- cell, or the source, as the need says it; `{ "use": <member> }` makes the cell, or the cell the source feeds, a
@@ -70,12 +93,15 @@ where a.who not glob 'compute/*';
 -- `differs` is set up again by `{ "use": "mine" }`: its formula, or its source's entry, made what the need says, and
 -- nothing else of it changed. One that is `unshared` is shared with everyone by `{ "use": "everyone" }`, which says so.
 -- Each is written as the member's own write of it is (`doc_cells`), and held to its rules. A credential is given at
--- the member's own page, in Credentials.
+-- the member's own page, in Credentials. One `left` by an app taken away is taken away by `{ "use": "none" }`, a source
+-- with the cell it fed, where nothing live needs that.
 create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
   select raise(abort, 'a credential is given at your own page, in Credentials')
     where old.fields ->> 'what' = 'credential';
+  select raise(abort, 'nothing needs ' || old.key || ' now: use is "none", to take it away')
+    where old.fields ->> 'left' and new.fields ->> 'use' is not 'none';
   select raise(abort, old.key || ' is set up already')
-    where old.fields ->> 'met'
+    where old.fields ->> 'met' and not old.fields ->> 'left'
       and not (old.fields ->> 'differs' and new.fields ->> 'use' is 'mine'
         or old.fields ->> 'unshared' and new.fields ->> 'use' is 'everyone');
   update doc_cells set fields = json_patch(fields, iif(old.fields ->> 'what' = 'source',
@@ -85,8 +111,12 @@ create trigger catboat_need_use instead of update on doc_needs when old.kind = '
       and new.fields ->> 'use' = 'mine';
   update doc_cells set fields = json_set(fields, '$.shared', json('["*"]'))
     where who = new.who and doc = 'cells' and kind = 'a-cell' and key = old.key and new.fields ->> 'use' = 'everyone';
+  delete from doc_cells where who = new.who and doc = 'cells' and kind = 'a-cell' and old.fields ->> 'left'
+    and (key = old.key or old.fields ->> 'what' = 'source' and key = substr(old.fields ->> '$.need.json.into', 3)
+      and fields ->> 'formula' is null
+      and key not in (select n.key from doc_needs n where n.who = new.who and not n.fields ->> 'left'));
   select raise(abort, 'use is "mine", or a member who shares ' || old.key || ' with you')
-    where new.fields ->> 'use' is not 'mine' and not (old.fields ->> 'unshared' and new.fields ->> 'use' is 'everyone')
+    where not old.fields ->> 'left' and new.fields ->> 'use' is not 'mine' and not (old.fields ->> 'unshared' and new.fields ->> 'use' is 'everyone')
       and not exists (select 1 from json_each(old.fields, '$.shared') s
       where s.value ->> 'member' = new.fields ->> 'use' and json_type(new.fields, '$.use') = 'integer');
   insert into doc_cells (who, doc, kind, fields)

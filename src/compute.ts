@@ -27,7 +27,7 @@ export function computeTables(db: Database) {
   const step = forward(db);
   db.run(`create table if not exists catboat_cell (member integer not null, path text not null, value text,
       formula text, type text, error text, trouble text, shared text not null default '[]', at text,
-      primary key (member, path)) without rowid;
+      asked integer not null default 0, primary key (member, path)) without rowid;
     create table if not exists catboat_cell_input (member integer not null, path text not null, ref_member integer,
       ref_path text not null);
     create index if not exists catboat_cell_input_ref on catboat_cell_input (ref_path);
@@ -40,6 +40,7 @@ export function computeTables(db: Database) {
       last text not null, day text not null, posts integer not null, sent text, done integer,
       primary key (member, source)) without rowid`);
   if (!has(db, "catboat_cell", "trouble")) db.run(`alter table catboat_cell add column trouble text`);
+  if (!has(db, "catboat_cell", "asked")) db.run(`alter table catboat_cell add column asked integer not null default 0`);
   if (!has(db, "catboat_source_posts", "sent"))
     db.run(`alter table catboat_source_posts add column sent text;
       alter table catboat_source_posts add column done integer`);
@@ -509,11 +510,14 @@ function trouble(db: Database, member: number, source: string, into: string, why
 }
 
 /** Each write on `s` works out again the formulas it reaches, inside it; a credential given is checked as it is
- * given. The live store has this, and each Preview copy. */
-export function attachCompute(s: Catboat) {
+ * given. The live store has this, and each Preview copy, which puts what its sources would bring in `first`. */
+export function attachCompute(s: Catboat, first?: (db: Database) => void) {
   s.recorded((me, write, db) => {
     if (write.doc === "credentials") credentialWritten(db, me, write);
-    return () => settle(db);
+    return () => {
+      first?.(db);
+      settle(db);
+    };
   });
 }
 
@@ -653,12 +657,12 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
   const cellsOf = (member: number): Cells => ({
     entries: () =>
       s.db
-        .query<{ path: string; value: string | null }, [number]>(
-          `select path, value from catboat_cell where member = ? and path glob 'sources/*' and path not glob 'sources/*/*'
+        .query<{ path: string; value: string | null; asked: number }, [number]>(
+          `select path, value, asked from catboat_cell where member = ? and path glob 'sources/*' and path not glob 'sources/*/*'
              and formula is null order by path`,
         )
         .all(member)
-        .map(({ path, value }) => [path.slice("sources/".length), parsed(value)]),
+        .map(({ path, value, asked }) => [path.slice("sources/".length), parsed(value), asked]),
     get: (path) => lookup(s.db, member, "", path),
     since: (id, path) =>
       s.db

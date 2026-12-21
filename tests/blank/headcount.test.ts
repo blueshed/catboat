@@ -16,13 +16,20 @@ const dir = `${tmpdir()}/catboat-blank-headcount-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
 const at = `http://localhost:${server.port}`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const total = () => document.getElementById("total")?.textContent;
-const why = () => document.getElementById("why")?.textContent;
+/** A part of the total's card. */
+const card = <T extends HTMLElement>(part: string) =>
+  document.querySelector("the-cell")!.shadowRoot!.querySelector<T>(part)!;
+const total = () => card("output")?.textContent;
 /** Said as a person says it: the value, then the form's change, as leaving the field or Enter gives it. */
-function say(id: "guests" | "formula", value: string) {
-  $<HTMLInputElement>(id).value = value;
-  if (id === "guests") $(id).dispatchEvent(new Event("change", { bubbles: true }));
-  else $<HTMLFormElement>("working").requestSubmit();
+function say(value: string) {
+  $<HTMLInputElement>("guests").value = value;
+  $("guests").dispatchEvent(new Event("change", { bubbles: true }));
+}
+/** The total's card turned over, and its formula written. */
+function work(formula: string) {
+  if (card("#edit").closest("li") === null) card('[aria-label="Edit total"]').click();
+  card<HTMLTextAreaElement>("#what").value = formula;
+  card<HTMLFormElement>("#edit").requestSubmit();
 }
 
 beforeAll(async () => {
@@ -47,30 +54,30 @@ afterAll(async () => {
 
 test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {
   await until(() => $("unset")?.hidden === false, "not set up");
-  expect([total(), $("set-up").hidden]).toEqual(["…", false]);
+  expect([$("total").hidden, $("set-up").hidden]).toEqual([true, false]);
   $("set-up").click();
   const needs = $("needs").shadowRoot!;
   expect(needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
   await until(() => !needs.querySelector<HTMLElement>("#add")!.hidden, "the rest to set up");
   needs.querySelector<HTMLElement>("#add")!.click();
-  await until(() => total() === "0" && $("unset").hidden, "the headcount");
+  await until(() => total() === "0" && $("unset").hidden && !$("total").hidden, "the headcount");
   needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
 });
 
 test("what I bring is everyone's together, by a formula of my own", async () => {
-  say("guests", "3");
+  say("3");
   await until(() => total() === "3", "the total follows");
-  say("formula", "{~/guests} + 10");
+  work("{~/guests} + 10");
   await until(() => total() === "13", "my formula");
-  expect(why()).toBe("");
+  expect(card("#edit").closest("li")).toBeNull();
 });
 
-test("a formula refused says why, and the total stays", async () => {
-  say("formula", "process.env");
-  await until(() => why() === "process is not defined", "why");
+test("a formula that can't be worked out says why, and the total stays", async () => {
+  work("process.env");
+  await until(() => card(".late").textContent === "Not up to date: process is not defined", "why");
   expect(total()).toBe("13");
-  say("formula", "Object.values({/*/guests}).reduce((a, n) => a + n, 0)");
-  await until(() => total() === "3" && why() === "", "everyone's again");
+  work("Object.values({/*/guests}).reduce((a, n) => a + n, 0)");
+  await until(() => total() === "3" && card(".late").hidden, "everyone's again");
 });
 
 test("the socket lost and back, after a try that found no server, the page is heard again", async () => {
@@ -81,6 +88,6 @@ test("the socket lost and back, after a try that found no server, the page is he
   await until(() => sockets.length > tried, "a try that found no server");
   browser.down = false;
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "back");
-  say("guests", "4");
+  say("4");
   await until(() => total() === "4", "heard again");
 });

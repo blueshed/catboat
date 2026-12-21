@@ -1,7 +1,8 @@
-/* headcount: one column, what I bring, everyone's together large, and the formula it is worked out by */
+/* headcount: one column, what I bring, and the card of everyone's together */
 main.headcount {
   grid-column: 1 / -1;
   display: grid;
+  align-content: start;
   gap: 1rem;
   /* a definite width: a grid item with auto margins shrinks to its content, which the shell lets be none */
   inline-size: min(100%, 36rem);
@@ -19,10 +20,6 @@ main.headcount label {
 #guests {
   inline-size: 6rem;
 }
-#formula {
-  flex: 1 1 16rem;
-  font-family: ui-monospace, monospace;
-}
 main.headcount input,
 main.headcount button {
   min-block-size: 44px;
@@ -30,16 +27,15 @@ main.headcount button {
 main.headcount button {
   font: inherit;
   padding-inline: 1rem;
-}
-main.headcount .total {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  margin: 0;
-}
-#total {
-  font-size: 3rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
   font-weight: 600;
+}
+#total h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
 }
 #why:empty {
   display: none;

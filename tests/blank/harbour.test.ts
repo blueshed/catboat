@@ -209,7 +209,7 @@ test("the wind not heard again: the answer and why stay, and it says they go by 
   again();
   await until(() => $("#heard").dataset.late === "1", "not heard");
   expect($("#heard").textContent).toMatch(
-    /^Going by the last wind heard at \S+( [AP]M)?\. It can't be heard now: sources\/harbour-weather: api\.open-meteo\.com answered 500$/,
+    /^Not the wind now, but as it was at \S+( [AP]M)?: sources\/harbour-weather: api\.open-meteo\.com answered 500$/,
   );
   expect([says(), why()]).toEqual([answer, reason]);
   down = false;

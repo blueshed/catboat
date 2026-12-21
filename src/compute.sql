@@ -10,8 +10,9 @@
 -- had), `trouble` (why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a
 -- cell it reads, can't go on, said with the cell where that began), `shared` (who else may read it: member ids, or "*",
 -- everyone), `with` (the names of those members) and `at` (when its value was last set). `cells/<id>` is member <id>'s
--- cells shared with whoever asks, their values alone, never their formulas, nor where a trouble of theirs began. A
--- member's cells are written by them and their agents; their sources read their docs as `compute/<id>`, an agent of
+-- cells shared with whoever asks, their values alone, never their formulas, nor where a trouble of theirs began; and
+-- `cells/*` is every other member's so shared, each keyed as a formula names it (`/2/guests`), with the `member` whose
+-- it is, `by` (their name) and its own `name`. A member's cells are written by them and their agents; their sources read their docs as `compute/<id>`, an agent of
 -- theirs, so a cell holds nothing an agent may not see.
 create view doc_cells (who, doc, kind, key, fields, sort) as
 select a.who, 'cells', 'a-cell', c.path,
@@ -25,6 +26,12 @@ select a.who, 'cells/' || c.member, 'a-cell', c.path,
   json_object('json', c.value, 'type', c.type, 'error', c.error,
     'trouble', iif(c.trouble is null, null, 'it isn''t up to date'), 'at', c.at), c.path
 from asks a join catboat_cell c on c.member <> a.member
+where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member))
+union all
+select a.who, 'cells/*', 'a-cell', '/' || c.member || '/' || c.path,
+  json_object('member', c.member, 'by', m.name, 'name', c.path, 'json', c.value, 'type', c.type, 'error', c.error,
+    'trouble', iif(c.trouble is null, null, 'it isn''t up to date'), 'at', c.at), m.name || ' ' || c.path
+from asks a join catboat_cell c on c.member <> a.member join member m on m.id = c.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member));
 
 -- A cell is added by its name, a value (`json`) or a `formula`, a `type`, and who it is `shared` with. A name is
@@ -66,7 +73,8 @@ end;
 
 -- A cell is changed as its fields are said to become: one with a `formula` is worked out by it; one with none holds
 -- its `json` (`{ "formula": null, "json": "5" }` makes a formula a value; a formula's `json`, its result, none while it
--- has none, is let be). Its `error` and `at` are compute's to say. Said as it is, nothing is written.
+-- has none, is let be). Its `error` and `at` are compute's to say. Said as it is, nothing is written. A source is run at
+-- once, not when it is next due, by `{ "run": true }`, which changes nothing it says (`asked` counts them).
 create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 'a-cell' begin
   select raise(abort, 'a cell is changed by its member, in their own cells') where new.doc <> 'cells';
   select raise(abort, 'compute is a member''s') where new.who glob 'compute/*';
@@ -80,7 +88,11 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
     where json_type(new.fields, '$.shared') not in ('array', 'null')
       or exists (select 1 from json_each(new.fields -> 'shared') s
         where not (s.value = '*' and s.type = 'text' or s.type = 'integer' and s.value > 0));
+  select raise(abort, 'run is asked of a source, a cell under sources/, and true')
+    where new.fields ->> 'run' is not null and (json_type(new.fields, '$.run') <> 'true'
+      or old.key not glob 'sources/*' or old.key glob 'sources/*/*' or new.fields ->> 'formula' is not null);
   update catboat_cell set
+    asked = asked + coalesce(new.fields ->> 'run', 0),
     formula = new.fields ->> 'formula',
     value = iif(new.fields ->> 'formula' is null, json(new.fields ->> 'json'), value),
     error = iif(new.fields ->> 'formula' is null, null, error),
@@ -93,7 +105,7 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
       strftime('%Y-%m-%dT%H:%M:%fZ'), at)
   where member = (select member from asks where who = new.who) and path = old.key
     and (formula is not new.fields ->> 'formula' or type is not new.fields ->> 'type'
-      or shared is not coalesce(new.fields -> 'shared', '[]')
+      or shared is not coalesce(new.fields -> 'shared', '[]') or new.fields ->> 'run'
       or new.fields ->> 'formula' is null and (value is not json(new.fields ->> 'json') or error is not null));
 end;
 

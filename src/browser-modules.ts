@@ -24,6 +24,7 @@ import series from "./series.ts" with { type: "bytes" };
 import sha256 from "./sha256.ts" with { type: "bytes" };
 import shows from "./shows.ts" with { type: "bytes" };
 import sourceSays from "./source-says.ts" with { type: "bytes" };
+import theCell from "./the-cell.ts" with { type: "bytes" };
 import theCells from "./the-cells.ts" with { type: "bytes" };
 import theCredentials from "./the-credentials.ts" with { type: "bytes" };
 import theMembers from "./the-members.ts" with { type: "bytes" };
@@ -56,6 +57,7 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/panel.ts": utf8.decode(panel),
   "/shows.ts": utf8.decode(shows),
   "/source-says.ts": utf8.decode(sourceSays),
+  "/the-cell.ts": utf8.decode(theCell),
   "/the-cells.ts": utf8.decode(theCells),
   "/the-credentials.ts": utf8.decode(theCredentials),
   "/the-members.ts": utf8.decode(theMembers),

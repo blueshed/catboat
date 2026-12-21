@@ -70,11 +70,12 @@ export type Timers = { now: () => Date; after: (ms: number, run: () => void) => 
 export const LONGEST = 2 ** 31 - 1;
 export const TIMERS: Timers = {
   now: () => new Date(),
-  // a wait longer than a timer takes (a schedule a month off) is waited in steps
+  // a wait longer than a timer takes (a schedule a month off) is waited in steps; and none keeps a process going whose
+  // server has stopped
   after: (ms, run) => {
     let t: ReturnType<typeof setTimeout>;
     const wait = (left: number) =>
-      (t = setTimeout(() => (left > LONGEST ? wait(left - LONGEST) : run()), Math.min(left, LONGEST)));
+      void (t = setTimeout(() => (left > LONGEST ? wait(left - LONGEST) : run()), Math.min(left, LONGEST))).unref();
     wait(ms);
     return () => clearTimeout(t);
   },
@@ -195,13 +196,14 @@ export function sourceOf(said: Json): Source | string {
  * from the last, led to this one (1 for one a clock or a person's write began). */
 export type By = { id: string; said: string; depth: number };
 
-/** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id; what a path holds
+/** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id, and how often it has
+ * been asked to run at once (none, never); what a path holds
  * and when it was set; a cell set by a source, with its type if one is said, only while its entry says what it said;
  * why a source can't run, said on its own cell; each change to the store, heard once it is committed, with the
  * depth of the deepest source's set among what is heard (0 for none); and each commit told at once, one by one, for
  * what must see each (a bag), before those heard together. */
 export type Cells = {
-  entries(): [string, Json][];
+  entries(): [string, Json, number?][];
   get(path: string): Json;
   /** When source `id` last set `path`, where none has set it since. */
   since(id: string, path: string): string | undefined;
@@ -245,8 +247,10 @@ export function sources(
     resumed = true,
   }: { web?: Web; mayNot?: (credential: string) => string | undefined; docs?: Docs; resumed?: boolean } = {},
 ) {
-  /** Each entry running, by its id: what it said, and what stops it. */
-  const running = new Map<string, { said: string; stop: () => void }>();
+  /** Each entry running, by its id: what it said, how often it had been asked to run at once, and what stops it. */
+  const running = new Map<string, { said: string; asked: number; stop: () => void }>();
+  /** How often each entry had been asked to run at once, when last looked at: one asked since is. */
+  const ran = new Map<string, number>();
   // a member's sources run as the server starts are resumed; those of a member who says their first, later, aren't
   let first = resumed;
   const time = () => timers.now().toISOString();
@@ -256,8 +260,8 @@ export function sources(
   const unkept = () => undefined;
   const say = (id: string, why?: string, into?: string) => void cells.say(id, why, into).catch(unkept);
 
-  /** One entry's source, run: why it can't be, or what stops it. */
-  function start(id: string, said: string, source: Source, starting: boolean): () => void {
+  /** One entry's source, run: why it can't be, or what stops it. One `asked` to runs now, whatever its schedule. */
+  function start(id: string, said: string, source: Source, starting: boolean, asked: boolean): () => void {
     let live = true;
     const stops: (() => unknown)[] = [];
     const halt = () => {
@@ -279,7 +283,7 @@ export function sources(
       let cancel = () => undefined as unknown;
       stops.push(() => cancel());
       const run = () => void work().then(() => live && (cancel = timers.after(wait(), run)));
-      if (when) cancel = timers.after(wait(), run);
+      if (when && !asked) cancel = timers.after(wait(), run);
       else if (wait0 === undefined) run();
       else cancel = timers.after(wait0, run);
     };
@@ -427,9 +431,9 @@ export function sources(
     } else {
       const { from, into, keep } = source;
       // `from`'s values as it changes, the latest last, each commit's, seen as it is made; one taken away (no value) is
-      // kept as nothing. Started again as it was, it goes on from what it kept
+      // kept as nothing. Started again as it was, or asked to run, it goes on from what it kept
       const had = cells.get(into);
-      let kept: Json[] = starting && Array.isArray(had) ? had.slice(-keep) : [];
+      let kept: Json[] = (starting || asked) && Array.isArray(had) ? had.slice(-keep) : [];
       const first = cells.get(from);
       let seen = JSON.stringify(first);
       if (first !== undefined && seen !== JSON.stringify(kept.at(-1))) kept = [...kept, first].slice(-keep);
@@ -459,7 +463,7 @@ export function sources(
    * changed or let in now is started; the rest are left running. */
   function look() {
     const fed = new Set<string>();
-    const now = cells.entries().map(([id, entry], i) => {
+    const now = cells.entries().map(([id, entry, asked = 0], i) => {
       let source = sourceOf(entry);
       /** The cell it would feed, which no source feeds. */
       let unfed: string | undefined;
@@ -467,17 +471,19 @@ export function sources(
         if (fed.has(source.into)) source = `${source.into} is fed by another source`;
         else if (i < MAX_SOURCES) fed.add(source.into);
         else [unfed, source] = [source.into, `at most ${MAX_SOURCES} sources run`];
-      return { id, said: JSON.stringify(entry), source, unfed };
+      return { id, said: JSON.stringify(entry), asked, source, unfed };
     });
     const may = new Map(now.map((e) => [e.id, e]));
     for (const [id, was] of running) {
       const is = may.get(id);
-      if (!is || is.said !== was.said || typeof is.source === "string") {
+      if (!is || is.said !== was.said || is.asked !== was.asked || typeof is.source === "string") {
         was.stop();
         running.delete(id);
       }
     }
-    for (const { id, said, source, unfed } of now) {
+    for (const { id, said, asked, source, unfed } of now) {
+      const run = asked > (ran.get(id) ?? asked);
+      ran.set(id, asked);
       if (running.has(id)) continue;
       // why one can't run is said (once: what is said already isn't written again), and goes as it starts, before what
       // it says as it runs
@@ -488,7 +494,7 @@ export function sources(
       try {
         // the server started again says what it said until the source works: that it started mends nothing
         if (!first) say(id);
-        running.set(id, { said, stop: start(id, said, source, first) });
+        running.set(id, { said, asked, stop: start(id, said, source, first, run) });
       } catch (e) {
         say(id, (e as Error).message, source.into);
       }

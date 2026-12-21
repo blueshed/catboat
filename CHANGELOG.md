@@ -6,11 +6,33 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A cell is a card any page places, and a source has a card of its own (`src/the-cell.ts`, `src/the-cells.ts`,
+  `src/the-needs.ts`, `src/edits.ts`, `src/source-says.ts`, `src/compute.ts`, `src/compute.sql`, `src/sources.ts`,
+  `src/needs.ts`, `src/needs.sql`, `src/assemblies.ts`, `src/browser-modules.ts`, `src/public-modules.ts`,
+  `src/page.css`, `package.json`, `examples/blank/index.html`, `examples/assemblies/headcount/`, `examples/assemblies/harbour/`,
+  `docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/assemblies.md`, `.claude/skills/catboat/reference/server.md`,
+  `tests/browser/smoke.ts`, `compute-todo.jsonl` 97–101, fixed):** the rest of what review 088 found in using compute,
+  but for a post to Claude itself (102, open).
+  - `<the-cell name="guests">` (`catboat/the-cell`) is one cell's card, with Compute's front and back, and with
+    `of="2"` another member's, to read (97). The headcount's total is one, in place of a form of its own.
+  - A source's card says what it does, when the cell it feeds was last set and why it can't run; its back has a field for
+    each part of it, where it was JSON to write by hand. Run now, or `{ "run": true }` at the door, runs it at once (98).
+  - What an app taken away left, cells and sources nothing needs now, is listed in Needs and taken away together when
+    asked: its sources ran on for no one (99).
+  - Preview sets up on its copy what the assembly needs, and shows the `example` a needs file gives of what a source
+    brings, marked as one, so a page fed by a source is seen working before it is approved (100).
+  - Compute lists what other members share, with whose each is and how a formula names it, from a new doc,
+    `cells/*` (101).
+  - A card being changed stays put while an agent writes. A card above it drawn again took it out of the page and put it
+    back, which took the keys from the field and moved Save from under the pointer. A cell changed meanwhile was saved
+    over unsaid: Save now says what it is, and replaces it only when pressed again.
+  - A `catboat-doc` a page hides takes no room (`src/page.css`), and a source's wait keeps no process going whose server
+    has stopped.
 - **Compute says how far a value is to be trusted, and a credential what it may do (`src/credentials.ts`,
   `src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/trail.ts`, `src/needs.ts`, `src/needs.sql`,
   `src/assemblies.ts`, `src/source-says.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `src/the-needs.ts`,
   `src/an-assembly.ts`, `examples/assemblies/harbour/`, `README.md`, `docs/guide.md`, `docs/spec.md`,
-  `docs/deferred.md` U, `src/door.md`, `src/assemblies.md`, `compute-todo.jsonl` 88–96, fixed; 97–102, open):** what
+  `docs/deferred.md` U, `src/door.md`, `src/assemblies.md`, `compute-todo.jsonl` 88–96, fixed):** what
   review 088 found in compute's design.
   - A credential posts only where its member ticks that it may, at their own page (88): an agent could spend a
     member's money with nobody asked. Needs and the approval say what each source does, where it reaches and with

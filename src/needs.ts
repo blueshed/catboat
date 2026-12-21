@@ -12,17 +12,29 @@
 //
 // A credential a source posts with says so (`"posts": true`): each member is asked to let it, as they give it.
 //
+// What a source brings may be shown by an `example` beside its `json`: Preview runs no source, so its copy of the store
+// puts that in the cell the source feeds, marked as one (`examples`), and the page is seen working before it is approved.
+//
 // Each is held to what the member's own write of it is held to, so what an assembly needs can be set up as it says;
 // its trial says the first that can't, by its name (`needed`); and the first that another live assembly needs by the same
 // name to be something else, as a member's cells are named once for every app (`clash`).
+import type { Database } from "bun:sqlite";
+
 import { absolute } from "./compute.ts";
 import { placed } from "./credentials.ts";
 import { check, type Json } from "./shinko/formula.ts";
 import { MAX_SOURCES, sourceOf } from "./sources.ts";
 
-/** A cell an assembly needs: its value or formula, and, where said, its type, who it is shared with, and whether a
- * member may do without it. */
-export type CellNeed = { json?: Json; formula?: string; type?: string; shared?: string[]; optional?: boolean };
+/** A cell an assembly needs: its value or formula, and, where said, its type, who it is shared with, whether a
+ * member may do without it, and, for a source, an example of what it brings. */
+export type CellNeed = {
+  json?: Json;
+  formula?: string;
+  type?: string;
+  shared?: string[];
+  optional?: boolean;
+  example?: Json;
+};
 /** A credential an assembly needs: where it goes, never its value. */
 export type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
 export type Needs = { cells: Record<string, CellNeed>; credentials: Record<string, CredentialNeed> };
@@ -74,7 +86,7 @@ export function needed(text: string): Needs {
     if (name.startsWith("credentials/"))
       throw no(name, "a cell isn't named under credentials/: a credential is said under credentials");
     if (!isObject(need)) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
-    const { json, formula, type, shared, optional, ...rest } = need;
+    const { json, formula, type, shared, optional, example, ...rest } = need;
     if (Object.keys(rest).length) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
     if ((json === undefined) === (formula === undefined)) throw no(name, "a cell is a value (json) or a formula");
     if (formula !== undefined) {
@@ -86,8 +98,11 @@ export function needed(text: string): Needs {
         throw no(name, `its formula: ${(e as Error).message}`);
       }
     }
-    if (json !== undefined && new TextEncoder().encode(JSON.stringify(json)).length > MAX_VALUE)
-      throw no(name, "a value is at most 1 MiB, as JSON");
+    for (const value of [json, example])
+      if (value !== undefined && new TextEncoder().encode(JSON.stringify(value)).length > MAX_VALUE)
+        throw no(name, "a value is at most 1 MiB, as JSON");
+    if (example !== undefined && !name.startsWith("sources/"))
+      throw no(name, "an example is a source's: what it brings, for Preview to show");
     if (type !== undefined && (typeof type !== "string" || !type))
       throw no(name, "type is a media type, as text/plain");
     // a member's number is a store's own: an assembly shares with everyone, or with no one
@@ -137,4 +152,28 @@ export function clash(needs: Needs, others: Needs): string | undefined {
       (n) => others.credentials[n] && !Bun.deepEquals(place(needs.credentials[n]!), place(others.credentials[n])),
     )
   );
+}
+
+/** On a copy of the store, whose sources aren't run: the example of what each live need's source brings put in the cell
+ * it feeds, for each member who keeps that source as it is said, where that cell holds nothing yet; its `trouble` says it
+ * is one, so all that is worked out from it says so too. */
+export function examples(db: Database) {
+  const shown = db
+    .query<{ member: number; source: string; into: string; example: string; type: string }, []>(
+      `select c.member, c.path source, substr(json_extract(n.value, '$.json.into'), 3) "into",
+         json(n.value -> 'example') example, iif(json_type(n.value, '$.example') = 'text', 'text/plain', 'application/json') type
+       from catboat_assembly_live l join catboat_assembly_code a on a.assembly = l.assembly and a.name = l.name,
+         json_each(iif(json_valid(a.code), a.code, '{}'), '$.cells') n
+       join catboat_cell c on c.path = n.key and c.value is json(n.value -> 'json')
+       where l.name glob '*.needs.json' and n.value -> 'example' is not null`,
+    )
+    .all();
+  for (const { member, source, into, example, type } of shown)
+    db.run(
+      `insert into catboat_cell (member, path, value, type, trouble, at)
+       values (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ'))
+       on conflict (member, path) do update set value = ?3, type = coalesce(type, ?4), trouble = ?5, at = excluded.at
+         where value is null and formula is null`,
+      [member, into, example, type, `${source}: an example, as Preview runs no source`],
+    );
 }

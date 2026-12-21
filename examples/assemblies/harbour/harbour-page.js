@@ -141,12 +141,12 @@ define(
           ? [...$("theirs").children].find((c) => c.getAttribute("key") === "harbour/weather")?.dataset.at
           : weather?.at;
         const by = from && crew.find((c) => c.id === Number(from[1]))?.name;
-        const when = `heard ${by ? `for ${by} ` : ""}at ${clock(at)}`;
+        const when = `${by ? `for ${by} ` : ""}at ${clock(at)}`;
         $("heard").textContent = !at
           ? ""
           : late
-            ? `Going by the last wind ${when}. It can't be heard now: ${late}`
-            : `From Open-Meteo, ${when}, by the server, page open or not.`;
+            ? `Not the wind now, but as it was ${when}: ${late}`
+            : `From Open-Meteo, heard ${when}, by the server, page open or not.`;
         $("heard").dataset.late = late ? "1" : "";
         chart(read("winds") ?? [], read("ahead") ?? [], wind, cautious?.kn);
         // the crew in their colours, each with the most wind they'll sail in; mine, mine to change

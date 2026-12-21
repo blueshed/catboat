@@ -214,6 +214,17 @@ test("what is written on a back is kept as the list changes around it, and a car
     $<HTMLTextAreaElement>("what").value,
     $("edit").closest("li") === button("Edit seats").closest("li"),
   ]).toEqual(["seats", "{~/guests} * 3", true]);
+  // a card before it drawn again as its cell changes: the one turned over isn't taken out and put back, which would take
+  // the keys from what is being written
+  const moved: Node[] = [];
+  const watch = new MutationObserver((all) => all.forEach((m) => moved.push(...m.removedNodes)));
+  watch.observe($("cells"), { childList: true });
+  me.set("~/guests", 5);
+  await until(() => cardOf("guests")?.[2] === "5", "the one before it");
+  watch.disconnect();
+  expect([moved.length > 0, moved.some((n) => n.contains($("edit")))]).toEqual([true, false]);
+  // guests is left as the tests after this find it
+  me.set("~/guests", "many");
   $("edit-up").click();
   // a new card: the same, at the top
   $("add").click();
@@ -231,6 +242,48 @@ test("what is written on a back is kept as the list changes around it, and a car
   me.rm("~/plan");
   await until(() => listed().length === 2, "gone");
   expect(turned()).toBeUndefined();
+});
+
+test("a cell another changes while its card is turned over is saved over only once that is said", async () => {
+  me.set("~/budget", 100);
+  me.def("~/half", "{~/budget} / 2");
+  await until(() => cardOf("half")?.[3] === "50", "both there");
+  const said = () => $("editing-said").textContent;
+  // an agent sets it as it is edited: what it is now is said, and is kept
+  button("Edit budget").click();
+  me.set("~/budget", 120);
+  await until(() => cardOf("half")?.[3] === "60", "changed elsewhere");
+  save({ what: "90" });
+  expect([said(), turned(), cardOf("half")?.[3]]).toEqual([
+    "It changed as you edited it. It is now: 120. Save again to put yours in its place, or Cancel to keep it.",
+    "budget",
+    "60",
+  ]);
+  // changed again, it is said again; saved again, theirs is replaced
+  const long = `1 + ${"1 + ".repeat(30)}1`;
+  s.write(1, { doc: "cells", kind: "a-cell", key: "budget", fields: { formula: long } });
+  await until(() => cardOf("half")?.[3] === "16", "changed again");
+  $<HTMLFormElement>("edit").requestSubmit();
+  expect(said()).toContain(`It is now: ${`= ${long}`.slice(0, 80)}…. Save again`);
+  $<HTMLFormElement>("edit").requestSubmit();
+  await until(() => cardOf("half")?.[3] === "45", "saved over");
+  // a formula's answer changing isn't the formula changed: it is saved at once
+  button("Edit half").click();
+  me.set("~/budget", 80);
+  await until(() => cardOf("budget")?.[2] === "80", "what it reads");
+  save({ what: "{~/budget} / 4" });
+  await until(() => cardOf("half")?.[3] === "20", "saved at once");
+  // a source is said in words, as its card says it
+  me.set("~/sources/tick", { kind: "cron", at: "0 9 * * 1", into: "~/tick" });
+  await until(() => listed().some(([n]) => n === "sources/tick"), "a source");
+  button("Edit sources/tick").click();
+  me.set("~/sources/tick", { kind: "cron", at: "0 8 * * 1", into: "~/tick" });
+  me.set("~/budget", 70);
+  await until(() => cardOf("budget")?.[2] === "70", "both changed");
+  $<HTMLFormElement>("edit").requestSubmit();
+  expect(said()).toContain("It is now: sets the time at 0 8 * * 1, in UTC, into tick. Save again");
+  $("edit-up").click();
+  await cleared("half", "budget", "sources/tick");
 });
 
 test("the way a cell shows is chosen on its back, kept with it, and drawn on its front", async () => {
@@ -296,7 +349,7 @@ test("a card saved as it was keeps its type whole; one still what it was keeps w
     button(`Edit ${name}`).click();
     change();
     $<HTMLFormElement>("edit").requestSubmit();
-    await until(() => turned() === undefined || $("editing-said").textContent, "saved");
+    await until(() => turned() === undefined, "saved");
   };
   const way = (w: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`#ways [data-way="${w}"]`)!.click();
   // a formula shown as markdown, one with an option of an app's own, and one that keeps no way

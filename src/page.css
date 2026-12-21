@@ -246,6 +246,10 @@ catboat-doc {
   flex-direction: column;
   gap: 0.25rem;
 }
+/* a doc a page reads and doesn't show */
+catboat-doc[hidden] {
+  display: none;
+}
 :where(catboat-doc > *, catboat-doc [key] [key]) {
   display: flex;
   align-items: center;

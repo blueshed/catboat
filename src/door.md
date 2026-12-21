@@ -62,7 +62,8 @@ members' names), `error` (why a formula couldn't be worked out, or a source can'
 `trouble` (why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a cell it
 reads, can't go on, said with the cell where that began) and `at` (when a value was last written; a formula's is null,
 and the cells it reads say theirs), in name order. Never tell your person a value with an `error` or `trouble` as it
-stands now: say it is the last, and why. `cells/<member>` is what another member shares with them, values alone. Read them
+stands now: say it is the last, and why. `cells/<member>` is what another member shares with them, values alone, and
+`cells/*` what every other member does, each keyed as a formula names it (`/2/guests`), with `by`, whose it is. Read them
 with `read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with
 `edit_thing` (only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula
 a value), and take it away with `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2`
@@ -132,6 +133,9 @@ the server runs as the member, into a cell of their own:
   its own. A fetch's or a post's `url` carries no name or
   password: a secret is a credential's.
 
+A source runs when it is due; `edit_thing` it with `{ "run": true }` to run it at once, as after its service is mended. A
+post so run asks again what it last asked, within its bounds, and may be charged for again: do it only when your person asks.
+
 One that can't run, or a fetch that fails, says why in its own cell's `error`, and in the `trouble` of the cell it feeds
 and of all worked out from that; the why goes once it works. At most 20 run, and one more is refused as it is added;
 each `into` is fed by one. One fed by what it sets, round about, stops after ten sets
@@ -151,7 +155,8 @@ otherwise than the app now says it), `unshared` (the app needs it shared with ev
 feeds), as `[{ "member": 2, "name": "Ben" }]`. Set one up only when your person asks: `edit_thing` it with
 `{ "use": "mine" }` to add it to their cells as the app says it, or, where it differs, to make it so again; or
 `{ "use": 2 }` to read member 2's in its place; or, where it is `unshared`, `{ "use": "everyone" }` to share theirs with
-every member, which they must have asked for. A credential is theirs to give, at their own page.
+every member, which they must have asked for. One that is `left` is what an app since taken away set up, by its `file`,
+and nothing needs now: where your person asks, `{ "use": "none" }` takes it away, a source with the cell it fed. A credential is theirs to give, at their own page.
 
 ## Refused
 

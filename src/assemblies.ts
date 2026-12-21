@@ -48,7 +48,7 @@ import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
-import { clash, needed, type Needs } from "./needs.ts";
+import { clash, examples, needed, type Needs } from "./needs.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
@@ -576,6 +576,22 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           return { t: active.t, refuses: trialRefuses };
         }
       };
+      /** What the assembly needs of the member previewing it set up on their copy, as they would in Needs, so the page is
+       * seen working; one that can't be (a credential, or one refused) is left as it is, to be said there. */
+      const setUp = (t: Catboat, on: Database, me: Who, assembly: Who) => {
+        for (const { key } of on
+          .query<{ key: string }, [Who, Who]>(
+            `select key from doc_needs where who = ? and doc = 'needs' and not fields ->> 'met' and not fields ->> 'optional'
+               and fields ->> 'what' <> 'credential'
+               and fields ->> 'file' in (select name from catboat_assembly_code where assembly = ?) order by sort`,
+          )
+          .all(me, assembly))
+          try {
+            t.write(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } });
+          } catch {
+            // refused in the member's own terms, as it would be in Needs: the copy shows the rest
+          }
+      };
       class PreviewExpired extends No {}
       function copyFor(ws: Socket, assembly: Who, me: Who) {
         if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");
@@ -600,10 +616,12 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           const t = catboat(on, undefined, undefined, ({ who, ...thing }) => {
             if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
           });
-          // a copy of an app with compute works its formulas out as the app does, and runs no source; before undo,
-          // as the app has it, so what undo keeps of a write is the write worked out
-          if (has(on, "catboat_cell")) attachCompute(t);
+          // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
+          // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
+          // write worked out
+          if (has(on, "catboat_cell")) attachCompute(t, examples);
           if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
+          if (has(on, "catboat_cell")) setUp(t, on, me, assembly);
           const active = {
             id: crypto.randomUUID(),
             assembly,

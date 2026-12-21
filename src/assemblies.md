@@ -59,7 +59,8 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
 {…}}`. A cell by its name, as `{"json": 18, "shared": ["*"]}` or `{"formula": "{./weather}?.current?.wind"}` (one
   that reads more than one is written as a function of them, as `((cost, rate) => cost * rate)({~/cost}, {~/rate})`),
   with a
-  `type` where it says one; a source as a cell under `sources/`, its value the source's entry; a credential by its
+  `type` where it says one; a source as a cell under `sources/`, its value the source's entry, and beside it an `example`
+  of what it brings, as `{"json": {"kind": "fetch", …}, "example": {"current": {"wind": 12}}}`; a credential by its
   name, as `{"host": "api.example.com", "query": "key"}`, with `"posts": true` where a source posts with it, and never its
   value, which is each member's own: they give it, and let it post, at their page. Each may be `"optional": true`. Each is held to what a member's own write of it is, and the trial fails on the first that isn't,
   by its name; or on one another live file needs by the same name to be something else, as a member's cells are named
@@ -105,8 +106,13 @@ delta. Keep in a doc what the app holds as fact and members share as one, and in
 comes from outside by a source: a doc comes into a cell by a `doc` source, and a cell writes no doc. A cell with an
 `error` or a `trouble` still holds its last value, so a page that draws it says it is the last, and why. The avatar's
 panel already has each member's Compute and Credentials, to keep their cells and give their keys: a page needs
-neither of its own. Preview's copy works its formulas out as the app does, the member's cells as they were, and what
-the page writes there goes with the copy; no source runs in it.
+neither of its own. To show one cell, place `<the-cell name="harbour/wind"></the-cell>` (`import "catboat/the-cell"`): its
+card, drawn its way, saying why where it isn't up to date, and turned over by Edit to change it, so a page needs no form
+for a formula of the member's; with `of="2"`, member 2's as they share it, to read alone. Preview's copy works its
+formulas out as the app does, with the member's cells as they are and what your assembly needs set up beside them, but for
+credentials and what is optional; what the page writes there goes with the copy. No source runs in it: give each source an `example` in the
+needs file, and Preview shows that in its place, marked as one (its `trouble` says so), so your page is seen working
+before it is approved.
 
 Write an assembly: `add_thing {"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Items stand by
 aisle.", "code": {"aisles.migration.sql": "…", "lists.sql": "…", "an-item.js": "…", "aisles.css": "…"}}}`. It is on

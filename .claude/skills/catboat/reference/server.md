@@ -73,7 +73,7 @@ Bun.serve({
 
 ## Compute
 
-- Pass `compute: true` to `app()` for each member's cells, as the docs `cells`, `cells/<id>` and `credentials`:
+- Pass `compute: true` to `app()` for each member's cells, as the docs `cells`, `cells/<id>`, `cells/*` and `credentials`:
   values, and formulas over other cells, kept in the database, worked out in the write that changes what they read,
   and shared between members. The server runs each member's sources (cells under `sources/`: a cron, a bag, a fetch,
   a doc or a post) from when it starts, and keeps their credentials for their fetches and posts, sealed as links are (encrypted with
@@ -83,7 +83,7 @@ Bun.serve({
   writes its copy's cells, and its formulas are worked out there.
 - A page may place `<the-cells>`, `<the-credentials>` and `<the-needs>`, the member's panels (`catboat/the-cells`,
   `catboat/the-credentials`, `catboat/the-needs`), opened by `show()`, as blank's page does from the avatar's panel.
-  Each is in the page's import map, as blank's `index.html` has them. `<the-needs>` asks for a credential by a
+  `<the-cell name="guests">` (`catboat/the-cell`) is one cell's card, anywhere in a page. Each is in the page's import map, as blank's `index.html` has them. `<the-needs>` asks for a credential by a
   bubbling `credential` event, which the page answers with `credentials.give(e.detail)`.
 - How it works is `docs/guide.md`'s Compute.
 

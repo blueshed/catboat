@@ -64,6 +64,7 @@
     "./undo": "./src/undo.ts",
     "./the-undo": "./src/the-undo.ts",
     "./the-credentials": "./src/the-credentials.ts",
+    "./the-cell": "./src/the-cell.ts",
     "./the-cells": "./src/the-cells.ts",
     "./the-needs": "./src/the-needs.ts",
     "./page.css": "./src/page.css",

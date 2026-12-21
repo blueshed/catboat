@@ -629,17 +629,25 @@ async function main() {
         }
       },
     );
+    // blank's store, written to as an agent of its member's would
+    let writes: ReturnType<typeof blank>["s"] | undefined;
     await smokeApp(
       view,
       consoleErrors,
       "blank",
       () => {
         const started = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank`) });
+        writes = started.s;
         // compute in use: a cell shown as a line, as the harbour's wind is
         started.s.write(1, {
           doc: "cells",
           kind: "a-cell",
           fields: { name: "wind", json: "[12, 15, 9, 18]", type: "application/json; shows=line", shared: [] },
+        });
+        started.s.write(1, {
+          doc: "cells",
+          kind: "a-cell",
+          fields: { name: "sources/week", json: '{"kind":"cron","at":"0 9 * * 1","into":"~/week"}', shared: [] },
         });
         // code cells, run in their locked frame: one yields, one asks the network (which it can't reach), one never ends
         const origin = `http://localhost:${started.server.port}`;
@@ -756,7 +764,7 @@ async function main() {
               })()`);
               assert(
                 editors.join(" ") ===
-                  "text:edit-text:textarea number:edit-number:input markdown:edit-markdown:textarea json:edit-json:textarea formula:edit-formula:textarea code:edit-code:textarea",
+                  "text:edit-text:textarea number:edit-number:input markdown:edit-markdown:textarea json:edit-json:textarea formula:edit-formula:textarea code:edit-code:textarea source:edit-source:select",
                 `blank's editors (${label}) aren't each in place: ${editors.join(" ")}`,
               );
             }
@@ -764,6 +772,67 @@ async function main() {
               `document.getElementById(${JSON.stringify(id)}).shadowRoot.querySelector('[part~="panel"]').close()`,
             );
           }
+        // a card turned over as an agent changes the ones above it: Save stays under the pointer, and the keys in the field
+        const mine = `document.getElementById("cells").shadowRoot`;
+        const save = `Math.round(${mine}.querySelector("#edit .does").getBoundingClientRect().top)`;
+        for (const [name, json] of Object.entries({ a: "1", b: "2", z: "3" }))
+          writes!.write(1, { doc: "cells", kind: "a-cell", fields: { name, json, shared: [] } });
+        await view.evaluate(`document.getElementById("compute-btn").click()`);
+        await waitFor(() => view.evaluate(`!!${mine}.querySelector('[aria-label="Edit z"]')`), "the cells written");
+        await view.evaluate(`(() => {
+          ${mine}.querySelector('[aria-label="Edit z"]').click();
+          ${mine}.querySelector("#edit .does").scrollIntoView({ block: "center" });
+          ${mine}.querySelector("#what").focus({ preventScroll: true });
+        })()`);
+        // its turning over is over: where it stands is where it stays
+        await waitFor(
+          () =>
+            view.evaluate(`${mine}.querySelector("#edit").getAnimations().every((a) => a.playState === "finished")`),
+          "the card turned over",
+        );
+        const lines = `${mine}.querySelectorAll("show-line svg").length`;
+        const [before, had] = await view.evaluate<[number, number]>(`[${save}, ${lines}]`);
+        const drawn = { json: "[1,5,2,8]", type: "application/json; shows=line" };
+        for (const key of ["a", "b"]) writes!.write(1, { doc: "cells", kind: "a-cell", key, fields: drawn });
+        await waitFor(() => view.evaluate(`${lines} === ${had + 2}`), "two lines drawn");
+        const after = await view.evaluate<{ top: number; keys: string }>(
+          `({ top: ${save}, keys: ${mine}.activeElement?.id ?? "nowhere" })`,
+        );
+        assert(
+          Math.abs(after.top - before) <= 3 && after.keys === "what",
+          `a card being changed moved from ${before} to ${after.top} as others changed, its keys in ${after.keys}`,
+        );
+        await view.evaluate(`${mine}.querySelector('[part~="panel"]').close()`);
+
+        // one cell's card, placed alone: a source's, its words and its fields within a phone's page
+        await view.resize(375, 812);
+        await view.evaluate(`import("catboat/the-cell").then(() => {
+          const card = Object.assign(document.createElement("the-cell"), { id: "alone" });
+          card.setAttribute("name", "sources/week");
+          document.body.append(card);
+        })`);
+        const alone = await waitFor(
+          () =>
+            view.evaluate<{ says: string; right: number; iw: number; asked: string } | null>(`(() => {
+              const root = document.getElementById("alone")?.shadowRoot;
+              const says = root?.querySelector("output")?.textContent;
+              if (!says) return null;
+              root.querySelector('[aria-label="Edit sources/week"]').click();
+              const fields = [...root.querySelectorAll("edit-source [data-field]")].filter((f) => f.checkVisibility());
+              return { says, iw: innerWidth, right: Math.max(...fields.map((f) => f.getBoundingClientRect().right)),
+                asked: fields.map((f) => f.dataset.field + "=" + f.value).join(" ") };
+            })()`),
+          "a source's card, placed alone",
+        );
+        assert(
+          alone.says === "sets the time at 0 9 * * 1, in UTC, into week" &&
+            alone.asked === "kind=cron when=0 9 * * 1 unit=schedule into=week",
+          `a source's card says ${alone.says}, and asks ${alone.asked}`,
+        );
+        assert(
+          alone.right <= alone.iw,
+          `a source's fields stand outside a phone's page: ${alone.right} of ${alone.iw}`,
+        );
         await view.resize(1280, 800);
       },
     );

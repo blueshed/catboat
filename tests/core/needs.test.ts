@@ -212,3 +212,15 @@ test("a store from before needs is brought forward: its code kept, and a needs f
   });
   db.close();
 });
+
+test("a source's need may say an example of what it brings, and no other's may", () => {
+  const bag = { kind: "bag", from: "~/a", keep: 5, into: "~/b" };
+  const said = { cells: { "sources/b": { json: bag, example: [1, 2] } } };
+  expect(needed(JSON.stringify(said))).toEqual({ ...said, credentials: {} } as never);
+  expect(why({ cells: { b: { json: 1, example: 2 } } })).toBe(
+    "b: an example is a source's: what it brings, for Preview to show",
+  );
+  expect(why({ cells: { "sources/b": { json: bag, example: "x".repeat(1 << 20) } } })).toBe(
+    "sources/b: a value is at most 1 MiB, as JSON",
+  );
+});

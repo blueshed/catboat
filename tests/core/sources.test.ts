@@ -69,6 +69,8 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
   const path = (p: string) => p.replace(/^~\//, "");
   /** Each post source's last post and day, kept as the store keeps them. */
   const kept = new Map<string, Posts>();
+  /** How often each source has been asked to run at once. */
+  const runs = new Map<string, number>();
   /** Each cell said to wait for its post's answer, and by which source. */
   const late: [string, string][] = [];
   /** The cell each source's last why was said on too, as not kept up. */
@@ -88,7 +90,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
       [...values]
         .filter(([p]) => p.startsWith("sources/") && !p.slice("sources/".length).includes("/"))
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([p, v]) => [p.slice("sources/".length), v]),
+        .map(([p, v]) => [p.slice("sources/".length), v, runs.get(p.slice("sources/".length))]),
     get: (p) => values.get(path(p)),
     since: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
     set: (p, value, type, by) => {
@@ -119,6 +121,8 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
     get: (p: string) => values.get(path(p)),
     type: (p: string) => types.get(path(p)),
     why: (id: string) => errors.get(id),
+    /** Ask a source to run at once. */
+    run: (id: string) => (runs.set(id, (runs.get(id) ?? 0) + 1), told()),
     /** A formula: `p` worked out from other cells as each change is heard, in the commit heard, as deep. */
     formula: (p: string, work: () => Json) =>
       hears.add((depth) => {
@@ -547,7 +551,7 @@ test("a wait longer than a timer takes (a schedule a month off) is waited in ste
   const waits: [() => void, number][] = [];
   const timeout = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms: number) => {
     waits.push([run, ms]);
-    return 0;
+    return { unref() {} };
   }) as unknown as typeof setTimeout);
   try {
     let ran = 0;
@@ -831,6 +835,44 @@ test("a post the service was too busy for is asked again, later each time, withi
   await move(10 * POST_GAP);
   expect(n).toBe(4);
   again();
+});
+
+test("a wait keeps no process going whose server has stopped", async () => {
+  const from = JSON.stringify(`${import.meta.dir}/../../src/sources.ts`);
+  const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
+    timeout: 4000,
+  });
+  expect(await p.exited).toBe(0);
+});
+
+test("a source asked to run runs at once, once: a post asks the same again within its bounds, and a bag loses nothing", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const { me, kept } = member(timers, { web: () => Promise.resolve(++n) });
+  me.set("~/ask", "q");
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  me.set("~/sources/week", { kind: "cron", at: "0 9 1 1 *", into: "~/week" });
+  await settled();
+  expect([n, me.get("~/week")]).toEqual([1, undefined]);
+  // the schedule is months away
+  me.run("week");
+  await settled();
+  expect(me.get("~/week")).toBe("2026-12-21T08:59:30.000Z");
+  // what was answered is asked again, once its minute is up, and counted
+  me.run("p");
+  await settled();
+  expect(n).toBe(1);
+  await move(POST_GAP);
+  expect([n, me.get("~/answer"), kept.get("p")!.posts]).toEqual([2, 2, 2]);
+  await move(10 * POST_GAP);
+  expect(n).toBe(2);
+  me.set("~/sources/b", { kind: "bag", from: "~/ask", into: "~/asked", keep: 5 });
+  await settled();
+  me.set("~/ask", "r");
+  await settled();
+  me.run("b");
+  await settled();
+  expect(me.get("~/asked")).toEqual(["q", "r"]);
 });
 
 test("a post sent and not answered isn't sent again by a server started again, which says so, until from changes", async () => {

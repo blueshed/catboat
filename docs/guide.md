@@ -426,8 +426,9 @@ MiB), `formula`, `type`, `error` (why its formula couldn't be worked out, or its
 it had), `trouble` (why its value isn't up to date, below), `shared` (member ids, as numbers, or `"*"` for everyone),
 `with` (those members' names) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
 removed is added again as it was: with a `formula`, its `json` is its result, and is let be.
-`cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas. Both are
-in name order (their `sort`). A page opens them, and writes them, as it does any doc; so does an agent at the door,
+`cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas, and
+`cells/*` every other member's so shared, each keyed as a formula names it (`/2/guests`), with its `name`, its `member`
+and `by`, their name. Each is in name order (its `sort`), `cells/*` by its member's name first. A page opens them, and writes them, as it does any doc; so does an agent at the door,
 with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps
 none.
 
@@ -456,7 +457,10 @@ that reads it, another member's included, change together, and a page hears them
 other round about aren't worked out: they keep their values, and say so. A write that would work out more than 10,000
 is refused. What an assembly's migrations change of the cells is worked out in the transaction that makes it live, and
 a cell moved is heard where it was too. Preview's copy of the store works its formulas out as the app does
-(`attachCompute`), and runs no source.
+(`attachCompute`), and runs no source. As it is made, what the assembly previewed needs of the member is set up on it,
+as they would in Needs, but for what is optional or a credential; and where a source it needs gives an `example` of what
+it brings, that is put in the cell it feeds, where that cell holds nothing (`examples` in `src/needs.ts`), its `trouble` saying it is
+an example, as does all that is worked out from it. So a page fed by a source is seen working before it is approved.
 
 **Trouble travels with the value.** A source that fails, and a formula that can't be worked out, keep the last value they
 had, so what is worked out from it would look as good as new. Each such cell says so: the cell a failing source feeds,
@@ -469,10 +473,10 @@ last value and, under it, why it is the last.
 A cell's media type says what its value is and how it shows: `text/plain`, `text/markdown`, `application/json` or
 `text/javascript`, with `shows=` the way it is drawn and the way's own parameters, as
 `application/json; shows=money; currency=EUR`. It goes with the cell wherever it is shared, so every page shows it
-alike. In the Compute panel (`src/the-cells.ts`) each type is drawn by a `show-<way>` (`src/shows.ts`) and written in an
+alike. On its card (`src/the-cell.ts`) each type is drawn by a `show-<way>` (`src/shows.ts`) and written in an
 `edit-<type>` (`src/edits.ts`): a number on one line, JSON written out over lines, formulas and code in a fixed width.
 
-A `text/javascript` cell is code, kept as words: a generator's body, whose numbers the panel draws. It is run for that
+A `text/javascript` cell is code, kept as words: a generator's body, whose numbers its card draws. It is run for that
 and nothing else (`src/series.ts`): in a worker started in a frame of its own (`sandbox="allow-scripts"`, an origin of
 its own, so no cookie, page or store of the member's) whose policy, `default-src 'none'`, the worker inherits, so it
 reaches no network; the frame is taken away when it answers, after a second, or as its card is drawn again or the panel
@@ -545,15 +549,25 @@ and says how it answered, by its status alone, as `checked` (`{ said, fails }`),
 runs on it; the answer is kept on the credential as it was asked, so one changed while its check is out is asked
 again. One kept is changed with its value left out, which keeps the one given, for the same host.
 
-**The panels.** `catboat/the-cells` shows the member's `cells` as cards. A card's front is its name, its type and way,
+**The cards.** `catboat/the-cell` is one cell's card, placed by any page: `<the-cell name="guests">` is the member's own,
+read and written through their `cells`, and one that isn't there yet is added from it; with `of="2"` it is member 2's, as
+they share it, to read alone. The headcount's total is one. `catboat/the-cells`, the Compute panel, shows all of the member's `cells`
+as cards, and after them what other members share with them (`cells/*`), each to read alone, with whose it is and how a
+formula names it. A card's front is its name, its type and way,
 its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-text`, `show-number`, `show-money`,
 `show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree. Edit, or Add a cell,
-turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON or a
-formula), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
+turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON, a
+formula, code or a source), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
 media type, beside what the back doesn't show of it: a card saved as it was keeps its type whole. A card says who its cell
-is shared with, everyone or each by name. A card turned over keeps what is written on it as the list changes, and a card is drawn again only when
-its cell changes. `catboat/the-credentials` gives,
+is shared with, everyone or each by name. A card turned over keeps what is written on it as the list changes, stays where it is in sight with the keys where
+they were, and a card is drawn again only when its cell changes. Where another (an agent, another page) changed the cell
+meanwhile, Save says what it is now, and saves over it only when pressed again. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
+set, and why it can't run; a fetch and a post have Run now, which writes `{ "run": true }` on the source: it runs at once, whatever its
+schedule, a post within its bounds, asking what it last asked again. Its back has a field for each part of its kind
+(`edit-source`), its cells named as they are called.
+
+**The panels.** `catboat/the-credentials` gives,
 changes, tries and forgets the member's credentials through the `credentials` doc, and `give()` opens its dialog
 alone, a credential's name, host and place filled in, for its value. `catboat/the-needs` lists what the live
 assemblies need of the member (the `needs` doc, below), each set up or with its ways to be: Set it up, Use Ben's,
@@ -561,7 +575,9 @@ or, a credential, Give it, which asks the page by a `credential` event and is an
 offers Take the app's, and one the app needs shared that isn't, Share it with everyone. A source says what it does, as
 the row in `assemblies` does of each (`src/source-says.ts`): where it reaches, with which credential, and when. Set up
 the rest sets up, in order, each still to set up that isn't optional or a credential,
-and stops at a refusal, saying it. Set up from there, focus goes on to the next need still to set up. Each opens its
+and stops at a refusal, saying it. Set up from there, focus goes on to the next need still to set up. What an app
+since taken away left, the cells and sources nothing live needs, is listed last, and Take away what's left takes it all
+away, once a dialog has named it. Each opens its
 doc inside itself, they share `src/panel.ts`, and blank opens them from the avatar's panel, as Compute, Credentials and
 Needs.
 
@@ -612,7 +628,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   the member's cells as said, or, on one that differs, makes its formula or entry what the need says and changes
   nothing else; `{ "use": "everyone" }`, on one that is `unshared`, shares it; `{ "use": 2 }` makes the cell a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
   feeds everyone who uses it: one the member keeps already reads theirs, the way it shows kept, and one they don't is
-  added. Each is written through `cells`, and held to its rules; a credential is refused there, as it is the member's
+  added. A cell or a source the member still has as a file once live said it (its formula, its entry, or a value by its
+  name), and nothing live needs now, is in `needs` too, as `left`: its source would run on for no one. `{ "use": "none" }` takes it
+  away, a source with the cell it fed, unless that is a formula or needed still. Each is written through `cells`, and held to its rules; a credential is refused there, as it is the member's
   to give. Nothing is set up, or changed, unasked. A page reads `needs` to say what isn't set up
   yet and to open Needs, as the harbour's and the headcount's do; it writes none of its cells itself.
 - **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
