@@ -6,6 +6,17 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **The harbour and the headcount are set up from their needs files, and a changed need is offered again
+  (`src/needs.sql`, `src/the-needs.ts`, `examples/assemblies/harbour/`, `examples/assemblies/headcount/`, `src/door.md`,
+  `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`,
+  `tests/blank/harbour.test.ts`, `tests/blank/headcount.test.ts`, `compute-todo.jsonl` 62, fixed):** their pages write
+  none of their cells: `harbour.needs.json` and `headcount.needs.json` say them, each member sets them up in Needs, and
+  each page says what isn't set up yet and opens Needs. A need says whether it `differs`: a formula, or a source's
+  entry, the member has otherwise than the need now says it, as after a later assembly changes it; `{ "use": "mine" }`
+  makes it what the need says, and changes nothing else, and Needs offers it as Take the app's. Set up the rest sets up,
+  in order, each still to set up that isn't optional or a credential, and stops at a refusal. Cells come before
+  sources, so a bag feeds a cell made with its way; a source is met by its own cell, not by the cell it feeds unless
+  that reads another member's; and a cell the need shares with everyone, as each sailor's limit, offers no one else's.
 - **Each member sets up what the app needs of their compute (`src/needs.sql`, `src/the-needs.ts`, `src/compute.ts`,
   `src/the-credentials.ts`, `src/members.ts`, `src/thing.ts`, `src/page.css`, `examples/blank/`, `src/door.md`,
   `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`, `compute-todo.jsonl`

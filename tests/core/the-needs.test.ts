@@ -1,7 +1,8 @@
 // What the app's assemblies need of each member's compute (`src/needs.sql`, `catboat/the-needs`), against the real
 // server: each member's `needs` doc, said once however many assemblies say it, met as the member sets each up, as the
-// assembly says it or from a member who shares theirs; and the panel that lists them, sets each up by a button, moves
-// on to the next, and asks for a credential rather than setting it up.
+// assembly says it or from a member who shares theirs; one they have otherwise offered again as the app says it; and
+// the panel that lists them, sets each up by a button or the rest at once, moves on to the next, and asks for a
+// credential rather than setting it up. Nothing here fetches: the one fetch source is only ever read from another's.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { app, database } from "catboat/app";
@@ -17,12 +18,14 @@ const routes = a.serve(s, remake);
 const server = Bun.serve({ port: 0, routes: { ...routes, ...s.routes }, websocket: s.websocket });
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
+const PEOPLE = { kind: "doc", doc: "members", into: "~/people" };
 const HARBOUR = {
   cells: {
     "harbour/max_wind": { json: 18, shared: ["*"], type: "application/json; shows=number" },
     "harbour/wind": { formula: "{./weather}?.current?.wind_speed_10m" },
     "harbour/notes": { json: "", optional: true },
     "sources/harbour-weather": { json: { ...WEATHER, credential: "weather" } },
+    "sources/people": { json: PEOPLE },
   },
   credentials: { weather: { host: "api.example.com", query: "key" } },
 };
@@ -32,6 +35,7 @@ const read = (me: number, doc: string) => {
   s.close(me, [doc]);
   return things.map((t) => ({ key: t.key, ...t.fields }) as Record<string, any>);
 };
+const need = (me: number, key: string) => read(me, "needs").find((n) => n.key === key)!;
 const no = (write: () => unknown) => {
   try {
     write();
@@ -42,6 +46,8 @@ const no = (write: () => unknown) => {
 };
 const use = (me: number, key: string, how: unknown) =>
   no(() => s.write(me, { doc: "needs", kind: "a-need", key, fields: { use: how } }));
+const cell = (me: number, key: string, fields: object | null) =>
+  s.write(me, { doc: "cells", kind: "a-cell", key, fields });
 /** Write an assembly and approve it once its trial has run, as the root does at their page. */
 async function live(code: Record<string, string>) {
   s.write(1, assembly(code));
@@ -54,13 +60,16 @@ type Shown = HTMLElement & { show(): void };
 let el: Shown;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   el.shadowRoot!.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+/** Each need's name and what can be done with it, as listed. */
 const listed = () =>
-  [...el.shadowRoot!.querySelectorAll("#needs li")].map((li) => [
-    li.querySelector("code")!.textContent,
-    [...li.querySelectorAll("button, .met")].map((b) => b.textContent),
-  ]);
+  Object.fromEntries(
+    [...el.shadowRoot!.querySelectorAll("#needs li")].map((li) => [
+      li.querySelector("code")!.textContent,
+      [...li.querySelectorAll("button, .met")].map((b) => b.textContent).join(", "),
+    ]),
+  );
 const button = (label: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-const focused = () => el.shadowRoot!.activeElement?.getAttribute("aria-label") ?? el.shadowRoot!.activeElement?.id;
+const focused = () => el.shadowRoot!.activeElement?.getAttribute("aria-label");
 
 beforeAll(async () => {
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Ben" } });
@@ -78,10 +87,10 @@ test("with nothing live that needs anything, the panel says so", async () => {
   el = document.querySelector<Shown>("the-needs")!;
   el.show();
   await until(() => !$("none").hidden, "nothing needed");
-  expect([$<HTMLDialogElement>("panel").open, listed()]).toEqual([true, []]);
+  expect([$<HTMLDialogElement>("panel").open, listed(), $("add").hidden]).toEqual([true, {}, true]);
 });
 
-test("each member's needs are what is live says, once each, by the first file to say it, and none is met", async () => {
+test("each member's needs are what is live says, once each, by the first file to say it: cells, sources, credentials", async () => {
   // a file that isn't JSON says nothing; one after the harbour's by name, saying a cell again, isn't the one listed
   await live({
     "harbour.needs.json": JSON.stringify(HARBOUR),
@@ -90,27 +99,32 @@ test("each member's needs are what is live says, once each, by the first file to
   db.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'broken.needs.json', '{')`);
   db.run(`insert into catboat_assembly_live (name, assembly) values ('broken.needs.json', 1)`);
   const needs = read(2, "needs");
-  expect(needs.map((n) => [n.key, n.what, n.file, n.optional, n.met])).toEqual([
-    ["sources/harbour-weather", "source", "harbour.needs.json", false, false],
-    ["harbour/max_wind", "cell", "harbour.needs.json", false, false],
-    ["harbour/notes", "cell", "harbour.needs.json", true, false],
-    ["harbour/wind", "cell", "harbour.needs.json", false, false],
-    ["credentials/weather", "credential", "harbour.needs.json", false, false],
+  expect(needs.map((n) => [n.key, n.what, n.file, n.optional, n.met, n.differs])).toEqual([
+    ["harbour/max_wind", "cell", "harbour.needs.json", false, false, false],
+    ["harbour/notes", "cell", "harbour.needs.json", true, false, false],
+    ["harbour/wind", "cell", "harbour.needs.json", false, false, false],
+    ["sources/harbour-weather", "source", "harbour.needs.json", false, false, false],
+    ["sources/people", "source", "harbour.needs.json", false, false, false],
+    ["credentials/weather", "credential", "harbour.needs.json", false, false, false],
   ]);
-  expect(needs[1]!.need).toEqual(HARBOUR.cells["harbour/max_wind"]);
+  expect(needs[0]!.need).toEqual(HARBOUR.cells["harbour/max_wind"]);
   // and an agent's compute reads no one's needs
   expect(db.query(`select count(*) n from doc_needs where who glob 'compute/*'`).get()).toEqual({ n: 0 });
 });
 
-test("a need is set up as it is said, or from a member who shares it; a credential is given in Credentials", () => {
+test("a need is set up as it is said, or from a member who shares it; one the need shares is each member's own", () => {
   expect(use(2, "credentials/weather", "mine")).toBe("a credential is given at your own page, in Credentials");
-  expect(use(2, "harbour/max_wind", 1)).toBe('use is "mine", or a member who shares harbour/max_wind with you');
-  expect(use(2, "harbour/max_wind", "Ben")).toBe('use is "mine", or a member who shares harbour/max_wind with you');
+  expect(use(2, "harbour/wind", "Ben")).toBe('use is "mine", or a member who shares harbour/wind with you');
   expect(use(2, "harbour/max_wind", "mine")).toBe("");
   expect(use(2, "harbour/max_wind", "mine")).toBe("harbour/max_wind is set up already");
-  // Ben's is shared with everyone, as the need says: Alice may use his
-  expect(read(1, "needs").find((n) => n.key === "harbour/max_wind")!.shared).toEqual([{ member: 2, name: "Ben" }]);
   expect(read(2, "cells").find((c) => c.key === "harbour/max_wind")).toMatchObject({ json: "18", shared: ["*"] });
+  // Ben's limit is shared with everyone, as the need says: it is his, and Alice is offered no one's in place of hers
+  expect(need(1, "harbour/max_wind").shared).toEqual([]);
+  expect(use(1, "harbour/max_wind", 2)).toBe('use is "mine", or a member who shares harbour/max_wind with you');
+  // Ben's wind, set up and shared by him, may be Alice's
+  expect(use(2, "harbour/wind", "mine")).toBe("");
+  cell(2, "harbour/wind", { shared: ["*"] });
+  expect(need(1, "harbour/wind").shared).toEqual([{ member: 2, name: "Ben" }]);
   // a source used from a member who shares the cell it feeds reads theirs, and runs none of its own
   s.write(2, {
     doc: "cells",
@@ -121,47 +135,97 @@ test("a need is set up as it is said, or from a member who shares it; a credenti
   const alice = read(1, "cells");
   expect(alice.find((c) => c.key === "harbour/weather")).toMatchObject({ formula: "{/2/harbour/weather}" });
   expect(alice.some((c) => c.key === "sources/harbour-weather")).toBe(false);
-  expect(read(1, "needs").find((n) => n.key === "sources/harbour-weather")!.met).toBe(true);
+  expect(need(1, "sources/harbour-weather")).toMatchObject({ met: true, differs: false });
+  expect(use(1, "sources/harbour-weather", "mine")).toBe("sources/harbour-weather is set up already");
 });
 
-test("the panel lists each need and how it can be set up, sets one up by a button, and moves on to the next", async () => {
+test("one a member has otherwise than the app says it is offered as the app says it, and only that changed", () => {
+  // Ben's wind formula, his own way; a value kept is his, never otherwise
+  cell(2, "harbour/wind", { formula: "{./weather}?.current?.wind_gusts_10m" });
+  cell(2, "harbour/max_wind", { json: "25" });
+  expect(need(2, "harbour/wind")).toMatchObject({ met: true, differs: true });
+  expect(need(2, "harbour/max_wind")).toMatchObject({ met: true, differs: false });
+  expect(use(2, "harbour/wind", 1)).toBe("harbour/wind is set up already");
+  expect(use(2, "harbour/wind", "mine")).toBe("");
+  expect(read(2, "cells").find((c) => c.key === "harbour/wind")).toMatchObject({
+    formula: HARBOUR.cells["harbour/wind"].formula,
+    shared: ["*"],
+  });
+  expect(need(2, "harbour/wind").differs).toBe(false);
+  // a source's entry, too, and a source made a formula
+  expect(use(2, "sources/people", "mine")).toBe("");
+  cell(2, "sources/people", { json: JSON.stringify({ ...PEOPLE, into: "~/folk" }) });
+  expect(need(2, "sources/people").differs).toBe(true);
+  expect(use(2, "sources/people", "mine")).toBe("");
+  expect(JSON.parse(read(2, "cells").find((c) => c.key === "sources/people")!.json)).toEqual(PEOPLE);
+  cell(2, "sources/people", { formula: "1" });
+  expect(need(2, "sources/people").differs).toBe(true);
+  expect(use(2, "sources/people", "mine")).toBe("");
+  expect(read(2, "cells").find((c) => c.key === "sources/people")!.formula).toBeNull();
+  // a cell made a value where the app says a formula is offered the formula again
+  cell(2, "harbour/wind", { formula: null, json: "3" });
+  expect(need(2, "harbour/wind").differs).toBe(true);
+});
+
+test("the panel lists each need and the ways it can be set up, sets one by a button, and moves on to the next", async () => {
   el.show();
-  await until(() => listed().length === 5, "listed");
-  expect(listed()).toEqual([
-    ["sources/harbour-weather", ["Set up"]],
-    ["harbour/max_wind", ["Use Ben's", "Set it up"]],
-    ["harbour/notes", ["Set it up"]],
-    ["harbour/wind", ["Set it up"]],
-    ["credentials/weather", ["Give it"]],
-  ]);
+  await until(() => Object.keys(listed()).length === 6, "listed");
+  expect(listed()).toEqual({
+    "harbour/max_wind": "Set it up",
+    "harbour/notes": "Set it up",
+    "harbour/wind": "Use Ben's, Set it up",
+    "sources/harbour-weather": "Set up",
+    "sources/people": "Set it up",
+    "credentials/weather": "Give it",
+  });
   const said = [...el.shadowRoot!.querySelectorAll("#needs li small")].map((s) => s.textContent);
   expect(said).toEqual([
-    "source",
-    "a fetch source, into harbour/weather",
     "cell",
     "= 18",
     "cell, optional",
     '= ""',
     "cell",
     "= {./weather}?.current?.wind_speed_10m",
+    "source",
+    "a fetch source, into harbour/weather",
+    "source",
+    "a doc source, into people",
     "credential",
     "for api.example.com, as the parameter key",
   ]);
-  button("Use Ben's: harbour/max_wind").click();
-  await until(() => listed()[1]![1]![0] === "Set up", "used");
-  expect(focused()).toBe("Set it up: harbour/notes");
-  expect(read(1, "cells").find((c) => c.key === "harbour/max_wind")).toMatchObject({
-    formula: "{/2/harbour/max_wind}",
-    json: "18",
-  });
-  button("Set it up: harbour/wind").click();
-  await until(() => listed()[3]![1]![0] === "Set up", "set up");
+  expect($("add").hidden).toBe(false);
+  button("Use Ben's: harbour/wind").click();
+  await until(() => listed()["harbour/wind"] === "Set up", "used");
+  expect(focused()).toBe("Set it up: sources/people");
+  expect(read(1, "cells").find((c) => c.key === "harbour/wind")).toMatchObject({ formula: "{/2/harbour/wind}" });
+  button("Set it up: sources/people").click();
+  await until(() => listed()["sources/people"] === "Set up", "set up");
   expect(focused()).toBe("Give it: credentials/weather");
-  // one set up elsewhere since the list was drawn is refused by the server, which says why under the list
-  db.run(`insert into catboat_cell (member, path, value, shared) values (1, 'harbour/notes', '""', '[]')`);
-  button("Set it up: harbour/notes").click();
+  // made otherwise, it is offered as the app says it, and taken
+  cell(1, "sources/people", { json: JSON.stringify({ ...PEOPLE, into: "~/folk" }) });
+  await until(() => listed()["sources/people"] === "Take the app's", "offered");
+  expect(el.shadowRoot!.querySelectorAll("#needs li small")[8]!.textContent).toBe("source, yours is otherwise");
+  button("Take the app's: sources/people").click();
+  await until(() => listed()["sources/people"] === "Set up", "taken");
+  expect(focused()).toBe("Give it: credentials/weather");
+});
+
+test("Set up the rest sets up each still to set up that isn't optional, in order; one refused stops it, and says why", async () => {
+  // set up elsewhere since the list was drawn: the server refuses it, and nothing after it is written
+  db.run(`insert into catboat_cell (member, path, value, shared) values (1, 'harbour/max_wind', '7', '[]')`);
+  $("add").click();
   await until(() => $("why").textContent, "refused");
-  expect($("why").textContent).toBe("harbour/notes is set up already");
+  expect($("why").textContent).toBe("harbour/max_wind is set up already");
+  expect(read(1, "cells").some((c) => c.key === "harbour/notes")).toBe(false);
+  // with it gone, the rest is set up: the optional one left to the member, and the credential theirs to give
+  cell(1, "harbour/max_wind", null);
+  cell(1, "harbour/wind", null);
+  await until(() => listed()["harbour/wind"] === "Use Ben's, Set it up", "gone");
+  $("add").click();
+  await until(() => listed()["harbour/wind"] === "Set up", "the rest");
+  expect(listed()).toMatchObject({ "harbour/max_wind": "Set up", "harbour/notes": "Set it up" });
+  expect([$("add").hidden, focused()]).toEqual([true, "Give it: credentials/weather"]);
+  expect(read(1, "cells").find((c) => c.key === "harbour/wind")!.formula).toBe(HARBOUR.cells["harbour/wind"].formula);
 });
 
 test("a credential is asked for, by its name, host and where it goes, never set up here", () => {
@@ -172,7 +236,7 @@ test("a credential is asked for, by its name, host and where it goes, never set 
   expect(read(1, "credentials")).toEqual([]);
   // a click that isn't on a button does nothing
   el.shadowRoot!.querySelector("#needs code")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  expect($("why").textContent).toBe("harbour/notes is set up already");
+  expect($("why").textContent).toBe("harbour/max_wind is set up already");
   // opened again, what was said is gone
   el.show();
   expect($("why").textContent).toBe("");

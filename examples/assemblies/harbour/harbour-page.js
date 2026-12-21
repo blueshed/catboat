@@ -1,104 +1,21 @@
 // The page at /harbour: do we sail? The wind at the harbour, what it has been and what it will be, who is aboard, and
-// the most wind each of them will sail in, worked out into one answer. Nothing of it is worked out here: the page
-// gives a member who has none of the harbour's cells their cells (`cells`, `catboat/compute`), the sources that bring
-// the wind and the crew in and the formulas over them, and then draws what the cells say, kept up as they change.
-// Whether I am aboard is the `crew` doc's; the most wind I will sail in is my `harbour/max_wind`, shared with everyone.
+// the most wind each of them will sail in, worked out into one answer. Nothing of it is worked out here: what the
+// harbour needs of each member's compute is `harbour.needs.json` (the sources that bring the wind and the crew in, and
+// the formulas over them), which each member sets up in Needs; the page draws what their cells say, kept up as they
+// change, and, while some aren't set up, says so and opens Needs. Whether I am aboard is the `crew` doc's; the most wind
+// I will sail in is my `harbour/max_wind`, shared with everyone.
 import { define } from "catboat/thing";
 
 import "./harbour-art.js";
 
-/** Where the harbour is, and what is asked of Open-Meteo there: the wind now, and each hour of two days. */
+/** Where the harbour is: the wind is asked of Open-Meteo there (`harbour.needs.json`). */
 const PLACE = "Cowes, on the Solent";
-const WEATHER =
-  "https://api.open-meteo.com/v1/forecast?latitude=50.76&longitude=-1.30" +
-  "&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&hourly=wind_speed_10m" +
-  "&wind_speed_unit=kn&timezone=auto&forecast_days=2";
-const NUMBER = "application/json; shows=number";
-/** The cells a member is given, in the order they read each other: each a value, a formula or a source, and what
- * the workings call it. A formula says what it gives while something it reads isn't there yet, never an error. */
-const CELLS = [
-  [
-    "sources/harbour-weather",
-    "source",
-    { json: { kind: "fetch", url: WEATHER, every: 600_000, into: "~/harbour/weather" } },
-  ],
-  ["sources/harbour-crew", "source", { json: { kind: "doc", doc: "crew", into: "~/harbour/crew" } }],
-  ["harbour/max_wind", "shared", { json: 18, shared: ["*"], type: NUMBER }],
-  [
-    "harbour/wind",
-    "formula",
-    {
-      formula:
-        "typeof {./weather}?.current?.wind_speed_10m === 'number' ? Math.round({./weather}.current.wind_speed_10m) : undefined",
-      type: NUMBER,
-    },
-  ],
-  [
-    "harbour/gusts",
-    "formula",
-    {
-      formula:
-        "typeof {./weather}?.current?.wind_gusts_10m === 'number' ? Math.round({./weather}.current.wind_gusts_10m) : undefined",
-      type: NUMBER,
-    },
-  ],
-  ["harbour/from", "formula", { formula: "{./weather}?.current?.wind_direction_10m", type: NUMBER }],
-  ["harbour/day", "formula", { formula: "{./weather}?.current?.is_day === 1" }],
-  [
-    "harbour/ahead",
-    "formula",
-    {
-      formula:
-        "{./weather}?.hourly ? (({ current, hourly }) => ((i) => hourly.time.slice(i, i + 24).map((t, n) => ({ at: t.slice(11, 16), " +
-        "kn: hourly.wind_speed_10m[i + n] })))(Math.max(0, hourly.time.findIndex((t) => t.slice(0, 13) === current.time.slice(0, 13)))))" +
-        "({./weather}) : []",
-    },
-  ],
-  [
-    "harbour/aboard",
-    "formula",
-    {
-      formula:
-        "({./crew} ?? []).filter((c) => c.fields.aboard).map((c) => ({ id: String(c.key), name: c.fields.name }))",
-    },
-  ],
-  ["harbour/limits", "formula", { formula: "{/*/harbour/max_wind}" }],
-  [
-    "harbour/cautious",
-    "formula",
-    {
-      formula:
-        "({./aboard} ?? []).filter((c) => typeof ({./limits} ?? {})[c.id] === 'number')" +
-        ".map((c) => ({ id: c.id, name: c.name, kn: {./limits}[c.id] }))" +
-        ".reduce((a, c) => (a === null || c.kn < a.kn ? c : a), null)",
-    },
-  ],
-  [
-    "harbour/verdict",
-    "formula",
-    {
-      formula:
-        "({./aboard} ?? []).length < 2 ? { go: false, why: 'Two are needed aboard, and ' + (({./aboard} ?? []).length ? 'only one is' : 'no one is') }" +
-        " : typeof {./wind} !== 'number' ? { go: null, why: 'Waiting for the wind' }" +
-        ' : !{./cautious} ? { go: null, why: "Waiting for the crew\'s limits" }' +
-        " : {./wind} > {./cautious}.kn ? { go: false, why: {./wind} + ' knots is over ' + {./cautious}.name + \"'s \" + {./cautious}.kn }" +
-        " : { go: true, why: {./wind} + ' knots, within ' + {./cautious}.name + \"'s \" + {./cautious}.kn }",
-    },
-  ],
-  [
-    "harbour/next",
-    "formula",
-    { formula: "{./cautious} ? (({./ahead} ?? []).slice(1).find((h) => h.kn <= {./cautious}.kn)?.at ?? null) : null" },
-  ],
-  // the bag's own cell, made first so it is drawn as a line in Compute: a source keeps the way of a cell it writes
-  ["harbour/winds", "kept", { json: [], type: "application/json; shows=line" }],
-  [
-    "sources/harbour-winds",
-    "source",
-    { json: { kind: "bag", from: "~/harbour/wind", keep: 48, into: "~/harbour/winds" } },
-  ],
-];
-/** The workings' parts, in order. */
+/** The harbour's needs, by the file that says them. */
+const FILE = "harbour.needs.json";
+/** The workings' parts, in order, and which a need is: a source; a cell shared with everyone; a formula; or a value
+ * kept (the bag's, made before its source, so a source keeps the way of the cell it writes and it draws as a line). */
+const group = ({ what, need }) =>
+  what === "source" ? "source" : need.shared ? "shared" : need.formula ? "formula" : "kept";
 const GROUPS = [
   ["source", "Sources: what the server runs for you, page open or not"],
   ["shared", "Yours, shared with everyone"],
@@ -109,10 +26,12 @@ const GROUPS = [
 const HTML = `<main class="harbour">
 <catboat-doc id="mine" doc="cells" hidden></catboat-doc>
 <catboat-doc id="crew" doc="crew" hidden></catboat-doc>
+<catboat-doc id="asked" doc="needs" hidden></catboat-doc>
 <header><h1>Do we sail?</h1><p class="place">${PLACE}</p></header>
 <harbour-scene id="scene"></harbour-scene>
 <section id="verdict" class="verdict" aria-live="polite"><p id="says" class="says">Listening for the wind…</p><p id="why" class="why"></p>
-  <p id="heard" class="heard"></p></section>
+  <p id="heard" class="heard"></p>
+  <p id="unset" class="unset" hidden><span id="unset-is"></span> <button type="button" id="set-up" hidden>Set them up</button></p></section>
 <section class="wind" aria-labelledby="wind-is"><h2 id="wind-is">The wind, before and ahead</h2>
   <svg id="chart" viewBox="0 0 640 200" role="img" aria-labelledby="chart-says"><title id="chart-says">The wind</title></svg>
   <p class="key"><span class="before" id="before-is">Heard, every ten minutes</span> <span class="ahead">Forecast, each hour</span> <span class="limit">The most the crew will sail in</span></p></section>
@@ -152,33 +71,30 @@ define(
       const cell = (name) => [...mine.children].find((c) => c.getAttribute("key") === name)?.dataset;
       const read = (name) => value(cell(`harbour/${name}`));
       const said = (no) => ($("said").textContent = no || "");
-      // a member who has never had the harbour is given its cells, once; one who has keeps what they made of it, a
-      // cell taken away staying away. The server says which: my `harbour/max_wind` is added first, and is refused
-      // where I have one (the doc can't say: it says it changed, empty, before the server has said what I have).
-      // That refusal is asked by an element of no page's, so it is answered to the page alone, not said on it
-      let given = false;
-      const add = ([name, , { json, formula, shared = [], type }], by = this) =>
-        mine.write(
-          "a-cell",
-          null,
-          { name, shared, ...(type ? { type } : {}), ...(formula ? { formula } : { json: JSON.stringify(json) }) },
-          by,
-        );
-      const give = async () => {
-        if (given) return;
-        given = true;
-        const first = CELLS.find(([name]) => name === "harbour/max_wind");
-        const no = await add(first, document.createElement("span"));
-        if (no) return void (no.startsWith("there is a cell called") || said(no));
-        // written together: one that is refused is said, and no other's answer says it away
-        for (const each of CELLS) if (each !== first) void add(each).then((no) => no && said(no));
-      };
-      const compute = document.getElementById("cells");
-      if (typeof compute?.show === "function") {
-        $("open-compute").hidden = false;
-        $("open-compute").addEventListener("click", () => compute.show());
+      // the harbour's needs, as my `needs` doc says them: each set up by me in Needs, never here
+      const needs = () =>
+        [...$("asked").children]
+          .map((n) => ({ ...n.dataset, key: n.getAttribute("key"), need: JSON.parse(n.dataset.need ?? "{}") }))
+          .filter((n) => n.file === FILE);
+      // the page's panels, where it has them: Compute, and Needs
+      for (const [button, id] of [
+        ["open-compute", "cells"],
+        ["set-up", "needs"],
+      ]) {
+        const panel = document.getElementById(id);
+        if (typeof panel?.show !== "function") continue;
+        $(button).hidden = false;
+        $(button).addEventListener("click", () => panel.show());
       }
       const draw = () => {
+        const asked = needs();
+        const unset = asked.filter((n) => n.met !== "true" && n.optional !== "true").length;
+        $("unset").hidden = unset === 0;
+        $("unset-is").textContent = !unset
+          ? ""
+          : unset === asked.length
+            ? "The harbour is worked out by cells of yours, not set up yet: in Needs, at your avatar."
+            : `${unset === 1 ? "One of the harbour's cells isn't" : `${unset} of the harbour's cells aren't`} set up yet: in Needs, at your avatar.`;
         const crew = [...crewDoc.children].map((c) => ({
           id: Number(c.getAttribute("key")),
           name: c.dataset.name ?? "",
@@ -195,7 +111,14 @@ define(
         // the answer, and why; and where the wind is heard from, and when
         $("verdict").dataset.go = go === null ? "" : String(go);
         const unheard = wind === undefined ? cell("sources/harbour-weather")?.error : undefined;
-        $("says").textContent = go === true ? "We sail" : go === false ? "Stay ashore" : "Listening for the wind…";
+        $("says").textContent =
+          go === true
+            ? "We sail"
+            : go === false
+              ? "Stay ashore"
+              : unset && !cell("harbour/verdict")
+                ? "Not set up yet"
+                : "Listening for the wind…";
         const next = read("next");
         $("why").textContent = unheard
           ? `The wind can't be heard: ${unheard}`
@@ -222,20 +145,24 @@ define(
         const max = value(cell("harbour/max_wind"));
         if (typeof max === "number" && document.activeElement !== $("limit")) $("limit").value = String(max);
         knots();
-        // the workings: each of the harbour's cells by its kind, what it is and what it holds now
+        // the workings: each of the harbour's cells by its kind, what it is and what it holds now, or that it isn't
+        // set up
         for (const body of $("rows").querySelectorAll("tbody")) body.remove();
         for (const [kind, title] of GROUPS) {
           const body = document.createElement("tbody");
           body.innerHTML = `<tr class="group"><th colspan="3"></th></tr>`;
           body.querySelector("th").textContent = title;
-          for (const [name] of CELLS.filter(([, k]) => k === kind)) {
-            const c = cell(name);
+          for (const { key } of asked.filter((n) => group(n) === kind)) {
+            const c = cell(key);
             const tr = document.createElement("tr");
             tr.innerHTML = '<th></th><td><code></code></td><td class="is"></td>';
-            tr.querySelector("th").textContent = name;
-            tr.querySelector("code").textContent = c?.formula ?? (kind === "source" ? short(value(c)) : "a value");
-            tr.querySelector(".is").textContent = c?.error ? c.error : kind === "source" ? "" : short(value(c));
+            tr.querySelector("th").textContent = key;
+            tr.querySelector("code").textContent = !c
+              ? "not set up"
+              : (c.formula ?? (kind === "source" ? short(value(c)) : "a value"));
+            tr.querySelector(".is").textContent = c?.error ? c.error : kind === "source" || !c ? "" : short(value(c));
             if (c?.error) tr.classList.add("error");
+            if (!c) tr.classList.add("unset");
             body.append(tr);
           }
           $("rows").append(body);
@@ -287,11 +214,7 @@ define(
         $("limit-is").textContent = `${$("limit").value} kn`;
         $("limit").setAttribute("aria-valuetext", `${$("limit").value} knots`);
       };
-      mine.addEventListener("changed", () => {
-        void give();
-        draw();
-      });
-      crewDoc.addEventListener("changed", draw);
+      for (const doc of [mine, crewDoc, $("asked")]) doc.addEventListener("changed", draw);
       $("aboard").addEventListener("change", async () => {
         const me = crewDoc.querySelector('[data-me="1"]');
         if (me)

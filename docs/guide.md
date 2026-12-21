@@ -499,9 +499,11 @@ its cell changes. `catboat/the-credentials` gives,
 changes, tries and forgets the member's credentials through the `credentials` doc, and `give()` opens its dialog
 alone, a credential's name, host and place filled in, for its value. `catboat/the-needs` lists what the live
 assemblies need of the member (the `needs` doc, below), each set up or with its ways to be: Set it up, Use Ben's,
-or, a credential, Give it, which asks the page by a `credential` event and is answered in Credentials. Set up from
-there, focus goes on to the next need still to set up. Each opens its doc inside itself, they share `src/panel.ts`,
-and blank opens them from the avatar's panel, as Compute, Credentials and Needs.
+or, a credential, Give it, which asks the page by a `credential` event and is answered in Credentials; one that differs
+offers Take the app's. Set up the rest sets up, in order, each still to set up that isn't optional or a credential,
+and stops at a refusal, saying it. Set up from there, focus goes on to the next need still to set up. Each opens its
+doc inside itself, they share `src/panel.ts`, and blank opens them from the avatar's panel, as Compute, Credentials and
+Needs.
 
 ## Assemblies: the building loop
 
@@ -534,13 +536,17 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
   What is live is each member's `needs` doc (`src/needs.sql`, made where the store has both compute and assemblies):
   an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`), once however many files say it
-  (the first by name is the one listed), with `what` it is, the `need` as said, whether it is `optional`, whether it
-  is `met` (the member has the cell, the source or the cell it feeds, or a credential by that name for that host), and
-  `shared`, the members who share that cell with them. Writing `{ "use": "mine" }` on one adds it to the member's
-  cells as said; `{ "use": 2 }` adds the cell as a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
-  feeds everyone who uses it. Each is added through `cells`, and held to its rules; a credential is refused there, as
-  it is the member's to give. Nothing is set up unasked. A page that wrote its cells itself still does, and a formula
-  changed by a later assembly doesn't yet reach those who set it up (todo 62).
+  (the first by name is the one listed), cells before sources and credentials last, with `what` it is, the `need` as
+  said, whether it is `optional`, whether it is `met` (the member has the cell or the source, or the cell a source
+  feeds reads another member's; or a credential by that name for that host), whether it `differs` (a formula, or a
+  source's entry, the member has otherwise than the need says it: a later assembly changed it, or they did; a value is
+  theirs, and never differs), and `shared`, the members who share that cell with them. A cell the need itself shares,
+  as everyone's limit is, is each member's own, and offers no one else's. Writing `{ "use": "mine" }` on one adds it to
+  the member's cells as said, or, on one that differs, makes its formula or entry what the need says and changes
+  nothing else; `{ "use": 2 }` adds the cell as a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
+  feeds everyone who uses it. Each is written through `cells`, and held to its rules; a credential is refused there,
+  as it is the member's to give. Nothing is set up, or changed, unasked. A page reads `needs` to say what isn't set up
+  yet and to open Needs, as the harbour's and the headcount's do; it writes none of its cells itself.
 - **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
   `doc_code`'s `sort`, so a doc asked for many pages at once is in that order too, and a sort order change updates the
   doc's `rev`. A style's sheet is rendered inside its `a-style`, so the sheets stand in the doc's order however its

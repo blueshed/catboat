@@ -1,0 +1,6 @@
+{
+  "cells": {
+    "guests": { "json": 0, "shared": ["*"] },
+    "total": { "formula": "Object.values({/*/guests}).reduce((a, n) => a + n, 0)" }
+  }
+}

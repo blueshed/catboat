@@ -1,0 +1,44 @@
+{
+  "cells": {
+    "harbour/max_wind": { "json": 18, "shared": ["*"], "type": "application/json; shows=number" },
+    "harbour/wind": {
+      "formula": "typeof {./weather}?.current?.wind_speed_10m === 'number' ? Math.round({./weather}.current.wind_speed_10m) : undefined",
+      "type": "application/json; shows=number"
+    },
+    "harbour/gusts": {
+      "formula": "typeof {./weather}?.current?.wind_gusts_10m === 'number' ? Math.round({./weather}.current.wind_gusts_10m) : undefined",
+      "type": "application/json; shows=number"
+    },
+    "harbour/from": { "formula": "{./weather}?.current?.wind_direction_10m", "type": "application/json; shows=number" },
+    "harbour/day": { "formula": "{./weather}?.current?.is_day === 1" },
+    "harbour/ahead": {
+      "formula": "{./weather}?.hourly ? (({ current, hourly }) => ((i) => hourly.time.slice(i, i + 24).map((t, n) => ({ at: t.slice(11, 16), kn: hourly.wind_speed_10m[i + n] })))(Math.max(0, hourly.time.findIndex((t) => t.slice(0, 13) === current.time.slice(0, 13)))))({./weather}) : []"
+    },
+    "harbour/aboard": {
+      "formula": "({./crew} ?? []).filter((c) => c.fields.aboard).map((c) => ({ id: String(c.key), name: c.fields.name }))"
+    },
+    "harbour/limits": { "formula": "{/*/harbour/max_wind}" },
+    "harbour/cautious": {
+      "formula": "({./aboard} ?? []).filter((c) => typeof ({./limits} ?? {})[c.id] === 'number').map((c) => ({ id: c.id, name: c.name, kn: {./limits}[c.id] })).reduce((a, c) => (a === null || c.kn < a.kn ? c : a), null)"
+    },
+    "harbour/verdict": {
+      "formula": "({./aboard} ?? []).length < 2 ? { go: false, why: 'Two are needed aboard, and ' + (({./aboard} ?? []).length ? 'only one is' : 'no one is') } : typeof {./wind} !== 'number' ? { go: null, why: 'Waiting for the wind' } : !{./cautious} ? { go: null, why: \"Waiting for the crew's limits\" } : {./wind} > {./cautious}.kn ? { go: false, why: {./wind} + ' knots is over ' + {./cautious}.name + \"'s \" + {./cautious}.kn } : { go: true, why: {./wind} + ' knots, within ' + {./cautious}.name + \"'s \" + {./cautious}.kn }"
+    },
+    "harbour/next": {
+      "formula": "{./cautious} ? (({./ahead} ?? []).slice(1).find((h) => h.kn <= {./cautious}.kn)?.at ?? null) : null"
+    },
+    "harbour/winds": { "json": [], "type": "application/json; shows=line" },
+    "sources/harbour-weather": {
+      "json": {
+        "kind": "fetch",
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=50.76&longitude=-1.30&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&hourly=wind_speed_10m&wind_speed_unit=kn&timezone=auto&forecast_days=2",
+        "every": 600000,
+        "into": "~/harbour/weather"
+      }
+    },
+    "sources/harbour-crew": { "json": { "kind": "doc", "doc": "crew", "into": "~/harbour/crew" } },
+    "sources/harbour-winds": {
+      "json": { "kind": "bag", "from": "~/harbour/wind", "keep": 48, "into": "~/harbour/winds" }
+    }
+  }
+}

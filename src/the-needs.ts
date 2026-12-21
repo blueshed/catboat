@@ -1,10 +1,12 @@
 // What the app's assemblies need of the member's compute, as one element a page places and opens (`show()`): a panel
 // of its own over the page, reading and writing the member's `needs` doc (`src/needs.sql`). Each need says what it is
 // and whether it is set up; one that isn't is set up as the assembly says it, or, a cell (or the cell a source feeds)
-// another member shares, used from theirs, each by a button and only then. A credential is given by the member, never
-// set up here: its button asks for it (a bubbling `credential` event, `{ name, host, header, query }`), and the page
-// opens Credentials with all but its value filled in (`the-credentials`, `give()`). Blank opens it from the avatar's
-// panel (`the-members`, `slot="mine"`).
+// another member shares, used from theirs, each by a button and only then; Set up the rest sets up, as the app says
+// them, those still to set up that aren't optional, in order. One the member has otherwise than the app now says it
+// (a later assembly changed its formula, or they did) is offered as the app says it, to take or leave. A credential is
+// given by the member, never set up here: its button asks for it (a bubbling `credential` event, `{ name, host, header,
+// query }`), and the page opens Credentials with all but its value filled in (`the-credentials`, `give()`). Blank opens
+// it from the avatar's panel (`the-members`, `slot="mine"`), and a page that needs some may open it too.
 //
 //   <the-needs id="needs"></the-needs>
 //   <button slot="mine" onclick="needs.show()">Needs</button>
@@ -24,7 +26,7 @@ li code { overflow-wrap: anywhere; }
   <ul id="needs"></ul>
   <p id="none" hidden>Nothing is needed of you.</p>
   <p id="why" role="status"></p>
-  <form method="dialog" class="answers"><button id="close">Close</button></form>
+  <form method="dialog" class="answers"><button type="button" id="add" class="does" hidden>Set up the rest</button><button id="close">Close</button></form>
 </div></dialog>`;
 
 /** A credential as a need says it: never its value. */
@@ -37,8 +39,11 @@ type Need = {
   need: Record<string, unknown>;
   optional: boolean;
   met: boolean;
+  differs: boolean;
   shared: { member: number; name: string }[];
 };
+/** A need still to set up from the rest: neither set up, optional, nor a credential, which is the member's to give. */
+const rest = (n: Need) => !n.met && !n.optional && n.what !== "credential";
 
 /** What a need is, in a line: a cell's value or formula, the cell a source feeds, where a credential goes. */
 function said({ what, need }: Need): string {
@@ -75,6 +80,18 @@ export class TheNeeds extends HTMLElement {
       this.#after = need.key;
       void this.#doc!.write("a-need", need.key, { use }, this).then((no) => (this.#$("why").textContent = no));
     });
+    this.#$("add").addEventListener("click", () => void this.#rest());
+  }
+
+  /** Set up each need still to set up, as the app says it, in order, one after another: one refused stops the rest,
+   * and says why. */
+  async #rest() {
+    const todo = [...this.#needs.values()].filter(rest);
+    this.#after = todo.at(-1)?.key;
+    for (const need of todo) {
+      const no = await this.#doc!.write("a-need", need.key, { use: "mine" }, this);
+      if (no) return void (this.#$("why").textContent = no);
+    }
   }
 
   /** Open the panel over the page, with what is needed of the member, kept up as it changes. */
@@ -97,13 +114,14 @@ export class TheNeeds extends HTMLElement {
   /** What is needed, as the doc has it now: each set up, or the ways it can be. */
   #list() {
     const needs = [...this.#doc!.children].map((el): Need => {
-      const { what, need, optional, met, shared } = (el as HTMLElement).dataset;
+      const { what, need, optional, met, differs, shared } = (el as HTMLElement).dataset;
       return {
         key: el.getAttribute("key")!,
         what: what as Need["what"],
         need: JSON.parse(need ?? "{}") as Need["need"],
         optional: optional === "true",
         met: met === "true",
+        differs: differs === "true",
         shared: JSON.parse(shared ?? "[]") as Need["shared"],
       };
     });
@@ -122,10 +140,11 @@ export class TheNeeds extends HTMLElement {
         what.innerHTML = `<code></code> <small></small><br /><small></small>`;
         const [name, kind, is] = what.querySelectorAll("code, small");
         name!.textContent = n.key;
-        kind!.textContent = `${n.what}${n.optional ? ", optional" : ""}`;
+        kind!.textContent = `${n.what}${n.optional ? ", optional" : ""}${n.differs ? ", yours is otherwise" : ""}`;
         is!.textContent = said(n);
         const ways = document.createElement("span");
-        if (n.met)
+        if (n.differs) ways.append(button(n.key, "mine", "Take the app's"));
+        else if (n.met)
           ways.append(Object.assign(document.createElement("span"), { className: "met", textContent: "Set up" }));
         else if (n.what === "credential") ways.append(button(n.key, "give", "Give it", true));
         else
@@ -138,9 +157,10 @@ export class TheNeeds extends HTMLElement {
       }),
     );
     this.#$("none").hidden = needs.length > 0;
+    this.#$("add").hidden = !needs.some(rest);
     // set up from here, its row is drawn again without the button that was focused: focus goes on to the next need
     // still to set up, after it and then from the top, or, with none, to Close
-    const at = needs.findIndex((n) => n.key === this.#after && n.met);
+    const at = needs.findIndex((n) => n.key === this.#after && n.met && !n.differs);
     if (at < 0) return;
     this.#after = undefined;
     const rows = [...this.#$("needs").children];

@@ -1,6 +1,7 @@
 // The headcount, written into the blank page through the door from its files (`examples/assemblies/headcount/`),
-// approved, and opened at /headcount in happy-dom against the real server: what the member brings, everyone's
-// together worked out by the member's own formula, and kept up again once its socket is back.
+// approved, and opened at /headcount in happy-dom against the real server: set up from Needs, as its needs file says;
+// what the member brings, everyone's together worked out by the member's own formula, and kept up again once its
+// socket is back.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,7 +36,6 @@ beforeAll(async () => {
   const html = await (await fetch(`${at}/headcount`, { headers: { cookie: "link=foo" } })).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
   await import("../../examples/blank/page.ts");
-  await until(() => total() === "0", "the headcount");
 });
 afterAll(async () => {
   await leave();
@@ -43,6 +43,18 @@ afterAll(async () => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+});
+
+test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {
+  await until(() => $("unset")?.hidden === false, "not set up");
+  expect([total(), $("set-up").hidden]).toEqual(["…", false]);
+  $("set-up").click();
+  const needs = $("needs").shadowRoot!;
+  expect(needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => !needs.querySelector<HTMLElement>("#add")!.hidden, "the rest to set up");
+  needs.querySelector<HTMLElement>("#add")!.click();
+  await until(() => total() === "0" && $("unset").hidden, "the headcount");
+  needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
 });
 
 test("what I bring is everyone's together, by a formula of my own", async () => {

@@ -1,7 +1,8 @@
 // The harbour, written into the blank page through the door from its files (`examples/assemblies/harbour/`),
 // approved, and opened at /harbour in happy-dom against the real server, its weather fetched from a net of the
-// test's own and fetched again as the test moves its clock: a member given their cells as they first open it, the
-// crew coming aboard, a limit lowered by its slider, and the wind rising, each worked out by the cells, not the page.
+// test's own and fetched again as the test moves its clock: a member who hasn't set up its cells told so and sent to
+// Needs, where its needs file sets them up; the crew coming aboard, a limit lowered by its slider, and the wind rising,
+// each worked out by the cells, not the page; and a cell taken away staying away, said.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +89,28 @@ afterAll(async () => {
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
-test("opened for the first time, I am given the harbour's cells, and with no one aboard we stay ashore", async () => {
+test("opened for the first time, it says my cells aren't set up, and opens Needs to set them up", async () => {
+  await until(() => document.querySelectorAll("#rows tr:not(.group)").length === 15, "the needs");
+  expect([says(), $("#unset").hidden, $("#unset-is").textContent, $("#set-up").hidden]).toEqual([
+    "Not set up yet",
+    false,
+    "The harbour is worked out by cells of yours, not set up yet: in Needs, at your avatar.",
+    false,
+  ]);
+  expect(document.querySelectorAll("#rows tr.unset")).toHaveLength(15);
+  expect(mine("harbour/max_wind")).toBeNull();
+  // Set them up opens Needs, where Set up the rest sets up each as the harbour says it, cells before sources
+  $("#set-up").click();
+  const needs = $("#needs").shadowRoot!;
+  expect(needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => !needs.querySelector<HTMLElement>("#add")!.hidden, "the rest to set up");
+  needs.querySelector<HTMLElement>("#add")!.click();
+  await until(() => $("#unset").hidden, "set up");
+  expect(needs.querySelector<HTMLElement>("#add")!.hidden).toBe(true);
+  needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
+});
+
+test("set up, with no one aboard, we stay ashore", async () => {
   await until(() => says() === "Stay ashore" && $("#scene .kn").textContent !== "No wind heard", "the answer");
   expect(why()).toBe("Two are needed aboard, and no one is.");
   expect(asked).toEqual(["api.open-meteo.com/v1/forecast"]);
@@ -134,8 +156,12 @@ test("the crew coming aboard, two of us, the wind under my limit: we sail", asyn
   $("#aboard").dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => why() === "Two are needed aboard, and only one is.", "me aboard");
   expect($("#scene .aboard .person.me")).not.toBeNull();
-  // Ben, on his own page: aboard, and he'll sail in more than I will
-  s.write(2, { doc: "cells", kind: "a-cell", fields: { name: "harbour/max_wind", json: "22", shared: ["*"] } });
+  // Ben, on his own page: his limit set up from Needs, aboard, and he'll sail in more than I will. Mine is mine
+  // alone: he isn't offered it in place of his own
+  expect(s.open(2, "needs").find((n) => n.key === "harbour/max_wind")!.fields!.shared).toEqual([]);
+  s.close(2, ["needs"]);
+  s.write(2, { doc: "needs", kind: "a-need", key: "harbour/max_wind", fields: { use: "mine" } });
+  s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "22" } });
   s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
   await until(() => says() === "We sail", "we sail");
   expect(why()).toBe("12 knots, within Peter's 18.");
@@ -177,13 +203,15 @@ test("at night the night is drawn; and the page opened again keeps what I made m
     run();
   }
   await until(() => $("#scene svg").classList.contains("night"), "night");
-  // a cell I took away stays away, and my limit stays mine: the page gives cells only to one who has none
+  // a cell I took away stays away, and my limit stays mine: the page sets nothing up, and says what isn't
   s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/next", fields: null });
   expect(mine("harbour/next")).toBeNull();
   const again = document.createElement("harbour-page");
   $("harbour-page").replaceWith(again);
   await until(() => says() === "Stay ashore", "the page again");
-  await Bun.sleep(50);
+  await until(() => !$("#unset").hidden, "what isn't set up");
+  expect($("#unset-is").textContent).toBe("One of the harbour's cells isn't set up yet: in Needs, at your avatar.");
+  expect(document.querySelectorAll("#rows tr.unset")).toHaveLength(1);
   expect(mine("harbour/next")).toBeNull();
   expect(JSON.parse(mine("harbour/max_wind")!.value!)).toBe(10);
 });

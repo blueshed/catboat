@@ -30,14 +30,15 @@ Bun.serve({ routes: { …, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) },
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
-Blank serves compute (`app(db, a.sql, { …, compute: true })`): each member's Compute and Credentials open from the
-avatar's panel, and their cells and credentials are docs, at the page and its MCP endpoint. An assembly's page opens
-`cells` as any doc (`src/assemblies.md`); Preview's copy works its formulas out as the app does. Two assemblies are
-kept as files that show it: `examples/assemblies/headcount/`, a total over what everyone shares, and
+Blank serves compute (`app(db, a.sql, { …, compute: true })`): each member's Compute, Credentials and Needs open from
+the avatar's panel, and their cells, credentials and needs are docs, at the page and its MCP endpoint. An assembly's
+page opens `cells` as any doc (`src/assemblies.md`); Preview's copy works its formulas out as the app does. Two
+assemblies are kept as files that show it: `examples/assemblies/headcount/`, a total over what everyone shares, and
 `examples/assemblies/harbour/`, whether a boat's crew sails, worked out from the real wind (a fetch source), what was
 heard (a bag), who is aboard (a doc source over its `crew` doc) and the most wind each will sail in (shared cells).
-Each page gives a member its cells the first time they open it, and then draws what they say. `blank(file, { compute:
-{ timers, net } })` runs its sources on a test's clock and net (`tests/blank/harbour.test.ts`).
+Each says its cells in a needs file (`harbour.needs.json`), which each member sets up in Needs at the avatar; the page
+says what isn't set up yet, opens Needs, and draws what the cells say. `blank(file, { compute: { timers, net } })`
+runs its sources on a test's clock and net (`tests/blank/harbour.test.ts`).
 
 ## Starting it, and its MCP endpoint
 

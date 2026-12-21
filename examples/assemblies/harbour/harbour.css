@@ -94,8 +94,17 @@ main.harbour .heard {
 main.harbour .heard:empty {
   display: none;
 }
+/* what of the harbour isn't set up yet, and the way to Needs, set up there */
+main.harbour .unset:not([hidden]) {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
 /* the socket lost: nothing here can be written until it's back, so what writes steps aside, as page.css's fields do */
-body:has(catboat-doc:state(lost)) :is(#me, #open-compute) {
+body:has(catboat-doc:state(lost)) :is(#me, #open-compute, #set-up) {
   opacity: 0.5;
   pointer-events: none;
 }
@@ -320,6 +329,10 @@ main.harbour .workings .is {
 main.harbour .workings .error .is {
   color: light-dark(#b3261e, #ff8a80);
 }
+main.harbour .workings .unset code {
+  font-style: italic;
+  opacity: 0.75;
+}
 main.harbour .workings .group th {
   padding-block-start: 0.9rem;
   font-size: 0.8rem;
@@ -327,7 +340,7 @@ main.harbour .workings .group th {
   letter-spacing: 0.04em;
   opacity: 0.75;
 }
-#open-compute {
+:is(#open-compute, #set-up) {
   min-block-size: 44px;
   padding: 0 1rem;
   border: 1px solid var(--line);
