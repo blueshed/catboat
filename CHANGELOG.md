@@ -6,6 +6,10 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **An app with a doc compute has too is refused before its store is changed (`src/compute.ts`, `src/app.ts`,
+  `docs/guide.md`, `tests/core/compute.test.ts`):** a blank app from 0.4.5 with a doc of its own called `cells`,
+  `credentials` or `needs` stopped as it started ("view doc_needs already exists"), after compute had made its tables,
+  so 0.4.5 couldn't open it either. It now says which doc to rename, and the store opens on 0.4.5 as it did.
 - **A post is answered by Claude's own API (`src/credentials.ts`, `src/compute.ts`, `src/shows.ts`, `docs/guide.md`,
   `src/door.md`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/shows.test.ts`,
   `todo.jsonl` 424, fixed):** a question in a cell was posted with a member's own key and answered in 3 s, well within

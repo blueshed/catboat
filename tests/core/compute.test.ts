@@ -342,6 +342,32 @@ test("a store with compute's first trial in it isn't brought forward, and keeps 
   expect(empty.query(`select 1 from sqlite_master where name = 'catboat_compute_snapshot'`).get()).toBeNull();
 });
 
+test("an app with a doc of its own that compute has too is refused before its store is changed, and starts once it's renamed", () => {
+  const db = database(":memory:");
+  db.run(`create table note (id integer primary key, words text)`);
+  const view = (name: string) =>
+    `create view if not exists "doc_${name}" (who, doc, kind, key, fields) as select a.who, '${name}', 'a-note', n.id,
+      json_object('words', n.words) from asks a, note n`;
+  const made = () => db.query(`select name from sqlite_master where name glob 'catboat_*' order by name`).all();
+  const before = made();
+  expect(() => app(db, view("cells"), { root: "alice", compute: true })).toThrow(
+    "the app has a doc of its own called cells, which compute has too, so compute wasn't started: the store opens as " +
+      "before on the catboat it ran on. Rename the app's doc (its view doc_cells) there, or start it with compute off",
+  );
+  expect(made()).toEqual(before);
+  // as SQL run against the store, a function: credentials clashes too; needs only where the store holds assemblies
+  expect(() => app(db, () => view("Credentials"), { compute: true })).toThrow("called credentials");
+  const needs = () => app(db, view("needs"), { root: "alice", compute: true });
+  const { s } = needs();
+  stops.push(() => s.drain());
+  expect(s.read(1, "needs")).toEqual([]);
+  db.run(`create table catboat_assembly_live (id integer)`);
+  expect(needs).toThrow("called needs");
+  // with compute off, the app is as it was
+  db.run(`drop table catboat_assembly_live`);
+  expect(app(db, view("cells"), { root: "alice" }).s.read(1, "cells")).toEqual([]);
+});
+
 test("a member taken away takes their compute, and what was shared with them", () => {
   const { s, db } = start();
   add(s, 1, { name: "x", json: "1", shared: [2, "*"] });

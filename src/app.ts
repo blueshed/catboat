@@ -10,7 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
-import { compute as makeCompute, type ComputeOptions, computeSql, computeTables } from "./compute.ts";
+import { clashes, compute as makeCompute, type ComputeOptions, computeSql, computeTables } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
@@ -143,6 +143,7 @@ export function app(
   }: AppOptions = {},
 ) {
   refuseLinkModeOnAccountStore(db, !!signIn);
+  if (compute) clashes(db, sql);
   if (compute) computeTables(db);
   const own = compute ? computeSql(sql) : sql;
   const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
@@ -213,6 +214,7 @@ export async function snapshotApp(
       refuseLinkModeOnAccountStore(db, !!signIn);
       prepare?.(db);
       if (files) fileTables(db);
+      if (compute) clashes(db, sql);
       if (compute) computeTables(db);
       const own = compute ? computeSql(sql) : sql;
       audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;

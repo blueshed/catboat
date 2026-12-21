@@ -21,6 +21,22 @@ import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { type Touched, touched } from "./touched.ts";
 
+/** Why an app's SQL can't have compute beside it, before anything is changed: a doc of the app's own that compute says too
+ * (`cells`, `credentials`, and where the store holds assemblies, `needs`), as an app made before compute may have. */
+export function clashes(db: Database, sql: string | ((on: Database) => string)) {
+  const own = typeof sql === "string" ? sql : sql(db);
+  const held = !!db.query(`select 1 from sqlite_master where name = 'catboat_assembly_live'`).get();
+  const named = /\bcreate\s+(?:temp(?:orary)?\s+)?view\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`[]?doc_(\w+)/gi;
+  const docs = new Set([...own.matchAll(named)].map((m) => m[1]!.toLowerCase()));
+  const doc = ["cells", "credentials", ...(held ? ["needs"] : [])].find((d) => docs.has(d));
+  if (doc)
+    throw new Error(
+      `the app has a doc of its own called ${doc}, which compute has too, so compute wasn't started: the ` +
+        `store opens as before on the catboat it ran on. Rename the app's doc (its view doc_${doc}) there, or start it ` +
+        `with compute off`,
+    );
+}
+
 /** Compute's tables, made once: each member's cells, what each formula reads, what a write has changed, and when each
  * source last set its cell. */
 export function computeTables(db: Database) {
