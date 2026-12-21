@@ -6,6 +6,8 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-21
+
 - **Review 081 mends and todo sweep (`feedback/081-3b4c65a.md`, `docs/create.md`, `README.md`, `.claude/skills/releasing-catboat/SKILL.md`, `blueshed/blank` `README.md`/`railway.md`, todos 247 and 322):**
   Aligned `docs/create.md`'s Railway URL with `blueshed/blank`'s preconfigured form link, updated `README.md` to name
   Google Cloud and Nibrun alongside Railway, corrected `releasing-catboat`'s _"three files"_ to _"four files"_,
