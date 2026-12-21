@@ -41,13 +41,14 @@ main.harbour .place {
 #scene {
   grid-area: scene;
   display: block;
+  position: relative;
   border-radius: 14px;
   overflow: hidden;
   box-shadow:
     0 1px 0 var(--line),
     0 8px 24px -12px rgb(0 0 0 / 0.35);
 }
-#scene svg {
+#scene svg.scene {
   display: block;
   inline-size: 100%;
   block-size: auto;
@@ -84,6 +85,20 @@ main.harbour .why {
   margin: 0;
   font-size: 1.05rem;
 }
+main.harbour .heard {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+main.harbour .heard:empty {
+  display: none;
+}
+/* the socket lost: nothing here can be written until it's back, so what writes steps aside, as page.css's fields do */
+body:has(catboat-doc:state(lost)) :is(#me, #open-compute) {
+  opacity: 0.5;
+  pointer-events: none;
+}
 
 /* the wind, before and ahead */
 main.harbour .wind {
@@ -101,7 +116,7 @@ main.harbour .wind {
 #chart text {
   font-size: 11px;
   fill: currentColor;
-  opacity: 0.65;
+  opacity: 0.8;
 }
 #chart .tick {
   text-anchor: end;
@@ -127,6 +142,11 @@ main.harbour .wind {
   fill: light-dark(#b3261e, #ff8a80);
   opacity: 1;
   font-weight: 600;
+  /* a halo of the page's own colour, so it reads where the wind's line crosses it */
+  stroke: Canvas;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 #chart .before,
 #chart .ahead {
@@ -201,11 +221,11 @@ main.harbour .crew {
   inline-size: 0.8rem;
   block-size: 0.8rem;
   border-radius: 50%;
-  background: hsl(var(--hue) 55% 52%);
+  background: var(--hue, currentColor);
 }
 #sailors .off .dot {
   background: transparent;
-  box-shadow: inset 0 0 0 2px hsl(var(--hue) 45% 52%);
+  box-shadow: inset 0 0 0 2px var(--hue, currentColor);
 }
 #sailors .where {
   font-size: 0.85rem;
@@ -278,8 +298,13 @@ main.harbour .workings table {
   table-layout: fixed;
   font-size: 0.85rem;
 }
-main.harbour .workings th {
+main.harbour .workings col.name {
   inline-size: 11rem;
+}
+main.harbour .workings col.is {
+  inline-size: 30%;
+}
+main.harbour .workings th {
   text-align: start;
   font-weight: 600;
 }
@@ -290,22 +315,70 @@ main.harbour .workings :is(th, td) {
   overflow-wrap: anywhere;
 }
 main.harbour .workings .is {
-  inline-size: 30%;
   font-variant-numeric: tabular-nums;
 }
 main.harbour .workings .error .is {
   color: light-dark(#b3261e, #ff8a80);
 }
+main.harbour .workings .group th {
+  padding-block-start: 0.9rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+#open-compute {
+  min-block-size: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
 @media (max-width: 44rem) {
-  /* the picture is drawn small on a phone: its wind card is drawn larger, to be read */
-  .scene .reading {
-    transform: translate(16px, 16px) scale(1.7);
-  }
-  main.harbour .workings th {
-    inline-size: 7.5rem;
-  }
-  main.harbour .workings td:not(.is) {
+  /* on a phone the picture is too small for names on the quay, and the crew, just below, says them; its wind card
+     is smaller, to leave the picture to be seen */
+  .scene .name {
     display: none;
+  }
+  harbour-scene .reading {
+    inset-block-start: 0.5rem;
+    inset-inline-start: 0.5rem;
+    gap: 0.4rem;
+    padding: 0.3rem 0.6rem 0.3rem 0.35rem;
+  }
+  harbour-scene .reading .kn {
+    font-size: 1.05rem;
+  }
+  harbour-scene .reading .gusts {
+    font-size: 0.72rem;
+  }
+  harbour-scene .compass {
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+  /* on a phone each cell is its name, then what it is, then what it holds, one under the other */
+  main.harbour .workings :is(table, tbody, tr, th, td) {
+    display: block;
+    inline-size: auto;
+  }
+  main.harbour .workings colgroup {
+    display: none;
+  }
+  main.harbour .workings tr:not(.group) {
+    padding-block: 0.35rem;
+    border-block-end: 1px solid var(--line);
+  }
+  main.harbour .workings tr:not(.group) :is(th, td) {
+    padding: 0.1rem 0;
+    border: 0;
+  }
+  main.harbour .workings tr:not(.group) .is::before {
+    content: "= ";
+    opacity: 0.6;
   }
 }
 
@@ -336,11 +409,14 @@ main.harbour .workings .error .is {
 .scene .sail-lit {
   stop-color: #fffaf0;
 }
-.scene .sun circle {
+.scene .sun .disc {
   fill: #ffd86b;
 }
-.scene .sun .halo {
-  fill: #fff2bf;
+.scene .shimmer path {
+  fill: none;
+  stroke: #fff6d6;
+  stroke-width: 2;
+  stroke-linecap: round;
   opacity: 0.35;
 }
 .scene .moon,
@@ -404,11 +480,16 @@ main.harbour .workings .error .is {
 .scene .buoy rect {
   fill: #2c2c2c;
 }
-.scene .buoy .line,
-.scene .warp {
+.scene .mooring {
   fill: none;
   stroke: #5a4632;
   stroke-width: 1.5;
+}
+.scene .tiller {
+  fill: none;
+  stroke: #8a5a2b;
+  stroke-width: 3.5;
+  stroke-linecap: round;
 }
 .scene .hull {
   fill: #fbfaf6;
@@ -449,6 +530,28 @@ main.harbour .workings .error .is {
   fill: none;
   stroke: #d6cbb0;
   stroke-width: 1;
+}
+/* the sail set to sail, or furled on the boom to stay ashore: the answer, in the boat itself */
+.scene :is(.set, .furled) {
+  transition: opacity 0.8s ease-in-out;
+}
+.scene .furled,
+.scene.stowed .set {
+  opacity: 0;
+}
+.scene.stowed .furled {
+  opacity: 1;
+}
+.scene .bundle {
+  fill: none;
+  stroke: #efe7d3;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+.scene .tie {
+  fill: none;
+  stroke: #6b5a40;
+  stroke-width: 1.5;
 }
 .scene .burgee {
   fill: #1d5fd1;
@@ -493,52 +596,83 @@ main.harbour .workings .error .is {
   stroke: #fff;
   stroke-width: 6;
 }
+/* each person in their member's colour, as their name is everywhere in the app (page.css's --hue) */
 .scene .person .body {
-  fill: hsl(var(--hue) 55% 46%);
+  fill: var(--hue, #5a6a7a);
 }
 .scene .person .head {
   fill: #f0c9a4;
-  stroke: hsl(var(--hue) 40% 30%);
+  stroke: color-mix(in srgb, var(--hue, #5a6a7a) 60%, #000);
   stroke-width: 1;
 }
 .scene .person.me .head {
   stroke-width: 2.5;
   stroke: #fff;
 }
-.scene .name {
+.scene .name rect {
+  fill: rgb(255 255 255 / 0.85);
+}
+.scene .name text {
   font-size: 12px;
   font-weight: 600;
   text-anchor: middle;
   fill: #26231f;
 }
-.scene .reading .card {
-  fill: rgb(255 255 255 / 0.82);
-}
-.scene .reading text {
-  fill: #13263a;
-}
-.scene .reading .kn {
-  font-size: 22px;
-  font-weight: 700;
-}
-.scene .reading .gusts {
+.scene .more {
   font-size: 13px;
+  font-weight: 700;
+  fill: #fff;
+  text-anchor: end;
+}
+/* the wind, on a card over the picture's corner, in the page's own sizes, so it reads at any width */
+harbour-scene .reading {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.85rem 0.45rem 0.5rem;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.85);
+  color: #13263a;
+  backdrop-filter: blur(4px);
+}
+harbour-scene .reading p {
+  display: grid;
+  margin: 0;
+  line-height: 1.2;
+}
+harbour-scene .reading .kn {
+  font-size: 1.3rem;
+}
+harbour-scene .reading .gusts {
+  font-size: 0.8rem;
   opacity: 0.8;
 }
-.scene .compass .ring {
+harbour-scene .reading .gusts:empty {
+  display: none;
+}
+harbour-scene .compass {
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
+}
+harbour-scene .compass .ring {
   fill: none;
-  stroke: #13263a;
+  stroke: currentColor;
   stroke-opacity: 0.35;
   stroke-width: 1.5;
 }
-.scene .compass .pt {
+harbour-scene .compass .pt {
   font-size: 9px;
   font-weight: 700;
   text-anchor: middle;
+  fill: currentColor;
   opacity: 0.7;
 }
-.scene .compass .needle {
+harbour-scene .compass .needle {
   fill: #1d5fd1;
+  transition: transform 1.2s ease-in-out;
 }
 
 /* the picture: night */
@@ -581,28 +715,37 @@ main.harbour .workings .error .is {
 .scene.night :is(.stone, .coping) {
   filter: brightness(0.55);
 }
-.scene.night .name {
+.scene.night .name rect {
+  fill: rgb(10 20 40 / 0.75);
+}
+.scene.night .name text {
   fill: #f3efe6;
 }
-.scene.night .sail {
+.scene.night :is(.sail, .bundle) {
   filter: brightness(0.8);
 }
-.scene.night .reading .card {
-  fill: rgb(10 20 40 / 0.7);
+.scene.night .shimmer path {
+  stroke: #eef0f6;
+  opacity: 0.55;
 }
-.scene.night .reading text {
-  fill: #eef2f8;
+harbour-scene:has(.scene.night) .reading {
+  background: rgb(10 20 40 / 0.75);
+  color: #eef2f8;
 }
-.scene.night .compass .ring {
-  stroke: #eef2f8;
+harbour-scene:has(.scene.night) .compass .needle {
+  fill: #8fb8ff;
 }
 
 /* the picture: where its parts turn, and the wind from the east */
 .scene :is(.heel, .boat, .row, .flag, .pennant, .burgee) {
   transform-box: view-box;
 }
+/* she leans about her bow, where she is moored, so the mooring stays made fast as she moves */
+.scene .boat {
+  transform-origin: 516px 318px;
+}
 .scene .heel {
-  transform-origin: 410px 330px;
+  transform-origin: 516px 318px;
   transform: rotate(var(--heel, 0deg));
   transition: transform 1.2s ease-in-out;
 }
@@ -623,14 +766,24 @@ main.harbour .workings .error .is {
 
 /* the picture: moving */
 @media (prefers-reduced-motion: no-preference) {
+  /* every row of waves and every cloud goes downwind, the nearer rows the faster; to the west, the other way */
   .scene .wave {
     animation: hb-roll var(--chop, 8s) linear infinite;
   }
-  .scene .row:nth-child(2n) .wave {
-    animation-direction: reverse;
+  .scene .row:nth-child(1) .wave {
+    animation-duration: calc(var(--chop, 8s) * 1.6);
+  }
+  .scene .row:nth-child(2) .wave {
+    animation-duration: calc(var(--chop, 8s) * 1.3);
+  }
+  .scene .row:nth-child(4) .wave {
+    animation-duration: calc(var(--chop, 8s) * 0.85);
   }
   .scene .cloud {
     animation: hb-drift var(--drift, 90s) linear infinite;
+  }
+  .scene.west :is(.wave, .cloud) {
+    animation-direction: reverse;
   }
   .scene .cloud:nth-child(2) {
     animation-delay: calc(var(--drift, 90s) * -0.35);

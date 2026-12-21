@@ -1,10 +1,11 @@
--- The harbour's crew: each member who is a person, by name, aboard or ashore, and which is me. Whether to sail is
+-- The harbour's crew: each member who is a person, by name, aboard or ashore, which is me, and their colour, in the
+-- order they joined. Whether to sail is
 -- worked out in each member's cells (`harbour-page.js`), which read this doc by a doc source.
 
-create view doc_crew (who, doc, kind, key, fields) as
+create view doc_crew (who, doc, kind, key, fields, sort) as
 select a.who, 'crew', 'a-sailor', m.id, json_object('name', m.name, 'aboard', coalesce(s.aboard, 0),
-    'me', m.id is a.member)
-  from asks a join member m left join sailor s on s.member = m.id
+    'me', m.id is a.member, 'colour', c.colour), m.id
+  from asks a join member m join catboat_member_colour c on c.member = m.id left join sailor s on s.member = m.id
   where not m.agent;
 
 -- aboard or ashore is my own to say, and an agent of mine says it for me

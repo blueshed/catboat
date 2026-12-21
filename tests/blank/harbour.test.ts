@@ -15,13 +15,14 @@ import { browser, enter, leave, until } from "../dom.ts";
 
 /** What Open-Meteo answers, with the wind as the test says: the next 48 hours fall from it by a knot an hour. */
 let blowing = { wind: 12, gusts: 18, from: 270 };
+let night = false;
 const weather = () => ({
   current: {
     time: "2026-12-21T09:30",
     wind_speed_10m: blowing.wind,
     wind_gusts_10m: blowing.gusts,
     wind_direction_10m: blowing.from,
-    is_day: 1,
+    is_day: night ? 0 : 1,
   },
   hourly: {
     time: Array.from(
@@ -95,10 +96,37 @@ test("opened for the first time, I am given the harbour's cells, and with no one
   expect($("#scene .kn").textContent).toBe("12 knots");
   expect($("#scene .gusts").textContent).toBe("gusts 18 · from W");
   expect($("#scene .flag").getAttribute("class")).toBe("flag stay");
+  // staying ashore, her sail is furled on the boom; by day, the night's sky isn't drawn
+  expect($("#scene svg").classList.contains("stowed")).toBe(true);
+  expect($("#scene svg").classList.contains("night")).toBe(false);
   expect([...document.querySelectorAll("#sailors .who")].map((w) => w.textContent)).toEqual(["Peter (you)", "Ben"]);
-  // every cell worked out, none in error
-  expect(document.querySelectorAll("#cells tr")).toHaveLength(14);
-  expect(document.querySelectorAll("#cells tr.error")).toHaveLength(0);
+  // each sailor in their member's colour, as everywhere in the app
+  expect([...document.querySelectorAll("#sailors li")].map((li) => (li as HTMLElement).dataset.colour)).toEqual([
+    "1",
+    "2",
+  ]);
+  expect($("#heard").textContent).toStartWith("From Open-Meteo, heard at ");
+  // the bag keeps the wind in the commit after the wind's own
+  await until(() => $("#before-is").textContent === "Heard, every ten minutes: one reading so far", "one reading");
+  // every cell worked out, by its kind, none in error
+  expect(document.querySelectorAll("#rows tr:not(.group)")).toHaveLength(15);
+  expect([...document.querySelectorAll("#rows .group")].map((g) => g.textContent?.split(":")[0])).toEqual([
+    "Sources",
+    "Yours, shared with everyone",
+    "Formulas",
+    "Kept by the bag",
+  ]);
+  // the bag's cell keeps the way it was made with, drawn as a line in Compute
+  expect(
+    db.query(`select type from catboat_cell where member = 1 and path = 'harbour/winds'`).get() as { type: string },
+  ).toEqual({ type: "application/json; shows=line" });
+  expect(document.querySelectorAll("#rows tr.error")).toHaveLength(0);
+});
+
+test("whether someone is aboard is theirs alone to say", () => {
+  expect(() => s.write(1, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } })).toThrow(
+    "only they say whether they are aboard",
+  );
 });
 
 test("the crew coming aboard, two of us, the wind under my limit: we sail", async () => {
@@ -110,9 +138,10 @@ test("the crew coming aboard, two of us, the wind under my limit: we sail", asyn
   s.write(2, { doc: "cells", kind: "a-cell", fields: { name: "harbour/max_wind", json: "22", shared: ["*"] } });
   s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
   await until(() => says() === "We sail", "we sail");
-  expect(why()).toBe("12 knots, under Peter's 18.");
+  expect(why()).toBe("12 knots, within Peter's 18.");
   expect($("#verdict").dataset.go).toBe("true");
   expect($("#scene .flag").getAttribute("class")).toBe("flag go");
+  expect($("#scene svg").classList.contains("stowed")).toBe(false);
   expect([...document.querySelectorAll("#sailors .kn")].map((k) => k.textContent)).toEqual(["18 kn", "22 kn"]);
 });
 
@@ -137,5 +166,24 @@ test("the wind rising, fetched again: what was heard is kept, and drawn before n
   expect(why()).toBe("24 knots is over Peter's 10. Fair again from 23:00.");
   // from the east, the boat heels, and the flag streams, the other way
   expect($("#scene svg").classList.contains("west")).toBe(true);
-  expect($("#chart .before").getAttribute("d")).toMatch(/^M\S+ \S+ L/);
+  // the page hears the bag's cell in its own commit: two readings, a line between them
+  await until(() => /^M\S+ \S+ L/.test($("#chart .before").getAttribute("d") ?? ""), "the line heard");
+});
+
+test("at night the night is drawn; and the page opened again keeps what I made mine", async () => {
+  night = true;
+  for (const run of [...due]) {
+    due.delete(run);
+    run();
+  }
+  await until(() => $("#scene svg").classList.contains("night"), "night");
+  // a cell I took away stays away, and my limit stays mine: the page gives cells only to one who has none
+  s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/next", fields: null });
+  expect(mine("harbour/next")).toBeNull();
+  const again = document.createElement("harbour-page");
+  $("harbour-page").replaceWith(again);
+  await until(() => says() === "Stay ashore", "the page again");
+  await Bun.sleep(50);
+  expect(mine("harbour/next")).toBeNull();
+  expect(JSON.parse(mine("harbour/max_wind")!.value!)).toBe(10);
 });

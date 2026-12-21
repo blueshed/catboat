@@ -6,6 +6,16 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **The harbour, mended by review 085 (`examples/assemblies/harbour/`, `tests/blank/harbour.test.ts`,
+  `feedback/085-e014d4a.md`):** its formulas say what they give before the first fetch, in whole knots, within the
+  limit at it, from the hour after this one, and wait for the crew's limits rather than taking 99; the verdict's `go` is
+  null while either isn't known. The sail furls on the boom to stay ashore; the boat leans a little about her bow, made
+  fast to one mooring; waves and clouds go downwind; the wind is a card over the picture in the page's sizes; the crew
+  are drawn and listed in their members' colours (`doc_crew` gives `colour`, and sorts by joining). The page says where
+  the wind is heard from and when, groups the workings by kind with a way into Compute, stacks them on a phone, gives
+  its numbers and the bag's cell their ways, and dims its controls while the socket is lost. A member is given the
+  harbour's fifteen cells once, the server saying whether they have `harbour/max_wind`, and one they took away stays
+  away. Findings 1–8 and 10–21 are mended, 6 in part; finding 9 is todo 62.
 - **The harbour: an assembly that shows what compute is for (`examples/assemblies/harbour/`,
   `tests/blank/harbour.test.ts`, `examples/blank/server.ts`, the `catboat` skill's blank reference,
   `compute-todo.jsonl` 62 open):** "Do we sail?" for a boat's crew. A fetch source brings the wind at Cowes from
