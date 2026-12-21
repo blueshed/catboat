@@ -33,7 +33,9 @@ Copy this, and tick each step as it passes:
 - [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a sign-in link
 ```
 
-An assembly grown from blank takes them as [Grown from blank](reference/blank.md) says.
+To show someone what an agent can build on a running page, [try blank with an agent](https://github.com/blueshed/blank#try-blank-with-an-agent).
+The Sunday supper example starts with one change for the owner to preview, then a second that keeps the choices
+people have made. Follow [Grown from blank](reference/blank.md) for the steps of an assembly.
 
 Run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
 passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).

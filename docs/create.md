@@ -54,7 +54,8 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 - `gcp/deploy.sh`, `gcp/setup.sh`, `gcp/Dockerfile`, `app.json`, `google.md`: Google Cloud Run deployment scripts and
   guide (container file kept under `gcp/` and built remotely via Cloud Build or `app.json`'s `prebuild` hook so
   Railway never switches off its `package.json` builder).
-- `README.md`: starting it, giving an agent the door, and getting in on Railway or Google Cloud.
+- `README.md`: starting it, giving an agent the door, and getting in on Railway, Google Cloud or
+  [Nibrun](https://github.com/blueshed/blank#on-nibrun).
 
 `"private": true` in [package.json](../package.json) only stops `npm publish`; it doesn't stop a GitHub install.
 
@@ -62,8 +63,11 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 
 The template repo is also a Railway template, published as `blank` at
 [railway.com/deploy/blank-template](https://railway.com/deploy/blank-template), with a **Deploy on Railway** button
-in the repo's README: one click makes a running blank, with a store of its own, in the visitor's own Railway
-account, with each secret made for whoever deploys it.
+in the repo's README. The button opens a preconfigured deployment in the visitor's Railway account.
+Railway generates the secrets and gives each new app its own store.
+
+For a trial from a terminal, see [Railway without an account](https://github.com/blueshed/blank#railway-without-an-account).
+That starts a temporary VM. The instructions below describe the published template.
 
 ### The template
 

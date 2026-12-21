@@ -6,6 +6,12 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- Link to blank's Nibrun button from Quick Start and include its archive and startup path in the
+  template release checklist so they move together.
+
+- Link the catboat skill to blank’s Sunday supper example and document the temporary Railway VM alongside
+  the account-based template. The release checklist keeps the VM commands on the same Bun version as blank.
+
 - **JavaScript called from SQL is deferred (`feedback/080-cf4c260.md`, `docs/deferred.md` S):**
   Review 080 read a proposed `js(source,input)` SQLite function against `cf4c260`. On snapshot Blank, a write through
   it can't find the function, its time limit makes its answer depend on load, and a store that calls it fails on a host

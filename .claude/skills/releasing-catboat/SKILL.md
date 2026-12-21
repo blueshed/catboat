@@ -72,7 +72,12 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 
 - `package.json`: `"version": "<n>"`, and `"catboat": "github:blueshed/catboat#v<n>"`.
 - `bun install`: `bun.lock` names the new tag's id.
-- `README.md`: the logo read at the tag (`catboat/v<n>/docs/artwork`, three times).
+- `README.md`: the logo read at the tag (`catboat/v<n>/docs/artwork`, three times). In the Nibrun button,
+  update both the archive tag (`v<n>.tar.gz`) and the extracted path (`catboat-<n>/examples/blank/main.ts`).
+  Check that the deploy form opens with both values and an empty `ROOT_TOKEN`. If the Bun version changes,
+  update its binary URL and the matching SHA-256 from Bun's release together.
+- If the Bun version changes, update the `npx` commands under “Railway without an account” in blank’s README
+  to match its `packageManager` and try them in a fresh directory.
 - `.env.example`: each setting docs/create.md lists for it, said as this repo's `.env.example` says it.
 - Walk it as a visitor, before it is pushed: a copy of its tracked files in a fresh folder in the scratchpad,
   `bun install --frozen-lockfile`, and docs/create.md's checklist: catboat at `<n>` and no `@happy-dom` in

@@ -24,7 +24,9 @@ https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
 
 ## Quick Start
 
-Requires [Bun](https://bun.sh) — nothing else to install or run.
+[Try blank on Nibrun](https://github.com/blueshed/blank#on-nibrun) in your browser.
+
+To run the shared-lists example locally, install [Bun](https://bun.sh).
 
 ```bash
 git clone https://github.com/blueshed/catboat
