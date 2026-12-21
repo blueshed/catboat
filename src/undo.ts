@@ -40,8 +40,9 @@ type Entry = {
   undone: number;
 };
 
-// a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`)
-const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members", "credentials"];
+// a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`); nor a
+// need set up, which is the cells it made, each taken away as any other
+const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members", "credentials", "needs"];
 
 const optionsByServer = new WeakMap<Catboat, UndoOptions>();
 const pendingDrops = new WeakMap<Catboat, Promise<unknown>>();
@@ -397,6 +398,8 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const said = w.patch
       ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
       : Object.keys(w.fields as Record<string, unknown>);
+    // a cell's value and its formula are one: a formula sets the value, so the value it had is kept with it
+    if (w.doc === "cells" && said.some((k) => k === "formula" || k === "json")) said.push("formula", "json");
     const named = (fields: string | null) =>
       said.includes(undefined)
         ? parseFields(fields)

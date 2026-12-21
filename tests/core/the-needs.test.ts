@@ -125,15 +125,25 @@ test("a need is set up as it is said, or from a member who shares it; one the ne
   expect(use(2, "harbour/wind", "mine")).toBe("");
   cell(2, "harbour/wind", { shared: ["*"] });
   expect(need(1, "harbour/wind").shared).toEqual([{ member: 2, name: "Ben" }]);
-  // a source used from a member who shares the cell it feeds reads theirs, and runs none of its own
+  // a source used from a member who shares the cell it feeds reads theirs, and runs none of its own; the cell Alice
+  // keeps there already reads Ben's, the way it shows kept
   s.write(2, {
     doc: "cells",
     kind: "a-cell",
     fields: { name: "harbour/weather", json: JSON.stringify({ current: { wind_speed_10m: 9 } }), shared: ["*"] },
   });
+  s.write(1, {
+    doc: "cells",
+    kind: "a-cell",
+    fields: { name: "harbour/weather", json: "{}", type: "application/json; shows=tree", shared: [] },
+  });
   expect(use(1, "sources/harbour-weather", 2)).toBe("");
   const alice = read(1, "cells");
-  expect(alice.find((c) => c.key === "harbour/weather")).toMatchObject({ formula: "{/2/harbour/weather}" });
+  expect(alice.find((c) => c.key === "harbour/weather")).toMatchObject({
+    formula: "{/2/harbour/weather}",
+    json: JSON.stringify({ current: { wind_speed_10m: 9 } }),
+    type: "application/json; shows=tree",
+  });
   expect(alice.some((c) => c.key === "sources/harbour-weather")).toBe(false);
   expect(need(1, "sources/harbour-weather")).toMatchObject({ met: true, differs: false });
   expect(use(1, "sources/harbour-weather", "mine")).toBe("sources/harbour-weather is set up already");

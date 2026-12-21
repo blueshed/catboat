@@ -12,6 +12,7 @@
 //
 // Each is held to what the member's own write of it is held to, so what an assembly needs can be set up as it says;
 // its trial says the first that can't, by its name (`needed`).
+import { absolute } from "./compute.ts";
 import { placed } from "./credentials.ts";
 import { check, type Json } from "./shinko/formula.ts";
 import { MAX_SOURCES, sourceOf } from "./sources.ts";
@@ -72,7 +73,8 @@ export function needed(text: string): Needs {
     if (formula !== undefined) {
       if (typeof formula !== "string") throw no(name, "formula is words, as {~/guests} * 2");
       try {
-        check(formula);
+        // as compute checks a member's: {~/…} is theirs, whoever they are
+        check(absolute(formula, 1));
       } catch (e) {
         throw no(name, `its formula: ${(e as Error).message}`);
       }
@@ -86,6 +88,8 @@ export function needed(text: string): Needs {
       throw no(name, 'shared is ["*"], everyone, or left out: a member is numbered by the store they are in');
     if (optional !== undefined && typeof optional !== "boolean") throw no(name, "optional is true or false");
     if (name.startsWith("sources/")) {
+      // a source is one under sources/, by its id: one below that is a cell, which no source runs
+      if (name.split("/").length !== 2) throw no(name, "a source is sources/<id>: its id is one word");
       if (formula !== undefined) throw no(name, "a source is a value, as { kind, …, into }");
       const source = sourceOf(json);
       if (typeof source === "string") throw no(name, source);

@@ -479,3 +479,12 @@ need without an interpreter.
 
 **When:** a real app, free to choose its own schema, meets rules that are demonstrably easier to write, understand
 and change correctly in JavaScript than in SQL.
+
+## T. Cells of the app's own (compute-todo 38)
+
+Every cell is a member's (`catboat_cell.member`): one shared with everyone (`shared: ["*"]`) is still under their name,
+and only they change it. An app-wide total or rate is kept so by a member, and an app's needs (`<app>.needs.json`) let
+each other member set theirs up to read it, by using that member's (`a-need`, `use`). Cells with no
+owner would need their own rule for who may write them, and their own place in undo and in the door's `cells` doc.
+
+**When:** an app's total or rate must outlive, or be beyond, every member who could keep it.

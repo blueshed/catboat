@@ -89,9 +89,18 @@ export function sourceOf(said: Json): Source | string {
         : "a fetch is { kind, url, every or at, into, credential? }";
     if (every !== undefined && (typeof every !== "number" || every < SECOND || every > DAY))
       return "every is milliseconds, 1000 (a second) to 86400000 (a day)";
-    if (at !== undefined && typeof at !== "string") return 'at is a schedule, as cron says it: "0 9 * * 1"';
+    if (at !== undefined) {
+      if (typeof at !== "string") return 'at is a schedule, as cron says it: "0 9 * * 1"';
+      // one that never comes is said now: five years from any day hold every date a schedule can name
+      try {
+        next(schedule(at), new Date(0));
+      } catch (e) {
+        return (e as Error).message;
+      }
+    }
     if (kind === "cron") return entry as Cron;
-    if (typeof url !== "string") return "url is an address, in words";
+    if (typeof url !== "string" || !/^https?:$/.test(URL.parse(url)?.protocol ?? ""))
+      return "url is an http or https address";
     if (credential !== undefined && typeof credential !== "string") return "credential is a credential's name";
     return entry as Fetch;
   }
@@ -107,6 +116,8 @@ export function sourceOf(said: Json): Source | string {
   }
   if (kind === "doc") {
     if (Object.keys(entry).length !== 3 || typeof entry.doc !== "string") return "a doc source is { kind, doc, into }";
+    // the cells are what its own cell is among: a formula reads them
+    if (/^cells(\/|$)/.test(entry.doc)) return "a doc source reads a doc of the app's: a formula reads cells";
     return entry as Doc;
   }
   return 'kind is "cron", "bag", "fetch" or "doc"';
@@ -189,11 +200,8 @@ export function sources(
     };
     const fails = (e: Error) => says(e.message);
 
-    if (source.kind === "cron") {
-      if (source.at !== undefined) schedule(source.at); // a schedule that never comes is said now
-      repeat(source, () => set(source.into, time(), TEXT).catch(fails));
-    } else if (source.kind === "fetch") {
-      if (source.at !== undefined) schedule(source.at);
+    if (source.kind === "cron") repeat(source, () => set(source.into, time(), TEXT).catch(fails));
+    else if (source.kind === "fetch") {
       if (!web) throw new Error("this server fetches nothing");
       // started again with the entry as it was, it waits out what is left of `every` since it last fetched, where its
       // cell still holds what it fetched then, set by no one since
@@ -212,9 +220,6 @@ export function sources(
       );
     } else if (source.kind === "doc") {
       if (!docs) throw new Error("this server reads no docs");
-      // the cells are what its own cell is among: a formula reads them
-      if (/^cells(\/|$)/.test(source.doc))
-        throw new Error("a doc source reads a doc of the app's: a formula reads cells");
       // what it has written is moved on once the write is kept: one refused is written again at the next commit
       let written: string | undefined;
       let writing: string | undefined;

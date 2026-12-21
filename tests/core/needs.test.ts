@@ -66,6 +66,9 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   expect(cell({ type: "text/plain" })).toBe("harbour/x: a cell is a value (json) or a formula");
   expect(cell({ formula: 2 })).toBe("harbour/x: formula is words, as {~/guests} * 2");
   expect(cell({ formula: "process.exit(" })).toStartWith("harbour/x: its formula: ");
+  // a formula reads the member's own cells as theirs, as one they write does
+  for (const formula of ["{~/guests} * 2", "((cost, rate) => cost * rate)({~/cost}, {~/rate})"])
+    expect(needed(JSON.stringify({ cells: { total: { formula } } })).cells.total).toEqual({ formula });
   expect(cell({ json: "x".repeat(1 << 20) })).toBe("harbour/x: a value is at most 1 MiB, as JSON");
   expect(cell({ json: 1, type: "" })).toBe("harbour/x: type is a media type, as text/plain");
   for (const shared of [[2], ["*", "*"], "*"])
@@ -77,6 +80,14 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   expect(cell({ formula: "1" }, "sources/s")).toBe("sources/s: a source is a value, as { kind, …, into }");
   expect(source({ kind: "fetch", url: "https://a.example.com", every: 1, into: "~/w" })).toBe(
     "sources/s: every is milliseconds, 1000 (a second) to 86400000 (a day)",
+  );
+  expect(cell({ json: WEATHER }, "sources/a/b")).toBe("sources/a/b: a source is sources/<id>: its id is one word");
+  expect(source({ kind: "cron", at: "0 0 31 2 *", into: "~/w" })).toBe("sources/s: the schedule never comes");
+  expect(source({ kind: "doc", doc: "cells/2", into: "~/w" })).toBe(
+    "sources/s: a doc source reads a doc of the app's: a formula reads cells",
+  );
+  expect(source({ kind: "fetch", url: "not-a-url", every: 60_000, into: "~/w" })).toBe(
+    "sources/s: url is an http or https address",
   );
   expect(source({ ...WEATHER, credential: "weather" })).toBe(
     "sources/s: it fetches with weather, which isn't needed: say it under credentials",

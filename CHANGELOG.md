@@ -6,6 +6,26 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Review 086's four serious findings mended, and the rest made todos (`feedback/086-bdb5b2d.md`, `src/needs.ts`,
+  `src/sources.ts`, `src/compute.ts`, `src/touched.ts`, `src/undo.ts`, `src/needs.sql`,
+  `examples/assemblies/harbour/harbour-page.js`, `docs/guide.md`, `tests/core/{needs,sources,compute,undo,the-needs}.test.ts`,
+  `tests/blank/harbour.test.ts`, `compute-todo.jsonl` 63–66 fixed, 67–73 open):** a needs file's formula may read the
+  member's own cells (`{~/…}`), checked as compute checks a member's; a source in one is `sources/<id>`, and a schedule
+  that never comes, a doc source of `cells` and a fetch of no http(s) address are said as the source is read, for a
+  member's own source too. A doc source's view reads a table made since the server started, or made again where another
+  was, as itself: compute's own `touched()` notes the store's tables again as its shape changes. Undo keeps a cell's
+  value with its formula, so a value made a formula is undone to what it was, and skips `needs`. Using another member's
+  cell for a need makes the one a member keeps read theirs, the way it shows kept, where it was refused; the harbour's
+  workings show a source so used as the cell it feeds.
+- **A formula is taught as a function, who approves in development is said, and app cells are deferred
+  (`docs/guide.md`, `src/door.md`, `src/assemblies.md`, `src/the-cells.ts`, `CLAUDE.md`, `docs/deferred.md` T,
+  `tests/core/compute.test.ts`, `tests/core/the-cells.test.ts`, `compute-todo.jsonl` 30, 37 and 38, fixed):** a formula
+  is written as a function of what it reads, called with them, as `((cost, rate) => cost * rate)({~/cost}, {~/rate})`,
+  so each is named once; the Compute panel offers it as its example, and the short form still works. CLAUDE.md says an
+  agent at the door never approves, and one developing catboat with Peter in his own session may, on a development
+  store. Cells of the app's own, beside each member's, wait for an app that needs one (deferred T).
+- **Compute is on main as it is (`compute-todo.jsonl` 36, fixed):** its work is written after review 080 and deferred
+  S, and takes no number of theirs: its reviews are 081–085, and its deferred letters stop at R.
 - **A fetch started again waits on its own last set, not anyone's (`src/compute.ts`, `src/compute.sql`,
   `src/sources.ts`, `src/members.ts`, `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`,
   `tests/core/sources.test.ts`, `compute-todo.jsonl` 52, fixed; review 083):** a server started again waited out a

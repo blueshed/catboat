@@ -3,9 +3,10 @@
 // Its front shows it: its name, its type and the way it shows, its formula if it has one, and its value drawn that way
 // (`show-<way>`, `src/shows.ts`), or why it has none, kept up as they change; and whether it is shared with everyone.
 // Edit turns the card over to its back, where it is changed: its type is chosen before it is written (text, number,
-// markdown, JSON, or a formula over other cells, as {~/price} * 2), and what is written is read as that type alone,
-// never guessed at, so a postcode kept as text stays text; the way it shows is chosen from those its type offers; and it
-// is shared with everyone or not, or removed, which a dialog asks first. Save or Cancel turns it back. Both its type and
+// markdown, JSON, or a formula, a function of other cells, as ((price) => price * 2)({~/price})), and what is written
+// is read as that type alone, never guessed at, so a postcode kept as text stays text; the way it shows is chosen from
+// those its type offers; and it is shared with everyone or not, or removed, which a dialog asks first. Save or Cancel
+// turns it back. Both its type and
 // its way are kept in its media type (`application/json; shows=money; currency=EUR`), so they go with it wherever it is
 // shared. Add a cell opens a new card on its back. Blank opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
 //
@@ -54,7 +55,7 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 </style>
 <dialog part="panel" aria-labelledby="title"><div>
   <h2 id="title">Compute</h2>
-  <p>Your cells: each a value, or a formula over other cells, as <code>{~/price} * 2</code>, shown the way you choose; Edit turns one over. One shared with everyone reaches every member, under your name; a source, a cell under <code>sources/</code>, brings in what a formula can't reach.</p>
+  <p>Your cells: each a value, or a formula, a function of other cells, as <code>((price) => price * 2)({~/price})</code>, shown the way you choose; Edit turns one over. One shared with everyone reaches every member, under your name; a source, a cell under <code>sources/</code>, brings in what a formula can't reach.</p>
   <ul id="cells"></ul>
   <p id="none" hidden>None yet.</p>
   <p id="why" role="status"></p>
@@ -119,8 +120,8 @@ const AS = {
   formula: {
     media: "application/json",
     is: "Formula",
-    hint: "(over other cells, as {~/guests} * 2)",
-    example: "{~/guests} * 2",
+    hint: "(a function of other cells, called with them)",
+    example: "((guests) => guests * 2)({~/guests})",
     ways: ["number", "money", "text", "markdown", "tree", "line"],
   },
 } satisfies Record<string, { media: string; is: string; hint: string; example: string; ways: Way[] }>;

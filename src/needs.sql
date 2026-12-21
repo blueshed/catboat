@@ -49,9 +49,10 @@ from asks a join named n
 where a.who not glob 'compute/*';
 
 -- A need is set up by the member, or their agent, one at a time and only when asked: `{ "use": "mine" }` adds the
--- cell, or the source, as the need says it; `{ "use": <member> }` adds the cell, or the cell the source feeds, as a
--- formula reading that member's, which they share with the member. One that `differs` is set up again by
--- `{ "use": "mine" }`: its formula, or its source's entry, made what the need says, and nothing else of it changed.
+-- cell, or the source, as the need says it; `{ "use": <member> }` makes the cell, or the cell the source feeds, a
+-- formula reading that member's, which they share with the member: the one the member keeps, or one added. One that
+-- `differs` is set up again by `{ "use": "mine" }`: its formula, or its source's entry, made what the need says, and
+-- nothing else of it changed.
 -- Each is written as the member's own write of it is (`doc_cells`), and held to its rules. A credential is given at
 -- the member's own page, in Credentials.
 create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
@@ -72,10 +73,17 @@ create trigger catboat_need_use instead of update on doc_needs when old.kind = '
       'json', (old.fields -> '$.need.json') || '', 'formula', old.fields ->> '$.need.formula',
       'type', old.fields ->> '$.need.type', 'shared', coalesce(old.fields -> '$.need.shared', json('[]')))
   where new.fields ->> 'use' = 'mine' and not old.fields ->> 'met';
+  -- the cell they keep already is made to read theirs, its type as it was; where they keep none, one is added
+  update doc_cells set fields = json_patch(fields,
+      json_object('formula', '{/' || (new.fields ->> 'use') || '/' || key || '}'))
+    where who = new.who and doc = 'cells' and kind = 'a-cell' and new.fields ->> 'use' is not 'mine'
+      and key = iif(old.fields ->> 'what' = 'source', substr(old.fields ->> '$.need.json.into', 3), old.key);
   insert into doc_cells (who, doc, kind, fields)
   select new.who, 'cells', 'a-cell', json_object('name', cell,
       'formula', '{/' || (new.fields ->> 'use') || '/' || cell || '}', 'type', old.fields ->> '$.need.type',
       'shared', json('[]'))
   from (select iif(old.fields ->> 'what' = 'source', substr(old.fields ->> '$.need.json.into', 3), old.key) cell)
-  where new.fields ->> 'use' is not 'mine';
+  where new.fields ->> 'use' is not 'mine'
+    and not exists (select 1 from catboat_cell where member = (select member from asks where who = new.who)
+      and path = cell);
 end;

@@ -171,6 +171,9 @@ export function touched(db: Database, watch = true) {
 
   /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
   function partsOf(view: string): Part[] {
+    // one that doesn't watch is drained by no write: its tables are noted again here, as the shape changes, so a table
+    // made since, or made again on another's page, is read as itself
+    if (!watch && version() !== shape) note();
     // a view made since the shape was last noted is worked out now, and again once it is noted
     if (version() !== at) {
       views.clear();

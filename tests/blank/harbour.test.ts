@@ -215,3 +215,21 @@ test("at night the night is drawn; and the page opened again keeps what I made m
   expect(mine("harbour/next")).toBeNull();
   expect(JSON.parse(mine("harbour/max_wind")!.value!)).toBe(10);
 });
+
+test("the weather heard from Ben's in place of my own: the cell I keep reads his, and the workings say so", async () => {
+  // Ben shares what his source hears; I take mine away, and use his where I keep the weather already
+  s.write(2, {
+    doc: "cells",
+    kind: "a-cell",
+    fields: { name: "harbour/weather", json: mine("harbour/weather")!.value, shared: ["*"] },
+  });
+  s.write(1, { doc: "cells", kind: "a-cell", key: "sources/harbour-weather", fields: null });
+  s.write(1, { doc: "needs", kind: "a-need", key: "sources/harbour-weather", fields: { use: 2 } });
+  expect(db.query(`select formula from catboat_cell where member = 1 and path = 'harbour/weather'`).get()).toEqual({
+    formula: "{/2/harbour/weather}",
+  });
+  const row = (key: string) =>
+    [...document.querySelectorAll("#rows tr")].find((tr) => tr.querySelector("th")?.textContent === key);
+  await until(() => row("sources/harbour-weather")?.querySelector("code")?.textContent === "{/2/harbour/weather}");
+  expect(row("sources/harbour-weather")!.classList.contains("unset")).toBe(false);
+});

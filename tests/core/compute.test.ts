@@ -60,6 +60,12 @@ test("two members share a formula, and one's change reaches the other's in the s
   expect(add(s, 1, { name: "invites", json: JSON.stringify(["Dan", "Eve", "Fran"]), shared: [2] })).toBe("");
   expect(add(s, 2, { name: "headcount", formula: "{/1/invites}.length", shared: [1] })).toBe("");
   expect(cells(s, 2)).toEqual({ headcount: 3 });
+  // a formula written as a function of what it reads, called with them, each named once
+  add(s, 2, { name: "rate", json: "1.5" });
+  add(s, 2, { name: "cost", formula: "((invites, rate) => invites.length * rate)({/1/invites}, {~/rate})" });
+  expect(cells(s, 2).cost).toBe(4.5);
+  edit(s, 2, "cost", null);
+  edit(s, 2, "rate", null);
   // one write, and what reads it with it: Alice's cost reads Brenda's headcount, which reads Alice's invites
   add(s, 1, { name: "cost", formula: "{/2/headcount} * 50" });
   edit(s, 1, "invites", { json: JSON.stringify(["Dan", "Eve", "Fran", "Gus"]) });
@@ -783,6 +789,15 @@ test("a member's cells are undone and redone as they were, and another's cell of
   expect(fields(1, "guests")).toMatchObject({ json: "5", shared: ["*"] });
   expect([step(1, "redo"), step(1, "redo"), cells(s, 1)]).toEqual(["", "", {}]);
   expect([step(1, "undo"), cells(s, 1).guests]).toEqual(["", 5]);
+  // a value made a formula, as the panel says it (the formula alone): undone, it is the value it was; redone, the formula
+  add(s, 1, { name: "seats", json: "42" });
+  expect(edit(s, 1, "seats", { formula: "1 + 1" })).toBe("");
+  expect(cells(s, 1).seats).toBe(2);
+  expect([step(1, "undo"), cells(s, 1).seats, fields(1, "seats")?.formula]).toEqual(["", 42, null]);
+  expect([step(1, "redo"), cells(s, 1).seats, fields(1, "seats")?.formula]).toEqual(["", 2, "1 + 1"]);
+  // and a formula made a value comes back a formula
+  expect(edit(s, 1, "seats", { formula: null, json: "7" })).toBe("");
+  expect([step(1, "undo"), cells(s, 1).seats, fields(1, "seats")?.formula]).toEqual(["", 2, "1 + 1"]);
 });
 
 test("a doc source reads the doc as an agent of its member may, and again when a write changes it", async () => {
@@ -831,6 +846,41 @@ test("a doc source reads its doc again only when a commit writes what its view r
   await s.store.mutate((on) => on.run(`insert into note (text) values ('eggs')`));
   for (let i = 0; i < 100 && cells(s, 1).notes.length < 2; i++) await Bun.sleep(5);
   expect([reads.length, cells(s, 1).notes.length]).toEqual([2, 2]);
+});
+
+test("a doc source reads a table made since the server started as itself, and one made again in another's place", async () => {
+  const { s, db } = start();
+  const reads: string[] = [];
+  const read = s.read.bind(s);
+  s.read = (who: string | number, doc: string) => (doc === "notes" && reads.push(String(who)), read(who, doc));
+  // a doc source runs before the table it will read is made
+  add(s, 1, { name: "sources/members", json: JSON.stringify({ kind: "doc", doc: "members", into: "~/members" }) });
+  for (let i = 0; i < 100 && !cells(s, 1).members; i++) await Bun.sleep(5);
+  const notes = (table: string) =>
+    db.run(`drop view if exists doc_notes; create view doc_notes (who, doc, kind, key, fields) as
+      select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, ${table} n`);
+  db.run(`create table note (id integer primary key, text text); insert into note (text) values ('milk')`);
+  notes("note");
+  add(s, 1, { name: "sources/notes", json: JSON.stringify({ kind: "doc", doc: "notes", into: "~/notes" }) });
+  for (let i = 0; i < 100 && !cells(s, 1).notes; i++) await Bun.sleep(5);
+  // what it doesn't read is heard, and its doc isn't read again
+  for (const n of [1, 2, 3]) add(s, 1, { name: `n${n}`, json: String(n) });
+  await Bun.sleep(30);
+  expect(reads).toEqual(["compute/1"]);
+  // the table dropped and another made where it was: the new one's changes are heard as its own
+  const root = (name: string) =>
+    db.query<{ rootpage: number }, [string]>(`select rootpage from sqlite_master where name = ?`).get(name)!.rootpage;
+  const was = root("note");
+  db.run(`drop table note; create table jotting (id integer primary key, text text)`);
+  expect(root("jotting")).toBe(was);
+  notes("jotting");
+  await s.store.mutate((on) => on.run(`insert into jotting (text) values ('eggs')`));
+  const said = () => cells(s, 1).notes.map((n: { fields: { text: string } }) => n.fields.text);
+  for (let i = 0; i < 100 && said()[0] !== "eggs"; i++) await Bun.sleep(5);
+  expect(said()).toEqual(["eggs"]);
+  await s.store.mutate((on) => on.run(`update jotting set text = 'bread'`));
+  for (let i = 0; i < 100 && said()[0] !== "bread"; i++) await Bun.sleep(5);
+  expect(said()).toEqual(["bread"]);
 });
 
 test("a store whose lease another instance holds is read no more: its compute stops", async () => {

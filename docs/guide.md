@@ -432,8 +432,11 @@ A formula is shinko's language (`src/shinko/formula.ts`, copied from blueshed/sh
 names, in braces, and reaches no clock, network or host, so a member writes one with no approval. `{~/guests}` is one's
 own cell, `{/2/guests}` member 2's where they share it, `{/*/guests}` everyone's who does, as `{ "2": 3, … }`, and
 `{./b}` or `{../b}` beside it. A path with no cell reads the cells below it as an object, or into what a cell above it
-holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
-says why (`error`).
+holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula is
+written as a function of what it reads, called with them, so each is named once and its result is what it gives:
+`((cost, rate) => cost * rate)({~/cost}, {~/rate})`, its cell's type saying what that result is; a short one may say
+the cells in place, as `{~/guests} * 2`. A formula that can't be read is refused, with the write; one that fails as it
+runs keeps its last value and says why (`error`).
 
 **Worked out in the write.** Each cell a write changes, however it is changed, is marked (`catboat_cell_dirty`) where
 what a formula reads of it changes (its value, or who may read it), its own formula, or where it is; its type, error or
@@ -549,9 +552,10 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   theirs, and never differs), and `shared`, the members who share that cell with them. A cell the need itself shares,
   as everyone's limit is, is each member's own, and offers no one else's. Writing `{ "use": "mine" }` on one adds it to
   the member's cells as said, or, on one that differs, makes its formula or entry what the need says and changes
-  nothing else; `{ "use": 2 }` adds the cell as a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
-  feeds everyone who uses it. Each is written through `cells`, and held to its rules; a credential is refused there,
-  as it is the member's to give. Nothing is set up, or changed, unasked. A page reads `needs` to say what isn't set up
+  nothing else; `{ "use": 2 }` makes the cell a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
+  feeds everyone who uses it: one the member keeps already reads theirs, the way it shows kept, and one they don't is
+  added. Each is written through `cells`, and held to its rules; a credential is refused there, as it is the member's
+  to give. Nothing is set up, or changed, unasked. A page reads `needs` to say what isn't set up
   yet and to open Needs, as the harbour's and the headcount's do; it writes none of its cells itself.
 - **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
   `doc_code`'s `sort`, so a doc asked for many pages at once is in that order too, and a sort order change updates the
@@ -740,9 +744,10 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
 ```
 
 - **Capture:** Records reversible `add`, `edit`, and `remove` writes whose doc view has a matching `instead of` trigger
-  to reverse them (skipping `undo`, `trail`, `assemblies`, `code`, `members`, plus any `skip` roots). An `edit`'s
-  patches hold the fields the write named, so a field the doc's triggers set from them (a cell's `at`, a formula's
-  result) is set again on replay and refuses no redo. A committed `remove` spends each step, of any member, whose row
+  to reverse them (skipping `undo`, `trail`, `assemblies`, `code`, `members`, `credentials` and `needs`, plus any
+  `skip` roots). An `edit`'s patches hold the fields the write named, so a field the doc's triggers set from them (a
+  cell's `at`) is set again on replay and refuses no redo; a cell's `json` and `formula` are held together, as a
+  formula sets the value, so a value made a formula is undone to the value it was. A committed `remove` spends each step, of any member, whose row
   that member reads no more, so in a doc of each member's own rows, as `cells`, another's of the same key is kept; a
   removed row is added again from its fields, which say whatever its add needs (a cell's `name`). Removing a member or
   agent link deletes their ledger rows. Preview's copy attaches compute before undo, as the app does.

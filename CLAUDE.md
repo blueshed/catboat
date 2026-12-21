@@ -55,8 +55,10 @@ nothing else, in JavaScript, and say what the repository holds as its.
   live, checks every one. A step turns it off, and a change to a store's shape is started on a copy
   of an old store, as strict as Linux, before it goes live.
 - **A change to a running app is an assembly** (`docs/spec.md`) written
-  through its door (`add_thing` on `assemblies`), tried on a copy of the store. Only a person approves it; an
-  agent never does, and never clicks Approve for them.
+  through its door (`add_thing` on `assemblies`), tried on a copy of the store. Only a person approves it: an
+  agent whose only way in is the door never does, and never clicks Approve for them. An agent developing catboat with
+  Peter, in his own session, acts as him, and may approve on a development store (`:memory:`, or a copy), never on a
+  live one.
 - **A page asks in a `<dialog>`** of its own, never by the browser's `confirm`, `alert` or `prompt`:
   those aren't shown everywhere (a WebView, a browser pane), and there they answer no, unseen. A test
   holds `src/` and `examples/` to it.

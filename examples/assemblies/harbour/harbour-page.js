@@ -152,8 +152,9 @@ define(
           const body = document.createElement("tbody");
           body.innerHTML = `<tr class="group"><th colspan="3"></th></tr>`;
           body.querySelector("th").textContent = title;
-          for (const { key } of asked.filter((n) => group(n) === kind)) {
-            const c = cell(key);
+          for (const { key, met, need } of asked.filter((n) => group(n) === kind)) {
+            // a source read from another member's is the cell it feeds, reading theirs
+            const c = cell(key) ?? (kind === "source" && met === "true" ? cell(need.json.into.slice(2)) : undefined);
             const tr = document.createElement("tr");
             tr.innerHTML = '<th></th><td><code></code></td><td class="is"></td>';
             tr.querySelector("th").textContent = key;

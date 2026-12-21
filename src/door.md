@@ -65,10 +65,11 @@ another member shares with them, values alone. Read them with `read_doc`; add on
 `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
 `{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each member's
 together. A path reads a cell, or the cells below it as an object (`{/2/cart}` for `cart/eggs` and `cart/milk`), or
-into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{/*/…}` reads each member's so. It
-reaches no clock, network or host. One that can't be read is refused; one that can't be worked out says
-why in its `error`, and formulas that read each other round about say so and keep their values. What reads a cell
-changes with it, in the same write.
+into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{/*/…}` reads each member's so. Write
+one as a function of what it reads, called with them: `((cost, rate) => cost * rate)({~/cost}, {~/rate})` names each
+once, and its result is the cell's value. It reaches no clock, network or host. One that can't be read is refused;
+one that can't be worked out says why in its `error`, and formulas that read each other round about say so and keep
+their values. What reads a cell changes with it, in the same write.
 
 A cell's `type` says what it is and how it shows, as a media type. `text/plain` is words, `text/markdown` markdown,
 and `application/json` a number, a list or an object; `shows=` is the way the member's page draws it: `text`,

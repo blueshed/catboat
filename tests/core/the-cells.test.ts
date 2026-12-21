@@ -127,7 +127,10 @@ test("opened, it lists none; Add a cell turns a new card to its back, and each s
   await until(() => listed().length === 1, "the value");
   $("add").click();
   save({ name: "seats", as: "formula", what: "{~/guests} * 2" });
-  expect([$("what-is").textContent, $<HTMLTextAreaElement>("what").placeholder]).toEqual(["Formula", "{~/guests} * 2"]);
+  expect([$("what-is").textContent, $<HTMLTextAreaElement>("what").placeholder]).toEqual([
+    "Formula",
+    "((guests) => guests * 2)({~/guests})",
+  ]);
   await until(() => listed().length === 2, "the formula");
   expect(listed()).toEqual([
     ["guests", "number, shown as number", "3"],

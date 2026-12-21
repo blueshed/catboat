@@ -82,7 +82,7 @@ function resolve(owner: number, at: string, ref: string): { member: number | "*"
 }
 
 /** A formula of `owner`'s with each `{~/x}` written as theirs, `{/<owner>/x}`, as shinko's language reads it. */
-function absolute(formula: string, owner: number) {
+export function absolute(formula: string, owner: number) {
   let out = "";
   let at = 0;
   for (const { ref, start, end } of refs(formula, true))

@@ -726,6 +726,11 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
       select a.who, 'items', 'an-item', i.id,
         case when i.note is null then json_object('text', i.text) else json_object('text', i.text, 'note', i.note) end
       from asks a join item i on i.hidden = 0;
+    create view doc_needs (who, doc, kind, key, fields) as
+      select a.who, 'needs', 'a-need', i.id, json_object('met', i.note is not null) from asks a join item i;
+    create trigger use_need instead of update on doc_needs begin
+      update item set note = 'met' where id = old.key;
+    end;
     create trigger add_item instead of insert on doc_items when new.kind = 'an-item' begin
       insert into item (text, note) values (new.fields ->> 'text', new.fields ->> 'note');
     end;
@@ -746,6 +751,11 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
   // DEFAULT_SKIP is merged with custom skip (members stays skipped).
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
   expect(s.read(1, "undo")).toEqual([]);
+  // a need set up is the cells it made, not a step of its own: one naming a field it keeps isn't recorded either
+  db.run(`insert into item (text) values ('need')`);
+  s.write(1, { doc: "needs", kind: "a-need", key: 1, fields: { use: "mine", met: true } });
+  expect(s.read(1, "undo")).toEqual([]);
+  db.run(`delete from item`);
 
   // Absence precondition prevents undo from overwriting a concurrently added field.
   s.write(1, { doc: "items", kind: "an-item", fields: { text: "Tea", note: "old" } });

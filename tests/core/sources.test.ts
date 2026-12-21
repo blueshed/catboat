@@ -438,11 +438,14 @@ test("a fetch asked of a server that fetches nothing, or said wrongly, says why"
     e: { kind: "doc", doc: "list/1", into: "~/e" },
     f: { kind: "doc", into: "~/f" },
     g: { kind: "fetch", url: "https://q.example/", at: "61 * * * *", into: "~/g" },
+    h: { kind: "fetch", url: "not-a-url", every: 1000, into: "~/h" },
+    i: { kind: "fetch", url: "ftp://q.example/", every: 1000, into: "~/i" },
   };
   for (const [id, entry] of Object.entries(said)) me.set(`~/sources/${id}`, entry);
   await settled();
   expect(me.why("a")).toBe("this server fetches nothing");
-  expect(me.why("b")).toBe("url is an address, in words");
+  expect(me.why("b")).toBe("url is an http or https address");
+  expect([me.why("h"), me.why("i")]).toEqual(["url is an http or https address", "url is an http or https address"]);
   expect(me.why("c")).toBe("credential is a credential's name");
   expect(me.why("d")).toBe("a fetch is { kind, url, every or at, into, credential? }");
   expect(me.why("e")).toBe("this server reads no docs");
