@@ -58,13 +58,13 @@ Where the app keeps compute, the member you work for has cells beside its docs, 
 theirs: each an `a-cell`, keyed by its `name` (a path of words, as `guests` or `cart/total`), with `json` (its value as
 JSON text, as `"3"` or `"\"words\""`, at most 1 MiB), or `formula` (worked out over other cells, kept up as they
 change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `error`
-(why a formula has no value now) and `at` (when its value was last set), in name order. `cells/<member>` is what
-another member shares with them, values alone. Read them with `read_doc`; add one with `add_thing`
-(`{ "name": "guests", "json": "3", "shared": [] }`), change it with `edit_thing` (only the fields that change:
-`{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula a value), and take it away with
-`remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
-`{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each member's
-together. A path reads a cell, or the cells below it as an object (`{/2/cart}` for `cart/eggs` and `cart/milk`), or
+(why a formula has no value now) and `at` (when a value was last written; a formula's is null, and the cells it
+reads say theirs), in name order. `cells/<member>` is what another member shares with them, values alone. Read them
+with `read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with
+`edit_thing` (only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula
+a value), and take it away with `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2`
+is theirs, `{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each
+member's together. A path reads a cell, or the cells below it as an object (`{/2/cart}` for `cart/eggs` and `cart/milk`), or
 into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{/*/…}` reads each member's so. Write
 one as a function of what it reads, called with them: `((cost, rate) => cost * rate)({~/cost}, {~/rate})` names each
 once, and its result is the cell's value. It reaches no clock, network or host. One that can't be read is refused;

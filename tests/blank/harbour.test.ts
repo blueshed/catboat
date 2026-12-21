@@ -232,4 +232,11 @@ test("the weather heard from Ben's in place of my own: the cell I keep reads his
     [...document.querySelectorAll("#rows tr")].find((tr) => tr.querySelector("th")?.textContent === key);
   await until(() => row("sources/harbour-weather")?.querySelector("code")?.textContent === "{/2/harbour/weather}");
   expect(row("sources/harbour-weather")!.classList.contains("unset")).toBe(false);
+  // my formula keeps no time: the page says when it was heard for Ben, from his cell
+  const at = db
+    .query<{ at: string }, []>(`select at from catboat_cell where member = 2 and path = 'harbour/weather'`)
+    .get()!.at;
+  const heard = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  await until(() => $("#heard").textContent.includes("for Ben"), "heard for Ben");
+  expect($("#heard").textContent).toBe(`From Open-Meteo, heard for Ben at ${heard}, by the server, page open or not.`);
 });

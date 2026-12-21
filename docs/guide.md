@@ -418,11 +418,12 @@ On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to wri
 Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, { compute: true })` wires it
 (`src/compute.ts`, its docs and rules `src/compute.sql`). A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
-read it, and when its value was last set. `cells` is a member's own, each an `a-cell` keyed by its name, its fields
-`name`, `json` (its value as JSON text, at most 1 MiB), `formula`, `type`, `error` (why its formula has no value now),
-`shared` (member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes
-nothing. A cell is added by the same fields, so one removed is added again as it was: with a `formula`, its `json` is
-its result, and is let be.
+read it, and, for a value, when it was last written (a formula keeps no time: what it reads keeps it, and a page that
+says when shows the time of the cell it reads, as the harbour does for the weather it reads from another's). `cells`
+is a member's own, each an `a-cell` keyed by its name, its fields `name`, `json` (its value as JSON text, at most 1
+MiB), `formula`, `type`, `error` (why its formula has no value now), `shared` (member ids, as numbers, or `"*"` for
+everyone) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
+removed is added again as it was: with a `formula`, its `json` is its result, and is let be.
 `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas. Both are
 in name order (their `sort`). A page opens them, and writes them, as it does any doc; so does an agent at the door,
 with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps

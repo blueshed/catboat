@@ -6,6 +6,13 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A panel's list keeps to the panel's width (`src/panel.ts`):** its one column was as wide as its widest card, so on a
+  phone a long cell name, as `sources/harbour-weather`, pushed Compute's cards past the panel's edge, Edit cut off and
+  the list scrolling sideways. The column is now the panel's width, and a long name wraps inside its card.
+- **A formula keeps no time, and a page says when from what it reads (`examples/assemblies/harbour/harbour-page.js`,
+  `docs/guide.md`, `src/door.md`, `tests/blank/harbour.test.ts`, `compute-todo.jsonl` 73, fixed):** a cell's `at` is
+  when a value was last written, and a formula's is null, as the guide and the door now say. The harbour, its weather
+  read from another member's, opens their `cells/<member>` and says when it was heard for them.
 - **Review 086's four serious findings mended, and the rest made todos (`feedback/086-bdb5b2d.md`, `src/needs.ts`,
   `src/sources.ts`, `src/compute.ts`, `src/touched.ts`, `src/undo.ts`, `src/needs.sql`,
   `examples/assemblies/harbour/harbour-page.js`, `docs/guide.md`, `tests/core/{needs,sources,compute,undo,the-needs}.test.ts`,

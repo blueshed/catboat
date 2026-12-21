@@ -27,6 +27,7 @@ const HTML = `<main class="harbour">
 <catboat-doc id="mine" doc="cells" hidden></catboat-doc>
 <catboat-doc id="crew" doc="crew" hidden></catboat-doc>
 <catboat-doc id="asked" doc="needs" hidden></catboat-doc>
+<catboat-doc id="theirs" hidden></catboat-doc>
 <header><h1>Do we sail?</h1><p class="place">${PLACE}</p></header>
 <harbour-scene id="scene"></harbour-scene>
 <section id="verdict" class="verdict" aria-live="polite"><p id="says" class="says">Listening for the wind…</p><p id="why" class="why"></p>
@@ -125,8 +126,18 @@ define(
           : verdict
             ? `${verdict.why}.${go === false && next && read("aboard")?.length >= 2 ? ` Fair again from ${next}.` : ""}`
             : (cell("harbour/verdict")?.error ?? "");
-        const at = cell("harbour/weather")?.at;
-        $("heard").textContent = at ? `From Open-Meteo, heard at ${clock(at)}, by the server, page open or not.` : "";
+        // the weather I read from another member's was heard when theirs was: a formula keeps no time, their cell does
+        const weather = cell("harbour/weather");
+        const from = /^\{\/(\d+)\/harbour\/weather\}$/.exec(weather?.formula ?? "");
+        const theirs = from ? `cells/${from[1]}` : "";
+        if (($("theirs").getAttribute("doc") ?? "") !== theirs) $("theirs").setAttribute("doc", theirs);
+        const at = from
+          ? [...$("theirs").children].find((c) => c.getAttribute("key") === "harbour/weather")?.dataset.at
+          : weather?.at;
+        const by = from && crew.find((c) => c.id === Number(from[1]))?.name;
+        $("heard").textContent = at
+          ? `From Open-Meteo, heard ${by ? `for ${by} ` : ""}at ${clock(at)}, by the server, page open or not.`
+          : "";
         chart(read("winds") ?? [], read("ahead") ?? [], wind, cautious?.kn);
         // the crew in their colours, each with the most wind they'll sail in; mine, mine to change
         $("sailors").innerHTML = "";
@@ -215,7 +226,7 @@ define(
         $("limit-is").textContent = `${$("limit").value} kn`;
         $("limit").setAttribute("aria-valuetext", `${$("limit").value} knots`);
       };
-      for (const doc of [mine, crewDoc, $("asked")]) doc.addEventListener("changed", draw);
+      for (const doc of [mine, crewDoc, $("asked"), $("theirs")]) doc.addEventListener("changed", draw);
       $("aboard").addEventListener("change", async () => {
         const me = crewDoc.querySelector('[data-me="1"]');
         if (me)
