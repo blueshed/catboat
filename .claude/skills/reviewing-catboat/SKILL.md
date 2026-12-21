@@ -17,7 +17,7 @@ taken away.
 keep that promise. A fault the idea needs mended is written as part of the idea, not as a verdict on it (Peter, 9
 Dec 2026: "if you cannot see the vision you cannot help develop it!"). It judges the library, not the demo around
 it: what each decision buys, what it costs, measured, and where that bites. Note that `examples/cafe/` is also
-published as a public Nibrun preset ([docs/Cafe-release-check.md](../../../docs/Cafe-release-check.md)), so changes to
+published as a public Nibrun preset ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)), so changes to
 it or to `src/` affecting it are reviewed for restart and SQLite upgrade compatibility as well.
 
 | Lens       | When to run it                                                   | Who runs it                          |

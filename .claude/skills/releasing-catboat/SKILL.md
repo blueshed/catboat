@@ -106,9 +106,10 @@ not replace source on an existing disk.
 
 - Check whether `examples/cafe/` or `src/` changed since the preset's pinned commit (`git diff <pin>..v<n> -- src examples/cafe`).
   If not, leave the pin alone and say so.
-- If they changed and a new pin is being recommended, follow [docs/Cafe-release-check.md](../../../docs/Cafe-release-check.md):
-  run the three-case local walk (`<pin>` restart, `<pin>` → `<n>` against the same SQLite store, and fresh `<n>`
-  restart) with the preset's Bun Linux x64 binary, then run the live check on a disposable Nibrun instance (published
+- If they changed and a new pin is being recommended, run three disposable local walks with the preset's Bun Linux
+  x64 binary (`<pin>` restart, `<pin>` → `<n>` on the same SQLite store, and fresh `<n>` restart): owner front-of-house,
+  kitchen-only invite, and customer phone link, restarting mid-order and confirming all three reconnect without
+  refreshing, finish service, and check SQLite integrity. Then repeat on a disposable live Nibrun instance (published
   button, HTTPS, sign-in path, live updates, sleep/wake, and persistent-disk restart) before recommending the new pin.
 - Keep sign-in links, exports, and claim links private; record only the pinned commit, candidate tag/commit, Bun
   version, and outcomes.

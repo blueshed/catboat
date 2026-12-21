@@ -49,8 +49,7 @@ nothing else, in JavaScript, and say what the repository holds as its.
   from the blank template (`blueshed/blank`), which a release moves; the Nibrun `catboat-cafe` preset
   ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
   (imported when an app is created). Treat changes to `examples/cafe/` as changes to a public app: verify restart and
-  SQLite upgrade compatibility with [docs/Cafe-release-check.md](docs/Cafe-release-check.md) before recommending a
-  new pin.
+  SQLite upgrade compatibility (`.claude/skills/releasing-catboat/SKILL.md`, step 4) before recommending a new pin.
 - **A store is brought forward by steps** (`src/forward.ts`), run once each, on stores that exist.
   macOS SQLite keeps `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs
   live, checks every one. A step turns it off, and a change to a store's shape is started on a copy

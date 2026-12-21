@@ -6,6 +6,10 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
+  Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in
+  `releasing-catboat` step 4, and removed dangling links from `CLAUDE.md` and `reviewing-catboat`.
+
 - **Document `catboat-cafe` as a public Nibrun preset (`CLAUDE.md`, `README.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`, `docs/Cafe-release-check.md`):**
   Updated the repo rules, release checklist (adding step 4 for checking the Nibrun `catboat-cafe` preset when `src/` or
   `examples/cafe/` changes), review guide (restart/SQLite upgrade compatibility for `examples/cafe/`), and README
