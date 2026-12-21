@@ -419,8 +419,10 @@ Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, 
 (`src/compute.ts`, its docs and rules `src/compute.sql`). A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and when its value was last set. `cells` is a member's own, each an `a-cell` keyed by its name, its fields
-`json` (its value as JSON text, at most 1 MiB), `formula`, `type`, `error` (why its formula has no value now), `shared`
-(member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes nothing.
+`name`, `json` (its value as JSON text, at most 1 MiB), `formula`, `type`, `error` (why its formula has no value now),
+`shared` (member ids, as numbers, or `"*"` for everyone) and `at`; a change that says each field as it is writes
+nothing. A cell is added by the same fields, so one removed is added again as it was: with a `formula`, its `json` is
+its result, and is let be.
 `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas. Both are
 in name order (their `sort`). A page opens them, and writes them, as it does any doc; so does an agent at the door,
 with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps
@@ -734,8 +736,12 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
 ```
 
 - **Capture:** Records reversible `add`, `edit`, and `remove` writes whose doc view has a matching `instead of` trigger
-  to reverse them (skipping `undo`, `trail`, `assemblies`, `code`, `members`, plus any `skip` roots). A committed
-  `remove` spends other members' steps on that key; removing a member or agent link deletes their ledger rows.
+  to reverse them (skipping `undo`, `trail`, `assemblies`, `code`, `members`, plus any `skip` roots). An `edit`'s
+  patches hold the fields the write named, so a field the doc's triggers set from them (a cell's `at`, a formula's
+  result) is set again on replay and refuses no redo. A committed `remove` spends each step, of any member, whose row
+  that member reads no more, so in a doc of each member's own rows, as `cells`, another's of the same key is kept; a
+  removed row is added again from its fields, which say whatever its add needs (a cell's `name`). Removing a member or
+  agent link deletes their ledger rows. Preview's copy attaches compute before undo, as the app does.
 - **Replay:** Writing `{"step": "undo"}` or `{"step": "redo"}` to `doc: "undo"` (`kind: "the-undo"`) replays the top
   step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
   target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers

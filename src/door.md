@@ -55,7 +55,7 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
 ## Compute
 
 Where the app keeps compute, the member you work for has cells beside its docs, in docs of their own. `cells` is
-theirs: each an `a-cell`, keyed by its name (a path of words, as `guests` or `cart/total`), with `json` (its value as
+theirs: each an `a-cell`, keyed by its `name` (a path of words, as `guests` or `cart/total`), with `json` (its value as
 JSON text, as `"3"` or `"\"words\""`, at most 1 MiB), or `formula` (worked out over other cells, kept up as they
 change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `error`
 (why a formula has no value now) and `at` (when its value was last set), in name order. `cells/<member>` is what

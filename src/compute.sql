@@ -2,7 +2,7 @@
 -- made once (`computeTables`): `catboat_cell`, `catboat_cell_input`, `catboat_cell_dirty` and
 -- `catboat_compute_credential`.
 --
--- `cells` is a member's own: each `a-cell`, keyed by its name (`price`, or `cart/total`), says `json` (its value as
+-- `cells` is a member's own: each `a-cell`, keyed by its `name` (`price`, or `cart/total`), says it, `json` (its value as
 -- JSON text, none while it has none), `formula` (one worked out over other cells), `type` (its media type: what it is,
 -- and how it shows), `error` (why its formula has no value now), `shared` (who else may read it: member ids, or "*",
 -- everyone) and `at` (when its value was last set). `cells/<id>` is member <id>'s cells shared with whoever asks, their
@@ -10,7 +10,7 @@
 -- docs as `compute/<id>`, an agent of theirs, so a cell holds nothing an agent may not see.
 create view doc_cells (who, doc, kind, key, fields, sort) as
 select a.who, 'cells', 'a-cell', c.path,
-  json_object('json', c.value, 'formula', c.formula, 'type', c.type, 'error', c.error, 'shared', json(c.shared), 'at', c.at),
+  json_object('name', c.path, 'json', c.value, 'formula', c.formula, 'type', c.type, 'error', c.error, 'shared', json(c.shared), 'at', c.at),
   c.path
 from asks a join catboat_cell c on c.member = a.member
 union all
@@ -20,7 +20,8 @@ from asks a join catboat_cell c on c.member <> a.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member));
 
 -- A cell is added by its name, a value (`json`) or a `formula`, a `type`, and who it is `shared` with. A name is
--- written as a path below one's own, without `~/`; one taken is changed, not added again.
+-- written as a path below one's own, without `~/`; one taken is changed, not added again. With a formula, `json` is
+-- its result, worked out, and is let be, so a cell is added again as the doc says it (as undo does).
 create trigger catboat_cell_add instead of insert on doc_cells when new.kind = 'a-cell' begin
   select raise(abort, 'a cell is added to your own cells') where new.doc <> 'cells';
   select raise(abort, 'compute is a member''s') where new.who glob 'compute/*'
@@ -30,8 +31,6 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
   select raise(abort, 'a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot')
     where new.fields ->> 'name' glob '*[~*{}]*' or trim(new.fields ->> 'name', ' /') glob '*//*'
       or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/./*' or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/../*';
-  select raise(abort, 'a cell is a value (json) or a formula, not both')
-    where new.fields ->> 'formula' is not null and new.fields ->> 'json' is not null;
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
     where json_type(new.fields, '$.json') <> 'null'
       and (json_type(new.fields, '$.json') <> 'text' or not json_valid(new.fields ->> 'json'));

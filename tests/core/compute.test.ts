@@ -159,7 +159,6 @@ test("a cell is named as a path of words; and is a member's own, written by them
     expect(refused({ name, json: "1" })).toBe(
       "a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot",
     );
-  expect(refused({ name: "a", json: "1", formula: "1" })).toBe("a cell is a value (json) or a formula, not both");
   expect(refused({ name: "a", json: "{" })).toBe('json is the value as JSON text, as "3" or "\\"words\\""');
   expect(refused({ name: "a", json: 3 })).toBe('json is the value as JSON text, as "3" or "\\"words\\""');
   expect(refused({ name: "a", formula: 3 })).toBe("formula is words, as {~/guests} * 2");
@@ -657,6 +656,35 @@ test("a credential's value is said nowhere again: not in undo, nor the trail; an
   const kept = db.query<{ name: string }, []>(`select name from sqlite_master where type = 'table'`).all();
   for (const { name } of kept) expect(JSON.stringify(db.query(`select * from "${name}"`).all())).not.toContain(key);
   expect(JSON.stringify(s.read(1, "trail"))).toContain("finnhub");
+});
+
+test("a member's cells are undone and redone as they were, and another's cell of the same name spends none of it", () => {
+  const { s } = start(database(":memory:"), { undo: true });
+  const step = (who: number, which: "undo" | "redo") =>
+    write(s, who, { doc: "undo", kind: "the-undo", fields: { step: which } });
+  const fields = (who: number, key: string) =>
+    (s.read(who, "cells") as { key: string; fields: Record<string, unknown> }[]).find((c) => c.key === key)?.fields;
+  // each has guests of their own; Alice changes hers, and Brenda removing hers leaves Alice's undo as it was
+  add(s, 1, { name: "guests", json: "3", shared: ["*"] });
+  add(s, 2, { name: "guests", json: "1" });
+  edit(s, 1, "guests", { json: "5" });
+  edit(s, 2, "guests", null);
+  expect(step(1, "undo")).toBe("");
+  expect(cells(s, 1).guests).toBe(3);
+  // redone, and undone and redone again: the time a value is set isn't what is undone, and is no reason to refuse
+  expect([step(1, "redo"), cells(s, 1).guests]).toEqual(["", 5]);
+  expect([step(1, "undo"), step(1, "redo"), cells(s, 1).guests]).toEqual(["", "", 5]);
+  // a formula and a value removed come back as they were, worked out again, and go again on redo
+  add(s, 1, { name: "total", formula: "Object.values({/*/guests}).reduce((a, n) => a + n, 0)", type: "text/plain" });
+  const total = fields(1, "total");
+  expect(edit(s, 1, "total", null)).toBe("");
+  expect(edit(s, 1, "guests", null)).toBe("");
+  expect([step(1, "undo"), step(1, "undo")]).toEqual(["", ""]);
+  expect(cells(s, 1)).toEqual({ guests: 5, total: 5 });
+  expect(fields(1, "total")).toEqual({ ...total, at: null });
+  expect(fields(1, "guests")).toMatchObject({ json: "5", shared: ["*"] });
+  expect([step(1, "redo"), step(1, "redo"), cells(s, 1)]).toEqual(["", "", {}]);
+  expect([step(1, "undo"), cells(s, 1).guests]).toEqual(["", 5]);
 });
 
 test("a doc source reads the doc as an agent of its member may, and again when a write changes it", async () => {

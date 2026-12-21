@@ -575,9 +575,10 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           const t = catboat(on, undefined, undefined, ({ who, ...thing }) => {
             if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
           });
-          if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-          // a copy of an app with compute works its formulas out as the app does, and runs no source
+          // a copy of an app with compute works its formulas out as the app does, and runs no source; before undo,
+          // as the app has it, so what undo keeps of a write is the write worked out
           if (has(on, "catboat_cell")) attachCompute(t);
+          if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
           const active = {
             id: crypto.randomUUID(),
             assembly,

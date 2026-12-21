@@ -364,6 +364,29 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   db.close();
 });
 
+test("an edit by patch is undone by the fields it names, a move's from among them, and one of the whole by all", () => {
+  const db = new Database(":memory:");
+  db.run(PRIORITY_TABLES);
+  db.run(`insert into list (id, name) values (1, 'Shop')`);
+  const { s, undo: u } = app(db, PRIORITY_SQL, { root: "foo", undo: true });
+  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Eggs", priority: "High" } });
+  const key = s.read(1, "list/1")[0]!.key as number;
+  const fields = () => s.read(1, "list/1")[0]!.fields;
+  const patch = (...ops: object[]) => s.write(1, { doc: "list/1", kind: "an-item", key, patch: ops as never });
+  patch({ op: "move", from: "/priority", path: "/text" });
+  expect(fields()).toEqual({ text: "High", done: 0, priority: "High" });
+  patch({ op: "replace", path: "", value: { text: "Tea", done: 1, priority: "Low" } });
+  expect(fields()).toEqual({ text: "Tea", done: 1, priority: "Low" });
+  u!.undo(1);
+  expect(fields()).toEqual({ text: "High", done: 0, priority: "High" });
+  u!.undo(1);
+  expect(fields()).toEqual({ text: "Eggs", done: 0, priority: "High" });
+  u!.redo(1);
+  u!.redo(1);
+  expect(fields()).toEqual({ text: "Tea", done: 1, priority: "Low" });
+  db.close();
+});
+
 test("validation, skipped docs, irreversible writes, savepoint fallback, and edge branches", async () => {
   expect(() => undo(new Database(":memory:"), "", { max: 0 })).toThrow("undo max is a whole number above zero");
   const badU = undo(new Database(":memory:"), "");

@@ -6,6 +6,15 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A member's cells are undone and redone as they were (`src/undo.ts`, `src/compute.sql`, `src/assemblies.ts`,
+  `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`, `tests/core/compute-preview.test.ts`,
+  `tests/core/undo.test.ts`, `compute-todo.jsonl` 46, fixed; review 083, review 084 finding 6):** a remove spends only
+  the steps whose row their member reads no more, so another member's cell of the same name keeps its undo. An edit's
+  patches hold the fields the write named (a patch's paths and `from`s, or all for the whole), so a cell's `at`,
+  stamped again on undo, no longer refuses the redo; a write whose named fields stay as they were, as a need set up,
+  keeps no step. The `cells` doc says each cell's `name`, and an add with a `formula` lets its `json`, the result, be,
+  so a removed cell, value or formula, is added again as it was. Preview's copy attaches compute before undo, as the
+  app does, so a formula added there is undone.
 - **The harbour and the headcount are set up from their needs files, and a changed need is offered again
   (`src/needs.sql`, `src/the-needs.ts`, `examples/assemblies/harbour/`, `examples/assemblies/headcount/`, `src/door.md`,
   `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`,

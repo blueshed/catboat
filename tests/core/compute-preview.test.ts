@@ -8,6 +8,7 @@ import { catboat } from "catboat";
 import { assemblies } from "catboat/assemblies";
 import { compute, computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
+import { undo } from "catboat/undo";
 
 import { approve, assembly, edit, settled } from "./assemblies-harness.ts";
 
@@ -107,5 +108,46 @@ test("a draft in Preview has the member's cells as they were, works its formulas
   // shut, the copy goes; the next Preview begins again from the live cells
   say({ try: 1, shut: 1 });
   expect(tried()).toEqual({ guests: 3 });
+  await t.drain();
+});
+
+test("in Preview, a formula added is undone and redone as the app undoes it", async () => {
+  const on = new Database(":memory:");
+  on.run(`pragma foreign_keys = on`);
+  computeTables(on);
+  const w = assemblies(on, "");
+  const u = undo(on, computeSql(w.sql));
+  const r = members(on, u.sql, { root: "foo" });
+  const t = catboat(on);
+  compute(t);
+  u.serve(t);
+  w.serve(t, r);
+  t.write(1, assembly({ "home-page.js": "/* guests */" }, "A page of guests"));
+  await settled(on);
+  const sent: Record<string, any>[] = [];
+  const ws = {
+    data: { link: "foo", who: 1, docs: [] },
+    send: (text: string) => sent.push(JSON.parse(text)),
+    subscribe() {},
+    unsubscribe() {},
+  } as unknown as Parameters<typeof t.websocket.message>[0];
+  const say = (m: object) => t.websocket.message(ws, JSON.stringify(m));
+  const tried = () => {
+    sent.length = 0;
+    say({ try: 1, open: "cells" });
+    return Object.fromEntries(
+      sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, JSON.parse(m.fields.json)]),
+    );
+  };
+  const step = (which: string) => {
+    sent.length = 0;
+    say({ try: 1, doc: "undo", kind: "the-undo", fields: { step: which } });
+    return sent.find((m) => m.no)?.no ?? "";
+  };
+  t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "guests", json: "3", shared: [] } });
+  say({ try: 1, doc: "cells", kind: "a-cell", fields: { name: "seats", formula: "{~/guests} * 2", shared: [] } });
+  expect(tried()).toEqual({ guests: 3, seats: 6 });
+  expect([step("undo"), tried()]).toEqual(["", { guests: 3 }]);
+  expect([step("redo"), tried()]).toEqual(["", { guests: 3, seats: 6 }]);
   await t.drain();
 });

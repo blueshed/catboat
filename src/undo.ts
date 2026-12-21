@@ -99,15 +99,10 @@ function probeReverseInsert(
   }
 }
 
-/** Spend other members' steps on a removed key and any non-remove steps in `doc` whose row disappeared (cascades). */
+/** Spend the steps in `doc` that need a row no longer there, as each member reads it: the removed one, and any a
+ * cascade took. A doc whose rows are each member's own, as cells are, keeps another's of the same key. */
 function spendRemoved(on: Database, view: string, who: string, doc: string, kind: string, key: string | number) {
   const keys = both(key);
-  on.run(`delete from catboat_undo where who <> ? and doc = ? and kind = ? and key in (?, ?)`, [
-    who,
-    doc,
-    kind,
-    ...keys,
-  ]);
   const rows = on
     .query<
       { id: number; who: string; kind: string; key: string | number },
@@ -397,11 +392,20 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       };
     }
 
+    // what the write said is what is undone: a field its doc's triggers set from it (a time it was set, a result) is
+    // set again from what is undone, and is no reason to refuse a redo
+    const said = w.patch
+      ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
+      : Object.keys(w.fields as Record<string, unknown>);
+    const named = (fields: string | null) =>
+      said.includes(undefined)
+        ? parseFields(fields)
+        : Object.fromEntries(Object.entries(parseFields(fields)).filter(([k]) => said.includes(k)));
     return () => {
       const after = readRow(on, view, me, w.doc, w.kind, w.key!);
       if (!after) return;
-      const beforeObj = parseFields(before.fields);
-      const afterObj = parseFields(after.fields);
+      const beforeObj = named(before.fields);
+      const afterObj = named(after.fields);
       const undoOps = guardedPatch(afterObj, beforeObj);
       if (!undoOps.length) return;
       const redoOps = guardedPatch(beforeObj, afterObj);
