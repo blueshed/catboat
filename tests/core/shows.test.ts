@@ -61,6 +61,14 @@ test("JSON as a tree of open folds, each saying what it holds", () => {
   expect(el.textContent).toBe('{2}a: [3]0: 11: "x"2: nullb: {0}');
   expect(shown("tree", undefined).textContent).toBe("nothing");
   expect(shown("tree", 5).textContent).toBe("5");
+  // a long string is folded, its beginning and its length said, and whole inside
+  const long = "ab".repeat(600);
+  const fold = shown("tree", { signature: long, text: "short" }).querySelectorAll("details")[1]!;
+  expect([fold.open, fold.querySelector("summary")!.textContent, fold.querySelector("span")!.textContent]).toEqual([
+    false,
+    `"${long.slice(0, 39)}… (${new Intl.NumberFormat().format(1200)} characters)`,
+    `"${long}"`,
+  ]);
 });
 
 test("a line of numbers, or of pairs whose last is the number, with its last, low and high; anything else says so", () => {

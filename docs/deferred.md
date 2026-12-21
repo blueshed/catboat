@@ -135,7 +135,7 @@ for them, every so often or at a schedule, and puts what it answers in a cell. A
 kept as given without it), and sent to the host it was given for alone, over https; it is never said again, to a
 page, a cell or an agent. A fetch reaches only a public address, never the server's own or its network's, follows no
 redirect, and says what went wrong by its host alone. It reaches the address its name was looked up as and found
-public, its name sent as the `Host` and checked against its certificate (compute-todo 3). What goes out, and has an
+public, its name sent as the `Host` and checked against its certificate (todo 325). What goes out, and has an
 effect there, still goes by the outbox:
 
 When an app needs external side effects — payments, email, webhooks, retries on transient `503`s,
@@ -480,7 +480,7 @@ need without an interpreter.
 **When:** a real app, free to choose its own schema, meets rules that are demonstrably easier to write, understand
 and change correctly in JavaScript than in SQL.
 
-## T. Cells of the app's own (compute-todo 38)
+## T. Cells of the app's own (todo 360)
 
 Every cell is a member's (`catboat_cell.member`): one shared with everyone (`shared: ["*"]`) is still under their name,
 and only they change it. An app-wide total or rate is kept so by a member, and an app's needs (`<app>.needs.json`) let

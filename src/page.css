@@ -1037,6 +1037,11 @@ the-undo::part(redo) {
   background: Canvas;
   color: CanvasText;
   cursor: pointer;
+  /* an agent's name is as long as it is given: the corner has room for the start of it */
+  max-inline-size: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 the-undo::part(undo):disabled,
 the-undo::part(redo):disabled {
@@ -1047,6 +1052,13 @@ the-undo::part(undo):focus-visible,
 the-undo::part(redo):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+/* beside a phone's other buttons, two names have less room */
+@media (max-width: 42rem) {
+  the-undo::part(undo),
+  the-undo::part(redo) {
+    max-inline-size: 6.5rem;
+  }
 }
 @media (pointer: coarse) {
   the-undo::part(undo),

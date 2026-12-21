@@ -311,7 +311,14 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   s.write(1, { doc: "list/1", kind: "an-item", key: key1, fields: { done: 1, priority: "High" } });
   s.write(1, { doc: "list/1", kind: "an-item", key: key1, fields: null });
   expect(s.read(1, "list/1")).toEqual([]);
-  expect(s.read(1, "undo")[0]?.fields).toEqual({ undo: 3, redo: 0, last: "list/1", next: null });
+  expect(s.read(1, "undo")[0]?.fields).toEqual({
+    undo: 3,
+    redo: 0,
+    last: "list/1",
+    next: null,
+    lastBy: null,
+    nextBy: null,
+  });
 
   // Undo remove -> restores text, done=1, priority=High
   u!.undo(1);
@@ -325,7 +332,14 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   // Undo add -> removes item
   u!.undo(1);
   expect(s.read(1, "list/1")).toEqual([]);
-  expect(s.read(1, "undo")[0]?.fields).toEqual({ undo: 0, redo: 3, last: null, next: "list/1" });
+  expect(s.read(1, "undo")[0]?.fields).toEqual({
+    undo: 0,
+    redo: 3,
+    last: null,
+    next: "list/1",
+    lastBy: null,
+    nextBy: null,
+  });
 
   // Redo add -> item gets a new key when sqlite sequence moves; redo edit & remove follow the reassigned key
   db.run(`insert into item (id, list, text) values (?, 1, 'Spacer')`, [key1 + 10]);
@@ -344,9 +358,23 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   // Undo remove, then make a new write -> clears redo tail and caps stack at max=3
   u!.undo(1);
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Jam" } });
-  expect(s.read(1, "undo")[0]?.fields).toEqual({ undo: 3, redo: 0, last: "list/1", next: null });
+  expect(s.read(1, "undo")[0]?.fields).toEqual({
+    undo: 3,
+    redo: 0,
+    last: "list/1",
+    next: null,
+    lastBy: null,
+    nextBy: null,
+  });
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Butter" } });
-  expect(s.read(1, "undo")[0]?.fields).toEqual({ undo: 3, redo: 0, last: "list/1", next: null });
+  expect(s.read(1, "undo")[0]?.fields).toEqual({
+    undo: 3,
+    redo: 0,
+    last: "list/1",
+    next: null,
+    lastBy: null,
+    nextBy: null,
+  });
 
   // Undo/redo conflicts on add/remove entries spend the refused entry so the step beneath it can still be undone
   const butter = s.read(1, "list/1").find((t) => t.fields!.text === "Butter")!;
@@ -518,7 +546,14 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   // Async helpers work on local store too (after a normal reversible write)
   db.run(`delete from catboat_undo`);
   s.write(1, { doc: "notes", kind: "a-note", fields: { body: "async-ok" } });
-  expect(s.read(1, "undo")[0]?.fields).toEqual({ undo: 1, redo: 0, last: "notes", next: null });
+  expect(s.read(1, "undo")[0]?.fields).toEqual({
+    undo: 1,
+    redo: 0,
+    last: "notes",
+    next: null,
+    lastBy: null,
+    nextBy: null,
+  });
   await u.undoAsync(1);
   await u.redoAsync(1);
   db.close();
@@ -540,7 +575,14 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
     await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "Tea" } });
     const id = started.s.read(1, "list/1")[0]!.key as number;
     await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", key: id, fields: { priority: "High" } });
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({ undo: 2, redo: 0, last: "list/1", next: null });
+    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
+      undo: 2,
+      redo: 0,
+      last: "list/1",
+      next: null,
+      lastBy: null,
+      nextBy: null,
+    });
     await started.undo!.undoAsync(1);
     expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("Normal");
     await started.undo!.redoAsync(1);
@@ -550,7 +592,14 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
     started.s.db.run(`update item set priority = 'Low' where id = ?`, [id]);
     await expect(started.undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
     expect(started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({ undo: 1, redo: 0, last: "list/1", next: null });
+    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
+      undo: 1,
+      redo: 0,
+      last: "list/1",
+      next: null,
+      lastBy: null,
+      nextBy: null,
+    });
   } finally {
     await started.stop();
   }
@@ -558,7 +607,14 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
   // Reopen snapshot and verify spent step stayed deleted
   const reopened = await snapshotApp(objects, PRIORITY_SQL, { root: "foo", undo: true, trail: true, signals: false });
   try {
-    expect(reopened.s.read(1, "undo")[0]?.fields).toEqual({ undo: 1, redo: 0, last: "list/1", next: null });
+    expect(reopened.s.read(1, "undo")[0]?.fields).toEqual({
+      undo: 1,
+      redo: 0,
+      last: "list/1",
+      next: null,
+      lastBy: null,
+      nextBy: null,
+    });
   } finally {
     await reopened.stop();
   }
@@ -709,6 +765,20 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     dlg.remove();
     await Bun.sleep(20);
     expect(liveItems().length).toBe(1);
+
+    // Each button says whose change is next, where it is an agent's.
+    const steps = { undo: 2, redo: 1, last: "list/1", next: "list/1" };
+    undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: { ...steps, lastBy: "Tide", nextBy: null } });
+    await drawn();
+    expect([undoBtn.textContent, undoBtn.title, redoBtn.textContent, redoBtn.title]).toEqual([
+      "Undo Tide's",
+      "Undo Tide's change",
+      "Redo",
+      "",
+    ]);
+    undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: { ...steps, lastBy: null, nextBy: "Tide" } });
+    await drawn();
+    expect([undoBtn.textContent, redoBtn.textContent]).toEqual(["Undo", "Redo Tide's"]);
 
     // Clearing the row via doc_undo removal delta removes <the-undo>.
     undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: null });
@@ -915,7 +985,7 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   u!.undo(1);
   expect(s.read(1, "items").map((t) => t.fields?.text)).toEqual(["Rye"]);
 
-  // Removing a member clears their undo entries and their agent links' undo entries; deleting an agent link clears its own.
+  // Removing a member clears their undo entries and their agent links' undo entries; deleting an agent link gives its steps to its member.
   s.write(2, { doc: "members", kind: "a-link", fields: { name: "BoBot" } });
   const linkId = s.read(2, "members").find((t) => t.kind === "a-link")!.key as number;
   s.write(`agent/${linkId}`, { doc: "items", kind: "an-item", fields: { text: "AgentNote" } });
@@ -1046,5 +1116,136 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
   locked = false;
   u!.undo(1);
   expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
+  db.close();
+});
+
+/** Blank with compute, two agents' links made by its owner, and what each says of a cell and of undo. */
+function withAgents() {
+  const { s, db, server } = blank(":memory:", { port: 0, root: "foo", compute: true });
+  const link = (name: string) => {
+    s.write(1, { doc: "members", kind: "a-link", fields: { name } });
+    return s.read(1, "members").findLast((t) => t.kind === "a-link")!.key as number;
+  };
+  const [tide, wind] = [link("Tide"), link("Wind")];
+  const put = (who: number | string, name: string, value: unknown) =>
+    s.write(who, {
+      doc: "cells",
+      kind: "a-cell",
+      ...(s.read(1, "cells").some((c) => c.key === name)
+        ? { key: name, fields: { json: JSON.stringify(value) } }
+        : { fields: { name, json: JSON.stringify(value), shared: [] } }),
+    });
+  const rm = (who: number | string, name: string) =>
+    s.write(who, { doc: "cells", kind: "a-cell", key: name, fields: null });
+  const step = (who: number | string, fields: object) => {
+    try {
+      s.write(who, { doc: "undo", kind: "the-undo", fields: { ...fields } });
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  return {
+    s,
+    db,
+    server,
+    link: { tide, wind },
+    tide: `agent/${tide}`,
+    wind: `agent/${wind}`,
+    put,
+    rm,
+    undo: (who: number | string, by?: string | null) => step(who, { step: "undo", by }),
+    redo: (who: number | string, by?: string | null) => step(who, { step: "redo", by }),
+    value: (name: string) => s.read(1, "cells").find((c) => c.key === name)?.fields?.json,
+    history: (who: number | string) => s.read(who, "undo")[0]?.fields,
+  };
+}
+
+test("a member takes back what their agents did, told whose it is; an agent steps through its own alone", async () => {
+  const { server, tide, put, undo, redo, value, history } = withAgents();
+  put(1, "guests", 4);
+  put(tide, "guests", 12);
+  put(1, "cost", 10);
+  // the last is the member's own; the one before it Tide's, and said so
+  expect(history(1)).toMatchObject({ undo: 3, lastBy: null });
+  expect(history(tide)).toMatchObject({ undo: 1, lastBy: null });
+  expect(undo(1, null)).toBe("");
+  expect(history(1)).toMatchObject({ undo: 2, redo: 1, last: "cells", lastBy: "Tide", nextBy: null });
+  // asked for as one's own, an agent's that has come first isn't taken in its place
+  expect(undo(1, null)).toBe("Tide's change comes first now: press Undo again if you mean it");
+  expect([value("guests"), undo(1, "Tide"), value("guests")]).toEqual(["12", "", "4"]);
+  expect(redo(1, null)).toBe("Tide's change comes first now: press Redo again if you mean it");
+  expect([redo(1, "Tide"), value("guests"), undo(1, "Tide")]).toEqual(["", "12", ""]);
+  // Tide sees that its change was taken back; and has nothing of the member's to undo
+  expect(history(tide)).toMatchObject({ undo: 0, redo: 1 });
+  expect(undo(tide)).toBe("nothing to undo");
+  expect(undo(1, "Tide")).toBe("your own change comes first now: press Undo again if you mean it");
+  // the member writes: what they could redo, Tide's too, is over
+  put(1, "guests", 5);
+  expect([history(1)?.redo, history(tide)]).toEqual([0, undefined]);
+  // an agent writes: what its member could redo is kept
+  expect(undo(1)).toBe("");
+  put(tide, "crew", 3);
+  expect(history(1)).toMatchObject({ redo: 1, lastBy: "Tide" });
+  await server.stop(true);
+});
+
+test("a cell taken away by an agent, or changed by one and then taken away, comes back as it was, step by step", async () => {
+  const { server, tide, wind, put, rm, undo, value, history } = withAgents();
+  put(1, "guests", 4);
+  put(1, "guests", 5);
+  rm(tide, "guests");
+  expect(value("guests")).toBeUndefined();
+  expect([undo(1, "Tide"), value("guests"), undo(1, null), value("guests")]).toEqual(["", "5", "", "4"]);
+  // Wind changes it and the member takes it away: only the member can step back past that, so Wind's step is theirs
+  put(wind, "guests", 6);
+  rm(1, "guests");
+  expect([history(wind), history(1)?.undo, undo(wind)]).toEqual([undefined, 3, "nothing to undo"]);
+  expect([undo(1, null), value("guests"), undo(1, "Wind"), value("guests")]).toEqual(["", "6", "", "4"]);
+  expect([undo(1, null), value("guests")]).toEqual(["", undefined]);
+  await server.stop(true);
+});
+
+test("what an agent did can be taken back once its link is gone, by its name", async () => {
+  const { s, server, link, tide, put, undo, value, history } = withAgents();
+  put(1, "guests", 4);
+  put(tide, "guests", 12);
+  s.write(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
+  expect(history(1)).toMatchObject({ undo: 2, lastBy: "Tide" });
+  expect([undo(1, "Tide"), value("guests")]).toEqual(["", "4"]);
+  // a link that was never there takes nothing with it
+  expect(() => s.write(1, { doc: "members", kind: "a-link", key: 99, fields: null })).toThrow();
+  expect(history(1)).toMatchObject({ undo: 1, redo: 1 });
+  await server.stop(true);
+});
+
+test("a cell added is undone though it was changed and changed back since; one changed by another isn't", async () => {
+  const { s, db, server, put, undo, value } = withAgents();
+  put(1, "guests", 4);
+  await Bun.sleep(5);
+  put(1, "guests", 12);
+  await Bun.sleep(5);
+  // the time it was set is another now, and is no reason to refuse
+  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "4", "", undefined]);
+  // a formula's answer changes with what it reads, and is no reason either
+  put(1, "guests", 4);
+  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "seats", formula: "{~/guests} * 2", shared: [] } });
+  db.run(`update catboat_cell set value = '10' where path = 'seats'`);
+  expect([value("seats"), undo(1), value("seats")]).toEqual(["10", "", undefined]);
+  // a value set by something undo keeps no step of, as a source does, isn't taken away
+  db.run(`update catboat_cell set value = '9' where path = 'guests'`);
+  expect([undo(1), value("guests")]).toEqual(["that can't be undone any more", "9"]);
+  await server.stop(true);
+});
+
+test("a store from before steps kept an agent's name is brought forward, its steps as they were", () => {
+  const db = new Database(":memory:");
+  const sql = `create view doc_n (who, doc, kind, key, fields) as select who, 'n', 'a-n', 1, '{}' from asks;`;
+  db.run(`create table catboat_undo (id integer primary key autoincrement,
+    at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), who text not null, doc text not null,
+    kind text not null, key, op text not null, undo_data text, redo_data text, undone integer not null default 0)`);
+  db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data) values ('1', 'n', 'a-n', 1, 'add', '{}')`);
+  const { s } = app(db, sql, { root: "ann", undo: true });
+  expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1, last: "n", lastBy: null });
   db.close();
 });

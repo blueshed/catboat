@@ -800,6 +800,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { name: "an item's file points at catboat_file" },
     { name: "lists tables" },
     { name: "catboat's undo table" },
+    { name: "catboat's undo: whose a step was" },
     { name: "links are kept in member_link" },
     { name: "catboat's own member tables are catboat_*" },
     { name: "catboat's member tables" },

@@ -370,7 +370,7 @@ These take part in the loops at the phases named, and give no phase anything it 
   by whoever the app's `auditors` view allows (the owner by default). Beside it, optional per-member undo/redo
   (`catboat/undo`, `catboat/the-undo`) records reversible writes as precondition-guarded RFC 6902 patches and replays
   them through the same doc triggers (`doc: "undo"`, `{"step": "undo" | "redo"}`) atomically, keeping each member's
-  stack private and omitting `undo` from `list_docs` while empty.
+  stack, with their agents' changes in it by name, private and omitting `undo` from `list_docs` while empty.
 - **Routes** (`routes`): a route names the doc the page opens (runtime 1).
 - **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and
   deploying.

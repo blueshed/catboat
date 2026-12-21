@@ -547,7 +547,9 @@ one couldn't be connected to, so nothing sent is sent twice. Written with
 `check` (an address on its host), as it is given or later, by its member or their agent, the server asks that address
 and says how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source
 runs on it; the answer is kept on the credential as it was asked, so one changed while its check is out is asked
-again. One kept is changed with its value left out, which keeps the one given, for the same host.
+again. A 401 or a 403 is said as the credential refused; any other answer but yes, as saying nothing of it (an address
+that isn't there). A source whose service refused its credential is asked to run as the credential is changed, a post
+within its bounds; one that may have been done (a post never answered) isn't. One kept is changed with its value left out, which keeps the one given, for the same host.
 
 **The cards.** `catboat/the-cell` is one cell's card, placed by any page: `<the-cell name="guests">` is the member's own,
 read and written through their `cells`, and one that isn't there yet is added from it; with `of="2"` it is member 2's, as
@@ -555,7 +557,7 @@ they share it, to read alone. The headcount's total is one. `catboat/the-cells`,
 as cards, and after them what other members share with them (`cells/*`), each to read alone, with whose it is and how a
 formula names it. A card's front is its name, its type and way,
 its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-text`, `show-number`, `show-money`,
-`show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree. Edit, or Add a cell,
+`show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree, a long string in it folded. Edit, or Add a cell,
 turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON, a
 formula, code or a source), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
@@ -826,16 +828,23 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   `skip` roots). An `edit`'s patches hold the fields the write named, so a field the doc's triggers set from them (a
   cell's `at`) is set again on replay and refuses no redo; a cell's `json` and `formula` are held together, as a
   formula sets the value, so a value made a formula is undone to the value it was. A committed `remove` spends each step, of any member, whose row
-  that member reads no more, so in a doc of each member's own rows, as `cells`, another's of the same key is kept; a
-  removed row is added again from its fields, which say whatever its add needs (a cell's `name`). Removing a member or
-  agent link deletes their ledger rows. Preview's copy attaches compute before undo, as the app does.
+  that member reads no more, so in a doc of each member's own rows, as `cells`, another's of the same key is kept, as
+  are the steps on it of the member who removed it and of their agents, for when it is added again; a
+  removed row is added again from its fields, which say whatever its add needs (a cell's `name`). Removing a member
+  deletes their ledger rows and their agents'; removing an agent's link gives its rows to its member, under its name. Preview's copy attaches compute before undo, as the app does.
+- **Whose:** A member steps through their own changes and those of the agents whose links they made, the newest first;
+  an agent, through its own alone. `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
+  A write may say whose it means (`{"step": "undo", "by": "Tide"}`, or `null` for one's own), as the buttons do: where
+  another has been written since, it is refused, and says whose comes first. A member's own write ends what they could
+  redo; an agent's leaves it.
 - **Replay:** Writing `{"step": "undo"}` or `{"step": "redo"}` to `doc: "undo"` (`kind: "the-undo"`) replays the top
   step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
   target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers
-  `"that can't be undone any more"` / `"that can't be redone any more"`.
-- **On the page:** `doc_undo` exposes `{ undo, redo, last, next }` only while the member has history (omitted from
+  `"that can't be undone any more"` / `"that can't be redone any more"`. A thing added is undone only while it is as it
+  was left; a cell is by its value or formula, its type and who may read it, not by when it was set.
+- **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy }` only while the member has history (omitted from
   `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for
-  Undo/Redo buttons plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.
+  Undo/Redo buttons, which say whose change is next where it is an agent's (`Undo Tide's`), plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.
 
 ## The MCP endpoint
 

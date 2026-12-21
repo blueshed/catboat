@@ -90,18 +90,29 @@ function inline(text: string) {
     .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 }
 
-/** JSON as a tree: each object and list a fold, open, of its keys and what each holds. */
+/** JSON as a tree: each object and list a fold, open, of its keys and what each holds; and a long string one, closed, so
+ * a service's answer isn't hidden by what it signs it with. */
 class ShowTree extends Show {
   protected draw(value: unknown) {
     this.replaceChildren(tree(value));
   }
 }
 
+/** How long a string is, as JSON, before the tree folds it, and how much of it the fold says. */
+const LONG = 200;
+const SAID = 40;
+
 function tree(value: unknown): Node {
   if (value === null || typeof value !== "object") {
     const leaf = document.createElement("span");
     leaf.textContent = JSON.stringify(value) ?? "nothing";
-    return leaf;
+    if (leaf.textContent.length <= LONG) return leaf;
+    const fold = document.createElement("details");
+    const summary = document.createElement("summary");
+    const long = new Intl.NumberFormat().format((value as string).length);
+    summary.textContent = `${leaf.textContent.slice(0, SAID)}… (${long} characters)`;
+    fold.append(summary, leaf);
+    return fold;
   }
   const fold = document.createElement("details");
   fold.open = true;

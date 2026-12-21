@@ -49,6 +49,10 @@ export class Again extends Error {
     super(why);
   }
 }
+/** What is said where a service wouldn't take the credential itself, and the statuses it says so by: a source that says it
+ * is asked again once its credential is changed (`src/compute.ts`). */
+export const REFUSED = "it refused the credential";
+const REFUSES = new Set([401, 403]);
 /** What Bun says of an address it couldn't connect to, before anything was sent: another of the host's is tried. */
 const UNCONNECTED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"]);
 
@@ -228,7 +232,8 @@ export function credentials(db: () => Database, net: Net = NET) {
   async function fetched(who: string, url: string, name?: string, sent?: Sent): Promise<Json> {
     const { at, answer, had } = await asked(url, name === undefined ? undefined : opened(who, name), sent);
     if (!answer.ok) {
-      const said = `${at.host} answered ${answer.status}`;
+      const refused = name !== undefined && REFUSES.has(answer.status);
+      const said = `${at.host} answered ${answer.status}${refused ? `: ${REFUSED}` : ""}`;
       if (!BUSY.has(answer.status)) throw new Error(said);
       // how long to wait, where it says so in seconds
       const after = Number(answer.headers.get("Retry-After"));
@@ -254,10 +259,12 @@ export function credentials(db: () => Database, net: Net = NET) {
   async function check(who: string, name: string, url: unknown) {
     const { at, answer } = await asked(url, opened(who, name));
     await answer.body?.cancel();
-    // answered otherwise than yes, it didn't work, and is said as a refusal is, as a fetch's is
+    // answered otherwise than yes, it didn't work, and is said as a refusal is, as a fetch's is: of the credential, or
+    // of the address alone (a page that isn't there), which says nothing of the credential
     const said = `${at.host} answered ${answer.status}${answer.statusText ? ` ${answer.statusText}` : ""}`;
-    if (!answer.ok) throw new Error(said);
-    return said;
+    if (answer.ok) return said;
+    if (REFUSES.has(answer.status)) throw new Error(`${said}: ${REFUSED}`);
+    throw new Error(`${said}, which doesn't say whether the credential is right: try an address its service answers`);
   }
 
   return { told, kept: keptAs, mayNot, fetched, check };

@@ -738,6 +738,50 @@ test("a post is sent only with a credential that may post; its last and its day 
   expect(kept()).toEqual([{ source: "p", posts: 1 }]);
 });
 
+test("a post its service refused is asked again once its credential is changed; one that may have been done is not", async () => {
+  const { timers, tick } = ticking();
+  const took: string[] = [];
+  let answer: () => Promise<Response> = () => Promise.resolve(new Response("", { status: 401 }));
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: (_url, init) => (took.push(init.headers["X-Key"]!), answer()),
+  };
+  const { s } = start(database(":memory:"), { timers, net });
+  const credential = (key: string | null, fields: object) =>
+    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
+  credential(null, { name: "a", host: "a.example", header: "X-Key", value: "wrong", posts: true });
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
+  const says = async (name: string, what: string | undefined) => {
+    for (let i = 0; i < 100 && cells(s, 1)[name] !== what; i++) await Bun.sleep(5);
+    return cells(s, 1)[name];
+  };
+  const refused = "a.example answered 401: it refused the credential";
+  expect(await says("sources/p", refused)).toBe(refused);
+  // asked only how an address answers it, or another credential given, it is let be
+  credential("a", { check: "https://a.example/" });
+  credential(null, { name: "b", host: "a.example", header: "X-Key", value: "other" });
+  await Bun.sleep(20);
+  tick(60_000);
+  await Bun.sleep(20);
+  expect(took).toEqual(["wrong", "wrong"]); // its post, and the check
+  answer = () => Promise.resolve(Response.json("south"));
+  credential("a", { value: "right" });
+  expect([await says("answer", "south"), took.slice(2)]).toEqual(["south", ["right"]]);
+  // never answered, it may have been charged for: a credential changed doesn't ask it again
+  answer = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
+  tick(60_000);
+  edit(s, 1, "ask", { json: '"rain?"' });
+  const had = "a.example didn't answer in 120 s: it may have had what was posted, and charged for it";
+  expect(await says("sources/p", had)).toBe(had);
+  credential("a", { value: "another" });
+  await Bun.sleep(20);
+  tick(60_000);
+  await Bun.sleep(20);
+  expect(took.slice(2)).toEqual(["right", "right"]);
+});
+
 test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
   const db = database(":memory:");
   const { s } = start(db, { mcp: true });
@@ -882,7 +926,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   expect(await checked()).toEqual({ said: "finnhub.io answered 200" });
   status = 401;
   expect(credential(1, "finnhub", { check: "https://finnhub.io/" })).toBe("");
-  expect(await checked()).toEqual({ said: "finnhub.io answered 401", fails: true });
+  expect(await checked()).toEqual({ said: "finnhub.io answered 401: it refused the credential", fails: true });
   // changed with its value left out, the one given is kept, and what it said of a check goes
   expect(credential(1, "finnhub", { header: null, query: "token" })).toBe("");
   expect(s.read(1, "credentials")).toEqual([

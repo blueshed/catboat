@@ -422,11 +422,23 @@ test("a credential is checked by how its host answers, never by what it says", a
   // answered otherwise than yes, it is refused, as a fetch is
   expect(
     await keys.check("1", "finnhub", "https://finnhub.io/api/v1/quote?symbol=AAPL").catch((e: Error) => e.message),
-  ).toBe("finnhub.io answered 401 Unauthorized");
+  ).toBe("finnhub.io answered 401 Unauthorized: it refused the credential");
   expect(asked[0]!.headers).toEqual({ "X-Finnhub-Token": KEY });
+  const no = (name: string, url: unknown) => keys.check("1", name, url).catch((e: Error) => e.message);
+  // an address that isn't there says nothing of the credential, and isn't taken to
+  answer = () => new Response("", { status: 404, statusText: "Not Found" });
+  expect(await no("finnhub", "https://finnhub.io/")).toBe(
+    "finnhub.io answered 404 Not Found, which doesn't say whether the credential is right: try an address its service answers",
+  );
+  // a source's fetch says it too, but only where it took one
+  answer = () => new Response("", { status: 403 });
+  const fetched = (name?: string) => keys.fetched("1", "https://finnhub.io/", name).catch((e: Error) => e.message);
+  expect([await fetched("finnhub"), await fetched()]).toEqual([
+    "finnhub.io answered 403: it refused the credential",
+    "finnhub.io answered 403",
+  ]);
   answer = () => new Response("", { status: 200 });
   expect(await keys.check("1", "finnhub", "https://finnhub.io/")).toBe("finnhub.io answered 200");
-  const no = (name: string, url: unknown) => keys.check("1", name, url).catch((e: Error) => e.message);
   expect(await no("finnhub", "https://evil.example/")).toBe("finnhub goes only to https://finnhub.io");
   expect(await no("alpha", "https://alphavantage.co/")).toBe("no credential called alpha");
   expect(await no("finnhub", 5)).toBe("url is an http or https address");

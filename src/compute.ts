@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 
 import { type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
 import rules from "./compute.sql" with { type: "text" };
-import { credentials, credentialTables, given, NET, type Net } from "./credentials.ts";
+import { credentials, credentialTables, given, NET, type Net, REFUSED } from "./credentials.ts";
 import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
@@ -556,6 +556,13 @@ function credentialWritten(db: Database, me: Who, { kind, key, fields: said_, pa
   } catch (e) {
     throw new No((e as Error).message);
   }
+  // a source its service refused with the last one is asked to run with this one: the service did none of it. One that
+  // may have been done (a post never answered) says otherwise, and is let be
+  db.run(
+    `update catboat_cell set asked = asked + 1 where member = ? and path glob 'sources/*' and formula is null
+       and value ->> 'credential' = ? and instr(error, ?)`,
+    [asks.member, String(name), REFUSED],
+  );
 }
 
 /** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. */

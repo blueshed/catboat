@@ -29,7 +29,8 @@ A write names the doc it goes through, and the kind of thing.
 
 Where the app enables undo, `list_docs` includes `undo` while you have steps to undo or redo (one `the-undo` thing
 holding `undo`, `redo`, `last`, and `next`); edit it with `{"step": "undo"}` or `{"step": "redo"}` to step through
-your own ledger.
+your own changes. The member whose link you have may take yours back too, from their page: a step you didn't undo that
+is now yours to `redo` is one they took back, so don't redo it unless they ask.
 
 Each answers what changed in that doc, as `read_doc` shows a thing; a thing that has gone
 has `"fields": null`. A thing moved into another (an item put in an aisle) isn't gone: it is told
@@ -146,7 +147,8 @@ name, with its `host`, where it goes there (`header` or `query`) and `posts`, wh
 value. The member gives one at their own page, and says there whether it may post, never through the door: if a source needs one they haven't given, ask them to. It is sent to its own host alone,
 over https. To find a mistake in one before a source runs on it, `edit_thing` it with `{ "check": "<an address on its
 host>" }` (in `fields`: a `patch` on a credential is refused): a moment later its `checked` says how the address
-answered, by its status alone (`{ "said": "finnhub.io answered 401", "fails": true }`).
+answered, by its status alone (`{ "said": "finnhub.io answered 401: it refused the credential", "fails": true }`). A
+source whose service refused its credential is asked again once your person changes it.
 
 Where the app's assemblies need something of the member's compute, `needs` says each: an `a-need` keyed by its name (a
 cell's, `sources/<name>`, or `credentials/<name>`), with `what` it is (`cell`, `source` or `credential`), the `need`

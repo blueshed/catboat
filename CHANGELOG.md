@@ -6,23 +6,48 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A post is answered by Claude's own API (`src/credentials.ts`, `src/compute.ts`, `src/shows.ts`, `docs/guide.md`,
+  `src/door.md`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/shows.test.ts`,
+  `todo.jsonl` 424, fixed):** a question in a cell was posted with a member's own key and answered in 3 s, well within
+  the two minutes a post waits; its words reached the cell worked out from the answer. The API wasn't busy when asked,
+  so what is said of a busy one is still held to a test's answers alone. What trying it showed is mended:
+  - Try it asked the host's front page, which isn't there, and said "answered 404 Not Found" in red, as a wrong key
+    would be. It now says that a 404 doesn't say whether the credential is right, and that a 401 or a 403 is the
+    credential refused.
+  - A source its service had refused stayed so after its credential was changed, until it was run by hand or what it
+    asks changed. It is asked again as the credential is changed; a post that may have been charged for is not.
+  - A long string in a value shown as a tree is folded, its beginning and length said: the signature in Claude's answer
+    filled the panel before its words.
+- **Compute's todos are in the one list (`todo.jsonl`, `docs/archive/todo-closed.jsonl`, `docs/deferred.md`,
+  `docs/spec.svg`; todo 409, fixed):** they were numbered apart, in a file of their own, while compute was built. Each
+  is now 322 more than it was, open ones in `todo.jsonl` and closed ones in the archive, and a number two todos had is
+  one's again. Reviews 083 to 088 name them by the numbers they had.
+- **A member takes back what their agents did (`src/undo.ts`, `src/undo.sql`, `src/undo.rules.sql`, `src/the-undo.ts`,
+  `src/members.ts`, `src/page.css`, `docs/guide.md`, `docs/spec.md`, `src/door.md`, the `catboat` skill,
+  `tests/core/undo.test.ts`, `todo.jsonl` 425, fixed):** an agent's changes were kept apart from its member's, so where
+  an agent set a cell its member had made, the member's Undo was refused and the value it had was gone.
+  - Undo steps back through a member's own changes and those of the agents whose links they made, the newest first; an
+    agent, through its own alone. The button says whose is next (`Undo Tide's`), and what it says is what is undone: a
+    change written since isn't taken in its place.
+  - What an agent did is kept, under its name, once its link is gone: it was thrown away with the link.
+  - A cell added, changed and changed back is undone: the time it was set was taken for a change to it.
 - **A cell is a card any page places, and a source has a card of its own (`src/the-cell.ts`, `src/the-cells.ts`,
   `src/the-needs.ts`, `src/edits.ts`, `src/source-says.ts`, `src/compute.ts`, `src/compute.sql`, `src/sources.ts`,
   `src/needs.ts`, `src/needs.sql`, `src/assemblies.ts`, `src/browser-modules.ts`, `src/public-modules.ts`,
   `src/page.css`, `package.json`, `examples/blank/index.html`, `examples/assemblies/headcount/`, `examples/assemblies/harbour/`,
   `docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/assemblies.md`, `.claude/skills/catboat/reference/server.md`,
-  `tests/browser/smoke.ts`, `compute-todo.jsonl` 97–101, fixed):** the rest of what review 088 found in using compute,
-  but for a post to Claude itself (102, open).
+  `tests/browser/smoke.ts`, `todo.jsonl` 419–423, fixed):** the rest of what review 088 found in using compute,
+  but for a post to Claude itself (424, below).
   - `<the-cell name="guests">` (`catboat/the-cell`) is one cell's card, with Compute's front and back, and with
-    `of="2"` another member's, to read (97). The headcount's total is one, in place of a form of its own.
+    `of="2"` another member's, to read (419). The headcount's total is one, in place of a form of its own.
   - A source's card says what it does, when the cell it feeds was last set and why it can't run; its back has a field for
-    each part of it, where it was JSON to write by hand. Run now, or `{ "run": true }` at the door, runs it at once (98).
+    each part of it, where it was JSON to write by hand. Run now, or `{ "run": true }` at the door, runs it at once (420).
   - What an app taken away left, cells and sources nothing needs now, is listed in Needs and taken away together when
-    asked: its sources ran on for no one (99).
+    asked: its sources ran on for no one (421).
   - Preview sets up on its copy what the assembly needs, and shows the `example` a needs file gives of what a source
-    brings, marked as one, so a page fed by a source is seen working before it is approved (100).
+    brings, marked as one, so a page fed by a source is seen working before it is approved (422).
   - Compute lists what other members share, with whose each is and how a formula names it, from a new doc,
-    `cells/*` (101).
+    `cells/*` (423).
   - A card being changed stays put while an agent writes. A card above it drawn again took it out of the page and put it
     back, which took the keys from the field and moved Save from under the pointer. A cell changed meanwhile was saved
     over unsaid: Save now says what it is, and replaces it only when pressed again.
@@ -32,26 +57,26 @@ day in [docs/history.md](docs/history.md).
   `src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/trail.ts`, `src/needs.ts`, `src/needs.sql`,
   `src/assemblies.ts`, `src/source-says.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `src/the-needs.ts`,
   `src/an-assembly.ts`, `examples/assemblies/harbour/`, `README.md`, `docs/guide.md`, `docs/spec.md`,
-  `docs/deferred.md` U, `src/door.md`, `src/assemblies.md`, `compute-todo.jsonl` 88–96, fixed):** what
+  `docs/deferred.md` U, `src/door.md`, `src/assemblies.md`, `todo.jsonl` 410–418, fixed):** what
   review 088 found in compute's design.
-  - A credential posts only where its member ticks that it may, at their own page (88): an agent could spend a
+  - A credential posts only where its member ticks that it may, at their own page (410): an agent could spend a
     member's money with nobody asked. Needs and the approval say what each source does, where it reaches and with
     whose credential.
   - A post waits two minutes, not 10 s. One the service was too busy for is asked again within the same bounds; one
-    sent and not answered says it may have been charged for, and isn't sent again, nor by a server started again (89).
+    sent and not answered says it may have been charged for, and isn't sent again, nor by a server started again (411).
   - A cell worked out from a source or a formula that failed keeps its last value and says so (`trouble`), with the
-    cell where that began, as does an answer still waiting for its question; its card shows both (90).
-  - The trail keeps that a cell was written, never what it holds (91). The approval says of an assembly's SQL where it
-    can read every member's cells or open their credentials (92).
+    cell where that began, as does an answer still waiting for its question; its card shows both (412).
+  - The trail keeps that a cell was written, never what it holds (413). The approval says of an assembly's SQL where it
+    can read every member's cells or open their credentials (414).
   - A name two apps need to be different things fails the second's trial, and a cell an app needs shared is offered to
-    be (93). A 21st source is refused, where it stopped another (94).
-  - A card saved as it was keeps its type, and says by name who it is shared with (95); a list in markdown has its
+    be (415). A 21st source is refused, where it stopped another (416).
+  - A card saved as it was keeps its type, and says by name who it is shared with (417); a list in markdown has its
     bullets. What a formula may call is
-    listed for agents, and `json()` gives a value's JSON text, for a question to hold (96).
+    listed for agents, and `json()` gives a value's JSON text, for a question to hold (418).
 - **What review 087 found in compute is mended (`src/credentials.ts`, `src/sources.ts`, `src/compute.ts`,
   `src/compute.sql`, `src/members.ts`, `src/needs.ts`, `src/series.ts`, `src/sha256.ts`, `src/shows.ts`,
   `src/edits.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `src/an-assembly.ts`, `src/browser-modules.ts`,
-  `examples/blank/`, `tests/dom.ts`, `docs/guide.md`, `docs/spec.md`, `src/door.md`, `compute-todo.jsonl` 76–86,
+  `examples/blank/`, `tests/dom.ts`, `docs/guide.md`, `docs/spec.md`, `src/door.md`, `todo.jsonl` 398–408,
   fixed):**
   - Posts and fetches: a credential's header is sent once whatever case a post's own is written in, and none is kept
     for a header the server says itself, as `Host` (finding 1). A post fed by what it answers stops at the tenth
@@ -70,10 +95,10 @@ day in [docs/history.md](docs/history.md).
   - `time()` refuses a day the calendar hasn't, as 31 February (10), and a test's page refuses an element made with
     children or attributes, as a browser does (9).
   - Gone: the page's own modules from blank's import map, and `review-request.md`. `bun run shinko` works from a folder
-    with a space in its path. Moving `compute-todo.jsonl` into `todo.jsonl` as the branch lands is its todo 87.
+    with a space in its path.
 - **A source that posts, so compute can ask a service, Claude among them (`src/sources.ts`, `src/credentials.ts`,
   `src/compute.ts`, `src/needs.ts`, `src/door.md`, `docs/guide.md`, `docs/spec.md`, `tests/core/sources.test.ts`,
-  `tests/core/credentials.test.ts`, `tests/core/needs.test.ts`, `compute-todo.jsonl` 29):** a credential could hold an
+  `tests/core/credentials.test.ts`, `tests/core/needs.test.ts`, `todo.jsonl` 351):** a credential could hold an
   Anthropic key, but a source only fetched. `{ kind: "post", url, from, into, credential, headers? }` posts `from`'s
   value as JSON to an https address with the member's credential each time it changes, and keeps what is answered: a
   formula makes the request, and another reads the answer's words. What it costs is bounded, at most a post a minute
@@ -82,7 +107,7 @@ day in [docs/history.md](docs/history.md).
   is the credential's.
 - **Each type is written in an editor of its own, and a code cell draws what it yields (`src/edits.ts`,
   `src/series.ts`, `src/the-cells.ts`, `src/browser-modules.ts`, `src/door.md`, `docs/guide.md`, `docs/spec.md`,
-  `tests/core/the-cells.test.ts`, `tests/browser/smoke.ts`, `compute-todo.jsonl` 28, 31):** a cell's back had one
+  `tests/core/the-cells.test.ts`, `tests/browser/smoke.ts`, `todo.jsonl` 350, 353):** a cell's back had one
   textarea for every type, and its reading of what was written lived in the panel. Each type now has an `edit-<type>`,
   as each way has a `show-<way>`: a number on one line with the keypad for numbers, JSON written out over lines,
   formulas and code in a fixed width, each reading what is written as its type or saying why. Each makes its field
@@ -92,32 +117,32 @@ day in [docs/history.md](docs/history.md).
   sandboxed frame whose policy lets it reach nothing, ended after a second, and draws what comes back only if it is a
   list of numbers. The server never runs it, so code a member writes changes no app.
 - **Shinko's formula language is brought forward by a script, and held by its own tests here (`tests/shinko/`,
-  `package.json`, `bunfig.toml`, `src/shinko/formula.ts`, `docs/guide.md`, `CLAUDE.md`, `compute-todo.jsonl` 25):**
+  `package.json`, `bunfig.toml`, `src/shinko/formula.ts`, `docs/guide.md`, `CLAUDE.md`, `todo.jsonl` 347):**
   the copy was kept by hand, outside coverage, its tests run only in shinko, and 13 lint rules relaxed for it.
   `bun run shinko <checkout>` brings `formula.ts` and the three tests of shinko's that hold it alone, from the commit
   it names, and refuses a checkout with changes not committed there. The gate runs them, and covers the copy whole:
   `tests/shinko/untaken.test.ts` takes the sides of a choice that shinko's tests leave untaken. Lint relaxes 7 rules
   there, each said why, and 4 for shinko's tests.
-- **The panels in a real browser (`tests/browser/smoke.ts`, `compute-todo.jsonl` 27):** Compute, Credentials and
+- **The panels in a real browser (`tests/browser/smoke.ts`, `todo.jsonl` 349):** Compute, Credentials and
   Needs were tried in happy-dom alone, which can't show what a browser draws. The smoke run on blank now holds that the
   page has one of each module (the import map's), that no panel is loaded before it is opened, and that each opens
   within the page at desk and phone widths, its close button in sight, a cell shown as a line drawn with height.
 - **Blank's page holds one of each module, and loads a panel when first opened (`examples/blank/page.ts`,
   `examples/blank/index.html`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/thing.ts`, `docs/guide.md`,
   the harbour's and the headcount's pages, `tests/dom.ts`, `tests/blank/import-map.test.ts`,
-  `tests/blank/credentials.test.ts`, `compute-todo.jsonl` 23–24):** blank's page was bundled with its own copies of
+  `tests/blank/credentials.test.ts`, `todo.jsonl` 345–346):** blank's page was bundled with its own copies of
   catboat's modules, while an app's code loaded `/_catboat/`'s by the import map: two in one window. The page now
   imports none by name and loads each from `/_catboat/`, where the import map sends an app's, and the modules it alone
   is made of (`code`, `an-assembly`, `a-write`) are served there too, not an assembly's to import. Compute,
   Credentials and Needs load the first time they are opened; an app that opens one imports it. A test's page loads
   them from its server, and an app's code there follows the import map, as a browser does.
 - **A formula reads a time (`src/compute.ts`, `src/door.md`, `docs/guide.md`, `tests/core/compute.test.ts`,
-  `compute-todo.jsonl` 33):** a cron writes ISO text, and a formula had no way to read it, so a deadline or an age
+  `todo.jsonl` 355):** a cron writes ISO text, and a formula had no way to read it, so a deadline or an age
   couldn't be worked out. Compute gives formulas `time(at)`, a host function, as shinko's language lets a host: an ISO
   time that says its zone, or a day alone, as milliseconds. A time with no zone would be the server's own, so it is
   refused, and a formula still reaches no clock.
 - **A source removed, and one used from the crew, said as they are (`src/the-cells.ts`,
-  `examples/assemblies/harbour/harbour-page.js`, their tests, `compute-todo.jsonl` 74–75):** Compute's remove dialog
+  `examples/assemblies/harbour/harbour-page.js`, their tests, `todo.jsonl` 396–397):** Compute's remove dialog
   said a formula naming the cell would say why, but no formula names a source: for one under `sources/` it now says the
   cell it sets keeps what it was last set to, and is set no more. The harbour's workings listed a source used from
   another member's among those the server runs for the member; it is now the cell it fed, under From the crew, its
@@ -130,7 +155,7 @@ day in [docs/history.md](docs/history.md).
   tells a frame's doc whole, in one, as the server tells a page, where it told it a thing at a time.
 - **Review 086's other findings mended (`src/assembly-sql.ts`, `src/compute.ts`, `src/the-credentials.ts`,
   `src/needs.sql`, `src/needs.ts`, `src/sources.ts`, `src/credentials.ts`, `docs/guide.md`, `tests/core/tls/`, the
-  tests of each, `compute-todo.jsonl` 67–72, fixed, and 74–75 recorded):** a trial leaves out the `needs` doc, which
+  tests of each, `todo.jsonl` 389–394, fixed, and 396–397 recorded):** a trial leaves out the `needs` doc, which
   is blank's own. A formula the app's own SQL makes unreadable says why on its cell, and the writes after it go on; a
   set still to be written as compute stops isn't, and its wait ends. A credential given for a need, of a name kept for
   another host, changes the one kept, its value asked again. A need `differs` only from a formula reading another's
@@ -142,13 +167,13 @@ day in [docs/history.md](docs/history.md).
   phone a long cell name, as `sources/harbour-weather`, pushed Compute's cards past the panel's edge, Edit cut off and
   the list scrolling sideways. The column is now the panel's width, and a long name wraps inside its card.
 - **A formula keeps no time, and a page says when from what it reads (`examples/assemblies/harbour/harbour-page.js`,
-  `docs/guide.md`, `src/door.md`, `tests/blank/harbour.test.ts`, `compute-todo.jsonl` 73, fixed):** a cell's `at` is
+  `docs/guide.md`, `src/door.md`, `tests/blank/harbour.test.ts`, `todo.jsonl` 395, fixed):** a cell's `at` is
   when a value was last written, and a formula's is null, as the guide and the door now say. The harbour, its weather
   read from another member's, opens their `cells/<member>` and says when it was heard for them.
 - **Review 086's four serious findings mended, and the rest made todos (`feedback/086-bdb5b2d.md`, `src/needs.ts`,
   `src/sources.ts`, `src/compute.ts`, `src/touched.ts`, `src/undo.ts`, `src/needs.sql`,
   `examples/assemblies/harbour/harbour-page.js`, `docs/guide.md`, `tests/core/{needs,sources,compute,undo,the-needs}.test.ts`,
-  `tests/blank/harbour.test.ts`, `compute-todo.jsonl` 63–66 fixed, 67–73 open):** a needs file's formula may read the
+  `tests/blank/harbour.test.ts`, `todo.jsonl` 385–388 fixed, 389–395 open):** a needs file's formula may read the
   member's own cells (`{~/…}`), checked as compute checks a member's; a source in one is `sources/<id>`, and a schedule
   that never comes, a doc source of `cells` and a fetch of no http(s) address are said as the source is read, for a
   member's own source too. A doc source's view reads a table made since the server started, or made again where another
@@ -158,28 +183,28 @@ day in [docs/history.md](docs/history.md).
   workings show a source so used as the cell it feeds.
 - **A formula is taught as a function, who approves in development is said, and app cells are deferred
   (`docs/guide.md`, `src/door.md`, `src/assemblies.md`, `src/the-cells.ts`, `CLAUDE.md`, `docs/deferred.md` T,
-  `tests/core/compute.test.ts`, `tests/core/the-cells.test.ts`, `compute-todo.jsonl` 30, 37 and 38, fixed):** a formula
+  `tests/core/compute.test.ts`, `tests/core/the-cells.test.ts`, `todo.jsonl` 352, 359 and 360, fixed):** a formula
   is written as a function of what it reads, called with them, as `((cost, rate) => cost * rate)({~/cost}, {~/rate})`,
   so each is named once; the Compute panel offers it as its example, and the short form still works. CLAUDE.md says an
   agent at the door never approves, and one developing catboat with Peter in his own session may, on a development
   store. Cells of the app's own, beside each member's, wait for an app that needs one (deferred T).
-- **Compute is on main as it is (`compute-todo.jsonl` 36, fixed):** its work is written after review 080 and deferred
+- **Compute is on main as it is (`todo.jsonl` 358, fixed):** its work is written after review 080 and deferred
   S, and takes no number of theirs: its reviews are 081–085, and its deferred letters stop at R.
 - **A fetch started again waits on its own last set, not anyone's (`src/compute.ts`, `src/compute.sql`,
   `src/sources.ts`, `src/members.ts`, `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`,
-  `tests/core/sources.test.ts`, `compute-todo.jsonl` 52, fixed; review 083):** a server started again waited out a
+  `tests/core/sources.test.ts`, `todo.jsonl` 374, fixed; review 083):** a server started again waited out a
   fetch's `every` from when its `into` was last set, by anyone, so a cell just set by hand waited for its next fetch.
   When each source last set its cell is kept (`catboat_source_set`), forgotten as its entry changes or goes, and a
   fetch waits only where the cell still holds that set. A store that had fetches before this keeps no such time, so
   each fetches once, at once, as it starts again.
 - **A wildcard reads each member's path as one member's is read (`src/compute.ts`, `docs/guide.md`, `src/door.md`,
-  `tests/core/compute.test.ts`, `compute-todo.jsonl` 51, fixed; review 083):** `{/*/cart}` gave nothing for a member
+  `tests/core/compute.test.ts`, `todo.jsonl` 373, fixed; review 083):** `{/*/cart}` gave nothing for a member
   who keeps their cart as cells below it, and `{/*/cart/eggs}` nothing for one who keeps it as one cell, where
   `{/2/cart}` and `{/2/cart/eggs}` read them. Both now read a member's cells near the path, the one there, those below
   and those above, the same way: one member's by their key, everyone's once a write, read again where the write puts
   one it reads.
 - **A wildcard formula reads everyone's cells once a write (`src/compute.ts`, `src/compute.sql`, `docs/guide.md`,
-  `tests/core/compute.test.ts`, `compute-todo.jsonl` 53, fixed; review 083):** each `{/*/…}` read every cell in the
+  `tests/core/compute.test.ts`, `todo.jsonl` 375, fixed; review 083):** each `{/*/…}` read every cell in the
   store, by no index, and parsed each one's sharing, for every formula that read it. Now everyone's cells at a path are
   read once a write, their values and sharing parsed, and those shared with everyone given as they are to each reader,
   with what is shared with that reader alone added; one the write puts is read again. A cell's type, error or time
@@ -188,7 +213,7 @@ day in [docs/history.md](docs/history.md).
   formula going through every member's value, as it asks.
 - **A member's cells are undone and redone as they were (`src/undo.ts`, `src/compute.sql`, `src/assemblies.ts`,
   `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`, `tests/core/compute-preview.test.ts`,
-  `tests/core/undo.test.ts`, `compute-todo.jsonl` 46, fixed; review 083, review 084 finding 6):** a remove spends only
+  `tests/core/undo.test.ts`, `todo.jsonl` 368, fixed; review 083, review 084 finding 6):** a remove spends only
   the steps whose row their member reads no more, so another member's cell of the same name keeps its undo. An edit's
   patches hold the fields the write named (a patch's paths and `from`s, or all for the whole), so a cell's `at`,
   stamped again on undo, no longer refuses the redo; a write whose named fields stay as they were, as a need set up,
@@ -198,7 +223,7 @@ day in [docs/history.md](docs/history.md).
 - **The harbour and the headcount are set up from their needs files, and a changed need is offered again
   (`src/needs.sql`, `src/the-needs.ts`, `examples/assemblies/harbour/`, `examples/assemblies/headcount/`, `src/door.md`,
   `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`,
-  `tests/blank/harbour.test.ts`, `tests/blank/headcount.test.ts`, `compute-todo.jsonl` 62, fixed):** their pages write
+  `tests/blank/harbour.test.ts`, `tests/blank/headcount.test.ts`, `todo.jsonl` 384, fixed):** their pages write
   none of their cells: `harbour.needs.json` and `headcount.needs.json` say them, each member sets them up in Needs, and
   each page says what isn't set up yet and opens Needs. A need says whether it `differs`: a formula, or a source's
   entry, the member has otherwise than the need now says it, as after a later assembly changes it; `{ "use": "mine" }`
@@ -208,26 +233,26 @@ day in [docs/history.md](docs/history.md).
   that reads another member's; and a cell the need shares with everyone, as each sailor's limit, offers no one else's.
 - **Each member sets up what the app needs of their compute (`src/needs.sql`, `src/the-needs.ts`, `src/compute.ts`,
   `src/the-credentials.ts`, `src/members.ts`, `src/thing.ts`, `src/page.css`, `examples/blank/`, `src/door.md`,
-  `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`, `compute-todo.jsonl`
-  62):** each member's `needs` doc says what the live needs files ask, once each, whether it is met, and who shares
+  `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`, `todo.jsonl`
+  384):** each member's `needs` doc says what the live needs files ask, once each, whether it is met, and who shares
   the cell it is with them. Writing `{ "use": "mine" }` on one adds it as the file says it; `{ "use": 2 }` adds the
   cell reading member 2's, so one fetch feeds everyone who uses it. Each goes through `cells` and is held to its
   rules, and a credential is refused there, as it is the member's to give. Blank's avatar panel opens Needs beside
   Compute and Credentials: Set it up, Use Ben's, or Give it, which opens Credentials with all but the value filled
   in (`give()`), and focus goes on to the next need still to set up. The avatar panel's buttons are as wide as their
   words, so a third fits. Moving a later assembly's changed formulas to those who set them up, and the harbour onto
-  its needs file, is todo 62.
+  its needs file, is todo 384.
 - **An assembly says what it needs of each member's compute (`src/needs.ts`, `src/assemblies.ts`,
   `src/assemblies.tables.sql`, `src/an-assembly.ts`, `src/sources.ts`, `src/credentials.ts`,
   `examples/assemblies/carry.ts`, `tests/core/needs.test.ts`, `docs/spec.md`, `docs/guide.md`, `src/assemblies.md`,
-  `compute-todo.jsonl` 62):** a `*.needs.json` file names the cells, sources among them, and credentials it needs, any
+  `todo.jsonl` 384):** a `*.needs.json` file names the cells, sources among them, and credentials it needs, any
   of them optional, and never a credential's value. Its trial holds each to what a member's own write of it is held
   to, by the same checks (a source's entry is `sourceOf`, a credential's place is `placed`), before anything runs, and
   fails on the first that can't be, by its name; a source that fetches with a credential the file doesn't name fails
   too. The row waiting for approval says them by name, beside what it adds; approved, the file is live as the rest
   is, and no page is given it. The code table's names let it in, and a store from before is brought forward by a step
   that makes the table again, its rows kept. The carrier takes it from a folder. Nothing sets the needs up for a
-  member yet: todo 62, now of the phase that tells each member what is live.
+  member yet: todo 384, now of the phase that tells each member what is live.
 - **The harbour, mended by review 085 (`examples/assemblies/harbour/`, `tests/blank/harbour.test.ts`,
   `feedback/085-e014d4a.md`):** its formulas say what they give before the first fetch, in whole knots, within the
   limit at it, from the hour after this one, and wait for the crew's limits rather than taking 99; the verdict's `go` is
@@ -237,10 +262,10 @@ day in [docs/history.md](docs/history.md).
   the wind is heard from and when, groups the workings by kind with a way into Compute, stacks them on a phone, gives
   its numbers and the bag's cell their ways, and dims its controls while the socket is lost. A member is given the
   harbour's fifteen cells once, the server saying whether they have `harbour/max_wind`, and one they took away stays
-  away. Findings 1–8 and 10–21 are mended, 6 in part; finding 9 is todo 62.
+  away. Findings 1–8 and 10–21 are mended, 6 in part; finding 9 is todo 384.
 - **The harbour: an assembly that shows what compute is for (`examples/assemblies/harbour/`,
   `tests/blank/harbour.test.ts`, `examples/blank/server.ts`, the `catboat` skill's blank reference,
-  `compute-todo.jsonl` 62 open):** "Do we sail?" for a boat's crew. A fetch source brings the wind at Cowes from
+  `todo.jsonl` 384 open):** "Do we sail?" for a boat's crew. A fetch source brings the wind at Cowes from
   Open-Meteo every ten minutes, a bag keeps the last 48 heard, a doc source brings the new `crew` doc (who is aboard,
   each saying it for themself), and each member shares the most wind they will sail in; formulas work out the wind,
   the next 24 hours, who aboard is most cautious, whether to sail and why, and when it is fair again. The page works
@@ -249,8 +274,8 @@ day in [docs/history.md](docs/history.md).
   from it, the crew aboard her or on the quay, and the quay's flag green or red; the wind heard and forecast against
   the crew's limit; and each cell's formula and value. `blank()` takes `compute` (its clock and net), so a test runs
   the harbour's sources on its own. An assembly says no cells, sources or credentials it needs, and a page that gives
-  them can't mend a formula it gave before: todo 62.
-- **Compute's open todos mended (`src/compute.ts`, `src/compute.sql`, `src/credentials.ts`, `src/sources.ts`, `src/the-cells.ts`, `docs/guide.md`, `docs/deferred.md`, `src/door.md`, the `catboat` skill's server and tests references, `compute-todo.jsonl` 3, 18, 21, 22, 47–50, 60 and 61 fixed; 20 fixed as said; 46, 51–53 open):**
+  them can't mend a formula it gave before: todo 384.
+- **Compute's open todos mended (`src/compute.ts`, `src/compute.sql`, `src/credentials.ts`, `src/sources.ts`, `src/the-cells.ts`, `docs/guide.md`, `docs/deferred.md`, `src/door.md`, the `catboat` skill's server and tests references, `todo.jsonl` 325, 340, 343, 344, 369–372, 382 and 383 fixed; 342 fixed as said; 368, 373–375 open):**
   a fetch looked its host up to find it public and then let fetch look it up again, so a name that answered a
   private address the second time was reached; now it reaches the address it checked, its name sent as the `Host`
   and checked against the certificate. What sources set in one turn of the clock was a commit each, an upload each
@@ -263,7 +288,7 @@ day in [docs/history.md](docs/history.md).
   cell changed by the app's own `store.mutate` is worked out once that commit is heard. The panel draws again only
   the cards whose cells changed. `cells` and `credentials` promise name order. A credential is kept as given when no
   `LINK_KEY` is said, as a link is, and the guide now says so.
-- **Compute mended where reviews 083 and 084 found it wrong (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/trail.ts`, `src/undo.ts`, `src/assemblies.ts`, `src/assembly-sql.ts`, `src/credentials.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `docs/guide.md`, `src/door.md`, `compute-todo.jsonl` 39–45, 54–59; 10 and 16 mended again; 18 reopened; 46–53, 60 and 61 open):**
+- **Compute mended where reviews 083 and 084 found it wrong (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/trail.ts`, `src/undo.ts`, `src/assemblies.ts`, `src/assembly-sql.ts`, `src/credentials.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `docs/guide.md`, `src/door.md`, `todo.jsonl` 361–367, 376–381; 332 and 338 mended again; 340 reopened; 368–375, 382 and 383 open):**
   a credential's value was said again: a patch passed every check a credential's write is held to, so an agent could
   point one at another host and have its check send the value there; `catboat/undo` kept the value given, in words,
   after Forget; `catboat/trail` kept it and told it to every auditor; and a copy of the store carried each one. Now a
@@ -283,7 +308,7 @@ day in [docs/history.md](docs/history.md).
   cell shows; `shared` holds member ids or `"*"`; `100::/64` isn't public; a trial leaves `doc_cells` and
   `doc_credentials` out of its report; a member's first source after a start fetches at once. A store that holds the
   first trial's cells is refused at start, in words that say what to do, instead of losing them.
-- **Compute is rebuilt inside catboat: a member's cells are rows, read and written as docs, and worked out in the write (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/credentials.ts`, `src/app.ts`, `src/assemblies.ts`, `src/members.ts`, `src/mcp.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `examples/assemblies/headcount/`, `docs/guide.md`, `src/door.md`, `src/assemblies.md`, `docs/spec.md`, the `catboat` skill, `compute-todo.jsonl` 4, 8, 11–15, 17, 18, 26, 32, 34, 35):**
+- **Compute is rebuilt inside catboat: a member's cells are rows, read and written as docs, and worked out in the write (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/credentials.ts`, `src/app.ts`, `src/assemblies.ts`, `src/members.ts`, `src/mcp.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `examples/assemblies/headcount/`, `docs/guide.md`, `src/door.md`, `src/assemblies.md`, `docs/spec.md`, the `catboat` skill, `todo.jsonl` 326, 330, 333–337, 339, 340, 348, 354, 356, 357):**
   compute ran beside the doc loop, as a copy of shinko with its own socket messages, watches, MCP tool and kept
   snapshots, so a page, an agent and a test each learned a second way to read and write. Now a cell is a row of
   `catboat_cell` (its member, its name, a value or a formula, its type, who it is shared with, when it was set), and a
@@ -302,7 +327,7 @@ day in [docs/history.md](docs/history.md).
   and credentials, and their id from everyone's shared. Compute stops when a snapshot store's lease is held by another
   instance. A forward step drops the old `catboat_compute_snapshot` and `catboat_compute_change`. Of shinko, only
   `src/shinko/formula.ts` stays.
-- **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `compute-todo.jsonl` 1, 2, 5, 6, 7, 9, 10, 16, 19; todo 322 moved there as 3):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB. What both reviews found is in `compute-todo.jsonl`, with what was asked for compute and not yet built.
+- **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `todo.jsonl` 323, 324, 327, 328, 329, 331, 332, 338, 341; 325 open):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB. What both reviews found is in `todo.jsonl`, with what was asked for compute and not yet built.
 - **Compute is written down where each reader looks (`docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/mcp.ts`, `README.md`, the `catboat` and `modelling-catboat` skills):** the guide says how compute works: cells, a cell's media type and its way, sources, credentials, the socket, `catboat/the-compute`, the panels, the door and Preview. The spec's Words have a cell's type, its way and its card. The door teaches `set` and `def` with a type, as `application/json; shows=money; currency=EUR`, so an agent says how a cell shows rather than leaving it to be guessed, and its tool says so. The `catboat` skill's references say how the server serves compute, that a page reads cells as `src/assemblies.md` shows, what an agent may do with credentials, that blank serves it, and how a test drives it; modelling asks of each value whether it is a doc or a cell. The README says compute exists.
 - **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
 - **Compute's sources, credentials, and compute at the door (`src/sources.ts`, `src/cron.ts`, `src/credentials.ts`, `src/compute.ts`, `src/the-compute.ts`, `src/mcp.ts`, `src/app.ts`, `src/members.ts`, `src/shows.ts`, `src/browser-modules.ts`, `tests/core/shows.test.ts`, `src/door.md`, `docs/spec.md`, `docs/deferred.md`, `src/the-credentials.ts`, `src/the-cells.ts`, `src/panel.ts`, `src/thing.ts`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/page.css`, `examples/blank/`, `tests/core/sources.test.ts`, `tests/core/cron.test.ts`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/the-compute.test.ts`, `tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`, `tests/blank/credentials.test.ts`, todo 322):**
@@ -323,7 +348,7 @@ day in [docs/history.md](docs/history.md).
   `catboat_compute_credential` as sign-in tokens are, and told only by its name, host and where it goes (a header or
   a query parameter): never in a cell, to a page or through the door. A fetch that names one sends it to that host
   alone, over https. A fetch reaches only a public address, follows no redirect, waits 10 s, takes at most 1 MB, and
-  says what went wrong by its host alone; a name looked up again by the fetch itself is todo 322.
+  says what went wrong by its host alone; a name looked up again by the fetch itself is todo 325.
   `catboat/the-credentials` is one element for them that a page places and opens (`show()`), a panel over the page
   giving and forgetting in dialogs of its own; blank opens it from the avatar's panel, a button among the page's own
   links (`slot="mine"`, drawn as they are). Beside it, `catboat/the-cells` composes the member's compute, each cell a card kept up

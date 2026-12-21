@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 
 import { both, type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
-import { forward } from "./forward.ts";
+import { forward, has } from "./forward.ts";
 import type { SQL } from "./members.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import { remade } from "./sql.ts";
@@ -38,6 +38,8 @@ type Entry = {
   undo_data: string | null;
   redo_data: string | null;
   undone: number;
+  /** The agent whose step it is, by name; null for one's own. */
+  whose: string | null;
 };
 
 // a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`); nor a
@@ -100,19 +102,57 @@ function probeReverseInsert(
   }
 }
 
+/** A list, as SQL reads it: `who in (select value from json_each(?))`. */
+const among = (whos: string[]) => JSON.stringify(whos);
+
+/** A writer's member, as `catboat_undo` names them, and every agent whose link that member made. */
+function kin(on: Database, who: string) {
+  const member =
+    on
+      .query<{ member: string }, [string]>(
+        `select cast(member as text) member from catboat_link where label is not null and 'agent/' || id = ?`,
+      )
+      .get(who)?.member ?? who;
+  const agents = on
+    .query<{ who: string }, [string]>(
+      `select 'agent/' || id who from catboat_link where label is not null and cast(member as text) = ?`,
+    )
+    .all(member)
+    .map((r) => r.who);
+  return { member, agents, all: [member, ...agents] };
+}
+
+/** Give a member the steps of agents of theirs, under each agent's name: all, or those on one thing. */
+function handOver(on: Database, member: string, agents: string[], only?: Pick<Write, "doc" | "kind" | "key">) {
+  on.run(
+    `update catboat_undo set who = ?, by = (select label from catboat_link where 'agent/' || id = catboat_undo.who)
+     where who in (select value from json_each(?))${only ? " and doc = ? and kind = ? and key in (?, ?)" : ""}`,
+    [member, among(agents), ...(only ? [only.doc, only.kind, ...both(only.key!)] : [])],
+  );
+}
+
 /** Spend the steps in `doc` that need a row no longer there, as each member reads it: the removed one, and any a
- * cascade took. A doc whose rows are each member's own, as cells are, keeps another's of the same key. */
+ * cascade took. A doc whose rows are each member's own, as cells are, keeps another's of the same key. A member's and
+ * their agents' steps on the removed row itself are kept, for when it is added again: another agent's are the member's
+ * from here, as only the member can step back past the remove. */
 function spendRemoved(on: Database, view: string, who: string, doc: string, kind: string, key: string | number) {
   const keys = both(key);
+  const { member, agents, all } = kin(on, who);
+  handOver(
+    on,
+    member,
+    agents.filter((a) => a !== who),
+    { doc, kind, key },
+  );
   const rows = on
     .query<
       { id: number; who: string; kind: string; key: string | number },
       [string, string, string, string | number, string]
     >(
       `select id, who, kind, key from catboat_undo
-       where doc = ? and op <> 'remove' and not (who = ? and kind = ? and key in (?, ?))`,
+       where doc = ? and op <> 'remove' and not (who in (select value from json_each(?)) and kind = ? and key in (?, ?))`,
     )
-    .all(doc, who, kind, ...keys);
+    .all(doc, among(all), kind, ...keys);
   for (const r of rows) {
     if (!readRow(on, view, r.who, doc, r.kind, r.key)) on.run(`delete from catboat_undo where id = ?`, [r.id]);
   }
@@ -120,6 +160,15 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
 
 const whoKey = (me: Who) => String(both(me)[0]);
 const parseFields = (raw: string | null) => JSON.parse(raw ?? "{}") as Record<string, unknown>;
+
+/** What of a thing its writer says, to tell whether it is still as they left it: a cell's formula, or its value, its type
+ * and who may read it, and not when it was set nor what its formula gives, which change with no one changing it. */
+function saidOf(doc: string, raw: string | null) {
+  const fields = parseFields(raw);
+  if (doc !== "cells") return fields;
+  const { json, formula, type, shared } = fields;
+  return formula == null ? { json, type, shared } : { formula, type, shared };
+}
 
 const readRow = (on: Database, view: string, me: Who, doc: string, kind: string, key: string | number) =>
   on
@@ -166,7 +215,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const who = whoKey(me);
     if (w.kind !== "the-undo" || w.patch != null || w.fields == null || (w.key != null && String(w.key) !== who))
       return;
-    const step = (w.fields as { step?: unknown }).step;
+    const { step, by } = w.fields as { step?: unknown; by?: unknown };
     if (step !== "undo" && step !== "redo") throw new No('write {"step": "undo"} or {"step": "redo"} to undo');
     const isUndo = step === "undo";
     const verb = isUndo ? "undone" : "redone";
@@ -178,10 +227,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         let entry: Entry | null;
         for (;;) {
           entry = on
-            .query<Entry, [string, number]>(
-              `select * from catboat_undo where who = ? and undone = ? order by ${isUndo ? "id desc" : "id asc"} limit 1`,
+            .query<Entry, [Who, string, number]>(
+              `select u.*, o.by whose from catboat_undo_of o join catboat_undo u on u.id = o.id
+               where o.who in (?, ?) and o.undone = ? order by ${isUndo ? "o.id desc" : "o.id asc"} limit 1`,
             )
-            .get(who, isUndo ? 0 : 1);
+            .get(...both(me), isUndo ? 0 : 1);
           if (!entry) {
             if (staleIds.length) throw new SpentError(`that can't be ${verb} any more`);
             throw new No(isUndo ? "nothing to undo" : "nothing to redo");
@@ -193,6 +243,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             on.run(`delete from catboat_undo where id = ?`, [entry.id]);
             continue;
           }
+          // asked for by whose it was: one an agent, or the member, has written since is not taken in its place
+          if (by !== undefined && by !== entry.whose)
+            throw new No(
+              `${entry.whose == null ? "your own" : `${entry.whose}'s`} change comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`,
+            );
           entryId = entry.id;
           break;
         }
@@ -223,7 +278,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
           runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch });
         } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
           const cur = readRow(on, targetView, me, curEntry.doc, curEntry.kind, curEntry.key)!;
-          if (!deepEqual(parseFields(cur.fields), parseFields(curEntry.undo_data)))
+          if (!deepEqual(saidOf(curEntry.doc, cur.fields), saidOf(curEntry.doc, curEntry.undo_data)))
             throw new SpentError("it changed since you read it");
           runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, fields: null });
           spendRemoved(on, targetView, who, curEntry.doc, curEntry.kind, curEntry.key);
@@ -268,22 +323,23 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             }
             on.run(`update catboat_undo set undo_data = ? where id = ?`, [snapshot, curEntry.id]);
             if (String(createdKey) !== String(curEntry.key)) {
+              const whos = among(kin(on, who).all);
               const oldKeys = both(curEntry.key);
               const newKey = both(createdKey)[0];
               if (curEntry.op === "remove")
                 on.run(
                   `update catboat_undo set key = ?
-                   where who = ? and doc = ? and kind = ? and key in (?, ?) and id <= ?
+                   where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and id <= ?
                      and id > coalesce((select max(id) from catboat_undo
-                       where who = ? and doc = ? and kind = ? and key in (?, ?) and op = 'remove' and id < ?), 0)`,
+                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'remove' and id < ?), 0)`,
                   [
                     newKey,
-                    who,
+                    whos,
                     curEntry.doc,
                     curEntry.kind,
                     ...oldKeys,
                     curEntry.id,
-                    who,
+                    whos,
                     curEntry.doc,
                     curEntry.kind,
                     ...oldKeys,
@@ -293,17 +349,17 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
               else
                 on.run(
                   `update catboat_undo set key = ?
-                   where who = ? and doc = ? and kind = ? and key in (?, ?) and id >= ?
+                   where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and id >= ?
                      and id < coalesce((select min(id) from catboat_undo
-                       where who = ? and doc = ? and kind = ? and key in (?, ?) and op = 'add' and id > ?), 9223372036854775807)`,
+                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'add' and id > ?), 9223372036854775807)`,
                   [
                     newKey,
-                    who,
+                    whos,
                     curEntry.doc,
                     curEntry.kind,
                     ...oldKeys,
                     curEntry.id,
-                    who,
+                    whos,
                     curEntry.doc,
                     curEntry.kind,
                     ...oldKeys,
@@ -344,9 +400,14 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         };
       }
       if (w.kind === "a-link") {
+        // what an agent did can be taken back once its link is gone: its member has its steps, under its name
         const linkWho = `agent/${w.key}`;
+        const { member } = kin(on, linkWho);
+        const { label } = on
+          .query<{ label: string }, [string]>(`select label from catboat_link where 'agent/' || id = ?`)
+          .get(linkWho) ?? { label: null };
         return () => {
-          on.run(`delete from catboat_undo where who = ?`, [linkWho]);
+          on.run(`update catboat_undo set who = ?, by = ? where who = ?`, [member, label, linkWho]);
         };
       }
     }
@@ -354,7 +415,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const view = viewOf(w.doc);
     const who = whoKey(me);
     const push = (op: Entry["op"], key: string | number, undoData: string | null, redoData: string | null) => {
-      on.run(`delete from catboat_undo where who = ? and undone = 1`, [who]);
+      // a member's own write ends what they could redo, their agents' too; an agent's, its own alone
+      const { member, all } = kin(on, who);
+      on.run(`delete from catboat_undo where who in (select value from json_each(?)) and undone = 1`, [
+        among(who === member ? all : [who]),
+      ]);
       on.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values (?, ?, ?, ?, ?, ?, ?)`, [
         who,
         w.doc,
@@ -424,6 +489,9 @@ export function undo(db: Database, sql: SQL = "", options: UndoOptions = {}) {
   checkMax(options.max ?? 50);
   forward(db)("catboat's undo table", () => {
     db.run(tables);
+  });
+  forward(db)("catboat's undo: whose a step was", () => {
+    if (!has(db, "catboat_undo", "by")) db.run(`alter table catboat_undo add column by text`);
   });
 
   let server: Catboat | undefined;
