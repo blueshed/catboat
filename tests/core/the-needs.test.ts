@@ -184,6 +184,34 @@ test("one a member has otherwise than the app says it is offered as the app says
   expect(need(2, "harbour/wind").differs).toBe(true);
 });
 
+test("one an app needs shared, and the member's isn't, is offered to be, by its own word; one needed to post, too", async () => {
+  cell(2, "harbour/max_wind", { shared: [] });
+  expect(need(2, "harbour/max_wind")).toMatchObject({ met: true, differs: false, unshared: true });
+  expect(use(2, "harbour/max_wind", "mine")).toBe("harbour/max_wind is set up already");
+  expect(use(2, "harbour/max_wind", "everyone")).toBe("");
+  expect(use(2, "harbour/max_wind", "everyone")).toBe("harbour/max_wind is set up already");
+  expect(read(2, "cells").find((c) => c.key === "harbour/max_wind")).toMatchObject({ json: "25", shared: ["*"] });
+  expect(use(1, "harbour/max_wind", "everyone")).toBe(
+    'use is "mine", or a member who shares harbour/max_wind with you',
+  );
+  // another app needs the same credential, to post with: the one kept is met only once it may
+  await live({
+    "ask.needs.json": JSON.stringify({ credentials: { weather: { ...HARBOUR.credentials.weather, posts: true } } }),
+  });
+  const credential = { doc: "credentials", kind: "a-credential" };
+  s.write(2, {
+    ...credential,
+    fields: { name: "weather", ...HARBOUR.credentials.weather, value: "test-not-a-real-key" },
+  });
+  expect(need(2, "credentials/weather")).toMatchObject({ met: false, need: { posts: true } });
+  s.write(2, { ...credential, key: "weather", fields: { posts: true } });
+  expect(need(2, "credentials/weather").met).toBe(true);
+  const toPost = () => el.shadowRoot!.querySelector("#needs")!.textContent.includes("to post with");
+  await until(toPost, "said");
+  await live({ "ask.needs.json": "" });
+  await until(() => !toPost(), "gone");
+});
+
 test("the panel lists each need and the ways it can be set up, sets one by a button, and moves on to the next", async () => {
   el.show();
   await until(() => Object.keys(listed()).length === 6, "listed");
@@ -204,9 +232,9 @@ test("the panel lists each need and the ways it can be set up, sets one by a but
     "cell",
     "= {./weather}?.current?.wind_speed_10m",
     "source",
-    "a fetch source, into harbour/weather",
+    "fetches from api.example.com with your credential weather, every 10 min, into harbour/weather",
     "source",
-    "a doc source, into people",
+    "reads the doc members, into people",
     "credential",
     "for api.example.com, as the parameter key",
   ]);
@@ -243,15 +271,28 @@ test("Set up the rest sets up each still to set up that isn't optional, in order
   expect(listed()).toMatchObject({ "harbour/max_wind": "Set up", "harbour/notes": "Use Ben's, Set it up" });
   expect([$("add").hidden, focused()]).toEqual([true, "Give it: credentials/weather"]);
   expect(read(1, "cells").find((c) => c.key === "harbour/wind")!.formula).toBe(HARBOUR.cells["harbour/wind"].formula);
+  // one kept from everyone, where the app needs it shared, is offered to be, in words
+  cell(1, "harbour/max_wind", { shared: [] });
+  await until(() => listed()["harbour/max_wind"] === "Share it with everyone", "offered");
+  expect(el.shadowRoot!.querySelector("#needs li small")!.textContent).toBe("cell, yours isn't shared");
+  button("Share it with everyone: harbour/max_wind").click();
+  await until(() => listed()["harbour/max_wind"] === "Set up", "shared");
 });
 
 test("a credential is asked for, by its name, host and where it goes, never set up here", () => {
   let asked: unknown;
   document.addEventListener("credential", (e) => (asked = (e as CustomEvent).detail), { once: true });
   button("Give it: credentials/weather").click();
-  expect(asked).toEqual({ name: "weather", host: "api.example.com", query: "key" });
+  expect(asked).toEqual({
+    name: "weather",
+    host: "api.example.com",
+    query: "key",
+    header: undefined,
+    posts: undefined,
+  });
   expect(read(1, "credentials")).toEqual([]);
   // a click that isn't on a button does nothing
+  $("why").textContent = "harbour/max_wind is set up already";
   el.shadowRoot!.querySelector("#needs code")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   expect($("why").textContent).toBe("harbour/max_wind is set up already");
   // opened again, what was said is gone

@@ -10,7 +10,7 @@ const TAKEN = ["src/formula.ts", "test/formula.test.ts", "test/destructuring.tes
 const changed = (await $`git -C ${from} status --porcelain -- ${TAKEN}`.text()).trim();
 if (changed) throw new Error(`shinko's copy has changes not committed, so no commit names it:\n${changed}`);
 
-const root = new URL("../../", import.meta.url).pathname;
+const root = Bun.fileURLToPath(new URL("../../", import.meta.url));
 const said = (file: string) =>
   `// Brought from blueshed/shinko ${file} at ${at} by \`bun run shinko\` (tests/shinko/bring.ts): change it there\n`;
 const written: string[] = [];

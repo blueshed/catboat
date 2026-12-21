@@ -10,8 +10,11 @@
 //                                                       "into": "~/harbour/weather" } } },
 //     "credentials": { "openweather": { "host": "api.openweathermap.org", "query": "appid" } } }
 //
+// A credential a source posts with says so (`"posts": true`): each member is asked to let it, as they give it.
+//
 // Each is held to what the member's own write of it is held to, so what an assembly needs can be set up as it says;
-// its trial says the first that can't, by its name (`needed`).
+// its trial says the first that can't, by its name (`needed`); and the first that another live assembly needs by the same
+// name to be something else, as a member's cells are named once for every app (`clash`).
 import { absolute } from "./compute.ts";
 import { placed } from "./credentials.ts";
 import { check, type Json } from "./shinko/formula.ts";
@@ -21,7 +24,7 @@ import { MAX_SOURCES, sourceOf } from "./sources.ts";
  * member may do without it. */
 export type CellNeed = { json?: Json; formula?: string; type?: string; shared?: string[]; optional?: boolean };
 /** A credential an assembly needs: where it goes, never its value. */
-export type CredentialNeed = { host: string; header?: string; query?: string; optional?: boolean };
+export type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
 export type Needs = { cells: Record<string, CellNeed>; credentials: Record<string, CredentialNeed> };
 
 /** A name as a cell's is (`src/compute.sql`): a path of words, no ~, *, { or }, no space, and no part empty or a dot. */
@@ -47,10 +50,12 @@ export function needed(text: string): Needs {
   const needs: Needs = { cells: {}, credentials: {} };
   for (const [name, need] of Object.entries(credentials)) {
     if (!isObject(need)) throw no(name, "a credential is { host, header or query }");
-    const { optional, value, ...where } = need;
+    const { optional, value, posts, ...where } = need;
     if (value !== undefined) throw no(name, "a credential's value is each member's own, given at their page");
     if (Object.keys(where).some((k) => !["host", "header", "query"].includes(k)))
-      throw no(name, "a credential is { host, header or query, optional? }");
+      throw no(name, "a credential is { host, header or query, posts?, optional? }");
+    if (posts !== undefined && typeof posts !== "boolean")
+      throw no(name, "posts is true or false: whether it is to post");
     if (optional !== undefined && typeof optional !== "boolean") throw no(name, "optional is true or false");
     try {
       placed(name, where);
@@ -98,14 +103,38 @@ export function needed(text: string): Needs {
       if (fed.has(source.into)) throw no(name, `${source.into} is fed by another source`);
       fed.add(source.into);
       if (fed.size > MAX_SOURCES) throw no(name, `at most ${MAX_SOURCES} sources run`);
-      if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined)
-        if (!(source.credential in needs.credentials))
-          throw no(
-            name,
-            `it ${source.kind === "post" ? "posts" : "fetches"} with ${source.credential}, which isn't needed: say it under credentials`,
-          );
+      if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined) {
+        const does = source.kind === "post" ? "posts" : "fetches";
+        const credential = needs.credentials[source.credential];
+        if (!credential)
+          throw no(name, `it ${does} with ${source.credential}, which isn't needed: say it under credentials`);
+        // as a credential is sent: to its host alone, over https
+        const at = new URL(source.url);
+        if (at.protocol !== "https:" || at.hostname !== credential.host)
+          throw no(name, `it ${does} with ${source.credential}, which goes only to https://${credential.host}`);
+        if (source.kind === "post" && !credential.posts)
+          throw no(name, `it posts with ${source.credential}: say so there, "posts": true, for each member to let it`);
+      }
     }
     needs.cells[name] = need;
   }
   return needs;
+}
+
+/** What a need is, for one of the same name to be the same: a formula, a source's entry, or where a credential goes. A
+ * value is each member's to change, so what one begins as isn't. */
+const what = (name: string, { formula, json }: CellNeed) => formula ?? (name.startsWith("sources/") ? json : "a value");
+
+/** The first need of `needs` that `others` need by the same name to be something else, if any does, in words. */
+export function clash(needs: Needs, others: Needs): string | undefined {
+  const cell = Object.keys(needs.cells).find(
+    (n) => others.cells[n] && !Bun.deepEquals(what(n, needs.cells[n]!), what(n, others.cells[n])),
+  );
+  const place = ({ host, header, query }: CredentialNeed) => [host, header?.toLowerCase(), query];
+  return (
+    cell ??
+    Object.keys(needs.credentials).find(
+      (n) => others.credentials[n] && !Bun.deepEquals(place(needs.credentials[n]!), place(others.credentials[n])),
+    )
+  );
 }

@@ -115,7 +115,9 @@ define(
         $("scene").show({ wind, gusts: read("gusts"), from: read("from"), day: read("day"), go, crew });
         // the answer, and why; and where the wind is heard from, and when
         $("verdict").dataset.go = go === null ? "" : String(go);
+        // with no wind yet, its source says why; where the one there is isn't up to date, it says so itself
         const unheard = wind === undefined ? cell("sources/harbour-weather")?.error : undefined;
+        const late = wind === undefined ? undefined : cell("harbour/wind")?.trouble;
         $("says").textContent =
           go === true
             ? "We sail"
@@ -139,9 +141,13 @@ define(
           ? [...$("theirs").children].find((c) => c.getAttribute("key") === "harbour/weather")?.dataset.at
           : weather?.at;
         const by = from && crew.find((c) => c.id === Number(from[1]))?.name;
-        $("heard").textContent = at
-          ? `From Open-Meteo, heard ${by ? `for ${by} ` : ""}at ${clock(at)}, by the server, page open or not.`
-          : "";
+        const when = `heard ${by ? `for ${by} ` : ""}at ${clock(at)}`;
+        $("heard").textContent = !at
+          ? ""
+          : late
+            ? `Going by the last wind ${when}. It can't be heard now: ${late}`
+            : `From Open-Meteo, ${when}, by the server, page open or not.`;
+        $("heard").dataset.late = late ? "1" : "";
         chart(read("winds") ?? [], read("ahead") ?? [], wind, cautious?.kn);
         // the crew in their colours, each with the most wind they'll sail in; mine, mine to change
         $("sailors").innerHTML = "";

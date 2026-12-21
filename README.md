@@ -113,9 +113,11 @@ assemblies, each a migration, web components and a description of the change for
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
 - **Each member's compute.** With `app(..., { compute: true })`, each member keeps cells beside the app's docs:
   values, and formulas over other cells, kept up as they change and shared with other members if they choose. A
-  formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc), and a fetch
-  sends a key the member gave at their own page to its own host alone. Cells are docs, so pages and agents read and
-  write them as any other ([Compute](docs/guide.md#compute)).
+  formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc, or what a
+  service such as Claude answers to a question a cell holds), with a key the member gave at their own page, sent to its
+  own host alone. A value whose source fails says so, wherever it is worked out into. A cell may hold code, whose
+  numbers are drawn from a sandbox, and an assembly may say which cells, sources and keys it needs of each member. Cells
+  are docs, so pages and agents read and write them as any other ([Compute](docs/guide.md#compute)).
 - **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-database)
   while it runs or stopped.
 

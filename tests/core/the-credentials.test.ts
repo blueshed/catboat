@@ -222,6 +222,58 @@ test("one the app needs, of a name kept for another host, changes the one kept, 
   await until(() => !listed().some((said) => said?.startsWith("moved ")), "forgotten");
 });
 
+test("one the app needs to post with is ticked to, for the member to save; kept for the same host, its value is kept", async () => {
+  give({ name: "claude", host: "api.example.com", where: "header", place: "x-api-key", value: KEY });
+  await until(() => listed().includes("claude to api.example.com, in the header x-api-key"), "kept, and may not post");
+  const asked = { name: "claude", host: "api.example.com", header: "x-api-key", posts: true };
+  (el as Shown & { give(asked: object): void }).give(asked);
+  expect([
+    $<HTMLInputElement>("posts").checked,
+    $<HTMLInputElement>("value").required,
+    $("giving-said").textContent,
+  ]).toEqual([true, false, "You keep claude for api.example.com: saved, it is as the app says, its value kept."]);
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("claude to api.example.com, in the header x-api-key, and may post"), "may post");
+  // and it is the member's to take back
+  button("Edit claude").click();
+  expect($<HTMLInputElement>("posts").checked).toBe(true);
+  $<HTMLInputElement>("posts").checked = false;
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("claude to api.example.com, in the header x-api-key"), "may not");
+  button("Forget claude").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => !listed().some((said) => said?.startsWith("claude ")), "forgotten");
+});
+
+test("asked before the member's credentials are in, it says what is kept once they are, and a save at once changes it", async () => {
+  give({ name: "early", host: "old.example", where: "header", place: "X-Key", value: KEY });
+  await until(() => listed().includes("early to old.example, in the header X-Key"), "kept");
+  // a panel loaded as Needs asks, its credentials not yet opened
+  const fresh = () => {
+    const panel = document.createElement("the-credentials") as Shown & { give(asked: object): void };
+    document.body.append(panel);
+    panel.give({ name: "early", host: "new.example", query: "key" });
+    return <T extends HTMLElement>(id: string) => panel.shadowRoot!.querySelector<T>(`#${id}`)!;
+  };
+  const one = fresh();
+  expect(one("giving-said").textContent).toBe("");
+  await until(() => one("giving-said").textContent, "said once they are in");
+  expect(one("giving-said").textContent).toBe(
+    "You keep early for old.example: saved, it goes to new.example as the app says.",
+  );
+  one<HTMLDialogElement>("giving").close();
+  const two = fresh();
+  two<HTMLInputElement>("value").value = KEY;
+  two<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("early to new.example, as the parameter key"), "changed");
+  expect([two<HTMLDialogElement>("giving").open, listed().filter((said) => said?.startsWith("early ")).length]).toEqual(
+    [false, 1],
+  );
+  button("Forget early").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => !listed().some((said) => said?.startsWith("early ")), "forgotten");
+});
+
 test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Forget alpha").click();
   expect([open("forgetting"), $("forgotten").textContent]).toEqual([true, "alpha"]);

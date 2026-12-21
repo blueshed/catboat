@@ -1,7 +1,8 @@
 // The member's compute, composed: their cells, as one element a page places and opens (`show()`), a panel of its own
 // over the page, reading and writing the member's `cells` doc (`catboat/compute`), in name order. Each cell is a card.
 // Its front shows it: its name, its type and the way it shows, its formula if it has one, and its value drawn that way
-// (`show-<way>`, `src/shows.ts`), or why it has none, kept up as they change; and whether it is shared with everyone.
+// (`show-<way>`, `src/shows.ts`), or why it has none, kept up as they change; where it isn't up to date (its formula, a
+// source or a cell it reads can't go on), the last value it had, and why; and who it is shared with.
 // Edit turns the card over to its back, where it is changed: its type is chosen before it is written (text, number,
 // markdown, JSON, a formula, a function of other cells, as ((price) => price * 2)({~/price}), or code, a generator's
 // body whose numbers are drawn), and it is written in that type's own editor (`edit-<type>`, `src/edits.ts`), which
@@ -16,8 +17,7 @@
 //   <button slot="mine" onclick="cells.show()">Compute</button>
 import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
-import "./edits.ts";
-import type { Edits } from "./edits.ts";
+import { type Edits, shownAs } from "./edits.ts";
 import { PANEL_CSS } from "./panel.ts";
 import { series } from "./series.ts";
 import "./shows.ts";
@@ -32,13 +32,16 @@ const HTML = `<style>${PANEL_CSS}
 .front header small { margin-inline-end: auto; font-size: 0.8rem; opacity: 0.75; }
 .front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 .front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
-.front .everyone { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
+.front .late { display: block; margin-block-start: 0.5rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+.front .with { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
 [data-fails="1"] { color: light-dark(#b3261e, #ff8a80); }
 show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
 show-text { display: block; white-space: pre-wrap; }
 show-markdown { display: block; }
-show-markdown > :first-child { margin-block-start: 0; }
-show-markdown > :last-child { margin-block-end: 0; }
+/* words of a cell's own: their lists and headings are the browser's, not the panel's rows and title */
+#cells show-markdown :is(ul, ol, li, p, h2) { all: revert; }
+#cells show-markdown > :first-child { margin-block-start: 0; }
+#cells show-markdown > :last-child { margin-block-end: 0; }
 show-tree { display: block; font-family: ui-monospace, monospace; font-size: 0.85rem; }
 show-tree details { margin-inline-start: 1rem; }
 show-tree summary { margin-inline-start: -1rem; cursor: pointer; }
@@ -91,9 +94,18 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
   </form>
 </dialog>`;
 
-/** A cell, as the `cells` doc says it: its name, its value (none while it has none), its formula, its media type, why
- * it has no value now, and who it is shared with. */
-type Cell = { name: string; value: unknown; formula?: string; type?: string; error?: string; shared: unknown[] };
+/** A cell, as the `cells` doc says it: its name, its value (none while it has none), its formula, its media type, why it
+ * couldn't be worked out or isn't up to date, and who it is shared with, and their names. */
+type Cell = {
+  name: string;
+  value: unknown;
+  formula?: string;
+  type?: string;
+  error?: string;
+  trouble?: string;
+  shared: unknown[];
+  with?: string;
+};
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What a cell can be, chosen before it is written (`edit-<type>` writes it): its media type, how its field is
  * labelled, and the ways it may show, the first its own. */
@@ -195,15 +207,25 @@ export class TheCells extends HTMLElement {
       const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
       if (button) this.#editing(this.#rows.get(button.dataset.name!));
     });
+    // closed, its code stops, and each card is drawn afresh as it opens again. A browser says it closed a moment after:
+    // one opened again by then goes on as it is
+    const panel = $<HTMLDialogElement>("panel");
+    panel.addEventListener("close", () => {
+      if (panel.open) return;
+      this.#stop(true);
+      this.#cards.clear();
+    });
   }
 
-  /** Open the panel over the page, with the member's cells as they are, kept up as they change. */
+  /** Open the panel over the page, with the member's cells as they are, kept up as they change while it is open: closed,
+   * nothing is drawn, so no code runs. */
   show() {
-    this.#$<HTMLDialogElement>("panel").showModal();
+    const panel = this.#$<HTMLDialogElement>("panel");
+    panel.showModal();
     if (!this.#doc) {
       this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
       this.#doc.setAttribute("doc", "cells");
-      this.#doc.addEventListener("changed", () => this.#list());
+      this.#doc.addEventListener("changed", () => panel.open && this.#list());
       this.#root.append(this.#doc);
     }
     this.#list();
@@ -217,13 +239,15 @@ export class TheCells extends HTMLElement {
   #list() {
     const json = (text: string | undefined): unknown => (text == null ? undefined : JSON.parse(text));
     const cells = [...this.#doc!.children].map((el): Cell => {
-      const { json: value, formula, type, error, shared } = (el as HTMLElement).dataset;
+      const { json: value, formula, type, error, trouble, shared, with: names } = (el as HTMLElement).dataset;
       return {
         name: el.getAttribute("key")!,
         value: json(value),
         formula,
         type,
         error,
+        trouble,
+        with: names,
         shared: (json(shared) as unknown[] | undefined) ?? [],
       };
     });
@@ -234,6 +258,17 @@ export class TheCells extends HTMLElement {
 
   /** Each card drawn, by its cell's name, with the cell as it was drawn: one whose cell is as it was is kept. */
   #cards = new Map<string, { said: string; li: HTMLLIElement }>();
+  /** Each code cell's card whose code is running, and what stops it. */
+  #runs = new Map<HTMLLIElement, AbortController>();
+
+  /** Stop the code of each card no longer on the page, or, `all`, of every card. */
+  #stop(all = false) {
+    for (const [li, run] of this.#runs)
+      if (all || !li.isConnected) {
+        run.abort();
+        this.#runs.delete(li);
+      }
+  }
 
   /** A cell's card: the one drawn for it as it is, or one drawn now. */
   #cardOf(cell: Cell) {
@@ -258,16 +293,17 @@ export class TheCells extends HTMLElement {
     wanted.forEach((li, i) => list.children[i] !== li && list.insertBefore(li, list.children[i] ?? null));
     while (list.children.length > wanted.length) list.lastElementChild!.remove();
     for (const name of this.#cards.keys()) if (!this.#rows.has(name)) this.#cards.delete(name);
+    this.#stop();
   }
 
   /** One cell's card, its front: its name, type and way, its formula, its value drawn that way or why it has none,
-   * whether it is everyone's, and its Edit. */
+   * who it is shared with, and its Edit. */
   #card(cell: Cell) {
     const li = document.createElement("li");
     li.dataset.name = cell.name;
     const front = document.createElement("div");
     front.className = "front";
-    front.innerHTML = `<header><b></b><small></small><button type="button">Edit</button></header><code hidden></code><output></output><small class="everyone" hidden>shared with everyone</small>`;
+    front.innerHTML = `<header><b></b><small></small><button type="button">Edit</button></header><code hidden></code><output></output><small class="late" data-fails="1" hidden></small><small class="with" hidden></small>`;
     const [name, types, edit] = front.querySelector("header")!.children as unknown as [
       HTMLElement,
       HTMLElement,
@@ -281,7 +317,7 @@ export class TheCells extends HTMLElement {
     const code = front.querySelector("code")!;
     const coded = asOf(cell) === "code";
     if (cell.formula != null) Object.assign(code, { hidden: false, textContent: `= ${cell.formula}` });
-    if (coded) Object.assign(code, { hidden: false, textContent: cell.value, className: "code" });
+    if (coded) Object.assign(code, { hidden: false, textContent: shownAs(cell.value), className: "code" });
     const now = front.querySelector("output")!;
     const fails = (said: string) => Object.assign(now.dataset, { fails: "1" }) && (now.textContent = said);
     const draw = (value: unknown) => {
@@ -290,14 +326,28 @@ export class TheCells extends HTMLElement {
       shown.value = value;
       now.replaceChildren(shown);
     };
-    if (cell.error != null) fails(cell.error);
+    // with no value to show, why is shown in its place; with one, it is the last it had, and says so
+    const late = cell.error ?? cell.trouble;
+    if (late != null && cell.value === undefined) fails(late);
     else if (cell.value === undefined) now.textContent = "nothing yet";
     // code is drawn as what it yields, worked out apart from the page, here alone
+    else if (coded && typeof cell.value !== "string") fails("code is words, and this cell holds something else");
     else if (coded) {
       now.textContent = "running…";
-      series(cell.value as string).then(draw, (e: unknown) => fails(why(e)));
+      // stopped once its card is drawn again or goes, or the panel closes
+      const run = new AbortController();
+      this.#runs.set(li, run);
+      series(cell.value as string, run.signal).then(draw, (e: unknown) => fails(why(e)));
     } else draw(cell.value);
-    front.querySelector<HTMLElement>(".everyone")!.hidden = !cell.shared.includes("*");
+    if (late != null && cell.value !== undefined)
+      Object.assign(front.querySelector<HTMLElement>(".late")!, {
+        hidden: false,
+        // what a source's cell holds is what it is to do, which doesn't age: it says why it can't
+        textContent: cell.name.startsWith("sources/") ? late : `Not up to date: ${late}`,
+      });
+    const who = cell.shared.includes("*") ? "everyone" : cell.with;
+    if (who)
+      Object.assign(front.querySelector<HTMLElement>(".with")!, { hidden: false, textContent: `shared with ${who}` });
     li.append(front);
     return li;
   }
@@ -337,6 +387,7 @@ export class TheCells extends HTMLElement {
         this.#cards.delete(cell.name);
         was.replaceWith(this.#cardOf(cell));
       } else was.remove();
+      this.#stop();
     }
     this.#turned = name;
     this.#$("none").hidden = this.#rows.size > 0 || name === "";
@@ -398,13 +449,21 @@ export class TheCells extends HTMLElement {
     const doc = this.#doc!;
     const name = this.#$<HTMLInputElement>("name").value.trim();
     const as = this.#as();
-    // its type and its way, kept in its media type, so they go with it
-    const currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
-    const type = `${AS[as].media}; shows=${this.#way}${this.#way === "money" ? `; currency=${currency}` : ""}`;
     // added or changed as the back was turned (its name kept only for a change), never by what the list holds: a cell
     // added with a name taken is refused, and says so
     const changing = this.#$<HTMLInputElement>("name").readOnly;
     const was = changing ? this.#rows.get(name) : undefined;
+    // its type and its way, kept in its media type, so they go with it; and of one that is still what it was, its media
+    // type and the options it kept, which the back doesn't show, are kept too
+    const had = was && asOf(was) === as ? kept(was.type) : undefined;
+    const options = { ...had?.options };
+    delete options.currency;
+    if (this.#way === "money") options.currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
+    // one that keeps no way shows its own: left at that, it is given none
+    const shows = had && !had.shows && this.#way === wayOf(was!) ? [] : [`shows=${this.#way}`];
+    const type = [had?.media || AS[as].media, ...shows, ...Object.entries(options).map(([k, v]) => `${k}=${v}`)].join(
+      "; ",
+    );
     const others = (was?.shared ?? []).filter((s) => s !== "*");
     const shared = this.#$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
     const said = this.#$("editing-said");

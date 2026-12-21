@@ -75,6 +75,7 @@ test("a line of numbers, or of pairs whose last is the number, with its last, lo
       .querySelector("polyline")!
       .getAttribute("points"),
   ).toBe("0.0,76.0 300.0,76.0");
-  for (const no of [[5], ["a", "b"], { a: 1 }, [1, Infinity]])
+  // a list with a hole in it is no list of numbers
+  for (const no of [[5], ["a", "b"], { a: 1 }, [1, Infinity], Object.assign([1], { 2: 3 })])
     expect(shown("line", no).textContent).toBe("a line shows a list of two numbers or more");
 });

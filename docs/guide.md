@@ -422,8 +422,9 @@ path of words, as `price` or `cart/total`), a value (JSON) or a formula over oth
 read it, and, for a value, when it was last written (a formula keeps no time: what it reads keeps it, and a page that
 says when shows the time of the cell it reads, as the harbour does for the weather it reads from another's). `cells`
 is a member's own, each an `a-cell` keyed by its name, its fields `name`, `json` (its value as JSON text, at most 1
-MiB), `formula`, `type`, `error` (why its formula has no value now), `shared` (member ids, as numbers, or `"*"` for
-everyone) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
+MiB), `formula`, `type`, `error` (why its formula couldn't be worked out, or its source can't run: its value is the last
+it had), `trouble` (why its value isn't up to date, below), `shared` (member ids, as numbers, or `"*"` for everyone),
+`with` (those members' names) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
 removed is added again as it was: with a `formula`, its `json` is its result, and is let be.
 `cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas. Both are
 in name order (their `sort`). A page opens them, and writes them, as it does any doc; so does an agent at the door,
@@ -438,15 +439,16 @@ own cell, `{/2/guests}` member 2's where they share it, `{/*/guests}` everyone's
 holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula is
 written as a function of what it reads, called with them, so each is named once and its result is what it gives:
 `((cost, rate) => cost * rate)({~/cost}, {~/rate})`, its cell's type saying what that result is; a short one may say
-the cells in place, as `{~/guests} * 2`. Beside shinko's language, compute gives a formula one function of its own
-(`FUNCTIONS` in `src/compute.ts`): `time(at)` reads a time a cron wrote as milliseconds, where it says its zone or is a
+the cells in place, as `{~/guests} * 2`. The whole language is listed for an agent in `src/door.md`, and a test holds that
+list to the evaluator's. Beside it, compute gives a formula two functions of its own (`FUNCTIONS` in `src/compute.ts`):
+`json(value)` is a value as JSON text, so what a post asks can hold a cell; and `time(at)` reads a time a cron wrote as milliseconds, where it says its zone or is a
 day alone (a day in UTC), so a deadline or an age is worked out; a time with no zone would be the server's own, and is
-refused. A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
+refused, as is a day the calendar hasn't (31 February). A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
 says why (`error`).
 
 **Worked out in the write.** Each cell a write changes, however it is changed, is marked (`catboat_cell_dirty`) where
-what a formula reads of it changes (its value, or who may read it), its own formula, or where it is; its type, error or
-time alone marks nothing. Before the write is done, compute works out again every formula that reads what changed (each
+what a formula reads of it changes (its value, who may read it, or whether it is up to date), its own formula, or where
+it is; its type or time alone marks nothing. Before the write is done, compute works out again every formula that reads what changed (each
 formula's references are kept as it is written, `catboat_cell_input`): those reached, once each, in the order they read
 each other. Everyone's cells a path reads are read once a write, for every formula reading `{/*/…}`, and each reader
 is given what is shared with them (no formula changes what it reads); where the write puts one, they are read again. So a cell and all
@@ -455,6 +457,14 @@ other round about aren't worked out: they keep their values, and say so. A write
 is refused. What an assembly's migrations change of the cells is worked out in the transaction that makes it live, and
 a cell moved is heard where it was too. Preview's copy of the store works its formulas out as the app does
 (`attachCompute`), and runs no source.
+
+**Trouble travels with the value.** A source that fails, and a formula that can't be worked out, keep the last value they
+had, so what is worked out from it would look as good as new. Each such cell says so: the cell a failing source feeds,
+every formula that reads it, and every formula that reads those carry a `trouble`, the cell where it began and why
+(`sources/weather: api.example.com answered 500`), until it works again; the formula that fails itself says its `error`.
+It is worked out as values are, in the same write. Of another member's cell, only that it isn't up to date is said, as
+where it began may be a cell they share with no one. A value the member writes over it is up to date. A card shows the
+last value and, under it, why it is the last.
 
 A cell's media type says what its value is and how it shows: `text/plain`, `text/markdown`, `application/json` or
 `text/javascript`, with `shows=` the way it is drawn and the way's own parameters, as
@@ -465,8 +475,10 @@ alike. In the Compute panel (`src/the-cells.ts`) each type is drawn by a `show-<
 A `text/javascript` cell is code, kept as words: a generator's body, whose numbers the panel draws. It is run for that
 and nothing else (`src/series.ts`): in a worker started in a frame of its own (`sandbox="allow-scripts"`, an origin of
 its own, so no cookie, page or store of the member's) whose policy, `default-src 'none'`, the worker inherits, so it
-reaches no network; the frame is taken away when it answers, or after a second, and what comes back is drawn only if it
-is a list of numbers. The server never runs it, and a formula naming the cell reads its code, so code a member writes
+reaches no network; the frame is taken away when it answers, after a second, or as its card is drawn again or the panel
+closes, and what comes back is drawn only if it is a list of numbers. The policy names the frame's one script by its
+hash (`RUNS`), worked out without `crypto.subtle` (`src/sha256.ts`), which a browser gives no page on a plain-http
+address other than its own machine's; Preview's policy, which a frame inside it takes too, names it as well. The server never runs it, and a formula naming the cell reads its code, so code a member writes
 changes no app: an app's code still comes by an assembly.
 
 **Sources.** What a formula can't reach comes in by a source: a cell under `sources/` (`sources/<id>`) whose value says
@@ -493,28 +505,41 @@ member chose for that cell kept, where the type is the same):
   Messages API is (`headers: { "anthropic-version": "2026-10-21" }`, a credential for `api.anthropic.com` by
   `x-api-key`), a formula making what is sent and another reading the answer. What it costs is bounded: a post at most
   once a minute, the latest change sent when the minute is up (`POST_GAP`), and 100 a day (`POSTS_A_DAY`), after which
-  it says why until the day is up. Started again with its entry as it was, where `into` still holds what it set, what
-  `from` holds counts as answered, and it posts once `from` changes. Its headers are its own words, never those the
-  server says of what it sends (`Host`, `Content-Type`…), and the credential's header is the credential's.
+  it says why until the day is up. Its last post, its day's count and what it last sent (a hash) are kept in the store
+  (`catboat_source_posts`), so neither a server started again nor a change to the source begins its bounds again, and one
+  started again with its entry as it was doesn't send the same again. It waits two minutes for its answer
+  (`POST_WAIT`). One the service did none of (it answered 429, 503 or 529, or was never connected to) is asked again, a
+  minute later and then twice as long each time, to an hour, or once the service's `Retry-After` has passed if that is
+  longer; each counts in the day's. One sent and not answered may have been charged for: it says so, and is sent again
+  only once `from` changes. Until its answer comes, `into` says in its `trouble` that what it holds answers what was
+  asked before. Its headers are its own words, never those the server says of what it sends (`Host`,
+  `Content-Type`…), and the credential's header is the credential's, whatever the case either is written in.
 
 Each runs from when it is said until it is changed or taken away, the others running on as they were. What it sets is
 set only while its entry says what it said as it began, checked in the transaction that sets it, so an answer that
 comes after its source is changed or taken away sets nothing. What sources set and say in one turn of the clock is one
 commit (one upload, on a snapshot store), each in a savepoint, so one refused is refused alone. One that can't run says
-why on its own cell (its `error`), the rest run: at most 20, the first in name order, each `into` fed by the first that
-names it, worked out again as they change. A source fed by what it sets, as each set is heard and leads to the next,
-is stopped at the tenth, and says so until it is changed. A cell changed by the app's own SQL (`store.mutate`), which
+why on its own cell (its `error`) and on the one it feeds (its `trouble`), the rest run: at most 20, one more refused as it
+is added (one more would stop the last by name, not itself), each `into` fed by the first that names it, worked out
+again as they change. A server started again says what a source last said until it works. A source fed by what it sets, as each set is heard and leads to the next,
+is stopped at the tenth, and says so until it is changed; a post, before it posts past it. A cell changed by the app's own SQL (`store.mutate`), which
 no write works out, is worked out in a commit of its own once it is heard. A fenced snapshot store stops compute as it
 next writes or fetches.
 
-**Credentials.** A fetch names a credential, kept for the member by its name (`src/credentials.ts`,
-`catboat_compute_credential`): the host it goes to, and a header or a query parameter, its value sealed as sign-in
+**Credentials.** A fetch or a post names a credential, kept for the member by its name (`src/credentials.ts`,
+`catboat_compute_credential`): the host it goes to, and a header (not one the server says itself, as `Host`) or a query
+parameter, its value sealed as sign-in
 tokens are: encrypted with `LINK_KEY`, and with none said, kept as it was given. The `credentials` doc lists them by
 name, never a value. One is given (`value`) at the member's own page, never by an agent, and never said again, to a
 page, a cell or an agent, nor kept anywhere else: `catboat/undo` never undoes a credential, `catboat/trail` keeps its
-write without its value, and a copy of the store (Preview, a trial) keeps none. It is written by its fields, never a
-patch, and the doc's triggers hold an agent and a new host to the same rules. It goes to its own host alone, over
-https. A fetch reaches only a public address, follows no redirect, waits 10 s and takes at most 1 MiB. Written with
+write without its value (as it keeps a cell's without what it holds), and a copy of the store (Preview, a trial) keeps none. It is written by its fields, never a
+patch, and the doc's triggers hold an agent and a new host to the same rules. It is posted with only where its member said
+it may be, as they gave it or since (`posts`, a tick in Credentials): an agent may add a post source, and what it sends
+and what it costs are the member's, so a post by one not ticked sends and counts nothing, says so, and goes once it is.
+It goes to its own host alone, over
+https, and an address of a source's carries no name or password of its own. A fetch or a post reaches only a public
+address, follows no redirect, waits 10 s (a post, two minutes) and takes at most 1 MiB; another of the host's addresses is tried only where
+one couldn't be connected to, so nothing sent is sent twice. Written with
 `check` (an address on its host), as it is given or later, by its member or their agent, the server asks that address
 and says how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source
 runs on it; the answer is kept on the credential as it was asked, so one changed while its check is out is asked
@@ -526,13 +551,16 @@ its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-t
 turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON or a
 formula), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
-media type. A card turned over keeps what is written on it as the list changes, and a card is drawn again only when
+media type, beside what the back doesn't show of it: a card saved as it was keeps its type whole. A card says who its cell
+is shared with, everyone or each by name. A card turned over keeps what is written on it as the list changes, and a card is drawn again only when
 its cell changes. `catboat/the-credentials` gives,
 changes, tries and forgets the member's credentials through the `credentials` doc, and `give()` opens its dialog
 alone, a credential's name, host and place filled in, for its value. `catboat/the-needs` lists what the live
 assemblies need of the member (the `needs` doc, below), each set up or with its ways to be: Set it up, Use Ben's,
 or, a credential, Give it, which asks the page by a `credential` event and is answered in Credentials; one that differs
-offers Take the app's. Set up the rest sets up, in order, each still to set up that isn't optional or a credential,
+offers Take the app's, and one the app needs shared that isn't, Share it with everyone. A source says what it does, as
+the row in `assemblies` does of each (`src/source-says.ts`): where it reaches, with which credential, and when. Set up
+the rest sets up, in order, each still to set up that isn't optional or a credential,
 and stops at a refusal, saying it. Set up from there, focus goes on to the next need still to set up. Each opens its
 doc inside itself, they share `src/panel.ts`, and blank opens them from the avatar's panel, as Compute, Credentials and
 Needs.
@@ -562,22 +590,27 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
 - **An assembly says what it needs of each member's compute** in a file of its own (`harbour.needs.json`,
   `src/needs.ts`): the cells, sources among them, and credentials, each by its name, any `optional`. Its trial holds
   each to what the member's own write of it is held to (a cell's name and value or formula, the formula read as shinko
-  reads it, a source's entry as `src/sources.ts` reads one, a credential's host and header or query, never its value)
-  before anything runs, and fails on the first that isn't, by its name. The row in `assemblies` says them, by name, under
-  what it adds; approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
+  reads it, a source's entry as `src/sources.ts` reads one, its address on the host of the credential it names, a
+  credential's host and header or query, never its value) before anything runs, and fails on the first that isn't, by
+  its name; or on a formula, a source or a credential's place that another live file needs by the same name to be
+  something else (`clash`), as a member's cells are named once for every app. The row in `assemblies` says them under what
+  it adds, each source with what it does and each credential with its host and whether it is to post; and it says of the
+  assembly's SQL where that can read every member's cells (it names `catboat_cell` or `doc_cells`) or open what is
+  sealed (`decrypt`, `catboat_compute_credential`), which is the approver's to weigh. Approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
   none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
   What is live is each member's `needs` doc (`src/needs.sql`, made where the store has both compute and assemblies):
   an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`: no cell is named under
   `credentials/`, so the two never meet), once however many files say it
   (the first by name is the one listed), cells before sources and credentials last, with `what` it is, the `need` as
   said, whether it is `optional`, whether it is `met` (the member has the cell or the source, or the cell a source
-  feeds reads another member's; or a credential by that name for that host), whether it `differs` (a formula, or a
+  feeds reads another member's; or a credential by that name for that host, that may post where one is needed to), whether
+  it is `unshared` (an app needs it shared with everyone, and theirs isn't), whether it `differs` (a formula, or a
   source's entry, the member has otherwise than the need says it: a later assembly changed it, or they did; a value is
   theirs, and never differs), and `shared`, the members who share that cell with them. A cell the need itself shares,
   as everyone's limit is, is each member's own, and offers no one else's; one it shares with no one (`[]`) is as one it
   says nothing of. Writing `{ "use": "mine" }` on one adds it to
   the member's cells as said, or, on one that differs, makes its formula or entry what the need says and changes
-  nothing else; `{ "use": 2 }` makes the cell a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
+  nothing else; `{ "use": "everyone" }`, on one that is `unshared`, shares it; `{ "use": 2 }` makes the cell a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
   feeds everyone who uses it: one the member keeps already reads theirs, the way it shows kept, and one they don't is
   added. Each is written through `cells`, and held to its rules; a credential is refused there, as it is the member's
   to give. Nothing is set up, or changed, unasked. A page reads `needs` to say what isn't set up
@@ -745,7 +778,8 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
   owner by default, never agents).
 - **Size and retention:** an assembly's `code` object is stored by its file names (the source is already in
   `catboat_assembly_code`), and `fields` past `maxFields` bytes (4096 by default) are summarized by size and keys. Pass
-  `redact` to customize or omit fields, and `keep: { rows, days }` to trim old entries at startup and hourly.
+  `redact` to customize or omit fields; whatever it says, a credential's value and what a member's cell holds (its value
+  or formula) are never kept, only that it was written, its name, type and who it is shared with. And `keep: { rows, days }` to trim old entries at startup and hourly.
 - **On the page:** `catboat/a-write` renders one entry with a person or agent icon, who and via badge, operation,
   target doc/kind/key, local timestamp, and expandable fields. `blank` enables it only when `TRAIL=1` (off by
   default; `keep: { rows: 1000, days: 90 }`), behind a **Trail** popover at the top right shown only once writes

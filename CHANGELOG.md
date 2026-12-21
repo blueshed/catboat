@@ -6,6 +6,49 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Compute says how far a value is to be trusted, and a credential what it may do (`src/credentials.ts`,
+  `src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/trail.ts`, `src/needs.ts`, `src/needs.sql`,
+  `src/assemblies.ts`, `src/source-says.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `src/the-needs.ts`,
+  `src/an-assembly.ts`, `examples/assemblies/harbour/`, `README.md`, `docs/guide.md`, `docs/spec.md`,
+  `docs/deferred.md` U, `src/door.md`, `src/assemblies.md`, `compute-todo.jsonl` 88–96, fixed; 97–102, open):** what
+  review 088 found in compute's design.
+  - A credential posts only where its member ticks that it may, at their own page (88): an agent could spend a
+    member's money with nobody asked. Needs and the approval say what each source does, where it reaches and with
+    whose credential.
+  - A post waits two minutes, not 10 s. One the service was too busy for is asked again within the same bounds; one
+    sent and not answered says it may have been charged for, and isn't sent again, nor by a server started again (89).
+  - A cell worked out from a source or a formula that failed keeps its last value and says so (`trouble`), with the
+    cell where that began, as does an answer still waiting for its question; its card shows both (90).
+  - The trail keeps that a cell was written, never what it holds (91). The approval says of an assembly's SQL where it
+    can read every member's cells or open their credentials (92).
+  - A name two apps need to be different things fails the second's trial, and a cell an app needs shared is offered to
+    be (93). A 21st source is refused, where it stopped another (94).
+  - A card saved as it was keeps its type, and says by name who it is shared with (95); a list in markdown has its
+    bullets. What a formula may call is
+    listed for agents, and `json()` gives a value's JSON text, for a question to hold (96).
+- **What review 087 found in compute is mended (`src/credentials.ts`, `src/sources.ts`, `src/compute.ts`,
+  `src/compute.sql`, `src/members.ts`, `src/needs.ts`, `src/series.ts`, `src/sha256.ts`, `src/shows.ts`,
+  `src/edits.ts`, `src/the-cells.ts`, `src/the-credentials.ts`, `src/an-assembly.ts`, `src/browser-modules.ts`,
+  `examples/blank/`, `tests/dom.ts`, `docs/guide.md`, `docs/spec.md`, `src/door.md`, `compute-todo.jsonl` 76–86,
+  fixed):**
+  - Posts and fetches: a credential's header is sent once whatever case a post's own is written in, and none is kept
+    for a header the server says itself, as `Host` (finding 1). A post fed by what it answers stops at the tenth
+    instead of running on to its 100 a day (2). Its minute and its day are kept in the store
+    (`catboat_source_posts`), so neither a restart nor an edit begins them again, and the day's why goes with the day
+    (6). Another of a host's addresses is tried only where one couldn't be connected to, so a post isn't sent again
+    after a redirect or a failed certificate (7). A source's address carries no name or password, and one an assembly
+    needs is on its credential's own host, over https (10).
+  - Code cells: the runner is hashed without `crypto.subtle`, so Compute loads on a plain-http address (3). A list
+    with holes, a why that isn't words and a value that isn't code are each refused, saying so; a run stops when its
+    card is drawn again or the panel closes; and the runner is named in Preview's policy (5).
+  - Credentials, asked for one from Needs before the member's are in, says what is kept once they are, and a save
+    waits for them, so it changes the one kept instead of being refused (4).
+  - Blank loads what says a notice before the code that may say one, and a panel that can't be loaded says so (8). Its
+    `showModal` part is no fault: a dialog already open modally is left as it is.
+  - `time()` refuses a day the calendar hasn't, as 31 February (10), and a test's page refuses an element made with
+    children or attributes, as a browser does (9).
+  - Gone: the page's own modules from blank's import map, and `review-request.md`. `bun run shinko` works from a folder
+    with a space in its path. Moving `compute-todo.jsonl` into `todo.jsonl` as the branch lands is its todo 87.
 - **A source that posts, so compute can ask a service, Claude among them (`src/sources.ts`, `src/credentials.ts`,
   `src/compute.ts`, `src/needs.ts`, `src/door.md`, `docs/guide.md`, `docs/spec.md`, `tests/core/sources.test.ts`,
   `tests/core/credentials.test.ts`, `tests/core/needs.test.ts`, `compute-todo.jsonl` 29):** a credential could hold an

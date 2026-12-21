@@ -17,6 +17,7 @@ import { browser, enter, leave, until } from "../dom.ts";
 /** What Open-Meteo answers, with the wind as the test says: the next 48 hours fall from it by a knot an hour. */
 let blowing = { wind: 12, gusts: 18, from: 270 };
 let night = false;
+let down = false;
 const weather = () => ({
   current: {
     time: "2026-12-21T09:30",
@@ -38,7 +39,7 @@ const net: Net = {
   lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
   fetch: (url, init) => {
     asked.push(`${init.headers.Host ?? url.host}${url.pathname}`);
-    return Promise.resolve(Response.json(weather()));
+    return Promise.resolve(down ? new Response("", { status: 500 }) : Response.json(weather()));
   },
 };
 /** What waits on the clock: a fetch's next turn. */
@@ -194,6 +195,27 @@ test("the wind rising, fetched again: what was heard is kept, and drawn before n
   expect($("#scene svg").classList.contains("west")).toBe(true);
   // the page hears the bag's cell in its own commit: two readings, a line between them
   await until(() => /^M\S+ \S+ L/.test($("#chart .before").getAttribute("d") ?? ""), "the line heard");
+});
+
+test("the wind not heard again: the answer and why stay, and it says they go by the last heard, until it is", async () => {
+  const again = () => {
+    for (const run of [...due]) {
+      due.delete(run);
+      run();
+    }
+  };
+  const [answer, reason] = [says(), why()];
+  down = true;
+  again();
+  await until(() => $("#heard").dataset.late === "1", "not heard");
+  expect($("#heard").textContent).toMatch(
+    /^Going by the last wind heard at \S+( [AP]M)?\. It can't be heard now: sources\/harbour-weather: api\.open-meteo\.com answered 500$/,
+  );
+  expect([says(), why()]).toEqual([answer, reason]);
+  down = false;
+  again();
+  await until(() => $("#heard").dataset.late === "", "heard again");
+  expect($("#heard").textContent).toStartWith("From Open-Meteo, heard at ");
 });
 
 test("at night the night is drawn; and the page opened again keeps what I made mine", async () => {

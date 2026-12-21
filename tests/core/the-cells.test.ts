@@ -26,8 +26,8 @@ const me = {
       ...(has(name) ? { key: name, fields } : { fields: { name, shared: [], ...fields } }),
     });
   },
-  def(path: string, formula: string) {
-    s.write(1, { doc: "cells", kind: "a-cell", fields: { name: path.slice(2), formula, shared: [] } });
+  def(path: string, formula: string, more: { type?: string } = {}) {
+    s.write(1, { doc: "cells", kind: "a-cell", fields: { name: path.slice(2), formula, shared: [], ...more } });
   },
   rm: (path: string) => s.write(1, { doc: "cells", kind: "a-cell", key: path.slice(2), fields: null }),
   types: () =>
@@ -42,11 +42,11 @@ let el: Shown;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   el.shadowRoot!.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
 const open = (id: string) => $<HTMLDialogElement>(id).open;
-/** Each card's front as it reads: its name, its type and way, its formula, what it is now, and whether it is
- * everyone's. */
+/** Each card's front as it reads: its name, its type and way, its formula, what it is now, why it isn't up to
+ * date, and who it is shared with. */
 const listed = () =>
   [...el.shadowRoot!.querySelectorAll("#cells li > .front")].map((front) =>
-    [...front.querySelectorAll("b, header small, code, output, .everyone")]
+    [...front.querySelectorAll("b, header small, code, output, .late, .with")]
       .filter((c) => !(c as HTMLElement).hidden && !c.closest("output > *"))
       .map((c) => c.textContent),
   );
@@ -290,6 +290,59 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
   await cleared("price", "series", "menu", "odd", "sum", "words", "both");
 });
 
+test("a card saved as it was keeps its type whole; one still what it was keeps what its back doesn't show", async () => {
+  const type = (name: string) => me.types()[name];
+  const saved = async (name: string, change: () => void = () => {}) => {
+    button(`Edit ${name}`).click();
+    change();
+    $<HTMLFormElement>("edit").requestSubmit();
+    await until(() => turned() === undefined || $("editing-said").textContent, "saved");
+  };
+  const way = (w: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`#ways [data-way="${w}"]`)!.click();
+  // a formula shown as markdown, one with an option of an app's own, and one that keeps no way
+  me.def("~/note", '"### " + "Tonight"', { type: "text/markdown; shows=markdown" });
+  me.set("~/shape", [1, 2], { type: "application/geo+json; shows=line; unit=kn" });
+  me.set("~/plain", 5, { type: "application/json" });
+  await until(() => listed().some(([n]) => n === "plain"), "listed");
+  const before = [type("note"), type("shape"), type("plain")];
+  for (const name of ["note", "shape", "plain"]) await saved(name);
+  expect([type("note"), type("shape"), type("plain")]).toEqual(before);
+  await saved("shape", () => way("tree"));
+  expect(type("shape")).toBe("application/geo+json; shows=tree; unit=kn");
+  // made something else, it is that alone
+  button("Edit shape").click();
+  save({ as: "text", what: "a" });
+  await until(() => type("shape") === "text/plain; shows=text", "text");
+  await cleared("note", "shape", "plain");
+});
+
+test("a card not up to date shows the last it had, and why; one shared with a member says their name", async () => {
+  db.run(`insert into member (id, name, inviter) values (2, 'Brenda', 1)`);
+  me.set("~/wind", 12);
+  me.def("~/gale", "{~/wind} > 30");
+  await until(() => listed().some(([n]) => n === "gale"), "listed");
+  const small = (name: string, part: string) =>
+    el.shadowRoot!.querySelector<HTMLElement>(`#cells li[data-name="${name}"] .${part}`)!;
+  expect([small("wind", "late").hidden, small("wind", "with").hidden]).toEqual([true, true]);
+  await s.store.mutate(
+    (on) =>
+      void on.run(
+        `update catboat_cell set trouble = 'sources/w: a.example answered 500', shared = '[2]' where path = 'wind'`,
+      ),
+  );
+  await until(() => !small("gale", "late").hidden, "late");
+  expect(small("gale", "late").textContent).toBe("Not up to date: sources/w: a.example answered 500");
+  expect(listed().find(([n]) => n === "wind")?.[2]).toBe("12");
+  expect(small("wind", "with").textContent).toBe("shared with Brenda");
+  // a source's own cell says why it can't go on, and no more
+  me.set("~/sources/odd", { kind: "odd", into: "~/x" });
+  await until(() => small("sources/odd", "late")?.hidden === false, "a source that can't run");
+  expect(small("sources/odd", "late").textContent).toBe(
+    (s.read(1, "cells") as any[]).find((c) => c.key === "sources/odd").fields.error,
+  );
+  await cleared("wind", "gale", "sources/odd");
+});
+
 test("what is written is never guessed at: text stays text, a number is a number, markdown is kept as markdown", async () => {
   const kept = (name: string) => listed().find(([n]) => n === name);
   // words that read as JSON, and numbers that are words, are kept as written
@@ -340,9 +393,10 @@ test("a formula that can't be worked out says why on its front, and one refused 
     "seats",
     "formula, shown as number",
     "= {~/guests} * 2",
-    "expected a number, not text",
+    "10",
+    "Not up to date: expected a number, not text",
   ]);
-  expect(el.shadowRoot!.querySelectorAll('#cells output[data-fails="1"]').length).toBe(1);
+  expect(el.shadowRoot!.querySelectorAll('#cells .late[data-fails="1"]:not([hidden])').length).toBe(1);
   $("add").click();
   save({ name: "bad", as: "formula", what: "{~/guests" });
   await until(() => $("editing-said").textContent, "why");
@@ -402,6 +456,9 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
     "allow-scripts",
     expect.stringContaining(`content="default-src 'none'; script-src 'sha256-`),
   ]);
+  // the policy lets the frame's one script run, by its hash
+  const [, hash, runner] = /script-src '(sha256-[^']+)'.*<script>(.*)<\/script>/.exec(frame()!.srcdoc)!;
+  expect(hash).toBe(`sha256-${new Bun.CryptoHasher("sha256").update(runner!).digest("base64")}`);
   // what another frame or window says is no answer
   answer({ series: [9, 9] }, null);
   expect([drawn(), !!frame()]).toEqual([["running…"], true]);
@@ -420,7 +477,11 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
   let n = 0;
   for (const [data, said] of [
     [{ fails: "Uncaught Error: no" }, "Uncaught Error: no"],
+    [{ fails: "" }, "it failed, and said not why"],
+    [{ fails: { a: 1 } }, "it failed, and said not why"],
     [{ series: [1, "two"] }, "what came back isn't a list of numbers"],
+    // a list with a hole in it
+    [{ series: Object.assign([1], { 2: 2 }) }, "what came back isn't a list of numbers"],
     [undefined, "what came back isn't a list of numbers"],
     ["never", "it ran longer than 1 s"],
   ] as const) {
@@ -431,8 +492,46 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
     const output = el.shadowRoot!.querySelector<HTMLOutputElement>('li[data-name="wave"] output')!;
     expect([drawn(), !!frame(), output.dataset.fails]).toEqual([[said], false, "1"]);
   }
+  const frames = () => document.querySelectorAll('iframe[title="a code cell, running"]').length;
+  // changed while it runs, the run it replaces stops at once: one frame runs, the latest
+  me.set("~/wave", "yield 1;", { type: "text/javascript; shows=line" });
+  await until(frame, "running");
+  me.set("~/wave", "yield 2;", { type: "text/javascript; shows=line" });
+  await until(() => cardOf("wave")?.[2] === "yield 2;", "the change");
+  expect(frames()).toBe(1);
+  // closed, the panel's code stops; opened again, it runs afresh
+  const panel = $<HTMLDialogElement>("panel");
+  panel.close();
+  expect(frames()).toBe(0);
+  // and a cell changed while it is closed runs none
+  const doc = el.shadowRoot!.querySelector<HTMLElement>("catboat-doc")!;
+  me.set("~/wave", "yield 4;", { type: "text/javascript; shows=line" });
+  await until(() => doc.querySelector<HTMLElement>('[key="wave"]')!.dataset.json === '"yield 4;"', "told, closed");
+  expect(frames()).toBe(0);
+  el.show();
+  await until(frame, "run as it opens");
+  // a browser says it closed a moment after, when it may be open again: what runs then goes on
+  panel.dispatchEvent(new Event("close"));
+  expect(frames()).toBe(1);
+  answer({ series: [4, 5] });
+  await until(() => drawn()?.[0] === "last 5, low 4, high 5", "drawn as it opens");
+  // a value that isn't words is no code: it is shown, as JSON, and isn't run
+  me.set("~/wave", { a: 1 }, { type: "text/javascript; shows=line" });
+  await until(() => cardOf("wave")?.[2] === '{"a":1}', "the value");
+  expect([drawn(), frames()]).toEqual([["code is words, and this cell holds something else"], 0]);
+  button("Edit wave").click();
+  expect($<HTMLTextAreaElement>("what").value).toBe('{"a":1}');
+  $("edit-up").click();
   me.rm("~/wave");
   await until(() => !cardOf("wave"), "the code cell gone");
+});
+
+test("a run stopped before it starts makes no frame, and is answered never", async () => {
+  const { series } = await import("../../src/series.ts");
+  let answered = false;
+  void series("yield 1;", AbortSignal.abort()).then(() => (answered = true));
+  await Bun.sleep(5);
+  expect([document.querySelectorAll("iframe").length, answered]).toEqual([0, false]);
 });
 
 test("one is removed from its back once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {

@@ -75,8 +75,8 @@ Bun.serve({
 
 - Pass `compute: true` to `app()` for each member's cells, as the docs `cells`, `cells/<id>` and `credentials`:
   values, and formulas over other cells, kept in the database, worked out in the write that changes what they read,
-  and shared between members. The server runs each member's sources (cells under `sources/`: a cron, a bag, a fetch
-  or a doc) from when it starts, and keeps their credentials for their fetches, sealed as links are (encrypted with
+  and shared between members. The server runs each member's sources (cells under `sources/`: a cron, a bag, a fetch,
+  a doc or a post) from when it starts, and keeps their credentials for their fetches and posts, sealed as links are (encrypted with
   `secret`, as given without one). `compute: { timers, net }`
   runs them on a test's own clock and net. `blank()` passes it.
 - A page and an agent at the MCP endpoint read and write them as any doc. With `preview`, a draft's page in Preview

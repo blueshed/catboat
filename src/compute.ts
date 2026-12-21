@@ -26,8 +26,8 @@ import { type Touched, touched } from "./touched.ts";
 export function computeTables(db: Database) {
   const step = forward(db);
   db.run(`create table if not exists catboat_cell (member integer not null, path text not null, value text,
-      formula text, type text, error text, shared text not null default '[]', at text, primary key (member, path))
-      without rowid;
+      formula text, type text, error text, trouble text, shared text not null default '[]', at text,
+      primary key (member, path)) without rowid;
     create table if not exists catboat_cell_input (member integer not null, path text not null, ref_member integer,
       ref_path text not null);
     create index if not exists catboat_cell_input_ref on catboat_cell_input (ref_path);
@@ -35,7 +35,14 @@ export function computeTables(db: Database) {
     create table if not exists catboat_cell_dirty (member integer not null, path text not null,
       primary key (member, path)) without rowid;
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
+      primary key (member, source)) without rowid;
+    create table if not exists catboat_source_posts (member integer not null, source text not null,
+      last text not null, day text not null, posts integer not null, sent text, done integer,
       primary key (member, source)) without rowid`);
+  if (!has(db, "catboat_cell", "trouble")) db.run(`alter table catboat_cell add column trouble text`);
+  if (!has(db, "catboat_source_posts", "sent"))
+    db.run(`alter table catboat_source_posts add column sent text;
+      alter table catboat_source_posts add column done integer`);
   credentialTables(db);
   // compute was shinko's peers, each kept as a snapshot and its changes, a trial no store was released with: its cells
   // are rows now, made anew. A store that holds that trial's cells isn't brought forward, and keeps them, until they
@@ -59,24 +66,43 @@ export const computeSql =
       on.query(`select 1 from sqlite_master where name = 'catboat_assembly_live'`).get() ? `\n;\n${needs}` : ""
     }`;
 
-type Row = { member: number; path: string; value: string | null; formula: string | null; shared: string };
+type Row = {
+  member: number;
+  path: string;
+  value: string | null;
+  formula: string | null;
+  shared: string;
+  error: string | null;
+  trouble: string | null;
+};
 
 /** The most formulas one write works out before it is refused. */
 const MOST = 10_000;
 
 /** An ISO time that says its zone, or a day alone (which is a day in UTC): read the same on any server. */
 const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+/** How far ahead of UTC a time says it is, in milliseconds: its day is said in that zone. */
+const offset = (at: string) => {
+  const zone = /([+-])(\d{2}):(\d{2})$/.exec(at);
+  return zone ? (zone[1] === "-" ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) * 60_000 : 0;
+};
 /** What a formula may call beside shinko's language: `time(at)`, a time a cron wrote, as milliseconds since 1970, so
- * a deadline or an age is worked out. A time with no zone would be the server's own, which a formula never reads. */
-const FUNCTIONS: Record<string, HostFunction> = {
+ * a deadline or an age is worked out (a time with no zone would be the server's own, which a formula never reads); and
+ * `json(value)`, a value as JSON text, so what a post asks can hold what a cell does. */
+export const FUNCTIONS: Record<string, HostFunction> = {
   time: ([at]) => {
     const ms = typeof at === "string" && ISO.test(at) ? Date.parse(at) : Number.NaN;
-    if (Number.isNaN(ms))
+    // a day the calendar hasn't (2026-02-31) is one Date.parse rolls into the next month: it is no time
+    if (
+      Number.isNaN(ms) ||
+      new Date(ms + offset(at as string)).toISOString().slice(0, 10) !== (at as string).slice(0, 10)
+    )
       throw new Error(
         `time reads an ISO time that says its zone, as 2026-12-21T09:00:00Z, or a day, not ${JSON.stringify(at)}`,
       );
     return ms;
   },
+  json: ([value]) => (value === undefined ? undefined : JSON.stringify(value)),
 };
 
 /** Where a reference written in a formula at `at`, a cell of `owner`'s, points: a member's cell (`member` "*" for
@@ -110,8 +136,11 @@ export function absolute(formula: string, owner: number) {
 
 const parsed = (value: string | null): Json => (value === null ? undefined : (JSON.parse(value) as Json));
 
-/** A member's cell, as a path reads it: its value and who it is shared with, read as JSON. */
-type Near = { path: string; value: Json; shared: unknown[] };
+/** A member's cell, as a path reads it: its value and who it is shared with, read as JSON; and why its value isn't what
+ * it would be now, where it isn't (a source's own cell holds what was said, which is as it is whatever befalls it). */
+type Near = { path: string; value: Json; shared: unknown[]; fails?: { why: string; from?: string } };
+/** Told of each cell read whose value isn't kept up. */
+type Told = (cell: Near) => void;
 
 /** A member's cells a path reads, or everyone's: the cell there, those below it (between `p/` and `p0`, as "/" is the
  * character before "0"), and those above it, by member and then path, as SQLite orders them. */
@@ -140,21 +169,27 @@ function near(db: Database, path: string, member?: number): Map<number, Near[]> 
   const by = new Map<number, Near[]>();
   for (const r of rows) {
     const cells = by.get(r.member) ?? by.set(r.member, []).get(r.member)!;
-    cells.push({ path: r.path, value: parsed(r.value), shared: JSON.parse(r.shared) as unknown[] });
+    const near: Near = { path: r.path, value: parsed(r.value), shared: JSON.parse(r.shared) as unknown[] };
+    if (!r.path.startsWith("sources/"))
+      if (r.error !== null) near.fails = { why: r.error };
+      else if (r.trouble !== null) near.fails = { why: r.trouble, from: r.path };
+    cells.push(near);
   }
   return by;
 }
 
 /** What `reader` reads at a member's `path`, from their cells near it: its value, where they may read it; or, where
  * there is no cell there, the cells below it they may read as an object, or what the nearest cell above it holds. */
-function readIn(cells: Near[], member: number, reader: number, path: string): Json {
+function readIn(cells: Near[], member: number, reader: number, path: string, told: Told): Json {
   const may = ({ shared }: Near) => member === reader || shared.some((s) => s === "*" || s === reader);
+  const say = (c: Near) => void (c.fails && told(c));
   const at = cells.find((c) => c.path === path);
-  if (at) return may(at) ? at.value : undefined;
+  if (at) return may(at) ? (say(at), at.value) : undefined;
   const below = cells.filter((c) => c.path.startsWith(`${path}/`) && may(c));
   if (below.length) {
     const out: Record<string, Json> = {};
     for (const c of below) {
+      say(c);
       const keys = c.path.slice(path.length + 1).split("/");
       let into = out;
       for (const key of keys.slice(0, -1))
@@ -168,6 +203,7 @@ function readIn(cells: Near[], member: number, reader: number, path: string): Js
   }
   const above = cells.filter((c) => path.startsWith(`${c.path}/`)).at(-1);
   if (!above || !may(above)) return undefined;
+  say(above);
   let value = above.value;
   for (const key of path.slice(above.path.length + 1).split("/"))
     value =
@@ -178,30 +214,42 @@ function readIn(cells: Near[], member: number, reader: number, path: string): Js
 }
 
 /** What everyone's at a path reads: each member's whose cells there are shared with everyone, as every reader reads
- * them; and the rest, each member's cells near it. */
-type Everyone = { open: Record<string, Json>; closed: Map<number, Near[]> };
+ * them (and those of them not kept up); and the rest, each member's cells near it. */
+type Everyone = { open: Record<string, Json>; fails: [number, Near][]; closed: Map<number, Near[]> };
 
 /** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id, each
  * read as one member's is. Everyone's at a path is read once into `kept`, which a write's formulas share (no formula
- * changes what it reads): a reader who may read no more than what is shared with everyone is given that, as it is. */
-export function lookup(db: Database, owner: number, at: string, ref: string, kept = new Map<string, Everyone>()): Json {
+ * changes what it reads): a reader who may read no more than what is shared with everyone is given that, as it is.
+ * Each cell read that isn't kept up is `told`, with whose it is. */
+export function lookup(
+  db: Database,
+  owner: number,
+  at: string,
+  ref: string,
+  kept = new Map<string, Everyone>(),
+  told?: (member: number, cell: Near) => void,
+): Json {
   const to = resolve(owner, at, ref);
   if (!to) return undefined;
-  if (to.member !== "*") return readIn(near(db, to.path, to.member).get(to.member) ?? [], to.member, owner, to.path);
+  const { member } = to;
+  if (member !== "*")
+    return readIn(near(db, to.path, member).get(member) ?? [], member, owner, to.path, (c) => told?.(member, c));
   let everyone = kept.get(to.path);
   if (!everyone) {
-    everyone = { open: {}, closed: new Map() };
+    everyone = { open: {}, fails: [], closed: new Map() };
+    const { fails } = everyone;
     for (const [member, cells] of near(db, to.path)) {
       if (!cells.every(({ shared }) => shared.includes("*"))) everyone.closed.set(member, cells);
       else {
-        const value = readIn(cells, member, member, to.path);
+        const value = readIn(cells, member, member, to.path, (c) => fails.push([member, c]));
         if (value !== undefined) everyone.open[member] = value;
       }
     }
     kept.set(to.path, everyone);
   }
+  for (const [member, cell] of everyone.fails) told?.(member, cell);
   const mine = [...everyone.closed]
-    .map(([member, cells]) => [member, readIn(cells, member, owner, to.path)] as const)
+    .map(([member, cells]) => [member, readIn(cells, member, owner, to.path, (c) => told?.(member, c))] as const)
     .filter(([, value]) => value !== undefined);
   if (!mine.length) return everyone.open;
   // a member's id is a whole number, so the object keeps them in order, however they are put
@@ -214,8 +262,10 @@ export function lookup(db: Database, owner: number, at: string, ref: string, kep
  * references are kept as it is written (`catboat_cell_input`), so what reads a cell is found by it. Those reached are
  * worked out once each, in the order they read each other, each where it was written or what it reads changed; ones
  * that read each other round about aren't worked out, keep their values and say so. A formula that can't be read is
- * refused, and the write with it; one that fails as it runs keeps its last value and says why (`error`). Settled
- * after the app's own SQL (`said`), which no member's write can be refused for, one that can't be read says why too. */
+ * refused, and the write with it; one that fails as it runs keeps its last value and says why (`error`); and one that
+ * reads a cell whose value isn't kept up (a source that feeds it fails, or its own formula) says so, and where that began
+ * (`trouble`), so an old value isn't taken for a new one however far it has travelled. Settled after the app's own SQL
+ * (`said`), which no member's write can be refused for, one that can't be read says why too. */
 export function settle(db: Database, said = false) {
   const taken = db.query<{ member: number; path: string }, []>(`delete from catboat_cell_dirty returning member, path`);
   const cell = db.query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`);
@@ -233,9 +283,9 @@ export function settle(db: Database, said = false) {
     const at = JSON.stringify(parts.map((_, n) => parts.slice(0, n + 1).join("/")));
     return reading.all(member, at, `${path}/`, `${path}0`);
   };
-  const put = db.query<unknown, [string | null, string | null, number, string]>(
-    `update catboat_cell set value = ?1, error = ?2
-     where member = ?3 and path = ?4 and (value is not ?1 or error is not ?2)`,
+  const put = db.query<unknown, [string | null, string | null, string | null, number, string]>(
+    `update catboat_cell set value = ?1, error = ?2, trouble = ?3
+     where member = ?4 and path = ?5 and (value is not ?1 or error is not ?2 or trouble is not ?3)`,
   );
   /** What this settle has put: what reads it was worked out with it, so it isn't heard again. */
   const ours = new Set<string>();
@@ -318,19 +368,29 @@ export function settle(db: Database, said = false) {
         const row = due.get(key)!;
         let value = row.value;
         let error: string | null = unread.get(key) ?? "it reads itself, round about";
+        let trouble: string | null = null;
+        // the first it reads that isn't kept up: of another member's, no more than that, as it began in a cell of
+        // theirs that may be shared with no one
+        const told = (member: number, { path, fails }: Near) =>
+          (trouble ??=
+            member === row.member
+              ? fails!.from === undefined
+                ? `${path}: ${fails!.why}`
+                : fails!.why
+              : `/${member}/${path}: it isn't up to date`);
         if (!round && !unread.has(key))
           try {
             const worked = run(
               absolute(row.formula!, row.member),
-              (ref) => lookup(db, row.member, row.path, ref, kept),
+              (ref) => lookup(db, row.member, row.path, ref, kept, told),
               { functions: FUNCTIONS },
             );
             [value, error] = [worked === undefined ? null : JSON.stringify(worked), null];
           } catch (e) {
             if (!(e instanceof FormulaError)) throw e;
-            error = e.message;
+            [error, trouble] = [e.message, null];
           }
-        if (put.run(value, error, row.member, row.path).changes) {
+        if (put.run(value, error, trouble, row.member, row.path).changes) {
           ours.add(key);
           for (const reader of next.get(key)!) stirred.add(reader);
         }
@@ -405,7 +465,7 @@ function setCell(db: Database, member: number, path: string, value: Json, type: 
   if (json !== null && Buffer.byteLength(json) > MAX_VALUE) throw new Error("a value is at most 1 MiB, as JSON");
   db.run(
     `insert into catboat_cell (member, path, value, type, at) values (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ'))
-     on conflict (member, path) do update set value = ?3, formula = null, error = null,
+     on conflict (member, path) do update set value = ?3, formula = null, error = null, trouble = null,
        type = iif(substr(type, 1, length(?4) + 1) = ?4 || ';', type, coalesce(?4, type)),
        at = strftime('%Y-%m-%dT%H:%M:%fZ')`,
     [member, path, json, type ?? null],
@@ -419,14 +479,33 @@ function setCell(db: Database, member: number, path: string, value: Json, type: 
   settle(db);
 }
 
-/** Why a source can't run, said on its cell (or taken away), only where it differs. */
-function sayCell(db: Database, member: number, path: string, why: string | undefined) {
+/** Why a source can't run, said on its cell, and on the cell it feeds (`into`), which isn't kept up; or taken away from
+ * both. Only where it differs. */
+function sayCell(db: Database, member: number, path: string, why: string | undefined, into?: string) {
   db.run(`update catboat_cell set error = ?3 where member = ?1 and path = ?2 and error is not ?3`, [
     member,
     path,
     why ?? null,
   ]);
+  if (into !== undefined) trouble(db, member, path, into, why);
   settle(db);
+}
+
+/** Say on the cell a source feeds that it isn't kept up, and why; or take away what that source said. One worked out by
+ * a formula since isn't the source's to say of. */
+function trouble(db: Database, member: number, source: string, into: string, why: string | undefined) {
+  const at = into.replace(/^~\//, "");
+  if (why === undefined)
+    db.run(
+      `update catboat_cell set trouble = null where member = ?1 and path = ?2 and formula is null
+         and substr(trouble, 1, length(?3)) = ?3`,
+      [member, at, `${source}: `],
+    );
+  else
+    db.run(
+      `update catboat_cell set trouble = ?3 where member = ?1 and path = ?2 and formula is null and trouble is not ?3`,
+      [member, at, `${source}: ${why}`],
+    );
 }
 
 /** Each write on `s` works out again the formulas it reaches, inside it; a credential given is checked as it is
@@ -588,19 +667,43 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
            where s.member = ?1 and s.source = ?2`,
         )
         .get(member, id, path.replace(/^~\//, ""))?.at,
+    posts: (id) => {
+      const kept = s.db
+        .query<{ last: string; day: string; posts: number; sent: string | null; done: number }, [number, string]>(
+          `select last, day, posts, sent, done from catboat_source_posts where member = ? and source = ?`,
+        )
+        .get(member, id);
+      if (!kept) return undefined;
+      const { last, day, posts, sent, done } = kept;
+      return { last: Date.parse(last), day: Date.parse(day), posts, ...(sent !== null && { sent }), done: !!done };
+    },
+    posted: (id, { last, day, posts, sent, done }) =>
+      batched((on) =>
+        on.run(
+          `insert into catboat_source_posts (member, source, last, day, posts, sent, done)
+           values (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           on conflict (member, source) do update set last = ?3, day = ?4, posts = ?5, sent = ?6, done = ?7`,
+          [member, id, new Date(last).toISOString(), new Date(day).toISOString(), posts, sent ?? null, done ? 1 : 0],
+        ),
+      ),
+    late: (id, into) =>
+      batched((on) => {
+        trouble(on, member, `sources/${id}`, into, "asked, and not answered yet");
+        settle(on);
+      }),
     set: (path, value, type, by) => {
       deepest = Math.max(deepest, by.depth);
       return batched((on) => setCell(on, member, path.replace(/^~\//, ""), value, type, by));
     },
     // what is said already is not written again: a write is an upload, on a snapshot store
-    say: (id, why) =>
+    say: (id, why, into) =>
       s.db
         .query<{ error: string | null }, [number, string]>(
           `select error from catboat_cell where member = ? and path = ?`,
         )
         .get(member, `sources/${id}`)?.error === (why ?? null)
         ? Promise.resolve()
-        : batched((on) => sayCell(on, member, `sources/${id}`, why)),
+        : batched((on) => sayCell(on, member, `sources/${id}`, why, into)),
     heard,
     tap: (see) => (seeing.add(see), () => void seeing.delete(see)),
   });
@@ -652,6 +755,7 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
               s.store.fenced
                 ? Promise.reject(new FencedError()).catch(fenced)
                 : keys.fetched(String(member), url, credential, sent),
+            mayNot: (credential) => keys.mayNot(String(member), credential),
             docs: docsOf(member),
             resumed: starting,
           }),

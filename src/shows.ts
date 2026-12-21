@@ -122,8 +122,9 @@ function tree(value: unknown): Node {
 /** A list of numbers, or of pairs whose last is the number (`[time, price]`), as a line, with the last of them. */
 class ShowLine extends Show {
   protected draw(value: unknown) {
+    // a list's holes are read as nothing, which isn't a number
     const ys = Array.isArray(value)
-      ? (value as unknown[]).map((y): unknown => (Array.isArray(y) ? (y as unknown[]).at(-1) : y))
+      ? Array.from(value as unknown[], (y): unknown => (Array.isArray(y) ? (y as unknown[]).at(-1) : y))
       : [];
     if (ys.length < 2 || !ys.every((y) => typeof y === "number" && Number.isFinite(y)))
       return void (this.textContent = "a line shows a list of two numbers or more");

@@ -142,6 +142,18 @@ export function enter(url: string) {
           ).attributeChangedCallback?.(attr, null, value);
       }
   };
+
+  // a browser refuses an element made by `createElement` that has children or attributes as its constructor ends: it
+  // reports a NotSupportedError, and makes one that does nothing (review 087, finding 9). happy-dom makes it all the
+  // same, so it is thrown here, where a test sees it
+  const create = document.createElement.bind(document);
+  const registry = customElements;
+  document.createElement = (name: string, options?: ElementCreationOptions) => {
+    const el = create(name, options);
+    if (registry.get(name) && (el.childNodes.length || el.attributes.length))
+      throw new DOMException(`<${name}> has children or attributes as it is made`, "NotSupportedError");
+    return el;
+  };
 }
 
 export async function leave() {

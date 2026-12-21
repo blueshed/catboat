@@ -57,9 +57,12 @@ Where the door offers `file_path`, a thing may hold a file: a field of its own t
 Where the app keeps compute, the member you work for has cells beside its docs, in docs of their own. `cells` is
 theirs: each an `a-cell`, keyed by its `name` (a path of words, as `guests` or `cart/total`), with `json` (its value as
 JSON text, as `"3"` or `"\"words\""`, at most 1 MiB), or `formula` (worked out over other cells, kept up as they
-change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `error`
-(why a formula has no value now) and `at` (when a value was last written; a formula's is null, and the cells it
-reads say theirs), in name order. `cells/<member>` is what another member shares with them, values alone. Read them
+change), `type`, `shared` (member ids as numbers, as `[2]`, or `"*"` for everyone) and, said by the app, `with` (those
+members' names), `error` (why a formula couldn't be worked out, or a source can't run: `json` is the last value it had),
+`trouble` (why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a cell it
+reads, can't go on, said with the cell where that began) and `at` (when a value was last written; a formula's is null,
+and the cells it reads say theirs), in name order. Never tell your person a value with an `error` or `trouble` as it
+stands now: say it is the last, and why. `cells/<member>` is what another member shares with them, values alone. Read them
 with `read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with
 `edit_thing` (only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula
 a value), and take it away with `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2`
@@ -69,9 +72,27 @@ into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{
 one as a function of what it reads, called with them: `((cost, rate) => cost * rate)({~/cost}, {~/rate})` names each
 once, and its result is the cell's value. It reaches no clock, network or host: a time comes from a cell a cron
 writes, and `time({~/now})` reads one as milliseconds, where it says its zone (`2026-12-21T09:00:00Z`) or is a day
-alone, so `Math.ceil((time({~/due}) - time({~/now})) / 86400000)` is the days to go. One that can't be read is refused;
+alone, so `Math.ceil((time({~/due}) - time({~/now})) / 86400000)` is the days to go. `json({~/wind})` is a cell's value as
+JSON text, to put in what a post asks. One that can't be read is refused;
 one that can't be worked out says why in its `error`, and formulas that read each other round about say so and keep
 their values. What reads a cell changes with it, in the same write.
+
+A formula looks like JavaScript and is one expression of it: no statement, assignment, `new`, `this`, class, regular
+expression or template string. It has numbers, strings, `true`, `false`, `null`, `undefined`, lists and objects (with
+`...`), `(x) => …` (a parameter may be taken apart, `([k, v]) => …`, with no defaults and no rest), `+ - * / % **`,
+`== != === !== < <= > >=` (which compare values, so two lists with the same things in them are equal), `&& || ?? !`,
+`typeof`, `? :`, `a.b`, `a?.b`, `a[i]`. What it may call is this and no more:
+
+- of a list: `map filter find findIndex some every reduce flatMap includes indexOf join slice concat flat at reverse sort
+toSorted toReversed`, none of which change it;
+- of a string: `toUpperCase toLowerCase trim split includes startsWith endsWith indexOf slice substring at replace
+replaceAll padStart padEnd repeat`;
+- of a number: `toFixed`; and `Math.` `abs ceil floor round trunc sign sqrt cbrt pow min max log log2 log10 exp sin cos
+tan atan atan2 hypot PI E`;
+- `Object.` `keys values entries fromEntries assign`, `Array.isArray`, `Number.isInteger`, `Number`, `String`, `Boolean`,
+  `parseInt`, `parseFloat`, `error("why")` to fail on purpose, and compute's own `time` and `json`.
+
+A number that isn't finite, as `1 / 0`, fails, and text is not a number: `Number({~/typed})` makes one.
 
 A cell's `type` says what it is and how it shows, as a media type. `text/plain` is words, `text/markdown` markdown,
 and `application/json` a number, a list or an object; `shows=` is the way the member's page draws it: `text`,
@@ -102,17 +123,23 @@ the server runs as the member, into a cell of their own:
   as `((q) => ({ model: "claude-opus-5-5", max_tokens: 400, messages: [{ role: "user", content: q }] }))({~/question})`
   and the words as `((a) => a.content.filter((b) => b.type === "text").map((b) => b.text).join(""))({~/answer})`,
   with a credential for `api.anthropic.com` whose header is `x-api-key`. What it costs is bounded: a post at most once
-  a minute (the latest change sent when the minute is up), 100 a day; a server started again sends nothing until
-  `from` changes. `headers` are at most 8, and not `host`, `content-type`, `content-length`, `cookie`, `connection`
-  or `transfer-encoding`; the credential's own header is its own.
+  a minute (the latest change sent when the minute is up), 100 a day, both counted on through a change to the source or
+  a server started again. One the service was too busy for (429, 503, 529), or that never reached it, is asked again
+  within those bounds, later each time. One sent and not answered in two minutes may have been charged for, and is sent
+  again only once `from` changes. While `into` waits for an answer, its `trouble` says so: what it holds answers what was
+  asked before. The credential is one the member has said may post (`posts`, below). `headers` are at most 8, and not
+  `host`, `content-type`, `content-length`, `cookie`, `connection` or `transfer-encoding`; the credential's own header is
+  its own. A fetch's or a post's `url` carries no name or
+  password: a secret is a credential's.
 
-One that can't run, or a fetch that fails, says why in its own cell's `error`, and the why goes once it works. At most
-20 run, the first by name, and each `into` is fed by one. One fed by what it sets, round about, stops after ten sets
+One that can't run, or a fetch that fails, says why in its own cell's `error`, and in the `trouble` of the cell it feeds
+and of all worked out from that; the why goes once it works. At most 20 run, and one more is refused as it is added;
+each `into` is fed by one. One fed by what it sets, round about, stops after ten sets
 and says so until it is changed.
 
 A credential is what a service asks for, as an API key. `credentials` lists the member's, each an `a-credential` by its
-name, with its `host` and where it goes there (`header` or `query`), never a value. The member gives one at their own
-page, never through the door: if a fetch needs one they haven't given, ask them to. It is sent to its own host alone,
+name, with its `host`, where it goes there (`header` or `query`) and `posts`, whether it may be posted with, never a
+value. The member gives one at their own page, and says there whether it may post, never through the door: if a source needs one they haven't given, ask them to. It is sent to its own host alone,
 over https. To find a mistake in one before a source runs on it, `edit_thing` it with `{ "check": "<an address on its
 host>" }` (in `fields`: a `patch` on a credential is refused): a moment later its `checked` says how the address
 answered, by its status alone (`{ "said": "finnhub.io answered 401", "fails": true }`).
@@ -120,10 +147,11 @@ answered, by its status alone (`{ "said": "finnhub.io answered 401", "fails": tr
 Where the app's assemblies need something of the member's compute, `needs` says each: an `a-need` keyed by its name (a
 cell's, `sources/<name>`, or `credentials/<name>`), with `what` it is (`cell`, `source` or `credential`), the `need`
 as the app says it, `optional`, `met` (whether the member has it), `differs` (theirs is a formula, or a source, said
-otherwise than the app now says it), and `shared`, the members who share that cell with them (for a source, the cell it
+otherwise than the app now says it), `unshared` (the app needs it shared with everyone, and theirs isn't), and `shared`, the members who share that cell with them (for a source, the cell it
 feeds), as `[{ "member": 2, "name": "Ben" }]`. Set one up only when your person asks: `edit_thing` it with
 `{ "use": "mine" }` to add it to their cells as the app says it, or, where it differs, to make it so again; or
-`{ "use": 2 }` to read member 2's in its place. A credential is theirs to give, at their own page.
+`{ "use": 2 }` to read member 2's in its place; or, where it is `unshared`, `{ "use": "everyone" }` to share theirs with
+every member, which they must have asked for. A credential is theirs to give, at their own page.
 
 ## Refused
 

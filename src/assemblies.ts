@@ -48,7 +48,7 @@ import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
-import { needed } from "./needs.ts";
+import { clash, needed, type Needs } from "./needs.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
@@ -270,14 +270,39 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
    * start after it; what each table holds before and after; and what it breaks of the web components there: one
    * that doesn't read as a script, imports from one that isn't there or a name it doesn't export, or in a circle. */
   async function tested(on: Database, remake: Remake, assembly: Who): Promise<Outcome> {
-    // what it needs of each member's compute is said as their own writes would be held to it, before anything is run
+    // what it needs of each member's compute is said as their own writes would be held to it, before anything is run; and
+    // held to what the assemblies that stay live beside it need by the same names
+    const read = (code: string) => {
+      try {
+        return needed(code);
+      } catch {
+        return undefined; // live since before it was held to this: it is no reason to refuse another
+      }
+    };
+    const beside: { name: string; needs: Needs | undefined }[] = on
+      .query<{ name: string; code: string }, [Who]>(
+        `select l.name, c.code from catboat_assembly_live l
+         join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+         where l.name glob '*.needs.json' and json_valid(c.code)
+           and l.name not in (select name from catboat_assembly_code where assembly = ?)`,
+      )
+      .all(assembly)
+      .map(({ name, code }) => ({ name, needs: read(code) }));
     for (const { name, code } of on
       .query<{ name: string; code: string }, [Who]>(
         `select name, code from catboat_assembly_code where assembly = ? and name glob '*.needs.json' and code <> ''`,
       )
       .all(assembly))
       try {
-        needed(code);
+        const needs = needed(code);
+        for (const other of beside) {
+          const both = other.needs && clash(needs, other.needs);
+          if (both)
+            throw new Error(
+              `${both}: ${other.name} needs it to be something else, and a member's cells are named once for every app: name yours otherwise`,
+            );
+        }
+        beside.push({ name, needs });
       } catch (e) {
         return { words: `It fails on a copy of the store: ${name}: ${(e as Error).message}`, fails: 1 };
       }

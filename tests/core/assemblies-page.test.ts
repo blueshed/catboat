@@ -496,10 +496,22 @@ test("a row says what the assembly needs of each member: its sources, cells and 
   const needs = {
     cells: {
       "sources/harbour-weather": { json: {} },
+      "sources/ask": {
+        json: {
+          kind: "post",
+          url: "https://api.anthropic.com/v1/messages",
+          from: "~/ask",
+          into: "~/answer",
+          credential: "claude",
+        },
+      },
       "harbour/max_wind": { json: 18 },
       "harbour/notes": { json: "", optional: true },
     },
-    credentials: { weather: { host: "api.example.com", query: "key" } },
+    credentials: {
+      weather: { host: "api.example.com", query: "key" },
+      claude: { host: "api.anthropic.com", header: "x-api-key", posts: true, optional: true },
+    },
   };
   const code = { "harbour.needs.json": JSON.stringify(needs), "broken.needs.json": "{ nope", "harbour.css": "p {}" };
   document.body.innerHTML = `<an-assembly key="7" data-says="A harbour." data-draft="1" data-against="0" data-version="0"
@@ -509,12 +521,25 @@ test("a row says what the assembly needs of each member: its sources, cells and 
   await drawn();
   // one that can't be read says nothing here: its trial says why
   expect(part(row, "account").textContent).toBe(
-    "Adds harbour.needs.json; broken.needs.json; harbour.css. Needs of each member: sources harbour-weather; " +
-      "cells harbour/max_wind, harbour/notes (optional); credentials weather.",
+    "Adds harbour.needs.json; broken.needs.json; harbour.css. Needs of each member: sources harbour-weather, " +
+      "ask (posts ask to api.anthropic.com with their credential claude, each time it changes, into answer); " +
+      "cells harbour/max_wind, harbour/notes (optional); " +
+      "credentials weather (for api.example.com), claude (for api.anthropic.com, to post with; optional).",
   );
   row.dataset.code = JSON.stringify({ "harbour.css": "p {}" });
   await drawn();
   expect(part(row, "account").textContent).toBe("Adds harbour.css.");
+  // SQL that reaches past what each member is shown says what it can reach; one that only speaks of it doesn't
+  row.dataset.code = JSON.stringify({
+    "all.sql": "create view doc_all as select * from catboat_cell;",
+    "keys.sql": "create view doc_keys as select decrypt(value) from catboat_compute_credential;",
+    "none.sql": "-- not catboat_cell\n/* nor decrypt\n */ create view doc_none as select 1;",
+  });
+  await drawn();
+  expect(part(row, "account").textContent).toBe(
+    "Adds all.sql; keys.sql; none.sql. Its SQL can read every member's cells, shared or not: all.sql. " +
+      "Its SQL can open members' credentials and sign-in links: keys.sql.",
+  );
 });
 
 test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
@@ -583,7 +608,7 @@ test("an Approve held back until it is previewed says so, and a tap on it opens 
 
 test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress (todos 243, 258, 272; review 056)", async () => {
   // pure-JS SHA-256 matches WebCrypto/Bun.CryptoHasher so Preview works on plain HTTP LAN without crypto.subtle (review 056, finding 8)
-  const { sha256Base64 } = await import("catboat/an-assembly");
+  const { sha256Base64 } = await import("../../src/sha256.ts");
   for (const sample of ["", "abc", `{"imports":{"catboat/thing":"http://192.168.1.5:3433/_catboat/thing.js"}}`])
     expect(sha256Base64(sample)).toBe(new Bun.CryptoHasher("sha256").update(sample).digest("base64"));
 
@@ -610,6 +635,9 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(frame.srcdoc).toContain(
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
+  // a code cell's runner, whose frame takes Preview's policy as well as its own (review 087, finding 5)
+  const { RUNS } = await import("../../src/series.ts");
+  expect(frame.srcdoc).toContain(` '${RUNS}'; worker-src blob:;`);
   // a worker from a Blob alone (todo 314): the frame's origin is its own, so none starts from an address
   expect(frame.srcdoc).toContain(
     `'; worker-src blob:; style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,

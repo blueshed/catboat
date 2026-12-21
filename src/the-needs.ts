@@ -3,7 +3,9 @@
 // and whether it is set up; one that isn't is set up as the assembly says it, or, a cell (or the cell a source feeds)
 // another member shares, used from theirs, each by a button and only then; Set up the rest sets up, as the app says
 // them, those still to set up that aren't optional, in order. One the member has otherwise than the app now says it
-// (a later assembly changed its formula, or they did) is offered as the app says it, to take or leave. A credential is
+// (a later assembly changed its formula, or they did) is offered as the app says it, to take or leave; and one the app
+// needs shared with everyone, and theirs isn't, is offered to be. A source says what it does: where it reaches, with
+// which credential, and when (`src/source-says.ts`). A credential is
 // given by the member, never set up here: its button asks for it (a bubbling `credential` event, `{ name, host, header,
 // query }`), and the page opens Credentials with all but its value filled in (`the-credentials`, `give()`). Blank opens
 // it from the avatar's panel (`the-members`, `slot="mine"`), and a page that needs some may open it too.
@@ -13,6 +15,7 @@
 import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { PANEL_CSS } from "./panel.ts";
+import { sourceSays } from "./source-says.ts";
 import { define } from "./thing.ts";
 
 const HTML = `<style>${PANEL_CSS}
@@ -30,7 +33,7 @@ li code { overflow-wrap: anywhere; }
 </div></dialog>`;
 
 /** A credential as a need says it: never its value. */
-export type CredentialAsked = { name: string; host: string; header?: string; query?: string };
+export type CredentialAsked = { name: string; host: string; header?: string; query?: string; posts?: boolean };
 
 /** A need as the doc says it. */
 type Need = {
@@ -40,18 +43,18 @@ type Need = {
   optional: boolean;
   met: boolean;
   differs: boolean;
+  unshared: boolean;
   shared: { member: number; name: string }[];
 };
 /** A need still to set up from the rest: neither set up, optional, nor a credential, which is the member's to give. */
 const rest = (n: Need) => !n.met && !n.optional && n.what !== "credential";
 
-/** What a need is, in a line: a cell's value or formula, the cell a source feeds, where a credential goes. */
+/** What a need is, in a line: a cell's value or formula, what a source does, where a credential goes, and to post. */
 function said({ what, need }: Need): string {
   if (what === "credential")
-    return `for ${need.host as string}, ${need.header == null ? `as the parameter ${need.query as string}` : `in the header ${need.header as string}`}`;
-  const json = need.json as Record<string, unknown> | undefined;
-  if (what === "source") return `a ${json!.kind as string} source, into ${(json!.into as string).slice(2)}`;
-  const is = (need.formula as string | undefined) ?? JSON.stringify(json);
+    return `for ${need.host as string}, ${need.header == null ? `as the parameter ${need.query as string}` : `in the header ${need.header as string}`}${need.posts ? ", to post with" : ""}`;
+  if (what === "source") return sourceSays(need.json, "your");
+  const is = (need.formula as string | undefined) ?? JSON.stringify(need.json);
   return `= ${is.length > 60 ? `${is.slice(0, 59)}…` : is}`;
 }
 
@@ -72,11 +75,12 @@ export class TheNeeds extends HTMLElement {
       const need = button && this.#needs.get(button.dataset.name!);
       if (!need) return;
       if (need.what === "credential") {
-        const { host, header, query } = need.need as Omit<CredentialAsked, "name">;
-        const detail: CredentialAsked = { name: need.key.slice("credentials/".length), host, header, query };
+        const { host, header, query, posts } = need.need as Omit<CredentialAsked, "name">;
+        const detail: CredentialAsked = { name: need.key.slice("credentials/".length), host, header, query, posts };
         return void this.dispatchEvent(new CustomEvent("credential", { bubbles: true, composed: true, detail }));
       }
-      const use = button.dataset.use === "mine" ? "mine" : Number(button.dataset.use);
+      const { use: said = "" } = button.dataset;
+      const use = /^\d+$/.test(said) ? Number(said) : said;
       this.#after = need.key;
       void this.#doc!.write("a-need", need.key, { use }, this).then((no) => (this.#$("why").textContent = no));
     });
@@ -114,7 +118,7 @@ export class TheNeeds extends HTMLElement {
   /** What is needed, as the doc has it now: each set up, or the ways it can be. */
   #list() {
     const needs = [...this.#doc!.children].map((el): Need => {
-      const { what, need, optional, met, differs, shared } = (el as HTMLElement).dataset;
+      const { what, need, optional, met, differs, unshared, shared } = (el as HTMLElement).dataset;
       return {
         key: el.getAttribute("key")!,
         what: what as Need["what"],
@@ -122,6 +126,7 @@ export class TheNeeds extends HTMLElement {
         optional: optional === "true",
         met: met === "true",
         differs: differs === "true",
+        unshared: unshared === "true",
         shared: JSON.parse(shared ?? "[]") as Need["shared"],
       };
     });
@@ -140,10 +145,11 @@ export class TheNeeds extends HTMLElement {
         what.innerHTML = `<code></code> <small></small><br /><small></small>`;
         const [name, kind, is] = what.querySelectorAll("code, small");
         name!.textContent = n.key;
-        kind!.textContent = `${n.what}${n.optional ? ", optional" : ""}${n.differs ? ", yours is otherwise" : ""}`;
+        kind!.textContent = `${n.what}${n.optional ? ", optional" : ""}${n.differs ? ", yours is otherwise" : n.unshared ? ", yours isn't shared" : ""}`;
         is!.textContent = said(n);
         const ways = document.createElement("span");
         if (n.differs) ways.append(button(n.key, "mine", "Take the app's"));
+        else if (n.unshared) ways.append(button(n.key, "everyone", "Share it with everyone"));
         else if (n.met)
           ways.append(Object.assign(document.createElement("span"), { className: "met", textContent: "Set up" }));
         else if (n.what === "credential") ways.append(button(n.key, "give", "Give it", true));
@@ -160,7 +166,7 @@ export class TheNeeds extends HTMLElement {
     this.#$("add").hidden = !needs.some(rest);
     // set up from here, its row is drawn again without the button that was focused: focus goes on to the next need
     // still to set up, after it and then from the top, or, with none, to Close
-    const at = needs.findIndex((n) => n.key === this.#after && n.met && !n.differs);
+    const at = needs.findIndex((n) => n.key === this.#after && n.met && !n.differs && !n.unshared);
     if (at < 0) return;
     this.#after = undefined;
     const rows = [...this.#$("needs").children];

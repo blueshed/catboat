@@ -84,6 +84,27 @@ test("one given there is kept by the server for the member, and told without its
   expect(db.query(`select host from catboat_compute_credential`).all()).toEqual([{ host: "finnhub.io" }]);
 });
 
+test("a panel whose code can't be loaded says so on the page, and opens once it can be", async () => {
+  // the server can't give the cells' code, this once
+  const real = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    (url: string | URL | Request, init?: RequestInit) =>
+      typeof url === "string" && url.endsWith("/_catboat/the-cells.js")
+        ? Promise.resolve(new Response("", { status: 503 }))
+        : real(url, init),
+    real,
+  );
+  const line = document.getElementById("no")!;
+  line.textContent = "";
+  document.getElementById("compute-btn")!.click();
+  await until(() => line.textContent, "said");
+  globalThis.fetch = real;
+  expect(document.getElementById("no")!.textContent).toBe(
+    `It couldn’t be opened: HTTP 503 loading ${at}/_catboat/the-cells.js`,
+  );
+  expect(customElements.get("the-cells")).toBeUndefined();
+});
+
 test("Compute, beside it, opens the member's cells over the page; each opens by its icon and name", async () => {
   const members = document.getElementById("shell-members")!;
   let shut = 0;

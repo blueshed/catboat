@@ -2,9 +2,18 @@
 // their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
 // and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
-import { credentials, credentialTables, given, isPublic, NET, type Net } from "../../src/credentials.ts";
+import {
+  Again,
+  credentials,
+  credentialTables,
+  given,
+  isPublic,
+  NET,
+  type Net,
+  POST_WAIT,
+} from "../../src/credentials.ts";
 import { seals } from "../../src/seal.ts";
 
 const KEY = "test-not-a-real-key";
@@ -29,11 +38,11 @@ function kept(answer: (url: URL) => Response | Promise<Response> = () => Respons
   const keys = credentials(() => db, net);
   /** Keep one as the `credentials` doc does: as `given` says it, encrypted. */
   const keep = (who: string, name: string, said: object) => {
-    const { host, header, query, value } = given(name, said, (n) => keys.kept(who, n));
+    const { host, header, query, value, posts } = given(name, said, (n) => keys.kept(who, n));
     db.run(
-      `insert or replace into catboat_compute_credential (who, name, host, header, query, value)
-        values (?, ?, ?, ?, ?, encrypt(?))`,
-      [who, name, host, header, query, value],
+      `insert or replace into catboat_compute_credential (who, name, host, header, query, value, posts)
+        values (?, ?, ?, ?, ?, encrypt(?), ?)`,
+      [who, name, host, header, query, value, posts ? 1 : 0],
     );
   };
   return { db, asked, keys, keep };
@@ -45,8 +54,8 @@ test("a credential is kept encrypted, and told by its name, host and where it go
   keep("1", "alpha", { host: "www.alphavantage.co", query: "apikey", value: KEY });
   keep("2", "finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", value: "brendas" });
   expect(keys.told("1")).toEqual([
-    { name: "alpha", host: "www.alphavantage.co", query: "apikey" },
-    { name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token" },
+    { name: "alpha", host: "www.alphavantage.co", query: "apikey", posts: false },
+    { name: "finnhub", host: "finnhub.io", header: "X-Finnhub-Token", posts: false },
   ]);
   expect(keys.told("2").map((c) => c.name)).toEqual(["finnhub"]);
   const stored = JSON.stringify(db.query(`select * from catboat_compute_credential`).all());
@@ -64,12 +73,16 @@ test("a credential said wrongly is refused, and says how it is said", () => {
   };
   const ok = { host: "finnhub.io", header: "X-Finnhub-Token", value: KEY };
   expect(why("a b", ok)).toBe("a credential's name is letters, digits, - or _");
-  expect(why("q", { ...ok, path: "/" })).toBe("a credential is { host, header or query, value }");
+  expect(why("q", { ...ok, path: "/" })).toBe("a credential is { host, header or query, value, posts? }");
   expect(why("q", undefined)).toBe("host is a host's name, as api.example.com");
   expect(why("q", { ...ok, host: "https://finnhub.io" })).toBe("host is a host's name, as api.example.com");
   expect(why("q", { ...ok, query: "token" })).toBe("a credential goes in a header or a query");
   expect(why("q", { host: "finnhub.io", value: KEY })).toBe("a credential goes in a header or a query");
   expect(why("q", { ...ok, header: "X Token" })).toBe("header is a header's name, as Authorization");
+  for (const header of ["host", "Content-Length", "transfer-encoding"])
+    expect(why("q", { ...ok, header })).toBe(
+      `${header} is said by the server, of what it sends: a credential goes in another header`,
+    );
   expect(why("q", { host: "finnhub.io", query: "", value: KEY })).toBe("query is a parameter's name");
   expect(why("q", { ...ok, value: "" })).toBe("value is empty: give the credential, as its service gave it");
   expect(why("q", { ...ok, value: "x".repeat(4097) })).toBe("value is longer than 4096 characters");
@@ -80,7 +93,7 @@ test("where a kept one goes is changed with its value left out, which is kept; f
   keep("1", "finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", value: KEY });
   keep("1", "finnhub", { host: "finnhub.io", query: "token" });
   keep("1", "finnhub", { host: "finnhub.io", query: "token", value: "" });
-  expect(keys.told("1")).toEqual([{ name: "finnhub", host: "finnhub.io", query: "token" }]);
+  expect(keys.told("1")).toEqual([{ name: "finnhub", host: "finnhub.io", query: "token", posts: false }]);
   await keys.fetched("1", "https://finnhub.io/api", "finnhub");
   expect(asked[0]!.url).toBe(`https://finnhub.io/api?token=${KEY}`);
   const why = (name: string, said: object) => {
@@ -124,13 +137,17 @@ test("a fetch puts the credential where it goes, to its own host alone, and answ
 
 test("a post sends its body as JSON, with the headers it says, the credential's own header its own", async () => {
   const { keys, asked, keep } = kept(() => Response.json({ content: [{ type: "text", text: "Force 4" }] }));
-  keep("1", "anthropic", { host: "api.anthropic.com", header: "x-api-key", value: KEY });
+  keep("1", "anthropic", { host: "api.anthropic.com", header: "x-api-key", value: KEY, posts: true });
   const body = JSON.stringify({
     model: "claude-opus-5-5",
     max_tokens: 200,
     messages: [{ role: "user", content: "?" }],
   });
-  const sent = { body, headers: { "anthropic-version": "2026-10-21", "x-api-key": "not this one" } };
+  // a header is one whatever its case: the post's own, of any case, give way to the credential's and the server's
+  const sent = {
+    body,
+    headers: { "anthropic-version": "2026-10-21", "X-Api-Key": "not this one", "content-type": "text/plain" },
+  };
   expect(await keys.fetched("1", "https://api.anthropic.com/v1/messages", "anthropic", sent)).toEqual({
     content: [{ type: "text", text: "Force 4" }],
   });
@@ -142,6 +159,51 @@ test("a post sends its body as JSON, with the headers it says, the credential's 
       headers: { "anthropic-version": "2026-10-21", "x-api-key": KEY, "Content-Type": "application/json" },
     },
   ]);
+});
+
+test("a credential posts only where its member said it may; a fetch takes it either way", async () => {
+  const { keys, asked, keep } = kept();
+  const place = { host: "api.example.com", header: "x-api-key", value: KEY };
+  keep("1", "one", place);
+  const post = () => keys.fetched("1", "https://api.example.com/", "one", { body: "1" }).catch((e: Error) => e.message);
+  const held = "one may not post: say it may, in Credentials at your page";
+  expect([keys.mayNot("1", "one"), await post(), asked.length]).toEqual([held, held, 0]);
+  expect(await keys.fetched("1", "https://api.example.com/", "one")).toEqual({ c: 1 });
+  keep("1", "one", { ...place, posts: true });
+  expect([keys.mayNot("1", "one"), await post(), asked.length]).toEqual([undefined, { c: 1 }, 2]);
+  expect(keys.mayNot("2", "one")).toBe("no credential called one");
+  expect(() => given("one", { ...place, posts: "yes" })).toThrow("posts is true or false: whether it may post");
+});
+
+test("a post waits longer than a fetch; one the service was too busy for, or never reached, is one to ask again", async () => {
+  let answer: () => Response | Promise<Response> = () => Response.json(1);
+  const { db, keys } = kept(() => answer());
+  const waits = spyOn(AbortSignal, "timeout");
+  const asked = (sent?: { body: string }, by = keys) =>
+    by.fetched("1", "https://a.example/", undefined, sent).then(
+      () => undefined,
+      (e: Error & { after?: number }) => [e instanceof Again ? `again ${e.after}` : "no", e.message],
+    );
+  await asked();
+  await asked({ body: "1" });
+  expect(waits.mock.calls).toEqual([[10_000], [POST_WAIT]]);
+  waits.mockRestore();
+  answer = () => new Response("", { status: 429, headers: { "Retry-After": "90" } });
+  expect(await asked({ body: "1" })).toEqual(["again 90000", "a.example answered 429"]);
+  answer = () => new Response("", { status: 529, headers: { "Retry-After": "Mon, 21 Dec 2026 09:00:00 GMT" } });
+  expect(await asked({ body: "1" })).toEqual(["again 0", "a.example answered 529"]);
+  answer = () => new Response("", { status: 400 });
+  expect(await asked({ body: "1" })).toEqual(["no", "a.example answered 400"]);
+  const lost = credentials(() => db, { ...NET, lookup: () => Promise.resolve([]) });
+  expect(await asked({ body: "1" }, lost)).toEqual(["again 0", "a.example can't be found"]);
+  // what was sent and not answered may have been done: it says so, and isn't one to ask again
+  const had = "it may have had what was posted, and charged for it";
+  answer = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
+  expect(await asked({ body: "1" })).toEqual(["no", `a.example didn't answer in 120 s: ${had}`]);
+  answer = () =>
+    new Response(new ReadableStream({ start: (c) => (c.enqueue(new Uint8Array(1)), c.error(new Error("reset"))) }));
+  expect(await asked({ body: "1" })).toEqual(["no", `a.example stopped as it answered: ${had}`]);
+  expect(await asked()).toEqual(["no", "a.example stopped as it answered"]);
 });
 
 test("a fetch reaches only a public address, and what goes wrong is said by its host, never its address", async () => {
@@ -254,11 +316,14 @@ test("a host's addresses are each tried in turn until one is reached", async () 
   // an IPv6 address said first, which this machine can't reach, and an IPv4 one it can
   const tried: string[] = [];
   let reachable = new Set(["93.184.215.14"]);
+  let why = "ENETUNREACH";
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "2606:4700::1" }, { address: "93.184.215.14" }]),
     fetch: (url) => (
       tried.push(url.hostname),
-      reachable.has(url.hostname) ? Promise.resolve(Response.json(1)) : Promise.reject(new Error("refused"))
+      reachable.has(url.hostname)
+        ? Promise.resolve(Response.json(1))
+        : Promise.reject(Object.assign(new TypeError("no"), { code: why }))
     ),
   };
   const keys = credentials(() => db, net);
@@ -269,6 +334,15 @@ test("a host's addresses are each tried in turn until one is reached", async () 
   expect(await keys.fetched("1", "https://two.example/").catch((e: Error) => e.message)).toBe(
     "two.example couldn't be reached",
   );
+  // one connected to that answers otherwise than yes (a redirect, a certificate) had what was sent: no other is tried
+  for (why of ["UnexpectedRedirect", "EPROTO"]) {
+    tried.length = 0;
+    const sent = { body: "{}" };
+    expect(await keys.fetched("1", "https://two.example/", undefined, sent).catch((e: Error) => e.message)).toBe(
+      "two.example couldn't be reached: it may have had what was posted, and charged for it",
+    );
+    expect(tried).toEqual(["[2606:4700::1]"]);
+  }
 });
 
 test("a public address is out on the internet: not this machine, its network, a link's own or one for many", () => {
@@ -358,7 +432,7 @@ test("a credential is checked by how its host answers, never by what it says", a
   expect(await no("finnhub", 5)).toBe("url is an http or https address");
 });
 
-test("a store kept before credentials were checked gains where a check is asked and how it was answered", () => {
+test("a store kept before credentials were checked gains where a check is asked, how it was answered and whether it posts", () => {
   const db = new Database(":memory:");
   db.run(`create table catboat_compute_credential (who text not null, name text not null, host text not null,
     header text, query text, value text not null, primary key (who, name))`);
@@ -366,5 +440,5 @@ test("a store kept before credentials were checked gains where a check is asked 
   credentialTables(db);
   expect(
     db.query<{ name: string }, []>(`select name from pragma_table_info('catboat_compute_credential')`).values().flat(),
-  ).toContain("checked");
+  ).toEqual(expect.arrayContaining(["checked", "posts"]));
 });

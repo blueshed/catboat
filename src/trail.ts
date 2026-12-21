@@ -32,15 +32,24 @@ export type TrailOptions = {
 
 type Hand = { by: number | null; by_name: string | null; via: string | null };
 
+/** What a trail never keeps, by doc: a credential's value, which is said nowhere again, and what a member's cell holds,
+ * which is theirs to share. That it was written is kept, and what it is called. */
+const PRIVATE: Record<string, string[]> = { credentials: ["value"], cells: ["json", "formula"] };
+
 /** How a write's `fields` are kept: an assembly's `code` is summarized as its file names (or `"[code]"` for individual
  * file patch ops; the code itself is already in `catboat_assembly_code`), and anything past `maxFields` bytes is kept
  * by its size and keys (or op count for patch arrays). */
 function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
   const raw = w.patch ?? w.fields;
   if (raw == null) return null;
-  // a credential's value is never said again (`catboat/compute`), here as anywhere, whatever `redact` says
-  if (w.doc === "credentials")
-    return JSON.stringify(Array.isArray(raw) ? { ops: raw.length } : { ...raw, value: undefined });
+  // whatever `redact` says
+  const hidden = PRIVATE[w.doc];
+  if (hidden)
+    return JSON.stringify(
+      Array.isArray(raw)
+        ? { ops: raw.length }
+        : Object.fromEntries(Object.entries(raw).filter(([name]) => !hidden.includes(name))),
+    );
   const given = redact ? redact(w) : undefined;
   if (given === null) return null;
   let body: object = given ?? raw;

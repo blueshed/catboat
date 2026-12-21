@@ -47,7 +47,10 @@ test("a needs file says cells, sources and credentials, each held to what a memb
     "weather: a credential's value is each member's own, given at their page",
   );
   expect(credential({ host: "api.example.com", query: "key", path: "/" })).toBe(
-    "weather: a credential is { host, header or query, optional? }",
+    "weather: a credential is { host, header or query, posts?, optional? }",
+  );
+  expect(credential({ host: "api.example.com", query: "key", posts: 1 })).toBe(
+    "weather: posts is true or false: whether it is to post",
   );
   expect(credential({ host: "api.example.com", query: "key", optional: "yes" })).toBe(
     "weather: optional is true or false",
@@ -99,9 +102,26 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   expect(source({ kind: "post", url: "https://a.example/", from: "~/ask", into: "~/w", credential: "anthropic" })).toBe(
     "sources/s: it posts with anthropic, which isn't needed: say it under credentials",
   );
+  // one needed goes only where it is sent: to its host, over https, as the server sends it
+  const sent = (url: string) =>
+    why({
+      cells: { "sources/s": { json: { ...WEATHER, url, credential: "weather" } } },
+      credentials: HARBOUR.credentials,
+    });
+  for (const url of ["http://api.example.com/wind", "https://elsewhere.example/wind"])
+    expect(sent(url)).toBe("sources/s: it fetches with weather, which goes only to https://api.example.com");
+  expect(sent("https://api.example.com:8443/wind")).toBe("");
   expect(why({ cells: { "sources/a": { json: WEATHER }, "sources/b": { json: WEATHER } } })).toBe(
     "sources/b: ~/harbour/weather is fed by another source",
   );
+  // one that posts says so of its credential, for each member to let it
+  const posts = (more: object) =>
+    why({
+      cells: { "sources/s": { json: { kind: "post", url: WEATHER.url, from: "~/a", into: "~/b", credential: "w" } } },
+      credentials: { w: { host: "api.example.com", query: "key", ...more } },
+    });
+  expect(posts({})).toBe('sources/s: it posts with w: say so there, "posts": true, for each member to let it');
+  expect(posts({ posts: true })).toBe("");
   const many = Object.fromEntries(
     Array.from({ length: 21 }, (_, i) => [`sources/s${i}`, { json: { kind: "cron", every: 60_000, into: `~/t${i}` } }]),
   );
@@ -122,6 +142,43 @@ test("an assembly whose needs can't be set up fails its trial by their name; one
   expect(db.query(`select name from catboat_assembly_live`).all()).toEqual([{ name: "harbour.needs.json" }]);
   // a page is given its code, and no needs file is any of it
   expect(read(1, "code").filter((t) => t.key === "harbour.needs.json")).toEqual([]);
+});
+
+test("an assembly that needs a name another live one needs to be something else fails its trial, and says whose", async () => {
+  const { db, s, last, settled } = makeAssemblyStore();
+  const tried = async (code: Record<string, object>) => {
+    s.write(1, assembly(Object.fromEntries(Object.entries(code).map(([n, c]) => [n, JSON.stringify(c)]))));
+    await settled();
+    const { key, draft, version, fails, tested } = last();
+    if (fails) s.write(1, edit(key, null));
+    else s.write(1, edit(key, approve(draft, version)));
+    return fails ? tested : "";
+  };
+  const no = (name: string, file: string) =>
+    `It fails on a copy of the store: b.needs.json: ${name}: ${file} needs it to be something else, and a member's cells are named once for every app: name yours otherwise`;
+  const w = { host: "a.example", header: "X-Key" };
+  const party = { cells: { guests: { json: 3 }, seats: { formula: "{~/guests} * 2" } }, credentials: { w } };
+  expect(await tried({ "a.needs.json": party })).toBe("");
+  // the same, or a value that begins otherwise, is no matter; the member's is one cell
+  const same = { cells: { guests: { json: 8, shared: ["*"] }, seats: party.cells.seats }, credentials: { w } };
+  expect(await tried({ "b.needs.json": same })).toBe("");
+  expect(await tried({ "b.needs.json": { cells: { seats: { formula: "{~/guests}" } } } })).toBe(
+    no("seats", "a.needs.json"),
+  );
+  expect(await tried({ "b.needs.json": { credentials: { w: { ...w, host: "b.example" } } } })).toBe(
+    no("w", "a.needs.json"),
+  );
+  // two of one assembly's own, too; and its own later say replaces its last
+  expect(
+    await tried({
+      "a.needs.json": {},
+      "b.needs.json": { cells: { x: { json: 1 } } },
+      "c.needs.json": { cells: { x: { formula: "1" } } },
+    }),
+  ).toContain("c.needs.json: x: b.needs.json needs it to be something else");
+  // one live that can't be read any longer is no reason to refuse another
+  db.run(`update catboat_assembly_code set code = '{"more":1}' where name = 'a.needs.json'`);
+  expect(await tried({ "b.needs.json": { cells: { seats: { formula: "{~/guests}" } } } })).toBe("");
 });
 
 test("a store from before needs is brought forward: its code kept, and a needs file let in", () => {

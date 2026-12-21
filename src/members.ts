@@ -55,6 +55,7 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_cell_input: ["member", "path", "ref_member", "ref_path"],
   catboat_cell_dirty: ["member", "path"],
   catboat_source_set: ["member", "source", "at"],
+  catboat_source_posts: ["member", "source", "last", "day", "posts"],
   catboat_compute_credential: ["who", "name", "host", "header", "query", "value", "checking", "checked"],
 };
 

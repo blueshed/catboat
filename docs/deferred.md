@@ -488,3 +488,11 @@ each other member set theirs up to read it, by using that member's (`a-need`, `u
 owner would need their own rule for who may write them, and their own place in undo and in the door's `cells` doc.
 
 **When:** an app's total or rate must outlive, or be beyond, every member who could keep it.
+
+## U. A code cell that reads other cells
+
+A `text/javascript` cell yields numbers its card draws, from nothing but itself: it reads no cell, and no formula reads
+its numbers (one that names it reads its code). Reading cells, it would be handed their values as it is run, and drawn
+again as they change.
+
+**When:** someone wants to draw what a formula can't work out.

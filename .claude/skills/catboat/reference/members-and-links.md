@@ -77,7 +77,7 @@ the same one. Then a copy of the database, without the secret, opens nothing.
 - A member makes a link for an agent: an `a-link` added to `members`. Its who is `agent/<id>`. It sees and does
   what its member may, but it is given no link and can't make one; what else holds for it is `docs/guide.md`'s.
 - Where the app serves compute, an agent reads and writes its member's `cells` as any doc. A credential is never given
-  through the MCP endpoint: the member gives it at their own page (Credentials, in the avatar's panel), and an agent
+  through the MCP endpoint: the member gives it, and says whether it may post, at their own page (Credentials, in the avatar's panel), and an agent
   asks one checked by writing `{ "check": url }` on it in `credentials`.
 
 ## The MCP endpoint's instructions

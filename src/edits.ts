@@ -11,6 +11,10 @@ export type Edits = HTMLElement & {
 };
 
 const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
+
+/** A value as words: words as they are, nothing as nothing, anything else as JSON. */
+export const shownAs = (value: unknown) =>
+  typeof value === "string" ? value : value == null ? "" : (JSON.stringify(value) ?? "");
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 abstract class Edit extends HTMLElement {
@@ -33,7 +37,7 @@ abstract class Edit extends HTMLElement {
     return this.control.value;
   }
   set value(value: unknown) {
-    this.control.value = String(value);
+    this.control.value = shownAs(value);
   }
 }
 

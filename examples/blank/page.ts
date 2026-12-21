@@ -15,18 +15,26 @@ import type * as Things from "catboat/thing";
  * window holds one of each. (One named in an import here would be bundled into the page, a copy of its own.) */
 const load = (name: string): Promise<unknown> => import(new URL(`/_catboat/${name}.js`, location.origin).href);
 
-const [said, things] = (await Promise.all([
-  load("said"),
+// what says a notice listens before the code that may say one runs: each is run as it comes
+const said = (await load("said")) as typeof Said;
+const [things] = (await Promise.all([
   load("thing"),
   ...["doc", "code", "an-assembly", "a-write", "the-members", "the-undo"].map(load),
-])) as [typeof Said, typeof Things];
+])) as [typeof Things];
 const { notice, say } = said;
 const { CREDENTIAL, FORMULA, icon, NEEDS } = things;
 
 const $ = (id: string) => document.getElementById(id)!;
 
-/** A panel, its code loaded the first time it is asked for. */
-const panel = async <T = HTMLElement & { show(): void }>(id: string, name: string) => (await load(name), $(id) as T);
+/** A panel, its code loaded the first time it is asked for; one that can't be loaded says so. */
+const panel = <T = HTMLElement & { show(): void }>(id: string, name: string) =>
+  load(name).then(
+    () => $(id) as T,
+    (e: unknown) => {
+      say(`It couldn’t be opened: ${e instanceof Error ? e.message : String(e)}`);
+      return new Promise<T>(() => undefined);
+    },
+  );
 
 for (const [button, id, name, drawn] of [
   ["compute-btn", "cells", "the-cells", FORMULA],

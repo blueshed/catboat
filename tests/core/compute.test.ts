@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 
 import { app, database } from "catboat/app";
-import { compute, lookup } from "catboat/compute";
+import { compute, FUNCTIONS, lookup } from "catboat/compute";
 import { FencedError } from "catboat/snapshot";
 
 import type { Net } from "../../src/credentials.ts";
@@ -26,6 +26,25 @@ function start(
     insert or ignore into catboat_link (token, member) values (encrypt('brenda'), 2)`);
   stops.push(() => s.drain());
   return { s, db };
+}
+
+/** A clock the test moves on: each wait that has come due is run. */
+function ticking() {
+  let now = Date.now();
+  const waits = new Set<{ due: number; run: () => void }>();
+  const timers: Timers = {
+    now: () => new Date(now),
+    after: (ms, run) => {
+      const wait = { due: now + ms, run };
+      waits.add(wait);
+      return () => void waits.delete(wait);
+    },
+  };
+  const tick = (ms: number) => {
+    now += ms;
+    for (const wait of [...waits]) if (wait.due <= now && waits.delete(wait)) wait.run();
+  };
+  return { timers, tick };
 }
 
 /** A cell's write through the doc, as `who`: refused, its words. */
@@ -150,6 +169,19 @@ test("a formula reads a time a cron wrote as milliseconds, by time(), where the 
   );
   edit(s, 1, "now", { json: "1766307630000" });
   expect(cells(s, 1).days).toMatch(/^time reads an ISO time .*, not 1766307630000$/);
+  // a day the calendar hasn't is no time, read in the zone the time says; a leap day is one
+  for (const [at, is] of [
+    ["2026-02-31", false],
+    ["2026-02-29T09:00Z", false],
+    ["2028-02-29", true],
+    ["2026-12-21T23:30-05:00", true],
+    ["2026-12-21T00:30+01:00", true],
+  ] as const) {
+    edit(s, 1, "now", { json: JSON.stringify(at) });
+    expect(typeof cells(s, 1).days === "number").toBe(is);
+  }
+  // the 21st at 00:30 an hour ahead of UTC is the 20th at 23:30 in UTC: a little over three days before the 24th
+  expect(cells(s, 1).days).toBe(4);
 });
 
 test("a cell said as it is writes nothing; one moved is read where it is now, and not where it was", async () => {
@@ -320,6 +352,147 @@ test("a member taken away takes their compute, and what was shared with them", (
     { member: 1, path: "x", shared: '["*"]' },
   ]);
   expect(db.query(`select count(*) n from catboat_compute_credential`).get()).toEqual({ n: 0 });
+});
+
+test("where a source or a formula fails, what is worked out from it keeps its last value and says it isn't up to date, and where that began", async () => {
+  const db = database(":memory:");
+  const { timers, tick } = ticking();
+  let answer: () => Response = () => Response.json({ wind: 12 });
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => Promise.resolve(answer()),
+  };
+  const { s } = start(db, { timers, net });
+  const said = (who: number, name: string, doc = "cells") => {
+    const { json, error, trouble } = (s.read(who, doc) as any[]).find((c) => c.key === name).fields;
+    return [json, error, trouble];
+  };
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+  };
+  const weather = { kind: "fetch", url: "https://a.example/", every: 60_000, into: "~/weather" };
+  add(s, 1, { name: "sources/w", json: JSON.stringify(weather) });
+  await until(() => cells(s, 1).weather !== undefined);
+  add(s, 1, { name: "wind", formula: "{~/weather}.wind", shared: ["*"] });
+  add(s, 1, { name: "sail", formula: "{~/wind} < 15" });
+  add(s, 1, { name: "words", formula: "{~/wind}.toUpperCase()" });
+  add(s, 1, { name: "loud", formula: "({~/words} ?? '') + '!'" });
+  add(s, 2, { name: "theirs", formula: "{/1/wind} * 2" });
+  add(s, 2, { name: "all", formula: "{/*/wind}" });
+  add(s, 1, { name: "gust", formula: "{~/weather}.wind", shared: [2] });
+  add(s, 2, { name: "gusts", formula: "{/*/gust}" });
+  expect([said(1, "sail"), said(2, "theirs")]).toEqual([
+    ["true", null, null],
+    ["24", null, null],
+  ]);
+  // a formula that fails says why itself; what reads it, that it did
+  const [, why] = said(1, "words");
+  expect(said(1, "loud")).toEqual(['"!"', null, `words: ${why}`]);
+  answer = () => new Response("", { status: 500 });
+  tick(60_000);
+  await until(() => said(1, "sail")[2] !== null);
+  const began = "sources/w: a.example answered 500";
+  expect([said(1, "sources/w")[1], said(1, "weather")[2], said(1, "wind"), said(1, "sail")]).toEqual([
+    "a.example answered 500",
+    began,
+    ["12", null, began],
+    ["true", null, began],
+  ]);
+  // to another member it isn't up to date, and no more: where that began may be shared with no one
+  expect([said(2, "theirs"), said(2, "all"), said(2, "wind", "cells/1")]).toEqual([
+    ["24", null, "/1/wind: it isn't up to date"],
+    ['{"1":12}', null, "/1/wind: it isn't up to date"],
+    ["12", null, "it isn't up to date"],
+  ]);
+  expect(said(2, "gusts")).toEqual(['{"1":12}', null, "/1/gust: it isn't up to date"]);
+  // answered again, with what it had: every one of them is up to date
+  answer = () => Response.json({ wind: 12 });
+  await Bun.sleep(5);
+  tick(60_000);
+  await until(() => said(1, "sail")[2] === null);
+  expect([said(1, "sail"), said(2, "theirs"), said(2, "all")[2]]).toEqual([
+    ["true", null, null],
+    ["24", null, null],
+    null,
+  ]);
+  // a value of the member's own is up to date; and a source taken away takes what it said of its cell with it
+  const failed = async (ms: number) => {
+    await Bun.sleep(5);
+    tick(ms);
+    await until(() => said(1, "weather")[2] !== null);
+    return said(1, "wind")[2];
+  };
+  answer = () => new Response("", { status: 500 });
+  expect(await failed(60_000)).toBe(began);
+  edit(s, 1, "weather", { json: '{"wind":3}' });
+  expect([said(1, "weather")[2], said(1, "wind")]).toEqual([null, ["3", null, null]]);
+  edit(s, 1, "sources/w", { json: JSON.stringify({ ...weather, every: 120_000 }) });
+  expect(await failed(0)).toBe(began);
+  edit(s, 1, "sources/w", null);
+  expect([said(1, "weather")[2], said(1, "wind")[2]]).toEqual([null, null]);
+});
+
+test("a value is written as JSON text by json(), so what a post asks can hold a cell; nothing is nothing", () => {
+  const { s } = start();
+  add(s, 1, { name: "wind", json: '{"kn":12}' });
+  add(s, 1, { name: "ask", formula: '"Is it fair? " + json({~/wind})' });
+  add(s, 1, { name: "none", formula: "json({~/nowhere})" });
+  expect(cells(s, 1)).toMatchObject({ ask: 'Is it fair? {"kn":12}', none: undefined });
+});
+
+test("what a formula may call is listed for an agent, every one the language has and compute gives", async () => {
+  const src = (file: string) => Bun.file(new URL(`../../src/${file}`, import.meta.url)).text();
+  const language = await src("shinko/formula.ts");
+  const said = language.split("What a formula can call is fixed:")[1]!.split("host     what the host")[0]!;
+  const names = said.replace(/\([^)]*\)/g, "").match(/\b[a-zA-Z][A-Za-z0-9]+\b/g)!;
+  const words = new Set(["lists", "text", "numbers", "also", "and", "to", "fail", "on", "purpose"]);
+  const listed = new Set(
+    (await src("door.md")).split("What it may call is this")[1]!.split("\n\nA number that")[0]!.match(/\w+/g),
+  );
+  const calls = names.filter((n) => !words.has(n)).concat("PI", "E", Object.keys(FUNCTIONS));
+  expect(calls.length).toBeGreaterThan(70);
+  expect(calls.filter((n) => !listed.has(n))).toEqual([]);
+});
+
+test("one source more than run is refused as it is added; a cell says who it is shared with, by name", () => {
+  const { s } = start();
+  for (let i = 0; i < 20; i++)
+    expect(
+      add(s, 1, { name: `sources/m${i}`, json: JSON.stringify({ kind: "doc", doc: "members", into: `~/t${i}` }) }),
+    ).toBe("");
+  expect(add(s, 1, { name: "sources/aaa", json: "{}" })).toBe(
+    "at most 20 sources run, and you have 20: take one away first",
+  );
+  // one below a source's cell is no source, and Brenda's are her own
+  expect([add(s, 1, { name: "sources/m1/note", json: "1" }), add(s, 2, { name: "sources/a", json: "{}" })]).toEqual([
+    "",
+    "",
+  ]);
+  add(s, 1, { name: "guests", json: "3", shared: [2] });
+  const guests = (s.read(1, "cells") as any[]).find((c) => c.key === "guests").fields;
+  expect([guests.with, guests.shared]).toEqual(["Brenda", [2]]);
+});
+
+test("the trail keeps that a cell was written, what it is called and who it is shared with, never what it holds", () => {
+  const { s } = start(database(":memory:"), { trail: true });
+  add(s, 2, { name: "salary", json: "31000" });
+  add(s, 2, { name: "raise", formula: "{~/salary} * 1.1" });
+  edit(s, 2, "salary", { json: "32000", shared: [1] });
+  const kept = JSON.stringify(s.read(1, "trail"));
+  for (const word of ["31000", "32000", "1.1"]) expect(kept).not.toContain(word);
+  for (const word of ["salary", "raise"]) expect(kept).toContain(word);
+});
+
+test("a store whose cells were kept before trouble was gains it, and what each post last sent", () => {
+  const db = database(":memory:");
+  db.run(`create table catboat_cell (member integer not null, path text not null, value text, formula text, type text,
+      error text, shared text not null default '[]', at text, primary key (member, path)) without rowid;
+    create table catboat_source_posts (member integer not null, source text not null, last text not null,
+      day text not null, posts integer not null, primary key (member, source)) without rowid;
+    insert into catboat_cell (member, path, value) values (1, 'guests', '3')`);
+  const { s } = start(db);
+  expect(cells(s, 1).guests).toBe(3);
+  expect(db.query(`select sent, done from catboat_source_posts`).all()).toEqual([]);
 });
 
 test("a member's sources run from when the server starts, with no page open, and stop with it", async () => {
@@ -527,6 +700,44 @@ test("a fetch started again waits on its own last set, and fetches at once where
   expect(set()).toEqual([]);
 });
 
+test("a post is sent only with a credential that may post; its last and its day are kept, so a restart waits out its minute", async () => {
+  const db = database(":memory:");
+  let answered = 0;
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => Promise.resolve(Response.json(`answer ${++answered}`)),
+  };
+  const kept = () => db.query(`select source, posts from catboat_source_posts`).all();
+  let s = start(db, { net }).s;
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
+  const says = async (why: string) => {
+    for (let i = 0; i < 100 && cells(s, 1)["sources/p"] !== why; i++) await Bun.sleep(5);
+    return cells(s, 1)["sources/p"];
+  };
+  // with no credential, or one that may not post, nothing is sent, nor counted; let, it goes at once
+  expect(await says("no credential called a")).toBe("no credential called a");
+  const credential = (key: string | null, fields: object) =>
+    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
+  expect(credential(null, { name: "a", host: "a.example", header: "X-Key", value: "test-not-a-real-key" })).toBe("");
+  const held = "a may not post: say it may, in Credentials at your page";
+  expect([await says(held), kept(), answered]).toEqual([held, [], 0]);
+  expect(credential("a", { posts: true })).toBe("");
+  for (let i = 0; i < 100 && cells(s, 1).answer !== "answer 1"; i++) await Bun.sleep(5);
+  expect([cells(s, 1).answer, kept()]).toEqual(["answer 1", [{ source: "p", posts: 1 }]]);
+  // asked again within the minute, what is there says it answers what was asked before
+  edit(s, 1, "ask", { json: '"rain?"' });
+  const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
+  for (let i = 0; i < 100 && !answer().trouble; i++) await Bun.sleep(5);
+  expect(answer()).toMatchObject({ json: '"answer 1"', trouble: "sources/p: asked, and not answered yet" });
+  for (const stop of stops.splice(0)) await stop();
+  s = start(db, { net }).s;
+  edit(s, 1, "ask", { json: '"tide?"' });
+  await Bun.sleep(30);
+  expect(kept()).toEqual([{ source: "p", posts: 1 }]);
+});
+
 test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
   const db = database(":memory:");
   const { s } = start(db, { mcp: true });
@@ -632,7 +843,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   const told = {
     kind: "a-credential",
     key: "finnhub",
-    fields: { host: "finnhub.io", header: "X-Finnhub-Token", query: null, checked: null },
+    fields: { host: "finnhub.io", header: "X-Finnhub-Token", query: null, posts: false, checked: null },
   };
   expect(s.read(1, "credentials")).toEqual([told]);
   expect(s.read(agent, "credentials")).toEqual([told]);
@@ -655,6 +866,9 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   expect(credential(agent, "finnhub", { header: "X-Other" })).toBe(
     "a credential is given at your own page, never by an agent",
   );
+  expect(credential(agent, "finnhub", { posts: true })).toBe(
+    "a credential is given at your own page, never by an agent",
+  );
   expect(credential(agent, "finnhub", null)).toBe("a credential is forgotten at your own page, never by an agent");
   expect(credential("compute/1", null, { name: "x" })).toBe("compute is a member's");
   expect(credential(99, null, { name: "x" })).toBe("compute is a member's");
@@ -672,7 +886,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   // changed with its value left out, the one given is kept, and what it said of a check goes
   expect(credential(1, "finnhub", { header: null, query: "token" })).toBe("");
   expect(s.read(1, "credentials")).toEqual([
-    { ...told, fields: { host: "finnhub.io", header: null, query: "token", checked: null } },
+    { ...told, fields: { host: "finnhub.io", header: null, query: "token", posts: false, checked: null } },
   ]);
   // given and tried at once, it is kept and checked
   status = 200;
@@ -774,16 +988,15 @@ test("everyone's cells at a path are read once a write, each reader given what i
   // one write: Alice's double is worked out again in it, and every doubles reads it as it is now
   edit(s, 1, "n", { json: "5" });
   expect([1, 2, 3].map((who) => cells(s, who).doubles)).toEqual([20, 20, 20]);
-  // what a formula reads of a cell is its value and who may read it: its type alone changed marks nothing
+  // what a formula reads of a cell is its value, who may read it and whether it is kept up: its type alone marks nothing
   const marked = (sql: string) => {
     db.run(sql);
     const n = db.query<{ n: number }, []>(`select count(*) n from catboat_cell_dirty`).get()!.n;
     db.run(`delete from catboat_cell_dirty`);
     return n;
   };
-  expect(
-    marked(`update catboat_cell set type = 'text/plain', error = 'x', at = 'then' where member = 1 and path = 'n'`),
-  ).toBe(0);
+  expect(marked(`update catboat_cell set type = 'text/plain', at = 'then' where member = 1 and path = 'n'`)).toBe(0);
+  expect(marked(`update catboat_cell set trouble = 'x' where member = 1 and path = 'n'`)).toBe(1);
   expect(marked(`update catboat_cell set shared = '[]' where member = 1 and path = 'n'`)).toBe(1);
   expect(marked(`update catboat_cell set value = '6' where member = 1 and path = 'n'`)).toBe(1);
 });

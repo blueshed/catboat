@@ -60,9 +60,12 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   that reads more than one is written as a function of them, as `((cost, rate) => cost * rate)({~/cost}, {~/rate})`),
   with a
   `type` where it says one; a source as a cell under `sources/`, its value the source's entry; a credential by its
-  name, as `{"host": "api.example.com", "query": "key"}`, and never its value, which is each member's own. Each may be
-  `"optional": true`. Each is held to what a member's own write of it is, and the trial fails on the first that isn't,
-  by its name. The person approving reads them beside the rest. Once live, each member sets them up from their
+  name, as `{"host": "api.example.com", "query": "key"}`, with `"posts": true` where a source posts with it, and never its
+  value, which is each member's own: they give it, and let it post, at their page. Each may be `"optional": true`. Each is held to what a member's own write of it is, and the trial fails on the first that isn't,
+  by its name; or on one another live file needs by the same name to be something else, as a member's cells are named
+  once for every app: name yours under the app's own word, as `harbour/wind`. The person approving reads them beside the
+  rest, each source with where it reaches and whose credential it takes. They are told too of SQL that names
+  `catboat_cell` or `doc_cells`, which reads every member's cells, shared or not: read `cells` and `cells/<id>` as docs. Once live, each member sets them up from their
   `needs` doc, in Needs at their page: each as it is said, or a cell another member shares used in its place (a cell
   the file shares with everyone, as a limit, is each member's own, and offers no one else's). A formula changed by a
   later assembly is offered to those who set up the one before. A page writes none of these cells itself: it reads
@@ -95,11 +98,12 @@ the agent's link, and `agent-invite` lets an invite be an agent's. An `<a>` in i
 The corner's goes when a page places its own.
 
 Each member's compute (Compute, above) reaches a page as its docs: `<catboat-doc doc="cells">` holds the member's own
-cells, each an `<a-cell key="guests" data-json="3" data-formula="…" data-error="…">`, and `cells/2` what member 2
+cells, each an `<a-cell key="guests" data-json="3" data-formula="…" data-error="…" data-trouble="…">`, and `cells/2` what member 2
 shares; the page writes them as any doc (`write("a-cell", null, { name, json, shared: [] })` to add,
 `write("a-cell", "guests", { json: "4" })` to change), and hears them change, what reads them included, as one
 delta. Keep in a doc what the app holds as fact and members share as one, and in cells what is worked out from it, or
-comes from outside by a source: a doc comes into a cell by a `doc` source, and a cell writes no doc. The avatar's
+comes from outside by a source: a doc comes into a cell by a `doc` source, and a cell writes no doc. A cell with an
+`error` or a `trouble` still holds its last value, so a page that draws it says it is the last, and why. The avatar's
 panel already has each member's Compute and Credentials, to keep their cells and give their keys: a page needs
 neither of its own. Preview's copy works its formulas out as the app does, the member's cells as they were, and what
 the page writes there goes with the copy; no source runs in it.
