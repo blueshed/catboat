@@ -338,8 +338,9 @@ export abstract class Cards extends HTMLElement {
     const list = this.$("cells");
     const back = this.$("edit").closest("li");
     const at = cards.findIndex((card) => card.dataset.name === this.#turned);
-    // the cell turned over is gone (removed elsewhere): its card turns back
-    if (back && at < 0 && this.#turned !== "") this.#turn();
+    const focused = this.#root.querySelector<HTMLElement>(":focus");
+    // the cell turned over is gone (removed elsewhere): what is written there is kept, as a new cell's, to add it again
+    if (back && at < 0 && this.#turned) this.#gone(back);
     const turned = this.$("edit").closest("li");
     const wanted = !turned ? cards : this.#turned === "" ? [turned, ...cards] : cards.with(at, turned);
     // those gone go first: the card turned over is then never moved, which would take the keys from what is being written
@@ -347,6 +348,8 @@ export abstract class Cards extends HTMLElement {
     for (const li of [...list.children]) if (!stay.has(li)) li.remove();
     wanted.forEach((li, i) => list.children[i] !== li && list.insertBefore(li, list.children[i] ?? null));
     for (const name of this.#cards.keys()) if (!this.#rows.has(name)) this.#cards.delete(name);
+    // a card moved loses the keys: what had them has them again
+    if (focused && !focused.matches(":focus")) focused.focus();
     this.#stop();
   }
 
@@ -429,6 +432,21 @@ export abstract class Cards extends HTMLElement {
 
   /** The cell the back is on: none, for a new one. */
   #changing?: Cell;
+  /** What was last written for a type that isn't a source, kept while a source's fields are shown in its place. */
+  #draft = "";
+
+  /** The cell whose back is turned over gone: the back is a new cell's, by that name, and says so. */
+  #gone(card: HTMLLIElement) {
+    this.#turned = "";
+    this.#changing = undefined;
+    delete card.dataset.name;
+    card.querySelector(".front")?.remove();
+    this.$("remove-this").hidden = true;
+    this.$("editing-title").textContent = "Add a cell";
+    const said = this.$("editing-said");
+    said.textContent = "It was removed as you changed it: Save adds it again, or Cancel lets it go.";
+    said.dataset.fails = "1";
+  }
 
   /** Turn a card over to its back, for a new cell (named already, where the page names it) or for one as it is: its name
    * kept, as a name is what others' formulas reach it by. */
@@ -436,6 +454,7 @@ export abstract class Cards extends HTMLElement {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.$<T>(id);
     $<HTMLFormElement>("edit").reset();
     $("editing-said").textContent = "";
+    this.#draft = "";
     $("editing-title").textContent = cell ? `Change ${cell.name}` : "Add a cell";
     $("remove-this").hidden = !cell;
     const name = $<HTMLInputElement>("name");
@@ -501,7 +520,8 @@ export abstract class Cards extends HTMLElement {
     // a source is said by fields of its own, which no other type's words are
     const was = this.#writer();
     const writer = document.createElement(`edit-${as}`) as Edits;
-    if (was && as !== "source" && was.localName !== "edit-source") writer.control.value = was.control.value;
+    if (was && was.localName !== "edit-source") this.#draft = was.control.value;
+    if (as !== "source") writer.control.value = this.#draft;
     writer.control.id = "what";
     this.$("name-hint").hidden = as !== "source";
     this.$("ways").hidden = this.$("ways-is").hidden = ways.length === 0;

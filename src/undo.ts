@@ -215,7 +215,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const who = whoKey(me);
     if (w.kind !== "the-undo" || w.patch != null || w.fields == null || (w.key != null && String(w.key) !== who))
       return;
-    const { step, by } = w.fields as { step?: unknown; by?: unknown };
+    const { step, id } = w.fields as { step?: unknown; id?: unknown };
     if (step !== "undo" && step !== "redo") throw new No('write {"step": "undo"} or {"step": "redo"} to undo');
     const isUndo = step === "undo";
     const verb = isUndo ? "undone" : "redone";
@@ -243,10 +243,10 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             on.run(`delete from catboat_undo where id = ?`, [entry.id]);
             continue;
           }
-          // asked for by whose it was: one an agent, or the member, has written since is not taken in its place
-          if (by !== undefined && by !== entry.whose)
+          // asked for by the step it was: one written since, by the member or an agent, is not taken in its place
+          if (id !== undefined && id !== entry.id)
             throw new No(
-              `${entry.whose == null ? "your own" : `${entry.whose}'s`} change comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`,
+              `a change of ${entry.whose == null ? "your own" : `${entry.whose}'s`} comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`,
             );
           entryId = entry.id;
           break;
@@ -387,30 +387,6 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   s.around(undoAround);
 
   const undoRecorder: Recorded = (me, w, on) => {
-    if (w.doc === "members" && w.key != null && w.fields == null && w.patch == null) {
-      if (w.kind === "a-member") {
-        const linkWhos = on
-          .query<{ id: number }, [string | number, string]>(`select id from catboat_link where member in (?, ?)`)
-          .all(...both(w.key))
-          .map((r) => `agent/${r.id}`);
-        const memberWho = String(both(w.key)[0]);
-        return () => {
-          on.run(`delete from catboat_undo where who = ?`, [memberWho]);
-          for (const lw of linkWhos) on.run(`delete from catboat_undo where who = ?`, [lw]);
-        };
-      }
-      if (w.kind === "a-link") {
-        // what an agent did can be taken back once its link is gone: its member has its steps, under its name
-        const linkWho = `agent/${w.key}`;
-        const { member } = kin(on, linkWho);
-        const { label } = on
-          .query<{ label: string }, [string]>(`select label from catboat_link where 'agent/' || id = ?`)
-          .get(linkWho) ?? { label: null };
-        return () => {
-          on.run(`update catboat_undo set who = ?, by = ? where who = ?`, [member, label, linkWho]);
-        };
-      }
-    }
     if (skipped.has(w.doc.split("/")[0]!)) return;
     const view = viewOf(w.doc);
     const who = whoKey(me);

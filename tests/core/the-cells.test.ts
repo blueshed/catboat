@@ -237,11 +237,41 @@ test("what is written on a back is kept as the list changes around it, and a car
     $("cells").firstElementChild === $("edit").closest("li"),
   ]).toEqual(["", "half-written", true]);
   $("edit-up").click();
-  // the cell whose card is turned over is removed elsewhere: the card turns back, and is gone
+  // the cell whose card is turned over is removed elsewhere: what is written there is kept, and it is said to be gone;
+  // saved, it is added again
   button("Edit plan").click();
+  const writing = $<HTMLTextAreaElement>("what").value;
   me.rm("~/plan");
   await until(() => listed().length === 2, "gone");
-  expect(turned()).toBeUndefined();
+  expect([
+    turned(),
+    $<HTMLTextAreaElement>("what").value,
+    $("editing-title").textContent,
+    $("editing-said").textContent,
+  ]).toEqual([
+    "",
+    writing,
+    "Add a cell",
+    "It was removed as you changed it: Save adds it again, or Cancel lets it go.",
+  ]);
+  $<HTMLFormElement>("edit").requestSubmit();
+  await until(() => turned() === undefined && listed().length === 3, "added again");
+  me.rm("~/plan");
+  await until(() => listed().length === 2, "gone again");
+});
+
+test("what is written stays as the type is made a source and back", () => {
+  const as = (a: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`#as [data-as="${a}"]`)!.click();
+  $("add").click();
+  as("text");
+  $<HTMLTextAreaElement>("what").value = "important draft words";
+  as("source");
+  as("number");
+  expect($<HTMLInputElement>("what").value).toBe("important draft words");
+  as("source");
+  as("text");
+  expect($<HTMLTextAreaElement>("what").value).toBe("important draft words");
+  $("edit-up").click();
 });
 
 test("a cell another changes while its card is turned over is saved over only once that is said", async () => {

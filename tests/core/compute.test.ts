@@ -808,6 +808,95 @@ test("a post its service refused is asked again once its credential is changed; 
   expect(took.slice(2)).toEqual(["right", "right"]);
 });
 
+test("what a post's cell says of its answer goes as it has nothing to ask, and as a changed credential mends a refusal", async () => {
+  const { timers, tick } = ticking();
+  let answer: () => Promise<Response> = () => Promise.resolve(Response.json("south"));
+  const net: Net = { lookup: () => Promise.resolve([{ address: "93.184.215.14" }]), fetch: () => answer() };
+  const { s } = start(database(":memory:"), { timers, net });
+  const credential = (key: string | null, fields: object) =>
+    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
+  credential(null, { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true });
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
+  const fields = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields ?? {};
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(5);
+  };
+  await until(() => fields().json === '"south"');
+  // asked again within its minute, and back as it was before the minute is up: it has nothing to ask
+  edit(s, 1, "ask", { json: '"rain?"' });
+  await until(() => !!fields().trouble);
+  expect(fields().trouble).toBe("sources/p: asked, and not answered yet");
+  edit(s, 1, "ask", { json: '"wind?"' });
+  tick(60_000);
+  await until(() => fields().trouble === null);
+  expect(fields()).toMatchObject({ json: '"south"', trouble: null });
+  // refused, then nothing to ask: a credential changed takes the refusal away from both cells
+  answer = () => Promise.resolve(new Response("", { status: 401 }));
+  edit(s, 1, "ask", { json: '"tide?"' });
+  const refused = "a.example answered 401: it refused the credential";
+  await until(() => cells(s, 1)["sources/p"] === refused);
+  expect(fields().trouble).toBe(`sources/p: ${refused}`);
+  edit(s, 1, "ask", null);
+  credential("a", { value: "mended" });
+  await until(() => fields().trouble === null);
+  expect([cells(s, 1)["sources/p"], fields().trouble]).toEqual(
+    [JSON.stringify(post), null].map((v, i) => (i ? v : post)),
+  );
+});
+
+test("a member's sources post with one credential at most a hundred times a day, however many sources there are", async () => {
+  const db = database(":memory:");
+  let answered = 0;
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => Promise.resolve(Response.json(++answered)),
+  };
+  const { s } = start(db, { net });
+  write(s, 1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true },
+  });
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = (into: string) =>
+    JSON.stringify({ kind: "post", url: "https://a.example/", from: "~/ask", into, credential: "a" });
+  add(s, 1, { name: "sources/one", json: post("~/one") });
+  for (let i = 0; i < 100 && answered < 1; i++) await Bun.sleep(5);
+  db.run(`update catboat_source_posts set posts = 100`);
+  add(s, 1, { name: "sources/two", json: post("~/two") });
+  const spent =
+    "your sources have posted with a 100 times today: none posts with it again until a day after the first of them";
+  for (let i = 0; i < 100 && cells(s, 1)["sources/two"] !== spent; i++) await Bun.sleep(5);
+  expect([cells(s, 1)["sources/two"], answered]).toEqual([spent, 1]);
+});
+
+test("why another's shared formula couldn't be worked out isn't said, as it may say what a cell it reads holds", () => {
+  const { s } = start();
+  add(s, 1, { name: "born", json: '"not a time"' });
+  add(s, 1, { name: "age", formula: "time({~/born})", shared: ["*"] });
+  const theirs = (doc: string) => (s.read(2, doc) as any[]).map((c) => c.fields.error);
+  expect(cells(s, 1).age).toContain("not a time");
+  expect([theirs("cells/1"), theirs("cells/*")]).toEqual([
+    ["it couldn't be worked out"],
+    ["it couldn't be worked out"],
+  ]);
+});
+
+test("a value made a formula keeps no time; a member taken away takes what their sources posted", () => {
+  const { s, db } = start();
+  add(s, 2, { name: "two", json: "2" });
+  expect(s.read(2, "cells")[0]!.fields).toHaveProperty("at");
+  edit(s, 2, "two", { formula: "1 + 1" });
+  expect((s.read(2, "cells") as any[])[0].fields.at).toBeNull();
+  db.run(
+    `insert into catboat_source_posts values (2, 'p', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', 5, null, 1)`,
+  );
+  write(s, 1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  expect(db.query(`select * from catboat_source_posts`).all()).toEqual([]);
+});
+
 test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
   const db = database(":memory:");
   const { s } = start(db, { mcp: true });

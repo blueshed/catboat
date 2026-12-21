@@ -10,7 +10,8 @@
 -- had), `trouble` (why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a
 -- cell it reads, can't go on, said with the cell where that began), `shared` (who else may read it: member ids, or "*",
 -- everyone), `with` (the names of those members) and `at` (when its value was last set). `cells/<id>` is member <id>'s
--- cells shared with whoever asks, their values alone, never their formulas, nor where a trouble of theirs began; and
+-- cells shared with whoever asks, their values alone, never their formulas, nor why one couldn't be worked out (which
+-- may say what a cell it reads holds), nor where a trouble of theirs began; and
 -- `cells/*` is every other member's so shared, each keyed as a formula names it (`/2/guests`), with the `member` whose
 -- it is, `by` (their name) and its own `name`. A member's cells are written by them and their agents; their sources read their docs as `compute/<id>`, an agent of
 -- theirs, so a cell holds nothing an agent may not see.
@@ -23,14 +24,14 @@ select a.who, 'cells', 'a-cell', c.path,
 from asks a join catboat_cell c on c.member = a.member
 union all
 select a.who, 'cells/' || c.member, 'a-cell', c.path,
-  json_object('json', c.value, 'type', c.type, 'error', c.error,
+  json_object('json', c.value, 'type', c.type, 'error', iif(c.error is null, null, 'it couldn''t be worked out'),
     'trouble', iif(c.trouble is null, null, 'it isn''t up to date'), 'at', c.at), c.path
 from asks a join catboat_cell c on c.member <> a.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member))
 union all
 select a.who, 'cells/*', 'a-cell', '/' || c.member || '/' || c.path,
-  json_object('member', c.member, 'by', m.name, 'name', c.path, 'json', c.value, 'type', c.type, 'error', c.error,
-    'trouble', iif(c.trouble is null, null, 'it isn''t up to date'), 'at', c.at), m.name || ' ' || c.path
+  json_object('member', c.member, 'by', m.name, 'name', c.path, 'json', c.value, 'type', c.type,
+    'error', iif(c.error is null, null, 'it couldn''t be worked out'), 'trouble', iif(c.trouble is null, null, 'it isn''t up to date'), 'at', c.at), m.name || ' ' || c.path
 from asks a join catboat_cell c on c.member <> a.member join member m on m.id = c.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member));
 
@@ -101,8 +102,9 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
       or new.fields ->> 'json' is not old.fields ->> 'json'), null, trouble),
     type = new.fields ->> 'type',
     shared = coalesce(new.fields -> 'shared', '[]'),
-    at = iif(new.fields ->> 'formula' is null and new.fields ->> 'json' is not old.fields ->> 'json',
-      strftime('%Y-%m-%dT%H:%M:%fZ'), at)
+    -- a formula keeps no time: what it reads keeps it
+    at = iif(new.fields ->> 'formula' is not null, null,
+      iif(formula is not null or new.fields ->> 'json' is not old.fields ->> 'json', strftime('%Y-%m-%dT%H:%M:%fZ'), at))
   where member = (select member from asks where who = new.who) and path = old.key
     and (formula is not new.fields ->> 'formula' or type is not new.fields ->> 'type'
       or shared is not coalesce(new.fields -> 'shared', '[]') or new.fields ->> 'run'
@@ -158,6 +160,7 @@ end;
 create trigger catboat_compute_member_gone after delete on member begin
   delete from catboat_cell where member = old.id;
   delete from catboat_compute_credential where who = old.id;
+  delete from catboat_source_posts where member = old.id;
   update catboat_cell set shared = (select json_group_array(s.value) from json_each(shared) s where s.value is not old.id)
   where exists (select 1 from json_each(shared) s where s.value = old.id);
 end;

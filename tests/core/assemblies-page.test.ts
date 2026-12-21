@@ -534,11 +534,16 @@ test("a row says what the assembly needs of each member: its sources, cells and 
     "all.sql": "create view doc_all as select * from catboat_cell;",
     "keys.sql": "create view doc_keys as select decrypt(value) from catboat_compute_credential;",
     "none.sql": "-- not catboat_cell\n/* nor decrypt\n */ create view doc_none as select 1;",
+    // what is quoted is read as it is: a '--' in a string comments out nothing after it
+    "quoted.sql": "create view doc_q as select json_object('x', '--', 'v', c.value) from catboat_cell c;",
+    "links.sql": "create view doc_l as select token from catboat_link;",
+    "open.sql": "select 'never closed catboat_cell",
   });
   await drawn();
   expect(part(row, "account").textContent).toBe(
-    "Adds all.sql; keys.sql; none.sql. Its SQL can read every member's cells, shared or not: all.sql. " +
-      "Its SQL can open members' credentials and sign-in links: keys.sql.",
+    "Adds all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql. Its SQL can read every member's cells, " +
+      "shared or not: all.sql, quoted.sql, open.sql. Its SQL can open members' credentials and sign-in links: keys.sql, " +
+      "links.sql.",
   );
 });
 

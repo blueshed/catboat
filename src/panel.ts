@@ -1,4 +1,4 @@
-// The look the library's panels share (`the-credentials`, `the-cells`): a panel over the page, and the dialogs
+// The look the library's panels share (`the-credentials`, `the-cells`, `the-cell`, `the-needs`): a panel over the page, and the dialogs
 // it asks in, as the page asks a thing's question (page.css): a thin line, buttons to the right, what it does furthest
 // right, in the blue, or in red where it can't be undone; a field drawn as the page's are; what went wrong in red.
 // A panel is no taller than the window: its heading and words stay at its top, Add and Close in one row at its foot,

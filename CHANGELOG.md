@@ -6,6 +6,28 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Mend review 089 (`src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/undo.ts`, `src/undo.rules.sql`,
+  `src/the-undo.ts`, `src/an-assembly.ts`, `src/sql.ts`, `src/browser-modules.ts`, `src/the-cell.ts`, `src/members.ts`,
+  docs, tests):**
+  - **A post is never sent beside one that is out (finding 1):** a source changed, asked to run, or started again by a
+    changed credential while its post is out waits for that answer, keeps it, and counts what was answered as sent.
+  - **A post's cell says it is late only while it is (finding 2):** `from` back as it was answered, or gone, before the
+    minute is up takes the `trouble` away; a source started again takes away what it said on the cell it feeds too.
+  - **Undo asks for the step it shows (finding 3):** `doc_undo` gives `lastId` and `nextId`, and `<the-undo>` sends
+    the step's `id` in place of whose it was, so another written since, by the same name or one's own other tab, isn't
+    taken in its place.
+  - **A member's posts with one credential come to 100 a day (finding 4)**, however many sources there are; the docs say
+    a post may go to any address on its credential's host.
+  - **The approver is told what SQL reaches past quotes (finding 5):** comments are taken out as SQLite reads them, so a
+    `'--'` hides nothing, and `catboat_link` is named with credentials and sign-in links.
+  - **Why another's shared cell couldn't be worked out isn't said (finding 6)**: `cells/<id>` and `cells/*` say only
+    that it couldn't, as `time()`'s words say what it read.
+  - **A cell removed while its back is turned keeps what is written (finding 7)**, as a new cell's, and says so; what is
+    written stays as the type is made a source and back.
+  - **A member or an agent's link taken away by SQL takes or gives their steps (finding 8)**, by triggers on the tables,
+    and a member taken away takes what their sources posted.
+  - **A value made a formula keeps no time (finding 10)**, and the docs say what finding 11 found them missing.
+  - Made todos: 426 (finding 9), 427, 428 and 429 (finding 10), 430 (finding 12).
 - **An app with a doc compute has too is refused before its store is changed (`src/compute.ts`, `src/app.ts`,
   `docs/guide.md`, `tests/core/compute.test.ts`):** a blank app from 0.4.5 with a doc of its own called `cells`,
   `credentials` or `needs` stopped as it started ("view doc_needs already exists"), after compute had made its tables,

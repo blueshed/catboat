@@ -13,6 +13,7 @@ import { PUBLIC_MODULES } from "./public-modules.ts";
 import { RUNS } from "./series.ts";
 import { sha256Base64 } from "./sha256.ts";
 import { sourceSays } from "./source-says.ts";
+import { uncommented } from "./sql.ts";
 import { COPY, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
@@ -63,11 +64,14 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
  * shared or not; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
 function reaches(code: Record<string, string>) {
   const naming = (what: RegExp) =>
-    Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(code[n]!.replace(/--.*$|\/\*[^]*?\*\//gm, "")));
+    Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(uncommented(code[n]!)));
   return (
     [
       ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells)\b/i)],
-      ["Its SQL can open members' credentials and sign-in links", naming(/\b(decrypt|catboat_compute_credential)\b/i)],
+      [
+        "Its SQL can open members' credentials and sign-in links",
+        naming(/\b(decrypt|catboat_compute_credential|catboat_link)\b/i),
+      ],
     ] as [string, string[]][]
   )
     .filter(([, them]) => them.length)

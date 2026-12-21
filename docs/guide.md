@@ -429,7 +429,8 @@ MiB), `formula`, `type`, `error` (why its formula couldn't be worked out, or its
 it had), `trouble` (why its value isn't up to date, below), `shared` (member ids, as numbers, or `"*"` for everyone),
 `with` (those members' names) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
 removed is added again as it was: with a `formula`, its `json` is its result, and is let be.
-`cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas, and
+`cells/<id>` is member `<id>`'s cells shared with whoever reads it, their values alone, never their formulas (nor why
+one couldn't be worked out, which may say what a cell it reads holds: its `error` says only that it couldn't), and
 `cells/*` every other member's so shared, each keyed as a formula names it (`/2/guests`), with its `name`, its `member`
 and `by`, their name. Each is in name order (its `sort`), `cells/*` by its member's name first. A page opens them, and writes them, as it does any doc; so does an agent at the door,
 with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps
@@ -512,12 +513,15 @@ member chose for that cell kept, where the type is the same):
   Messages API is (`headers: { "anthropic-version": "2026-10-21" }`, a credential for `api.anthropic.com` by
   `x-api-key`), a formula making what is sent and another reading the answer. What it costs is bounded: a post at most
   once a minute, the latest change sent when the minute is up (`POST_GAP`), and 100 a day (`POSTS_A_DAY`), after which
-  it says why until the day is up. Its last post, its day's count and what it last sent (a hash) are kept in the store
+  it says why until the day is up; the member's sources post 100 a day with each credential, however many there are,
+  and may post to any address on its host. Its last post, its day's count and what it last sent (a hash) are kept in the store
   (`catboat_source_posts`), so neither a server started again nor a change to the source begins its bounds again, and one
   started again with its entry as it was doesn't send the same again. It waits two minutes for its answer
   (`POST_WAIT`). One the service did none of (it answered 429, 503 or 529, or was never connected to) is asked again, a
-  minute later and then twice as long each time, to an hour, or once the service's `Retry-After` has passed if that is
-  longer; each counts in the day's. One sent and not answered may have been charged for: it says so, and is sent again
+  minute later and then twice as long each time, to an hour, or once the service's `Retry-After` (in seconds) has
+  passed if that is longer; each counts in the day's. That wait is kept while the server runs: one started again waits
+  its minute. Changed, or asked to run, while its post is out, it sends nothing beside it: it waits for the answer,
+  keeps it, and what was answered counts as sent. One sent and not answered may have been charged for: it says so, and is sent again
   only once `from` changes. Until its answer comes, `into` says in its `trouble` that what it holds answers what was
   asked before. Its headers are its own words, never those the server says of what it sends (`Host`,
   `Content-Type`…), and the credential's header is the credential's, whatever the case either is written in.
@@ -567,7 +571,8 @@ and a number is refused unless it is written as one. The ways offered are its ty
 media type, beside what the back doesn't show of it: a card saved as it was keeps its type whole. A card says who its cell
 is shared with, everyone or each by name. A card turned over keeps what is written on it as the list changes, stays where it is in sight with the keys where
 they were, and a card is drawn again only when its cell changes. Where another (an agent, another page) changed the cell
-meanwhile, Save says what it is now, and saves over it only when pressed again. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
+meanwhile, Save says what it is now, and saves over it only when pressed again; where it was removed meanwhile, what is
+written stays, as a new cell's by that name, and the back says so: Save adds it again. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
 set, and why it can't run; a fetch and a post have Run now, which writes `{ "run": true }` on the source: it runs at once, whatever its
 schedule, a post within its bounds, asking what it last asked again. Its back has a field for each part of its kind
 (`edit-source`), its cells named as they are called.
@@ -834,18 +839,19 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   that member reads no more, so in a doc of each member's own rows, as `cells`, another's of the same key is kept, as
   are the steps on it of the member who removed it and of their agents, for when it is added again; a
   removed row is added again from its fields, which say whatever its add needs (a cell's `name`). Removing a member
-  deletes their ledger rows and their agents'; removing an agent's link gives its rows to its member, under its name. Preview's copy attaches compute before undo, as the app does.
+  deletes their ledger rows and their agents'; removing an agent's link gives its rows to its member, under its name;
+  each by a trigger on the table, so the same however they are removed. Preview's copy attaches compute before undo, as the app does.
 - **Whose:** A member steps through their own changes and those of the agents whose links they made, the newest first;
   an agent, through its own alone. `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
-  A write may say whose it means (`{"step": "undo", "by": "Tide"}`, or `null` for one's own), as the buttons do: where
-  another has been written since, it is refused, and says whose comes first. A member's own write ends what they could
+  `lastId` and `nextId` are those steps. A write may name the step it means (`{"step": "undo", "id": 42}`), as the
+  buttons do: where another, anyone's, has been written since, it is refused, and says whose comes first. A member's own write ends what they could
   redo; an agent's leaves it.
 - **Replay:** Writing `{"step": "undo"}` or `{"step": "redo"}` to `doc: "undo"` (`kind: "the-undo"`) replays the top
   step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
   target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers
   `"that can't be undone any more"` / `"that can't be redone any more"`. A thing added is undone only while it is as it
   was left; a cell is by its value or formula, its type and who may read it, not by when it was set.
-- **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy }` only while the member has history (omitted from
+- **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy, lastId, nextId }` only while the member has history (omitted from
   `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for
   Undo/Redo buttons, which say whose change is next where it is an agent's (`Undo Tide's`), plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.
 

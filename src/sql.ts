@@ -9,6 +9,22 @@ export function unquote(token: string) {
   return token;
 }
 
+/** SQL with its comments taken out, and its quoted words kept as they are: so a `'--'` in a string hides nothing after
+ * it. One whose quote or comment is never closed is given as it is. */
+export function uncommented(sql: string) {
+  let out = "";
+  try {
+    for (let i = 0; i < sql.length;) {
+      const to = past(sql, i);
+      if (to === i) out += sql[i++];
+      else [out, i] = [out + (sql.startsWith("--", i) || sql.startsWith("/*", i) ? " " : sql.slice(i, to)), to];
+    }
+  } catch {
+    return sql;
+  }
+  return out;
+}
+
 /** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. Unclosed quotes,
  * bracketed identifiers, and `/*` comments are refused so one file cannot consume the next (review 054, finding 6). */
 export function past(sql: string, i: number) {

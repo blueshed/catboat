@@ -66,7 +66,9 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   by its name; or on one another live file needs by the same name to be something else, as a member's cells are named
   once for every app: name yours under the app's own word, as `harbour/wind`. The person approving reads them beside the
   rest, each source with where it reaches and whose credential it takes. They are told too of SQL that names
-  `catboat_cell` or `doc_cells`, which reads every member's cells, shared or not: read `cells` and `cells/<id>` as docs. Once live, each member sets them up from their
+  `catboat_cell` or `doc_cells`, which reads every member's cells, shared or not, and of SQL that names `decrypt`,
+  `catboat_compute_credential` or `catboat_link`, which can open members' credentials and sign-in links: read `cells`,
+  `cells/<id>` and `cells/*` as docs. Once live, each member sets them up from their
   `needs` doc, in Needs at their page: each as it is said, or a cell another member shares used in its place (a cell
   the file shares with everyone, as a limit, is each member's own, and offers no one else's). A formula changed by a
   later assembly is offered to those who set up the one before. A page writes none of these cells itself: it reads
@@ -99,8 +101,8 @@ the agent's link, and `agent-invite` lets an invite be an agent's. An `<a>` in i
 The corner's goes when a page places its own.
 
 Each member's compute (Compute, above) reaches a page as its docs: `<catboat-doc doc="cells">` holds the member's own
-cells, each an `<a-cell key="guests" data-json="3" data-formula="…" data-error="…" data-trouble="…">`, and `cells/2` what member 2
-shares; the page writes them as any doc (`write("a-cell", null, { name, json, shared: [] })` to add,
+cells, each an `<a-cell key="guests" data-json="3" data-formula="…" data-error="…" data-trouble="…">`, `cells/2` what member 2
+shares, and `cells/*` what every other member does; the page writes them as any doc (`write("a-cell", null, { name, json, shared: [] })` to add,
 `write("a-cell", "guests", { json: "4" })` to change), and hears them change, what reads them included, as one
 delta. Keep in a doc what the app holds as fact and members share as one, and in cells what is worked out from it, or
 comes from outside by a source: a doc comes into a cell by a `doc` source, and a cell writes no doc. A cell with an

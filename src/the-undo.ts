@@ -58,9 +58,9 @@ export class TheUndo extends Thing {
     super.disconnectedCallback();
   }
 
-  /** One step, asked for by whose it is as the button says: one written since by another isn't taken in its place. */
+  /** One step, asked for as the button says it: one written since, by anyone, isn't taken in its place. */
   #step(step: "undo" | "redo") {
-    return this.write({ step, by: this.#by(step) });
+    return this.write({ step, id: this.number(step === "undo" ? "lastId" : "nextId") });
   }
 
   /** The agent whose step is next, by name, or null: the member's own. */

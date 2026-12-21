@@ -18,7 +18,7 @@ import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
-import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
+import { type By, type Cells, DAY, POSTS_A_DAY, sources, TIMERS, type Timers } from "./sources.ts";
 import { type Touched, touched } from "./touched.ts";
 
 /** Why an app's SQL can't have compute beside it, before anything is changed: a doc of the app's own that compute says too
@@ -713,27 +713,62 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
           [member, id, new Date(last).toISOString(), new Date(day).toISOString(), posts, sent ?? null, done ? 1 : 0],
         ),
       ),
-    late: (id, into) =>
+    late: (id, into, asked = true) =>
       batched((on) => {
-        trouble(on, member, `sources/${id}`, into, "asked, and not answered yet");
+        const why = asked
+          ? "asked, and not answered yet"
+          : on
+              .query<{ error: string | null }, [number, string]>(
+                `select error from catboat_cell where member = ? and path = ?`,
+              )
+              .get(member, `sources/${id}`)?.error;
+        trouble(on, member, `sources/${id}`, into, why ?? undefined);
         settle(on);
       }),
     set: (path, value, type, by) => {
       deepest = Math.max(deepest, by.depth);
       return batched((on) => setCell(on, member, path.replace(/^~\//, ""), value, type, by));
     },
-    // what is said already is not written again: a write is an upload, on a snapshot store
-    say: (id, why, into) =>
-      s.db
+    // what is said already, on the source's cell and on the one it feeds, is not written again: a write is an upload, on
+    // a snapshot store
+    say: (id, why, into) => {
+      const path = `sources/${id}`;
+      const said = s.db
         .query<{ error: string | null }, [number, string]>(
           `select error from catboat_cell where member = ? and path = ?`,
         )
-        .get(member, `sources/${id}`)?.error === (why ?? null)
+        .get(member, path);
+      const fed =
+        into === undefined
+          ? null
+          : s.db
+              .query<{ trouble: string | null }, [number, string]>(
+                `select trouble from catboat_cell where member = ? and path = ? and formula is null`,
+              )
+              .get(member, into.replace(/^~\//, ""));
+      const mends =
+        fed != null && (why === undefined ? !!fed.trouble?.startsWith(`${path}: `) : fed.trouble !== `${path}: ${why}`);
+      return said?.error === (why ?? null) && !mends
         ? Promise.resolve()
-        : batched((on) => sayCell(on, member, `sources/${id}`, why, into)),
+        : batched((on) => sayCell(on, member, path, why, into));
+    },
     heard,
     tap: (see) => (seeing.add(see), () => void seeing.delete(see)),
   });
+  /** Why a member's sources may post no more today with `credential`: they have posted with it `POSTS_A_DAY` times, in
+   * the day each began, however many sources there are. */
+  const spent = (member: number, credential: string) => {
+    const { n } = s.db
+      .query<{ n: number }, [number, string, string]>(
+        `select coalesce(sum(p.posts), 0) n from catboat_source_posts p
+         join catboat_cell c on c.member = p.member and c.path = 'sources/' || p.source
+         where p.member = ?1 and c.value ->> 'credential' = ?2 and p.day > ?3`,
+      )
+      .get(member, credential, new Date(timers.now().getTime() - DAY).toISOString())!;
+    return n >= POSTS_A_DAY
+      ? `your sources have posted with ${credential} ${POSTS_A_DAY} times today: none posts with it again until a day after the first of them`
+      : undefined;
+  };
   const docsOf = (member: number) => ({
     read(doc: string) {
       const key = `${member} ${doc}`;
@@ -782,7 +817,7 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
               s.store.fenced
                 ? Promise.reject(new FencedError()).catch(fenced)
                 : keys.fetched(String(member), url, credential, sent),
-            mayNot: (credential) => keys.mayNot(String(member), credential),
+            mayNot: (credential) => keys.mayNot(String(member), credential) ?? spent(member, credential),
             docs: docsOf(member),
             resumed: starting,
           }),

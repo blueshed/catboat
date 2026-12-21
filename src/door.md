@@ -28,8 +28,9 @@ A write names the doc it goes through, and the kind of thing.
 - `remove_thing`: its `key`.
 
 Where the app enables undo, `list_docs` includes `undo` while you have steps to undo or redo (one `the-undo` thing
-holding `undo`, `redo`, `last`, and `next`); edit it with `{"step": "undo"}` or `{"step": "redo"}` to step through
-your own changes. The member whose link you have may take yours back too, from their page: a step you didn't undo that
+holding `undo`, `redo`, `last` and `next`, `lastBy` and `nextBy`, whose those steps are where not yours, and `lastId` and
+`nextId`, the steps themselves); edit it with `{"step": "undo"}` or `{"step": "redo"}` to step through your own changes,
+with `"id"` the step you mean where another may have been written since. The member whose link you have may take yours back too, from their page: a step you didn't undo that
 is now yours to `redo` is one they took back, so don't redo it unless they ask.
 
 Each answers what changed in that doc, as `read_doc` shows a thing; a thing that has gone
@@ -63,7 +64,8 @@ members' names), `error` (why a formula couldn't be worked out, or a source can'
 `trouble` (why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a cell it
 reads, can't go on, said with the cell where that began) and `at` (when a value was last written; a formula's is null,
 and the cells it reads say theirs), in name order. Never tell your person a value with an `error` or `trouble` as it
-stands now: say it is the last, and why. `cells/<member>` is what another member shares with them, values alone, and
+stands now: say it is the last, and why. `cells/<member>` is what another member shares with them, values alone (an `error` says only that it couldn't be worked
+out), and
 `cells/*` what every other member does, each keyed as a formula names it (`/2/guests`), with `by`, whose it is. Read them
 with `read_doc`; add one with `add_thing` (`{ "name": "guests", "json": "3", "shared": [] }`), change it with
 `edit_thing` (only the fields that change: `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula
@@ -125,8 +127,10 @@ the server runs as the member, into a cell of their own:
   as `((q) => ({ model: "claude-opus-5-5", max_tokens: 400, messages: [{ role: "user", content: q }] }))({~/question})`
   and the words as `((a) => a.content.filter((b) => b.type === "text").map((b) => b.text).join(""))({~/answer})`,
   with a credential for `api.anthropic.com` whose header is `x-api-key`. What it costs is bounded: a post at most once
-  a minute (the latest change sent when the minute is up), 100 a day, both counted on through a change to the source or
-  a server started again. One the service was too busy for (429, 503, 529), or that never reached it, is asked again
+  a minute (the latest change sent when the minute is up), 100 a day with each credential, across your sources, both
+  counted on through a change to the source or a server started again. It may post to any address on its credential's
+  host. Changed, or run, while its post is out, it sends nothing beside it: it waits for that answer, and once
+  answered, what was sent counts as sent. One the service was too busy for (429, 503, 529), or that never reached it, is asked again
   within those bounds, later each time. One sent and not answered in two minutes may have been charged for, and is sent
   again only once `from` changes. While `into` waits for an answer, its `trouble` says so: what it holds answers what was
   asked before. The credential is one the member has said may post (`posts`, below). `headers` are at most 8, and not

@@ -318,6 +318,8 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
     next: null,
     lastBy: null,
     nextBy: null,
+    lastId: expect.any(Number),
+    nextId: null,
   });
 
   // Undo remove -> restores text, done=1, priority=High
@@ -339,6 +341,8 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
     next: "list/1",
     lastBy: null,
     nextBy: null,
+    lastId: null,
+    nextId: expect.any(Number),
   });
 
   // Redo add -> item gets a new key when sqlite sequence moves; redo edit & remove follow the reassigned key
@@ -365,6 +369,8 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
     next: null,
     lastBy: null,
     nextBy: null,
+    lastId: expect.any(Number),
+    nextId: null,
   });
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Butter" } });
   expect(s.read(1, "undo")[0]?.fields).toEqual({
@@ -374,6 +380,8 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
     next: null,
     lastBy: null,
     nextBy: null,
+    lastId: expect.any(Number),
+    nextId: null,
   });
 
   // Undo/redo conflicts on add/remove entries spend the refused entry so the step beneath it can still be undone
@@ -553,6 +561,8 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
     next: null,
     lastBy: null,
     nextBy: null,
+    lastId: expect.any(Number),
+    nextId: null,
   });
   await u.undoAsync(1);
   await u.redoAsync(1);
@@ -582,6 +592,8 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
       next: null,
       lastBy: null,
       nextBy: null,
+      lastId: expect.any(Number),
+      nextId: null,
     });
     await started.undo!.undoAsync(1);
     expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("Normal");
@@ -599,6 +611,8 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
       next: null,
       lastBy: null,
       nextBy: null,
+      lastId: expect.any(Number),
+      nextId: null,
     });
   } finally {
     await started.stop();
@@ -614,6 +628,8 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
       next: null,
       lastBy: null,
       nextBy: null,
+      lastId: expect.any(Number),
+      nextId: null,
     });
   } finally {
     await reopened.stop();
@@ -1154,10 +1170,11 @@ function withAgents() {
     wind: `agent/${wind}`,
     put,
     rm,
-    undo: (who: number | string, by?: string | null) => step(who, { step: "undo", by }),
-    redo: (who: number | string, by?: string | null) => step(who, { step: "redo", by }),
+    // asked for as a page shows the step: by its id
+    undo: (who: number | string, id?: number) => step(who, { step: "undo", id }),
+    redo: (who: number | string, id?: number) => step(who, { step: "redo", id }),
     value: (name: string) => s.read(1, "cells").find((c) => c.key === name)?.fields?.json,
-    history: (who: number | string) => s.read(who, "undo")[0]?.fields,
+    history: (who: number | string) => s.read(who, "undo")[0]?.fields as Record<string, any> | undefined,
   };
 }
 
@@ -1169,17 +1186,19 @@ test("a member takes back what their agents did, told whose it is; an agent step
   // the last is the member's own; the one before it Tide's, and said so
   expect(history(1)).toMatchObject({ undo: 3, lastBy: null });
   expect(history(tide)).toMatchObject({ undo: 1, lastBy: null });
-  expect(undo(1, null)).toBe("");
-  expect(history(1)).toMatchObject({ undo: 2, redo: 1, last: "cells", lastBy: "Tide", nextBy: null });
-  // asked for as one's own, an agent's that has come first isn't taken in its place
-  expect(undo(1, null)).toBe("Tide's change comes first now: press Undo again if you mean it");
-  expect([value("guests"), undo(1, "Tide"), value("guests")]).toEqual(["12", "", "4"]);
-  expect(redo(1, null)).toBe("Tide's change comes first now: press Redo again if you mean it");
-  expect([redo(1, "Tide"), value("guests"), undo(1, "Tide")]).toEqual(["", "12", ""]);
+  const mine = history(1)!.lastId;
+  expect(undo(1, mine)).toBe("");
+  expect(history(1)).toMatchObject({ undo: 2, redo: 1, last: "cells", lastBy: "Tide", nextBy: null, nextId: mine });
+  // asked for as the step a page showed, one that has come first since isn't taken in its place
+  expect(undo(1, mine)).toBe("a change of Tide's comes first now: press Undo again if you mean it");
+  const tides = history(1)!.lastId;
+  expect([value("guests"), undo(1, tides), value("guests")]).toEqual(["12", "", "4"]);
+  expect(redo(1, mine)).toBe("a change of Tide's comes first now: press Redo again if you mean it");
+  expect([redo(1, tides), value("guests"), undo(1, tides)]).toEqual(["", "12", ""]);
   // Tide sees that its change was taken back; and has nothing of the member's to undo
   expect(history(tide)).toMatchObject({ undo: 0, redo: 1 });
   expect(undo(tide)).toBe("nothing to undo");
-  expect(undo(1, "Tide")).toBe("your own change comes first now: press Undo again if you mean it");
+  expect(undo(1, tides)).toBe("a change of your own comes first now: press Undo again if you mean it");
   // the member writes: what they could redo, Tide's too, is over
   put(1, "guests", 5);
   expect([history(1)?.redo, history(tide)]).toEqual([0, undefined]);
@@ -1187,6 +1206,10 @@ test("a member takes back what their agents did, told whose it is; an agent step
   expect(undo(1)).toBe("");
   put(tide, "crew", 3);
   expect(history(1)).toMatchObject({ redo: 1, lastBy: "Tide" });
+  // one's own, written again in another tab, is no more the one this tab showed
+  const shown = history(1)!.lastId;
+  put(1, "crew", 4);
+  expect(undo(1, shown)).toBe("a change of your own comes first now: press Undo again if you mean it");
   await server.stop(true);
 });
 
@@ -1196,13 +1219,13 @@ test("a cell taken away by an agent, or changed by one and then taken away, come
   put(1, "guests", 5);
   rm(tide, "guests");
   expect(value("guests")).toBeUndefined();
-  expect([undo(1, "Tide"), value("guests"), undo(1, null), value("guests")]).toEqual(["", "5", "", "4"]);
+  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "5", "", "4"]);
   // Wind changes it and the member takes it away: only the member can step back past that, so Wind's step is theirs
   put(wind, "guests", 6);
   rm(1, "guests");
   expect([history(wind), history(1)?.undo, undo(wind)]).toEqual([undefined, 3, "nothing to undo"]);
-  expect([undo(1, null), value("guests"), undo(1, "Wind"), value("guests")]).toEqual(["", "6", "", "4"]);
-  expect([undo(1, null), value("guests")]).toEqual(["", undefined]);
+  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "6", "", "4"]);
+  expect([undo(1), value("guests")]).toEqual(["", undefined]);
   await server.stop(true);
 });
 
@@ -1212,10 +1235,27 @@ test("what an agent did can be taken back once its link is gone, by its name", a
   put(tide, "guests", 12);
   s.write(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
   expect(history(1)).toMatchObject({ undo: 2, lastBy: "Tide" });
-  expect([undo(1, "Tide"), value("guests")]).toEqual(["", "4"]);
+  expect([undo(1), value("guests")]).toEqual(["", "4"]);
   // a link that was never there takes nothing with it
   expect(() => s.write(1, { doc: "members", kind: "a-link", key: 99, fields: null })).toThrow();
   expect(history(1)).toMatchObject({ undo: 1, redo: 1 });
+  await server.stop(true);
+});
+
+test("a link or a member taken away by SQL, not through members, gives or takes their steps as through it", async () => {
+  const { db, server, link, tide, wind, put, history } = withAgents();
+  put(tide, "guests", 12);
+  put(wind, "crew", 3);
+  db.run(`delete from catboat_link where id = ?`, [link.tide]);
+  expect(history(1)).toMatchObject({ undo: 2, lastBy: "Wind" });
+  db.run(`delete from catboat_link where id = ?`, [link.wind]);
+  db.run(`insert into member (id, name, inviter) values (7, 'Cara', 1)`);
+  db.run(`insert into catboat_undo (who, doc, kind, key, op) values ('7', 'cells', 'a-cell', 'x', 'add')`);
+  db.run(`delete from member where id = 7`);
+  expect(db.query(`select who, by from catboat_undo order by id`).all()).toEqual([
+    { who: "1", by: "Tide" },
+    { who: "1", by: "Wind" },
+  ]);
   await server.stop(true);
 });
 

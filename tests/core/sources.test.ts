@@ -71,13 +71,14 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
   const kept = new Map<string, Posts>();
   /** How often each source has been asked to run at once. */
   const runs = new Map<string, number>();
-  /** Each cell said to wait for its post's answer, and by which source. */
+  /** Each cell said to wait for its post's answer, and by which source; and each said to wait no more. */
   const late: [string, string][] = [];
+  const unlate: [string, string][] = [];
   /** The cell each source's last why was said on too, as not kept up. */
   const troubled = new Map<string, string | undefined>();
   const cells: Cells = {
-    late: (id, into) => {
-      late.push([id, into]);
+    late: (id, into, asked = true) => {
+      (asked ? late : unlate).push([id, into]);
       return Promise.resolve();
     },
     posts: (id) => kept.get(id),
@@ -134,7 +135,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
       }),
   };
   const stop = sources(cells, timers, reach);
-  return { me, stop, fault, hears, at, cells, kept, late, troubled };
+  return { me, stop, fault, hears, at, cells, kept, late, unlate, troubled };
 }
 
 const settled = () => Bun.sleep(5);
@@ -873,6 +874,64 @@ test("a source asked to run runs at once, once: a post asks the same again withi
   me.run("b");
   await settled();
   expect(me.get("~/asked")).toEqual(["q", "r"]);
+});
+
+test("a post changed or asked to run while it is out sends nothing beside it: it waits for that answer, which counts as sent", async () => {
+  const { timers, move } = clock();
+  const out: { ok: (v: Json) => void; no: (e: Error) => void }[] = [];
+  const web: Web = () => new Promise((ok, no) => void out.push({ ok, no }));
+  const { me, kept } = member(timers, { web });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  me.set("~/ask", "q");
+  me.set("~/sources/p", post);
+  await settled();
+  // past its minute, asked to run and then changed while the first is out: nothing is sent beside it
+  await move(POST_GAP + 5_000);
+  me.run("p");
+  await settled();
+  me.set("~/sources/p", { ...post, headers: { "x-model": "b" } });
+  await move(10 * POST_GAP);
+  expect(out.length).toBe(1);
+  // answered, the one running now keeps the answer, and it counts as sent
+  out[0]!.ok("south");
+  await move(10 * POST_GAP);
+  expect([out.length, me.get("~/answer"), kept.get("p")!.done]).toEqual([1, "south", true]);
+  // not answered, the one running now asks again, within its minute
+  me.set("~/ask", "r");
+  await settled();
+  me.run("p");
+  await settled();
+  out[1]!.no(new Error("a.example answered 401: it refused the credential"));
+  await settled();
+  expect(out.length).toBe(2);
+  await move(POST_GAP);
+  expect(out.length).toBe(3);
+  out[2]!.ok("west");
+  await settled();
+  expect(me.get("~/answer")).toBe("west");
+});
+
+test("a post whose from goes back to what was answered, or goes, before its minute is up, is late no more", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const { me, late, unlate } = member(timers, { web: () => Promise.resolve(++n) });
+  me.set("~/ask", "q");
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  await settled();
+  me.set("~/ask", "r");
+  await settled();
+  me.set("~/ask", "q");
+  await move(POST_GAP);
+  // said late as it posts, and as it waits out its minute; then late no more
+  expect([n, late.length, unlate]).toEqual([1, 2, [["p", "~/answer"]]]);
+  // its minute up, a change is posted at once; the next waits, and goes before it is asked
+  me.set("~/ask", "s");
+  await settled();
+  me.set("~/ask", "t");
+  await settled();
+  me.rm("~/ask");
+  await move(POST_GAP);
+  expect([n, late.length, unlate.length]).toEqual([2, 4, 2]);
 });
 
 test("a post sent and not answered isn't sent again by a server started again, which says so, until from changes", async () => {

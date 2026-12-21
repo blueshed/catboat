@@ -96,6 +96,8 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_undo_of: "view",
   catboat_undo_in: "trigger",
   catboat_undo_up: "trigger",
+  catboat_undo_link_gone: "trigger",
+  catboat_undo_member_gone: "trigger",
   catboat_undo_who: "index",
   catboat_file_who: "index",
   catboat_cell_input_ref: "index",

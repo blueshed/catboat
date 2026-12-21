@@ -69,8 +69,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="424" y="175">5 · The web component</text>
 <text class="xf" x="424" y="197">Thing shadow DOM + ::part()</text>
 <text class="xf" x="424" y="212">data-* &amp; &lt;slot&gt; → UI</text>
-<rect class="todo-bg" x="390.8" y="230" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="424" y="239">todo 164</text>
+<rect class="todo-bg" x="368.75" y="230" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="424" y="239">todos 164 · 427</text>
 </g>
 <g class="ls"><rect x="576" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="680" y="175">6 · The write</text>
@@ -94,7 +94,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="379">2 · The query</text>
 <text class="xf" x="168" y="401">doc_&lt;name&gt;(who, doc)</text>
 <text class="xf" x="168" y="416">→ rows + optional sort</text>
-<text class="slug" x="168" y="443">query</text>
+<rect class="todo-bg" x="134.8" y="434" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="168" y="443">todo 429</text>
 </g>
 <g class="ls"><rect x="320" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="379">4 · The DOM</text>
@@ -136,8 +137,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The query, again</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="646.8" y="582" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todo 304</text>
+<rect class="todo-bg" x="624.75" y="582" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">todos 304 · 426</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -300,8 +301,8 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="887.3333333333334" y="1250" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="1092.6666666666667" y="1272">Apps and process <tspan class="slug">(apps, process)</tspan></text>
 <text class="xf" x="1092.6666666666667" y="1295">static examples, blank template, verify gate &amp; deploys</text>
-<rect class="todo-bg" x="1059.4666666666667" y="1313" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="1092.6666666666667" y="1322">todo 321</text>
+<rect class="todo-bg" x="1018.5166666666668" y="1313" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="1092.6666666666667" y="1322">todos 430 · 321 · 428</text>
 </g>
 <text class="foot l" x="30" y="1376">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todo numbers; solid arrows show primary flow, dashed show branches/relays.</text>
 </svg>
