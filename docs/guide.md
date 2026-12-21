@@ -432,15 +432,15 @@ A formula is shinko's language (`src/shinko/formula.ts`, copied from blueshed/sh
 names, in braces, and reaches no clock, network or host, so a member writes one with no approval. `{~/guests}` is one's
 own cell, `{/2/guests}` member 2's where they share it, `{/*/guests}` everyone's who does, as `{ "2": 3, … }`, and
 `{./b}` or `{../b}` beside it. A path with no cell reads the cells below it as an object, or into what a cell above it
-holds. A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
+holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
 says why (`error`).
 
 **Worked out in the write.** Each cell a write changes, however it is changed, is marked (`catboat_cell_dirty`) where
 what a formula reads of it changes (its value, or who may read it), its own formula, or where it is; its type, error or
 time alone marks nothing. Before the write is done, compute works out again every formula that reads what changed (each
 formula's references are kept as it is written, `catboat_cell_input`): those reached, once each, in the order they read
-each other. Everyone's cells at a path are read once a write, for every formula reading `{/*/…}`, and each reader is
-given what is shared with them (no formula changes what it reads); one the write puts is read again. So a cell and all
+each other. Everyone's cells a path reads are read once a write, for every formula reading `{/*/…}`, and each reader
+is given what is shared with them (no formula changes what it reads); where the write puts one, they are read again. So a cell and all
 that reads it, another member's included, change together, and a page hears them as one delta. Formulas that read each
 other round about aren't worked out: they keep their values, and say so. A write that would work out more than 10,000
 is refused. What an assembly's migrations change of the cells is worked out in the transaction that makes it live, and

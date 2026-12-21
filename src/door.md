@@ -64,7 +64,9 @@ another member shares with them, values alone. Read them with `read_doc`; add on
 `{ "json": "4" }`, or `{ "formula": null, "json": "4" }` to make a formula a value), and take it away with
 `remove_thing`. A formula reads only the cells it says, in braces: `{~/guests} * 2` is theirs,
 `{/2/guests}` member 2's where shared, and `Object.values({/*/guests}).reduce((a, n) => a + n, 0)` each member's
-together; it reaches no clock, network or host. One that can't be read is refused; one that can't be worked out says
+together. A path reads a cell, or the cells below it as an object (`{/2/cart}` for `cart/eggs` and `cart/milk`), or
+into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{/*/…}` reads each member's so. It
+reaches no clock, network or host. One that can't be read is refused; one that can't be worked out says
 why in its `error`, and formulas that read each other round about say so and keep their values. What reads a cell
 changes with it, in the same write.
 

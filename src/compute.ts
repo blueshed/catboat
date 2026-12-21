@@ -91,83 +91,104 @@ function absolute(formula: string, owner: number) {
 }
 
 const parsed = (value: string | null): Json => (value === null ? undefined : (JSON.parse(value) as Json));
-const readable = (row: Row, reader: number) =>
-  row.member === reader || (JSON.parse(row.shared) as unknown[]).some((s) => s === "*" || s === reader);
 
-/** What `reader` reads at a member's `path`: its value, where they may read it; or, where there is no cell there, the
- * cells below it as an object, or what a cell above it holds there. */
-function read(db: Database, reader: number, member: number, path: string): Json {
-  const row = db
-    .query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`)
-    .get(member, path);
-  if (row) return readable(row, reader) ? parsed(row.value) : undefined;
-  const below = db
-    // below `p` is between `p/` and `p0`, as "/" is the character before "0"
-    .query<Row, [number, string, string]>(
-      `select * from catboat_cell where member = ? and path > ? and path < ? order by path`,
-    )
-    .all(member, `${path}/`, `${path}0`)
-    .filter((r) => readable(r, reader));
+/** A member's cell, as a path reads it: its value and who it is shared with, read as JSON. */
+type Near = { path: string; value: Json; shared: unknown[] };
+
+/** A member's cells a path reads, or everyone's: the cell there, those below it (between `p/` and `p0`, as "/" is the
+ * character before "0"), and those above it, by member and then path, as SQLite orders them. */
+function near(db: Database, path: string, member?: number): Map<number, Near[]> {
+  const parts = path.split("/");
+  const above = JSON.stringify(parts.slice(0, -1).map((_, n) => parts.slice(0, n + 1).join("/")));
+  const rows =
+    member === undefined
+      ? db
+          .query<Row, [string, string, string, string]>(
+            `select * from catboat_cell
+             where path = ?1 or path > ?2 and path < ?3 or path in (select value from json_each(?4))
+             order by member, path`,
+          )
+          .all(path, `${path}/`, `${path}0`, above)
+      : // one member's, each part found by its key
+        db
+          .query<Row, [string, string, string, string, number]>(
+            `select * from (
+               select * from catboat_cell where member = ?5 and path = ?1
+               union all select * from catboat_cell where member = ?5 and path > ?2 and path < ?3
+               union all select * from catboat_cell where member = ?5 and path in (select value from json_each(?4)))
+             order by path`,
+          )
+          .all(path, `${path}/`, `${path}0`, above, member);
+  const by = new Map<number, Near[]>();
+  for (const r of rows) {
+    const cells = by.get(r.member) ?? by.set(r.member, []).get(r.member)!;
+    cells.push({ path: r.path, value: parsed(r.value), shared: JSON.parse(r.shared) as unknown[] });
+  }
+  return by;
+}
+
+/** What `reader` reads at a member's `path`, from their cells near it: its value, where they may read it; or, where
+ * there is no cell there, the cells below it they may read as an object, or what the nearest cell above it holds. */
+function readIn(cells: Near[], member: number, reader: number, path: string): Json {
+  const may = ({ shared }: Near) => member === reader || shared.some((s) => s === "*" || s === reader);
+  const at = cells.find((c) => c.path === path);
+  if (at) return may(at) ? at.value : undefined;
+  const below = cells.filter((c) => c.path.startsWith(`${path}/`) && may(c));
   if (below.length) {
     const out: Record<string, Json> = {};
-    for (const r of below) {
-      const keys = r.path.slice(path.length + 1).split("/");
+    for (const c of below) {
+      const keys = c.path.slice(path.length + 1).split("/");
       let into = out;
       for (const key of keys.slice(0, -1))
         into = (into[key] = typeof into[key] === "object" && into[key] !== null ? into[key] : {}) as Record<
           string,
           Json
         >;
-      into[keys.at(-1)!] = parsed(r.value);
+      into[keys.at(-1)!] = c.value;
     }
     return out;
   }
-  const parts = path.split("/");
-  for (let n = parts.length - 1; n > 0; n--) {
-    const above = db
-      .query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`)
-      .get(member, parts.slice(0, n).join("/"));
-    if (!above) continue;
-    if (!readable(above, reader)) return undefined;
-    let value = parsed(above.value);
-    for (const key of parts.slice(n))
-      value =
-        value !== null && typeof value === "object" && Object.hasOwn(value, key)
-          ? (value as Record<string, Json>)[key]
-          : undefined;
-    return value;
-  }
-  return undefined;
+  const above = cells.filter((c) => path.startsWith(`${c.path}/`)).at(-1);
+  if (!above || !may(above)) return undefined;
+  let value = above.value;
+  for (const key of path.slice(above.path.length + 1).split("/"))
+    value =
+      value !== null && typeof value === "object" && Object.hasOwn(value, key)
+        ? (value as Record<string, Json>)[key]
+        : undefined;
+  return value;
 }
 
-/** Everyone's cells at a path that have a value, read as JSON: those shared with everyone, by member, as every reader
- * reads them; and the rest, each with who it is shared with. */
-type Everyone = { open: Record<string, Json>; closed: { member: number; value: Json; shared: unknown[] }[] };
+/** What everyone's at a path reads: each member's whose cells there are shared with everyone, as every reader reads
+ * them; and the rest, each member's cells near it. */
+type Everyone = { open: Record<string, Json>; closed: Map<number, Near[]> };
 
-/** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id.
- * Everyone's at a path is read once into `kept`, which a write's formulas share (no formula changes what it reads):
- * a reader who may read no more than what is shared with everyone is given that, as it is. */
+/** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id, each
+ * read as one member's is. Everyone's at a path is read once into `kept`, which a write's formulas share (no formula
+ * changes what it reads): a reader who may read no more than what is shared with everyone is given that, as it is. */
 export function lookup(db: Database, owner: number, at: string, ref: string, kept = new Map<string, Everyone>()): Json {
   const to = resolve(owner, at, ref);
   if (!to) return undefined;
-  if (to.member !== "*") return read(db, owner, to.member, to.path);
+  if (to.member !== "*") return readIn(near(db, to.path, to.member).get(to.member) ?? [], to.member, owner, to.path);
   let everyone = kept.get(to.path);
   if (!everyone) {
-    everyone = { open: {}, closed: [] };
-    for (const row of db
-      .query<Row, [string]>(`select * from catboat_cell where path = ? and value is not null`)
-      .all(to.path)) {
-      const shared = JSON.parse(row.shared) as unknown[];
-      if (shared.includes("*")) everyone.open[row.member] = parsed(row.value);
-      else everyone.closed.push({ member: row.member, value: parsed(row.value), shared });
+    everyone = { open: {}, closed: new Map() };
+    for (const [member, cells] of near(db, to.path)) {
+      if (!cells.every(({ shared }) => shared.includes("*"))) everyone.closed.set(member, cells);
+      else {
+        const value = readIn(cells, member, member, to.path);
+        if (value !== undefined) everyone.open[member] = value;
+      }
     }
     kept.set(to.path, everyone);
   }
-  const mine = everyone.closed.filter(({ member, shared }) => member === owner || shared.includes(owner));
+  const mine = [...everyone.closed]
+    .map(([member, cells]) => [member, readIn(cells, member, owner, to.path)] as const)
+    .filter(([, value]) => value !== undefined);
   if (!mine.length) return everyone.open;
   // a member's id is a whole number, so the object keeps them in order, however they are put
   const out: Record<string, Json> = { ...everyone.open };
-  for (const { member, value } of mine) out[member] = value;
+  for (const [member, value] of mine) out[member] = value;
   return out;
 }
 
@@ -199,7 +220,8 @@ export function settle(db: Database) {
   );
   /** What this settle has put: what reads it was worked out with it, so it isn't heard again. */
   const ours = new Set<string>();
-  /** Everyone's cells at a path, read once for the formulas that read them, and forgotten where one is put. */
+  /** Everyone's at a path, read once a round for the formulas that read it. A formula is worked out after all it reads
+   * (what reads a cell is found as a path reads it: there, below it and above it), so none it reads is put after. */
   const kept = new Map<string, Everyone>();
   let work = 0;
   for (;;) {
@@ -281,7 +303,6 @@ export function settle(db: Database) {
           }
         if (put.run(value, error, row.member, row.path).changes) {
           ours.add(key);
-          kept.delete(row.path);
           for (const reader of next.get(key)!) stirred.add(reader);
         }
       }

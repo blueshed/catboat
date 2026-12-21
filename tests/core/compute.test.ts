@@ -688,6 +688,37 @@ test("everyone's cells at a path are read once a write, each reader given what i
   expect(marked(`update catboat_cell set value = '6' where member = 1 and path = 'n'`)).toBe(1);
 });
 
+test("a wildcard reads each member's path as one member's is read: a cell, the cells below it, or into one above it", () => {
+  const { s, db } = start();
+  db.run(`insert or ignore into member (id, name, inviter) values (3, 'Cara', 1)`);
+  // Alice keeps her cart as cells below it, Brenda as one cell; Cara's is hers alone
+  add(s, 1, { name: "cart/apples", json: "2", shared: ["*"] });
+  add(s, 1, { name: "cart/pears", json: "1", shared: [2] });
+  add(s, 2, { name: "cart", json: JSON.stringify({ apples: 5, pears: 0 }), shared: ["*"] });
+  add(s, 3, { name: "cart", json: JSON.stringify({ apples: 9 }) });
+  for (const who of [1, 2, 3]) {
+    add(s, who, { name: "carts", formula: "{/*/cart}" });
+    add(s, who, { name: "apples", formula: "{/*/cart/apples}" });
+  }
+  // as {/1/cart} and {/2/cart/apples} read for each: what is shared with them, and their own
+  expect([1, 2, 3].map((who) => cells(s, who).carts)).toEqual([
+    { 1: { apples: 2, pears: 1 }, 2: { apples: 5, pears: 0 } },
+    { 1: { apples: 2, pears: 1 }, 2: { apples: 5, pears: 0 } },
+    { 1: { apples: 2 }, 2: { apples: 5, pears: 0 }, 3: { apples: 9 } },
+  ]);
+  expect(cells(s, 2).carts[1]).toEqual(lookup(db, 2, "", "/1/cart"));
+  expect([1, 2, 3].map((who) => cells(s, who).apples)).toEqual([
+    { 1: 2, 2: 5 },
+    { 1: 2, 2: 5 },
+    { 1: 2, 2: 5, 3: 9 },
+  ]);
+  // a cell below, or the one above, changed: each wildcard reading it is worked out again in the write
+  edit(s, 1, "cart/apples", { json: "4" });
+  edit(s, 2, "cart", { json: JSON.stringify({ apples: 6 }) });
+  expect(cells(s, 3).carts).toEqual({ 1: { apples: 4 }, 2: { apples: 6 }, 3: { apples: 9 } });
+  expect(cells(s, 3).apples).toEqual({ 1: 4, 2: 6, 3: 9 });
+});
+
 test("a member's cells are undone and redone as they were, and another's cell of the same name spends none of it", () => {
   const { s } = start(database(":memory:"), { undo: true });
   const step = (who: number, which: "undo" | "redo") =>

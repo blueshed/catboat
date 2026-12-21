@@ -6,6 +6,12 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A wildcard reads each member's path as one member's is read (`src/compute.ts`, `docs/guide.md`, `src/door.md`,
+  `tests/core/compute.test.ts`, `compute-todo.jsonl` 51, fixed; review 083):** `{/*/cart}` gave nothing for a member
+  who keeps their cart as cells below it, and `{/*/cart/eggs}` nothing for one who keeps it as one cell, where
+  `{/2/cart}` and `{/2/cart/eggs}` read them. Both now read a member's cells near the path, the one there, those below
+  and those above, the same way: one member's by their key, everyone's once a write, read again where the write puts
+  one it reads.
 - **A wildcard formula reads everyone's cells once a write (`src/compute.ts`, `src/compute.sql`, `docs/guide.md`,
   `tests/core/compute.test.ts`, `compute-todo.jsonl` 53, fixed; review 083):** each `{/*/…}` read every cell in the
   store, by no index, and parsed each one's sharing, for every formula that read it. Now everyone's cells at a path are
