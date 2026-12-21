@@ -1,0 +1,59 @@
+1
+00:00:00,450 --> 00:00:02,420
+Sam and I made a shopping list.
+
+2
+00:00:02,950 --> 00:00:05,120
+We’ve been using it for three weeks.
+
+3
+00:00:05,450 --> 00:00:06,950
+Yesterday, Sam said,
+
+4
+00:00:07,380 --> 00:00:09,220
+“Can we group things by aisle?
+
+5
+00:00:09,400 --> 00:00:11,240
+I keep going back for the butter.”
+
+6
+00:00:11,550 --> 00:00:14,500
+So we asked our AI to change the app.
+
+7
+00:00:16,650 --> 00:00:18,680
+While I was looking at the preview,
+
+8
+00:00:18,920 --> 00:00:20,560
+Sam picked up the milk.
+
+9
+00:00:21,050 --> 00:00:22,180
+I clicked Approve,
+
+10
+00:00:22,650 --> 00:00:25,440
+and there it was, on both our screens.
+
+11
+00:00:25,700 --> 00:00:26,620
+And the milk?
+
+12
+00:00:27,320 --> 00:00:28,200
+Still ticked.
+
+13
+00:00:28,550 --> 00:00:29,780
+And the butter too.
+
+14
+00:00:32,000 --> 00:00:32,900
+CatBoat.
+
+15
+00:00:33,480 --> 00:00:35,100
+You can still change it.

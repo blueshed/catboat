@@ -6,11 +6,22 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
-- Link to blank's Nibrun button from Quick Start and include its archive and startup path in the
-  template release checklist so they move together.
+- **Review 081 mends and todo sweep (`feedback/081-3b4c65a.md`, `docs/create.md`, `README.md`, `.claude/skills/releasing-catboat/SKILL.md`, `blueshed/blank` `README.md`/`railway.md`, todos 247 and 322):**
+  Aligned `docs/create.md`'s Railway URL with `blueshed/blank`'s preconfigured form link, updated `README.md` to name
+  Google Cloud and Nibrun alongside Railway, corrected `releasing-catboat`'s _"three files"_ to _"four files"_,
+  clarified `TRAIL` as optional / outside the Railway template form (and dropped _"all six"_), swept `todo 247`
+  (`packageManager` and `engines.bun` already present in `blueshed/blank`), and opened `todo 322` for live verification
+  of the Nibrun/Railway forms, `npx` startup without global `bun`, and Nibrun bind host.
 
-- Link the catboat skill to blank’s Sunday supper example and document the temporary Railway VM alongside
-  the account-based template. The release checklist keeps the VM commands on the same Bun version as blank.
+- **Exclude rendered MP4 movies and keep `docs/movie/` assets (`.gitignore`, `docs/movie/`):**
+  Widened `docs/movie/*.mp4` to `docs/movie/**/*.mp4` so `docs/movie/short/catboat-short.mp4` is ignored alongside
+  top-level renders, formatted `docs/movie/index.html`, and kept subtitles, captions, posters, index page, and `short/`
+  source assets in git.
+
+- **Blank deployment guides and release checklist (`README.md`, `docs/create.md`, `.claude/skills/catboat/SKILL.md`, `.claude/skills/releasing-catboat/SKILL.md`, `CHANGELOG.md`):**
+  Linked Quick Start to blank's Nibrun button, linked the catboat skill to blank's Sunday supper walkthrough, documented
+  the temporary Railway VM alongside the account-based template, and extended the template release checklist to update
+  the Nibrun archive tag/path and the VM's Bun version in lockstep.
 
 - **JavaScript called from SQL is deferred (`feedback/080-cf4c260.md`, `docs/deferred.md` S):**
   Review 080 read a proposed `js(source,input)` SQLite function against `cf4c260`. On snapshot Blank, a write through

@@ -1,0 +1,51 @@
+1
+00:00:00,450 --> 00:00:05,380
+Our CatBoat app started with four people and a single SQLite file.
+
+2
+00:00:05,950 --> 00:00:08,650
+Six months later, the whole team was using it.
+
+3
+00:00:09,200 --> 00:00:11,650
+We didn’t rewrite a line of the frontend.
+
+4
+00:00:11,750 --> 00:00:17,420
+One command moved our tables, our files, and every sign-in link to Postgres.
+
+5
+00:00:18,050 --> 00:00:22,920
+Still zero runtime dependencies — using Bun’s built-in SQL driver.
+
+6
+00:00:23,680 --> 00:00:27,280
+Now three servers share one Postgres database.
+
+7
+00:00:27,950 --> 00:00:30,650
+When Alex updates a task on server one,
+
+8
+00:00:30,720 --> 00:00:33,480
+Postgres commits and notifies the others —
+
+9
+00:00:33,580 --> 00:00:36,420
+updating Sam and Priya’s screens in place.
+
+10
+00:00:37,050 --> 00:00:42,400
+And AI changes stay just as safe: tested in an isolated trial schema,
+
+11
+00:00:42,450 --> 00:00:47,380
+then rolled live to every server the moment a human clicks Approve.
+
+12
+00:00:49,650 --> 00:00:51,450
+CatBoat on Postgres.
+
+13
+00:00:51,880 --> 00:00:54,150
+Start with one file. Grow to a team.

@@ -1,0 +1,117 @@
+WEBVTT
+
+1
+00:00:00.450 --> 00:00:03.150
+CatBoat runs on plain web standards —
+
+2
+00:00:03.170 --> 00:00:09.920
+SQL, HTML, Web Components, and WebSockets — yet combines them in a novel way.
+
+3
+00:00:10.620 --> 00:00:15.640
+Its spec is a twelve-phase loop where the live DOM itself is the state.
+
+4
+00:00:16.390 --> 00:00:19.870
+Open a page, and phases one to four run on the server.
+
+5
+00:00:20.230 --> 00:00:23.750
+A SQL view returns rows for who you are,
+
+6
+00:00:23.770 --> 00:00:28.150
+nested references resolve into JSON with a rev hash,
+
+7
+00:00:28.170 --> 00:00:32.420
+and HTMLRewriter fills each <catboat-doc> directly —
+
+8
+00:00:32.810 --> 00:00:35.680
+turning every field into a data attribute.
+
+9
+00:00:36.450 --> 00:00:42.960
+In phase five, the browser upgrades each element into a standard Web Component.
+
+10
+00:00:43.240 --> 00:00:47.450
+Each Thing renders from its data attributes inside Shadow DOM,
+
+11
+00:00:47.470 --> 00:00:51.010
+styled via CSS parts, placing children in a slot —
+
+12
+00:00:51.340 --> 00:00:53.060
+without ever talking to the server.
+
+13
+00:00:53.850 --> 00:00:56.930
+That decoupling drives phases six and seven.
+
+14
+00:00:57.450 --> 00:01:01.740
+When someone acts, the component fires a bubbling write event —
+
+15
+00:01:02.050 --> 00:01:06.710
+or an RFC 6902 patch event with test preconditions.
+
+16
+00:01:07.230 --> 00:01:10.090
+The enclosing <catboat-doc> catches it,
+
+17
+00:01:10.390 --> 00:01:15.880
+stamps kind, key, and mark, and sends it over one shared WebSocket.
+
+18
+00:01:16.600 --> 00:01:22.260
+In phases eight to ten, the write hits the same SQL view’s INSTEAD OF triggers —
+
+19
+00:01:22.640 --> 00:01:25.230
+refusing stale patches in plain words.
+
+20
+00:01:25.740 --> 00:01:30.450
+CatBoat re-queries only views reading changed tables, diffs per-thing hashes,
+
+21
+00:01:30.470 --> 00:01:34.910
+and publishes the delta to each person’s topic.
+
+22
+00:01:35.640 --> 00:01:40.890
+Back in the browser, phases eleven and twelve patch the existing DOM node in place —
+
+23
+00:01:41.220 --> 00:01:46.720
+touching only changed data attributes so focus, typing, and scroll stay intact.
+
+24
+00:01:47.200 --> 00:01:53.010
+One shared MutationObserver batches everything into a single microtask render.
+
+25
+00:01:53.760 --> 00:01:57.550
+Even live app building rides this exact loop —
+
+26
+00:01:57.570 --> 00:02:01.460
+six phases for assemblies, isolated trials, preview frames, and human approval,
+
+27
+00:02:01.740 --> 00:02:05.590
+publishing live ES modules through code.
+
+28
+00:02:07.950 --> 00:02:09.090
+CatBoat Spec.
+
+29
+00:02:09.580 --> 00:02:12.700
+Standards all the way down — live by design.

@@ -1,0 +1,207 @@
+{
+  "start": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Milk",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Butter",
+        "checked": false,
+        "aisle": ""
+      }
+    ]
+  },
+  "shared": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Milk",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Butter",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Sourdough",
+        "checked": false,
+        "aisle": ""
+      }
+    ]
+  },
+  "preview": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Sourdough",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Milk",
+        "checked": false,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Butter",
+        "checked": false,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": "Produce"
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": "Produce"
+      }
+    ]
+  },
+  "milk": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Milk",
+        "checked": true,
+        "aisle": ""
+      },
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Butter",
+        "checked": false,
+        "aisle": ""
+      },
+      {
+        "name": "Sourdough",
+        "checked": false,
+        "aisle": ""
+      }
+    ]
+  },
+  "approved": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Sourdough",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Milk",
+        "checked": true,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Butter",
+        "checked": false,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": "Produce"
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": "Produce"
+      }
+    ]
+  },
+  "butter": {
+    "title": "Saturday shop",
+    "rows": [
+      {
+        "name": "Croissants",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Sourdough",
+        "checked": false,
+        "aisle": "Bakery"
+      },
+      {
+        "name": "Milk",
+        "checked": true,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Butter",
+        "checked": true,
+        "aisle": "Dairy"
+      },
+      {
+        "name": "Pears",
+        "checked": false,
+        "aisle": "Produce"
+      },
+      {
+        "name": "Tomatoes",
+        "checked": false,
+        "aisle": "Produce"
+      }
+    ]
+  }
+}

@@ -206,7 +206,7 @@ mended what it found.
 - [docs/spec.md](docs/spec.md) — specification of the runtime and building loops, and the words used across the library
 - [docs/guide.md](docs/guide.md) — building apps with CatBoat (views, triggers, components, assemblies, routes, files, MCP)
 - [docs/deferred.md](docs/deferred.md) — what is deliberately not built yet
-- [docs/create.md](docs/create.md) — starting an app with `bun create blueshed/blank`, and trying it on Railway
+- [docs/create.md](docs/create.md) — starting an app with `bun create blueshed/blank`, and trying it on Railway, Google Cloud or Nibrun
 - [.claude/skills/catboat/](.claude/skills/catboat/SKILL.md) — the skill an AI agent loads to build an app,
   step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
   and the same app written into a blank page

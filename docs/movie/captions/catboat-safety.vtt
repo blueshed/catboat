@@ -1,0 +1,53 @@
+WEBVTT
+
+1
+00:00:00.450 --> 00:00:04.940
+When a whole team — and their AI — share one live app,
+
+2
+00:00:05.250 --> 00:00:08.880
+the first question is simple: what if someone gets it wrong?
+
+3
+00:00:09.500 --> 00:00:12.380
+First, nobody gets in uninvited.
+
+4
+00:00:12.880 --> 00:00:19.600
+Send a personal sign-in link — or turn on Google Sign-In so every invite binds to a real account,
+
+5
+00:00:19.950 --> 00:00:22.150
+with sessions you can revoke in one click.
+
+6
+00:00:22.750 --> 00:00:25.150
+Second, mistakes are painless.
+
+7
+00:00:25.430 --> 00:00:30.620
+CatBoat keeps a private undo ledger for every member — and for every agent.
+
+8
+00:00:31.100 --> 00:00:35.420
+If Tom deletes the wrong row while Priya is editing another,
+
+9
+00:00:35.450 --> 00:00:40.980
+Tom hits Undo and his row returns cleanly — without ever touching Priya’s work.
+
+10
+00:00:41.600 --> 00:00:46.150
+And with Trail turned on, every write is logged in the same transaction —
+
+11
+00:00:46.460 --> 00:00:50.740
+showing who changed what, when, and whether it was a person or an agent.
+
+12
+00:00:53.050 --> 00:00:53.950
+CatBoat.
+
+13
+00:00:54.280 --> 00:00:56.980
+Built for real teams — safe by design.

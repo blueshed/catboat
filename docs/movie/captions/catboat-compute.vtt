@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:00.450 --> 00:00:03.970
+Our shared trip planner had everything we’d typed in —
+
+2
+00:00:04.380 --> 00:00:06.480
+but nothing from the outside world.
+
+3
+00:00:07.050 --> 00:00:11.750
+With CatBoat Compute, a server source brings live data in —
+
+4
+00:00:12.100 --> 00:00:15.780
+from a clock, a schedule, or an outside API.
+
+5
+00:00:16.450 --> 00:00:20.520
+If an API needs a key, you enter it once in Credentials.
+
+6
+00:00:20.980 --> 00:00:26.480
+CatBoat seals it to that single host — never to a page, a cell, or an AI.
+
+7
+00:00:27.150 --> 00:00:31.600
+Then formulas turn those live cells into your app’s numbers.
+
+8
+00:00:32.180 --> 00:00:36.100
+Change a cost — or wait for the next fetch —
+
+9
+00:00:36.120 --> 00:00:39.180
+and every formula that reads it recalculates in the same write.
+
+10
+00:00:39.950 --> 00:00:43.680
+Live on everyone’s screen, even when no tab is open.
+
+11
+00:00:45.800 --> 00:00:47.020
+CatBoat Compute.
+
+12
+00:00:47.420 --> 00:00:50.550
+Live outside data, without giving away the keys.

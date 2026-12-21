@@ -8,5 +8,5 @@ coverage
 .DS_Store
 examples/*/files
 docs/movie/build/
-docs/movie/*.mp4
+docs/movie/**/*.mp4
 *.bun-build

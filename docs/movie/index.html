@@ -1,0 +1,1867 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>The CatBoat Story — Eight Short Films</title>
+    <meta
+      name="description"
+      content="Eight short films telling the full CatBoat story: from a live shopping list and AI teammates to the 12-phase live DOM specification, external compute, Postgres scale, and production shipping."
+    />
+    <link rel="icon" href="../artwork/catboat-icon.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" href="posters/catboat-short.webp" fetchpriority="high" />
+    <style>
+      @font-face {
+        font-family: "Fraunces";
+        src: url("short/fonts/fraunces.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Fraunces";
+        src: url("short/fonts/italic.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: italic;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "DM Sans";
+        src: url("short/fonts/dm-sans.woff2") format("woff2");
+        font-weight: 100 1000;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        color-scheme: light dark;
+
+        /* Raw coastal palette tokens */
+        --bg-grad-a-light: #e5eef7;
+        --bg-grad-b-light: #f5f8fa;
+        --bg-grad-c-light: #faf2e4;
+        --bg-grad-a-dark: #0f1824;
+        --bg-grad-b-dark: #131e2c;
+        --bg-grad-c-dark: #1a2330;
+
+        --surface-light: #ffffff;
+        --surface-dark: #172334;
+        --surface-subtle-light: #f4f8fc;
+        --surface-subtle-dark: #1d2b3e;
+        --surface-nav-light: rgb(255 255 255 / 0.86);
+        --surface-nav-dark: rgb(18 28 42 / 0.88);
+
+        --border-light: #d5e0ec;
+        --border-dark: #2a3c54;
+        --border-strong-light: #b9cbe0;
+        --border-strong-dark: #3b5373;
+
+        --ink-light: #1e3147;
+        --ink-dark: #ebf2fa;
+        --ink-muted-light: #4b637c;
+        --ink-muted-dark: #a6bad0;
+        --ink-soft-light: #647b93;
+        --ink-soft-dark: #88a0ba;
+
+        --navy-light: #2f4f79;
+        --navy-dark: #8fb6e6;
+        --navy-btn-bg-light: #2f4f79;
+        --navy-btn-bg-dark: #5e8fc9;
+        --navy-btn-text-light: #ffffff;
+        --navy-btn-text-dark: #0c1623;
+
+        --emerald-light: #137059;
+        --emerald-dark: #5dd3ae;
+        --emerald-bg-light: #e6f5ef;
+        --emerald-bg-dark: #12362d;
+        --emerald-border-light: #a8dcc9;
+        --emerald-border-dark: #246554;
+
+        --amber-light: #8a590f;
+        --amber-dark: #f0be6a;
+        --amber-bg-light: #fdf4df;
+        --amber-bg-dark: #352915;
+
+        --pill-bg-light: #eef4fa;
+        --pill-bg-dark: #203147;
+        --shadow-light: 0 22px 54px rgb(32 50 72 / 0.09), 0 4px 14px rgb(32 50 72 / 0.04);
+        --shadow-dark: 0 24px 56px rgb(0 0 0 / 0.42), 0 4px 14px rgb(0 0 0 / 0.25);
+
+        --focus-ring-light: #1d4ed8;
+        --focus-ring-dark: #7dd3fc;
+
+        --scroll-thumb-light: #8fa6bf;
+        --scroll-thumb-dark: #4b6584;
+        --scroll-track-light: #eaf0f6;
+        --scroll-track-dark: #111b28;
+
+        /* Fallback assignments for browsers without light-dark() */
+        --bg-grad-a: var(--bg-grad-a-light);
+        --bg-grad-b: var(--bg-grad-b-light);
+        --bg-grad-c: var(--bg-grad-c-light);
+        --surface: var(--surface-light);
+        --surface-subtle: var(--surface-subtle-light);
+        --surface-nav: var(--surface-nav-light);
+        --border: var(--border-light);
+        --border-strong: var(--border-strong-light);
+        --ink: var(--ink-light);
+        --ink-muted: var(--ink-muted-light);
+        --ink-soft: var(--ink-soft-light);
+        --navy: var(--navy-light);
+        --navy-btn-bg: var(--navy-btn-bg-light);
+        --navy-btn-text: var(--navy-btn-text-light);
+        --emerald: var(--emerald-light);
+        --emerald-bg: var(--emerald-bg-light);
+        --emerald-border: var(--emerald-border-light);
+        --amber: var(--amber-light);
+        --amber-bg: var(--amber-bg-light);
+        --pill-bg: var(--pill-bg-light);
+        --shadow: var(--shadow-light);
+        --focus-ring: var(--focus-ring-light);
+        --scroll-thumb: var(--scroll-thumb-light);
+        --scroll-track: var(--scroll-track-light);
+
+        --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+        --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+        --radius-lg: 24px;
+        --radius-md: 16px;
+        --radius-sm: 10px;
+        --content-max: 1180px;
+        --nav-offset: 84px;
+
+        accent-color: var(--navy);
+        scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg-grad-a: var(--bg-grad-a-dark);
+          --bg-grad-b: var(--bg-grad-b-dark);
+          --bg-grad-c: var(--bg-grad-c-dark);
+          --surface: var(--surface-dark);
+          --surface-subtle: var(--surface-subtle-dark);
+          --surface-nav: var(--surface-nav-dark);
+          --border: var(--border-dark);
+          --border-strong: var(--border-strong-dark);
+          --ink: var(--ink-dark);
+          --ink-muted: var(--ink-muted-dark);
+          --ink-soft: var(--ink-soft-dark);
+          --navy: var(--navy-dark);
+          --navy-btn-bg: var(--navy-btn-bg-dark);
+          --navy-btn-text: var(--navy-btn-text-dark);
+          --emerald: var(--emerald-dark);
+          --emerald-bg: var(--emerald-bg-dark);
+          --emerald-border: var(--emerald-border-dark);
+          --amber: var(--amber-dark);
+          --amber-bg: var(--amber-bg-dark);
+          --pill-bg: var(--pill-bg-dark);
+          --shadow: var(--shadow-dark);
+          --focus-ring: var(--focus-ring-dark);
+          --scroll-thumb: var(--scroll-thumb-dark);
+          --scroll-track: var(--scroll-track-dark);
+        }
+      }
+
+      @supports (color: light-dark(white, black)) {
+        :root {
+          --bg-grad-a: light-dark(var(--bg-grad-a-light), var(--bg-grad-a-dark));
+          --bg-grad-b: light-dark(var(--bg-grad-b-light), var(--bg-grad-b-dark));
+          --bg-grad-c: light-dark(var(--bg-grad-c-light), var(--bg-grad-c-dark));
+          --surface: light-dark(var(--surface-light), var(--surface-dark));
+          --surface-subtle: light-dark(var(--surface-subtle-light), var(--surface-subtle-dark));
+          --surface-nav: light-dark(var(--surface-nav-light), var(--surface-nav-dark));
+          --border: light-dark(var(--border-light), var(--border-dark));
+          --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+          --ink: light-dark(var(--ink-light), var(--ink-dark));
+          --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
+          --ink-soft: light-dark(var(--ink-soft-light), var(--ink-soft-dark));
+          --navy: light-dark(var(--navy-light), var(--navy-dark));
+          --navy-btn-bg: light-dark(var(--navy-btn-bg-light), var(--navy-btn-bg-dark));
+          --navy-btn-text: light-dark(var(--navy-btn-text-light), var(--navy-btn-text-dark));
+          --emerald: light-dark(var(--emerald-light), var(--emerald-dark));
+          --emerald-bg: light-dark(var(--emerald-bg-light), var(--emerald-bg-dark));
+          --emerald-border: light-dark(var(--emerald-border-light), var(--emerald-border-dark));
+          --amber: light-dark(var(--amber-light), var(--amber-dark));
+          --amber-bg: light-dark(var(--amber-bg-light), var(--amber-bg-dark));
+          --pill-bg: light-dark(var(--pill-bg-light), var(--pill-bg-dark));
+          --focus-ring: light-dark(var(--focus-ring-light), var(--focus-ring-dark));
+          --scroll-thumb: light-dark(var(--scroll-thumb-light), var(--scroll-thumb-dark));
+          --scroll-track: light-dark(var(--scroll-track-light), var(--scroll-track-dark));
+        }
+      }
+
+      @supports not (scrollbar-color: auto) {
+        ::-webkit-scrollbar {
+          inline-size: 11px;
+          block-size: 11px;
+        }
+        ::-webkit-scrollbar-track {
+          background: var(--scroll-track);
+        }
+        ::-webkit-scrollbar-thumb {
+          background: var(--scroll-thumb);
+          border-radius: 999px;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: var(--nav-offset);
+        scrollbar-gutter: stable;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      body {
+        margin: 0;
+        min-block-size: 100dvb;
+        font-family: var(--font-sans);
+        font-size: 1.0625rem;
+        line-height: 1.6;
+        color: var(--ink);
+        background: linear-gradient(124deg, var(--bg-grad-a) 0%, var(--bg-grad-b) 54%, var(--bg-grad-c) 100%);
+        background-attachment: fixed;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      img,
+      svg,
+      video {
+        display: block;
+        max-inline-size: 100%;
+      }
+
+      /* Accessible visually-hidden utility (reveals on focus for skip link) */
+      .visually-hidden:where(:not(:focus-within, :active)) {
+        position: absolute !important;
+        clip-path: inset(50%) !important;
+        overflow: hidden !important;
+        inline-size: 1px !important;
+        block-size: 1px !important;
+        margin: -1px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        white-space: nowrap !important;
+      }
+
+      .skip-link:focus-visible {
+        position: fixed;
+        inset-block-start: 12px;
+        inset-inline-start: 12px;
+        z-index: 1000;
+        padding: 0.7rem 1.15rem;
+        border-radius: 999px;
+        background: var(--navy-btn-bg);
+        color: var(--navy-btn-text);
+        font-weight: 600;
+        text-decoration: none;
+        box-shadow: var(--shadow);
+      }
+
+      :where(a, button, input, summary, video, [tabindex]):focus-visible {
+        outline: 2.5px solid var(--focus-ring);
+        outline-offset: 3px;
+      }
+
+      /* Header */
+      .site-header {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-block: 1.35rem 0.5rem;
+        padding-inline: clamp(1rem, 3vw, 2rem);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.75rem;
+        text-decoration: none;
+        color: var(--ink);
+      }
+
+      .brand img {
+        inline-size: 40px;
+        block-size: 40px;
+        flex-shrink: 0;
+      }
+
+      .brand-name {
+        font-family: var(--font-display);
+        font-size: 1.45rem;
+        font-weight: 560;
+        letter-spacing: -0.025em;
+      }
+
+      .header-links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 1.25rem;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .header-links a {
+        color: var(--ink-muted);
+        text-decoration: none;
+        font-size: 0.95rem;
+        font-weight: 560;
+        padding-block: 0.35rem;
+        min-block-size: 32px;
+        display: inline-flex;
+        align-items: center;
+        transition: color 150ms ease-out;
+      }
+
+      .header-links a:hover {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 2px;
+      }
+
+      /* Hero */
+      .hero {
+        position: relative;
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-block: clamp(2rem, 5vw, 3.6rem) clamp(1.75rem, 3.5vw, 2.5rem);
+        padding-inline: clamp(1rem, 3vw, 2rem);
+      }
+
+      .hero-eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.9rem;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--navy);
+        font-size: 0.875rem;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        margin-block-end: 1.1rem;
+      }
+
+      .hero h1 {
+        margin: 0 0 0.85rem;
+        font-family: var(--font-display);
+        font-size: clamp(2.4rem, 5.2vw, 3.8rem);
+        font-weight: 520;
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+        color: var(--ink);
+      }
+
+      .hero h1 em {
+        font-style: italic;
+        color: var(--navy);
+        font-weight: 500;
+      }
+
+      .hero-lead {
+        margin: 0 0 1.65rem;
+        max-inline-size: 62ch;
+        font-size: clamp(1.08rem, 1.5vw, 1.24rem);
+        line-height: 1.58;
+        color: var(--ink-muted);
+      }
+
+      .hero-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: safe center;
+        gap: 0.9rem 1.35rem;
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        min-block-size: 46px;
+        padding: 0.65rem 1.45rem;
+        border: 0;
+        border-radius: 999px;
+        background: var(--navy-btn-bg);
+        color: var(--navy-btn-text);
+        font-family: inherit;
+        font-size: 1rem;
+        font-weight: 640;
+        cursor: pointer;
+        box-shadow: 0 8px 20px rgb(43 67 102 / 0.2);
+        transition:
+          box-shadow 150ms ease-out,
+          scale 150ms ease-out,
+          filter 150ms ease-out;
+      }
+
+      .btn-primary:hover {
+        box-shadow: 0 10px 24px rgb(43 67 102 / 0.28);
+        filter: brightness(1.06);
+      }
+
+      .btn-primary:active {
+        scale: 0.97;
+      }
+
+      .auto-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        min-block-size: 44px;
+        padding: 0.35rem 0.9rem;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-size: 0.95rem;
+        font-weight: 560;
+        cursor: pointer;
+      }
+
+      .auto-toggle input {
+        inline-size: 1.1rem;
+        block-size: 1.1rem;
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .progress-readout {
+        margin-inline-start: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        font-size: 0.92rem;
+        font-weight: 600;
+        color: var(--ink-muted);
+      }
+
+      .progress-readout progress {
+        inline-size: 104px;
+        block-size: 9px;
+      }
+
+      /* Sticky Story Chapter Rail (Scrollspy) */
+      .story-nav-wrap {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 40;
+        background: var(--surface-nav);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-block: 1px solid var(--border);
+      }
+
+      .story-nav {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-inline: clamp(0.75rem, 3vw, 2rem);
+        scroll-target-group: auto;
+      }
+
+      .story-nav-list {
+        display: flex;
+        align-items: stretch;
+        justify-content: safe space-between;
+        gap: 0.25rem;
+        list-style: none;
+        margin: 0;
+        padding-block: 0.55rem;
+        padding-inline: 0;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+      }
+
+      .story-nav-list li {
+        flex: 0 0 auto;
+        scroll-snap-align: start;
+      }
+
+      .story-nav a {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        min-block-size: 40px;
+        padding: 0.36rem 0.68rem;
+        border-radius: 999px;
+        border: 1.5px solid transparent;
+        color: var(--ink-muted);
+        text-decoration: none;
+        font-size: 0.86rem;
+        font-weight: 560;
+        white-space: nowrap;
+        transition:
+          background-color 150ms ease-out,
+          color 150ms ease-out,
+          border-color 150ms ease-out;
+      }
+
+      .story-nav a:hover {
+        color: var(--ink);
+        background: var(--pill-bg);
+      }
+
+      .story-nav a:is(:target-current, .target-current) {
+        color: var(--ink);
+        background: var(--surface);
+        border-color: var(--navy);
+        font-weight: 700;
+        box-shadow: 0 2px 8px rgb(32 50 72 / 0.08);
+      }
+
+      .nav-num {
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        color: var(--ink-soft);
+      }
+
+      .story-nav a:is(:target-current, .target-current) .nav-num {
+        color: var(--navy);
+      }
+
+      .nav-check {
+        display: none;
+        color: var(--emerald);
+        font-weight: 800;
+        font-size: 0.82rem;
+      }
+
+      .story-nav a[data-watched="true"] .nav-check {
+        display: inline;
+      }
+
+      /* Main Story Flow */
+      main {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding-block: clamp(1.75rem, 3.5vw, 2.75rem) clamp(3rem, 6vw, 5rem);
+        padding-inline: clamp(1rem, 3vw, 2rem);
+        display: flex;
+        flex-direction: column;
+        gap: clamp(2.75rem, 5vw, 4.25rem);
+      }
+
+      .story-act {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+
+      .act-heading {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        padding-inline-start: 0.25rem;
+        border-inline-start: 3px solid var(--navy);
+        padding-inline: 1rem 0;
+      }
+
+      .act-kicker {
+        font-family: var(--font-mono);
+        font-size: 0.82rem;
+        font-weight: 660;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--navy);
+      }
+
+      .act-heading h2 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(1.55rem, 2.6vw, 2.05rem);
+        font-weight: 540;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+      }
+
+      .act-heading p {
+        margin: 0;
+        color: var(--ink-muted);
+        max-inline-size: 68ch;
+        font-size: 1.02rem;
+      }
+
+      /* Chapter Cards */
+      .chapter {
+        container: chapter / inline-size;
+        background: var(--surface);
+        border: 1.5px solid var(--border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow);
+        overflow: clip;
+        transition: border-color 180ms ease-out;
+      }
+
+      .chapter[data-playing="true"] {
+        border-color: var(--emerald);
+      }
+
+      .chapter-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+      }
+
+      @container chapter (inline-size > 860px) {
+        .chapter-grid {
+          grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.88fr);
+          align-items: stretch;
+        }
+      }
+
+      .video-stage {
+        background: var(--surface-subtle);
+        padding: clamp(0.7rem, 1.4cqi, 1.15rem);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        border-block-end: 1px solid var(--border);
+      }
+
+      @container chapter (inline-size > 860px) {
+        .video-stage {
+          border-block-end: 0;
+          border-inline-end: 1px solid var(--border);
+        }
+      }
+
+      .video-stage video {
+        inline-size: 100%;
+        block-size: auto;
+        aspect-ratio: 16 / 9;
+        background: #0d1622;
+        object-fit: cover;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+      }
+
+      .chapter-body {
+        padding: clamp(1.25rem, 2.6cqi, 1.85rem);
+        display: flex;
+        flex-direction: column;
+        gap: 0.95rem;
+        min-inline-size: 0;
+      }
+
+      .chapter-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      .meta-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.22rem 0.7rem;
+        border-radius: 999px;
+        background: var(--pill-bg);
+        border: 1px solid var(--border);
+        color: var(--navy);
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        font-weight: 640;
+        white-space: nowrap;
+      }
+
+      .meta-pill.watched-pill {
+        display: none;
+        background: var(--emerald-bg);
+        border-color: var(--emerald-border);
+        color: var(--emerald);
+      }
+
+      .chapter[data-watched="true"] .watched-pill {
+        display: inline-flex;
+      }
+
+      .meta-pill.featured-pill {
+        background: var(--amber-bg);
+        border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+        color: var(--amber);
+        font-family: var(--font-sans);
+      }
+
+      .chapter-body h3 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(1.4rem, 2.4cqi, 1.78rem);
+        font-weight: 560;
+        line-height: 1.18;
+        letter-spacing: -0.022em;
+        color: var(--ink);
+      }
+
+      .chapter-quote {
+        margin: 0;
+        font-family: var(--font-display);
+        font-style: italic;
+        font-size: 1.08rem;
+        color: var(--navy);
+        line-height: 1.38;
+      }
+
+      .chapter-desc {
+        margin: 0;
+        color: var(--ink-muted);
+        font-size: 0.98rem;
+        line-height: 1.56;
+      }
+
+      .topic-list {
+        display: flex;
+        flex-wrap: wrap;
+        flex-wrap: balance;
+        gap: 0.4rem;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .topic-list li {
+        padding: 0.2rem 0.62rem;
+        border-radius: 8px;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        color: var(--ink-muted);
+        white-space: nowrap;
+      }
+
+      .chapter-actions {
+        margin-block-start: auto;
+        padding-block-start: 0.35rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem 1.1rem;
+        font-size: 0.9rem;
+      }
+
+      .chapter-actions a {
+        color: var(--navy);
+        font-weight: 620;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        min-block-size: 32px;
+      }
+
+      .chapter-actions a:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-thickness: 2px;
+      }
+
+      /* Native Transcript Disclosure (<details>) */
+      .transcript {
+        border-block-start: 1px solid var(--border);
+        background: var(--surface-subtle);
+      }
+
+      .transcript > summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 0.85rem clamp(1.25rem, 2.6cqi, 1.85rem);
+        font-size: 0.92rem;
+        font-weight: 620;
+        color: var(--ink-muted);
+        cursor: pointer;
+        min-block-size: 46px;
+        user-select: none;
+        transition:
+          color 150ms ease-out,
+          background-color 150ms ease-out;
+      }
+
+      .transcript > summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .transcript > summary:hover {
+        color: var(--ink);
+      }
+
+      .transcript > summary::before {
+        content: "";
+        inline-size: 0.72em;
+        block-size: 0.72em;
+        flex-shrink: 0;
+        border-inline-end: 2px solid currentColor;
+        border-block-end: 2px solid currentColor;
+        transform: rotate(-45deg);
+        margin-inline-end: 0.15rem;
+      }
+
+      .transcript[open] > summary::before {
+        transform: rotate(45deg);
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .transcript > summary::before {
+          transition: transform 200ms ease-out;
+        }
+      }
+
+      .transcript::details-content {
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        contain: layout;
+      }
+
+      .transcript:not([open])::details-content {
+        block-size: 0;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .transcript::details-content {
+          transition:
+            block-size 260ms ease-in-out,
+            content-visibility 260ms ease-in-out allow-discrete;
+        }
+      }
+
+      .transcript-body {
+        padding: 0 clamp(1.25rem, 2.6cqi, 1.85rem) 1.25rem;
+        color: var(--ink-muted);
+        font-size: 0.95rem;
+        line-height: 1.65;
+        max-inline-size: 86ch;
+      }
+
+      .transcript-body p {
+        margin: 0 0 0.7rem;
+      }
+
+      .transcript-body p:last-child {
+        margin-block-end: 0;
+      }
+
+      /* Closing CTA Panel */
+      .epilogue {
+        background: var(--surface);
+        border: 1.5px solid var(--border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow);
+        padding: clamp(1.75rem, 4vw, 3rem);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 1.1rem;
+      }
+
+      .epilogue img {
+        inline-size: 68px;
+        block-size: 68px;
+      }
+
+      .epilogue h2 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(1.65rem, 3vw, 2.3rem);
+        font-weight: 540;
+        letter-spacing: -0.025em;
+      }
+
+      .epilogue p {
+        margin: 0;
+        max-inline-size: 54ch;
+        color: var(--ink-muted);
+      }
+
+      .cmd-box {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.75rem;
+        max-inline-size: 100%;
+        padding: 0.65rem 0.75rem 0.65rem 1.15rem;
+        border-radius: 14px;
+        background: var(--surface-subtle);
+        border: 1.5px solid var(--border-strong);
+        font-family: var(--font-mono);
+        font-size: 0.96rem;
+        color: var(--ink);
+        overflow-x: auto;
+      }
+
+      .copy-cmd-btn {
+        padding: 0.42rem 0.85rem;
+        min-block-size: 36px;
+        border-radius: 9px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 0.86rem;
+        font-weight: 620;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background-color 150ms ease-out,
+          scale 150ms ease-out;
+      }
+
+      .copy-cmd-btn:hover {
+        background: var(--pill-bg);
+      }
+
+      .copy-cmd-btn:active {
+        scale: 0.97;
+      }
+
+      .epilogue-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem 1.5rem;
+        margin-block-start: 0.35rem;
+      }
+
+      .epilogue-links a {
+        color: var(--navy);
+        font-weight: 620;
+        text-decoration: none;
+        min-block-size: 36px;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .epilogue-links a:hover {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 2px;
+      }
+
+      footer {
+        max-inline-size: var(--content-max);
+        margin-inline: auto;
+        padding: 0 clamp(1rem, 3vw, 2rem) 2.5rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        color: var(--ink-soft);
+        font-size: 0.9rem;
+      }
+
+      footer a {
+        color: var(--ink-muted);
+        text-decoration: none;
+      }
+
+      footer a:hover {
+        text-decoration: underline;
+      }
+
+      @media (pointer: coarse) {
+        .header-links a,
+        .story-nav a,
+        .chapter-actions a,
+        .copy-cmd-btn {
+          min-block-size: 44px;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .story-nav a:is(:target-current, .target-current),
+        .chapter[data-playing="true"] {
+          outline: 2px solid Highlight;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a href="#story-start" class="skip-link visually-hidden">Skip to the films</a>
+
+    <header class="site-header">
+      <a class="brand" href="https://github.com/blueshed/catboat">
+        <img src="../artwork/catboat-icon.svg" alt="" width="40" height="40" />
+        <span class="brand-name">catboat</span>
+      </a>
+      <nav aria-label="Documentation">
+        <ul class="header-links">
+          <li><a href="../spec.md">Specification</a></li>
+          <li><a href="../guide.md">Guide</a></li>
+          <li><a href="script.md">Intro Script</a></li>
+          <li><a href="https://github.com/blueshed/catboat">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <section class="hero" aria-labelledby="story-start">
+      <div class="hero-eyebrow">Eight short films &middot; 10m 45s total</div>
+      <h1 id="story-start" tabindex="-1">The CatBoat Story,<br /><em>live by design.</em></h1>
+      <p class="hero-lead">
+        Start with a 38-second grocery list that reshapes itself while two people are using it, then follow the thread
+        all the way through multiplayer AI agents, the twelve-phase live DOM specification, external compute, Postgres
+        scale, and production shipping.
+      </p>
+      <div class="hero-controls">
+        <button type="button" id="play-story-btn" class="btn-primary">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M3.5 2.4a.75.75 0 0 1 1.13-.65l9.25 5.6a.75.75 0 0 1 0 1.3l-9.25 5.6A.75.75 0 0 1 3.5 13.6V2.4Z" />
+          </svg>
+          Play story from Chapter 1
+        </button>
+        <label class="auto-toggle" for="auto-advance">
+          <input id="auto-advance" type="checkbox" checked />
+          <span>Auto-advance chapters</span>
+        </label>
+        <div class="progress-readout">
+          <label for="story-progress" id="progress-label">0 of 8 watched</label>
+          <progress id="story-progress" value="0" max="8"></progress>
+        </div>
+      </div>
+    </section>
+
+    <div class="story-nav-wrap">
+      <nav class="story-nav" aria-label="Story chapters">
+        <ol class="story-nav-list">
+          <li>
+            <a href="#film-short"
+              ><span class="nav-num">01</span> The Hook <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-intro"
+              ><span class="nav-num">02</span> Overview <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-agents"
+              ><span class="nav-num">03</span> AI Teammates
+              <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-safety"
+              ><span class="nav-num">04</span> Safety <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-spec"
+              ><span class="nav-num">05</span> 12-Phase Spec
+              <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-compute"
+              ><span class="nav-num">06</span> Compute <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-postgres"
+              ><span class="nav-num">07</span> Postgres <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+          <li>
+            <a href="#film-deploy"
+              ><span class="nav-num">08</span> Ship It <span class="nav-check" aria-hidden="true">&#10003;</span></a
+            >
+          </li>
+        </ol>
+      </nav>
+    </div>
+
+    <main>
+      <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+      <!-- ================================================================
+         ACT I — THE IDEA
+         ================================================================ -->
+      <section class="story-act" aria-labelledby="act-1-heading">
+        <div class="act-heading">
+          <span class="act-kicker">Act I &middot; The Idea</span>
+          <h2 id="act-1-heading">Software you can still change while you use it</h2>
+          <p>
+            Most software freezes the moment it ships. CatBoat starts from a simpler premise: small groups should be
+            able to evolve a running app together, without losing a single ticked item.
+          </p>
+        </div>
+
+        <!-- Chapter 1: Short -->
+        <article class="chapter" id="film-short" data-slug="catboat-short" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-short.webp"
+              >
+                <source src="catboat-short.mp4" type="video/mp4" />
+                <track src="captions/catboat-short.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">01 &middot; 0:38</span>
+                <span class="meta-pill featured-pill">Start here</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>You Can Still Change It</h3>
+              <p class="chapter-quote">
+                &ldquo;While I was looking at the preview, Sam picked up the milk. I clicked Approve — and the milk?
+                Still ticked.&rdquo;
+              </p>
+              <p class="chapter-desc">
+                Thirty-eight seconds that show the whole difference: asking an AI to group a shared shopping list by
+                aisle doesn&rsquo;t just sort a list — it changes the live application itself while everyone keeps using
+                it.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Live preview</li>
+                <li>Human approval</li>
+                <li>Zero state loss</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-intro">Next: Full Overview &rarr;</a>
+                <a href="catboat-short.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                Sam and I made a shopping list. We&rsquo;ve been using it for three weeks. Yesterday, Sam said,
+                &ldquo;Can we group things by aisle? I keep going back for the butter.&rdquo; So we asked our AI to
+                change the app.
+              </p>
+              <p>
+                While I was looking at the preview, Sam picked up the milk. I clicked Approve, and there it was, on both
+                our screens. And the milk? Still ticked. And the butter too. CatBoat. You can still change it.
+              </p>
+            </div>
+          </details>
+        </article>
+
+        <!-- Chapter 2: Intro -->
+        <article class="chapter" id="film-intro" data-slug="catboat-intro" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-intro.webp"
+              >
+                <source src="catboat-intro.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">02 &middot; 2:38</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>The Full Picture</h3>
+              <p class="chapter-quote">
+                &ldquo;One Bun process, standard Web Components, and a single SQLite file.&rdquo;
+              </p>
+              <p class="chapter-desc">
+                Follow the CatBoat cat through the full arc: invite-only multiplayer lists, SQL views as the backend,
+                growing an app from a blank page via sandboxed assemblies, and five real running apps from a live
+                dungeon to a travel planner.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>bun run blank</li>
+                <li>Invite-only links</li>
+                <li>Sandboxed preview</li>
+                <li>5 live apps</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-agents">Next: AI Teammates &rarr;</a>
+                <a href="script.md">Production script</a>
+                <a href="catboat-intro.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                This is a live, multiplayer web app. There is no React, no build pipeline, no ORM, and no cloud database
+                behind it. It runs on CatBoat: one Bun process, standard Web Components, and a single SQLite file.
+              </p>
+              <p>
+                CatBoat is built for small, trusted groups — families, small teams, clubs — and their AI agents. There
+                are no passwords or sign-up forms. Invite someone by name, send their private link — or connect Google
+                sign-in — and you share the same live page.
+              </p>
+              <p>
+                Under the hood, SQL is the entire backend. Each document on a page is a SQLite view that says what each
+                person sees. Writes go back through that same view via INSTEAD OF triggers. When anything changes,
+                CatBoat re-queries only the affected open documents, computes the delta, and updates the DOM in place
+                over WebSockets — leaving whatever you are typing untouched.
+              </p>
+              <p>
+                You can write a CatBoat app in SQL, HTML, and JavaScript. Or you can start from a blank page and let an
+                AI agent grow it while you use it. Every app exposes an MCP endpoint. Hand it to an agent like Claude,
+                and ask for what you want. The agent submits an assembly: SQL migrations and views, Web Components,
+                styles, and instructions so agents know how to use it too. CatBoat tests it on an in-memory copy of your
+                database. Click Preview to run it in a sandboxed iframe against your real data — you can even share the
+                preview with your agent. Nothing changes until a human clicks Approve — an agent never can. When you do,
+                the migration runs in a single transaction, and the updated app goes live to everyone.
+              </p>
+              <p>
+                Once it is running, agents use the app through the same endpoint and the same SQL rules as everyone else
+                — never seeing private links or inviting members. From live dungeons run by an AI master, to café order
+                trackers, shared calendars, and travel decks with live maps and QR pocket links — it is all one small
+                engine, and one SQLite file you own.
+              </p>
+              <p>
+                Zero runtime dependencies. Software a small group can own and shape as they go. Start locally with one
+                Bun command, or deploy a blank page in one click on Railway.
+              </p>
+            </div>
+          </details>
+        </article>
+      </section>
+
+      <!-- ================================================================
+         ACT II — WORKING TOGETHER
+         ================================================================ -->
+      <section class="story-act" aria-labelledby="act-2-heading">
+        <div class="act-heading">
+          <span class="act-kicker">Act II &middot; Working Together</span>
+          <h2 id="act-2-heading">Humans, AI teammates, and real safety rails</h2>
+          <p>
+            Once an app is live with real people and AI agents sharing the same rooms, two questions come immediately:
+            how does the AI join in, and what happens when someone gets it wrong?
+          </p>
+        </div>
+
+        <!-- Chapter 3: Agents -->
+        <article class="chapter" id="film-agents" data-slug="catboat-agents" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-agents.webp"
+              >
+                <source src="catboat-agents.mp4" type="video/mp4" />
+                <track src="captions/catboat-agents.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">03 &middot; 1:03</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>AI as a Teammate</h3>
+              <p class="chapter-quote">
+                &ldquo;Give your AI a seat at the table — not the keys to the building.&rdquo;
+              </p>
+              <p class="chapter-desc">
+                Instead of copying answers out of an external chat box, every CatBoat app includes a built-in MCP door
+                with six simple verbs. Agents read and edit through the same SQL views and rules as humans — and SQL
+                refuses any forbidden action in plain words.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Built-in MCP door</li>
+                <li>6 simple verbs</li>
+                <li>Same SQL views</li>
+                <li>0 custom APIs</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-safety">Next: Safe by Design &rarr;</a>
+                <a href="catboat-agents.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                Most AI tools sit outside your app, pasting answers into a chat box. In CatBoat, an AI agent joins the
+                app as a teammate. Every app has a built-in MCP door, with six simple verbs — read instructions, list
+                docs, read, add, edit, and remove.
+              </p>
+              <p>
+                Here in our café app, Alex runs front of house and Sam runs the kitchen. Their agent opens the menu
+                through its own door and updates the daily special. No custom API, no glue code. The write goes through
+                the same SQL view, and both screens update live.
+              </p>
+              <p>
+                And the rules hold just as tightly. If an agent tries to invite a member, read a private link, or
+                approve a change, SQL refuses it in plain words — and changes nothing. CatBoat MCP. Give your AI a seat
+                at the table — not the keys to the building.
+              </p>
+            </div>
+          </details>
+        </article>
+
+        <!-- Chapter 4: Safety -->
+        <article class="chapter" id="film-safety" data-slug="catboat-safety" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-safety.webp"
+              >
+                <source src="catboat-safety.mp4" type="video/mp4" />
+                <track src="captions/catboat-safety.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">04 &middot; 1:00</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>Safe by Design</h3>
+              <p class="chapter-quote">
+                &ldquo;Tom hits Undo and his row returns cleanly — without ever touching Priya&rsquo;s work.&rdquo;
+              </p>
+              <p class="chapter-desc">
+                Real teams need real guardrails: invite-only links or Google Sign-In with one-click session revocation,
+                private per-member and per-agent undo ledgers, and a transactional Trail showing who changed what and
+                when.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Google Sign-In</li>
+                <li>Per-person Undo</li>
+                <li>Per-agent Undo</li>
+                <li>TRAIL=1 audit</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-spec">Next: The 12-Phase Spec &rarr;</a>
+                <a href="catboat-safety.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                When a whole team — and their AI — share one live app, the first question is simple: what if someone
+                gets it wrong? First, nobody gets in uninvited. Send a personal sign-in link — or turn on Google Sign-In
+                so every invite binds to a real account, with sessions you can revoke in one click.
+              </p>
+              <p>
+                Second, mistakes are painless. CatBoat keeps a private undo ledger for every member — and for every
+                agent. If Tom deletes the wrong row while Priya is editing another, Tom hits Undo and his row returns
+                cleanly — without ever touching Priya&rsquo;s work.
+              </p>
+              <p>
+                And with Trail turned on, every write is logged in the same transaction — showing who changed what,
+                when, and whether it was a person or an agent. CatBoat. Built for real teams — safe by design.
+              </p>
+            </div>
+          </details>
+        </article>
+      </section>
+
+      <!-- ================================================================
+         ACT III — UNDER THE HOOD
+         ================================================================ -->
+      <section class="story-act" aria-labelledby="act-3-heading">
+        <div class="act-heading">
+          <span class="act-kicker">Act III &middot; Under the Hood</span>
+          <h2 id="act-3-heading">Why it works: plain standards combined in a novel loop</h2>
+          <p>
+            Before scaling outward, look closely at the engine itself. Every piece is a standard web or SQL primitive —
+            yet the way the live DOM, Web Components, and WebSockets fit together eliminates an entire layer of
+            framework plumbing.
+          </p>
+        </div>
+
+        <!-- Chapter 5: Spec -->
+        <article class="chapter" id="film-spec" data-slug="catboat-spec" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-spec.webp"
+              >
+                <source src="catboat-spec.mp4" type="video/mp4" />
+                <track src="captions/catboat-spec.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">05 &middot; 2:18</span>
+                <span class="meta-pill featured-pill">Deep dive</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>The Twelve-Phase Spec</h3>
+              <p class="chapter-quote">&ldquo;Standards all the way down — live by design.&rdquo;</p>
+              <p class="chapter-desc">
+                A step-by-step walkthrough of every transform in <code>docs/spec.md</code>:
+                <code>HTMLRewriter</code> SSR turning SQL rows into <code>data-*</code> attributes, transport-blind
+                <code>Thing</code> Web Components, bubbling <code>write</code> &amp; RFC 6902 <code>patch</code> events
+                over one shared <code>/live</code> WebSocket, <code>INSTEAD OF</code> triggers,
+                <code>Bun.hash</code> deltas, surgical in-place DOM patching, one shared <code>MutationObserver</code>,
+                and the six-phase building loop.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Live DOM as state</li>
+                <li>Shadow DOM &amp; ::part()</li>
+                <li>RFC 6902 patch events</li>
+                <li>1 shared /live socket</li>
+                <li>1 MutationObserver</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-compute">Next: Live Compute &rarr;</a>
+                <a href="../spec.md">Read docs/spec.md</a>
+                <a href="catboat-spec.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                CatBoat runs on plain web standards — SQL, HTML, Web Components, and WebSockets — yet combines them in a
+                novel way. Its spec is a twelve-phase loop where the live DOM itself is the state.
+              </p>
+              <p>
+                Open a page, and phases one to four run on the server. A SQL view returns rows for who you are, nested
+                references resolve into JSON with a rev hash, and HTMLRewriter fills each &lt;catboat-doc&gt; directly —
+                turning every field into a data attribute.
+              </p>
+              <p>
+                In phase five, the browser upgrades each element into a standard Web Component. Each Thing renders from
+                its data attributes inside Shadow DOM, styled via CSS parts, placing children in a slot — without ever
+                talking to the server.
+              </p>
+              <p>
+                That decoupling drives phases six and seven. When someone acts, the component fires a bubbling write
+                event — or an RFC 6902 patch event with test preconditions. The enclosing &lt;catboat-doc&gt; catches
+                it, stamps kind, key, and mark, and sends it over one shared WebSocket.
+              </p>
+              <p>
+                In phases eight to ten, the write hits the same SQL view&rsquo;s INSTEAD OF triggers — refusing stale
+                patches in plain words. CatBoat re-queries only views reading changed tables, diffs per-thing hashes,
+                and publishes the delta to each person&rsquo;s topic.
+              </p>
+              <p>
+                Back in the browser, phases eleven and twelve patch the existing DOM node in place — touching only
+                changed data attributes so focus, typing, and scroll stay intact. One shared MutationObserver batches
+                everything into a single microtask render.
+              </p>
+              <p>
+                Even live app building rides this exact loop — six phases for assemblies, isolated trials, preview
+                frames, and human approval, publishing live ES modules through code. CatBoat Spec. Standards all the way
+                down — live by design.
+              </p>
+            </div>
+          </details>
+        </article>
+      </section>
+
+      <!-- ================================================================
+         ACT IV — BEYOND THE FIRST FILE
+         ================================================================ -->
+      <section class="story-act" aria-labelledby="act-4-heading">
+        <div class="act-heading">
+          <span class="act-kicker">Act IV &middot; Beyond the First File</span>
+          <h2 id="act-4-heading">Outside data, bigger teams, and owning production</h2>
+          <p>
+            Small apps grow up. Here is how CatBoat pulls in live data from the outside world, scales from one SQLite
+            file to multi-server Postgres, and ships to production without lock-in.
+          </p>
+        </div>
+
+        <!-- Chapter 6: Compute -->
+        <article class="chapter" id="film-compute" data-slug="catboat-compute" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-compute.webp"
+              >
+                <source src="catboat-compute.mp4" type="video/mp4" />
+                <track src="captions/catboat-compute.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">06 &middot; 0:53</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>Live Outside Data</h3>
+              <p class="chapter-quote">&ldquo;Live outside data, without giving away the keys.&rdquo;</p>
+              <p class="chapter-desc">
+                CatBoat Compute brings clocks, schedules, and external APIs into server-side cells. API keys are sealed
+                to a single host — never exposed to a page, cell, or AI — while formulas recalculate in the same
+                transaction even when no tab is open.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Server sources</li>
+                <li>Host-sealed keys</li>
+                <li>Live formulas</li>
+                <li>Same-write deltas</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-postgres">Next: Grow to Postgres &rarr;</a>
+                <a href="catboat-compute.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                Our shared trip planner had everything we&rsquo;d typed in — but nothing from the outside world. With
+                CatBoat Compute, a server source brings live data in — from a clock, a schedule, or an outside API.
+              </p>
+              <p>
+                If an API needs a key, you enter it once in Credentials. CatBoat seals it to that single host — never to
+                a page, a cell, or an AI.
+              </p>
+              <p>
+                Then formulas turn those live cells into your app&rsquo;s numbers. Change a cost — or wait for the next
+                fetch — and every formula that reads it recalculates in the same write. Live on everyone&rsquo;s screen,
+                even when no tab is open. CatBoat Compute. Live outside data, without giving away the keys.
+              </p>
+            </div>
+          </details>
+        </article>
+
+        <!-- Chapter 7: Postgres -->
+        <article class="chapter" id="film-postgres" data-slug="catboat-postgres" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-postgres.webp"
+              >
+                <source src="catboat-postgres.mp4" type="video/mp4" />
+                <track src="captions/catboat-postgres.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">07 &middot; 0:56</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>Grow to Postgres</h3>
+              <p class="chapter-quote">&ldquo;Start with one file. Grow to a team.&rdquo;</p>
+              <p class="chapter-desc">
+                When a four-person tool becomes a team-wide app, one command migrates tables, files, and sign-in links
+                from SQLite to Postgres — with zero frontend rewrites, zero runtime dependencies via
+                <code>Bun.SQL</code>, <code>LISTEN/NOTIFY</code> sync across servers, and isolated trial schemas.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>Bun.SQL (0 deps)</li>
+                <li>LISTEN / NOTIFY</li>
+                <li>Multi-server live sync</li>
+                <li>Trial schemas</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#film-deploy">Next: Ship &amp; Own It &rarr;</a>
+                <a href="catboat-postgres.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                Our CatBoat app started with four people and a single SQLite file. Six months later, the whole team was
+                using it. We didn&rsquo;t rewrite a line of the frontend. One command moved our tables, our files, and
+                every sign-in link to Postgres. Still zero runtime dependencies — using Bun&rsquo;s built-in SQL driver.
+              </p>
+              <p>
+                Now three servers share one Postgres database. When Alex updates a task on server one, Postgres commits
+                and notifies the others — updating Sam and Priya&rsquo;s screens in place.
+              </p>
+              <p>
+                And AI changes stay just as safe: tested in an isolated trial schema, then rolled live to every server
+                the moment a human clicks Approve. CatBoat on Postgres. Start with one file. Grow to a team.
+              </p>
+            </div>
+          </details>
+        </article>
+
+        <!-- Chapter 8: Deploy -->
+        <article class="chapter" id="film-deploy" data-slug="catboat-deploy" tabindex="-1">
+          <div class="chapter-grid">
+            <div class="video-stage">
+              <video
+                controls
+                preload="metadata"
+                playsinline
+                width="1920"
+                height="1080"
+                poster="posters/catboat-deploy.webp"
+              >
+                <source src="catboat-deploy.mp4" type="video/mp4" />
+                <track src="captions/catboat-deploy.vtt" kind="captions" srclang="en" label="English" />
+              </video>
+            </div>
+            <div class="chapter-body">
+              <div class="chapter-meta">
+                <span class="meta-pill">08 &middot; 0:59</span>
+                <span class="meta-pill watched-pill">&#10003; Watched</span>
+              </div>
+              <h3>Ship &amp; Own the File</h3>
+              <p class="chapter-quote">&ldquo;Ship in minutes. Own the file forever.&rdquo;</p>
+              <p class="chapter-desc">
+                Skip the sprawling build pipeline. Start with one command, ship in one click on Railway or one script on
+                Google Cloud Run with encrypted bucket snapshots and zero-downtime handoff, and keep full sovereignty
+                with <code>VACUUM INTO</code> and <code>blank out</code>.
+              </p>
+              <ul class="topic-list" role="list">
+                <li>bun create blueshed/blank</li>
+                <li>Railway &amp; Cloud Run</li>
+                <li>VACUUM INTO</li>
+                <li>blank out</li>
+              </ul>
+              <div class="chapter-actions">
+                <a href="#story-start">Back to start &uarr;</a>
+                <a href="catboat-deploy.mp4">Open MP4</a>
+              </div>
+            </div>
+          </div>
+          <details class="transcript">
+            <summary>Read verbatim transcript</summary>
+            <div class="transcript-body">
+              <p>
+                AI can build you an app in five minutes — and leave you with a repo, a build pipeline, and a cloud stack
+                to babysit forever. CatBoat starts with one command: bun create blueshed/blank. Zero runtime
+                dependencies, no bundler — just Bun and a single SQLite file. Inside that one file live your tables,
+                your members, and every assembly your team has approved.
+              </p>
+              <p>
+                Ready to share it? Ship in one click on Railway with a persistent volume — or run one script for Google
+                Cloud Run with private bucket snapshots and zero-downtime handoff.
+              </p>
+              <p>
+                Best of all, there&rsquo;s no lock-in. Take a live backup anytime with vacuum into — or lift your code
+                out to plain files with blank out. CatBoat. Ship in minutes. Own the file forever.
+              </p>
+            </div>
+          </details>
+        </article>
+      </section>
+
+      <!-- Closing Epilogue -->
+      <section class="epilogue" aria-labelledby="epilogue-heading">
+        <img src="../artwork/catboat-icon.svg" alt="" width="68" height="68" loading="lazy" />
+        <h2 id="epilogue-heading">Try it on your own machine</h2>
+        <p>Start with an empty page, invite a friend or an AI agent, and shape something small you can keep.</p>
+        <div class="cmd-box">
+          <code id="create-cmd">bun create blueshed/blank my-app</code>
+          <button type="button" class="copy-cmd-btn" id="copy-cmd-btn">Copy</button>
+        </div>
+        <div class="epilogue-links">
+          <a href="https://github.com/blueshed/catboat">github.com/blueshed/catboat</a>
+          <a href="../spec.md">Read the full specification</a>
+          <a href="../guide.md">Read the guide</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>CatBoat Film Series &middot; Eight chapters, zero runtime dependencies.</span>
+      <a href="#story-start">Back to top &uarr;</a>
+    </footer>
+
+    <script type="module">
+      const chapters = Array.from(document.querySelectorAll("article.chapter"));
+      const videos = chapters.map((ch) => ch.querySelector("video"));
+      const navLinks = Array.from(document.querySelectorAll(".story-nav a"));
+      const autoAdvance = document.getElementById("auto-advance");
+      const playStoryBtn = document.getElementById("play-story-btn");
+      const progressEl = document.getElementById("story-progress");
+      const progressLabel = document.getElementById("progress-label");
+      const announcer = document.getElementById("live-announcer");
+      const copyBtn = document.getElementById("copy-cmd-btn");
+      const createCmd = document.getElementById("create-cmd");
+
+      const STORAGE_KEY = "catboat.story.watched.v1";
+      const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      function loadWatched() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return new Set(raw ? JSON.parse(raw) : []);
+        } catch {
+          return new Set();
+        }
+      }
+
+      function saveWatched(set) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
+        } catch {
+          // Ignore storage restrictions (e.g. private mode or file:// policies)
+        }
+      }
+
+      const watched = loadWatched();
+
+      function syncWatchedUI() {
+        chapters.forEach((chapter) => {
+          const slug = chapter.dataset.slug;
+          const done = watched.has(slug);
+          chapter.dataset.watched = String(done);
+          const link = navLinks.find((a) => a.getAttribute("href") === `#${chapter.id}`);
+          if (link) link.dataset.watched = String(done);
+        });
+        progressEl.value = watched.size;
+        progressLabel.textContent = `${watched.size} of ${chapters.length} watched`;
+      }
+
+      function announce(message) {
+        announcer.textContent = "";
+        requestAnimationFrame(() => {
+          announcer.textContent = message;
+        });
+      }
+
+      syncWatchedUI();
+
+      // Keep only one film playing at a time and support seamless chapter-to-chapter auto-advance
+      videos.forEach((video, idx) => {
+        const chapter = chapters[idx];
+        const title = chapter.querySelector("h3")?.textContent ?? `Chapter ${idx + 1}`;
+
+        video.addEventListener("play", () => {
+          chapters.forEach((ch, i) => {
+            ch.dataset.playing = String(i === idx);
+            if (i !== idx && !videos[i].paused) videos[i].pause();
+          });
+        });
+
+        video.addEventListener("pause", () => {
+          if (video.paused && !video.ended) {
+            chapter.dataset.playing = "false";
+          }
+        });
+
+        video.addEventListener("ended", () => {
+          chapter.dataset.playing = "false";
+          watched.add(chapter.dataset.slug);
+          saveWatched(watched);
+          syncWatchedUI();
+
+          const nextChapter = chapters[idx + 1];
+          const nextVideo = videos[idx + 1];
+          if (autoAdvance.checked && nextChapter && nextVideo) {
+            const nextTitle = nextChapter.querySelector("h3")?.textContent ?? `Chapter ${idx + 2}`;
+            announce(`Finished ${title}. Advancing to ${nextTitle}.`);
+            nextChapter.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+            nextVideo.play().catch(() => {
+              nextVideo.focus();
+            });
+          } else {
+            announce(`Finished ${title}. ${watched.size} of ${chapters.length} chapters watched.`);
+          }
+        });
+      });
+
+      // Primary Hero CTA: jump to Chapter 1 and begin the story
+      playStoryBtn.addEventListener("click", () => {
+        const firstChapter = chapters[0];
+        const firstVideo = videos[0];
+        firstChapter.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+        firstVideo.focus({ preventScroll: true });
+        firstVideo.play().catch(() => {});
+      });
+
+      // Copy CLI command button
+      copyBtn.addEventListener("click", async () => {
+        const text = createCmd.textContent.trim();
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = "Copied";
+          announce("Copied bun create command to clipboard.");
+          setTimeout(() => {
+            copyBtn.textContent = "Copy";
+          }, 1800);
+        } catch {
+          copyBtn.textContent = "Select to copy";
+        }
+      });
+
+      // Scrollspy: native CSS scroll-target-group + aria-current sync, with IntersectionObserver fallback
+      if (CSS.supports("scroll-target-group: auto")) {
+        const syncAriaCurrent = () => {
+          const currentLink = document.querySelector(".story-nav a:target-current");
+          navLinks.forEach((link) => {
+            link.setAttribute("aria-current", link === currentLink ? "true" : "false");
+          });
+        };
+        syncAriaCurrent();
+        document.addEventListener("scrollend", syncAriaCurrent);
+      } else {
+        const setActive = (id) => {
+          navLinks.forEach((link) => {
+            const isActive = link.getAttribute("href") === `#${id}`;
+            link.classList.toggle("target-current", isActive);
+            link.setAttribute("aria-current", String(isActive));
+          });
+        };
+        setActive(chapters[0].id);
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                setActive(entry.target.id);
+                break;
+              }
+            }
+          },
+          { rootMargin: "-32% 0px -55% 0px", threshold: 0 },
+        );
+        chapters.forEach((ch) => observer.observe(ch));
+      }
+    </script>
+  </body>
+</html>

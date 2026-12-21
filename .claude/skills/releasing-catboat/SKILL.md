@@ -48,7 +48,7 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 - `package.json`: `"version": "<n>"`.
 - `docs/create.md`: every `v<old>` becomes `v<n>` (three: the pin `catboat#v<n>`, and the checklist's tag and pin).
 - `bun run verify` passes.
-- Commit those three files: `<n>: <what it brings, short>`, and nothing more. Tag it annotated, as the others are:
+- Commit those four files: `<n>: <what it brings, short>`, and nothing more. Tag it annotated, as the others are:
   `git tag -a v<n> -m "<n>"`.
 
 ## 2. Pushed

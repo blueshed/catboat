@@ -62,7 +62,7 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 ## Try it on Railway
 
 The template repo is also a Railway template, published as `blank` at
-[railway.com/deploy/blank-template](https://railway.com/deploy/blank-template), with a **Deploy on Railway** button
+[railway.com/new/template/blank-template?referralCode=trvYvZ](https://railway.com/new/template/blank-template?referralCode=trvYvZ), with a **Deploy on Railway** button
 in the repo's README. The button opens a preconfigured deployment in the visitor's Railway account.
 Railway generates the secrets and gives each new app its own store.
 

@@ -1,0 +1,51 @@
+1
+00:00:00,450 --> 00:00:05,640
+Most AI tools sit outside your app, pasting answers into a chat box.
+
+2
+00:00:06,370 --> 00:00:10,750
+In CatBoat, an AI agent joins the app as a teammate.
+
+3
+00:00:11,350 --> 00:00:16,150
+Every app has a built-in MCP door, with six simple verbs —
+
+4
+00:00:16,580 --> 00:00:21,660
+read instructions, list docs, read, add, edit, and remove.
+
+5
+00:00:22,250 --> 00:00:27,300
+Here in our café app, Alex runs front of house and Sam runs the kitchen.
+
+6
+00:00:27,860 --> 00:00:32,740
+Their agent opens the menu through its own door and updates the daily special.
+
+7
+00:00:33,350 --> 00:00:35,000
+No custom API, no glue code.
+
+8
+00:00:35,020 --> 00:00:40,620
+The write goes through the same SQL view, and both screens update live.
+
+9
+00:00:41,250 --> 00:00:43,100
+And the rules hold just as tightly.
+
+10
+00:00:43,370 --> 00:00:48,000
+If an agent tries to invite a member, read a private link, or approve a change,
+
+11
+00:00:48,020 --> 00:00:52,160
+SQL refuses it in plain words — and changes nothing.
+
+12
+00:00:54,450 --> 00:00:55,700
+CatBoat MCP.
+
+13
+00:00:56,030 --> 00:00:59,480
+Give your AI a seat at the table — not the keys to the building.

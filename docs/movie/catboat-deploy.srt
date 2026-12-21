@@ -1,0 +1,43 @@
+1
+00:00:00,450 --> 00:00:03,200
+AI can build you an app in five minutes —
+
+2
+00:00:03,600 --> 00:00:08,580
+and leave you with a repo, a build pipeline, and a cloud stack to babysit forever.
+
+3
+00:00:09,200 --> 00:00:14,940
+CatBoat starts with one command: bun create blueshed/blank.
+
+4
+00:00:15,700 --> 00:00:21,140
+Zero runtime dependencies, no bundler — just Bun and a single SQLite file.
+
+5
+00:00:21,750 --> 00:00:28,420
+Inside that one file live your tables, your members, and every assembly your team has approved.
+
+6
+00:00:29,050 --> 00:00:33,360
+Ready to share it? Ship in one click on Railway with a persistent volume —
+
+7
+00:00:33,770 --> 00:00:39,960
+or run one script for Google Cloud Run with private bucket snapshots and zero-downtime handoff.
+
+8
+00:00:40,600 --> 00:00:42,200
+Best of all, there’s no lock-in.
+
+9
+00:00:42,650 --> 00:00:49,680
+Take a live backup anytime with vacuum into — or lift your code out to plain files with blank out.
+
+10
+00:00:51,950 --> 00:00:52,550
+CatBoat.
+
+11
+00:00:52,920 --> 00:00:55,250
+Ship in minutes. Own the file forever.
