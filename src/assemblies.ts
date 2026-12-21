@@ -48,6 +48,7 @@ import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
+import { needed } from "./needs.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
@@ -234,6 +235,20 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   step("assemblies use draft, version, tested, and migrations", () => {
     upgradeRetained(db);
   });
+  // a store made before needs were said has a code table whose names can't be one: it is made again, as the tables
+  // say it now, and what it held kept
+  step("an assembly says what it needs", () => {
+    const { sql } = db
+      .query<{ sql: string }, []>(`select sql from sqlite_master where name = 'catboat_assembly_code'`)
+      .get()!;
+    if (sql.includes(".needs.json")) return;
+    dropViews(db);
+    db.run(`alter table catboat_assembly_code rename to catboat_assembly_code_was`);
+    db.run(tables);
+    db.run(`insert into catboat_assembly_code (assembly, name, code, since)
+      select assembly, name, code, since from catboat_assembly_code_was`);
+    db.run(`drop table catboat_assembly_code_was`);
+  });
 
   /** What is live of the assemblies' SQL, run at every start. When `liveMark` is set (to capture `remake.parts` for
    * the trial subprocess), returns a valid view-comment placeholder so `members`'s `remade()` check passes and the
@@ -255,6 +270,17 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
    * start after it; what each table holds before and after; and what it breaks of the web components there: one
    * that doesn't read as a script, imports from one that isn't there or a name it doesn't export, or in a circle. */
   async function tested(on: Database, remake: Remake, assembly: Who): Promise<Outcome> {
+    // what it needs of each member's compute is said as their own writes would be held to it, before anything is run
+    for (const { name, code } of on
+      .query<{ name: string; code: string }, [Who]>(
+        `select name, code from catboat_assembly_code where assembly = ? and name glob '*.needs.json' and code <> ''`,
+      )
+      .all(assembly))
+      try {
+        needed(code);
+      } catch (e) {
+        return { words: `It fails on a copy of the store: ${name}: ${(e as Error).message}`, fails: 1 };
+      }
     const it = copy(on, remake);
     try {
       // valid SQL comment placeholder so `remake.parts()` passes `remade()` while allowing exact replacement in child

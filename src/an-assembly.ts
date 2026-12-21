@@ -50,7 +50,32 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
   )
     .filter(([, them]) => them.length)
     .map(([does, them]) => `${does} ${them.join("; ")}.`)
-    .join(" ");
+    .concat(needs(code))
+    .join(" ")
+    .trim();
+}
+
+/** What its needs files ask of each member's compute, in words: its sources, cells and credentials, each by its name,
+ * those a member may do without said so; or nothing. One that isn't JSON is said by its trial (`src/needs.ts`). */
+function needs(code: Record<string, string>) {
+  const named: Record<"sources" | "cells" | "credentials", string[]> = { sources: [], cells: [], credentials: [] };
+  const say = (to: string[], name: string, need: unknown) =>
+    to.push((need as { optional?: unknown } | null)?.optional === true ? `${name} (optional)` : name);
+  for (const [name, text] of Object.entries(code))
+    if (name.endsWith(".needs.json") && text)
+      try {
+        const { cells = {}, credentials = {} } = JSON.parse(text) as Record<string, Record<string, unknown>>;
+        for (const [cell, need] of Object.entries(cells))
+          if (cell.startsWith("sources/")) say(named.sources, cell.slice("sources/".length), need);
+          else say(named.cells, cell, need);
+        for (const [credential, need] of Object.entries(credentials)) say(named.credentials, credential, need);
+      } catch {
+        // its trial says why it can't be read
+      }
+  const said = Object.entries(named)
+    .filter(([, them]) => them.length)
+    .map(([what, them]) => `${what} ${them.join(", ")}`);
+  return said.length ? `Needs of each member: ${said.join("; ")}.` : "";
 }
 
 const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");

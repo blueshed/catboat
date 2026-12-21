@@ -82,6 +82,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
         .get(),
     ).toEqual({ tested: expect.stringContaining("New tables: tag."), fails: 0 });
     const added = [
+      "an assembly says what it needs",
       "assemblies use draft, version, tested, and migrations",
       "assembly 1: notes.sql (tables)",
       "assembly 3: notes.sql (tables)",
@@ -427,6 +428,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
     expect(steps).toEqual(
       [
         ...before.filter((step) => !step.startsWith("assembly ")),
+        "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
         "catboat's file tables",
@@ -597,6 +599,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     expect(steps).toEqual(
       [
         ...all.filter((step) => !step.startsWith("assembly ")),
+        "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "assembly 1: notes.sql (tables)",
         "assembly 3: notes.sql (tables)",

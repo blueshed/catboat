@@ -9,8 +9,8 @@ import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-/** What an assembly holds: a migration, a web component or a style. */
-const CODE = /\.(sql|js|css)$/;
+/** What an assembly holds: a migration, a web component, a style, or what it needs of each member's compute. */
+const CODE = /\.(sql|js|css|needs\.json)$/;
 /** The file beside them that says where each stands: its names, in their places. */
 const PLACES = "places.json";
 

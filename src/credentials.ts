@@ -50,23 +50,31 @@ const HEADER = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 type Kept = { name: string; host: string; header: string | null; query: string | null; value: string | null };
 
-/** A credential as it is given, or why it can't be: kept, or only tried. A value left out is the one kept by that name
- * (`was`), changed only in where it goes: one sent to another host is given again, so it goes only where it was given
- * for. */
-export function given(name: unknown, said: unknown, was?: (name: string) => Kept | null): Kept {
+/** Where a credential goes, by its name: its host, and a header or a query parameter there; or why it can't go. What a
+ * member gives is held to it, and so is what an assembly says it needs (`src/needs.ts`). */
+export function placed(name: unknown, { host, header, query }: Record<string, unknown>) {
   if (typeof name !== "string" || !NAME.test(name)) throw new Error("a credential's name is letters, digits, - or _");
-  const { host, header, query, value, ...more } = (said ?? {}) as Record<string, unknown>;
-  if (Object.keys(more).length) throw new Error("a credential is { host, header or query, value }");
   if (typeof host !== "string" || !isHost(host)) throw new Error("host is a host's name, as api.example.com");
   if ((header === undefined) === (query === undefined)) throw new Error("a credential goes in a header or a query");
   if (header !== undefined && (typeof header !== "string" || !HEADER.test(header)))
     throw new Error("header is a header's name, as Authorization");
   if (query !== undefined && (typeof query !== "string" || !query)) throw new Error("query is a parameter's name");
-  const place = { name, host, header: header ?? null, query: query ?? null };
+  return { name, host, header: header ?? null, query: query ?? null };
+}
+
+/** A credential as it is given, or why it can't be: kept, or only tried. A value left out is the one kept by that name
+ * (`was`), changed only in where it goes: one sent to another host is given again, so it goes only where it was given
+ * for. */
+export function given(name: unknown, said: unknown, was?: (name: string) => Kept | null): Kept {
+  const { value, ...where } = (said ?? {}) as Record<string, unknown>;
+  if (Object.keys(where).some((k) => !["host", "header", "query"].includes(k)))
+    throw new Error("a credential is { host, header or query, value }");
+  const place = placed(name, where);
   if (value === undefined || value === "") {
-    const kept = was?.(name);
+    const kept = was?.(place.name);
     if (!kept) throw new Error("value is empty: give the credential, as its service gave it");
-    if (kept.host !== host) throw new Error(`${name}'s value was given for ${kept.host}: give it again for ${host}`);
+    if (kept.host !== place.host)
+      throw new Error(`${place.name}'s value was given for ${kept.host}: give it again for ${place.host}`);
     return { ...place, value: kept.value };
   }
   if (typeof value !== "string") throw new Error("value is the credential, in words");

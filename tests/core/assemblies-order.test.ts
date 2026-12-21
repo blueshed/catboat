@@ -365,7 +365,7 @@ test("a store from before assemblies, its document reading its code, is brought 
   w.serve(t, made);
   // its code is named as the library names it now, though the table it came from named nothing (review 019)
   expect(no(() => t.write(1, assembly({ "BAD NAME.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css",
+    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
   );
   // a pre-0.4 store retaining .html or .md leftovers is refused on upgrade (todo 274)
   for (const legacy of ["page.html", "lists.md"]) {
@@ -441,7 +441,7 @@ test("a store as views and drafts kept it is brought forward where SQLite checks
     [],
   );
   expect(no(() => t.write(1, assembly({ "bad.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css",
+    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
   );
   old.close();
 });

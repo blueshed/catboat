@@ -71,7 +71,7 @@ test("an assembly holds its code by name, each named for what it is: a migration
   for (const body of [{}, { code: "x" }, { code: {} }])
     expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
-  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css";
+  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json";
   for (const name of ["Page.css", "page", ".js", "a b.css", "x.json", "page.html", "lists.md"]) {
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(named);
     expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(named);

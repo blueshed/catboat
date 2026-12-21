@@ -84,7 +84,9 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   expect(s.list(1)).toEqual(["code", "members"]);
   void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
-  expect($("#no").textContent).toBe("code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css");
+  expect($("#no").textContent).toBe(
+    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
+  );
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
   await until(() => !$("#start").hidden, "the way in");
   expect($("#start-add").textContent).toBe(`claude mcp add --transport http blank ${door}`);

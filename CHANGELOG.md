@@ -6,6 +6,17 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **An assembly says what it needs of each member's compute (`src/needs.ts`, `src/assemblies.ts`,
+  `src/assemblies.tables.sql`, `src/an-assembly.ts`, `src/sources.ts`, `src/credentials.ts`,
+  `examples/assemblies/carry.ts`, `tests/core/needs.test.ts`, `docs/spec.md`, `docs/guide.md`, `src/assemblies.md`,
+  `compute-todo.jsonl` 62):** a `*.needs.json` file names the cells, sources among them, and credentials it needs, any
+  of them optional, and never a credential's value. Its trial holds each to what a member's own write of it is held
+  to, by the same checks (a source's entry is `sourceOf`, a credential's place is `placed`), before anything runs, and
+  fails on the first that can't be, by its name; a source that fetches with a credential the file doesn't name fails
+  too. The row waiting for approval says them by name, beside what it adds; approved, the file is live as the rest
+  is, and no page is given it. The code table's names let it in, and a store from before is brought forward by a step
+  that makes the table again, its rows kept. The carrier takes it from a folder. Nothing sets the needs up for a
+  member yet: todo 62, now of the phase that tells each member what is live.
 - **The harbour, mended by review 085 (`examples/assemblies/harbour/`, `tests/blank/harbour.test.ts`,
   `feedback/085-e014d4a.md`):** its formulas say what they give before the first fetch, in whole knots, within the
   limit at it, from the hour after this one, and wait for the crew's limits rather than taking 99; the verdict's `go` is

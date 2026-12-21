@@ -72,8 +72,9 @@ const OWN = /^~\/(?!sources(\/|$))(?!(.*\/)?\.\.?(\/|$))[^\s~*{}/]+(\/[^\s~*{}/]
 const fieldsOf = (v: Json) =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : undefined;
 
-/** What an entry says, less the error said beside it, or why it can't run. */
-function read(said: Json): Source | string {
+/** What an entry says, less the error said beside it, or why it can't run. A source an assembly needs is held to it
+ * too (`src/needs.ts`). */
+export function sourceOf(said: Json): Source | string {
   const entry = fieldsOf(said);
   if (!entry) return "a source is { kind: cron, bag, fetch or doc, … }";
   const { kind, into } = entry;
@@ -266,7 +267,7 @@ export function sources(
   function look() {
     const fed = new Set<string>();
     const now = cells.entries().map(([id, entry], i) => {
-      let source = i < MAX_SOURCES ? read(entry) : `at most ${MAX_SOURCES} sources run`;
+      let source = i < MAX_SOURCES ? sourceOf(entry) : `at most ${MAX_SOURCES} sources run`;
       if (typeof source !== "string")
         if (fed.has(source.into)) source = `${source.into} is fed by another source`;
         else fed.add(source.into);

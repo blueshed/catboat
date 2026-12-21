@@ -11,8 +11,8 @@ Before you design an app, or a change to who sees or writes what, call `read_ins
 
 This app is grown from blank by assemblies stored in its database, and you may write one. An assembly holds SQL
 (run-once migrations for tables, indexes and seeds in `*.migration.sql`, views and triggers in `*.sql`, and a
-description of the change for agents in its `instructions` doc), web components (what runs, in js) and, if it needs
-them, styles (how it looks, in css), and nothing else. Write it whole: everything one thing needs, in one call, with
+description of the change for agents in its `instructions` doc), web components (what runs, in js), if it needs
+them, styles (how it looks, in css), and what it needs of each member's compute (in json), and nothing else. Write it whole: everything one thing needs, in one call, with
 what it does in words, and what it makes public, for the person who approves it.
 
 - `code`: the app as it stands, what every page is rendered with: its live SQL, web components and styles, each by its
@@ -25,7 +25,7 @@ what it does in words, and what it makes public, for the person who approves it.
   its names approved since, and `seen`, the version you previewed it on).
 
 A name says what it is: lower-case letters, digits, dots and hyphens, starting with a letter and ending in `.sql`,
-`.js` or `.css`.
+`.js`, `.css` or `.needs.json`.
 
 - `lists.sql`: views and triggers only, run at every start after the app's own SQL and in the order of their names.
   Tables, indexes, `alter table` and DML are refused here — put them in a `*.migration.sql` file. A doc is a view
@@ -55,6 +55,13 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
 - `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`). A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
   (`["z.css", "a.css"]`, beside `code`); replaced, one keeps its place. An
   element's display is its shadow DOM, reached by `::part()`.
+- `harbour.needs.json`: what the assembly needs of each member's compute, as JSON: `{"cells": {…}, "credentials":
+{…}}`. A cell by its name, as `{"json": 18, "shared": ["*"]}` or `{"formula": "{./weather}?.current?.wind"}`, with a
+  `type` where it says one; a source as a cell under `sources/`, its value the source's entry; a credential by its
+  name, as `{"host": "api.example.com", "query": "key"}`, and never its value, which is each member's own. Each may be
+  `"optional": true`. Each is held to what a member's own write of it is, and the trial fails on the first that isn't,
+  by its name. The person approving reads them beside the rest. A member isn't yet asked to set them up from it: the
+  page gives a member the cells it needs, as before (todo 62).
 
 What an agent is told of the app, after this, is its `instructions` doc (`doc_instructions`), each thing's `text`, in
 order, as the member the agent stands for reads it (`select a.who, 'instructions', 'a-word', 'lists',

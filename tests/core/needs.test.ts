@@ -1,0 +1,139 @@
+// What an assembly needs of each member's compute (`src/needs.ts`): a needs file held to what a member's own writes
+// are held to, an assembly whose needs can't be set up failing its trial by their name, one whose can made live with
+// them, and a store from before needs brought forward to let one be said.
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+
+import { assemblies } from "catboat/assemblies";
+import { members } from "catboat/members";
+
+import { needed } from "../../src/needs.ts";
+import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
+
+const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
+const HARBOUR = {
+  cells: {
+    "harbour/max_wind": { json: 18, shared: ["*"], type: "application/json; shows=number" },
+    "harbour/wind": { formula: "{./weather}?.current?.wind_speed_10m" },
+    "harbour/notes": { json: "", optional: true },
+    "sources/harbour-weather": { json: { ...WEATHER, credential: "weather" } },
+  },
+  credentials: {
+    weather: { host: "api.example.com", query: "key" },
+    spare: { host: "x.example.com", header: "X-Key", optional: true },
+  },
+};
+/** Why a needs file can't be, as its trial says it. */
+const why = (said: unknown) => {
+  try {
+    needed(typeof said === "string" ? said : JSON.stringify(said));
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+
+test("a needs file says cells, sources and credentials, each held to what a member's own write of it is", () => {
+  expect(needed(JSON.stringify(HARBOUR))).toEqual(HARBOUR);
+  expect(needed("{}")).toEqual({ cells: {}, credentials: {} });
+  const cell = (need: unknown, name = "harbour/x") => why({ cells: { [name]: need } });
+  const credential = (need: unknown, name = "weather") => why({ credentials: { [name]: need } });
+  const source = (entry: object) => cell({ json: entry }, "sources/s");
+  expect(why("{ nope")).toStartWith("it isn't JSON: ");
+  for (const shape of [[], { cells: [] }, { cells: {}, more: 1 }])
+    expect(why(shape)).toBe('needs are { "cells": { … }, "credentials": { … } }');
+  expect(credential("api.example.com")).toBe("weather: a credential is { host, header or query }");
+  expect(credential({ host: "api.example.com", query: "key", value: "sekrit" })).toBe(
+    "weather: a credential's value is each member's own, given at their page",
+  );
+  expect(credential({ host: "api.example.com", query: "key", path: "/" })).toBe(
+    "weather: a credential is { host, header or query, optional? }",
+  );
+  expect(credential({ host: "api.example.com", query: "key", optional: "yes" })).toBe(
+    "weather: optional is true or false",
+  );
+  expect(credential({ host: "api.example.com" })).toBe("weather: a credential goes in a header or a query");
+  expect(credential({ host: "api.example.com", query: "key" }, "two words")).toBe(
+    "two words: a credential's name is letters, digits, - or _",
+  );
+  for (const name of ["~/x", "a//b", "a/./b", "../a", "a b", "a/{b}"])
+    expect(cell({ json: 1 }, name)).toBe(
+      `${name}: a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot`,
+    );
+  expect(cell(1)).toBe("harbour/x: a cell is { json or formula, type?, shared?, optional? }");
+  expect(cell({ json: 1, at: "now" })).toBe("harbour/x: a cell is { json or formula, type?, shared?, optional? }");
+  expect(cell({ json: 1, formula: "1" })).toBe("harbour/x: a cell is a value (json) or a formula");
+  expect(cell({ type: "text/plain" })).toBe("harbour/x: a cell is a value (json) or a formula");
+  expect(cell({ formula: 2 })).toBe("harbour/x: formula is words, as {~/guests} * 2");
+  expect(cell({ formula: "process.exit(" })).toStartWith("harbour/x: its formula: ");
+  expect(cell({ json: "x".repeat(1 << 20) })).toBe("harbour/x: a value is at most 1 MiB, as JSON");
+  expect(cell({ json: 1, type: "" })).toBe("harbour/x: type is a media type, as text/plain");
+  for (const shared of [[2], ["*", "*"], "*"])
+    expect(cell({ json: 1, shared })).toBe(
+      'harbour/x: shared is ["*"], everyone, or left out: a member is numbered by the store they are in',
+    );
+  expect(cell({ json: 1, optional: 1 })).toBe("harbour/x: optional is true or false");
+  // a source is held to what a member's own source is, and fetches only with a credential the assembly needs
+  expect(cell({ formula: "1" }, "sources/s")).toBe("sources/s: a source is a value, as { kind, …, into }");
+  expect(source({ kind: "fetch", url: "https://a.example.com", every: 1, into: "~/w" })).toBe(
+    "sources/s: every is milliseconds, 1000 (a second) to 86400000 (a day)",
+  );
+  expect(source({ ...WEATHER, credential: "weather" })).toBe(
+    "sources/s: it fetches with weather, which isn't needed: say it under credentials",
+  );
+  expect(why({ cells: { "sources/a": { json: WEATHER }, "sources/b": { json: WEATHER } } })).toBe(
+    "sources/b: ~/harbour/weather is fed by another source",
+  );
+  const many = Object.fromEntries(
+    Array.from({ length: 21 }, (_, i) => [`sources/s${i}`, { json: { kind: "cron", every: 60_000, into: `~/t${i}` } }]),
+  );
+  expect(why({ cells: many })).toBe("sources/s20: at most 20 sources run");
+});
+
+test("an assembly whose needs can't be set up fails its trial by their name; one whose can is made live with them", async () => {
+  const { db, s, last, settled, read } = makeAssemblyStore();
+  s.write(1, assembly({ "harbour.needs.json": JSON.stringify({ cells: { "harbour/x": { formula: "1 +" } } }) }));
+  await settled();
+  expect(last().tested).toStartWith("It fails on a copy of the store: harbour.needs.json: harbour/x: its formula: ");
+  expect(last().fails).toBe(1);
+  s.write(1, edit(last().key, null));
+  s.write(1, assembly({ "harbour.needs.json": JSON.stringify(HARBOUR) }));
+  await settled();
+  expect(last().fails).toBe(0);
+  s.write(1, edit(last().key, approve(last().draft, last().version)));
+  expect(db.query(`select name from catboat_assembly_live`).all()).toEqual([{ name: "harbour.needs.json" }]);
+  // a page is given its code, and no needs file is any of it
+  expect(read(1, "code").filter((t) => t.key === "harbour.needs.json")).toEqual([]);
+});
+
+test("a store from before needs is brought forward: its code kept, and a needs file let in", () => {
+  const db = new Database(":memory:");
+  db.run(`pragma foreign_keys = on`);
+  const start = () => members(db, assemblies(db, "").sql, { root: "foo" });
+  start();
+  db.run(`insert into catboat_assembly (says, by) values ('kept', 1)`);
+  db.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'kept.css', 'p {}')`);
+  // the code table as it was made before needs were said, and the step not yet run
+  db.run(`pragma foreign_keys = off`);
+  db.run(`create table was as select * from catboat_assembly_code; drop table catboat_assembly_code`);
+  db.run(`create table catboat_assembly_code (assembly integer not null references catboat_assembly on delete cascade,
+    name constraint "code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css" check (
+      name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
+      and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql')),
+    code text not null default '', since integer, primary key (assembly, name));
+    insert into catboat_assembly_code select * from was; drop table was;
+    delete from catboat_forward where name = 'an assembly says what it needs'`);
+  db.run(`pragma foreign_keys = on`);
+  const add = () => db.run(`insert into catboat_assembly_code (assembly, name) values (1, 'kept.needs.json')`);
+  expect(add).toThrow("code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css");
+  start();
+  add();
+  expect(db.query(`select name, code from catboat_assembly_code order by name`).all()).toEqual([
+    { name: "kept.css", code: "p {}" },
+    { name: "kept.needs.json", code: "" },
+  ]);
+  expect(db.query(`select 1 from catboat_forward where name = 'an assembly says what it needs'`).get()).toEqual({
+    1: 1,
+  });
+  db.close();
+});

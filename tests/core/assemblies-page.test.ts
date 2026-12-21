@@ -492,6 +492,31 @@ test("the Agent panel: offered while there is a trial ID, which its words and it
   row.hide();
 });
 
+test("a row says what the assembly needs of each member: its sources, cells and credentials, by name", async () => {
+  const needs = {
+    cells: {
+      "sources/harbour-weather": { json: {} },
+      "harbour/max_wind": { json: 18 },
+      "harbour/notes": { json: "", optional: true },
+    },
+    credentials: { weather: { host: "api.example.com", query: "key" } },
+  };
+  const code = { "harbour.needs.json": JSON.stringify(needs), "broken.needs.json": "{ nope", "harbour.css": "p {}" };
+  document.body.innerHTML = `<an-assembly key="7" data-says="A harbour." data-draft="1" data-against="0" data-version="0"
+    data-tested="It runs." data-fails="0"></an-assembly>`;
+  const row = document.querySelector<HTMLElement>("an-assembly")!;
+  row.dataset.code = JSON.stringify(code);
+  await drawn();
+  // one that can't be read says nothing here: its trial says why
+  expect(part(row, "account").textContent).toBe(
+    "Adds harbour.needs.json; broken.needs.json; harbour.css. Needs of each member: sources harbour-weather; " +
+      "cells harbour/max_wind, harbour/notes (optional); credentials weather.",
+  );
+  row.dataset.code = JSON.stringify({ "harbour.css": "p {}" });
+  await drawn();
+  expect(part(row, "account").textContent).toBe("Adds harbour.css.");
+});
+
 test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
   document.body.innerHTML = `<an-assembly key="6" data-says="A desk." data-draft="2" data-against="1" data-version="3"
     data-tested="It runs." data-fails="0" data-changed="home-page.js, old.css" data-replaces='{"home-page.js":"Workings.","old.css":""}'

@@ -521,6 +521,14 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `a-component` (run once, with `catboat` in reach: all of `catboat/thing`), `a-style`; and the database's tables,
   as SQLite keeps them (`a-table`), for whoever writes the next assembly; and, for a day after, the last assembly
   approved (`a-change`), whose `says` a page shows as a notice, once in a browser (which stores what it was shown in its storage).
+- **An assembly says what it needs of each member's compute** in a file of its own (`harbour.needs.json`,
+  `src/needs.ts`): the cells, sources among them, and credentials, each by its name, any `optional`. Its trial holds
+  each to what the member's own write of it is held to (a cell's name and value or formula, the formula read as shinko
+  reads it, a source's entry as `src/sources.ts` reads one, a credential's host and header or query, never its value)
+  before anything runs, and fails on the first that isn't, by its name. The row in `assemblies` says them, by name, under
+  what it adds; approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
+  none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
+  Setting the needs up, member by member, is todo 62; a page gives what it needs meanwhile.
 - **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
   `doc_code`'s `sort`, so a doc asked for many pages at once is in that order too, and a sort order change updates the
   doc's `rev`. A style's sheet is rendered inside its `a-style`, so the sheets stand in the doc's order however its
