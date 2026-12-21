@@ -14,7 +14,7 @@ import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
 import { blank, defaultDir } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
-import { browser, enter, leave, loaded, part, sockets, type, until } from "../dom.ts";
+import { browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -151,7 +151,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   await until(() => part($("an-assembly"), "tested").textContent, "tested on page");
   // tried, it is a copy's: what the frame asks goes on the page's socket, and what comes back is the frame's
   const tried: Record<string, unknown>[] = [];
-  const hear = (e: Event) => tried.push((e as CustomEvent).detail);
+  const hear = (e: Event) => tried.push(...spread((e as CustomEvent).detail));
   addEventListener("try", hear);
   expect(await $<CatboatDoc>("#assemblies").say({ try: 1, open: "code" })).toBe(true);
   await until(() => tried.length > 1, "the copy's code");
@@ -546,7 +546,7 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
 
   // tried, and a leaflet put in the copy: its frame reads it by its pass, and nobody else does
   const heard: Record<string, any>[] = [];
-  const hear = (e: Event) => heard.push((e as CustomEvent).detail);
+  const hear = (e: Event) => heard.push(...spread((e as CustomEvent).detail));
   addEventListener("try", hear);
   const say = (m: object) => $<CatboatDoc>("#assemblies").say({ try: key, ...m });
   await say({ open: "library" });

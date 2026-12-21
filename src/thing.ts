@@ -69,8 +69,9 @@ export type EditOptions = {
 /** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display` (todo 281). */
 const HIDDEN = `<style>[hidden]{display:none!important}</style>`;
 
-/** Shared state across module instances (e.g. bundled shell + `/_catboat/thing.js`) so every connected `Thing` in a
- * window shares ONE `MutationObserver` and ONE microtask batch flusher (todos 248, 251). */
+/** Shared state across module instances (a page that bundles its own beside `/_catboat/thing.js`, as an example's
+ * page may) so every connected `Thing` in a window shares ONE `MutationObserver` and ONE microtask batch flusher
+ * (todos 248, 251). */
 type ThingState = {
   dirty: Set<Thing>;
   scheduled: boolean;

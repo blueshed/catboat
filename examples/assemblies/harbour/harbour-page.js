@@ -4,6 +4,9 @@
 // the formulas over them), which each member sets up in Needs; the page draws what their cells say, kept up as they
 // change, and, while some aren't set up, says so and opens Needs. Whether I am aboard is the `crew` doc's; the most wind
 // I will sail in is my `harbour/max_wind`, shared with everyone.
+// the panels it opens, Compute and Needs: the page's own, which loads each when first opened, are these same ones
+import "catboat/the-cells";
+import "catboat/the-needs";
 import { define } from "catboat/thing";
 
 import "./harbour-art.js";
@@ -18,6 +21,7 @@ const group = ({ what, need }) =>
   what === "source" ? "source" : need.shared ? "shared" : need.formula ? "formula" : "kept";
 const GROUPS = [
   ["source", "Sources: what the server runs for you, page open or not"],
+  ["theirs", "From the crew: a cell of yours reading one of theirs, which the server runs for them"],
   ["shared", "Yours, shared with everyone"],
   ["formula", "Formulas: each worked out again when what it reads changes"],
   ["kept", "Kept by the bag"],
@@ -163,21 +167,27 @@ define(
           const body = document.createElement("tbody");
           body.innerHTML = `<tr class="group"><th colspan="3"></th></tr>`;
           body.querySelector("th").textContent = title;
-          for (const { key, met, need } of asked.filter((n) => group(n) === kind)) {
-            // a source read from another member's is the cell it feeds, reading theirs
-            const c = cell(key) ?? (kind === "source" && met === "true" ? cell(need.json.into.slice(2)) : undefined);
+          for (const n of asked) {
+            // a source used from another member's is no source of mine: it is the cell it feeds, reading theirs
+            const used = group(n) === "source" && n.met === "true" && !cell(n.key);
+            if ((used ? "theirs" : group(n)) !== kind) continue;
+            const key = used ? n.need.json.into.slice(2) : n.key;
+            const c = cell(key);
+            const whose = crew.find((m) => m.id === Number(/^\{\/(\d+)\//.exec(c?.formula ?? "")?.[1]))?.name;
+            const is = kind === "source" || !c ? "" : used ? (whose ? `${whose}'s` : "") : short(value(c));
             const tr = document.createElement("tr");
             tr.innerHTML = '<th></th><td><code></code></td><td class="is"></td>';
             tr.querySelector("th").textContent = key;
             tr.querySelector("code").textContent = !c
               ? "not set up"
               : (c.formula ?? (kind === "source" ? short(value(c)) : "a value"));
-            tr.querySelector(".is").textContent = c?.error ? c.error : kind === "source" || !c ? "" : short(value(c));
+            tr.querySelector(".is").textContent = c?.error || is;
             if (c?.error) tr.classList.add("error");
             if (!c) tr.classList.add("unset");
             body.append(tr);
           }
-          $("rows").append(body);
+          // a part with none, none read from the crew, is left out
+          if (body.children.length > 1) $("rows").append(body);
         }
       };
       /** The wind heard (the bag's readings, ten minutes apart) to the left of now, and from it, the forecast to its

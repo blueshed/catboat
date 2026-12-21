@@ -1,4 +1,4 @@
-// Copied from blueshed/shinko src/formula.ts at 915f4fd (v0.13.0 and after), its imports given .ts for catboat's bundler; keep in step by hand
+// Brought from blueshed/shinko src/formula.ts at 915f4fd by `bun run shinko` (tests/shinko/bring.ts): change it there
 /**
  * Shinko formulas: a small expression language, and nothing else.
  *

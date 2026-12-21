@@ -4,34 +4,44 @@
 // places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
 // and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), their
 // credentials, for their fetch sources (`the-credentials`), and what the app needs of them (`the-needs`), open from the
-// avatar's panel, each by its icon and name; a credential the app needs is asked for in Credentials, filled in.
-import "catboat/doc";
-import { notice, say } from "catboat/said";
-import "catboat/code";
-import "catboat/an-assembly";
-import "catboat/a-write";
-// who's in, and the rows an app's page has of them, as lists' are
-import "catboat/the-members";
-import "catboat/the-undo";
-import "catboat/the-credentials";
-import "catboat/the-cells";
+// avatar's panel, each by its icon and name, its code loaded the first time it is opened; a credential the app needs
+// is asked for in Credentials, filled in.
+import type * as Said from "catboat/said";
 import type { TheCredentials } from "catboat/the-credentials";
 import type { CredentialAsked } from "catboat/the-needs";
-import "catboat/the-needs";
-import { CREDENTIAL, FORMULA, icon, NEEDS } from "catboat/thing";
+import type * as Things from "catboat/thing";
+
+/** One of catboat's modules, from `/_catboat/`, where the page's import map sends an app's code that imports it, so a
+ * window holds one of each. (One named in an import here would be bundled into the page, a copy of its own.) */
+const load = (name: string): Promise<unknown> => import(new URL(`/_catboat/${name}.js`, location.origin).href);
+
+const [said, things] = (await Promise.all([
+  load("said"),
+  load("thing"),
+  ...["doc", "code", "an-assembly", "a-write", "the-members", "the-undo"].map(load),
+])) as [typeof Said, typeof Things];
+const { notice, say } = said;
+const { CREDENTIAL, FORMULA, icon, NEEDS } = things;
 
 const $ = (id: string) => document.getElementById(id)!;
 
-for (const [button, panel, drawn] of [
-  ["compute-btn", "cells", FORMULA],
-  ["credentials-btn", "credentials", CREDENTIAL],
-  ["needs-btn", "needs", NEEDS],
+/** A panel, its code loaded the first time it is asked for. */
+const panel = async <T = HTMLElement & { show(): void }>(id: string, name: string) => (await load(name), $(id) as T);
+
+for (const [button, id, name, drawn] of [
+  ["compute-btn", "cells", "the-cells", FORMULA],
+  ["credentials-btn", "credentials", "the-credentials", CREDENTIAL],
+  ["needs-btn", "needs", "the-needs", NEEDS],
 ] as const) {
   $(button).insertAdjacentHTML("afterbegin", icon(drawn, "icon"));
-  $(button).addEventListener("click", () => ($(panel) as HTMLElement & { show(): void }).show());
+  $(button).addEventListener("click", () => void panel(id, name).then((p) => p.show()));
 }
-$("needs").addEventListener("credential", (e) =>
-  ($("credentials") as TheCredentials).give((e as CustomEvent<CredentialAsked>).detail),
+$("needs").addEventListener(
+  "credential",
+  (e) =>
+    void panel<TheCredentials>("credentials", "the-credentials").then((c) =>
+      c.give((e as CustomEvent<CredentialAsked>).detail),
+    ),
 );
 
 // the button says how many assemblies wait; with none, it isn't there

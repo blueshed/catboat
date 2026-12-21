@@ -76,6 +76,8 @@ export class TheCredentials extends HTMLElement {
   #asked?: { name: string; said: HTMLElement };
   /** Whether the giving dialog changes one kept, or adds one. */
   #changing = false;
+  /** Whether the giving dialog gives one the app needs: of a name kept already, the one kept is changed. */
+  #needed = false;
 
   constructor() {
     super();
@@ -131,6 +133,7 @@ export class TheCredentials extends HTMLElement {
     const name = $<HTMLInputElement>("name");
     const value = $<HTMLInputElement>("value");
     this.#changing = !!kept;
+    this.#needed = !!asked;
     name.readOnly = !!said;
     value.required = !kept;
     value.placeholder = kept ? "kept: type a new one to replace it" : "";
@@ -140,7 +143,12 @@ export class TheCredentials extends HTMLElement {
       $<HTMLSelectElement>("where").value = said.header == null ? "query" : "header";
       $<HTMLInputElement>("place").value = said.header ?? said.query ?? "";
     }
-    say($("giving-said"), "");
+    // one the app needs, of a name kept for another host or another place, changes the one kept: its value typed again
+    const was = asked && this.#kept.get(asked.name);
+    say(
+      $("giving-said"),
+      was ? `You keep ${was.name} for ${was.host}: saved, it goes to ${asked.host} as the app says.` : "",
+    );
     $<HTMLDialogElement>("giving").showModal();
     (said ? value : name).focus();
   }
@@ -238,8 +246,8 @@ export class TheCredentials extends HTMLElement {
     const name = this.#$<HTMLInputElement>("name").value.trim();
     const check = at ? { check: at.value.trim() || `https://${this.#$<HTMLInputElement>("host").value.trim()}/` } : {};
     // added or changed as the dialog was opened, never by what the list holds: one added with a name taken is
-    // refused, and says so
-    const kept = this.#changing;
+    // refused, and says so; one the app needs, of a name kept, changes the one kept
+    const kept = this.#changing || (this.#needed && this.#kept.has(name));
     const fields = { ...this.#given(), ...check };
     if (at) say(said, "Trying…");
     const no = kept

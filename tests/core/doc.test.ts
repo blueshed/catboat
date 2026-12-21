@@ -210,6 +210,41 @@ test("doc.say sends a custom message on the shared page socket", async () => {
   }
 });
 
+test("a doc asked for afresh waits for its whole: a thing told before it was meant for one of that name open before", async () => {
+  // the page has the list open; another of its docs asks for it too, and a change to the list, said to the page's
+  // first, comes before the second's whole
+  const doc = document.createElement("catboat-doc") as CatboatDoc;
+  doc.id = "again";
+  doc.setAttribute("doc", "list/1");
+  document.body.append(doc);
+  try {
+    await doc.open(); // asked for, as the page's socket is in
+    doc.hear({ kind: "an-item", key: 99, fields: { text: "told before" } } as never);
+    expect(things("#again")).toEqual([]);
+    await until(() => things("#again").length > 0, "the whole");
+    expect(things("#again")).toEqual(things("#list"));
+    // whole, what it is told goes in
+    doc.hear({ kind: "an-item", key: 99, fields: { text: "told after" } } as never);
+    expect(things("#again").at(-1)).toBe("an-item:told after");
+  } finally {
+    doc.remove();
+  }
+});
+
+test("a guest page told its code pass keeps it, for its code's addresses, and says so", () => {
+  let told = 0;
+  const hear = () => told++;
+  addEventListener("code-pass", hear);
+  try {
+    const ws = sockets.at(-1)!;
+    ws.onmessage!.call(ws, new MessageEvent("message", { data: JSON.stringify({ codePass: "a-pass" }) }));
+    expect([document.documentElement.dataset.codePass, told]).toEqual(["a-pass", 1]);
+  } finally {
+    removeEventListener("code-pass", hear);
+    delete document.documentElement.dataset.codePass;
+  }
+});
+
 test("a socket lost is opened again, and every document with it", async () => {
   const lost = sockets.at(-1)!;
   const food = $("#lists > a-list");

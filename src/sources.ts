@@ -22,6 +22,15 @@
 //   { kind: "doc", doc: "list/1", into: "~/list" }     the doc's things as the member's agent reads it, through its
 //                                                       own view, so no link; again each time a write changes how it
 //                                                       reads
+//   { kind: "post", url, from: "~/ask", into: "~/answer", credential: "anthropic",
+//     headers: { "anthropic-version": "2026-10-21" } }
+//                                                       `from`'s value, as JSON, posted to `url` with the member's
+//                                                       credential, each time it changes, and what is answered (JSON,
+//                                                       or its text) into `into`: as a service is asked, Claude's
+//                                                       Messages API among them. What it costs is bounded: a post at
+//                                                       most once a minute (the latest change sent when the minute is
+//                                                       up) and 100 a day; a server started again posts nothing until
+//                                                       `from` changes again, where it had answered
 //
 // `into` is the member's own (`~/…`), not under `~/sources`, and fed by one source; `from` is any path they can read.
 // Each sets `into` with the type of what it holds (`text/plain` for the time and a fetch's words, `application/json`
@@ -36,6 +45,12 @@ export const MAX_SOURCES = 20;
 const SECOND = 1000;
 const DAY = 86_400_000;
 const MAX_KEEP = 500;
+/** A post's bounds: the least time between two, and the most in a day. */
+export const POST_GAP = 60_000;
+export const POSTS_A_DAY = 100;
+const MAX_HEADERS = 8;
+/** Headers a post doesn't say: what the server says itself of what it sends, and to whom. */
+const SENT_BY_SERVER = /^(host|content-type|content-length|cookie|connection|transfer-encoding)$/i;
 
 /** What tells the time, and waits: the platform's, or a test's, which moves time itself. */
 export type Timers = { now: () => Date; after: (ms: number, run: () => void) => () => void };
@@ -57,13 +72,24 @@ type Cron = { kind: "cron"; every?: number; at?: string; into: string };
 type Bag = { kind: "bag"; from: string; into: string; keep: number };
 type Fetch = { kind: "fetch"; url: string; every?: number; at?: string; into: string; credential?: string };
 type Doc = { kind: "doc"; doc: string; into: string };
-type Source = Cron | Bag | Fetch | Doc;
+type Post = {
+  kind: "post";
+  url: string;
+  from: string;
+  into: string;
+  credential: string;
+  headers?: Record<string, string>;
+};
+type Source = Cron | Bag | Fetch | Doc | Post;
 
 /** What a doc source reads, as the member: a doc's things, through its own view. */
 export type Docs = { read: (doc: string) => Json };
 
-/** What a fetch source asks the server for: what `url` answers, fetched with the member's credential if named. */
-export type Web = (url: string, credential?: string) => Promise<Json>;
+/** What is posted: a body, as JSON text, and the headers said beside it. */
+export type Sent = { body: string; headers?: Record<string, string> };
+/** What a fetch or a post asks the server for: what `url` answers, fetched, or posted `sent`, with the member's
+ * credential if named. */
+export type Web = (url: string, credential?: string, sent?: Sent) => Promise<Json>;
 
 /** A path of one's own, as a cell's name is (`src/compute.sql`): words, no ~, *, { or }, no part empty or a dot, and
  * not under `sources`. */
@@ -77,7 +103,7 @@ const fieldsOf = (v: Json) =>
  * too (`src/needs.ts`). */
 export function sourceOf(said: Json): Source | string {
   const entry = fieldsOf(said);
-  if (!entry) return "a source is { kind: cron, bag, fetch or doc, … }";
+  if (!entry) return "a source is { kind: cron, bag, fetch, doc or post, … }";
   const { kind, into } = entry;
   if (typeof into !== "string" || !OWN.test(into)) return "into is a path of your own, ~/…, not under ~/sources";
   if (kind === "cron" || kind === "fetch") {
@@ -104,15 +130,43 @@ export function sourceOf(said: Json): Source | string {
     if (credential !== undefined && typeof credential !== "string") return "credential is a credential's name";
     return entry as Fetch;
   }
+  /** Why `from` can't be read, said as `own` where it is `into`, or below or above it. */
+  const fromOf = (from: Json, own: string) =>
+    typeof from !== "string" || !/^(~|\/(\d+|\*))\/[^\s]+$/.test(from)
+      ? "from is a path, as ~/now or /2/guests"
+      : from === into || from.startsWith(`${into}/`) || into.startsWith(`${from}/`)
+        ? own
+        : undefined;
   if (kind === "bag") {
     const { from, keep } = entry;
     if (Object.keys(entry).length !== 4) return "a bag is { kind, from, into, keep }";
-    if (typeof from !== "string" || !/^(~|\/(\d+|\*))\/[^\s]+$/.test(from))
-      return "from is a path, as ~/now or /2/guests";
+    const why = fromOf(from, "a bag keeps what another cell was, not its own into");
+    if (why) return why;
     if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return "keep is 1 to 500";
-    if (from === into || from.startsWith(`${into}/`) || into.startsWith(`${from}/`))
-      return "a bag keeps what another cell was, not its own into";
     return entry as Bag;
+  }
+  if (kind === "post") {
+    const { url, from, credential, headers } = entry;
+    if (Object.keys(entry).length !== (headers === undefined ? 5 : 6))
+      return "a post is { kind, url, from, into, credential, headers? }";
+    if (typeof url !== "string" || URL.parse(url)?.protocol !== "https:") return "url is an https address";
+    if (typeof credential !== "string") return "credential is a credential's name: a post asks as you";
+    if (headers !== undefined) {
+      const said = fieldsOf(headers);
+      if (
+        !said ||
+        Object.keys(said).length > MAX_HEADERS ||
+        !Object.entries(said).every(
+          ([name, value]) =>
+            /^[A-Za-z0-9-]{1,64}$/.test(name) &&
+            !SENT_BY_SERVER.test(name) &&
+            typeof value === "string" &&
+            /^[\x20-\x7e]{0,200}$/.test(value),
+        )
+      )
+        return `headers are at most ${MAX_HEADERS} names and their words, as { "anthropic-version": "2026-10-21" }, none of host, content-type, content-length, cookie, connection or transfer-encoding`;
+    }
+    return fromOf(from, "a post sends another cell, not its own into") ?? (entry as Post);
   }
   if (kind === "doc") {
     if (Object.keys(entry).length !== 3 || typeof entry.doc !== "string") return "a doc source is { kind, doc, into }";
@@ -120,7 +174,7 @@ export function sourceOf(said: Json): Source | string {
     if (/^cells(\/|$)/.test(entry.doc)) return "a doc source reads a doc of the app's: a formula reads cells";
     return entry as Doc;
   }
-  return 'kind is "cron", "bag", "fetch" or "doc"';
+  return 'kind is "cron", "bag", "fetch", "doc" or "post"';
 }
 
 /** Who sets a cell: the source by its id, as its entry said it (JSON text), and how many sets of sources, each heard
@@ -182,10 +236,13 @@ export function sources(
     const repeat = ({ every, at }: { every?: number; at?: string }, work: () => Promise<unknown>, wait0?: number) => {
       const when = at === undefined ? undefined : schedule(at);
       const wait = () => (when ? next(when, timers.now()).getTime() - timers.now().getTime() : every!);
-      const run = () => void work().then(() => live && stops.push(timers.after(wait(), run)));
-      if (when) stops.push(timers.after(wait(), run));
+      // one wait at a time, and the one to cancel the last
+      let cancel = () => undefined as unknown;
+      stops.push(() => cancel());
+      const run = () => void work().then(() => live && (cancel = timers.after(wait(), run)));
+      if (when) cancel = timers.after(wait(), run);
       else if (wait0 === undefined) run();
-      else stops.push(timers.after(wait0, run));
+      else cancel = timers.after(wait0, run);
     };
     /** What a source sets, while it is still the one said, heard `depth` sets of sources after what began it: past the
      * deepest, it feeds itself and stops, and says so. */
@@ -218,6 +275,49 @@ export function sources(
             .catch(fails),
         left > 0 ? left : undefined,
       );
+    } else if (source.kind === "post") {
+      if (!web) throw new Error("this server posts nothing");
+      const { url, from, into, credential, headers } = source;
+      // started again as it was, what `from` holds was answered, where its answer is still in `into`, set by no one
+      // since: it is sent again only once it changes
+      let sent = starting && cells.since(id, into) !== undefined ? JSON.stringify(cells.get(from)) : undefined;
+      let last = -Infinity;
+      let day = { from: -Infinity, posts: 0 };
+      let posting = false;
+      let waiting: (() => unknown) | undefined;
+      stops.push(() => waiting?.());
+      const wait = (ms: number) => {
+        waiting = timers.after(ms, () => {
+          waiting = undefined;
+          due();
+        });
+      };
+      /** `from`'s value posted, where it has changed since it was last sent, as soon as the bounds let it. */
+      const due = (depth = 0) => {
+        const value = cells.get(from);
+        const body = JSON.stringify(value);
+        if (posting || waiting || value === undefined || body === sent) return;
+        const now = timers.now().getTime();
+        if (now - day.from >= DAY) day = { from: now, posts: 0 };
+        if (day.posts >= POSTS_A_DAY) {
+          says(`it posted ${POSTS_A_DAY} times today: it posts again a day after the first of them`);
+          return wait(day.from + DAY - now);
+        }
+        if (now - last < POST_GAP) return wait(last + POST_GAP - now);
+        posting = true;
+        sent = body;
+        last = now;
+        day.posts++;
+        void web(url, credential, { body, ...(headers && { headers }) })
+          .then((answer) => set(into, answer, typeof answer === "string" ? TEXT : JSON_, depth))
+          .catch(fails)
+          .finally(() => {
+            posting = false;
+            if (live) due();
+          });
+      };
+      due();
+      stops.push(cells.heard(due));
     } else if (source.kind === "doc") {
       if (!docs) throw new Error("this server reads no docs");
       // what it has written is moved on once the write is kept: one refused is written again at the next commit

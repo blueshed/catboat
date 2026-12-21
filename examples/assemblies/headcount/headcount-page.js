@@ -2,6 +2,8 @@
 // each member's own to say. Nothing of it is SQL: it is the member's cells, read and written as the `cells` doc
 // (`catboat/compute`), kept up as it changes, the socket lost and back included. The cells are `headcount.needs.json`'s,
 // set up by each member in Needs; until they are, the page says so, and opens Needs.
+// the panel it opens, Needs: the page's own, which loads it when first opened, is this same one
+import "catboat/the-needs";
 import { define } from "catboat/thing";
 const HTML = `<main class="headcount">
 <catboat-doc id="mine" doc="cells" hidden></catboat-doc>

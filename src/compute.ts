@@ -16,7 +16,7 @@ import rules from "./compute.sql" with { type: "text" };
 import { credentials, credentialTables, given, NET, type Net } from "./credentials.ts";
 import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
-import { check, FormulaError, type Json, refs, run } from "./shinko/formula.ts";
+import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { type Touched, touched } from "./touched.ts";
@@ -63,6 +63,21 @@ type Row = { member: number; path: string; value: string | null; formula: string
 
 /** The most formulas one write works out before it is refused. */
 const MOST = 10_000;
+
+/** An ISO time that says its zone, or a day alone (which is a day in UTC): read the same on any server. */
+const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+/** What a formula may call beside shinko's language: `time(at)`, a time a cron wrote, as milliseconds since 1970, so
+ * a deadline or an age is worked out. A time with no zone would be the server's own, which a formula never reads. */
+const FUNCTIONS: Record<string, HostFunction> = {
+  time: ([at]) => {
+    const ms = typeof at === "string" && ISO.test(at) ? Date.parse(at) : Number.NaN;
+    if (Number.isNaN(ms))
+      throw new Error(
+        `time reads an ISO time that says its zone, as 2026-12-21T09:00:00Z, or a day, not ${JSON.stringify(at)}`,
+      );
+    return ms;
+  },
+};
 
 /** Where a reference written in a formula at `at`, a cell of `owner`'s, points: a member's cell (`member` "*" for
  * everyone's), or nowhere. */
@@ -199,8 +214,9 @@ export function lookup(db: Database, owner: number, at: string, ref: string, kep
  * references are kept as it is written (`catboat_cell_input`), so what reads a cell is found by it. Those reached are
  * worked out once each, in the order they read each other, each where it was written or what it reads changed; ones
  * that read each other round about aren't worked out, keep their values and say so. A formula that can't be read is
- * refused, and the write with it; one that fails as it runs keeps its last value and says why (`error`). */
-export function settle(db: Database) {
+ * refused, and the write with it; one that fails as it runs keeps its last value and says why (`error`). Settled
+ * after the app's own SQL (`said`), which no member's write can be refused for, one that can't be read says why too. */
+export function settle(db: Database, said = false) {
   const taken = db.query<{ member: number; path: string }, []>(`delete from catboat_cell_dirty returning member, path`);
   const cell = db.query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`);
   // what reads a cell reads it, a cell above it or one below it: each found by its path, in order (a path below
@@ -226,6 +242,8 @@ export function settle(db: Database) {
   /** Everyone's at a path, read once a round for the formulas that read it. A formula is worked out after all it reads
    * (what reads a cell is found as a path reads it: there, below it and above it), so none it reads is put after. */
   const kept = new Map<string, Everyone>();
+  /** What can't be read, settled after the app's own SQL: why, by member/path. */
+  const unread = new Map<string, string>();
   let work = 0;
   for (;;) {
     const changed = taken.all().filter(({ member, path }) => !ours.has(`${member}/${path}`));
@@ -240,7 +258,9 @@ export function settle(db: Database) {
       try {
         check(absolute(row.formula, member));
       } catch (e) {
-        throw new No(`${path}: ${(e as Error).message}`);
+        if (!said) throw new No(`${path}: ${(e as Error).message}`);
+        unread.set(`${member}/${path}`, (e as Error).message);
+        continue;
       }
       for (const { ref } of refs(row.formula, true)) {
         const to = resolve(member, path, ref);
@@ -290,14 +310,20 @@ export function settle(db: Database) {
       if (!group.some((key) => stirred.has(key))) continue;
       const round = group.length > 1 || next.get(group[0]!)!.includes(group[0]!);
       for (const key of group) {
-        if (++work > MOST) throw new No("that is more to work out than one write may do");
+        if (++work > MOST) {
+          // after the app's own SQL, what is past the bound keeps its last value, and nothing else is kept back
+          if (said) return;
+          throw new No("that is more to work out than one write may do");
+        }
         const row = due.get(key)!;
         let value = row.value;
-        let error: string | null = "it reads itself, round about";
-        if (!round)
+        let error: string | null = unread.get(key) ?? "it reads itself, round about";
+        if (!round && !unread.has(key))
           try {
-            const worked = run(absolute(row.formula!, row.member), (ref) =>
-              lookup(db, row.member, row.path, ref, kept),
+            const worked = run(
+              absolute(row.formula!, row.member),
+              (ref) => lookup(db, row.member, row.path, ref, kept),
+              { functions: FUNCTIONS },
             );
             [value, error] = [worked === undefined ? null : JSON.stringify(worked), null];
           } catch (e) {
@@ -424,9 +450,13 @@ function credentialWritten(db: Database, me: Who, { kind, key, fields: said_, pa
   if (patch != null) throw new No("a credential is changed by its fields, not by a patch");
   if (kind !== "a-credential" || fields == null) return;
   if (Object.keys(fields).join() === "check") {
+    if (key == null) throw new No("a check is asked of a credential kept, by its name");
     if (typeof fields.check !== "string") throw new No("check is an address, as https://api.example.com/");
     return;
   }
+  // its name is what it is kept by: what is checked here is the one kept by that name
+  if (key != null && fields.name !== undefined && fields.name !== key)
+    throw new No("a credential keeps its name: forget it, and give one by the other");
   if (asks.agent) throw new No("a credential is given at your own page, never by an agent");
   const who = String(asks.member);
   const keys = credentials(() => db);
@@ -470,18 +500,23 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     const now = together;
     together = [];
     const refused = new Map<(typeof now)[number], Error>();
-    void mutate((on) => {
-      for (const one of now) {
-        on.run(`savepoint catboat_compute_set`);
-        try {
-          one.work(on);
-        } catch (e) {
-          on.run(`rollback to catboat_compute_set`);
-          refused.set(one, e as Error);
-        }
-        on.run(`release catboat_compute_set`);
-      }
-    }).then(
+    // what was set before compute stopped, and is still to be written, isn't: its sources are ended, and each wait ends
+    void (
+      stopped
+        ? Promise.reject(new Error("compute has stopped"))
+        : mutate((on) => {
+            for (const one of now) {
+              on.run(`savepoint catboat_compute_set`);
+              try {
+                one.work(on);
+              } catch (e) {
+                on.run(`rollback to catboat_compute_set`);
+                refused.set(one, e as Error);
+              }
+              on.run(`release catboat_compute_set`);
+            }
+          })
+    ).then(
       () => now.forEach((one) => one.kept(refused.get(one))),
       (e: Error) => now.forEach((one) => one.kept(e)),
     );
@@ -507,8 +542,12 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     for (const [key, { reads }] of read) if (tables.includes("*") || tables.some((t) => reads.has(t))) read.delete(key);
     try {
       // a cell changed by the app's own SQL (`store.mutate`) is marked and not worked out, as no write was: it is
-      // worked out now, in a commit of its own, before what follows reads it
-      if (s.db.query(`select 1 from catboat_cell_dirty limit 1`).get()) void mutate((on) => settle(on));
+      // worked out now, in a commit of its own, before what follows reads it: what can't be worked out says why on its
+      // cell, so no mark is left to refuse the writes after it
+      if (s.db.query(`select 1 from catboat_cell_dirty limit 1`).get())
+        mutate((on) => settle(on, true)).catch((e: unknown) => {
+          if (!(e instanceof FencedError)) console.error(e);
+        });
       for (const see of [...seeing]) see();
     } catch (e) {
       if (!(e instanceof FencedError)) throw e;
@@ -609,10 +648,10 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
           member,
           sources(cellsOf(member), timers, {
             // fenced, nothing more is asked of the net for a store that is no longer this instance's
-            web: (url, credential) =>
+            web: (url, credential, sent) =>
               s.store.fenced
                 ? Promise.reject(new FencedError()).catch(fenced)
-                : keys.fetched(String(member), url, credential),
+                : keys.fetched(String(member), url, credential, sent),
             docs: docsOf(member),
             resumed: starting,
           }),

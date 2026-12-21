@@ -6,6 +6,73 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A source that posts, so compute can ask a service, Claude among them (`src/sources.ts`, `src/credentials.ts`,
+  `src/compute.ts`, `src/needs.ts`, `src/door.md`, `docs/guide.md`, `docs/spec.md`, `tests/core/sources.test.ts`,
+  `tests/core/credentials.test.ts`, `tests/core/needs.test.ts`, `compute-todo.jsonl` 29):** a credential could hold an
+  Anthropic key, but a source only fetched. `{ kind: "post", url, from, into, credential, headers? }` posts `from`'s
+  value as JSON to an https address with the member's credential each time it changes, and keeps what is answered: a
+  formula makes the request, and another reads the answer's words. What it costs is bounded, at most a post a minute
+  (the latest change sent when the minute is up) and 100 a day; a server started again sends nothing until `from`
+  changes. Its headers are its own words, never those the server says of what it sends, and the credential's header
+  is the credential's.
+- **Each type is written in an editor of its own, and a code cell draws what it yields (`src/edits.ts`,
+  `src/series.ts`, `src/the-cells.ts`, `src/browser-modules.ts`, `src/door.md`, `docs/guide.md`, `docs/spec.md`,
+  `tests/core/the-cells.test.ts`, `tests/browser/smoke.ts`, `compute-todo.jsonl` 28, 31):** a cell's back had one
+  textarea for every type, and its reading of what was written lived in the panel. Each type now has an `edit-<type>`,
+  as each way has a `show-<way>`: a number on one line with the keypad for numbers, JSON written out over lines,
+  formulas and code in a fixed width, each reading what is written as its type or saying why. Each makes its field
+  apart and puts it in as it joins the page, since a browser refuses an element made with children (happy-dom doesn't),
+  and the real-browser smoke run opens each type's editor. A new type, code
+  (`text/javascript`), holds a generator's body; the panel runs it only to draw the numbers it yields, in a worker in a
+  sandboxed frame whose policy lets it reach nothing, ended after a second, and draws what comes back only if it is a
+  list of numbers. The server never runs it, so code a member writes changes no app.
+- **Shinko's formula language is brought forward by a script, and held by its own tests here (`tests/shinko/`,
+  `package.json`, `bunfig.toml`, `src/shinko/formula.ts`, `docs/guide.md`, `CLAUDE.md`, `compute-todo.jsonl` 25):**
+  the copy was kept by hand, outside coverage, its tests run only in shinko, and 13 lint rules relaxed for it.
+  `bun run shinko <checkout>` brings `formula.ts` and the three tests of shinko's that hold it alone, from the commit
+  it names, and refuses a checkout with changes not committed there. The gate runs them, and covers the copy whole:
+  `tests/shinko/untaken.test.ts` takes the sides of a choice that shinko's tests leave untaken. Lint relaxes 7 rules
+  there, each said why, and 4 for shinko's tests.
+- **The panels in a real browser (`tests/browser/smoke.ts`, `compute-todo.jsonl` 27):** Compute, Credentials and
+  Needs were tried in happy-dom alone, which can't show what a browser draws. The smoke run on blank now holds that the
+  page has one of each module (the import map's), that no panel is loaded before it is opened, and that each opens
+  within the page at desk and phone widths, its close button in sight, a cell shown as a line drawn with height.
+- **Blank's page holds one of each module, and loads a panel when first opened (`examples/blank/page.ts`,
+  `examples/blank/index.html`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/thing.ts`, `docs/guide.md`,
+  the harbour's and the headcount's pages, `tests/dom.ts`, `tests/blank/import-map.test.ts`,
+  `tests/blank/credentials.test.ts`, `compute-todo.jsonl` 23–24):** blank's page was bundled with its own copies of
+  catboat's modules, while an app's code loaded `/_catboat/`'s by the import map: two in one window. The page now
+  imports none by name and loads each from `/_catboat/`, where the import map sends an app's, and the modules it alone
+  is made of (`code`, `an-assembly`, `a-write`) are served there too, not an assembly's to import. Compute,
+  Credentials and Needs load the first time they are opened; an app that opens one imports it. A test's page loads
+  them from its server, and an app's code there follows the import map, as a browser does.
+- **A formula reads a time (`src/compute.ts`, `src/door.md`, `docs/guide.md`, `tests/core/compute.test.ts`,
+  `compute-todo.jsonl` 33):** a cron writes ISO text, and a formula had no way to read it, so a deadline or an age
+  couldn't be worked out. Compute gives formulas `time(at)`, a host function, as shinko's language lets a host: an ISO
+  time that says its zone, or a day alone, as milliseconds. A time with no zone would be the server's own, so it is
+  refused, and a formula still reaches no clock.
+- **A source removed, and one used from the crew, said as they are (`src/the-cells.ts`,
+  `examples/assemblies/harbour/harbour-page.js`, their tests, `compute-todo.jsonl` 74–75):** Compute's remove dialog
+  said a formula naming the cell would say why, but no formula names a source: for one under `sources/` it now says the
+  cell it sets keeps what it was last set to, and is set no more. The harbour's workings listed a source used from
+  another member's among those the server runs for the member; it is now the cell it fed, under From the crew, its
+  formula reading theirs and whose it is.
+- **A doc opened afresh waits for its whole (`src/catboat-doc.ts`, `src/assemblies.ts`, `docs/guide.md`,
+  `tests/dom.ts`, `tests/core/doc.test.ts`, `tests/core/frame.test.ts` and the tests that hear a trial):** a page that
+  drew itself again opened its docs anew, and a change said to the doc of that name it had before could come first and
+  stand in the new one alone. For that moment the harbour counted one need of three, and said all its cells were unset.
+  A doc that asked for its doc holding nothing now takes no change until the whole comes, which says it too. A trial
+  tells a frame's doc whole, in one, as the server tells a page, where it told it a thing at a time.
+- **Review 086's other findings mended (`src/assembly-sql.ts`, `src/compute.ts`, `src/the-credentials.ts`,
+  `src/needs.sql`, `src/needs.ts`, `src/sources.ts`, `src/credentials.ts`, `docs/guide.md`, `tests/core/tls/`, the
+  tests of each, `compute-todo.jsonl` 67–72, fixed, and 74–75 recorded):** a trial leaves out the `needs` doc, which
+  is blank's own. A formula the app's own SQL makes unreadable says why on its cell, and the writes after it go on; a
+  set still to be written as compute stops isn't, and its wait ends. A credential given for a need, of a name kept for
+  another host, changes the one kept, its value asked again. A need `differs` only from a formula reading another's
+  exactly, one shared with no one offers others' cells, and no cell of a needs file is named under `credentials/`. A
+  source keeps one wait however often it runs; a fetch tries each of its host's addresses in turn, and a test reaches
+  a server of its own over https, its certificate checked against the host's name. A check is asked of a credential
+  by its name, and one kept keeps its name.
 - **A panel's list keeps to the panel's width (`src/panel.ts`):** its one column was as wide as its widest card, so on a
   phone a long cell name, as `sources/harbour-weather`, pushed Compute's cards past the panel's edge, Edit cut off and
   the list scrolling sideways. The column is now the panel's width, and a long name wraps inside its card.

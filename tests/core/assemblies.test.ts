@@ -13,6 +13,7 @@ import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
 import skill from "../../src/door.md" with { type: "text" };
+import { spread } from "../dom.ts";
 import { approve, assembly, edit, makeAssemblyStore, no, ran, ranWithViews } from "./assemblies-harness.ts";
 
 const sql = "";
@@ -579,10 +580,13 @@ test("review 016: a doc said alone takes no write under another name; an assembl
 
 test("a frame trying an assembly is fed from a copy of the store of its trier's own", async () => {
   const sent: Record<string, any>[] = [];
+  // a doc opened is told whole, in one, as the server tells a page (`wholes`, by doc); heard here a thing at a time
+  const wholes: string[] = [];
+  const told = (m: Record<string, any>) => (m.things && wholes.push(m.doc), spread(m));
   const socket = (link: string) =>
     ({
       data: { link, who: 1, docs: [] },
-      send: (text: string) => sent.push(JSON.parse(text)),
+      send: (text: string) => sent.push(...told(JSON.parse(text))),
       close: () => sent.push({ closed: link }),
       subscribe() {},
       unsubscribe() {},
@@ -658,6 +662,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
       [id, "notes", "a-note"],
       [id, "notes", 1],
     ]);
+    expect(wholes.splice(0)).toEqual(["members", "notes"]);
     // a write is answered by its mark, done or refused, as a page's is (todo 113)
     say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" }, mark: 1 });
     expect(heard()).toMatchObject([

@@ -3,7 +3,8 @@
 // Verifies what Happy-DOM cannot: real CSP + SHA-256 import map + Blob Worker `connect-src 'none'` inside Blank's
 // Preview iframe, real Popover Top Layer + double-Escape disarm, real `:state(in)` CustomStateSet CSS, real
 // `dialog::backdrop`, and zero runtime/console/same-origin HTTP errors or horizontal overflow across all 6 example
-// apps at desktop (1280×800) and phone (375×812) viewports.
+// apps at desktop (1280×800) and phone (375×812) viewports; and on blank, one of each module (the import map's), and
+// Compute, Credentials and Needs, each loaded when first opened, within the page, a cell's line drawn in sight.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -628,8 +629,143 @@ async function main() {
         }
       },
     );
-    await smokeApp(view, consoleErrors, "blank", () =>
-      blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank`) }),
+    await smokeApp(
+      view,
+      consoleErrors,
+      "blank",
+      () => {
+        const started = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank`) });
+        // compute in use: a cell shown as a line, as the harbour's wind is
+        started.s.write(1, {
+          doc: "cells",
+          kind: "a-cell",
+          fields: { name: "wind", json: "[12, 15, 9, 18]", type: "application/json; shows=line", shared: [] },
+        });
+        // code cells, run in their locked frame: one yields, one asks the network (which it can't reach), one never ends
+        const origin = `http://localhost:${started.server.port}`;
+        for (const [name, code] of [
+          ["code-wave", "for (let i = 0; i < 40; i++) yield Math.sin(i / 5);"],
+          [
+            "code-asks",
+            `const x = new XMLHttpRequest(); x.open("GET", "${origin}/_catboat/thing.js", false); x.send(); yield x.status; yield 1;`,
+          ],
+          ["code-loops", "for (;;) {}"],
+        ])
+          started.s.write(1, {
+            doc: "cells",
+            kind: "a-cell",
+            fields: { name, json: JSON.stringify(code), type: "text/javascript; shows=line", shared: [] },
+          });
+        return started;
+      },
+      async (view) => {
+        // one of each module: the page's doc element is the one an app's code imports by the import map, and no
+        // panel is loaded until it is opened
+        const first = await view.evaluate<{ one: boolean; loaded: (string | null)[] }>(`(async () => ({
+          one: customElements.get("catboat-doc") === (await import("catboat/doc")).CatboatDoc,
+          loaded: ["the-cells", "the-credentials", "the-needs"].map((n) => customElements.get(n) ? n : null),
+        }))()`);
+        assert(first.one, "blank's page holds a catboat-doc of its own beside the import map's");
+        assert(
+          first.loaded.every((n) => n === null),
+          `blank loaded panels before they were opened: ${first.loaded.join()}`,
+        );
+        // each panel, opened from its button, loads and opens over the page, within it, its close button in sight
+        for (const [button, id] of [
+          ["compute-btn", "cells"],
+          ["credentials-btn", "credentials"],
+          ["needs-btn", "needs"],
+        ] as const)
+          for (const [label, w, h] of [
+            ["desktop", 1280, 800],
+            ["phone", 375, 812],
+          ] as const) {
+            await view.resize(w, h);
+            await view.evaluate(`document.getElementById(${JSON.stringify(button)}).click()`);
+            const drawn = await waitFor(
+              () =>
+                view.evaluate<{ left: number; right: number; iw: number; close: boolean } | null>(`(() => {
+                  const panel = document.getElementById(${JSON.stringify(id)}).shadowRoot?.querySelector('[part~="panel"]');
+                  if (!panel?.open) return null;
+                  const r = panel.getBoundingClientRect();
+                  const close = panel.querySelector("#close")?.getBoundingClientRect();
+                  return { left: r.left, right: r.right, iw: innerWidth,
+                    close: !!close && close.width > 0 && close.top >= 0 && close.bottom <= innerHeight };
+                })()`),
+              `blank's ${id} opened (${label})`,
+            );
+            assert(
+              drawn.left >= -1 && drawn.right <= drawn.iw + 1,
+              `blank's ${id} (${label} ${w}×${h}) stands outside the page: ${drawn.left}–${drawn.right} of ${drawn.iw}`,
+            );
+            assert(drawn.close, `blank's ${id} (${label} ${w}×${h}) has its close button out of sight`);
+            // the line is drawn, in sight (one was once drawn with no height)
+            if (id === "cells") {
+              const line = await waitFor(
+                () =>
+                  view.evaluate<{ width: number; height: number } | null>(`(() => {
+                    const svg = document.getElementById("cells").shadowRoot.querySelector("show-line svg");
+                    const r = svg?.getBoundingClientRect();
+                    return r && r.width > 0 ? { width: r.width, height: r.height } : null;
+                  })()`),
+                `blank's wind drawn as a line (${label})`,
+              );
+              assert(line.height > 0, `blank's wind line (${label} ${w}×${h}) is drawn with no height`);
+              // code is run apart from the page: what it yields drawn, the network refused it, and an endless one ended
+              const coded = await waitFor(
+                () =>
+                  view.evaluate<Record<string, string> | null>(`(() => {
+                    const out = (n) => document.getElementById("cells").shadowRoot.querySelector('li[data-name="' + n + '"] output');
+                    const said = Object.fromEntries(["code-wave", "code-asks", "code-loops"].map((n) => {
+                      const o = out(n);
+                      return [n, !o || o.textContent === "running…" ? "" : o.querySelector("show-line svg") ? "drawn" : "fails " + o.dataset.fails + ": " + o.textContent];
+                    }));
+                    return Object.values(said).every(Boolean) && !document.querySelector("iframe[title='a code cell, running']") ? said : null;
+                  })()`),
+                `blank's code cells run (${label})`,
+              );
+              assert(
+                coded["code-wave"] === "drawn",
+                `blank's code-wave (${label}) wasn't drawn: ${coded["code-wave"]}`,
+              );
+              assert(
+                coded["code-asks"]!.startsWith("fails 1: ") && !coded["code-asks"]!.includes("longer"),
+                `blank's code-asks (${label}) reached the network, or said nothing of it: ${coded["code-asks"]}`,
+              );
+              assert(
+                coded["code-loops"] === "fails 1: it ran longer than 1 s",
+                `blank's code-loops (${label}) wasn't ended: ${coded["code-loops"]}`,
+              );
+              // a cell is written in its type's own editor, made as a browser makes one (happy-dom lets an element
+              // made with children by, and a browser doesn't)
+              const editors = await view.evaluate<string[]>(`(() => {
+                const thrown = [];
+                const heard = (e) => thrown.push(e.message);
+                addEventListener("error", heard);
+                const root = document.getElementById("cells").shadowRoot;
+                root.getElementById("add").click();
+                const said = [...root.querySelectorAll("#as button")].map((b) => {
+                  b.click();
+                  const editor = root.querySelector("#writing").firstElementChild;
+                  const field = editor?.querySelector("#what");
+                  return b.dataset.as + ":" + (editor?.localName ?? "none") + ":" + (field?.localName ?? "none");
+                });
+                root.getElementById("edit-up").click();
+                removeEventListener("error", heard);
+                return [...said, ...thrown];
+              })()`);
+              assert(
+                editors.join(" ") ===
+                  "text:edit-text:textarea number:edit-number:input markdown:edit-markdown:textarea json:edit-json:textarea formula:edit-formula:textarea code:edit-code:textarea",
+                `blank's editors (${label}) aren't each in place: ${editors.join(" ")}`,
+              );
+            }
+            await view.evaluate(
+              `document.getElementById(${JSON.stringify(id)}).shadowRoot.querySelector('[part~="panel"]').close()`,
+            );
+          }
+        await view.resize(1280, 800);
+      },
     );
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);

@@ -194,9 +194,10 @@ test("Edit turns a card to its back, as it is; a value changed is kept up in the
     true,
   ]);
   button("Edit plan").click();
+  // JSON written out over lines, to be changed
   expect([chosen(), $<HTMLTextAreaElement>("what").value, pressed("ways")]).toEqual([
     "json",
-    '{"a":1}',
+    '{\n  "a": 1\n}',
     ["tree*", "line", "text"],
   ]);
   $("edit-up").click();
@@ -359,6 +360,81 @@ test("a formula that can't be worked out says why on its front, and one refused 
   ]);
 });
 
+test("each type is written in its own editor, fit for it, and what is written is kept as the type changes", () => {
+  $("add").click();
+  const field = () => $<HTMLInputElement>("what");
+  field().value = "60";
+  const editor = (as: string) => {
+    el.shadowRoot!.querySelector<HTMLButtonElement>(`#as [data-as="${as}"]`)!.click();
+    const f = field();
+    const label = $("what").closest("#edit")!.querySelector('label[for="what"]')!.textContent;
+    return [f.parentElement!.localName, f.localName, f.getAttribute("inputmode"), f.spellcheck, f.className, label];
+  };
+  expect(["text", "number", "markdown", "json", "formula", "code"].map(editor)).toEqual([
+    ["edit-text", "textarea", null, true, "", "Value (words, kept as written)"],
+    ["edit-number", "input", "decimal", false, "", "Value (a number, as 60 or 2.5)"],
+    ["edit-markdown", "textarea", null, true, "", "Value (markdown, kept as written)"],
+    ["edit-json", "textarea", null, false, "fixed", "Value (JSON)"],
+    ["edit-formula", "textarea", null, false, "fixed", "Formula (a function of other cells, called with them)"],
+    ["edit-code", "textarea", null, false, "fixed", "Code (a generator's body: what it yields is drawn, here alone)"],
+  ]);
+  expect([field().value, field().required, field().placeholder]).toEqual([
+    "60",
+    true,
+    "for (let i = 0; i < 50; i++) yield Math.sin(i / 5);",
+  ]);
+  $("edit-up").click();
+});
+
+test("a code cell is drawn as what it yields, worked out in a frame locked apart from the page; what it can't give says why", async () => {
+  const frame = () => document.querySelector<HTMLIFrameElement>('iframe[title="a code cell, running"]');
+  /** The frame answers, as its worker would. */
+  const answer = (data: unknown, source: unknown = frame()!.contentWindow) =>
+    dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
+  const drawn = () => cardOf("wave")?.slice(3);
+  $("add").click();
+  save({ name: "wave", as: "code", what: "for (let i = 0; i < 3; i++) yield i;" });
+  await until(() => cardOf("wave"), "the code cell");
+  expect(cardOf("wave")).toEqual(["wave", "code, shown as line", "for (let i = 0; i < 3; i++) yield i;", "running…"]);
+  expect(me.types().wave).toBe("text/javascript; shows=line");
+  await until(frame, "its frame");
+  expect([frame()!.getAttribute("sandbox"), frame()!.srcdoc]).toEqual([
+    "allow-scripts",
+    expect.stringContaining(`content="default-src 'none'; script-src 'sha256-`),
+  ]);
+  // what another frame or window says is no answer
+  answer({ series: [9, 9] }, null);
+  expect([drawn(), !!frame()]).toEqual([["running…"], true]);
+  answer({ series: [1, 3, 2] });
+  await until(() => drawn()?.[0] !== "running…", "drawn");
+  expect([drawn(), !!frame()]).toEqual([["last 2, low 1, high 3"], false]);
+  // its back holds its code as written
+  button("Edit wave").click();
+  expect([chosen(), $<HTMLTextAreaElement>("what").value]).toEqual(["code", "for (let i = 0; i < 3; i++) yield i;"]);
+  // turned back, its front is drawn afresh, and its code run again
+  $("edit-up").click();
+  await until(frame, "run again");
+  answer({ series: [1, 3, 2] });
+  await until(() => drawn()?.[0] !== "running…" && !frame(), "drawn again");
+  // what it threw, what isn't numbers, and code that runs too long each say why
+  let n = 0;
+  for (const [data, said] of [
+    [{ fails: "Uncaught Error: no" }, "Uncaught Error: no"],
+    [{ series: [1, "two"] }, "what came back isn't a list of numbers"],
+    [undefined, "what came back isn't a list of numbers"],
+    ["never", "it ran longer than 1 s"],
+  ] as const) {
+    me.set("~/wave", `yield ${++n};`, { type: "text/javascript; shows=line" });
+    await until(() => drawn()?.[0] === "running…" && frame(), "running again");
+    if (data !== "never") answer(data);
+    await until(() => drawn()?.[0] !== "running…", "said why");
+    const output = el.shadowRoot!.querySelector<HTMLOutputElement>('li[data-name="wave"] output')!;
+    expect([drawn(), !!frame(), output.dataset.fails]).toEqual([[said], false, "1"]);
+  }
+  me.rm("~/wave");
+  await until(() => !cardOf("wave"), "the code cell gone");
+});
+
 test("one is removed from its back once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Edit later").click();
   $("remove-this").click();
@@ -368,6 +444,18 @@ test("one is removed from its back once the dialog asks, and kept if not; one as
   $<HTMLFormElement>("remove").requestSubmit();
   await until(() => listed().length === 2, "removed");
   expect([turned(), listed().map(([name]) => name)]).toEqual([undefined, ["guests", "seats"]]);
+  // a source is named by no formula: what it is taken from is the cell it sets
+  const said = () => $("removing").querySelector("p")!.textContent;
+  expect(said()).toBe("A formula that names it will say why, until it is there again.");
+  me.set("~/sources/hourly", { kind: "cron", every: 3_600_000, into: "~/hour" });
+  await until(() => button("Edit sources/hourly"), "the source");
+  button("Edit sources/hourly").click();
+  $("remove-this").click();
+  expect(said()).toBe("The cell it sets keeps what it was last set to, and is set no more.");
+  $("keep").click();
+  me.rm("~/sources/hourly");
+  me.rm("~/hour");
+  await until(() => listed().length === 2, "the source gone");
   button("Edit seats").click();
   $("remove-this").click();
   sockets.at(-1)!.close();

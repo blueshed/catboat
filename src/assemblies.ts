@@ -628,7 +628,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           if (close !== undefined) return t.close(me, [close]);
           if (open !== undefined) {
             tell({ pass, trial: id, expiresAt });
-            for (const thing of t.open(me, open)) tell({ doc: open, ...thing });
+            // told whole, in one, as the server tells a page
+            tell({ doc: open, things: t.open(me, open) });
             return void opened();
           }
           if (hadId && hadId !== id) tell({ trial: id, expiresAt });

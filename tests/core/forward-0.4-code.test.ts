@@ -12,7 +12,7 @@ import { cafe } from "../../examples/cafe/server.ts";
 import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
-import { browser, enter, leave, part, until } from "../dom.ts";
+import { browser, enter, leave, part, spread, until } from "../dom.ts";
 import { createForwardHarness, history, refused, SECRET, settled, sound } from "./forward-0.4-harness.ts";
 
 const { dir, restore, start } = await createForwardHarness("catboat-forward-0.4-code-");
@@ -582,7 +582,7 @@ test("Stage 6 retained-code upgrade sets aside un-carriable live/waiting code, i
     const sent: Record<string, any>[] = [];
     const ws = {
       data: { link: "foo", who: 1, docs: [] },
-      send: (text: string) => sent.push(JSON.parse(text)),
+      send: (text: string) => sent.push(...spread(JSON.parse(text))),
       subscribe() {},
       unsubscribe() {},
     } as unknown as Parameters<typeof rep.s.websocket.message>[0];

@@ -230,8 +230,21 @@ test("the weather heard from Ben's in place of my own: the cell I keep reads his
   });
   const row = (key: string) =>
     [...document.querySelectorAll("#rows tr")].find((tr) => tr.querySelector("th")?.textContent === key);
-  await until(() => row("sources/harbour-weather")?.querySelector("code")?.textContent === "{/2/harbour/weather}");
-  expect(row("sources/harbour-weather")!.classList.contains("unset")).toBe(false);
+  // no source of mine: the cell it fed, reading Ben's, from the crew
+  await until(() => row("harbour/weather"), "the weather, from the crew");
+  expect(row("sources/harbour-weather")).toBeUndefined();
+  const theirs = row("harbour/weather")!;
+  expect([
+    theirs.closest("tbody")!.querySelector(".group th")!.textContent,
+    theirs.querySelector("code")!.textContent,
+    theirs.querySelector(".is")!.textContent,
+    theirs.classList.contains("unset"),
+  ]).toEqual([
+    "From the crew: a cell of yours reading one of theirs, which the server runs for them",
+    "{/2/harbour/weather}",
+    "Ben's",
+    false,
+  ]);
   // my formula keeps no time: the page says when it was heard for Ben, from his cell
   const at = db
     .query<{ at: string }, []>(`select at from catboat_cell where member = 2 and path = 'harbour/weather'`)

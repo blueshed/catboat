@@ -55,7 +55,8 @@ A page opens a doc with `{ "open": "list/1" }` and is told its top whole, in one
 "things": […] }`. A page that holds the doc already (it arrived filled, or its socket came back) opens it with its
 `rev`, and is told nothing if it still holds; if not, it is told the same whole top, which it puts right by key where
 it stands. After that, each change is told a thing at a time, and the last message of every change carries the
-doc's `rev`.
+doc's `rev`. A doc that opened holding nothing takes no change until its whole comes: a change told before it was
+meant for a doc of that name the page had open before (a page drawn again), and the whole says it too.
 
 After a write, a doc someone has open is asked again only where its view reads a table the write changed
 (`src/touched.ts`). A view is cut at its top-level `union all` into parts (not where it starts with `with`, says
@@ -429,15 +430,19 @@ in name order (their `sort`). A page opens them, and writes them, as it does any
 with the door's own tools. A cell is written by its member and their agents alone; a member who is an agent keeps
 none.
 
-A formula is shinko's language (`src/shinko/formula.ts`, copied from blueshed/shinko): it reads only the cells it
+A formula is shinko's language (`src/shinko/formula.ts`, brought from a checkout of blueshed/shinko with the tests
+that hold it there, `tests/shinko/`, by `bun run shinko <checkout>`, and changed only there): it reads only the cells it
 names, in braces, and reaches no clock, network or host, so a member writes one with no approval. `{~/guests}` is one's
 own cell, `{/2/guests}` member 2's where they share it, `{/*/guests}` everyone's who does, as `{ "2": 3, … }`, and
 `{./b}` or `{../b}` beside it. A path with no cell reads the cells below it as an object, or into what a cell above it
 holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula is
 written as a function of what it reads, called with them, so each is named once and its result is what it gives:
 `((cost, rate) => cost * rate)({~/cost}, {~/rate})`, its cell's type saying what that result is; a short one may say
-the cells in place, as `{~/guests} * 2`. A formula that can't be read is refused, with the write; one that fails as it
-runs keeps its last value and says why (`error`).
+the cells in place, as `{~/guests} * 2`. Beside shinko's language, compute gives a formula one function of its own
+(`FUNCTIONS` in `src/compute.ts`): `time(at)` reads a time a cron wrote as milliseconds, where it says its zone or is a
+day alone (a day in UTC), so a deadline or an age is worked out; a time with no zone would be the server's own, and is
+refused. A formula that can't be read is refused, with the write; one that fails as it runs keeps its last value and
+says why (`error`).
 
 **Worked out in the write.** Each cell a write changes, however it is changed, is marked (`catboat_cell_dirty`) where
 what a formula reads of it changes (its value, or who may read it), its own formula, or where it is; its type, error or
@@ -451,9 +456,18 @@ is refused. What an assembly's migrations change of the cells is worked out in t
 a cell moved is heard where it was too. Preview's copy of the store works its formulas out as the app does
 (`attachCompute`), and runs no source.
 
-A cell's media type says what its value is and how it shows: `text/plain`, `text/markdown` or `application/json`, with
-`shows=` the way it is drawn and the way's own parameters, as `application/json; shows=money; currency=EUR`. It goes
-with the cell wherever it is shared, so every page shows it alike.
+A cell's media type says what its value is and how it shows: `text/plain`, `text/markdown`, `application/json` or
+`text/javascript`, with `shows=` the way it is drawn and the way's own parameters, as
+`application/json; shows=money; currency=EUR`. It goes with the cell wherever it is shared, so every page shows it
+alike. In the Compute panel (`src/the-cells.ts`) each type is drawn by a `show-<way>` (`src/shows.ts`) and written in an
+`edit-<type>` (`src/edits.ts`): a number on one line, JSON written out over lines, formulas and code in a fixed width.
+
+A `text/javascript` cell is code, kept as words: a generator's body, whose numbers the panel draws. It is run for that
+and nothing else (`src/series.ts`): in a worker started in a frame of its own (`sandbox="allow-scripts"`, an origin of
+its own, so no cookie, page or store of the member's) whose policy, `default-src 'none'`, the worker inherits, so it
+reaches no network; the frame is taken away when it answers, or after a second, and what comes back is drawn only if it
+is a list of numbers. The server never runs it, and a formula naming the cell reads its code, so code a member writes
+changes no app: an app's code still comes by an assembly.
 
 **Sources.** What a formula can't reach comes in by a source: a cell under `sources/` (`sources/<id>`) whose value says
 it, run by the server for its member from when it starts, page or none (`src/sources.ts`), into a cell of their own
@@ -474,6 +488,14 @@ member chose for that cell kept, where the type is the same):
 - `{ kind: "doc", doc }` the doc's things as an agent of the member reads them (`compute/<id>`, in `asks`), so no link,
   again after each commit that writes a table its view reads (one that reads the clock, after each); a doc of the
   app's, not `cells`, which a formula reads. One whose write is refused writes it again at the next commit.
+- `{ kind: "post", url, from, credential, headers? }` `from`'s value, as JSON, posted to an https `url` with the
+  member's credential each time it changes, and what is answered, JSON or its text: a service asked, as Claude's
+  Messages API is (`headers: { "anthropic-version": "2026-10-21" }`, a credential for `api.anthropic.com` by
+  `x-api-key`), a formula making what is sent and another reading the answer. What it costs is bounded: a post at most
+  once a minute, the latest change sent when the minute is up (`POST_GAP`), and 100 a day (`POSTS_A_DAY`), after which
+  it says why until the day is up. Started again with its entry as it was, where `into` still holds what it set, what
+  `from` holds counts as answered, and it posts once `from` changes. Its headers are its own words, never those the
+  server says of what it sends (`Host`, `Content-Type`…), and the credential's header is the credential's.
 
 Each runs from when it is said until it is changed or taken away, the others running on as they were. What it sets is
 set only while its entry says what it said as it began, checked in the transaction that sets it, so an answer that
@@ -545,13 +567,15 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   what it adds; approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
   none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
   What is live is each member's `needs` doc (`src/needs.sql`, made where the store has both compute and assemblies):
-  an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`), once however many files say it
+  an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`: no cell is named under
+  `credentials/`, so the two never meet), once however many files say it
   (the first by name is the one listed), cells before sources and credentials last, with `what` it is, the `need` as
   said, whether it is `optional`, whether it is `met` (the member has the cell or the source, or the cell a source
   feeds reads another member's; or a credential by that name for that host), whether it `differs` (a formula, or a
   source's entry, the member has otherwise than the need says it: a later assembly changed it, or they did; a value is
   theirs, and never differs), and `shared`, the members who share that cell with them. A cell the need itself shares,
-  as everyone's limit is, is each member's own, and offers no one else's. Writing `{ "use": "mine" }` on one adds it to
+  as everyone's limit is, is each member's own, and offers no one else's; one it shares with no one (`[]`) is as one it
+  says nothing of. Writing `{ "use": "mine" }` on one adds it to
   the member's cells as said, or, on one that differs, makes its formula or entry what the need says and changes
   nothing else; `{ "use": 2 }` makes the cell a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
   feeds everyone who uses it: one the member keeps already reads theirs, the way it shows kept, and one they don't is
@@ -648,7 +672,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   element, renders an `a-style` as its look, and imports each planned module from `/code/v/<version>/<name>` or
   `/code/p/<pass>/v/<version>/<name>` via the page's import map to `/_catboat/*.js`), and
   `<catboat-doc doc="assemblies">` lists the assemblies waiting (`catboat/an-assembly`: what it did on a copy, Preview,
-  Approve, ×). `serve` answers the module and preview routes (`/_catboat/:name`, `/code/v/:version/:name`,
+  Approve, ×). Blank's page loads each of these, and each panel the first time it is opened, from `/_catboat/` too
+  (`SHELL_MODULES` beside `PUBLIC_MODULES`, `src/public-modules.ts`), so the page and an app's code hold one of each. `serve` answers the module and preview routes (`/_catboat/:name`, `/code/v/:version/:name`,
   `/code/p/:pass/v/:version/:name`, `/code/try/:pass/:name`). Preview runs in a CSP-locked opaque-origin frame
   (`connect-src 'none'`, `form-action 'none'`, `<link>` stylesheets, hashed import map, `worker-src blob:`; external
   fetches/tiles/fonts are blocked, `localStorage` throws, a worker starts only from a Blob, and the frame's address is
@@ -681,7 +706,7 @@ sequenceDiagram
   Hu->>Fr: Click "Preview" on an-assembly (modal dialog + sandboxed iframe)
   Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
   S->>Mem: Serve per-user copy (members read, not written; no assemblies)
-  S-->>Fr: Stream docs + { opened: 1 }
+  S-->>Fr: Each doc whole { things } + { opened: 1 }
   Fr->>Hu: Report "It runs on the page." (or runtime errors)
 
   Hu->>S: Click "Approve" -> { approve: { draft, version } }

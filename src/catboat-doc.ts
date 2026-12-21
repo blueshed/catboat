@@ -117,6 +117,9 @@ export class CatboatDoc extends HTMLElement {
   readonly states = this.attachInternals().states;
   #open = "";
   #on?: WebSocket;
+  /** Asked for its doc holding nothing, and not yet told it whole: what it is told of a thing meanwhile was said to a
+   * doc of that name the page had open before it, and the whole, when it comes, says it too. */
+  #waiting = false;
 
   get doc() {
     return this.getAttribute("doc") ?? "";
@@ -185,6 +188,7 @@ export class CatboatDoc extends HTMLElement {
     // right where it stands, never emptied: what is being typed, a dialog open and where it's scrolled stay
     const rev = this.getAttribute("rev") ?? (this.querySelector("[key]") ? "" : null);
     if (was) send(ws, { close: was });
+    this.#waiting = !!doc && rev === null;
     if (doc) send(ws, rev === null ? { open: doc } : { open: doc, rev });
   }
   /** Add a new thing to this doc (convenience wrapper over `write(kind, null, fields)`). */
@@ -257,6 +261,7 @@ export class CatboatDoc extends HTMLElement {
   }
   hear({ kind, key, fields, things, rev, no, held: within, after }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
+    if (this.#waiting && !things) return;
     if (rev) this.setAttribute("rev", rev);
     if (things) return this.#whole(things);
     // a kind that isn't an element's makes none, at the top as held (`attrs`)
@@ -281,6 +286,7 @@ export class CatboatDoc extends HTMLElement {
   /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
    * the page is told so, as when it is told one has gone. */
   #whole(things: Held[]) {
+    this.#waiting = false;
     const was = keyed(this);
     hold(
       this,

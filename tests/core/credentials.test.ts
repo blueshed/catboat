@@ -14,15 +14,15 @@ function kept(answer: (url: URL) => Response | Promise<Response> = () => Respons
   const db = new Database(":memory:");
   seals(db, "the store's secret");
   credentialTables(db);
-  const asked: { url: string; headers: Record<string, string> }[] = [];
+  const asked: { url: string; headers: Record<string, string>; method?: string; body?: string }[] = [];
   const net: Net = {
     lookup: (host) =>
       Promise.resolve(host === "inside.example" ? [{ address: "10.0.0.5" }] : [{ address: "93.184.215.14" }]),
     // kept as it was asked for, by its name: the address it reaches is the next test's
-    fetch: async (url, { headers: { Host, ...headers }, tls }) => {
+    fetch: async (url, { headers: { Host, ...headers }, tls, method, body }) => {
       const named = new URL(url);
       if (tls) named.host = Host!;
-      asked.push({ url: named.href, headers });
+      asked.push({ url: named.href, headers, ...(method && { method, body }) });
       return answer(named);
     },
   };
@@ -122,6 +122,28 @@ test("a fetch puts the credential where it goes, to its own host alone, and answ
   expect(asked.length).toBe(3);
 });
 
+test("a post sends its body as JSON, with the headers it says, the credential's own header its own", async () => {
+  const { keys, asked, keep } = kept(() => Response.json({ content: [{ type: "text", text: "Force 4" }] }));
+  keep("1", "anthropic", { host: "api.anthropic.com", header: "x-api-key", value: KEY });
+  const body = JSON.stringify({
+    model: "claude-opus-5-5",
+    max_tokens: 200,
+    messages: [{ role: "user", content: "?" }],
+  });
+  const sent = { body, headers: { "anthropic-version": "2026-10-21", "x-api-key": "not this one" } };
+  expect(await keys.fetched("1", "https://api.anthropic.com/v1/messages", "anthropic", sent)).toEqual({
+    content: [{ type: "text", text: "Force 4" }],
+  });
+  expect(asked).toEqual([
+    {
+      url: "https://api.anthropic.com/v1/messages",
+      method: "POST",
+      body,
+      headers: { "anthropic-version": "2026-10-21", "x-api-key": KEY, "Content-Type": "application/json" },
+    },
+  ]);
+});
+
 test("a fetch reaches only a public address, and what goes wrong is said by its host, never its address", async () => {
   let answer: () => Response | Promise<Response> = () => new Response("", { status: 503 });
   const { db, keys, keep } = kept(() => answer());
@@ -194,6 +216,59 @@ test("a fetch reaches the address it checked, by its name: a name that answers o
   // an address said as one is reached as it is
   await keys.fetched("1", "http://[2606:4700::1]/");
   expect(reached[1]).toEqual({ url: "http://[2606:4700::1]/", host: undefined, tls: undefined });
+});
+
+test("over https, the address looked up is reached and its certificate checked against the host's name", async () => {
+  // a server of the test's own, its certificate made for named.example alone (`tls/`, made for this test and nothing
+  // else), reached at this machine where the name was looked up as a public address
+  const cert = await Bun.file(new URL("tls/test-only.pem", import.meta.url)).text();
+  const key = await Bun.file(new URL("tls/test-only.key", import.meta.url)).text();
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", tls: { cert, key }, fetch: () => Response.json("named") });
+  const db = new Database(":memory:");
+  seals(db, "the store's secret");
+  credentialTables(db);
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: (url, init) => {
+      const here = new URL(url);
+      here.hostname = "127.0.0.1";
+      return fetch(here, { ...init, tls: { ...init.tls, ca: cert } } as RequestInit);
+    },
+  };
+  const keys = credentials(() => db, net);
+  try {
+    expect(await keys.fetched("1", `https://named.example:${server.port}/`)).toBe("named");
+    // a name its certificate isn't for is refused, though the address is the same
+    expect(await keys.fetched("1", `https://other.example:${server.port}/`).catch((e: Error) => e.message)).toBe(
+      `other.example:${server.port} couldn't be reached`,
+    );
+  } finally {
+    await server.stop(true);
+  }
+});
+
+test("a host's addresses are each tried in turn until one is reached", async () => {
+  const db = new Database(":memory:");
+  seals(db, "the store's secret");
+  credentialTables(db);
+  // an IPv6 address said first, which this machine can't reach, and an IPv4 one it can
+  const tried: string[] = [];
+  let reachable = new Set(["93.184.215.14"]);
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "2606:4700::1" }, { address: "93.184.215.14" }]),
+    fetch: (url) => (
+      tried.push(url.hostname),
+      reachable.has(url.hostname) ? Promise.resolve(Response.json(1)) : Promise.reject(new Error("refused"))
+    ),
+  };
+  const keys = credentials(() => db, net);
+  expect(await keys.fetched("1", "https://two.example/")).toBe(1);
+  expect(tried).toEqual(["[2606:4700::1]", "93.184.215.14"]);
+  // none reached, it says so once
+  reachable = new Set();
+  expect(await keys.fetched("1", "https://two.example/").catch((e: Error) => e.message)).toBe(
+    "two.example couldn't be reached",
+  );
 });
 
 test("a public address is out on the internet: not this machine, its network, a link's own or one for many", () => {

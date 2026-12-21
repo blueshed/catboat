@@ -9,7 +9,7 @@ import { mcp } from "catboat/mcp";
 
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, sockets, until } from "../dom.ts";
+import { browser, enter, leave, part, sockets, spread, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-shared-trial-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -124,7 +124,7 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
   expect(putRes.status).toBe(201);
 
   const seen: Record<string, unknown>[] = [];
-  const hear = (e: Event) => seen.push((e as CustomEvent).detail);
+  const hear = (e: Event) => seen.push(...spread((e as CustomEvent).detail));
   addEventListener("try", hear);
   const say = (m: object) => $<CatboatDoc>("#assemblies").say({ try: key, ...m });
   try {

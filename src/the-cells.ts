@@ -3,18 +3,23 @@
 // Its front shows it: its name, its type and the way it shows, its formula if it has one, and its value drawn that way
 // (`show-<way>`, `src/shows.ts`), or why it has none, kept up as they change; and whether it is shared with everyone.
 // Edit turns the card over to its back, where it is changed: its type is chosen before it is written (text, number,
-// markdown, JSON, or a formula, a function of other cells, as ((price) => price * 2)({~/price})), and what is written
-// is read as that type alone, never guessed at, so a postcode kept as text stays text; the way it shows is chosen from
+// markdown, JSON, a formula, a function of other cells, as ((price) => price * 2)({~/price}), or code, a generator's
+// body whose numbers are drawn), and it is written in that type's own editor (`edit-<type>`, `src/edits.ts`), which
+// reads it as that type alone, never guessed at, so a postcode kept as text stays text; the way it shows is chosen from
 // those its type offers; and it is shared with everyone or not, or removed, which a dialog asks first. Save or Cancel
-// turns it back. Both its type and
-// its way are kept in its media type (`application/json; shows=money; currency=EUR`), so they go with it wherever it is
-// shared. Add a cell opens a new card on its back. Blank opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
+// turns it back. Both its type and its way are kept in its media type (`application/json; shows=money; currency=EUR`),
+// so they go with it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
+// (`src/series.ts`). Add a cell opens a new card on its back. Blank opens the panel from the avatar's panel
+// (`the-members`, `slot="mine"`), beside the credentials.
 //
 //   <the-cells id="cells"></the-cells>
 //   <button slot="mine" onclick="cells.show()">Compute</button>
 import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
+import "./edits.ts";
+import type { Edits } from "./edits.ts";
 import { PANEL_CSS } from "./panel.ts";
+import { series } from "./series.ts";
 import "./shows.ts";
 import type { Shows, Way } from "./shows.ts";
 import { define } from "./thing.ts";
@@ -52,6 +57,10 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 #ways button { text-transform: capitalize; }
 #as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
 #remove-this { margin-inline-end: auto; }
+/* JSON, a formula and code in a fixed width, as written; a code cell's code shown over its lines */
+.fixed, .front code.code { font-family: ui-monospace, monospace; }
+.front code.code { white-space: pre-wrap; }
+#writing textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 </style>
 <dialog part="panel" aria-labelledby="title"><div>
   <h2 id="title">Compute</h2>
@@ -65,8 +74,8 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
   <form id="edit" aria-labelledby="editing-title">
     <h2 id="editing-title">Add a cell</h2>
     <label for="name">Name</label><input id="name" required pattern=".*[^ ].*" title="a name, not only spaces" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
-    <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button></div>
-    <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><textarea id="what" required rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button><button type="button" data-as="code">Code</button></div>
+    <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><div id="writing"></div>
     <label id="ways-is">Shows as</label><div id="ways" role="group" aria-labelledby="ways-is"></div>
     <div id="money" hidden><label for="currency">Currency <small>(its three letters, as EUR)</small></label><input id="currency" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EUR" /></div>
     <label class="check"><input id="everyone" type="checkbox" /> Shared with everyone</label>
@@ -77,7 +86,7 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 <dialog id="removing" aria-labelledby="removing-title">
   <form id="remove">
     <h2 id="removing-title">Remove <span id="removed"></span>?</h2>
-    <p>A formula that names it will say why, until it is there again.</p>
+    <p id="removing-said"></p>
     <div class="answers"><button type="button" id="keep">Keep it</button><button class="sure">Remove</button></div>
   </form>
 </dialog>`;
@@ -86,63 +95,32 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
  * it has no value now, and who it is shared with. */
 type Cell = { name: string; value: unknown; formula?: string; type?: string; error?: string; shared: unknown[] };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/** What a cell can be, chosen before it is written: its media type, how its field is labelled, an example of one, and
- * the ways it may show, the first its own. */
+/** What a cell can be, chosen before it is written (`edit-<type>` writes it): its media type, how its field is
+ * labelled, and the ways it may show, the first its own. */
 const AS = {
-  text: {
-    media: "text/plain",
-    is: "Value",
-    hint: "(words, kept as written)",
-    example: "Doors at seven",
-    ways: ["text", "markdown"],
-  },
+  text: { media: "text/plain", is: "Value", hint: "(words, kept as written)", ways: ["text", "markdown"] },
   number: {
     media: "application/json",
     is: "Value",
     hint: "(a number, as 60 or 2.5)",
-    example: "60",
     ways: ["number", "money", "text"],
   },
-  markdown: {
-    media: "text/markdown",
-    is: "Value",
-    hint: "(markdown, kept as written)",
-    example: "### Tonight",
-    ways: ["markdown", "text"],
-  },
-  json: {
-    media: "application/json",
-    is: "Value",
-    hint: "(JSON)",
-    example: '{ "base": "GBP" }',
-    ways: ["tree", "line", "text"],
-  },
+  markdown: { media: "text/markdown", is: "Value", hint: "(markdown, kept as written)", ways: ["markdown", "text"] },
+  json: { media: "application/json", is: "Value", hint: "(JSON)", ways: ["tree", "line", "text"] },
   formula: {
     media: "application/json",
     is: "Formula",
     hint: "(a function of other cells, called with them)",
-    example: "((guests) => guests * 2)({~/guests})",
     ways: ["number", "money", "text", "markdown", "tree", "line"],
   },
-} satisfies Record<string, { media: string; is: string; hint: string; example: string; ways: Way[] }>;
+  code: {
+    media: "text/javascript",
+    is: "Code",
+    hint: "(a generator's body: what it yields is drawn, here alone)",
+    ways: ["line", "tree"],
+  },
+} satisfies Record<string, { media: string; is: string; hint: string; ways: Way[] }>;
 type As = keyof typeof AS;
-const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
-
-/** What is written, as the value its type says, or why it can't be: nothing is guessed. */
-function valueAs(as: Exclude<As, "formula">, text: string): unknown {
-  if (as === "number") {
-    const number = text.trim();
-    if (!NUMBER.test(number) || !Number.isFinite(Number(number)))
-      throw new Error(`a number is written as 60, 2.5 or -3, and ${JSON.stringify(number)} isn't one: keep it as text`);
-    return Number(number);
-  }
-  if (as !== "json") return text;
-  try {
-    return JSON.parse(text);
-  } catch (e) {
-    throw new Error(`that isn't JSON: ${why(e)}`, { cause: e });
-  }
-}
 
 /** A cell's media type, read: what its value is, the way it shows, and that way's options. */
 function kept(type = "") {
@@ -153,10 +131,12 @@ function kept(type = "") {
   return { media, shows, options: rest };
 }
 
-/** A cell's type, as it is kept: a formula, markdown by its media type, or what its value is. */
+/** A cell's type, as it is kept: a formula, markdown or code by its media type, or what its value is. */
 function asOf({ formula, type, value }: Cell): As {
   if (formula != null) return "formula";
-  if (kept(type).media === "text/markdown") return "markdown";
+  const { media } = kept(type);
+  if (media === "text/markdown") return "markdown";
+  if (media === "text/javascript") return "code";
   return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
 }
 
@@ -189,6 +169,10 @@ export class TheCells extends HTMLElement {
     $("keep").addEventListener("click", () => $<HTMLDialogElement>("removing").close());
     $("remove-this").addEventListener("click", () => {
       $("removed").textContent = this.#turned!;
+      // a source is named by no formula: what it is taken from is the cell it sets
+      $("removing-said").textContent = this.#turned!.startsWith("sources/")
+        ? "The cell it sets keeps what it was last set to, and is set no more."
+        : "A formula that names it will say why, until it is there again.";
       $<HTMLDialogElement>("removing").showModal();
     });
     for (const [id, pick] of [
@@ -294,18 +278,25 @@ export class TheCells extends HTMLElement {
     types.textContent = `${asOf(cell)}, shown as ${way}`;
     Object.assign(edit.dataset, { name: cell.name });
     edit.setAttribute("aria-label", `Edit ${cell.name}`);
-    if (cell.formula != null)
-      Object.assign(front.querySelector("code")!, { hidden: false, textContent: `= ${cell.formula}` });
+    const code = front.querySelector("code")!;
+    const coded = asOf(cell) === "code";
+    if (cell.formula != null) Object.assign(code, { hidden: false, textContent: `= ${cell.formula}` });
+    if (coded) Object.assign(code, { hidden: false, textContent: cell.value, className: "code" });
     const now = front.querySelector("output")!;
-    if (cell.error != null || cell.value === undefined) {
-      now.textContent = cell.error ?? "nothing yet";
-      now.dataset.fails = cell.error == null ? "" : "1";
-    } else {
+    const fails = (said: string) => Object.assign(now.dataset, { fails: "1" }) && (now.textContent = said);
+    const draw = (value: unknown) => {
       const shown = document.createElement(customElements.get(`show-${way}`) ? `show-${way}` : "show-tree") as Shows;
       shown.options = kept(cell.type).options;
-      shown.value = cell.value;
-      now.append(shown);
-    }
+      shown.value = value;
+      now.replaceChildren(shown);
+    };
+    if (cell.error != null) fails(cell.error);
+    else if (cell.value === undefined) now.textContent = "nothing yet";
+    // code is drawn as what it yields, worked out apart from the page, here alone
+    else if (coded) {
+      now.textContent = "running…";
+      series(cell.value as string).then(draw, (e: unknown) => fails(why(e)));
+    } else draw(cell.value);
     front.querySelector<HTMLElement>(".everyone")!.hidden = !cell.shared.includes("*");
     li.append(front);
     return li;
@@ -325,8 +316,7 @@ export class TheCells extends HTMLElement {
       const as = asOf(cell);
       name.value = cell.name;
       this.#choose(as, wayOf(cell));
-      $<HTMLTextAreaElement>("what").value =
-        as === "formula" ? cell.formula! : as === "json" ? (JSON.stringify(cell.value) ?? "") : String(cell.value);
+      this.#writer().value = as === "formula" ? cell.formula : cell.value;
       $<HTMLInputElement>("currency").value = kept(cell.type).options.currency ?? "";
       $<HTMLInputElement>("everyone").checked = cell.shared.includes("*");
     } else this.#choose("text");
@@ -360,15 +350,24 @@ export class TheCells extends HTMLElement {
     card.append(back);
   }
 
-  /** The type chosen on the back: its button pressed, the value's field labelled for it, and the ways it may show
-   * offered, the one given or its own pressed. */
+  /** The editor on the back, for the type chosen. */
+  #writer() {
+    return this.#$("writing").firstElementChild as Edits;
+  }
+
+  /** The type chosen on the back: its button pressed, its editor put in place, labelled for it, what was written kept,
+   * and the ways it may show offered, the one given or its own pressed. */
   #choose(as: As, way?: string) {
     for (const b of this.#root.querySelectorAll<HTMLButtonElement>("#as button"))
       b.setAttribute("aria-pressed", String(b.dataset.as === as));
-    const { is, hint, example, ways } = AS[as];
+    const { is, hint, ways } = AS[as];
     this.#$("what-is").textContent = is;
     this.#$("what-hint").textContent = hint;
-    this.#$<HTMLTextAreaElement>("what").placeholder = example;
+    const written = this.#writer()?.control.value ?? "";
+    const writer = document.createElement(`edit-${as}`) as Edits;
+    writer.control.id = "what";
+    writer.control.value = written;
+    this.#$("writing").replaceChildren(writer);
     const offered: string[] = way && !(ways as string[]).includes(way) ? [...ways, way] : ways;
     this.#$("ways").replaceChildren(
       ...offered.map((w) => {
@@ -398,7 +397,6 @@ export class TheCells extends HTMLElement {
   async #save() {
     const doc = this.#doc!;
     const name = this.#$<HTMLInputElement>("name").value.trim();
-    const what = this.#$<HTMLTextAreaElement>("what").value;
     const as = this.#as();
     // its type and its way, kept in its media type, so they go with it
     const currency = this.#$<HTMLInputElement>("currency").value.trim().toUpperCase();
@@ -411,10 +409,8 @@ export class TheCells extends HTMLElement {
     const shared = this.#$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
     const said = this.#$("editing-said");
     try {
-      const value =
-        as === "formula"
-          ? { formula: what.replace(/^\s*=/, "").trim() }
-          : { formula: null, json: JSON.stringify(valueAs(as, what)) };
+      const written = this.#writer().value;
+      const value = as === "formula" ? { formula: written } : { formula: null, json: JSON.stringify(written) };
       const no = changing
         ? await doc.write("a-cell", name, { ...value, type, shared }, this)
         : await doc.write("a-cell", null, { name, ...value, type, shared }, this);

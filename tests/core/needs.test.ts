@@ -76,6 +76,10 @@ test("a needs file says cells, sources and credentials, each held to what a memb
       'harbour/x: shared is ["*"], everyone, or left out: a member is numbered by the store they are in',
     );
   expect(cell({ json: 1, optional: 1 })).toBe("harbour/x: optional is true or false");
+  // a cell's need and a credential's are kept apart: no cell is named where a credential is said
+  expect(cell({ json: 1 }, "credentials/weather")).toBe(
+    "credentials/weather: a cell isn't named under credentials/: a credential is said under credentials",
+  );
   // a source is held to what a member's own source is, and fetches only with a credential the assembly needs
   expect(cell({ formula: "1" }, "sources/s")).toBe("sources/s: a source is a value, as { kind, …, into }");
   expect(source({ kind: "fetch", url: "https://a.example.com", every: 1, into: "~/w" })).toBe(
@@ -91,6 +95,9 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   );
   expect(source({ ...WEATHER, credential: "weather" })).toBe(
     "sources/s: it fetches with weather, which isn't needed: say it under credentials",
+  );
+  expect(source({ kind: "post", url: "https://a.example/", from: "~/ask", into: "~/w", credential: "anthropic" })).toBe(
+    "sources/s: it posts with anthropic, which isn't needed: say it under credentials",
   );
   expect(why({ cells: { "sources/a": { json: WEATHER }, "sources/b": { json: WEATHER } } })).toBe(
     "sources/b: ~/harbour/weather is fed by another source",

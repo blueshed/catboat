@@ -23,7 +23,7 @@ const HARBOUR = {
   cells: {
     "harbour/max_wind": { json: 18, shared: ["*"], type: "application/json; shows=number" },
     "harbour/wind": { formula: "{./weather}?.current?.wind_speed_10m" },
-    "harbour/notes": { json: "", optional: true },
+    "harbour/notes": { json: "", shared: [], optional: true },
     "sources/harbour-weather": { json: { ...WEATHER, credential: "weather" } },
     "sources/people": { json: PEOPLE },
   },
@@ -121,6 +121,10 @@ test("a need is set up as it is said, or from a member who shares it; one the ne
   // Ben's limit is shared with everyone, as the need says: it is his, and Alice is offered no one's in place of hers
   expect(need(1, "harbour/max_wind").shared).toEqual([]);
   expect(use(1, "harbour/max_wind", 2)).toBe('use is "mine", or a member who shares harbour/max_wind with you');
+  // one the need shares with no one is as one it says nothing of: Ben's notes, shared by him, may be Alice's
+  expect(use(2, "harbour/notes", "mine")).toBe("");
+  cell(2, "harbour/notes", { shared: ["*"] });
+  expect(need(1, "harbour/notes").shared).toEqual([{ member: 2, name: "Ben" }]);
   // Ben's wind, set up and shared by him, may be Alice's
   expect(use(2, "harbour/wind", "mine")).toBe("");
   cell(2, "harbour/wind", { shared: ["*"] });
@@ -175,6 +179,9 @@ test("one a member has otherwise than the app says it is offered as the app says
   // a cell made a value where the app says a formula is offered the formula again
   cell(2, "harbour/wind", { formula: null, json: "3" });
   expect(need(2, "harbour/wind").differs).toBe(true);
+  // one that reads another's and more is no other's: it differs
+  cell(2, "harbour/wind", { formula: "{/1/x} + {/1/harbour/wind}" });
+  expect(need(2, "harbour/wind").differs).toBe(true);
 });
 
 test("the panel lists each need and the ways it can be set up, sets one by a button, and moves on to the next", async () => {
@@ -182,7 +189,7 @@ test("the panel lists each need and the ways it can be set up, sets one by a but
   await until(() => Object.keys(listed()).length === 6, "listed");
   expect(listed()).toEqual({
     "harbour/max_wind": "Set it up",
-    "harbour/notes": "Set it up",
+    "harbour/notes": "Use Ben's, Set it up",
     "harbour/wind": "Use Ben's, Set it up",
     "sources/harbour-weather": "Set up",
     "sources/people": "Set it up",
@@ -233,7 +240,7 @@ test("Set up the rest sets up each still to set up that isn't optional, in order
   await until(() => listed()["harbour/wind"] === "Use Ben's, Set it up", "gone");
   $("add").click();
   await until(() => listed()["harbour/wind"] === "Set up", "the rest");
-  expect(listed()).toMatchObject({ "harbour/max_wind": "Set up", "harbour/notes": "Set it up" });
+  expect(listed()).toMatchObject({ "harbour/max_wind": "Set up", "harbour/notes": "Use Ben's, Set it up" });
   expect([$("add").hidden, focused()]).toEqual([true, "Give it: credentials/weather"]);
   expect(read(1, "cells").find((c) => c.key === "harbour/wind")!.formula).toBe(HARBOUR.cells["harbour/wind"].formula);
 });

@@ -16,6 +16,7 @@ import { fileTables } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import type { SignIn } from "catboat/sign-in";
 
+import { spread } from "../dom.ts";
 import {
   createForwardHarness,
   FILE,
@@ -394,7 +395,7 @@ test("the trail and files absent at the start, and there later: what was kept is
     const sent: Record<string, any>[] = [];
     const ws = {
       data: { link: "foo", who: 1, docs: [] },
-      send: (text: string) => sent.push(JSON.parse(text)),
+      send: (text: string) => sent.push(...spread(JSON.parse(text))),
       subscribe() {},
       unsubscribe() {},
     } as unknown as Parameters<typeof bare.s.websocket.message>[0];

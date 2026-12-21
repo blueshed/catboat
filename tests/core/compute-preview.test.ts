@@ -10,6 +10,7 @@ import { compute, computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
 import { undo } from "catboat/undo";
 
+import { spread } from "../dom.ts";
 import { approve, assembly, edit, settled } from "./assemblies-harness.ts";
 
 test("what an assembly's migration changes of the cells is worked out with it, in Preview and approved; and a copy holds no credential's value", async () => {
@@ -48,7 +49,7 @@ test("what an assembly's migration changes of the cells is worked out with it, i
   const sent: Record<string, any>[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...spread(JSON.parse(text))),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
@@ -80,7 +81,7 @@ test("a draft in Preview has the member's cells as they were, works its formulas
   const sent: Record<string, any>[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...spread(JSON.parse(text))),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
@@ -127,7 +128,7 @@ test("in Preview, a formula added is undone and redone as the app undoes it", as
   const sent: Record<string, any>[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...spread(JSON.parse(text))),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];

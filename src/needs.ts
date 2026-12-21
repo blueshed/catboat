@@ -66,6 +66,8 @@ export function needed(text: string): Needs {
         name,
         "a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot",
       );
+    if (name.startsWith("credentials/"))
+      throw no(name, "a cell isn't named under credentials/: a credential is said under credentials");
     if (!isObject(need)) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
     const { json, formula, type, shared, optional, ...rest } = need;
     if (Object.keys(rest).length) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
@@ -96,8 +98,12 @@ export function needed(text: string): Needs {
       if (fed.has(source.into)) throw no(name, `${source.into} is fed by another source`);
       fed.add(source.into);
       if (fed.size > MAX_SOURCES) throw no(name, `at most ${MAX_SOURCES} sources run`);
-      if (source.kind === "fetch" && source.credential !== undefined && !(source.credential in needs.credentials))
-        throw no(name, `it fetches with ${source.credential}, which isn't needed: say it under credentials`);
+      if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined)
+        if (!(source.credential in needs.credentials))
+          throw no(
+            name,
+            `it ${source.kind === "post" ? "posts" : "fetches"} with ${source.credential}, which isn't needed: say it under credentials`,
+          );
     }
     needs.cells[name] = need;
   }

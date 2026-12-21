@@ -9,7 +9,7 @@ import { callTool } from "../../examples/assemblies/as-code.ts";
 import { dueDates, write as dates } from "../../examples/assemblies/due-dates.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, loaded, part, sockets, type, until } from "../dom.ts";
+import { browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-dates-${process.pid}`;
 let { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -69,7 +69,7 @@ test("CB-02: try dates privately, then adopt and use them from Lists and MCP", a
   const [{ key, fields }] = JSON.parse(proposal);
   const item = { doc: "list/1", kind: "an-item", key: 1 };
   const seen: Record<string, unknown>[] = [];
-  const hear = (e: Event) => seen.push((e as CustomEvent).detail);
+  const hear = (e: Event) => seen.push(...spread((e as CustomEvent).detail));
   addEventListener("try", hear);
   const say = (m: object) => $<CatboatDoc>("#assemblies").say({ try: key, ...m });
   await say({ open: "list/1" });

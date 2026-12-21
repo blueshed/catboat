@@ -83,7 +83,8 @@ nothing else, in JavaScript, and say what the repository holds as its.
 
 The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/cafe`,
 `tests/northwind`, `tests/japan`, `tests/calendar` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
-example). The page's side runs in happy-dom.
+example). `tests/shinko` holds shinko's formula language (`src/shinko/`) with shinko's own tests, which
+`bun run shinko <checkout>` brings with it. The page's side runs in happy-dom.
 
 ```bash
 bun run verify

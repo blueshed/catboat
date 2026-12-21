@@ -135,6 +135,23 @@ test("a formula is said in words it can read; one that fails as it runs says why
   expect(cells(s, 1).later).toBe(42);
 });
 
+test("a formula reads a time a cron wrote as milliseconds, by time(), where the time says its zone", () => {
+  const { s } = start();
+  add(s, 1, { name: "now", json: JSON.stringify("2026-12-21T09:00:30.000Z") });
+  add(s, 1, { name: "due", json: JSON.stringify("2026-12-24") });
+  add(s, 1, { name: "days", formula: "Math.ceil((time({~/due}) - time({~/now})) / 86400000)" });
+  expect(cells(s, 1).days).toBe(3);
+  add(s, 1, { name: "there", formula: "time('2026-12-21T10:00+01:00') === time('2026-12-21T09:00Z')" });
+  expect(cells(s, 1).there).toBe(true);
+  // a time with no zone is the server's own, which a formula never reads: it says what it reads
+  edit(s, 1, "now", { json: JSON.stringify("2026-12-21T09:00:30") });
+  expect(cells(s, 1).days).toBe(
+    'time reads an ISO time that says its zone, as 2026-12-21T09:00:00Z, or a day, not "2026-12-21T09:00:30"',
+  );
+  edit(s, 1, "now", { json: "1766307630000" });
+  expect(cells(s, 1).days).toMatch(/^time reads an ISO time .*, not 1766307630000$/);
+});
+
 test("a cell said as it is writes nothing; one moved is read where it is now, and not where it was", async () => {
   const { s, db } = start();
   add(s, 1, { name: "n", json: "2", type: "application/json" });
@@ -324,7 +341,7 @@ test("a member's sources run from when the server starts, with no page open, and
   // one said wrongly says why on its own cell; Brenda's start as she says hers, and go as she does
   edit(s, 1, "sources/morning", { json: JSON.stringify({ kind: "clock", into: "~/morning" }) });
   await Bun.sleep(20);
-  expect(cells(s, 1)["sources/morning"]).toBe('kind is "cron", "bag", "fetch" or "doc"');
+  expect(cells(s, 1)["sources/morning"]).toBe('kind is "cron", "bag", "fetch", "doc" or "post"');
   add(s, 2, { name: "sources/tick", json: JSON.stringify({ kind: "cron", every: 1000, into: "~/now" }) });
   add(s, 2, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/now", into: "~/seen", keep: 2 }) });
   await Bun.sleep(20);
@@ -333,6 +350,39 @@ test("a member's sources run from when the server starts, with no page open, and
   await Bun.sleep(20);
   expect(cells(s, 2)).toEqual({});
   await s.drain();
+});
+
+test("a formula the app's own SQL makes unreadable says why on it, and writes go on", async () => {
+  const { s } = start();
+  add(s, 1, { name: "n", json: "1" });
+  add(s, 1, { name: "f", formula: "{~/n} + 1" });
+  await s.store.mutate((on) => on.run(`update catboat_cell set formula = '{~/n} +' where member = 1 and path = 'f'`));
+  for (let i = 0; i < 100 && typeof cells(s, 1).f === "number"; i++) await Bun.sleep(5);
+  expect(cells(s, 1).f).toBeString();
+  // nothing is left marked to refuse the writes after it
+  expect(add(s, 1, { name: "m", json: "2" })).toBe("");
+  expect(edit(s, 1, "f", { formula: "{~/m} * 3" })).toBe("");
+  expect(cells(s, 1).f).toBe(6);
+});
+
+test("what a source set as compute stopped isn't written after it", async () => {
+  // two crons start together, each setting at once: the app stops as the second reads the clock, the first's set
+  // waiting to be written
+  let reads = 0;
+  let stopping = () => {};
+  const timers: Timers = {
+    now: () => (++reads === 2 && stopping(), new Date("2026-12-21T09:00:00Z")),
+    after: () => () => undefined,
+  };
+  const { s, db } = start(database(":memory:"), { timers });
+  db.run(`insert into catboat_cell (member, path, value, shared) values
+    (1, 'sources/a', '{"kind":"cron","every":1000,"into":"~/a"}', '[]'),
+    (1, 'sources/b', '{"kind":"cron","every":1000,"into":"~/b"}', '[]')`);
+  stopping = () => void s.drain();
+  await s.store.mutate((on) => on.run(`update catboat_cell set at = null where 0`));
+  await Bun.sleep(30);
+  expect(reads).toBeGreaterThanOrEqual(2);
+  expect([cells(s, 1).a, cells(s, 1).b]).toEqual([undefined, undefined]);
 });
 
 test("what sources set together is one commit, and one refused among them is refused alone", async () => {
@@ -595,6 +645,13 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
     "there is a credential called finnhub: change it",
   );
   expect(credential(1, "nowhere", { host: "x.io" })).toBe("no credential called nowhere");
+  // a check is asked of one kept, by its name; and one kept keeps its name
+  expect(credential(1, null, { check: "https://finnhub.io/" })).toBe(
+    "a check is asked of a credential kept, by its name",
+  );
+  expect(credential(1, "finnhub", { name: "nothing", header: "X-Other" })).toBe(
+    "a credential keeps its name: forget it, and give one by the other",
+  );
   expect(credential(agent, "finnhub", { header: "X-Other" })).toBe(
     "a credential is given at your own page, never by an agent",
   );
@@ -918,6 +975,19 @@ test("a store whose lease another instance holds is read no more: its compute st
   between.at.told([]);
   await Bun.sleep(5);
   between.stopped.stop();
+  // and fenced as it works out what the app's own SQL marked: it stops, and nothing is left unhandled
+  let told = (_: string[]) => {};
+  const store = {
+    ...s.store,
+    watch: (hear: (tables: string[]) => void) => ((told = hear), () => undefined),
+    mutate: () => Promise.reject(new FencedError()),
+  } as unknown as typeof s.store;
+  const marked = compute(Object.create(s, { store: { value: store } }) as typeof s);
+  s.db.run(`insert into catboat_cell_dirty (member, path) values (1, 'n')`);
+  told(["catboat_cell"]);
+  await Bun.sleep(5);
+  s.db.run(`delete from catboat_cell_dirty`);
+  marked.stop();
 });
 
 test("a fenced store's compute stops as it next writes or fetches, idle or not: its waits end, and nothing is left unhandled", async () => {

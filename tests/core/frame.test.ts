@@ -53,8 +53,14 @@ test("what it asks is said to the page that holds it, bound to its draw nonce, a
 });
 
 const told = (kind: string, key: string, fields: object) => say({ doc: "code", kind, key, fields });
+// the code doc told whole, as a trial tells it, and after that a thing at a time
 const plan = (...names: string[]) =>
-  told("a-plan", "scripts", { scripts: JSON.stringify(names.map((n) => [n, 1])), version: 1 });
+  say({
+    doc: "code",
+    things: [
+      { kind: "a-plan", key: "scripts", fields: { scripts: JSON.stringify(names.map((n) => [n, 1])), version: 1 } },
+    ],
+  });
 const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
 const putMod = (name: string, code: string) =>
   modules.set(name, `${code}\nglobalThis.runs.push(${JSON.stringify(name)});`);

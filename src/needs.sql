@@ -6,7 +6,8 @@
 -- host), whether it `differs` (a formula the member has otherwise than the need says it, or a source's entry, not read
 -- from another member's: a later assembly changed it, or they did), and `shared`: the members who share the cell it is
 -- (or, for a source, the cell it feeds) with the member, each `{ member, name }`, so one may be used in place of
--- setting it up. A cell the need itself shares is each member's own, and offers no other's. Cells come before
+-- setting it up. A cell the need itself shares (with everyone) is each member's own, and offers no other's; one it
+-- shares with no one (`[]`) is as one it says nothing of. Cells come before
 -- sources, so a source feeds a cell already made with its type, and credentials last. A need said by two assemblies is
 -- said once, by the first file by name. An agent's compute reads none.
 create view doc_needs (who, doc, kind, key, fields, sort) as
@@ -39,10 +40,11 @@ select a.who, 'needs', 'a-need', n.key,
     'differs', json(iif(exists (select 1 from catboat_cell c where c.member = a.member and c.path = n.key and case n.what
       when 'source' then c.formula is not null or c.value is not json(json_extract(n.need, '$.json'))
       else json_extract(n.need, '$.formula') is not null and c.formula is not json_extract(n.need, '$.formula')
-        and coalesce(c.formula, '') not glob '{/[0-9]*/' || n.key || '}' end), 'true', 'false')),
+        and coalesce(c.formula, '') not in (select '{/' || id || '/' || n.key || '}' from member) end),
+      'true', 'false')),
     'shared', (select json_group_array(json_object('member', c.member, 'name', m.name))
       from catboat_cell c join member m on m.id = c.member
-      where n.what <> 'credential' and json_extract(n.need, '$.shared') is null and c.path = n.cell
+      where n.what <> 'credential' and coalesce(json_extract(n.need, '$.shared'), '[]') = '[]' and c.path = n.cell
         and c.member <> a.member and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member)))),
   printf('%s %d %s', n.file, case n.what when 'cell' then 1 when 'source' then 2 else 3 end, n.key)
 from asks a join named n

@@ -42,9 +42,16 @@ test("Credentials, in the avatar's panel, opens the member's credentials over th
   members.shadowRoot!.querySelector<HTMLElement>(`[part~="panel"]`)!.hidePopover = () => void shut++;
   const credentials = document.getElementById("credentials-btn")!;
   expect([credentials.getAttribute("slot"), credentials.textContent]).toEqual(["mine", "Credentials"]);
+  // a panel's code is loaded the first time it is opened, not with the page
+  expect(["the-cells", "the-credentials", "the-needs"].map((name) => customElements.get(name))).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
   credentials.click();
   expect(shut).toBe(1);
-  expect(panel().querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => panel()?.querySelector<HTMLDialogElement>(`[part~="panel"]`)?.open, "Credentials, opened");
+  expect(customElements.get("the-cells")).toBeUndefined();
   await until(() => !$("none").hidden, "none yet");
 });
 
@@ -91,14 +98,15 @@ test("Compute, beside it, opens the member's cells over the page; each opens by 
   expect(members.shadowRoot!.querySelector(`slot[name="mine"]`)!.getAttribute("part")).toBe("mine");
   mine[0]!.click();
   expect(shut).toBe(1);
+  await until(() => document.getElementById("cells")!.shadowRoot, "Compute's code");
   const cells = document.getElementById("cells")!.shadowRoot!;
-  expect(cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open, "Compute, opened");
   await until(() => !cells.querySelector<HTMLElement>("#none")!.hidden, "none yet");
   cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
   // Needs, beside them, opens what the app needs; a credential it asks for opens in Credentials, filled in
   mine[2]!.click();
   const needs = document.getElementById("needs")!;
-  expect(needs.shadowRoot!.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => needs.shadowRoot?.querySelector<HTMLDialogElement>(`[part~="panel"]`)?.open, "Needs, opened");
   await until(() => !needs.shadowRoot!.querySelector<HTMLElement>("#none")!.hidden, "nothing needed");
   needs.dispatchEvent(
     new CustomEvent("credential", {
@@ -107,6 +115,7 @@ test("Compute, beside it, opens the member's cells over the page; each opens by 
     }),
   );
   const credentials = document.getElementById("credentials")!.shadowRoot!;
+  await until(() => credentials.querySelector<HTMLDialogElement>("#giving")!.open, "asked for in Credentials");
   expect([
     credentials.querySelector<HTMLDialogElement>("#giving")!.open,
     credentials.querySelector("#giving-title")!.textContent,

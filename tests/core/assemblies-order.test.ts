@@ -7,6 +7,7 @@ import { catboat, type Who } from "catboat";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
+import { spread } from "../dom.ts";
 import { approve, assembly, edit, no, ran, RUNS, settled, version } from "./assemblies-harness.ts";
 
 const sql = "";
@@ -22,7 +23,7 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   const sent: Record<string, any>[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...(spread(JSON.parse(text)) as any[])),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
@@ -143,7 +144,7 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
   const sent: { doc: string; kind: string; key: string | number }[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...(spread(JSON.parse(text)) as any[])),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
@@ -195,7 +196,7 @@ function started(on: Database) {
   const sent: { doc?: string; kind?: string; key?: string }[] = [];
   const ws = {
     data: { link: "foo", who: 1, docs: [] },
-    send: (text: string) => sent.push(JSON.parse(text)),
+    send: (text: string) => sent.push(...(spread(JSON.parse(text)) as any[])),
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];

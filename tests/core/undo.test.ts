@@ -573,6 +573,10 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
     document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
     browser.link = "foo";
+    // the Undo and Redo this tests are the library's own, defined here first: the page's, loaded from the server,
+    // find them so, as they find an app's
+    await import("catboat/doc");
+    await import("catboat/the-undo");
     await import("../../examples/blank/page.ts");
     await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket open");
 

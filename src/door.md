@@ -67,7 +67,9 @@ is theirs, `{/2/guests}` member 2's where shared, and `Object.values({/*/guests}
 member's together. A path reads a cell, or the cells below it as an object (`{/2/cart}` for `cart/eggs` and `cart/milk`), or
 into a cell above it (`{/2/cart/eggs}` in a `cart` that holds `{"eggs": 3}`); `{/*/…}` reads each member's so. Write
 one as a function of what it reads, called with them: `((cost, rate) => cost * rate)({~/cost}, {~/rate})` names each
-once, and its result is the cell's value. It reaches no clock, network or host. One that can't be read is refused;
+once, and its result is the cell's value. It reaches no clock, network or host: a time comes from a cell a cron
+writes, and `time({~/now})` reads one as milliseconds, where it says its zone (`2026-12-21T09:00:00Z`) or is a day
+alone, so `Math.ceil((time({~/due}) - time({~/now})) / 86400000)` is the days to go. One that can't be read is refused;
 one that can't be worked out says why in its `error`, and formulas that read each other round about say so and keep
 their values. What reads a cell changes with it, in the same write.
 
@@ -76,7 +78,10 @@ and `application/json` a number, a list or an object; `shows=` is the way the me
 `number`, `money` (with `currency=`, its three letters), `markdown`, `tree` (a value's parts) or `line` (a list of
 numbers, as a line). `application/json; shows=money; currency=EUR` is a sum in euros. Say the type a value is: a
 postcode kept as `"\"02134\""` with `text/plain` stays words, and is never read as a number. Left out, the page draws
-a value by what it is.
+a value by what it is. `text/javascript` is code, kept as words: a generator's body, as
+`for (let i = 0; i < 50; i++) yield Math.sin(i / 5);`, whose numbers the member's page draws (`shows=line` or `tree`),
+running it in a worker that reaches no network, page or store, and ending it after a second. Nothing else runs it: a
+formula that names the cell reads its code, and an app's code still comes by an assembly.
 
 What a formula can't reach comes in by a source: a cell under `sources/` (as `sources/aapl`) whose value says it, which
 the server runs as the member, into a cell of their own:
@@ -91,6 +96,15 @@ the server runs as the member, into a cell of their own:
   what it had.
 - `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: an app doc's things, as you may read them, again each time a
   write changes them (not `cells`: a formula reads those).
+- `{ "kind": "post", "url": "https://api.anthropic.com/v1/messages", "from": "~/ask", "into": "~/answer", "credential": "anthropic", "headers": { "anthropic-version": "2026-10-21" } }`:
+  another cell's value, as JSON, posted to an https address with a credential, each time it changes, and what is
+  answered, JSON or its text. A formula makes what is sent, and another picks out what is wanted: for Claude, `~/ask`
+  as `((q) => ({ model: "claude-opus-5-5", max_tokens: 400, messages: [{ role: "user", content: q }] }))({~/question})`
+  and the words as `((a) => a.content.filter((b) => b.type === "text").map((b) => b.text).join(""))({~/answer})`,
+  with a credential for `api.anthropic.com` whose header is `x-api-key`. What it costs is bounded: a post at most once
+  a minute (the latest change sent when the minute is up), 100 a day; a server started again sends nothing until
+  `from` changes. `headers` are at most 8, and not `host`, `content-type`, `content-length`, `cookie`, `connection`
+  or `transfer-encoding`; the credential's own header is its own.
 
 One that can't run, or a fetch that fails, says why in its own cell's `error`, and the why goes once it works. At most
 20 run, the first by name, and each `into` is fed by one. One fed by what it sets, round about, stops after ten sets

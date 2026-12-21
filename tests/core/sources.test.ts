@@ -10,6 +10,8 @@ import {
   type Docs,
   LONGEST,
   MAX_SOURCES,
+  POST_GAP,
+  POSTS_A_DAY,
   sources,
   TIMERS,
   type Timers,
@@ -113,6 +115,25 @@ test("a cron every so often sets the time at once and each time again, as words"
   expect([me.get("~/now"), me.type("~/now")]).toEqual(["2026-12-21T08:59:30.000Z", "text/plain"]);
   await move(60_000);
   expect(me.get("~/now")).toBe("2026-12-21T09:00:30.000Z");
+});
+
+test("a cron keeps one wait however often it has run, and taken away, cancels that one", async () => {
+  const { timers, move } = clock();
+  let cancelled = 0;
+  const counted: Timers = {
+    ...timers,
+    after: (ms, run) => {
+      const cancel = timers.after(ms, run);
+      return () => (cancelled++, cancel());
+    },
+  };
+  const { me } = member(counted);
+  me.set("~/sources/tick", { kind: "cron", every: 1000, into: "~/now" });
+  await settled();
+  await move(5000);
+  me.rm("~/sources/tick");
+  await settled();
+  expect(cancelled).toBe(1);
 });
 
 test("a cron at a schedule sets the time each minute it says, in UTC", async () => {
@@ -236,7 +257,7 @@ test("one that can't run says why, and the rest run; mended, the why goes", asyn
   };
   for (const [id, entry] of Object.entries(said)) me.set(`~/sources/${id}`, entry);
   await settled();
-  expect(me.why("a")).toBe('kind is "cron", "bag", "fetch" or "doc"');
+  expect(me.why("a")).toBe('kind is "cron", "bag", "fetch", "doc" or "post"');
   expect(me.why("b")).toBe("every is milliseconds, 1000 (a second) to 86400000 (a day)");
   expect(me.why("c")).toBe("a cron is { kind, every or at, into }");
   expect(me.why("d")).toBe('the minute is 0 to 59: "61"');
@@ -249,7 +270,7 @@ test("one that can't run says why, and the rest run; mended, the why goes", asyn
   expect(me.why("k")).toBe("~/ok is fed by another source");
   expect(me.why("l")).toBe('at is a schedule, as cron says it: "0 9 * * 1"');
   expect(me.why("m")).toBe("from is a path, as ~/now or /2/guests");
-  expect(me.why("n")).toBe("a source is { kind: cron, bag, fetch or doc, … }");
+  expect(me.why("n")).toBe("a source is { kind: cron, bag, fetch, doc or post, … }");
   expect(me.get("~/ok")).toBe("2026-12-21T08:59:30.000Z");
   me.set("~/sources/a", { kind: "cron", every: 1000, into: "~/a" });
   await settled();
@@ -557,6 +578,125 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   expect(me.why("list")).toBe("the doc is gone");
   stop();
   expect(hears.size).toBe(0);
+});
+
+test("a post sends from's value as it changes, with its credential and headers, and keeps what is answered", async () => {
+  const { timers, move } = clock();
+  const posted: [string, string | undefined, Json][] = [];
+  const web: Web = (url, credential, sent) => {
+    posted.push([url, credential, sent]);
+    const { messages } = JSON.parse(sent!.body) as { messages: { content: string }[] };
+    return Promise.resolve({ content: [{ type: "text", text: `asked: ${messages[0]!.content}` }] });
+  };
+  const { me } = member(timers, { web });
+  const ask = (q: string) => ({ model: "claude-opus-5-5", max_tokens: 200, messages: [{ role: "user", content: q }] });
+  me.set("~/ask", ask("wind?"));
+  me.set("~/sources/claude", {
+    kind: "post",
+    url: "https://api.anthropic.com/v1/messages",
+    from: "~/ask",
+    into: "~/answer",
+    credential: "anthropic",
+    headers: { "anthropic-version": "2026-10-21" },
+  });
+  await settled();
+  expect(posted).toEqual([
+    [
+      "https://api.anthropic.com/v1/messages",
+      "anthropic",
+      { body: JSON.stringify(ask("wind?")), headers: { "anthropic-version": "2026-10-21" } },
+    ],
+  ]);
+  expect([me.get("~/answer"), me.type("~/answer")]).toEqual([
+    { content: [{ type: "text", text: "asked: wind?" }] },
+    "application/json",
+  ]);
+  // nothing posted while from is as it was sent; changed within the minute, the latest is sent once the minute is up
+  await move(30_000);
+  me.set("~/ask", ask("tide?"));
+  await settled();
+  me.set("~/ask", ask("rain?"));
+  await move(29_999);
+  expect(posted.length).toBe(1);
+  await move(1);
+  expect([posted.length, me.get("~/answer")]).toEqual([2, { content: [{ type: "text", text: "asked: rain?" }] }]);
+  // from taken away sends nothing; set as it was last sent, nothing either
+  me.rm("~/ask");
+  await move(60_000);
+  me.set("~/ask", ask("rain?"));
+  await move(60_000);
+  expect(posted.length).toBe(2);
+});
+
+test("a post is bounded: 100 a day, then it says why and waits for the day; started again, it sends nothing new", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const web: Web = () => Promise.resolve(++n as Json);
+  const { me, stop, cells } = member(timers, { web });
+  me.set("~/ask", 0);
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  await settled();
+  for (let i = 1; i < POSTS_A_DAY + 5; i++) {
+    me.set("~/ask", i);
+    await move(POST_GAP);
+  }
+  expect([n, me.why("p")]).toEqual([
+    POSTS_A_DAY,
+    `it posted ${POSTS_A_DAY} times today: it posts again a day after the first of them`,
+  ]);
+  await move(86_400_000);
+  expect([n, me.why("p"), me.get("~/answer")]).toEqual([POSTS_A_DAY + 1, undefined, POSTS_A_DAY + 1]);
+  // the server stops and starts again: what from holds was answered, so nothing is posted until it changes
+  stop();
+  const again = sources(cells, timers, { web });
+  await move(POST_GAP);
+  expect(n).toBe(POSTS_A_DAY + 1);
+  me.set("~/ask", "new");
+  await settled();
+  expect(n).toBe(POSTS_A_DAY + 2);
+  again();
+});
+
+test("a post that fails says why, and sends again once from changes; one said wrongly says why", async () => {
+  const { timers, move } = clock();
+  const web: Web = () => Promise.reject(new Error("api.anthropic.com answered 401"));
+  const { me } = member(timers, { web });
+  me.set("~/ask", "q");
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  me.set("~/sources/p", post);
+  await settled();
+  expect(me.why("p")).toBe("api.anthropic.com answered 401");
+  const said: Record<string, Json> = {
+    a: { ...post, credential: undefined },
+    b: { ...post, url: "http://a.example/" },
+    c: { ...post, credential: 5 },
+    d: { ...post, from: "~/answer" },
+    e: { ...post, headers: { Cookie: "x" } },
+    f: { ...post, headers: { "x-a": "line\nbreak" } },
+    g: { ...post, headers: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`x-${i}`, "y"])) },
+    h: { ...post, headers: [] },
+    i: { ...post, into: "~/other", headers: { "anthropic-version": "2026-10-21" } },
+  };
+  for (const [id, entry] of Object.entries(said)) me.set(`~/sources/${id}`, JSON.parse(JSON.stringify(entry)) as Json);
+  await move(POST_GAP);
+  const headers =
+    'headers are at most 8 names and their words, as { "anthropic-version": "2026-10-21" }, none of host, content-type, content-length, cookie, connection or transfer-encoding';
+  expect(["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((id) => me.why(id))).toEqual([
+    "a post is { kind, url, from, into, credential, headers? }",
+    "url is an https address",
+    "credential is a credential's name: a post asks as you",
+    "a post sends another cell, not its own into",
+    headers,
+    headers,
+    headers,
+    headers,
+    "api.anthropic.com answered 401",
+  ]);
+  // a server that posts nothing says so
+  const none = member(timers);
+  none.me.set("~/sources/p", post);
+  await settled();
+  expect(none.me.why("p")).toBe("this server posts nothing");
 });
 
 test("what a source can't say is let go: the store says why, and nothing is left unhandled", async () => {

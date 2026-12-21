@@ -204,6 +204,24 @@ test("one the app needs is asked for filled in, its name kept, its value typed, 
   await until(() => !listed().some((said) => said?.startsWith("needed ")), "forgotten");
 });
 
+test("one the app needs, of a name kept for another host, changes the one kept, its value asked again", async () => {
+  give({ name: "moved", host: "old.example", where: "header", place: "X-Key", value: KEY });
+  await until(() => listed().includes("moved to old.example, in the header X-Key"), "kept");
+  (el as Shown & { give(asked: object): void }).give({ name: "moved", host: "new.example", query: "key" });
+  expect([$("giving-title").textContent, $("giving-said").textContent, $<HTMLInputElement>("value").required]).toEqual([
+    "Give moved",
+    "You keep moved for old.example: saved, it goes to new.example as the app says.",
+    true,
+  ]);
+  $<HTMLInputElement>("value").value = KEY;
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("moved to new.example, as the parameter key"), "moved");
+  expect([open("giving"), listed().filter((said) => said?.startsWith("moved ")).length]).toEqual([false, 1]);
+  button("Forget moved").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => !listed().some((said) => said?.startsWith("moved ")), "forgotten");
+});
+
 test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Forget alpha").click();
   expect([open("forgetting"), $("forgotten").textContent]).toEqual([true, "alpha"]);

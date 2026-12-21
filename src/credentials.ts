@@ -12,12 +12,15 @@ import type { Database } from "bun:sqlite";
 import { readBounded } from "./files.ts";
 import { has } from "./forward.ts";
 import type { Json } from "./shinko/formula.ts";
+import type { Sent } from "./sources.ts";
 
 /** What a fetch reaches the web with: the platform's, or a test's. */
 export type Net = {
   fetch: (
     url: URL,
     init: {
+      method?: "POST";
+      body?: string;
       headers: Record<string, string>;
       tls?: { serverName: string };
       redirect: "error";
@@ -108,13 +111,15 @@ export function credentials(db: () => Database, net: Net = NET) {
     return kept;
   }
 
-  /** What `url` answers, asked with a credential where one is given: to a public address alone, its credential
-   * to its own host over https, and what goes wrong said by its host alone (the address may carry the credential). */
-  async function asked(url: unknown, kept?: Kept) {
+  /** What `url` answers, asked with a credential where one is given, or posted `sent`: to a public address alone, its
+   * credential to its own host over https, and what goes wrong said by its host alone (the address may carry the
+   * credential). */
+  async function asked(url: unknown, kept?: Kept, sent?: Sent) {
     const at = typeof url === "string" && URL.canParse(url) ? new URL(url) : undefined;
     if (!at || (at.protocol !== "https:" && at.protocol !== "http:"))
       throw new Error("url is an http or https address");
-    const headers: Record<string, string> = {};
+    // what a post says beside its body, then what the server says of it: the credential's own header is the credential
+    const headers: Record<string, string> = sent ? { ...sent.headers, "Content-Type": "application/json" } : {};
     if (kept) {
       if (at.protocol !== "https:" || at.hostname !== kept.host)
         throw new Error(`${kept.name} goes only to https://${kept.host}`);
@@ -128,26 +133,35 @@ export function credentials(db: () => Database, net: Net = NET) {
     if (!addresses.length) throw new Error(`${at.hostname} can't be found`);
     if (!addresses.every(isPublic)) throw new Error(`${at.hostname} is not a public address`);
     // the address checked is the one reached: a name looked up again could answer another, private one. Its name goes
-    // as the Host, and is what the certificate is checked against
-    const to = new URL(at);
+    // as the Host, and is what the certificate is checked against. Each address is tried in turn until one is reached
+    // (a host may say an IPv6 address first that this machine can't reach), all within the one wait
     const tls = isIP(host) ? undefined : { serverName: host };
-    if (tls) {
-      to.hostname = addresses[0]!.includes(":") ? `[${addresses[0]}]` : addresses[0]!;
-      headers.Host = at.host;
+    if (tls) headers.Host = at.host;
+    const signal = AbortSignal.timeout(WAIT);
+    for (let n = 0; ; n++) {
+      const to = new URL(at);
+      const address = addresses[n]!;
+      if (tls) to.hostname = address.includes(":") ? `[${address}]` : address;
+      // what went wrong is said by its host alone: the error may say the address, and the address the credential
+      const answer = await net
+        .fetch(to, {
+          ...(sent && { method: "POST" as const, body: sent.body }),
+          headers,
+          ...(tls && { tls }),
+          redirect: "error",
+          signal,
+        })
+        .catch((e: Error) => e);
+      if (!(answer instanceof Error)) return { at, answer };
+      if (answer.name === "TimeoutError") throw new Error(`${at.host} didn't answer in ${WAIT / 1000} s`);
+      if (n === addresses.length - 1) throw new Error(`${at.host} couldn't be reached`);
     }
-    const answer = await net
-      .fetch(to, { headers, ...(tls && { tls }), redirect: "error", signal: AbortSignal.timeout(WAIT) })
-      .catch((e: Error) => {
-        throw new Error(
-          e.name === "TimeoutError" ? `${at.host} didn't answer in ${WAIT / 1000} s` : `${at.host} couldn't be reached`,
-        );
-      });
-    return { at, answer };
   }
 
-  /** What `url` answers, as JSON (or its text), fetched for `who`, with their credential `name` if one is named. */
-  async function fetched(who: string, url: string, name?: string): Promise<Json> {
-    const { at, answer } = await asked(url, name === undefined ? undefined : opened(who, name));
+  /** What `url` answers, as JSON (or its text), fetched for `who`, or posted `sent`, with their credential `name` if
+   * one is named. */
+  async function fetched(who: string, url: string, name?: string, sent?: Sent): Promise<Json> {
+    const { at, answer } = await asked(url, name === undefined ? undefined : opened(who, name), sent);
     if (!answer.ok) throw new Error(`${at.host} answered ${answer.status}`);
     // read as it comes, and stopped once it is more than a value may hold, counted in bytes
     const bytes = answer.body ? await readBounded(answer.body, MAX_BODY) : Buffer.alloc(0);

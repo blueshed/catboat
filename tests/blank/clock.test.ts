@@ -24,6 +24,11 @@ beforeAll(async () => {
   const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
   const { key } = (JSON.parse(told) as { key: number }[])[0]!;
   await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
+  // its trial says the clock's own doc, and none of compute's, which are blank's, not the assembly's
+  const { tested } = db
+    .query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`)
+    .get(key)!;
+  for (const doc of ["doc_cells:", "doc_credentials:", "doc_needs:"]) expect(tested).not.toContain(doc);
   // approved by the first member, as a person approves it on their page
   s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version: 0 } } });
   s.close(1, ["assemblies"]);

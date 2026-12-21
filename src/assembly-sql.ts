@@ -37,6 +37,7 @@ const BUILTIN_DOCS = new Set([
   "doc_undo",
   "doc_cells",
   "doc_credentials",
+  "doc_needs",
 ]);
 
 /** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of `BARRED`,

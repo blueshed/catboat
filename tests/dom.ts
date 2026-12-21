@@ -44,18 +44,33 @@ function ensureModulePlugin() {
         path: args.path.slice("catboat-mod:".length),
         namespace: "catboat-mod",
       }));
-      build.onResolve({ filter: /^\.\.?\// }, (args) => {
+      // what a page imports by its address (blank's page, catboat's modules from `/_catboat/`): from the server, for
+      // this page alone, as a browser loads it
+      build.onResolve({ filter: /^https?:\/\// }, (args) => ({
+        path: `${pageGen}|${args.path}`,
+        namespace: "catboat-mod",
+      }));
+      // what a page's module imports, by a path beside it, or by `catboat/<name>`, which the page's import map sends
+      // to `/_catboat/<name>.js`: from the server, as the page loads it, so a page holds one of each
+      build.onResolve({ filter: /^(\.\.?\/|catboat\/)/ }, (args) => {
         if (!args.importer.startsWith("catboat-mod:")) return undefined;
         const rest = args.importer.slice("catboat-mod:".length);
         const sep = rest.indexOf("|");
         const gen = rest.slice(0, sep);
         const base = rest.slice(sep + 1);
-        return { path: `${gen}|${new URL(args.path, base).href}`, namespace: "catboat-mod" };
+        const to = args.path.startsWith("catboat/") ? `/_catboat/${args.path.slice("catboat/".length)}.js` : args.path;
+        return { path: `${gen}|${new URL(to, base).href}`, namespace: "catboat-mod" };
       });
       build.onLoad({ filter: /.*/, namespace: "catboat-mod" }, async (args) => {
         const sep = args.path.indexOf("|");
         const target = args.path.slice(sep + 1);
         const res = await fetch(target, { headers: browser.link ? { cookie: `link=${browser.link}` } : {} });
+        // a server of a test's own that serves no `/_catboat/`: the module is the test's, as its page's are
+        const library = /\/_catboat\/([\w-]+)\.js$/.exec(target)?.[1];
+        if (res.status === 404 && library)
+          return {
+            contents: `export * from ${JSON.stringify(Bun.resolveSync(`catboat/${library}`, import.meta.dir))};`,
+          };
         if (!res.ok) throw new Error(`HTTP ${res.status} loading ${target}`);
         return { contents: await res.text(), loader: "js" };
       });
@@ -147,14 +162,15 @@ export async function leave() {
  * (`entry`) run anew, bundled, so nothing that ran on the page before is kept. An open page is loaded again where
  * what ran can't be taken back (todo 224); a test's modules are run once, so the page's are bundled here. */
 export async function loaded(url: string, entry: string) {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "iife" });
+  // a module, as a browser runs one: it may wait at its top (for what it loads), and imports nothing by name
+  const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "esm" });
   const script = await built.outputs[0]!.text();
   await leave();
   enter(url);
   const html = await (await fetch(url, { headers: { cookie: `link=${browser.link}` } })).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- run freshly bundled page script in happy-dom
-  new Function(script)();
+  await (new Function(`return (async () => {\n${script}\n})();`) as () => Promise<void>)();
 }
 
 /** Wait until it's so: a page hears by a socket, a moment after it asks. */
@@ -165,6 +181,11 @@ export async function until(so: () => unknown, what = "it") {
   }
   throw new Error(`never so: ${what}`);
 }
+
+/** What a page is told, a thing at a time: a doc it opens is told whole, in one (`things`), spread out here, each
+ * with the trial and doc it was told for. */
+export const spread = (m: Record<string, any>): Record<string, any>[] =>
+  m.things ? m.things.map((t: object) => ({ try: m.try, doc: m.doc, ...t })) : [m];
 
 /** A thing draws once its attributes have changed, all together, a moment after: wait for that moment. */
 export const drawn = () => new Promise<void>((done) => queueMicrotask(done));
