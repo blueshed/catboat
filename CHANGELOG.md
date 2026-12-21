@@ -6,6 +6,16 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Document `catboat-cafe` as a public Nibrun preset (`CLAUDE.md`, `README.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`, `docs/Cafe-release-check.md`):**
+  Updated the repo rules, release checklist (adding step 4 for checking the Nibrun `catboat-cafe` preset when `src/` or
+  `examples/cafe/` changes), review guide (restart/SQLite upgrade compatibility for `examples/cafe/`), and README
+  Examples table to link to the published preset and `docs/Cafe-release-check.md`.
+
+- **Close `todo 322` (`todo.jsonl`, `docs/archive/todo-closed.jsonl`, `docs/spec.svg`):**
+  Verified the live Nibrun and Railway deploy forms in Chromium (`v0.4.5` archive and path pre-filled, `ROOT_TOKEN` empty
+  on Nibrun, 6 pre-configured vars and `/data` volume on Railway), confirmed `npx --yes bun@1.5.0 run start` succeeds
+  without global `bun` on `PATH` (`/_ready` 200), confirmed wildcard bind on macOS (`*:3495`), and swept `todo 322`.
+
 ## [0.4.5] - 2026-12-21
 
 - **Review 081 mends and todo sweep (`feedback/081-3b4c65a.md`, `docs/create.md`, `README.md`, `.claude/skills/releasing-catboat/SKILL.md`, `blueshed/blank` `README.md`/`railway.md`, todos 247 and 322):**

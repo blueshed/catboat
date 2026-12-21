@@ -1,16 +1,20 @@
 ---
 name: releasing-catboat
-description: Releases a catboat version and carries it out: the version and its tag in this repo, and the blank template (blueshed/blank) moved to it, which Railway tells every deploy from it. Each step is on Peter's word. Use when asked to release, make a version, or bump blank.
+description: Releases a catboat version and carries it out: the version and its tag in this repo, the blank template (blueshed/blank) moved to it, and the public preset check for Nibrun's catboat-cafe when cafe or src changed. Each step is on Peter's word. Use when asked to release, make a version, bump blank, or recommend a new catboat-cafe pin.
 ---
 
 # Releasing catboat
 
-A release is three steps, each on Peter's word: asked for together ("commit and release"), or one at a time. Say
-which are done and which are left, and ask for the next by name. Nothing is served from this repository.
+A release is three steps (plus a fourth when recommending a new pin for the public `catboat-cafe` preset), each on
+Peter's word: asked for together ("commit and release"), or one at a time. Say which are done and which are left, and
+ask for the next by name. Nothing is deployed directly from this repository's `main`, though `blueshed/blank` and
+Nibrun's `catboat-cafe` preset pin refs in it.
 
 1. **The version**, in this repo.
 2. **Pushed**: `main` and its tag.
 3. **The template**, `blueshed/blank`, moved to it: every Railway deploy made from the template is told.
+4. **Public preset (`catboat-cafe`)**, when `src/` or `examples/cafe/` changed and a new pin is being recommended to
+   [Nibrun](https://nibrun.com/apps/catboat-cafe).
 
 What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` archive rules are
 [CLAUDE.md](../../../CLAUDE.md)'s; how the template is made and what a visitor walks is
@@ -93,6 +97,21 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
 Railway sees the template's `main` change and tells each deploy pinned to a commit that an update is there. Each owner
 applies it when they choose, and keeps their store on its volume.
 `railway.md` is the template's overview on Railway; if it changed, send it as the template's README says.
+
+## 4. Public preset (`catboat-cafe` on Nibrun)
+
+[Nibrun's `catboat-cafe` preset](https://nibrun.com/apps/catboat-cafe) ([preset metadata](https://nibrun.com/apps/catboat-cafe.md))
+pins a source commit of this repository and imports `examples/cafe/` when a user creates an app. A new preset pin does
+not replace source on an existing disk.
+
+- Check whether `examples/cafe/` or `src/` changed since the preset's pinned commit (`git diff <pin>..v<n> -- src examples/cafe`).
+  If not, leave the pin alone and say so.
+- If they changed and a new pin is being recommended, follow [docs/Cafe-release-check.md](../../../docs/Cafe-release-check.md):
+  run the three-case local walk (`<pin>` restart, `<pin>` → `<n>` against the same SQLite store, and fresh `<n>`
+  restart) with the preset's Bun Linux x64 binary, then run the live check on a disposable Nibrun instance (published
+  button, HTTPS, sign-in path, live updates, sleep/wake, and persistent-disk restart) before recommending the new pin.
+- Keep sign-in links, exports, and claim links private; record only the pinned commit, candidate tag/commit, Bun
+  version, and outcomes.
 
 ## After
 

@@ -27,7 +27,7 @@ nothing else, in JavaScript, and say what the repository holds as its.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
-  to the blank template too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
+  to the blank template and public presets too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). Closed todos may be
   moved to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the highest in either file. What is
@@ -45,8 +45,12 @@ nothing else, in JavaScript, and say what the repository holds as its.
   carries no `Co-Authored-By` or other attribution line, and a pull request no "Generated with" line: who made
   catboat is the README's to say. A review's findings are named by its number (review 026, finding 2), not by
   what its reviewer said.
-- **Nothing is served from this repository.** What runs on Railway is made from the blank template
-  (`blueshed/blank`), which a release moves.
+- **Nothing is deployed directly from this repository's `main`, though public presets pin it.** Railway deploys run
+  from the blank template (`blueshed/blank`), which a release moves; the Nibrun `catboat-cafe` preset
+  ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
+  (imported when an app is created). Treat changes to `examples/cafe/` as changes to a public app: verify restart and
+  SQLite upgrade compatibility with [docs/Cafe-release-check.md](docs/Cafe-release-check.md) before recommending a
+  new pin.
 - **A store is brought forward by steps** (`src/forward.ts`), run once each, on stores that exist.
   macOS SQLite keeps `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs
   live, checks every one. A step turns it off, and a change to a store's shape is started on a copy

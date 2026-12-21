@@ -146,13 +146,13 @@ things, connection states, and the sandboxed preview frame.
 
 Apps built in code, each a SQL file, a server and its page:
 
-| Example                         | Command             | Port | What it demonstrates                                                                                        |
-| ------------------------------- | ------------------- | ---: | ----------------------------------------------------------------------------------------------------------- |
-| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                                    |
-| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen), live guest order links, and public named file downloads (`brochure`) |
-| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page                       |
-| [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links                 |
-| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging                  |
+| Example                         | Command             | Port | What it demonstrates                                                                                                                                                     |
+| ------------------------------- | ------------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                                                                                                 |
+| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen), live guest order links, and public named file downloads (`brochure`); [one-click on Nibrun](https://nibrun.com/apps/catboat-cafe) |
+| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page                                                                                    |
+| [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links                                                                              |
+| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging                                                                               |
 
 The five static examples share `examples/examples.css` (over `catboat/page.css`); copy it beside an example if you lift
 one out of the repo.
