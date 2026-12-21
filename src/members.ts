@@ -54,6 +54,7 @@ const OWNED_TABLES: Record<string, string[]> = {
   catboat_cell: ["member", "path", "value", "formula", "type", "error", "shared", "at"],
   catboat_cell_input: ["member", "path", "ref_member", "ref_path"],
   catboat_cell_dirty: ["member", "path"],
+  catboat_source_set: ["member", "source", "at"],
   catboat_compute_credential: ["who", "name", "host", "header", "query", "value", "checking", "checked"],
 };
 
@@ -103,6 +104,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_cell_added: "trigger",
   catboat_cell_changed: "trigger",
   catboat_cell_gone: "trigger",
+  catboat_source_said: "trigger",
   catboat_compute_member_gone: "trigger",
   catboat_credential_add: "trigger",
   catboat_credential_edit: "trigger",

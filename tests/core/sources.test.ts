@@ -50,6 +50,8 @@ function clock(at = "2026-12-21T08:59:30.000Z") {
 function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
   const values = new Map<string, Json>();
   const at = new Map<string, string>();
+  /** Which source last set each cell, where no one has set it since. */
+  const setBy = new Map<string, string>();
   const types = new Map<string, string | undefined>();
   const errors = new Map<string, string>();
   const hears = new Set<(depth: number) => void>();
@@ -68,13 +70,14 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([p, v]) => [p.slice("sources/".length), v]),
     get: (p) => values.get(path(p)),
-    at: (p) => at.get(path(p)),
+    since: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
     set: (p, value, type, by) => {
       if (fault.on) return Promise.reject(new Error("the disk is full"));
       // as the store checks it: set only while its entry says what it said as it began
       if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return Promise.resolve();
       values.set(path(p), value);
       at.set(path(p), timers.now().toISOString());
+      setBy.set(path(p), by.id);
       types.set(path(p), type);
       told(by.depth);
       return Promise.resolve();
@@ -90,8 +93,8 @@ function member(timers: Timers, reach: { web?: Web; docs?: Docs } = {}) {
   };
   /** What the member writes, and reads. */
   const me = {
-    set: (p: string, value: Json) => (values.set(path(p), value), told()),
-    rm: (p: string) => (values.delete(path(p)), told()),
+    set: (p: string, value: Json) => (values.set(path(p), value), setBy.delete(path(p)), told()),
+    rm: (p: string) => (values.delete(path(p)), setBy.delete(path(p)), told()),
     get: (p: string) => values.get(path(p)),
     type: (p: string) => types.get(path(p)),
     why: (id: string) => errors.get(id),
@@ -378,10 +381,16 @@ test("a fetch started again with the server fetches once every has passed since 
   await settled();
   expect([n, me.get("~/rate")]).toEqual([5, 5]);
   emptied();
+  // set by hand since it last fetched, a start fetches at once: its every is from its own last set, not anyone's
+  me.set("~/rate", 9);
+  const edited = sources(cells, timers, { web });
+  await settled();
+  expect([n, me.get("~/rate")]).toEqual([6, 6]);
+  edited();
   // a member's first sources, said after the server started, aren't resumed: each fetches at once
   const theirs = sources(cells, timers, { web, resumed: false });
   await settled();
-  expect(n).toBe(6);
+  expect(n).toBe(7);
   theirs();
 });
 

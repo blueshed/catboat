@@ -16,7 +16,8 @@
 //                                                       `at` a schedule, fetched by the server for the member, with
 //                                                       their credential if one is named (`src/credentials.ts`); a
 //                                                       server started again fetches once `every` has passed since
-//                                                       `into` was last set, not at once; one that fails says why,
+//                                                       it last set `into`, not at once, where no one has set it
+//                                                       since; one that fails says why,
 //                                                       keeps what it had, and tries again
 //   { kind: "doc", doc: "list/1", into: "~/list" }     the doc's things as the member's agent reads it, through its
 //                                                       own view, so no link; again each time a write changes how it
@@ -123,7 +124,8 @@ export type By = { id: string; said: string; depth: number };
 export type Cells = {
   entries(): [string, Json][];
   get(path: string): Json;
-  at(path: string): string | undefined;
+  /** When source `id` last set `path`, where none has set it since. */
+  since(id: string, path: string): string | undefined;
   set(path: string, value: Json, type: string | undefined, by: By): Promise<unknown>;
   say(id: string, why: string | undefined): Promise<unknown>;
   heard(hear: (depth: number) => void): () => void;
@@ -193,9 +195,9 @@ export function sources(
     } else if (source.kind === "fetch") {
       if (source.at !== undefined) schedule(source.at);
       if (!web) throw new Error("this server fetches nothing");
-      // started again with the entry as it was, it waits out what is left of `every` since it last fetched, where it
-      // still holds what it fetched then
-      const at = Date.parse(cells.at(source.into) ?? "");
+      // started again with the entry as it was, it waits out what is left of `every` since it last fetched, where its
+      // cell still holds what it fetched then, set by no one since
+      const at = Date.parse(cells.since(id, source.into) ?? "");
       const left =
         source.every !== undefined && starting && !Number.isNaN(at) && cells.get(source.into) !== undefined
           ? at + source.every - timers.now().getTime()

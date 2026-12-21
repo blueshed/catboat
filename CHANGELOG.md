@@ -6,6 +6,13 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A fetch started again waits on its own last set, not anyone's (`src/compute.ts`, `src/compute.sql`,
+  `src/sources.ts`, `src/members.ts`, `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`,
+  `tests/core/sources.test.ts`, `compute-todo.jsonl` 52, fixed; review 083):** a server started again waited out a
+  fetch's `every` from when its `into` was last set, by anyone, so a cell just set by hand waited for its next fetch.
+  When each source last set its cell is kept (`catboat_source_set`), forgotten as its entry changes or goes, and a
+  fetch waits only where the cell still holds that set. A store that had fetches before this keeps no such time, so
+  each fetches once, at once, as it starts again.
 - **A wildcard reads each member's path as one member's is read (`src/compute.ts`, `docs/guide.md`, `src/door.md`,
   `tests/core/compute.test.ts`, `compute-todo.jsonl` 51, fixed; review 083):** `{/*/cart}` gave nothing for a member
   who keeps their cart as cells below it, and `{/*/cart/eggs}` nothing for one who keeps it as one cell, where

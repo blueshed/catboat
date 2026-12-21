@@ -434,6 +434,43 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
   expect(cells(s, 1).halves).toHaveLength(1);
 });
 
+test("a fetch started again waits on its own last set, and fetches at once where its cell was set since", async () => {
+  const db = database(":memory:");
+  let asked = 0;
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => Promise.resolve(Response.json(++asked)),
+  };
+  const restart = async () => {
+    for (const stop of stops.splice(0)) await stop();
+    const { s } = start(db, { net });
+    await Bun.sleep(30);
+    return s;
+  };
+  const hourly = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 3_600_000, into: "~/rate" });
+  let s = start(db, { net }).s;
+  add(s, 1, { name: "sources/rate", json: hourly });
+  for (let i = 0; i < 100 && cells(s, 1).rate !== 1; i++) await Bun.sleep(5);
+  // started again with its cell as it set it: nothing is fetched until the hour is up
+  s = await restart();
+  expect([asked, cells(s, 1).rate]).toEqual([1, 1]);
+  // set by hand since: started again, it fetches at once
+  edit(s, 1, "rate", { json: "5" });
+  s = await restart();
+  expect([asked, cells(s, 1).rate]).toEqual([2, 2]);
+  // what it set is forgotten as its entry changes, or goes
+  const set = () => db.query(`select source from catboat_source_set`).all();
+  expect(set()).toEqual([{ source: "rate" }]);
+  edit(s, 1, "sources/rate", { json: JSON.stringify({ kind: "clock", into: "~/rate" }) });
+  expect(set()).toEqual([]);
+  for (let i = 0; i < 100 && typeof cells(s, 1)["sources/rate"] !== "string"; i++) await Bun.sleep(5);
+  edit(s, 1, "sources/rate", { json: hourly });
+  for (let i = 0; i < 100 && !set().length; i++) await Bun.sleep(5);
+  expect([asked, set()]).toEqual([3, [{ source: "rate" }]]);
+  edit(s, 1, "sources/rate", null);
+  expect(set()).toEqual([]);
+});
+
 test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
   const db = database(":memory:");
   const { s } = start(db, { mcp: true });

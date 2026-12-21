@@ -86,7 +86,8 @@ the server runs as the member, into a cell of their own:
 - `{ "kind": "fetch", "url": "https://finnhub.io/api/v1/quote?symbol=AAPL", "every": 60000, "into": "~/aapl", "credential": "finnhub" }`:
   what the address answers, JSON or its text, every so often or `at` a schedule. A formula picks out what is wanted:
   `{~/aapl}.c`. Only a public address is reached, and no redirect is followed. A server started again fetches once
-  `every` has passed since it last set `into`, not at once, and one that fails keeps what it had.
+  `every` has passed since it last set `into`, not at once, unless `into` was set by hand since; one that fails keeps
+  what it had.
 - `{ "kind": "doc", "doc": "list/1", "into": "~/list" }`: an app doc's things, as you may read them, again each time a
   write changes them (not `cells`: a formula reads those).
 

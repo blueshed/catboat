@@ -21,7 +21,8 @@ import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { type Touched, touched } from "./touched.ts";
 
-/** Compute's tables, made once: each member's cells, what each formula reads, and what a write has changed. */
+/** Compute's tables, made once: each member's cells, what each formula reads, what a write has changed, and when each
+ * source last set its cell. */
 export function computeTables(db: Database) {
   const step = forward(db);
   db.run(`create table if not exists catboat_cell (member integer not null, path text not null, value text,
@@ -32,7 +33,9 @@ export function computeTables(db: Database) {
     create index if not exists catboat_cell_input_ref on catboat_cell_input (ref_path);
     create index if not exists catboat_cell_input_of on catboat_cell_input (member, path);
     create table if not exists catboat_cell_dirty (member integer not null, path text not null,
-      primary key (member, path)) without rowid`);
+      primary key (member, path)) without rowid;
+    create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
+      primary key (member, source)) without rowid`);
   credentialTables(db);
   // compute was shinko's peers, each kept as a snapshot and its changes, a trial no store was released with: its cells
   // are rows now, made anew. A store that holds that trial's cells isn't brought forward, and keeps them, until they
@@ -381,6 +384,12 @@ function setCell(db: Database, member: number, path: string, value: Json, type: 
        at = strftime('%Y-%m-%dT%H:%M:%fZ')`,
     [member, path, json, type ?? null],
   );
+  // when the source set it, as the cell says it: one set since, by anyone, says another time
+  db.run(
+    `insert into catboat_source_set (member, source, at) select ?1, ?2, at from catboat_cell where member = ?1 and path = ?3
+     on conflict (member, source) do update set at = excluded.at`,
+    [member, by.id, path],
+  );
   settle(db);
 }
 
@@ -533,10 +542,13 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         .all(member)
         .map(({ path, value }) => [path.slice("sources/".length), parsed(value)]),
     get: (path) => lookup(s.db, member, "", path),
-    at: (path) =>
+    since: (id, path) =>
       s.db
-        .query<{ at: string | null }, [number, string]>(`select at from catboat_cell where member = ? and path = ?`)
-        .get(member, path.replace(/^~\//, ""))?.at ?? undefined,
+        .query<{ at: string }, [number, string, string]>(
+          `select s.at from catboat_source_set s join catboat_cell c on c.member = s.member and c.path = ?3 and c.at = s.at
+           where s.member = ?1 and s.source = ?2`,
+        )
+        .get(member, id, path.replace(/^~\//, ""))?.at,
     set: (path, value, type, by) => {
       deepest = Math.max(deepest, by.depth);
       return batched((on) => setCell(on, member, path.replace(/^~\//, ""), value, type, by));

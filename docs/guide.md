@@ -462,7 +462,8 @@ member chose for that cell kept, where the type is the same):
   seen as the commit is made, though commits are heard together; started again with its entry as it was, it goes on
   from what it kept. `from` isn't its own `into`, nor above or below it.
 - `{ kind: "fetch", url, every or at, credential? }` what `url` answers, JSON or its text: a server started again
-  fetches once `every` has passed since `into` was set, not at once (a member's first, said later, fetches at once).
+  fetches once `every` has passed since it last set `into`, not at once, where no one has set `into` since and its
+  entry is as it was (`catboat_source_set`); a member's first, said later, fetches at once.
   One that fails keeps what it had. The address reached is the one its name was looked up as and found public, its
   name sent as the `Host` and checked against its certificate, so a name that answers otherwise when asked again
   isn't asked.

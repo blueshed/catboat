@@ -1,5 +1,5 @@
 -- Compute's docs and their rules (`catboat/compute`), made again at each start after the app's SQL. Its tables are
--- made once (`computeTables`): `catboat_cell`, `catboat_cell_input`, `catboat_cell_dirty` and
+-- made once (`computeTables`): `catboat_cell`, `catboat_cell_input`, `catboat_cell_dirty`, `catboat_source_set` and
 -- `catboat_compute_credential`.
 --
 -- `cells` is a member's own: each `a-cell`, keyed by its `name` (`price`, or `cart/total`), says it, `json` (its value as
@@ -108,6 +108,14 @@ end;
 create trigger catboat_cell_gone after delete on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
+  delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
+end;
+
+-- When a source last set its cell is its entry's: changed, what was set before is no longer what it says, and a server
+-- started again fetches it at once.
+create trigger catboat_source_said after update of value on catboat_cell
+when old.path glob 'sources/*' and old.value is not new.value begin
+  delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
 end;
 
 -- A member taken away takes their compute: their cells, their credentials, and what was shared with them. A member
