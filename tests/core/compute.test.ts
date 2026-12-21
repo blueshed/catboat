@@ -658,6 +658,36 @@ test("a credential's value is said nowhere again: not in undo, nor the trail; an
   expect(JSON.stringify(s.read(1, "trail"))).toContain("finnhub");
 });
 
+test("everyone's cells at a path are read once a write, each reader given what is shared with them, the write's own new values included", () => {
+  const { s, db } = start();
+  db.run(`insert or ignore into member (id, name, inviter) values (3, 'Cara', 1)`);
+  // Alice's is everyone's, Brenda's Cara's alone, Cara's her own
+  add(s, 1, { name: "n", json: "1", shared: ["*"] });
+  add(s, 2, { name: "n", json: "2", shared: [3] });
+  add(s, 3, { name: "n", json: "3" });
+  for (const who of [1, 2, 3]) {
+    add(s, who, { name: "seen", formula: "Object.keys({/*/n}).join()" });
+    add(s, who, { name: "double", formula: "{~/n} * 2", shared: ["*"] });
+    add(s, who, { name: "doubles", formula: "Object.values({/*/double}).reduce((a, d) => a + d, 0)" });
+  }
+  expect([1, 2, 3].map((who) => cells(s, who).seen)).toEqual(["1", "1,2", "1,2,3"]);
+  // one write: Alice's double is worked out again in it, and every doubles reads it as it is now
+  edit(s, 1, "n", { json: "5" });
+  expect([1, 2, 3].map((who) => cells(s, who).doubles)).toEqual([20, 20, 20]);
+  // what a formula reads of a cell is its value and who may read it: its type alone changed marks nothing
+  const marked = (sql: string) => {
+    db.run(sql);
+    const n = db.query<{ n: number }, []>(`select count(*) n from catboat_cell_dirty`).get()!.n;
+    db.run(`delete from catboat_cell_dirty`);
+    return n;
+  };
+  expect(
+    marked(`update catboat_cell set type = 'text/plain', error = 'x', at = 'then' where member = 1 and path = 'n'`),
+  ).toBe(0);
+  expect(marked(`update catboat_cell set shared = '[]' where member = 1 and path = 'n'`)).toBe(1);
+  expect(marked(`update catboat_cell set value = '6' where member = 1 and path = 'n'`)).toBe(1);
+});
+
 test("a member's cells are undone and redone as they were, and another's cell of the same name spends none of it", () => {
   const { s } = start(database(":memory:"), { undo: true });
   const step = (who: number, which: "undo" | "redo") =>

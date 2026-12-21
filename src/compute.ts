@@ -140,14 +140,34 @@ function read(db: Database, reader: number, member: number, path: string): Json 
   return undefined;
 }
 
-/** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id. */
-export function lookup(db: Database, owner: number, at: string, ref: string): Json {
+/** Everyone's cells at a path that have a value, read as JSON: those shared with everyone, by member, as every reader
+ * reads them; and the rest, each with who it is shared with. */
+type Everyone = { open: Record<string, Json>; closed: { member: number; value: Json; shared: unknown[] }[] };
+
+/** What a formula of `owner`'s, at `at`, reads by a reference: one member's, or everyone's who share it, by id.
+ * Everyone's at a path is read once into `kept`, which a write's formulas share (no formula changes what it reads):
+ * a reader who may read no more than what is shared with everyone is given that, as it is. */
+export function lookup(db: Database, owner: number, at: string, ref: string, kept = new Map<string, Everyone>()): Json {
   const to = resolve(owner, at, ref);
   if (!to) return undefined;
   if (to.member !== "*") return read(db, owner, to.member, to.path);
-  const out: Record<string, Json> = {};
-  for (const row of db.query<Row, [string]>(`select * from catboat_cell where path = ? order by member`).all(to.path))
-    if (readable(row, owner) && row.value !== null) out[row.member] = parsed(row.value);
+  let everyone = kept.get(to.path);
+  if (!everyone) {
+    everyone = { open: {}, closed: [] };
+    for (const row of db
+      .query<Row, [string]>(`select * from catboat_cell where path = ? and value is not null`)
+      .all(to.path)) {
+      const shared = JSON.parse(row.shared) as unknown[];
+      if (shared.includes("*")) everyone.open[row.member] = parsed(row.value);
+      else everyone.closed.push({ member: row.member, value: parsed(row.value), shared });
+    }
+    kept.set(to.path, everyone);
+  }
+  const mine = everyone.closed.filter(({ member, shared }) => member === owner || shared.includes(owner));
+  if (!mine.length) return everyone.open;
+  // a member's id is a whole number, so the object keeps them in order, however they are put
+  const out: Record<string, Json> = { ...everyone.open };
+  for (const { member, value } of mine) out[member] = value;
   return out;
 }
 
@@ -179,11 +199,14 @@ export function settle(db: Database) {
   );
   /** What this settle has put: what reads it was worked out with it, so it isn't heard again. */
   const ours = new Set<string>();
+  /** Everyone's cells at a path, read once for the formulas that read them, and forgotten where one is put. */
+  const kept = new Map<string, Everyone>();
   let work = 0;
   for (;;) {
     const changed = taken.all().filter(({ member, path }) => !ours.has(`${member}/${path}`));
     if (!changed.length) return;
     ours.clear();
+    kept.clear();
     // each formula written: its references kept anew, as it is written now
     for (const { member, path } of changed) {
       const row = cell.get(member, path);
@@ -248,7 +271,9 @@ export function settle(db: Database) {
         let error: string | null = "it reads itself, round about";
         if (!round)
           try {
-            const worked = run(absolute(row.formula!, row.member), (ref) => lookup(db, row.member, row.path, ref));
+            const worked = run(absolute(row.formula!, row.member), (ref) =>
+              lookup(db, row.member, row.path, ref, kept),
+            );
             [value, error] = [worked === undefined ? null : JSON.stringify(worked), null];
           } catch (e) {
             if (!(e instanceof FormulaError)) throw e;
@@ -256,6 +281,7 @@ export function settle(db: Database) {
           }
         if (put.run(value, error, row.member, row.path).changes) {
           ours.add(key);
+          kept.delete(row.path);
           for (const reader of next.get(key)!) stirred.add(reader);
         }
       }

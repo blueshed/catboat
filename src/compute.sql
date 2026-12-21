@@ -88,13 +88,16 @@ create trigger catboat_cell_remove instead of delete on doc_cells when old.kind 
 end;
 
 -- Each cell changed, however it is (a write, a source, a formula worked out), is marked, for compute to work out the
--- formulas that read it again before the write is done. A mark is made where there is none (not `or ignore`, which an
--- upsert's own conflict rule would override).
+-- formulas that read it again before the write is done: what a formula reads of it (its value, and who may read it),
+-- its own formula, or where it is; its type, its error or when it was set alone reaches nothing. A mark is made where
+-- there is none (not `or ignore`, which an upsert's own conflict rule would override).
 create trigger catboat_cell_added after insert on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select new.member, new.path
     where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
 end;
-create trigger catboat_cell_changed after update on catboat_cell begin
+create trigger catboat_cell_changed after update on catboat_cell
+when old.value is not new.value or old.formula is not new.formula or old.shared is not new.shared
+  or old.member is not new.member or old.path is not new.path begin
   insert into catboat_cell_dirty (member, path) select new.member, new.path
     where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
   -- moved, what read it where it was is worked out again too

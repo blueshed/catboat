@@ -6,6 +6,14 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **A wildcard formula reads everyone's cells once a write (`src/compute.ts`, `src/compute.sql`, `docs/guide.md`,
+  `tests/core/compute.test.ts`, `compute-todo.jsonl` 53, fixed; review 083):** each `{/*/…}` read every cell in the
+  store, by no index, and parsed each one's sharing, for every formula that read it. Now everyone's cells at a path are
+  read once a write, their values and sharing parsed, and those shared with everyone given as they are to each reader,
+  with what is shared with that reader alone added; one the write puts is read again. A cell's type, error or time
+  changed alone marks nothing to work out again. Every member's headcount total over `{/*/guests}`, written once: 0.33
+  ms at 8 members, 9 ms at 256, 25 ms at 512 and 82 ms at 1,024, from 0.35, 23, 84 and 319; what is left is each
+  formula going through every member's value, as it asks.
 - **A member's cells are undone and redone as they were (`src/undo.ts`, `src/compute.sql`, `src/assemblies.ts`,
   `docs/guide.md`, `src/door.md`, `tests/core/compute.test.ts`, `tests/core/compute-preview.test.ts`,
   `tests/core/undo.test.ts`, `compute-todo.jsonl` 46, fixed; review 083, review 084 finding 6):** a remove spends only
