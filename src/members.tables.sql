@@ -27,8 +27,6 @@ create index if not exists catboat_member_inviter on member (inviter);
 create unique index if not exists catboat_link_own on catboat_link (member) where label is null;
 -- an agent's who, as `asks` says it: so a doc is asked for one who without reading every link
 create index if not exists catboat_link_agent on catboat_link ('agent/' || id) where label is not null;
--- and a member's compute, read as an agent of theirs (`compute/<id>`), likewise
-create index if not exists catboat_member_compute on member ('compute/' || id);
 -- the account of another's (Google's) a member signs in by, where AUTH names a sign-in (`catboat/sign-in`): who
 -- says so, and its own name for them. A member has one at most, and a member removed takes theirs
 create table if not exists catboat_account (

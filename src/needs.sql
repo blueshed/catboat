@@ -68,10 +68,10 @@ select a.who, 'needs', 'a-need', n.key,
       'true', 'false')),
     'unshared', json(iif(n.everyone and exists (select 1 from catboat_cell c where c.member = a.member and c.path = n.key
       and not exists (select 1 from json_each(c.shared) s where s.value = '*')), 'true', 'false')),
-    'shared', (select json_group_array(json_object('member', c.member, 'name', m.name))
+    'shared', json((select json_group_array(json_object('member', c.member, 'name', m.name))
       from catboat_cell c join member m on m.id = c.member
       where n.what <> 'credential' and coalesce(json_extract(n.need, '$.shared'), '[]') = '[]' and c.path = n.cell
-        and c.member <> a.member and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member)))),
+        and c.member <> a.member and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member))))),
   printf('%s %d %s', n.file, case n.what when 'cell' then 1 when 'source' then 2 else 3 end, n.key)
 from asks a join named n
 where a.who not glob 'compute/*'

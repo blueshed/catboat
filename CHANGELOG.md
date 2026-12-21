@@ -6,6 +6,15 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **An app without compute has nothing of it in its store (`src/members.ts`, `src/members.sql`,
+  `src/members.tables.sql`)**: a member's compute was one who asks (`compute/<id>`, in `asks`) in every app, with an index
+  for it (`catboat_member_compute`) made only in a store new to this version. So a store from 0.4.5, a public café's as it
+  might be, read every member each time a doc was asked for one; and a store first made without compute was refused by
+  0.4.5. Both are now only where the store holds compute's cells, and the index is made there whenever compute is first
+  turned on. `tests/core/before-compute.test.ts` starts a café's store as 0.4.5 left it.
+- **What a need says of who shares its cell is a list on Linux too (`src/needs.sql`)**: SQLite 3.54.1 gives JSON made by a
+  query inside a query as text, where macOS's 3.54.0 keeps it JSON, so the needs doc said `shared` as text there. A test
+  holds the SQL of `src/` and `examples/` to saying `json(…)` round one.
 - **Mend review 091 (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/sql.ts`, `src/members.ts`, docs, tests):**
   - **A member invited with the id of one just taken away has nothing of theirs (finding 1)**: how often an id's member
     was taken away is kept (`catboat_compute_left`), and what the last one's sources have still to write, or to ask, is

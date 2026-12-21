@@ -381,6 +381,12 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
     }
     db.run(`create table if not exists catboat_auth (mode primary key, at integer not null) without rowid`);
   });
+  // a member's compute is one who asks only where the store holds its cells: an app without it asks as it did, reading
+  // no more than it did, and the catboat it ran on opens its store again
+  const computed = has(db, "catboat_cell");
+  const shared = computed ? views : views.replace(/^.*-- compute's$/m, "");
+  // its who, as `asks` says it, found without reading every member (as `catboat_link_agent` finds an agent's)
+  if (computed) db.run(`create index if not exists catboat_member_compute on member ('compute/' || id)`);
   const app = typeof sql === "string" ? () => sql : sql;
   const appSql = (on: Database) => remade(said_(app(on)));
   const remake = Object.assign(
@@ -391,7 +397,7 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
         // stays. Then the members' own, the app's, the members' rules (including default `link` and `doc_members`),
         // `docs` of every doc's view, name/shape checks, and encryption guards where encrypted
         dropViews(on);
-        on.run(remade(said_(views), "members.sql"));
+        on.run(remade(said_(shared), "members.sql"));
         const own = appSql(on);
         // an app may have no doc of its own: who's in, and what else is said around it, are enough
         if (own.trim()) on.run(own);
@@ -404,7 +410,7 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
     {
       ready: (on: Database) => void seals(on, secret && COPY),
       parts: (on: Database) => [
-        remade(said_(views), "members.sql"),
+        remade(said_(shared), "members.sql"),
         appSql(on),
         remade(said_(rules), "members.rules.sql"),
       ],

@@ -434,8 +434,8 @@ test("a write goes through the document, and those who can read it hear it", asy
     ]),
   );
 
-  // who can is data that can be asked: Peter, and his compute, which reads as an agent of his
-  expect(db.query(`select distinct who from docs where doc = ?`).all(doc)).toEqual([{ who: 1 }, { who: "compute/1" }]);
+  // who can is data that can be asked
+  expect(db.query(`select distinct who from docs where doc = ?`).all(doc)).toEqual([{ who: 1 }]);
 
   // closed, nothing is kept of what they had open
   peter.close();
@@ -1368,6 +1368,19 @@ test("a page asks in a dialog of its own, never the browser's", async () => {
   await expect(leave()).rejects.toThrow("the page asked by confirm, alert, prompt: it asks in a <dialog> of its own");
   enter("http://localhost/");
   await leave();
+});
+
+test("what a query inside a query makes is said to be JSON where another's JSON holds it", async () => {
+  // SQLite needn't carry what a value is out of a subquery: 3.54.0 (macOS's) does and 3.54.1 (Linux's) doesn't, so a
+  // list said without json(…) is a list on one and its text on the other
+  const bare: string[] = [];
+  for (const dir of ["src", "examples"])
+    for (const file of new Bun.Glob("**/*.sql").scanSync({ cwd: new URL(`../../${dir}`, import.meta.url).pathname }))
+      for (const [said] of (await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text()).matchAll(
+        /'\w+',\s*\(select json_\w+/g,
+      ))
+        bare.push(`${dir}/${file}: ${said}`);
+  expect(bare).toEqual([]);
 });
 
 test("an element that gives itself children or attributes as it is made is refused in a page test, as by a browser", async () => {
