@@ -19,6 +19,7 @@ import shows from "./shows.ts" with { type: "bytes" };
 import theCells from "./the-cells.ts" with { type: "bytes" };
 import theCredentials from "./the-credentials.ts" with { type: "bytes" };
 import theMembers from "./the-members.ts" with { type: "bytes" };
+import theNeeds from "./the-needs.ts" with { type: "bytes" };
 import theUndo from "./the-undo.ts" with { type: "bytes" };
 import thing from "./thing.ts" with { type: "bytes" };
 
@@ -43,6 +44,7 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/the-cells.ts": utf8.decode(theCells),
   "/the-credentials.ts": utf8.decode(theCredentials),
   "/the-members.ts": utf8.decode(theMembers),
+  "/the-needs.ts": utf8.decode(theNeeds),
   "/the-undo.ts": utf8.decode(theUndo),
   "/thing.ts": utf8.decode(thing),
 };

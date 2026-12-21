@@ -3,7 +3,8 @@
 // the host it goes to and where it goes there, never its value. One is given in a dialog, changed in the same dialog
 // with what it is filled in but its value, which left empty is kept, and forgotten in another, each a dialog of its
 // own. Try it, as one is given or later beside it, keeps it and asks the server how an address on its host answers it,
-// by its status alone. Blank opens it from the avatar's panel (`the-members`, `slot="mine"`).
+// by its status alone. Blank opens it from the avatar's panel (`the-members`, `slot="mine"`), and the giving dialog
+// alone where the app needs a credential (`give()`, from `the-needs`), all but its value filled in.
 //
 //   <the-credentials id="credentials"></the-credentials>
 //   <button slot="mine" onclick="credentials.show()">Credentials</button>
@@ -73,6 +74,8 @@ export class TheCredentials extends HTMLElement {
   #kept = new Map<string, Kept>();
   /** A check asked and not yet answered: which credential, and where its answer is said. */
   #asked?: { name: string; said: HTMLElement };
+  /** Whether the giving dialog changes one kept, or adds one. */
+  #changing = false;
 
   constructor() {
     super();
@@ -118,37 +121,51 @@ export class TheCredentials extends HTMLElement {
     });
   }
 
-  /** The dialog to give one, empty; or to change one kept, filled in but its value, which is kept if left empty. */
-  #giving(kept?: Kept) {
+  /** The dialog to give one, empty, or as something needs it (`asked`), its name, host and place filled in; or to
+   * change one kept, filled in but its value, which is kept if left empty. */
+  #giving(kept?: Kept, asked?: Kept) {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
+    const said = kept ?? asked;
     $<HTMLFormElement>("give").reset();
-    $("giving-title").textContent = kept ? `Change ${kept.name}` : "Add a credential";
+    $("giving-title").textContent = kept ? `Change ${kept.name}` : asked ? `Give ${asked.name}` : "Add a credential";
     const name = $<HTMLInputElement>("name");
     const value = $<HTMLInputElement>("value");
-    name.readOnly = !!kept;
+    this.#changing = !!kept;
+    name.readOnly = !!said;
     value.required = !kept;
     value.placeholder = kept ? "kept: type a new one to replace it" : "";
-    if (kept) {
-      name.value = kept.name;
-      $<HTMLInputElement>("host").value = kept.host;
-      $<HTMLSelectElement>("where").value = kept.header == null ? "query" : "header";
-      $<HTMLInputElement>("place").value = kept.header ?? kept.query ?? "";
+    if (said) {
+      name.value = said.name;
+      $<HTMLInputElement>("host").value = said.host;
+      $<HTMLSelectElement>("where").value = said.header == null ? "query" : "header";
+      $<HTMLInputElement>("place").value = said.header ?? said.query ?? "";
     }
     say($("giving-said"), "");
     $<HTMLDialogElement>("giving").showModal();
-    (kept ? value : name).focus();
+    (said ? value : name).focus();
   }
 
   /** Open the panel over the page, with what the member has, kept up as it changes. */
   show() {
     this.#$<HTMLDialogElement>("panel").showModal();
-    if (!this.#doc) {
-      this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
-      this.#doc.setAttribute("doc", "credentials");
-      this.#doc.addEventListener("changed", () => this.#list());
-      this.#root.append(this.#doc);
-    }
+    this.#open();
     this.#list();
+  }
+
+  /** Ask for a credential as something needs it (`the-needs`): its name, host and where it goes filled in, its value
+   * the member's to type. */
+  give(asked: Omit<Kept, "checked">) {
+    this.#open();
+    this.#giving(undefined, asked);
+  }
+
+  /** The member's `credentials`, opened once. */
+  #open() {
+    if (this.#doc) return;
+    this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
+    this.#doc.setAttribute("doc", "credentials");
+    this.#doc.addEventListener("changed", () => this.#list());
+    this.#root.append(this.#doc);
   }
 
   #$<T extends HTMLElement = HTMLElement>(id: string) {
@@ -220,9 +237,9 @@ export class TheCredentials extends HTMLElement {
     if (at && !form.reportValidity()) return say(said, "");
     const name = this.#$<HTMLInputElement>("name").value.trim();
     const check = at ? { check: at.value.trim() || `https://${this.#$<HTMLInputElement>("host").value.trim()}/` } : {};
-    // added or changed as the dialog was opened (its name kept only for a change), never by what the list holds: one
-    // added with a name taken is refused, and says so
-    const kept = this.#$<HTMLInputElement>("name").readOnly;
+    // added or changed as the dialog was opened, never by what the list holds: one added with a name taken is
+    // refused, and says so
+    const kept = this.#changing;
     const fields = { ...this.#given(), ...check };
     if (at) say(said, "Trying…");
     const no = kept
@@ -233,6 +250,7 @@ export class TheCredentials extends HTMLElement {
     if (!at) return this.#$<HTMLDialogElement>("giving").close();
     // kept now: changed from here on, and its value kept unless another is typed
     this.#$("giving-title").textContent = `Change ${name}`;
+    this.#changing = true;
     Object.assign(this.#$<HTMLInputElement>("name"), { readOnly: true });
     Object.assign(this.#$<HTMLInputElement>("value"), {
       required: false,

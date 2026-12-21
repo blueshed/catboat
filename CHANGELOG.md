@@ -6,6 +6,17 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Each member sets up what the app needs of their compute (`src/needs.sql`, `src/the-needs.ts`, `src/compute.ts`,
+  `src/the-credentials.ts`, `src/members.ts`, `src/thing.ts`, `src/page.css`, `examples/blank/`, `src/door.md`,
+  `src/assemblies.md`, `docs/guide.md`, the `catboat` skill, `tests/core/the-needs.test.ts`, `compute-todo.jsonl`
+  62):** each member's `needs` doc says what the live needs files ask, once each, whether it is met, and who shares
+  the cell it is with them. Writing `{ "use": "mine" }` on one adds it as the file says it; `{ "use": 2 }` adds the
+  cell reading member 2's, so one fetch feeds everyone who uses it. Each goes through `cells` and is held to its
+  rules, and a credential is refused there, as it is the member's to give. Blank's avatar panel opens Needs beside
+  Compute and Credentials: Set it up, Use Ben's, or Give it, which opens Credentials with all but the value filled
+  in (`give()`), and focus goes on to the next need still to set up. The avatar panel's buttons are as wide as their
+  words, so a third fits. Moving a later assembly's changed formulas to those who set them up, and the harbour onto
+  its needs file, is todo 62.
 - **An assembly says what it needs of each member's compute (`src/needs.ts`, `src/assemblies.ts`,
   `src/assemblies.tables.sql`, `src/an-assembly.ts`, `src/sources.ts`, `src/credentials.ts`,
   `examples/assemblies/carry.ts`, `tests/core/needs.test.ts`, `docs/spec.md`, `docs/guide.md`, `src/assemblies.md`,

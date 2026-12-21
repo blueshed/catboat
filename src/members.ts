@@ -107,6 +107,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_credential_add: "trigger",
   catboat_credential_edit: "trigger",
   catboat_credential_forget: "trigger",
+  catboat_need_use: "trigger",
 };
 
 /** Required shared objects and their expected columns when `members()` runs. */

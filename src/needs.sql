@@ -1,0 +1,64 @@
+-- `needs`: what the live assemblies need of the member's compute (`*.needs.json`, `src/needs.ts`), made again at each
+-- start after compute's rules where the store has assemblies too (`computeSql`). Each `a-need`, keyed by its name (a
+-- cell's, `sources/<id>`, or `credentials/<name>`), says `what` it is (`cell`, `source` or `credential`), the `need`
+-- as its file says it, the `file`, whether it is `optional`, whether it is `met` (the member has the cell, the source
+-- or the cell it feeds, or a credential by that name for that host), and `shared`: the members who share the cell it
+-- is (or, for a source, the cell it feeds) with the member, each `{ member, name }`, so one may be used in place of
+-- setting it up. A need said by two assemblies is said once, by the first file by name. An agent's compute reads none.
+create view doc_needs (who, doc, kind, key, fields, sort) as
+with live as (
+  select l.name file, c.code from catboat_assembly_live l
+  join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+  where l.name glob '*.needs.json' and json_valid(c.code)
+),
+said as (
+  select min(file) file, key, what, need from (
+    select file, n.key key, iif(n.key glob 'sources/*', 'source', 'cell') what, n.value need
+      from live, json_each(live.code, '$.cells') n
+    union all
+    select file, 'credentials/' || n.key, 'credential', n.value from live, json_each(live.code, '$.credentials') n
+  ) group by key
+),
+-- the cell each need is: its own name, or the cell a source feeds
+named as (
+  select file, key, what, need, iif(what = 'source', substr(json_extract(need, '$.json.into'), 3), key) cell from said
+)
+select a.who, 'needs', 'a-need', n.key,
+  json_object('what', n.what, 'need', json(n.need), 'file', n.file,
+    'optional', json(iif(json_extract(n.need, '$.optional') = 1, 'true', 'false')),
+    'met', json(iif(case n.what
+      when 'credential' then exists (select 1 from catboat_compute_credential k
+        where k.who = a.member and k.name = substr(n.key, 13) and k.host = json_extract(n.need, '$.host'))
+      else exists (select 1 from catboat_cell c where c.member = a.member and c.path in (n.key, n.cell)) end, 'true', 'false')),
+    'shared', (select json_group_array(json_object('member', c.member, 'name', m.name))
+      from catboat_cell c join member m on m.id = c.member
+      where n.what <> 'credential' and c.path = n.cell and c.member <> a.member
+        and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member)))),
+  printf('%s %d %s', n.file, case n.what when 'source' then 1 when 'cell' then 2 else 3 end, n.key)
+from asks a join named n
+where a.who not glob 'compute/*';
+
+-- A need is set up by the member, or their agent, one at a time and only when asked: `{ "use": "mine" }` adds the
+-- cell, or the source, as the need says it; `{ "use": <member> }` adds the cell, or the cell the source feeds, as a
+-- formula reading that member's, which they share with the member. Each is added as the member's own write of it is
+-- (`doc_cells`), and held to its rules. A credential is given at the member's own page, in Credentials.
+create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
+  select raise(abort, 'a credential is given at your own page, in Credentials')
+    where old.fields ->> 'what' = 'credential';
+  select raise(abort, old.key || ' is set up already') where old.fields ->> 'met';
+  select raise(abort, 'use is "mine", or a member who shares ' || old.key || ' with you')
+    where new.fields ->> 'use' is not 'mine' and not exists (select 1 from json_each(old.fields, '$.shared') s
+      where s.value ->> 'member' = new.fields ->> 'use' and json_type(new.fields, '$.use') = 'integer');
+  insert into doc_cells (who, doc, kind, fields)
+  select new.who, 'cells', 'a-cell', json_object('name', old.key,
+      -- the value as JSON text: `||` makes it words, where a cast would keep it JSON
+      'json', (old.fields -> '$.need.json') || '', 'formula', old.fields ->> '$.need.formula',
+      'type', old.fields ->> '$.need.type', 'shared', coalesce(old.fields -> '$.need.shared', json('[]')))
+  where new.fields ->> 'use' = 'mine';
+  insert into doc_cells (who, doc, kind, fields)
+  select new.who, 'cells', 'a-cell', json_object('name', cell,
+      'formula', '{/' || (new.fields ->> 'use') || '/' || cell || '}', 'type', old.fields ->> '$.need.type',
+      'shared', json('[]'))
+  from (select iif(old.fields ->> 'what' = 'source', substr(old.fields ->> '$.need.json.into', 3), old.key) cell)
+  where new.fields ->> 'use' is not 'mine';
+end;

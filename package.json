@@ -64,6 +64,7 @@
     "./the-undo": "./src/the-undo.ts",
     "./the-credentials": "./src/the-credentials.ts",
     "./the-cells": "./src/the-cells.ts",
+    "./the-needs": "./src/the-needs.ts",
     "./page.css": "./src/page.css",
     "./blank": "./examples/blank/server.ts"
   }

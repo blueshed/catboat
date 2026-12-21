@@ -15,6 +15,7 @@ import { type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
 import rules from "./compute.sql" with { type: "text" };
 import { credentials, credentialTables, given, NET, type Net } from "./credentials.ts";
 import { forward, has } from "./forward.ts";
+import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
@@ -46,11 +47,14 @@ export function computeTables(db: Database) {
   );
 }
 
-/** The app's SQL, with compute's docs and rules after it, as `members` takes it (as `catboat/trail` adds its own). */
+/** The app's SQL, with compute's docs and rules after it, as `members` takes it (as `catboat/trail` adds its own); and
+ * where the store holds assemblies, what they need of each member's compute (`needs.sql`). */
 export const computeSql =
   (sql: string | ((on: Database) => string)) =>
   (on: Database): string =>
-    `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`;
+    `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}${
+      on.query(`select 1 from sqlite_master where name = 'catboat_assembly_live'`).get() ? `\n;\n${needs}` : ""
+    }`;
 
 type Row = { member: number; path: string; value: string | null; formula: string | null; shared: string };
 

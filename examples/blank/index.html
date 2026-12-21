@@ -21,7 +21,8 @@
           "catboat/the-members": "/_catboat/the-members.js",
           "catboat/the-undo": "/_catboat/the-undo.js",
           "catboat/the-credentials": "/_catboat/the-credentials.js",
-          "catboat/the-cells": "/_catboat/the-cells.js"
+          "catboat/the-cells": "/_catboat/the-cells.js",
+          "catboat/the-needs": "/_catboat/the-needs.js"
         }
       }
     </script>
@@ -35,6 +36,7 @@
       <the-members id="shell-members" as="avatar"
         ><button slot="mine" id="compute-btn" type="button">Compute</button
         ><button slot="mine" id="credentials-btn" type="button">Credentials</button
+        ><button slot="mine" id="needs-btn" type="button">Needs</button
         ><catboat-doc id="members" doc="members"></catboat-doc
       ></the-members>
     </header>
@@ -55,6 +57,7 @@
     </section>
     <the-cells id="cells"></the-cells>
     <the-credentials id="credentials"></the-credentials>
+    <the-needs id="needs"></the-needs>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>
   </body>

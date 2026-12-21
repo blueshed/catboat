@@ -859,13 +859,13 @@ the-members[as="list"]::part(panel) {
     inline-size: calc(100vw - 2rem);
   }
 }
-/* the page's own links, at the head of the panel, apart from who's in: side by side, sharing its width, one more
-   beside them as it comes */
+/* the page's own links, at the head of the panel, apart from who's in: side by side, each as wide as its words and
+   sharing what is left, one more beside them as it comes */
 the-members::part(mine) {
   display: flex;
 }
 the-members > [slot="mine"] {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-inline-size: 0;
   display: flex;
   align-items: center;

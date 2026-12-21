@@ -1,7 +1,9 @@
-// The member's credentials and compute on the blank page, in happy-dom against the real server: each opened from the
-// avatar's panel (`the-members`, `slot="mine"`), which closes, as the library's own element (`catboat/the-credentials`,
-// `catboat/the-cells`), with none yet; a credential given there is kept by the server and told without its value. What
-// each element does is its own test's (`tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`).
+// The member's credentials, compute and needs on the blank page, in happy-dom against the real server: each opened
+// from the avatar's panel (`the-members`, `slot="mine"`), which closes, as the library's own element
+// (`catboat/the-credentials`, `catboat/the-cells`, `catboat/the-needs`), with none yet; a credential given there is kept
+// by the server and told without its value, and one the app needs is asked for in Credentials. What each element does
+// is its own test's (`tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`,
+// `tests/core/the-needs.test.ts`).
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,6 +85,7 @@ test("Compute, beside it, opens the member's cells over the page; each opens by 
   expect(mine.map((b) => [b.textContent, b.querySelector("svg")?.getAttribute("aria-hidden")])).toEqual([
     ["Compute", "true"],
     ["Credentials", "true"],
+    ["Needs", "true"],
   ]);
   // side by side, sharing the panel's width: the row they stand in is the page's to draw (`::part(mine)`)
   expect(members.shadowRoot!.querySelector(`slot[name="mine"]`)!.getAttribute("part")).toBe("mine");
@@ -91,4 +94,22 @@ test("Compute, beside it, opens the member's cells over the page; each opens by 
   const cells = document.getElementById("cells")!.shadowRoot!;
   expect(cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
   await until(() => !cells.querySelector<HTMLElement>("#none")!.hidden, "none yet");
+  cells.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
+  // Needs, beside them, opens what the app needs; a credential it asks for opens in Credentials, filled in
+  mine[2]!.click();
+  const needs = document.getElementById("needs")!;
+  expect(needs.shadowRoot!.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
+  await until(() => !needs.shadowRoot!.querySelector<HTMLElement>("#none")!.hidden, "nothing needed");
+  needs.dispatchEvent(
+    new CustomEvent("credential", {
+      bubbles: true,
+      detail: { name: "weather", host: "api.example.com", query: "key" },
+    }),
+  );
+  const credentials = document.getElementById("credentials")!.shadowRoot!;
+  expect([
+    credentials.querySelector<HTMLDialogElement>("#giving")!.open,
+    credentials.querySelector("#giving-title")!.textContent,
+  ]).toEqual([true, "Give weather"]);
+  credentials.querySelector<HTMLDialogElement>("#giving")!.close();
 });

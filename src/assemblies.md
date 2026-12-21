@@ -60,8 +60,9 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   `type` where it says one; a source as a cell under `sources/`, its value the source's entry; a credential by its
   name, as `{"host": "api.example.com", "query": "key"}`, and never its value, which is each member's own. Each may be
   `"optional": true`. Each is held to what a member's own write of it is, and the trial fails on the first that isn't,
-  by its name. The person approving reads them beside the rest. A member isn't yet asked to set them up from it: the
-  page gives a member the cells it needs, as before (todo 62).
+  by its name. The person approving reads them beside the rest. Once live, each member sets them up from their
+  `needs` doc, in Needs at their page: each as it is said, or a cell another member shares used in its place. A page
+  that needs a cell says so where it is missing, and points the member to Needs.
 
 What an agent is told of the app, after this, is its `instructions` doc (`doc_instructions`), each thing's `text`, in
 order, as the member the agent stands for reads it (`select a.who, 'instructions', 'a-word', 'lists',

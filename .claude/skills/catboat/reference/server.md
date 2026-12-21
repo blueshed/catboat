@@ -81,9 +81,10 @@ Bun.serve({
   runs them on a test's own clock and net. `blank()` passes it.
 - A page and an agent at the MCP endpoint read and write them as any doc. With `preview`, a draft's page in Preview
   writes its copy's cells, and its formulas are worked out there.
-- A page may place `<the-cells>` and `<the-credentials>`, the member's panels (`catboat/the-cells`,
-  `catboat/the-credentials`), opened by `show()`, as blank's page does from the avatar's panel. Each is in the page's
-  import map, as blank's `index.html` has them.
+- A page may place `<the-cells>`, `<the-credentials>` and `<the-needs>`, the member's panels (`catboat/the-cells`,
+  `catboat/the-credentials`, `catboat/the-needs`), opened by `show()`, as blank's page does from the avatar's panel.
+  Each is in the page's import map, as blank's `index.html` has them. `<the-needs>` asks for a credential by a
+  bubbling `credential` event, which the page answers with `credentials.give(e.detail)`.
 - How it works is `docs/guide.md`'s Compute.
 
 ## A database

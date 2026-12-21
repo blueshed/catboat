@@ -496,8 +496,12 @@ formula), and what is written is read as that type alone, never guessed at: a po
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
 media type. A card turned over keeps what is written on it as the list changes, and a card is drawn again only when
 its cell changes. `catboat/the-credentials` gives,
-changes, tries and forgets the member's credentials through the `credentials` doc. Both open their doc inside
-themselves, share `src/panel.ts`, and blank opens them from the avatar's panel, as Compute and Credentials.
+changes, tries and forgets the member's credentials through the `credentials` doc, and `give()` opens its dialog
+alone, a credential's name, host and place filled in, for its value. `catboat/the-needs` lists what the live
+assemblies need of the member (the `needs` doc, below), each set up or with its ways to be: Set it up, Use Ben's,
+or, a credential, Give it, which asks the page by a `credential` event and is answered in Credentials. Set up from
+there, focus goes on to the next need still to set up. Each opens its doc inside itself, they share `src/panel.ts`,
+and blank opens them from the avatar's panel, as Compute, Credentials and Needs.
 
 ## Assemblies: the building loop
 
@@ -528,7 +532,15 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   before anything runs, and fails on the first that isn't, by its name. The row in `assemblies` says them, by name, under
   what it adds; approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
   none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
-  Setting the needs up, member by member, is todo 62; a page gives what it needs meanwhile.
+  What is live is each member's `needs` doc (`src/needs.sql`, made where the store has both compute and assemblies):
+  an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`), once however many files say it
+  (the first by name is the one listed), with `what` it is, the `need` as said, whether it is `optional`, whether it
+  is `met` (the member has the cell, the source or the cell it feeds, or a credential by that name for that host), and
+  `shared`, the members who share that cell with them. Writing `{ "use": "mine" }` on one adds it to the member's
+  cells as said; `{ "use": 2 }` adds the cell as a formula reading member 2's, `{/2/harbour/weather}`, so one fetch
+  feeds everyone who uses it. Each is added through `cells`, and held to its rules; a credential is refused there, as
+  it is the member's to give. Nothing is set up unasked. A page that wrote its cells itself still does, and a formula
+  changed by a later assembly doesn't yet reach those who set it up (todo 62).
 - **Each style and web component has a sort order** (`catboat_assembly_live.since`), then its name, emitted as
   `doc_code`'s `sort`, so a doc asked for many pages at once is in that order too, and a sort order change updates the
   doc's `rev`. A style's sheet is rendered inside its `a-style`, so the sheets stand in the doc's order however its

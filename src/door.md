@@ -99,6 +99,13 @@ over https. To find a mistake in one before a source runs on it, `edit_thing` it
 host>" }` (in `fields`: a `patch` on a credential is refused): a moment later its `checked` says how the address
 answered, by its status alone (`{ "said": "finnhub.io answered 401", "fails": true }`).
 
+Where the app's assemblies need something of the member's compute, `needs` says each: an `a-need` keyed by its name (a
+cell's, `sources/<name>`, or `credentials/<name>`), with `what` it is (`cell`, `source` or `credential`), the `need`
+as the app says it, `optional`, `met` (whether the member has it), and `shared`, the members who share that cell with
+them (for a source, the cell it feeds), as `[{ "member": 2, "name": "Ben" }]`. Set one up only when your person asks:
+`edit_thing` it with `{ "use": "mine" }` to add it to their cells as the app says it, or `{ "use": 2 }` to read member
+2's in its place. A credential is theirs to give, at their own page.
+
 ## Refused
 
 A refusal changes nothing and says why. Never make the same write twice.

@@ -2,8 +2,9 @@
 // in the store and drawn as they are told (`catboat/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
 // places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
-// and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), and their
-// credentials, for their fetch sources (`the-credentials`), open from the avatar's panel, each by its icon and name.
+// and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), their
+// credentials, for their fetch sources (`the-credentials`), and what the app needs of them (`the-needs`), open from the
+// avatar's panel, each by its icon and name; a credential the app needs is asked for in Credentials, filled in.
 import "catboat/doc";
 import { notice, say } from "catboat/said";
 import "catboat/code";
@@ -14,17 +15,24 @@ import "catboat/the-members";
 import "catboat/the-undo";
 import "catboat/the-credentials";
 import "catboat/the-cells";
-import { CREDENTIAL, FORMULA, icon } from "catboat/thing";
+import type { TheCredentials } from "catboat/the-credentials";
+import type { CredentialAsked } from "catboat/the-needs";
+import "catboat/the-needs";
+import { CREDENTIAL, FORMULA, icon, NEEDS } from "catboat/thing";
 
 const $ = (id: string) => document.getElementById(id)!;
 
 for (const [button, panel, drawn] of [
   ["compute-btn", "cells", FORMULA],
   ["credentials-btn", "credentials", CREDENTIAL],
+  ["needs-btn", "needs", NEEDS],
 ] as const) {
   $(button).insertAdjacentHTML("afterbegin", icon(drawn, "icon"));
   $(button).addEventListener("click", () => ($(panel) as HTMLElement & { show(): void }).show());
 }
+$("needs").addEventListener("credential", (e) =>
+  ($("credentials") as TheCredentials).give((e as CustomEvent<CredentialAsked>).detail),
+);
 
 // the button says how many assemblies wait; with none, it isn't there
 const count = () => {

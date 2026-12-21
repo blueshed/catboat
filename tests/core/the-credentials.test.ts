@@ -182,6 +182,28 @@ test("a kept one is changed in its dialog, filled in but its value, which left e
   await until(() => !listed().some((said) => said?.startsWith("edited ")), "forgotten");
 });
 
+test("one the app needs is asked for filled in, its name kept, its value typed, and added as one is", async () => {
+  (el as Shown & { give(asked: object): void }).give({ name: "needed", host: "needed.example", query: "key" });
+  const value = $<HTMLInputElement>("value");
+  expect([
+    open("giving"),
+    $("giving-title").textContent,
+    $<HTMLInputElement>("name").readOnly,
+    $<HTMLInputElement>("host").value,
+    $<HTMLSelectElement>("where").value,
+    $<HTMLInputElement>("place").value,
+    value.required,
+    el.shadowRoot!.activeElement,
+  ]).toEqual([true, "Give needed", true, "needed.example", "query", "key", true, value]);
+  value.value = KEY;
+  $<HTMLFormElement>("give").requestSubmit();
+  await until(() => listed().includes("needed to needed.example, as the parameter key"), "given");
+  expect(open("giving")).toBe(false);
+  button("Forget needed").click();
+  $<HTMLFormElement>("forget").requestSubmit();
+  await until(() => !listed().some((said) => said?.startsWith("needed ")), "forgotten");
+});
+
 test("one is forgotten once the dialog asks, and kept if not; one asked as the socket goes is not sent, and says so", async () => {
   button("Forget alpha").click();
   expect([open("forgetting"), $("forgotten").textContent]).toEqual([true, "alpha"]);
