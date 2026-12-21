@@ -140,7 +140,7 @@ export function statements(sql: string): Statement[] {
         if (head.length < 8) head.push(w);
         if (trigger === "head") {
           if (w === "begin") trigger = "body";
-        } else if (head[0] === "create" && head[1] === "trigger") {
+        } else if (/^create( temp| temporary)? trigger$/.test(head.join(" "))) {
           trigger = "head";
         }
       }

@@ -130,7 +130,7 @@ the server runs as the member, into a cell of their own:
   a minute (the latest change sent when the minute is up), 100 a day with each credential, across your sources, both
   counted on through a change to the source or a server started again. It may post to any address on its credential's
   host. Changed, or run, while its post is out, it sends nothing beside it: it waits for that answer, and once
-  answered, what was sent counts as sent. One the service was too busy for (429, 503, 529), or that never reached it, is asked again
+  answered, what was sent counts as sent, unless its `url` or `headers` changed: that is asked anew. One the service was too busy for (429, 503, 529), or that never reached it, is asked again
   within those bounds, later each time. One sent and not answered in two minutes may have been charged for, and is sent
   again only once `from` changes. While `into` waits for an answer, its `trouble` says so: what it holds answers what was
   asked before. The credential is one the member has said may post (`posts`, below). `headers` are at most 8, and not

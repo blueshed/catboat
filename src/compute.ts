@@ -18,7 +18,8 @@ import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
-import { type By, type Cells, DAY, POSTS_A_DAY, sources, TIMERS, type Timers } from "./sources.ts";
+import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
+import { statements, uncommented } from "./sql.ts";
 import { type Touched, touched } from "./touched.ts";
 
 /** Why an app's SQL can't have compute beside it, before anything is changed: a doc of the app's own that compute says too
@@ -26,8 +27,15 @@ import { type Touched, touched } from "./touched.ts";
 export function clashes(db: Database, sql: string | ((on: Database) => string)) {
   const own = typeof sql === "string" ? sql : sql(db);
   const held = !!db.query(`select 1 from sqlite_master where name = 'catboat_assembly_live'`).get();
-  const named = /\bcreate\s+(?:temp(?:orary)?\s+)?view\s+(?:if\s+not\s+exists\s+)?(?:main\.)?["`[]?doc_(\w+)/gi;
-  const docs = new Set([...own.matchAll(named)].map((m) => m[1]!.toLowerCase()));
+  // the name each statement that makes a view gives it, quoted or not, with its schema or not
+  const named =
+    /^\s*create\s+(?:temp(?:orary)?\s+)?view\b\s*(?:if\s+not\s+exists\b\s*)?(?:[\w"'`[\]]+\s*\.\s*)?(?:["'`[]doc_(\w+)["'`\]]|doc_(\w+)(?![\w$\u0080-\uffff]))/i;
+  const docs = new Set(
+    statements(own).map(({ text }) => {
+      const [, quoted, bare] = named.exec(uncommented(text)) ?? [];
+      return (quoted ?? bare)?.toLowerCase();
+    }),
+  );
   const doc = ["cells", "credentials", ...(held ? ["needs"] : [])].find((d) => docs.has(d));
   if (doc)
     throw new Error(
@@ -53,13 +61,19 @@ export function computeTables(db: Database) {
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
       primary key (member, source)) without rowid;
     create table if not exists catboat_source_posts (member integer not null, source text not null,
-      last text not null, day text not null, posts integer not null, sent text, done integer,
-      primary key (member, source)) without rowid`);
+      last text not null, sent text, done integer, primary key (member, source)) without rowid;
+    create table if not exists catboat_credential_posts (member integer not null, credential text not null,
+      day text not null, posts integer not null, primary key (member, credential)) without rowid;
+    create table if not exists catboat_compute_left (member integer primary key, times integer not null)`);
   if (!has(db, "catboat_cell", "trouble")) db.run(`alter table catboat_cell add column trouble text`);
   if (!has(db, "catboat_cell", "asked")) db.run(`alter table catboat_cell add column asked integer not null default 0`);
   if (!has(db, "catboat_source_posts", "sent"))
     db.run(`alter table catboat_source_posts add column sent text;
       alter table catboat_source_posts add column done integer`);
+  // a day's count was each source's: it is each credential's
+  if (has(db, "catboat_source_posts", "posts"))
+    db.run(`alter table catboat_source_posts drop column day;
+      alter table catboat_source_posts drop column posts`);
   credentialTables(db);
   // compute was shinko's peers, each kept as a snapshot and its changes, a trial no store was released with: its cells
   // are rows now, made anew. A store that holds that trial's cells isn't brought forward, and keeps them, until they
@@ -676,8 +690,13 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     return () => void hearing.delete(hear);
   };
 
-  /** A member's cells, as their sources reach them. */
-  const cellsOf = (member: number): Cells => ({
+  /** How often a member of this id has been taken away: one invited since may be given the same, and is another. */
+  const left = (on: Database, member: number) =>
+    on.query<{ times: number }, [number]>(`select times from catboat_compute_left where member = ?`).get(member)
+      ?.times ?? 0;
+
+  /** A member's cells, as their sources reach them, and write them (`batched`). */
+  const cellsOf = (member: number, batched: (work: (on: Database) => void) => Promise<void>): Cells => ({
     entries: () =>
       s.db
         .query<{ path: string; value: string | null; asked: number }, [number]>(
@@ -696,23 +715,35 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         .get(member, id, path.replace(/^~\//, ""))?.at,
     posts: (id) => {
       const kept = s.db
-        .query<{ last: string; day: string; posts: number; sent: string | null; done: number }, [number, string]>(
-          `select last, day, posts, sent, done from catboat_source_posts where member = ? and source = ?`,
+        .query<{ last: string; sent: string | null; done: number }, [number, string]>(
+          `select last, sent, done from catboat_source_posts where member = ? and source = ?`,
         )
         .get(member, id);
       if (!kept) return undefined;
-      const { last, day, posts, sent, done } = kept;
-      return { last: Date.parse(last), day: Date.parse(day), posts, ...(sent !== null && { sent }), done: !!done };
+      const { last, sent, done } = kept;
+      return { last: Date.parse(last), ...(sent !== null && { sent }), done: !!done };
     },
-    posted: (id, { last, day, posts, sent, done }) =>
-      batched((on) =>
+    day: (credential) => {
+      const kept = s.db
+        .query<{ day: string; posts: number }, [number, string]>(
+          `select day, posts from catboat_credential_posts where member = ? and credential = ?`,
+        )
+        .get(member, credential);
+      return kept ? { day: Date.parse(kept.day), posts: kept.posts } : undefined;
+    },
+    posted: (id, { last, sent, done }, credential, { day, posts }) =>
+      batched((on) => {
         on.run(
-          `insert into catboat_source_posts (member, source, last, day, posts, sent, done)
-           values (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-           on conflict (member, source) do update set last = ?3, day = ?4, posts = ?5, sent = ?6, done = ?7`,
-          [member, id, new Date(last).toISOString(), new Date(day).toISOString(), posts, sent ?? null, done ? 1 : 0],
-        ),
-      ),
+          `insert into catboat_source_posts (member, source, last, sent, done) values (?1, ?2, ?3, ?4, ?5)
+           on conflict (member, source) do update set last = ?3, sent = ?4, done = ?5`,
+          [member, id, new Date(last).toISOString(), sent ?? null, done ? 1 : 0],
+        );
+        on.run(
+          `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
+           on conflict (member, credential) do update set day = ?3, posts = ?4`,
+          [member, credential, new Date(day).toISOString(), posts],
+        );
+      }),
     late: (id, into, asked = true) =>
       batched((on) => {
         const why = asked
@@ -755,20 +786,6 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     heard,
     tap: (see) => (seeing.add(see), () => void seeing.delete(see)),
   });
-  /** Why a member's sources may post no more today with `credential`: they have posted with it `POSTS_A_DAY` times, in
-   * the day each began, however many sources there are. */
-  const spent = (member: number, credential: string) => {
-    const { n } = s.db
-      .query<{ n: number }, [number, string, string]>(
-        `select coalesce(sum(p.posts), 0) n from catboat_source_posts p
-         join catboat_cell c on c.member = p.member and c.path = 'sources/' || p.source
-         where p.member = ?1 and c.value ->> 'credential' = ?2 and p.day > ?3`,
-      )
-      .get(member, credential, new Date(timers.now().getTime() - DAY).toISOString())!;
-    return n >= POSTS_A_DAY
-      ? `your sources have posted with ${credential} ${POSTS_A_DAY} times today: none posts with it again until a day after the first of them`
-      : undefined;
-  };
   const docsOf = (member: number) => ({
     read(doc: string) {
       const key = `${member} ${doc}`;
@@ -786,42 +803,54 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     },
   });
 
-  // each member with a source runs it, from now; a member gone (or with none) runs none
-  const running = new Map<number, () => void>();
+  // each member with a source runs it, from now, until the member is gone: one whose last source is taken away may have a
+  // post out still, which a source added again waits for. A member invited since with the same id is another: the last
+  // one's sources are ended, and what they have still to write or ask is refused
+  const running = new Map<number, { times: number; stop: () => void }>();
   let stopped = false;
   /** Whether the server is starting: the sources run then are resumed, and a fetch waits out what is left of its wait. */
   let starting = true;
   const members = () => {
     if (stopped) return;
-    const now = new Set(
+    const now = new Map(
       s.db
-        .query<{ member: number }, []>(
-          `select distinct c.member from catboat_cell c join member m on m.id = c.member and not m.agent
-           where c.path glob 'sources/*'`,
+        .query<{ id: number; runs: number; times: number }, []>(
+          `select id, exists (select 1 from catboat_cell c where c.member = m.id and c.path glob 'sources/*') runs,
+             coalesce(l.times, 0) times
+           from member m left join catboat_compute_left l on l.member = m.id where not agent`,
         )
         .all()
-        .map((r) => r.member),
+        .map(({ id, runs, times }) => [id, { runs, times }]),
     );
-    for (const [member, stop] of running)
-      if (!now.has(member)) {
+    for (const [member, { times, stop }] of running)
+      if (now.get(member)?.times !== times) {
         running.delete(member);
         stop();
       }
-    for (const member of now)
-      if (!running.has(member))
-        running.set(
-          member,
-          sources(cellsOf(member), timers, {
-            // fenced, nothing more is asked of the net for a store that is no longer this instance's
-            web: (url, credential, sent) =>
-              s.store.fenced
-                ? Promise.reject(new FencedError()).catch(fenced)
-                : keys.fetched(String(member), url, credential, sent),
-            mayNot: (credential) => keys.mayNot(String(member), credential) ?? spent(member, credential),
-            docs: docsOf(member),
-            resumed: starting,
-          }),
-        );
+    for (const [member, { runs, times }] of now) {
+      if (!runs || running.has(member)) continue;
+      const still = (on: Database) => {
+        if (left(on, member) !== times) throw new Error("its member was taken away");
+      };
+      const cells = cellsOf(member, (work) =>
+        batched((on) => {
+          still(on);
+          work(on);
+        }),
+      );
+      const stop = sources(cells, timers, {
+        // fenced, nothing more is asked of the net for a store that is no longer this instance's
+        web: async (url, credential, sent) => {
+          if (s.store.fenced) return Promise.reject(new FencedError()).catch(fenced);
+          still(s.db);
+          return keys.fetched(String(member), url, credential, sent);
+        },
+        mayNot: (credential) => keys.mayNot(String(member), credential),
+        docs: docsOf(member),
+        resumed: starting,
+      });
+      running.set(member, { times, stop });
+    }
   };
 
   // a credential asked to be checked is checked, and how its address answered is said on it: on the credential as it
@@ -884,7 +913,7 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     clearTimeout(soon);
     unwatch();
     hearing.clear();
-    for (const end of running.values()) end();
+    for (const { stop: end } of running.values()) end();
     running.clear();
   }
   s.onStop(stop); // a stopped app's sources stop with it, on a snapshot store before its lease goes

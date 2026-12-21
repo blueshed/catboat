@@ -244,7 +244,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             continue;
           }
           // asked for by the step it was: one written since, by the member or an agent, is not taken in its place
-          if (id !== undefined && id !== entry.id)
+          if (id != null && id !== entry.id)
             throw new No(
               `a change of ${entry.whose == null ? "your own" : `${entry.whose}'s`} comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`,
             );

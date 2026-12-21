@@ -7,6 +7,7 @@ import { Again } from "../../src/credentials.ts";
 import type { Json } from "../../src/shinko/formula.ts";
 import {
   type Cells,
+  type Day,
   DEEPEST,
   type Docs,
   LONGEST,
@@ -67,8 +68,9 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
     queueMicrotask(() => [...hears].forEach((hear) => hear(depth)));
   };
   const path = (p: string) => p.replace(/^~\//, "");
-  /** Each post source's last post and day, kept as the store keeps them. */
+  /** Each post source's last post, and each credential's day, kept as the store keeps them. */
   const kept = new Map<string, Posts>();
+  const days = new Map<string, Day>();
   /** How often each source has been asked to run at once. */
   const runs = new Map<string, number>();
   /** Each cell said to wait for its post's answer, and by which source; and each said to wait no more. */
@@ -82,9 +84,11 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
       return Promise.resolve();
     },
     posts: (id) => kept.get(id),
-    posted: (id, posts) => {
+    day: (credential) => days.get(credential),
+    posted: (id, posts, credential, day) => {
       if (fault.on) return Promise.reject(new Error("the disk is full"));
       kept.set(id, posts);
+      days.set(credential, day);
       return Promise.resolve();
     },
     entries: () =>
@@ -135,7 +139,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
       }),
   };
   const stop = sources(cells, timers, reach);
-  return { me, stop, fault, hears, at, cells, kept, late, unlate, troubled };
+  return { me, stop, fault, hears, at, cells, kept, days, late, unlate, troubled };
 }
 
 const settled = () => Bun.sleep(5);
@@ -678,7 +682,7 @@ test("a post is bounded: 100 a day, then it says why and waits for the day; star
   }
   expect([n, me.why("p")]).toEqual([
     POSTS_A_DAY,
-    `it posted ${POSTS_A_DAY} times today: it posts again a day after the first of them`,
+    `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`,
   ]);
   await move(86_400_000);
   expect([n, me.why("p"), me.get("~/answer")]).toEqual([POSTS_A_DAY + 1, undefined, POSTS_A_DAY + 1]);
@@ -729,7 +733,7 @@ test("a post's minute and day are kept: a restart or an edit begins neither; the
   await move(POST_GAP);
   expect([n, me.why("p")]).toEqual([
     POSTS_A_DAY,
-    `it posted ${POSTS_A_DAY} times today: it posts again a day after the first of them`,
+    `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`,
   ]);
   // from put back as it was last sent: nothing is posted when the day is up, and the day's why goes
   me.set("~/ask", POSTS_A_DAY - 1);
@@ -807,7 +811,7 @@ test("a post the service was too busy for is asked again, later each time, withi
     n++;
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   };
-  const { me, kept, late, troubled, stop, cells } = member(timers, { web });
+  const { me, kept, days, late, troubled, stop, cells } = member(timers, { web });
   answers.push(new Again("a.example answered 529"), new Again("a.example answered 529"), new Again("busy", 600_000));
   me.set("~/ask", "q");
   me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
@@ -819,7 +823,7 @@ test("a post the service was too busy for is asked again, later each time, withi
     ["p", "~/answer"],
     "~/answer",
   ]);
-  expect(kept.get("p")).toMatchObject({ posts: 1, sent: undefined, done: true });
+  expect([kept.get("p")!.sent, kept.get("p")!.done, days.get("a")!.posts]).toEqual([undefined, true, 1]);
   await move(POST_GAP);
   expect([n, me.why("p")]).toEqual([2, "a.example answered 529: it is asked again at 2026-12-21T09:02:30.000Z"]);
   await move(2 * POST_GAP - 1);
@@ -849,7 +853,7 @@ test("a wait keeps no process going whose server has stopped", async () => {
 test("a source asked to run runs at once, once: a post asks the same again within its bounds, and a bag loses nothing", async () => {
   const { timers, move } = clock();
   let n = 0;
-  const { me, kept } = member(timers, { web: () => Promise.resolve(++n) });
+  const { me, days } = member(timers, { web: () => Promise.resolve(++n) });
   me.set("~/ask", "q");
   me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
   me.set("~/sources/week", { kind: "cron", at: "0 9 1 1 *", into: "~/week" });
@@ -864,7 +868,7 @@ test("a source asked to run runs at once, once: a post asks the same again withi
   await settled();
   expect(n).toBe(1);
   await move(POST_GAP);
-  expect([n, me.get("~/answer"), kept.get("p")!.posts]).toEqual([2, 2, 2]);
+  expect([n, me.get("~/answer"), days.get("a")!.posts]).toEqual([2, 2, 2]);
   await move(10 * POST_GAP);
   expect(n).toBe(2);
   me.set("~/sources/b", { kind: "bag", from: "~/ask", into: "~/asked", keep: 5 });
@@ -889,7 +893,7 @@ test("a post changed or asked to run while it is out sends nothing beside it: it
   await move(POST_GAP + 5_000);
   me.run("p");
   await settled();
-  me.set("~/sources/p", { ...post, headers: { "x-model": "b" } });
+  me.set("~/sources/p", { ...post, credential: "b" });
   await move(10 * POST_GAP);
   expect(out.length).toBe(1);
   // answered, the one running now keeps the answer, and it counts as sent
@@ -909,6 +913,76 @@ test("a post changed or asked to run while it is out sends nothing beside it: it
   out[2]!.ok("west");
   await settled();
   expect(me.get("~/answer")).toBe("west");
+  // changed to post elsewhere while it is out, what the old address answers is no answer to it: it asks the new one
+  me.set("~/ask", "s");
+  await move(POST_GAP);
+  me.set("~/sources/p", { ...post, url: "https://b.example/" });
+  await settled();
+  out[3]!.ok("from the old address");
+  await settled();
+  expect([out.length, me.get("~/answer")]).toEqual([4, "west"]);
+  await move(POST_GAP);
+  out[4]!.ok("from the new");
+  await settled();
+  expect([out.length, me.get("~/answer")]).toEqual([5, "from the new"]);
+});
+
+test("an answer that can't be kept, to a post whose source was started again while it was out, says why", async () => {
+  const { timers } = clock();
+  let answer = (_: Json) => {};
+  const { me, fault } = member(timers, { web: () => new Promise((ok) => (answer = ok)) });
+  me.set("~/ask", "q");
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  await settled();
+  me.run("p");
+  await settled();
+  fault.on = true;
+  answer("south");
+  await settled();
+  expect([me.why("p"), me.get("~/answer")]).toEqual(["the disk is full", undefined]);
+});
+
+test("a post the store can't keep isn't sent, nor counted in its credential's day", async () => {
+  const { timers } = clock();
+  let n = 0;
+  const { me, fault, days, kept } = member(timers, { web: () => Promise.resolve(++n) });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", credential: "a" };
+  me.set("~/ask", "q");
+  fault.on = true;
+  me.set("~/sources/one", { ...post, into: "~/one" });
+  await settled();
+  fault.on = false;
+  await settled();
+  expect([n, me.why("one"), kept.has("one")]).toEqual([0, "the disk is full", false]);
+  me.set("~/sources/two", { ...post, into: "~/two" });
+  await settled();
+  expect([n, days.get("a")!.posts]).toEqual([1, 1]);
+});
+
+test("a credential's hundred a day are all its sources', those due at once and those since taken away among them", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const { me, days } = member(timers, { web: () => Promise.resolve(++n) });
+  days.set("a", { day: timers.now().getTime(), posts: POSTS_A_DAY - 1 });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", credential: "a" };
+  me.set("~/ask", "q");
+  me.set("~/sources/one", { ...post, into: "~/one" });
+  me.set("~/sources/two", { ...post, into: "~/two" });
+  await settled();
+  const spent = `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`;
+  expect([n, me.why("one"), me.why("two")]).toEqual([1, undefined, spent]);
+  // the one that posted taken away, and another made: the day's are spent still, and with another credential they aren't
+  me.rm("~/sources/one");
+  me.set("~/sources/three", { ...post, into: "~/three" });
+  me.set("~/sources/four", { ...post, into: "~/four", credential: "b" });
+  await settled();
+  expect([n, me.why("three"), me.get("~/four")]).toEqual([2, spent, 2]);
+  // nothing left to ask, it says so no more; the day up, the rest ask with no one writing
+  me.set("~/sources/two", { ...post, into: "~/two", from: "~/none" });
+  await settled();
+  expect(me.why("two")).toBeUndefined();
+  await move(86_400_000);
+  expect([n, me.why("three"), me.get("~/three")]).toEqual([3, undefined, 3]);
 });
 
 test("a post whose from goes back to what was answered, or goes, before its minute is up, is late no more", async () => {
@@ -921,8 +995,10 @@ test("a post whose from goes back to what was answered, or goes, before its minu
   me.set("~/ask", "r");
   await settled();
   me.set("~/ask", "q");
+  await settled();
+  // said late as it posts, and as it waits out its minute; then late no more, its minute up or not
+  expect(unlate.length).toBe(1);
   await move(POST_GAP);
-  // said late as it posts, and as it waits out its minute; then late no more
   expect([n, late.length, unlate]).toEqual([1, 2, [["p", "~/answer"]]]);
   // its minute up, a change is posted at once; the next waits, and goes before it is asked
   me.set("~/ask", "s");
@@ -969,6 +1045,14 @@ test("a post with a credential that may not says why, sends and counts nothing, 
   for (const hear of hears) hear(0);
   await settled();
   expect([n, me.why("p"), me.get("~/answer")]).toEqual([1, undefined, 1]);
+  // held again, then with nothing to ask: it says why no more
+  held = "a may not post";
+  me.set("~/ask", "r");
+  await settled();
+  expect(me.why("p")).toBe("a may not post");
+  me.set("~/ask", "q");
+  await settled();
+  expect([n, me.why("p")]).toEqual([1, undefined]);
 });
 
 test("a server started again says what a source last said until it works; and one past the twentieth says what it leaves unfed", async () => {

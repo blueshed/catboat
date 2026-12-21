@@ -418,7 +418,8 @@ On the page, a thing asks its doc: `this.doc.keep(file)` answers the name to wri
 
 Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, { compute: true })` wires it
 (`src/compute.ts`, its docs and rules `src/compute.sql`). An app whose SQL says a doc compute says too (`cells`,
-`credentials`, or `needs` where the store holds assemblies), as one made before compute may, is refused before compute
+`credentials`, or `needs` where the store holds assemblies; read as SQLite reads it, so not one only spoken of), as one
+made before compute may, is refused before compute
 makes its tables, so the store still opens on the catboat it ran on, where the doc is renamed; `blank()` takes
 `compute: false`. A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
@@ -512,16 +513,19 @@ member chose for that cell kept, where the type is the same):
   member's credential each time it changes, and what is answered, JSON or its text: a service asked, as Claude's
   Messages API is (`headers: { "anthropic-version": "2026-10-21" }`, a credential for `api.anthropic.com` by
   `x-api-key`), a formula making what is sent and another reading the answer. What it costs is bounded: a post at most
-  once a minute, the latest change sent when the minute is up (`POST_GAP`), and 100 a day (`POSTS_A_DAY`), after which
-  it says why until the day is up; the member's sources post 100 a day with each credential, however many there are,
-  and may post to any address on its host. Its last post, its day's count and what it last sent (a hash) are kept in the store
-  (`catboat_source_posts`), so neither a server started again nor a change to the source begins its bounds again, and one
-  started again with its entry as it was doesn't send the same again. It waits two minutes for its answer
+  once a minute, the latest change sent when the minute is up (`POST_GAP`), and the member's sources 100 a day with each
+  credential (`POSTS_A_DAY`), however many there are and those since taken away among them, after which each says why
+  until the day is up. It may post to any address on the credential's host. Its last post and what it last sent (a hash)
+  are kept in the store (`catboat_source_posts`), and each credential's day and count (`catboat_credential_posts`), so
+  neither a server started again nor a change to the source begins its bounds again, and one started again with its
+  entry as it was doesn't send the same again. It waits two minutes for its answer
   (`POST_WAIT`). One the service did none of (it answered 429, 503 or 529, or was never connected to) is asked again, a
   minute later and then twice as long each time, to an hour, or once the service's `Retry-After` (in seconds) has
   passed if that is longer; each counts in the day's. That wait is kept while the server runs: one started again waits
-  its minute. Changed, or asked to run, while its post is out, it sends nothing beside it: it waits for the answer,
-  keeps it, and what was answered counts as sent. One sent and not answered may have been charged for: it says so, and is sent again
+  its minute. Changed, taken away and added again, or asked to run, while its post is out, it sends nothing beside it: it
+  waits for the answer, keeps it, and what was answered counts as sent, unless its `url` or `headers` changed: then that
+  answer is let go, and it asks anew. A member taken away takes theirs with them: one invited since with the same id
+  gets neither the answer nor the count (`catboat_compute_left`). One sent and not answered may have been charged for: it says so, and is sent again
   only once `from` changes. Until its answer comes, `into` says in its `trouble` that what it holds answers what was
   asked before. Its headers are its own words, never those the server says of what it sends (`Host`,
   `Content-Type`…), and the credential's header is the credential's, whatever the case either is written in.
@@ -572,7 +576,7 @@ media type, beside what the back doesn't show of it: a card saved as it was keep
 is shared with, everyone or each by name. A card turned over keeps what is written on it as the list changes, stays where it is in sight with the keys where
 they were, and a card is drawn again only when its cell changes. Where another (an agent, another page) changed the cell
 meanwhile, Save says what it is now, and saves over it only when pressed again; where it was removed meanwhile, what is
-written stays, as a new cell's by that name, and the back says so: Save adds it again. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
+written stays, as a new cell's by that name, and the back says so: Save adds it again, shared with whom it was. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
 set, and why it can't run; a fetch and a post have Run now, which writes `{ "run": true }` on the source: it runs at once, whatever its
 schedule, a post within its bounds, asking what it last asked again. Its back has a field for each part of its kind
 (`edit-source`), its cells named as they are called.

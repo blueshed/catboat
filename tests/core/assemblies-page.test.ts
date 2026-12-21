@@ -538,11 +538,13 @@ test("a row says what the assembly needs of each member: its sources, cells and 
     "quoted.sql": "create view doc_q as select json_object('x', '--', 'v', c.value) from catboat_cell c;",
     "links.sql": "create view doc_l as select token from catboat_link;",
     "open.sql": "select 'never closed catboat_cell",
+    // what undoes a cell's change holds what it was
+    "steps.sql": "create view doc_s as select undo_data from catboat_undo;",
   });
   await drawn();
   expect(part(row, "account").textContent).toBe(
-    "Adds all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql. Its SQL can read every member's cells, " +
-      "shared or not: all.sql, quoted.sql, open.sql. Its SQL can open members' credentials and sign-in links: keys.sql, " +
+    "Adds all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql; steps.sql. Its SQL can read every member's cells, " +
+      "shared or not: all.sql, quoted.sql, open.sql, steps.sql. Its SQL can open members' credentials and sign-in links: keys.sql, " +
       "links.sql.",
   );
 });

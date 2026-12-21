@@ -67,7 +67,7 @@ function reaches(code: Record<string, string>) {
     Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(uncommented(code[n]!)));
   return (
     [
-      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells)\b/i)],
+      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells|catboat_undo)\b/i)],
       [
         "Its SQL can open members' credentials and sign-in links",
         naming(/\b(decrypt|catboat_compute_credential|catboat_link)\b/i),

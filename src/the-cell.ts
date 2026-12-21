@@ -430,7 +430,7 @@ export abstract class Cards extends HTMLElement {
     this.$("why").textContent = no;
   }
 
-  /** The cell the back is on: none, for a new one. */
+  /** The cell the back is on, as it was turned over, or as it was before it went: none, for a new one. */
   #changing?: Cell;
   /** What was last written for a type that isn't a source, kept while a source's fields are shown in its place. */
   #draft = "";
@@ -438,7 +438,7 @@ export abstract class Cards extends HTMLElement {
   /** The cell whose back is turned over gone: the back is a new cell's, by that name, and says so. */
   #gone(card: HTMLLIElement) {
     this.#turned = "";
-    this.#changing = undefined;
+    this.$<HTMLDialogElement>("removing").close();
     delete card.dataset.name;
     card.querySelector(".front")?.remove();
     this.$("remove-this").hidden = true;
@@ -557,21 +557,23 @@ export abstract class Cards extends HTMLElement {
     const as = this.#as();
     // added or changed as the back was turned, never by what the list holds: a cell added with a name taken is refused,
     // and says so. A new source is kept under sources/, whether or not it was named there
-    const was = this.#changing && (this.#rows.get(this.#changing.key) ?? this.#changing);
+    const last = this.#changing && (this.#rows.get(this.#changing.key) ?? this.#changing);
+    // one gone as it was changed is added again: as it was kept, and shared with whom it was
+    const was = this.#turned === "" ? undefined : last;
     const named = this.$<HTMLInputElement>("name").value.trim();
     const name = as === "source" ? `sources/${named.replace(/^\/*sources\/+/, "")}` : named;
     // its type and its way, kept in its media type, so they go with it; and of one that is still what it was, its media
     // type and the options it kept, which the back doesn't show, are kept too
-    const had = was && asOf(was) === as ? kept(was.type) : undefined;
+    const had = last && asOf(last) === as ? kept(last.type) : undefined;
     const options = { ...had?.options };
     delete options.currency;
     if (this.#way === "money") options.currency = this.$<HTMLInputElement>("currency").value.trim().toUpperCase();
     // one that keeps no way shows its own: left at that, it is given none
-    const shows = !this.#way || (had && !had.shows && this.#way === wayOf(was!)) ? [] : [`shows=${this.#way}`];
+    const shows = !this.#way || (had && !had.shows && this.#way === wayOf(last!)) ? [] : [`shows=${this.#way}`];
     const type = [had?.media || AS[as].media, ...shows, ...Object.entries(options).map(([k, v]) => `${k}=${v}`)].join(
       "; ",
     );
-    const others = (was?.shared ?? []).filter((s) => s !== "*");
+    const others = (last?.shared ?? []).filter((s) => s !== "*");
     const shared = this.$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
     const said = this.$("editing-said");
     // changed by another (an agent, another page) since it was turned over: said once, and saved over only if asked again

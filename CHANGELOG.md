@@ -6,6 +6,35 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Mend review 091 (`src/compute.ts`, `src/compute.sql`, `src/sources.ts`, `src/sql.ts`, `src/members.ts`, docs, tests):**
+  - **A member invited with the id of one just taken away has nothing of theirs (finding 1)**: how often an id's member
+    was taken away is kept (`catboat_compute_left`), and what the last one's sources have still to write, or to ask, is
+    refused in the transaction that would write it.
+  - **A post run again while it is out keeps saying its answer is to what was asked before (finding 2)**, where `from`
+    changed since: the answer is kept first, and why the next waits is said after.
+  - **A post the store can't keep, so never sent, isn't counted in its credential's day (finding 3).**
+  - **The check for a doc compute has too finds a quoted name with no space round it (finding 4)**, as
+    `create view[doc_cells]as`; and a temp trigger's body is read as one statement.
+  - Made todos: 431 (finding 5), 432 (finding 6), 433 (finding 7).
+- **Mend review 090 (`src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/members.ts`, `src/an-assembly.ts`,
+  `src/the-cell.ts`, `src/undo.ts`, docs, tests):**
+  - **An answer that can't be kept says why (finding 1)**, where its source was started again while its post was out: it
+    was an error nothing caught, which stops the server.
+  - **A member's only source, taken away and added again while its post is out, waits for that answer (finding 2)**: a
+    member's sources are kept track of until the member is gone.
+  - **A post changed to another `url` or other `headers` while it is out asks anew (finding 3)**: what the old address
+    answers is let go, and isn't taken as the new one's answer.
+  - **The hundred posts a day are counted by credential (finding 4)**, in `catboat_credential_posts`, in place of each
+    source's own count: a source taken away, renamed or given another credential takes none of them with it, and sources
+    due at once don't pass it together.
+  - **The check for a doc compute has too reads SQL as SQLite does (finding 5)**: one named with its schema, or with a
+    comment among its words, is found, and one only spoken of in a comment or a string isn't.
+  - **Two sources past the twentieth that feed one cell say so once (finding 6)**, and a source stopped as a commit is
+    told posts nothing more (finding 7).
+  - **Why a post waits goes at once when there is nothing to ask (finding 8)**, not when its minute or its day is up.
+  - **The approver is told of SQL that reads `catboat_undo` (finding 9)**, which holds what cells were.
+  - **A cell removed as it is changed is added again shared with whom it was (finding 10)**, and the dialog that asked
+    whether to remove it closes. An undo whose `id` is null is one with none (finding 11).
 - **Mend review 089 (`src/sources.ts`, `src/compute.ts`, `src/compute.sql`, `src/undo.ts`, `src/undo.rules.sql`,
   `src/the-undo.ts`, `src/an-assembly.ts`, `src/sql.ts`, `src/browser-modules.ts`, `src/the-cell.ts`, `src/members.ts`,
   docs, tests):**

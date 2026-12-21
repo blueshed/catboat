@@ -1598,7 +1598,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
 });
 
 test("every-start SQL accepts only persistent views and triggers (including complex trigger bodies) and refuses tables, indexes, temp objects and DML (todo 265, reviews 046 & 053)", async () => {
-  const { remade } = await import("../../src/sql.ts");
+  const { remade, statements } = await import("../../src/sql.ts");
   const { app } = await import("catboat/app");
   const { members } = await import("catboat/members");
   const { trail } = await import("catboat/trail");
@@ -1621,6 +1621,11 @@ test("every-start SQL accepts only persistent views and triggers (including comp
   `;
   expect(remade(valid)).toBe(valid);
   expect(remade("")).toBe("");
+  // a temp trigger's body is its own, as any trigger's
+  for (const temp of ["", "temp ", "temporary "])
+    expect(
+      statements(`create ${temp}trigger tr after insert on t begin select 1; select 2; end; select 3`).length,
+    ).toBe(2);
   expect(remade("  ; -- just comments\n /* block */ ; ")).toContain("block");
 
   // disallowed top-level statements (including temp views/triggers: review 053, finding 3)

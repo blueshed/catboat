@@ -355,6 +355,22 @@ test("an app with a doc of its own that compute has too is refused before its st
       "before on the catboat it ran on. Rename the app's doc (its view doc_cells) there, or start it with compute off",
   );
   expect(made()).toEqual(before);
+  // however it is written; and one only spoken of, in a comment or in words, is no clash
+  for (const said of [
+    `create view "main"."doc_cells" as select 1`,
+    "create /* mine */ view [doc_cells] (who) as select 1",
+    "create view[doc_cells]as select 1",
+    `create view if not exists"doc_cells"as select 1`,
+    "create view main.doc_cells(who)as select 1",
+  ])
+    expect(() => app(db, said, { root: "alice", compute: true })).toThrow("called cells");
+  expect(made()).toEqual(before);
+  const spoken = `-- create view doc_cells as\n${view("notes")}; ${view("cells2")}; create view of_it as select 'create view doc_cells'`;
+  const notes = database(":memory:");
+  notes.run(`create table note (id, words)`);
+  const other = app(notes, spoken, { root: "alice", compute: true });
+  stops.push(() => other.s.drain());
+  expect(other.s.read(1, "cells")).toEqual([]);
   // as SQL run against the store, a function: credentials clashes too; needs only where the store holds assemblies
   expect(() => app(db, () => view("Credentials"), { compute: true })).toThrow("called credentials");
   const needs = () => app(db, view("needs"), { root: "alice", compute: true });
@@ -515,10 +531,13 @@ test("a store whose cells were kept before trouble was gains it, and what each p
       error text, shared text not null default '[]', at text, primary key (member, path)) without rowid;
     create table catboat_source_posts (member integer not null, source text not null, last text not null,
       day text not null, posts integer not null, primary key (member, source)) without rowid;
+    insert into catboat_source_posts values (1, 'p', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', 5);
     insert into catboat_cell (member, path, value) values (1, 'guests', '3')`);
   const { s } = start(db);
   expect(cells(s, 1).guests).toBe(3);
-  expect(db.query(`select sent, done from catboat_source_posts`).all()).toEqual([]);
+  expect(db.query(`select * from catboat_source_posts`).all()).toEqual([
+    { member: 1, source: "p", last: "2026-12-21T00:00:00Z", sent: null, done: null },
+  ]);
 });
 
 test("a member's sources run from when the server starts, with no page open, and stop with it", async () => {
@@ -733,7 +752,7 @@ test("a post is sent only with a credential that may post; its last and its day 
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: () => Promise.resolve(Response.json(`answer ${++answered}`)),
   };
-  const kept = () => db.query(`select source, posts from catboat_source_posts`).all();
+  const kept = () => db.query(`select credential, posts from catboat_credential_posts`).all();
   let s = start(db, { net }).s;
   add(s, 1, { name: "ask", json: '"wind?"' });
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
@@ -751,7 +770,7 @@ test("a post is sent only with a credential that may post; its last and its day 
   expect([await says(held), kept(), answered]).toEqual([held, [], 0]);
   expect(credential("a", { posts: true })).toBe("");
   for (let i = 0; i < 100 && cells(s, 1).answer !== "answer 1"; i++) await Bun.sleep(5);
-  expect([cells(s, 1).answer, kept()]).toEqual(["answer 1", [{ source: "p", posts: 1 }]]);
+  expect([cells(s, 1).answer, kept()]).toEqual(["answer 1", [{ credential: "a", posts: 1 }]]);
   // asked again within the minute, what is there says it answers what was asked before
   edit(s, 1, "ask", { json: '"rain?"' });
   const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
@@ -761,7 +780,7 @@ test("a post is sent only with a credential that may post; its last and its day 
   s = start(db, { net }).s;
   edit(s, 1, "ask", { json: '"tide?"' });
   await Bun.sleep(30);
-  expect(kept()).toEqual([{ source: "p", posts: 1 }]);
+  expect(kept()).toEqual([{ credential: "a", posts: 1 }]);
 });
 
 test("a post its service refused is asked again once its credential is changed; one that may have been done is not", async () => {
@@ -853,7 +872,7 @@ test("a member's sources post with one credential at most a hundred times a day,
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: () => Promise.resolve(Response.json(++answered)),
   };
-  const { s } = start(db, { net });
+  let { s } = start(db, { net });
   write(s, 1, {
     doc: "credentials",
     kind: "a-credential",
@@ -864,10 +883,13 @@ test("a member's sources post with one credential at most a hundred times a day,
     JSON.stringify({ kind: "post", url: "https://a.example/", from: "~/ask", into, credential: "a" });
   add(s, 1, { name: "sources/one", json: post("~/one") });
   for (let i = 0; i < 100 && answered < 1; i++) await Bun.sleep(5);
-  db.run(`update catboat_source_posts set posts = 100`);
+  for (const stop of stops.splice(0)) await stop();
+  db.run(`update catboat_credential_posts set posts = 100`);
+  // started again, and the source that posted taken away: the day's are spent
+  s = start(db, { net }).s;
+  edit(s, 1, "sources/one", null);
   add(s, 1, { name: "sources/two", json: post("~/two") });
-  const spent =
-    "your sources have posted with a 100 times today: none posts with it again until a day after the first of them";
+  const spent = "your sources posted with a 100 times today: they post with it again a day after the first of them";
   for (let i = 0; i < 100 && cells(s, 1)["sources/two"] !== spent; i++) await Bun.sleep(5);
   expect([cells(s, 1)["sources/two"], answered]).toEqual([spent, 1]);
 });
@@ -891,10 +913,145 @@ test("a value made a formula keeps no time; a member taken away takes what their
   edit(s, 2, "two", { formula: "1 + 1" });
   expect((s.read(2, "cells") as any[])[0].fields.at).toBeNull();
   db.run(
-    `insert into catboat_source_posts values (2, 'p', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', 5, null, 1)`,
+    `insert into catboat_source_posts values (2, 'p', '2026-12-21T00:00:00Z', null, 1);
+     insert into catboat_credential_posts values (2, 'a', '2026-12-21T00:00:00Z', 5)`,
   );
   write(s, 1, { doc: "members", kind: "a-member", key: 2, fields: null });
-  expect(db.query(`select * from catboat_source_posts`).all()).toEqual([]);
+  for (const table of ["catboat_source_posts", "catboat_credential_posts"])
+    expect(db.query(`select * from ${table}`).all()).toEqual([]);
+});
+
+test("a source taken away and added again while its post is out, a member's only one, sends nothing beside it", async () => {
+  const { timers, tick } = ticking();
+  const out: ((r: Response) => void)[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => new Promise((ok) => void out.push(ok)),
+  };
+  const { s } = start(database(":memory:"), { timers, net });
+  write(s, 1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true },
+  });
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = JSON.stringify({
+    kind: "post",
+    url: "https://a.example/",
+    from: "~/ask",
+    into: "~/answer",
+    credential: "a",
+  });
+  add(s, 1, { name: "sources/p", json: post });
+  for (let i = 0; i < 100 && !out.length; i++) await Bun.sleep(5);
+  edit(s, 1, "sources/p", null);
+  await Bun.sleep(20);
+  add(s, 1, { name: "sources/p", json: post });
+  await Bun.sleep(20);
+  tick(60_000);
+  await Bun.sleep(20);
+  expect(out.length).toBe(1);
+  out[0]!(Response.json("south"));
+  for (let i = 0; i < 100 && cells(s, 1).answer !== "south"; i++) await Bun.sleep(5);
+  expect([cells(s, 1).answer, out.length]).toEqual(["south", 1]);
+});
+
+/** Alice's and any member's posts to a.example, each answered when told; and a credential for it, given. */
+function posting() {
+  const { timers, tick } = ticking();
+  const out: { body: string; answer: (r: Response) => void }[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: (_url, init) => new Promise((answer) => void out.push({ body: String(init.body), answer })),
+  };
+  const { s, db } = start(database(":memory:"), { timers, net });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  const begin = (who: number, ask: string) => {
+    write(s, who, {
+      doc: "credentials",
+      kind: "a-credential",
+      fields: { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true },
+    });
+    add(s, who, { name: "ask", json: JSON.stringify(ask) });
+    add(s, who, { name: "sources/p", json: JSON.stringify(post) });
+  };
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(5);
+  };
+  return { s, db, tick, out, begin, until };
+}
+
+test("a member invited with the id of one just taken away has none of what their post was answered, nor of their day", async () => {
+  // through the docs, one write after another; and in one commit, by the app's own SQL
+  for (const swap of [
+    ({ s }: ReturnType<typeof posting>) => {
+      s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+      s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
+    },
+    ({ db }: ReturnType<typeof posting>) =>
+      db.run(`begin; delete from catboat_link where member = 2; delete from member where id = 2;
+        insert into member (id, name, inviter) values (2, 'Cara', 1); commit`),
+  ]) {
+    const t = posting();
+    t.begin(2, "Brenda's question");
+    await t.until(() => t.out.length === 1);
+    swap(t);
+    expect(t.db.query(`select id, name from member where id = 2`).get()).toEqual({ id: 2, name: "Cara" });
+    t.begin(2, "Cara's question");
+    t.out[0]!.answer(Response.json("Brenda's answer"));
+    await t.until(() => t.out.length === 2);
+    expect([t.out.map(({ body }) => body), cells(t.s, 2).answer]).toEqual([
+      ['"Brenda\'s question"', '"Cara\'s question"'],
+      undefined,
+    ]);
+    t.out[1]!.answer(Response.json("Cara's answer"));
+    await t.until(() => cells(t.s, 2).answer !== undefined);
+    expect([
+      cells(t.s, 2).answer,
+      t.db.query(`select posts from catboat_credential_posts where member = 2`).all(),
+    ]).toEqual(["Cara's answer", [{ posts: 1 }]]);
+  }
+});
+
+test("a post run again while it is out, its from changed since, says its answer is to what was asked before", async () => {
+  const { s, out, begin, until, tick } = posting();
+  begin(1, "wind?");
+  await until(() => out.length === 1);
+  edit(s, 1, "ask", { json: '"rain?"' });
+  edit(s, 1, "sources/p", { run: true });
+  await Bun.sleep(20);
+  out[0]!.answer(Response.json("south"));
+  await until(() => cells(s, 1).answer === "south");
+  await Bun.sleep(30);
+  const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
+  expect(answer()).toMatchObject({ json: '"south"', trouble: "sources/p: asked, and not answered yet" });
+  tick(60_000);
+  await until(() => out.length === 2);
+  out[1]!.answer(Response.json("dry"));
+  await until(() => cells(s, 1).answer === "dry");
+  await Bun.sleep(20);
+  expect(answer().trouble).toBeNull();
+});
+
+test("sources past the most a member runs that feed one cell say so once, not in turn for ever", async () => {
+  const { s, db } = start();
+  add(s, 1, { name: "shared", json: "1" });
+  // the doc refuses a twenty-first: these are the app's own SQL's
+  for (let i = 10; i < 32; i++)
+    db.run(`insert into catboat_cell (member, path, value) values (1, ?, ?)`, [
+      `sources/s${i}`,
+      JSON.stringify({ kind: "bag", from: "~/none", into: i < 30 ? `~/c${i}` : "~/shared", keep: 1 }),
+    ]);
+  edit(s, 1, "shared", { json: "2" });
+  await Bun.sleep(50);
+  let commits = 0;
+  s.store.watch(() => void commits++);
+  await Bun.sleep(50);
+  expect([commits, cells(s, 1)["sources/s30"], cells(s, 1)["sources/s31"]]).toEqual([
+    0,
+    "at most 20 sources run",
+    "~/shared is fed by another source",
+  ]);
 });
 
 test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {

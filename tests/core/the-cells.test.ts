@@ -238,11 +238,17 @@ test("what is written on a back is kept as the list changes around it, and a car
   ]).toEqual(["", "half-written", true]);
   $("edit-up").click();
   // the cell whose card is turned over is removed elsewhere: what is written there is kept, and it is said to be gone;
-  // saved, it is added again
+  // saved, it is added again, shared with whom it was; and what asked whether to remove it is closed
+  s.write(1, { doc: "cells", kind: "a-cell", key: "plan", fields: { shared: [7] } });
+  const plan = () => el.shadowRoot!.querySelector<HTMLElement>('a-cell[key="plan"]')!;
+  await until(() => plan().dataset.shared === "[7]", "shared");
   button("Edit plan").click();
+  $("remove-this").click();
+  expect(open("removing")).toBe(true);
   const writing = $<HTMLTextAreaElement>("what").value;
   me.rm("~/plan");
   await until(() => listed().length === 2, "gone");
+  expect(open("removing")).toBe(false);
   expect([
     turned(),
     $<HTMLTextAreaElement>("what").value,
@@ -256,6 +262,7 @@ test("what is written on a back is kept as the list changes around it, and a car
   ]);
   $<HTMLFormElement>("edit").requestSubmit();
   await until(() => turned() === undefined && listed().length === 3, "added again");
+  expect((s.read(1, "cells") as any[]).find((c) => c.key === "plan").fields.shared).toEqual([7]);
   me.rm("~/plan");
   await until(() => listed().length === 2, "gone again");
 });

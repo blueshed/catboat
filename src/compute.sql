@@ -1,8 +1,9 @@
 -- Compute's docs and their rules (`catboat/compute`), made again at each start after the app's SQL. Its tables are
 -- made once (`computeTables`): `catboat_cell`, `catboat_cell_input`, `catboat_cell_dirty`, `catboat_source_set`,
--- `catboat_source_posts` (when each post source last posted, and its day's count, kept as it is changed or taken away,
--- so neither a restart nor an edit begins its bounds again; and what it last sent, so a restart doesn't send it again)
--- and `catboat_compute_credential`.
+-- `catboat_source_posts` (when each post source last posted, kept as it is changed or taken away, so neither a restart nor
+-- an edit begins its minute again; and what it last sent, so a restart doesn't send it again), `catboat_credential_posts`
+-- (each credential's day, and how many posts were sent with it), `catboat_compute_left` (how often a member of an id was
+-- taken away, as the id may be given again) and `catboat_compute_credential`.
 --
 -- `cells` is a member's own: each `a-cell`, keyed by its `name` (`price`, or `cart/total`), says it, `json` (its value as
 -- JSON text, none while it has none), `formula` (one worked out over other cells), `type` (its media type: what it is,
@@ -161,6 +162,9 @@ create trigger catboat_compute_member_gone after delete on member begin
   delete from catboat_cell where member = old.id;
   delete from catboat_compute_credential where who = old.id;
   delete from catboat_source_posts where member = old.id;
+  delete from catboat_credential_posts where member = old.id;
+  -- what their sources have out still isn't the next member's of this id (`left`, in compute.ts)
+  insert into catboat_compute_left (member, times) values (old.id, 1) on conflict (member) do update set times = times + 1;
   update catboat_cell set shared = (select json_group_array(s.value) from json_each(shared) s where s.value is not old.id)
   where exists (select 1 from json_each(shared) s where s.value = old.id);
 end;
