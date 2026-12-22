@@ -160,11 +160,11 @@ function translateDefault(raw: string | null, pgType: string): { sql?: string; w
   return { warning: `skipped default (${trimmed})` };
 }
 
-function pgBaseType(declared: string, needsBigInt: boolean): string {
+function pgBaseType(declared: string): string {
   const up = declared.trim().toUpperCase();
   if (!up) return "text";
-  if (up.includes("BIGINT")) return "bigint";
-  if (up.includes("INT")) return needsBigInt ? "bigint" : "integer";
+  // SQLite's integer holds 64 bits, and a time in ms needs more than 32
+  if (up.includes("INT")) return "bigint";
   if (up.includes("REAL") || up.includes("FLOA") || up.includes("DOUB")) return "double precision";
   if (up.includes("NUM") || up.includes("DEC")) return "numeric";
   if (up.includes("BOOL")) return "boolean";
@@ -211,16 +211,37 @@ async function insertBatch(
   }
 }
 
-async function syncIdentity(tx: TransactionSQL, table: string, col: string) {
+/** Number a table on from the highest id it has given: the highest it holds, or `given`, what SQLite kept of an
+ * `autoincrement` table, whose ids aren't given again. */
+async function syncIdentity(tx: TransactionSQL, table: string, col: string, given = 0) {
   await tx.unsafe(
-    `select setval(pg_get_serial_sequence($1, $2), coalesce((select max(${qi(col)}) from ${qi(table)}), 1), exists (select 1 from ${qi(table)}))`,
-    [table, col],
+    `select setval(pg_get_serial_sequence($1, $2), n)
+     from (select greatest(max(${qi(col)}), $3::bigint) as n from ${qi(table)}) as at where n > 0`,
+    [qi(table), col, given],
   );
 }
 
 const hasTable = (db: Database, name: string) =>
   db.query<{ name: string }, [string]>(`select name from sqlite_master where type = 'table' and name = ?`).get(name) !=
   null;
+
+/** Catboat's own tables whose rows are moved, or are said another way (assemblies are exported), or start again empty. */
+const MOVED = new Set([
+  "catboat_account",
+  "catboat_assembly",
+  "catboat_assembly_code",
+  "catboat_assembly_live",
+  "catboat_assembly_seen",
+  "catboat_auth",
+  "catboat_file",
+  "catboat_forward",
+  "catboat_link",
+  "catboat_present",
+  "catboat_session",
+  "catboat_sweeping",
+  "catboat_trail",
+  "catboat_trail_limit",
+]);
 
 function fkAction(action: string): string {
   const up = action.toUpperCase();
@@ -241,6 +262,14 @@ export async function sqliteToPostgres(
 
   try {
     if (!hasTable(db, "member")) throw new Error("source SQLite database has no member table");
+    const given = new Map(
+      hasTable(db, "sqlite_sequence")
+        ? db
+            .query<{ name: string; seq: number }, []>(`select name, seq from sqlite_sequence`)
+            .all()
+            .map((r) => [r.name, r.seq])
+        : [],
+    );
 
     // 1. Read CatBoat core tables from SQLite.
     const members = db
@@ -263,7 +292,7 @@ export async function sqliteToPostgres(
           .all()
       : [];
     const authModes = hasTable(db, "catboat_auth")
-      ? db.query<{ mode: string; at: number }, []>(`select mode, at from catboat_auth`).all()
+      ? db.query<Record<string, unknown>, []>(`select * from catboat_auth`).all()
       : [];
     const sessions = hasTable(db, "catboat_session")
       ? db
@@ -311,6 +340,16 @@ export async function sqliteToPostgres(
          order by rowid`,
       )
       .all();
+
+    for (const { name } of db
+      .query<{ name: string }, []>(
+        `select name from sqlite_master where type = 'table' and name glob 'catboat_*' order by name`,
+      )
+      .all()) {
+      if (MOVED.has(name)) continue;
+      const { n } = db.query<{ n: number }, []>(`select count(*) n from ${qi(name)}`).get()!;
+      if (n) warnings.push(`left behind ${n} row(s) of ${name}, which isn't moved`);
+    }
 
     const virtualNames = new Set<string>();
     const shadowNames = new Set<string>();
@@ -374,11 +413,7 @@ export async function sqliteToPostgres(
           : undefined;
       const typeMap = new Map<string, string>();
       for (const col of cols) {
-        const needsBigInt = rows.some((r) => {
-          const v = r[col.name];
-          return typeof v === "number" && Number.isInteger(v) && Math.abs(v) > 2_147_483_647;
-        });
-        typeMap.set(col.name, pgBaseType(col.type, needsBigInt));
+        typeMap.set(col.name, pgBaseType(col.type));
       }
       colTypeByTable.set(t.name, typeMap);
       return { t, cols, pkCols, fks, rows, singleIntPk, typeMap };
@@ -469,6 +504,16 @@ export async function sqliteToPostgres(
       : 0;
     if (waitingDrafts > 0) warnings.push(`skipped ${waitingDrafts} unapproved waiting draft assembly/assemblies`);
 
+    const qSchema = qi(schema);
+    const refuseUsed = async (on: SQL) => {
+      const [at] = (await on`select to_regclass(${`${qSchema}.member`}) is not null as made`) as { made: boolean }[];
+      if (!at!.made) return;
+      const [existing] = (await on.unsafe(`select count(*)::int as n from ${qSchema}.member`)) as { n: number }[];
+      if (existing!.n > 0)
+        throw new Error(`target schema "${schema}" already has ${existing!.n} member(s); migrate into an empty schema`);
+    };
+    await refuseUsed(sql);
+
     // 4. Copy kept files BEFORE committing to Postgres so a failed S3/R2 upload leaves Postgres empty and safely retryable.
     let filesCopied = 0;
     if (filesFrom && filesTo) {
@@ -487,7 +532,6 @@ export async function sqliteToPostgres(
     }
 
     // 5. Write everything to PostgreSQL atomically in one transaction.
-    const qSchema = qi(schema);
     await sql.begin(async (tx) => {
       await tx.unsafe(`create schema if not exists ${qSchema}`);
       await tx.unsafe(`set local search_path to ${qSchema}`);
@@ -496,9 +540,7 @@ export async function sqliteToPostgres(
       await tx.unsafe(filesTablesSql);
       await tx.unsafe(trailTablesSql);
 
-      const [existing] = (await tx`select count(*)::int as n from member`) as { n: number }[];
-      if (existing!.n > 0)
-        throw new Error(`target schema "${schema}" already has ${existing!.n} member(s); migrate into an empty schema`);
+      await refuseUsed(tx);
 
       // Copy members (insert with inviter = null first to allow any inviter ordering, then restore inviters).
       await insertBatch(
@@ -511,7 +553,7 @@ export async function sqliteToPostgres(
       for (const m of members) {
         if (m.inviter != null) await tx`update member set inviter = ${m.inviter} where id = ${m.id}`;
       }
-      await syncIdentity(tx, "member", "id");
+      await syncIdentity(tx, "member", "id", given.get("member"));
 
       await insertBatch(
         tx,
@@ -521,10 +563,18 @@ export async function sqliteToPostgres(
         links,
         true,
       );
-      await syncIdentity(tx, "catboat_link", "id");
+      await syncIdentity(tx, "catboat_link", "id", given.get("catboat_link"));
 
       await insertBatch(tx, "catboat_account", ["issuer", "subject", "member"], ["text", "text", "integer"], accounts);
-      await insertBatch(tx, "catboat_auth", ["mode", "at"], ["text", "bigint"], authModes);
+      // how long someone stays signed in, where the store is new enough to say it
+      const authCols = ["mode", "at", "max_age", "idle"].filter((c) => authModes.every((m) => c in m));
+      await insertBatch(
+        tx,
+        "catboat_auth",
+        authCols,
+        authCols.map((c) => (c === "mode" ? "text" : "bigint")),
+        authModes,
+      );
       await insertBatch(
         tx,
         "catboat_session",
@@ -546,7 +596,7 @@ export async function sqliteToPostgres(
         ["integer", "text", "text", "integer", "text", "text", "text", "text", "text", "jsonb", "text"],
         trail.map((r) => ({ ...r, key: r.key == null ? null : JSON.stringify(r.key) })),
       );
-      await syncIdentity(tx, "catboat_trail", "id");
+      await syncIdentity(tx, "catboat_trail", "id", given.get("catboat_trail"));
       await insertBatch(tx, "catboat_trail_limit", ["id", "n"], ["integer", "integer"], trailLimits);
 
       // Preserve monotonic app version past SQLite's highest approved version so 1-year `immutable` `/code/v/:version/*`
@@ -584,7 +634,7 @@ export async function sqliteToPostgres(
           t.pgTypes,
           t.rows,
         );
-        if (t.singleIntPk) await syncIdentity(tx, t.name, t.singleIntPk);
+        if (t.singleIntPk) await syncIdentity(tx, t.name, t.singleIntPk, given.get(t.name));
       }
 
       // Add foreign keys, named check constraints (in savepoints), and explicit column indexes.

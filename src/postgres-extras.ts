@@ -124,8 +124,23 @@ export function postgresFiles(
     return (await heldIn(tx)).has(name);
   };
 
-  async function sweep() {
+  /** One server sweeps at a time: another, whose turn comes meanwhile, leaves it to the one that is. A server that stops
+   * lets go as its connection closes. */
+  async function sweepAlone() {
     if (s.unavailable()) return;
+    const conn = await store.sql.reserve();
+    try {
+      const [mine] = (await conn`
+        select pg_try_advisory_lock(hashtextextended(${`catboat sweeps ${store.schema}`}, 0)) as yes
+      `) as { yes: boolean }[];
+      if (mine!.yes) await sweep();
+    } finally {
+      await Promise.allSettled([conn`select pg_advisory_unlock_all()`]);
+      await Promise.allSettled([conn.release()]);
+    }
+  }
+
+  async function sweep() {
     const now = Date.now();
     const { old, pending } = await store.mutate(async (tx) => {
       const oldList: string[] = [];
@@ -207,7 +222,7 @@ export function postgresFiles(
   const runSweep = () => {
     activeSweep = (async () => {
       try {
-        await sweep();
+        await sweepAlone();
       } catch (e) {
         console.error("sweeping the files failed, to be tried again:", e);
       } finally {
@@ -273,8 +288,12 @@ export function postgresFiles(
       uploading.set(name, { keeper, size: quota.fresh ? bytes.length : 0, done });
       let ok = false;
       try {
-        const keptFile = blobStore.file(key);
-        if (!(await keptFile.exists())) await keptFile.write(bytes, { type: Bun.file(key).type });
+        // asked anew each time: a Bun file that has been seen says it is there after it has gone
+        const keepBytes = async () => {
+          const keptFile = blobStore.file(key);
+          if (!(await keptFile.exists())) await keptFile.write(bytes, { type: Bun.file(key).type });
+        };
+        await keepBytes();
         const now = Date.now();
         await store.mutate(async (tx) => {
           await tx`
@@ -283,6 +302,8 @@ export function postgresFiles(
             on conflict (name) do update set unheld = ${now} where catboat_file.unheld is not null
           `;
         });
+        // another server may have swept them away before that was said; now it is, a sweep leaves them or puts them back
+        await keepBytes();
         ok = true;
       } finally {
         uploading.delete(name);

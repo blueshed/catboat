@@ -35,6 +35,7 @@ Every `doc_*` view has columns `(who, doc, kind, key, fields)` (and optional `so
 - **`who` and `asks`**: `a.who` from `asks` is `text` (member id as text, or `'agent/' || id`); `a.agent` is an `integer` (`0` for people, `1` for agents). Join `asks`, never `member`.
 - **Matching `key` types across `union all`**: catboat wraps each view's `key` with `to_jsonb(key)`. Inside a `doc_*` view with multiple `union all` branches, all branches must share one column type for `key` — cast each branch with `to_jsonb(id)` / `to_jsonb('singleton'::text)` when mixing numeric and text keys (keeping JSON `1` distinct from `"1"`).
 - **`fields` as `jsonb`**: build objects with `jsonb_build_object(...)`. For flags that CSS matches via `[data-flag="1"]`, emit `1` / `0` integers (`case when … then 1 else 0 end`), or `null` (`case when … then 1 end`) to omit the attribute.
+- **Functions in a view**: PostgreSQL doesn't say which tables a function reads, so a doc that calls one is asked again after any write. Say `immutable` on a function that reads only what it is given, and its doc is asked only when its own tables change.
 - **Nested child references**: aggregate with `coalesce(jsonb_agg(...) filter (...), '[]'::jsonb)` — no outer `json(...)` wrapper is needed:
 
   ```sql

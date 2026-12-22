@@ -138,7 +138,9 @@ process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
 - **SQL dialect**: write `tablesSql` and `viewsSql` in PostgreSQL syntax — see [PostgreSQL in CatBoat](postgres.md).
 - **Files across replicas**: set `S3_BUCKET` (plus `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
   `S3_SECRET_ACCESS_KEY`) so `Bun.s3` shares uploads across instances, or `GCS_BUCKET` for `gcsFileStore`.
+  One instance sweeps at a time.
 - **`LINK_KEY`**: stays inside Bun (never passed to PostgreSQL); `postgresMembers` seals links in-process before writing
-  to `catboat_link` and unseals them on read.
+  to `catboat_link` and unseals them on read. Links kept before there was one are sealed at the next start, and a start
+  whose `LINK_KEY` is missing, or isn't the one they were sealed with, stops.
 - **Shutdown**: call `stop()` on `SIGINT`/`SIGTERM` so the `LISTEN` client, presence heartbeats, and file sweep timers
   close cleanly.

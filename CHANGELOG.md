@@ -6,7 +6,27 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
-- **PostgreSQL store adapter, Blank on PostgreSQL, S3/R2 file wiring, and SQLite-to-PostgreSQL migrator (`src/postgres*.ts`, `src/*.pg*.sql`, `examples/blank/`, `examples/assemblies/write.ts`, `.claude/skills/`, `.github/workflows/verify.yml`, `docs/{spec,store-contract,create}.md`, todos 304, 323):**
+- **Mend what review 092 found in `catboat/postgres` (`src/postgres*.ts`, `src/assemblies.pg.rules.sql`,
+  `src/undo.pg.rules.sql`, `src/seal.ts`, `src/members.ts`, `tests/core/postgres-mended.test.ts`):**
+  - A draft given SQL just as its trial or Preview began could run it on the app's own connection where there was no
+    `POSTGRES_TRIAL_URL`. Whether it holds SQL is now asked of the copy, which is what is run (finding 1). `ownPg()`
+    refuses the ten ways past it the review reproduced (finding 2).
+  - A draft edited while it was tried stayed untried. An edit frees it, and one left by a server that stopped is tried
+    once its time is up (finding 17).
+  - A doc that reads through a function wasn't told of changes. It is asked again after any write, unless the function
+    says it is `immutable`; a clock read in a function or a filter counts too, and what was read of a view as it changed
+    isn't kept (findings 5, 14).
+  - Table names of 46 letters and more stopped the start, capitals and quotes stopped a trial, and a write to so many
+    tables that their names pass 8,000 bytes failed (findings 8, 16).
+  - `blank:to-postgres` could give an agent a removed one's `who`, stopped on capitals and on ids of 0 and less, made
+    integer columns too narrow for a time in ms, dropped how long sessions last, and copied files before it looked
+    whether the schema was empty. It says what it leaves behind. A start with a first `LINK_KEY` seals the links it
+    finds, and one with a missing or another `LINK_KEY` stops, as on SQLite (findings 9, 10, 20).
+  - Two servers could sweep a file at once, or lose one kept again as it was swept: one sweeps at a time, and an upload
+    looks again once it is said (finding 6). An undo that doesn't say its step does nothing (finding 7).
+  - Still open: todos 435–446. Todo 323 is 434 now.
+
+- **PostgreSQL store adapter, Blank on PostgreSQL, S3/R2 file wiring, and SQLite-to-PostgreSQL migrator (`src/postgres*.ts`, `src/*.pg*.sql`, `examples/blank/`, `examples/assemblies/write.ts`, `.claude/skills/`, `.github/workflows/verify.yml`, `docs/{spec,store-contract,create}.md`, todos 304, 434):**
   Added `catboat/postgres` on Bun's built-in `Bun.SQL` with zero runtime dependencies, lifting `catboat()`, `sign-in()`,
   and `mcp()` onto the async `DocStore` seam while keeping SQLite rungs 1 and 2 unchanged. Writes and DDL serialize per
   schema under a bounded advisory lock (`lock_timeout`), authorize on the active transaction without nested pool
@@ -18,7 +38,7 @@ day in [docs/history.md](docs/history.md).
   with unique version numbers, versioned `/code/*` modules, files (with `Bun.s3` / R2 via `S3_BUCKET`), `AUTH`,
   `TRAIL=1`, and undo/redo — alongside `bun run blank:to-postgres` for migrating an existing SQLite Blank store,
   PostgreSQL builder/MCP reference guidance, and a Postgres 17 CI gate. Interactive Preview remains process-local and
-  requires sticky routing across replicas (todo 323).
+  requires sticky routing across replicas (todo 434).
 
 - **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
   Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in

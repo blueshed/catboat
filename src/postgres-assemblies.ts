@@ -439,6 +439,27 @@ async function runOnTrialConn<T>(execSql: SQL, fn: (tx: TransactionSQL) => Promi
   }
 }
 
+/** Copy the live schema for one assembly's trial or Preview, and say who runs it: `trialSql`, or the app's own connection
+ * where the draft holds no SQL. That is asked of the copy, which is what is run: the draft may be edited meanwhile. */
+async function copyForTrial(
+  sql: SQL,
+  fromSchema: string,
+  trialSchema: string,
+  assembly: Who,
+  { secret, trialSql }: { secret: string; trialSql?: SQL },
+): Promise<SQL> {
+  const trialRole = trialSql ? await verifyTrialSql(sql, trialSql, fromSchema) : undefined;
+  await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole });
+  if (trialSql) return trialSql;
+  const [written] = (await sql.unsafe(
+    `select exists (select 1 from ${qi(trialSchema)}.catboat_assembly_code
+       where assembly = $1 and name like '%.sql' and code ~ '\\S') as in_sql`,
+    [Number(assembly)],
+  )) as { in_sql: boolean }[];
+  if (written!.in_sql) throw new No(TRIAL_SQL_NEEDED);
+  return sql;
+}
+
 async function testAssemblyPg(
   sql: SQL,
   fromSchema: string,
@@ -447,7 +468,7 @@ async function testAssemblyPg(
 ): Promise<Outcome> {
   const id = Number(assembly);
   // 1. Validate JS web components (syntax, allowed imports, sibling exports, cycles) before cloning Postgres schema.
-  const { liveCode, mergedCode, hasDraftSql } = await sql.begin("read only", async (tx) => {
+  const { liveCode, mergedCode } = await sql.begin("read only", async (tx) => {
     await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
     const liveRows = (await tx`
       select l.name, c.code from catboat_assembly_live l
@@ -463,20 +484,16 @@ async function testAssemblyPg(
       if (code) mergedCode.set(name, code);
       else mergedCode.delete(name);
     }
-    const hasDraftSql = draftRows.some((r) => r.name.endsWith(".sql") && r.code.trim().length > 0);
-    return { liveCode, mergedCode, hasDraftSql };
+    return { liveCode, mergedCode };
   });
   const was = new Set(await faults(liveCode));
   const broken = (await faults(mergedCode)).find((f) => !was.has(f));
   if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
-  if (hasDraftSql && !trialSql) return { words: `It fails on a copy of the store: ${TRIAL_SQL_NEEDED}`, fails: 1 };
 
   // 2. Clone into an isolated `trial_bg_*` schema and run migrations, two remakes, guards, duplicate check, and health.
   const trialSchema = makeTrialSchemaName("bg");
-  const execSql = trialSql ?? sql;
   try {
-    const ownerRole = trialSql ? await verifyTrialSql(sql, trialSql, fromSchema) : undefined;
-    await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole: ownerRole });
+    const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
 
     const timeout = Math.max(100, Math.floor(timeoutMs));
     // Apply current live views as the trial role so it owns all views/functions and captures before-state `doc_*` defs.
@@ -574,7 +591,7 @@ async function testAssemblyPg(
           : await fitPg(sql, trialSchema, e);
     return { words: `It fails on a copy of the store: ${msg}`, fails: 1 };
   } finally {
-    await Promise.allSettled([dropTrialSchema(execSql, trialSchema)]);
+    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
   }
 }
 
@@ -596,22 +613,10 @@ async function openAssemblyPreviewPg(
     relay: Parameters<typeof catboat>[3];
   },
 ) {
-  const hasDraftSql = await sql.begin("read only", async (tx) => {
-    await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
-    const rows = (await tx`
-      select 1 from catboat_assembly_code
-      where assembly = ${Number(assembly)} and name like '%.sql' and btrim(code) <> ''
-      limit 1
-    `) as unknown[];
-    return rows.length > 0;
-  });
-  if (hasDraftSql && !trialSql) throw new No(TRIAL_SQL_NEEDED);
   const trialSchema = makeTrialSchemaName("pv");
-  const execSql = trialSql ?? sql;
   const timeout = Math.max(100, Math.floor(timeoutMs));
   try {
-    const ownerRole = trialSql ? await verifyTrialSql(sql, trialSql, fromSchema) : undefined;
-    await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole: ownerRole });
+    const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
     await runOnTrialConn(execSql, async (tx) => {
       await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
       await tx.unsafe(`set local statement_timeout = ${timeout}`);
@@ -635,7 +640,7 @@ async function openAssemblyPreviewPg(
       },
     };
   } catch (e) {
-    await Promise.allSettled([dropTrialSchema(execSql, trialSchema)]);
+    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
     throw e;
   }
 }
@@ -751,6 +756,7 @@ export function postgresAssemblies(
       // Background trial queue: validates JS + isolated `trial_<id>` Postgres schema one assembly at a time.
       let stopped = false;
       let due: ReturnType<typeof setTimeout> | undefined;
+      let freed: ReturnType<typeof setTimeout> | undefined;
       let draining = false;
       let rerun = false;
       let activeTrial: Promise<void> | undefined;
@@ -871,20 +877,24 @@ export function postgresAssemblies(
           readPg(async (tx) => {
             const [ver] = (await tx`
               select coalesce(max(version), 0)::int as v,
-                     exists (
-                       select 1 from catboat_assembly
+                     (
+                       select min(coalesce(trying_until, 0)) from catboat_assembly
                        where tested is null and approved is null
-                         and (trying_until is null or trying_until < ${Date.now()})
-                     ) as pending
+                     )::float8 as free
               from catboat_assembly
               where approved is not null
-            `) as { v: number; pending: boolean }[];
+            `) as { v: number; free: number | null }[];
             if (stopped) return;
             if (ver!.v !== lastVersion) {
               lastVersion = ver!.v;
               clearTrying();
             }
-            if (ver!.pending) schedule();
+            // when the next untested draft is free to try: now, or once the server that took it has had its time
+            clearTimeout(freed);
+            if (ver!.free == null) return;
+            const wait = ver!.free - Date.now();
+            if (wait < 0) schedule();
+            else freed = setTimeout(syncState, wait + 1);
           }),
         ]).then(() => void pendingSyncs.delete(p));
         pendingSyncs.add(p);
@@ -921,6 +931,7 @@ export function postgresAssemblies(
         clearTimeout(due);
         due = undefined;
         if (pendingSyncs.size) await Promise.allSettled([...pendingSyncs]);
+        clearTimeout(freed);
         if (activeTrial) await Promise.allSettled([activeTrial]);
         clearTrying();
         if (pendingDrops.size) await Promise.allSettled([...pendingDrops]);

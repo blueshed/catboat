@@ -8,7 +8,7 @@ import { forward, has } from "./forward.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
-import { plain, seals } from "./seal.ts";
+import { plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
 import { remade } from "./sql.ts";
 
 export type Options = {
@@ -209,8 +209,7 @@ function checkSealed(on: Database, sealed: boolean) {
     const exposed = hasLink && !isMember ? ` and token in (select token from link)` : "";
     const scope = `token like 'sealed.%'${live}${exposed}`;
     if (!sealed) {
-      if (on.query(`select 1 from ${q} where ${scope}`).get())
-        throw new Error("This store's links are sealed: say LINK_KEY, the secret they were sealed with.");
+      if (on.query(`select 1 from ${q} where ${scope}`).get()) throw new Error(SEALED_BUT_NO_KEY);
       continue;
     }
     // the first member's own is rewritten from ROOT_TOKEN at every start, whatever encrypted the last
@@ -224,10 +223,7 @@ function checkSealed(on: Database, sealed: boolean) {
       .query<{ n: number }, []>(`select count(*) n from ${q} where ${scope}${own} and decrypt(token) is null`)
       .get()!.n;
   }
-  if (lost)
-    throw new Error(
-      `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`,
-    );
+  if (lost) throw new Error(sealedWithAnother(lost));
 }
 
 /** Enforce encryption on every table whose `token` column is exposed by `link`, using temp triggers so unencrypted

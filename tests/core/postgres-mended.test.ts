@@ -1,0 +1,522 @@
+// What review 092 found wrong in `catboat/postgres`, each as it went wrong: a draft's SQL run on the live store, a draft
+// edited while it is tried, pages left behind, names Postgres writes in quotes or cuts short, what a move from SQLite
+// lost, and a file two servers sweep at once. Against real PostgreSQL (`POSTGRES_URL`), each in a schema of its own.
+import { Database } from "bun:sqlite";
+import { afterAll, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { SQL } from "bun";
+import { folder, type Store } from "catboat/files";
+
+import { blank } from "../../examples/blank/server.ts";
+import { asyncHooks } from "../../src/store.ts";
+
+const POSTGRES_URL = process.env.POSTGRES_URL;
+const pgTest = POSTGRES_URL ? test : test.skip;
+const sql = POSTGRES_URL ? new SQL(POSTGRES_URL) : (undefined as unknown as SQL);
+const loadPg = () => import("../../src/postgres.ts");
+
+const schemas: string[] = [];
+const fresh = () => {
+  const schema = `cb_mend_${randomBytes(6).toString("hex")}`;
+  schemas.push(schema);
+  return schema;
+};
+const dir = mkdtempSync(join(tmpdir(), "catboat-pg-mended-"));
+afterAll(async () => {
+  rmSync(dir, { recursive: true, force: true });
+  if (!POSTGRES_URL) return;
+  for (const schema of schemas) await sql.unsafe(`drop schema if exists "${schema}" cascade`);
+  await sql.close();
+});
+
+const page = () => new Response("<html><body></body></html>");
+const rows = async <T>(text: string) => (await sql.unsafe(text)) as T[];
+
+async function until<T>(so: () => Promise<T | undefined | false>, what: string, ms = 4_000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(20)) {
+    const is = await so();
+    if (is) return is;
+  }
+  throw new Error(`never so: ${what}`);
+}
+
+/** `sql`, where a transaction begun as `kind` waits: before it begins, or after it is done and before it answers. */
+function waiting(kind: string, { before, after }: { before?: () => unknown; after?: () => unknown }, seen?: string[]) {
+  return new Proxy(sql, {
+    get(on, name) {
+      const is = Reflect.get(on, name) as unknown;
+      if (typeof is !== "function") return is;
+      return async (...args: unknown[]) => {
+        seen?.push(String(name));
+        const mine = name === "begin" && args[0] === kind;
+        if (mine) await before?.();
+        const out: unknown = await (is as (...a: unknown[]) => unknown).apply(on, args);
+        if (mine) await after?.();
+        return out;
+      };
+    },
+  });
+}
+
+/** A call at the agent's door, and what it answers. */
+async function door(url: string, name: string, args: Record<string, unknown>) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const { result } = (await res.json()) as { result: { isError?: boolean; content: { text: string }[] } };
+  if (result.isError) throw new Error(result.content[0]!.text);
+}
+const draft = (code: Record<string, string>) => ({
+  doc: "assemblies",
+  kind: "an-assembly",
+  fields: { says: "a try", code },
+});
+const JS = `export default class extends HTMLElement {}`;
+
+type Draft = { draft: number; tested: string | null; fails: number | null };
+const drafts = (schema: string) =>
+  rows<Draft>(`select draft, tested, fails from "${schema}".catboat_assembly order by id`);
+
+pgTest("a draft given SQL as its trial begins runs none of it, where there is no trial connection", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  let swap: (() => Promise<void>) | undefined;
+  const seen: string[] = [];
+  const slow = waiting(
+    "isolation level repeatable read",
+    {
+      before: async () => {
+        const now = swap;
+        swap = undefined;
+        await now?.();
+      },
+    },
+    seen,
+  );
+  const b = await blankPostgres(slow, page, { port: 0, schema, root: "root-mended", timeout: 3000 });
+  try {
+    const at = `${b.server.url.origin}${b.writer}`;
+    swap = async () =>
+      door(at, "edit_thing", { ...draft({ "z.migration.sql": "create table z (id integer)" }), key: 1 });
+    await door(at, "add_thing", draft({ "a-one.js": JS }));
+    // the edited draft is tried in its turn, and says what its SQL needs
+    const [now] = await until(async () => {
+      const all = await drafts(schema);
+      return all[0]?.draft === 2 && all[0].tested != null && all;
+    }, "the edited draft is tried");
+    expect(now!.tested).toContain("POSTGRES_TRIAL_URL");
+    // a trial runs a draft on a connection it reserves: neither draft came to that
+    expect(seen).not.toContain("reserve");
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("SQL that reaches past its own schema is refused however it is written", async () => {
+  const { ownPg } = await loadPg();
+  const body = (text: string) => `create function f() returns void language plpgsql as $$ begin ${text}; end $$`;
+  for (const [code, says] of [
+    [body(`perform "set_config"('search_path', 'public', true)`), "set_config"],
+    [body(`perform "x/*"; perform "set_config"('search_path', 'public', true); perform "y*/"`), "set_config"],
+    [`create function f() returns int language sql set "search_path" = public as $$ select 1 $$`, "search_path"],
+    [`create function f() returns int language sql set statement_timeout = 0 as $$ select 1 $$`, "a setting"],
+    [`create or replace function f() returns int language sql set catboat.sealed = '0' as $$ select 1 $$`, "a setting"],
+    [`alter function f() set lock_timeout = 0`, "a setting"],
+    [body(`alter function f() set lock_timeout = 0`), "a setting"],
+    [`select pg_try_advisory_xact_lock(1)`, "advisory locks"],
+    [`select loread(0, 10)`, "server, session"],
+    [`create table t (like other.secret)`, "another schema"],
+    [`select 1::other.mytype`, "another schema"],
+    [`drop view a, other.b`, "another schema"],
+    [`select * from a as "x", other.b`, "another schema"],
+  ] as const)
+    expect(() => ownPg(code), code).toThrow(says);
+  // and what only looks like it isn't
+  for (const code of [
+    `select t.name from t join p on t.name like p.pattern`,
+    `create table t ("set" integer, "position" integer); update t set "set" = 1`,
+    `create function f() returns setof integer language sql as $$ select id from t $$`,
+    body(`update t set name = 'x' where id = 1`),
+    `drop view a, b; select a.id::text from a`,
+  ])
+    expect(ownPg(code)).toBe(code);
+});
+
+pgTest("a draft edited while it is tried is tried again, and one a stopped server had taken", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const opts = { port: 0, schema, root: "root-mended", timeout: 1000 };
+  const b = await blankPostgres(sql, page, opts);
+  try {
+    const at = `${b.server.url.origin}${b.writer}`;
+    await door(at, "add_thing", draft({ "a-one.js": JS }));
+    await until(async () => {
+      const [r] = await rows<{ taken: boolean }>(
+        `select trying_until is not null as taken from "${schema}".catboat_assembly`,
+      );
+      return r?.taken;
+    }, "it is being tried");
+    await door(at, "edit_thing", { ...draft({ "a-one.js": `${JS}\n// again` }), key: 1 });
+    const [now] = await until(async () => {
+      const all = await drafts(schema);
+      return all[0]!.draft === 2 && all[0]!.tested != null && all;
+    }, "the edited draft is tried");
+    expect(now!.fails).toBe(0);
+  } finally {
+    await b.stop();
+  }
+  // a server that stopped while it tried it left it taken for a while: another tries it once that is up
+  await sql.unsafe(
+    `update "${schema}".catboat_assembly set tested = null, fails = null, trying_until = ${Date.now() + 1200}`,
+  );
+  const again = await blankPostgres(sql, page, opts);
+  try {
+    await until(async () => (await drafts(schema))[0]!.tested != null, "what was taken is tried");
+  } finally {
+    await again.stop();
+  }
+});
+
+const NOTES = `
+  create table if not exists note (id integer generated by default as identity primary key, words text);
+  create table if not exists other (id integer);
+  create or replace function notes_said() returns bigint language plpgsql stable as $$
+    begin return (select count(*) from note); end $$;
+  create or replace function hour_now() returns text language plpgsql stable as $$ begin return now()::text; end $$;
+  create or replace function louder(t text) returns text language plpgsql immutable as $$ begin return upper(t); end $$;
+  create view doc_count (who, doc, kind, key, fields) as
+    select a.who, 'count'::text, 'a-count'::text, 1, jsonb_build_object('n', notes_said()) from asks a;
+  create view counted as select notes_said() as n;
+  create view doc_through (who, doc, kind, key, fields) as
+    select a.who, 'through'::text, 'a-count'::text, 1, jsonb_build_object('n', c.n) from asks a, counted c;
+  create view doc_hour (who, doc, kind, key, fields) as
+    select a.who, 'hour'::text, 'an-hour'::text, 1, jsonb_build_object('at', hour_now()) from asks a;
+  create view doc_loud (who, doc, kind, key, fields) as
+    select a.who, 'loud'::text, 'a-note'::text, n.id, jsonb_build_object('words', louder(n.words)) from asks a, note n;
+  create view doc_since (who, doc, kind, key, fields) as
+    select a.who, 'since'::text, 'a-note'::text, n.id, jsonb_build_object('words', n.words)
+    from asks a, note n where extract(year from now()) > 2000;
+`;
+
+pgTest("a doc that reads through a function is told what changes in it", async () => {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const { s, store, stop } = await postgresApp(sql, NOTES, { schema, root: "root-mended" });
+  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  try {
+    const hooks = asyncHooks(store)!;
+    // what a function reads isn't in the plan: its doc is asked again after any write
+    expect((await hooks.partsOf("doc_count"))[0]!.reads).toBeNull();
+    expect((await hooks.partsOf("doc_through"))[0]!.reads).toBeNull();
+    // one that says it reads nothing but what it is given is held to that
+    const [loud] = await hooks.partsOf("doc_loud");
+    expect([...loud!.reads!].sort()).toEqual(["catboat_link", "member", "note"]);
+    expect(loud!.clock).toBe(false);
+    // one that reads the clock, in a function or in the view, is asked as time goes on
+    expect((await hooks.partsOf("doc_hour"))[0]!.clock).toBe(true);
+    expect((await hooks.partsOf("doc_since"))[0]!.clock).toBe(true);
+
+    const ws = new WebSocket(`${server.url.origin.replace("http", "ws")}/live`, {
+      headers: { cookie: "link=root-mended", origin: server.url.origin },
+    } as never);
+    const heard: string[] = [];
+    ws.onmessage = (e) => heard.push(String(e.data));
+    await new Promise((open) => (ws.onopen = open));
+    ws.send(JSON.stringify({ open: "count" }));
+    await until(async () => heard.length > 0, "the doc is open");
+    await store.mutate(async (tx) => void (await tx`insert into note (words) values ('one')`));
+    await until(async () => heard.some((m) => m.includes(`"n":1`) || m.includes(`"n": 1`)), "the page hears the count");
+    ws.close();
+  } finally {
+    await server.stop(true);
+    await stop();
+  }
+});
+
+pgTest("what a view read before it was changed isn't kept once it is", async () => {
+  const { openPostgresDocStore, postgresMembers } = await loadPg();
+  const schema = fresh();
+  await postgresMembers(sql, NOTES, { schema, root: "root-mended" });
+  let change: (() => Promise<void>) | undefined;
+  const store = await openPostgresDocStore(
+    waiting("read only", {
+      after: async () => {
+        const now = change;
+        change = undefined;
+        await now?.();
+      },
+    }),
+    { schema, listen: false },
+  );
+  try {
+    const hooks = asyncHooks(store)!;
+    const remade = (text: string) => async () =>
+      store.mutate(async (tx) => void (await tx.unsafe(text)), { ddl: true });
+    change = remade(`create or replace view doc_loud (who, doc, kind, key, fields) as
+      select a.who, 'loud'::text, 'a-note'::text, o.id, '{}'::jsonb from asks a, other o`);
+    await hooks.partsOf("doc_loud");
+    expect([...(await hooks.partsOf("doc_loud"))[0]!.reads!]).toContain("other");
+    // and so with what says whose a link is
+    const inv = { whole: false, blind: false, tables: ["other"] };
+    change = remade(`create or replace view link (token, who, agent) as select token, who, agent from member_links
+      where not exists (select 1 from other)`);
+    await hooks.authTouched(inv);
+    expect(await hooks.authTouched(inv)).toBe(true);
+    // a view taken away as it is asked about is one that isn't there
+    change = remade(`drop view doc_loud cascade`);
+    await hooks.partsOf("doc_loud");
+    expect(await hooks.partsOf("doc_loud")).toEqual([]);
+    // a link found through a function is checked after any write
+    await remade(`create or replace view link (token, who, agent) as select token, who, agent from member_links
+      where notes_said() >= 0`)();
+    expect(await hooks.authTouched({ ...inv, tables: ["note"] })).toBe(true);
+  } finally {
+    await store.close();
+  }
+});
+
+const LONG = `a_table_whose_name_is_${"long_".repeat(6)}`; // 52 letters
+const NAMED = `
+  create table if not exists "MyItems" (id serial primary key, "Words" text);
+  create table if not exists "it's" (id serial primary key, item integer references "MyItems");
+  create table if not exists ${LONG} (id integer generated by default as identity primary key, words text);
+`;
+
+pgTest("a table is heard, and copied for a trial, whatever its name", async () => {
+  const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, openPostgresDocStore, postgresMembers } =
+    await loadPg();
+  const schema = fresh();
+  await postgresMembers(sql, NAMED, { schema, root: "root-mended" });
+  const store = await openPostgresDocStore(sql, { schema });
+  const other = await openPostgresDocStore(sql, { schema });
+  const heard: string[][] = [];
+  other.watch((tables) => heard.push(tables));
+  try {
+    for (const op of ["insert into", "update", "delete from", "truncate"])
+      await store.mutate(async (tx) => {
+        const t = `"${LONG}"`;
+        await tx.unsafe(
+          op === "insert into"
+            ? `insert into ${t} (words) values ('x')`
+            : op === "update"
+              ? `update ${t} set words = 'y'`
+              : `${op} ${t}`,
+        );
+      });
+    await until(async () => heard.length >= 4, "each change is heard");
+    expect(heard.slice(0, 4)).toEqual([[LONG], [LONG], [LONG], [LONG]]);
+
+    await sql.unsafe(`insert into "${schema}"."MyItems" ("Words") values ('one'), ('two');
+      insert into "${schema}"."it's" (item) values (2)`);
+    const trial = makeTrialSchemaName("bg");
+    schemas.push(trial);
+    await cloneTrialSchema(sql, schema, trial);
+    // the copy counts on from what it holds, by sequences of its own, and points at its own rows
+    expect(await rows(`insert into "${trial}"."MyItems" ("Words") values ('three') returning id`)).toEqual([{ id: 3 }]);
+    expect(await rows(`insert into "${trial}"."it's" (item) values (3) returning id`)).toEqual([{ id: 2 }]);
+    expect(await rows(`insert into "${schema}"."MyItems" ("Words") values ('live') returning id`)).toEqual([{ id: 3 }]);
+    await dropTrialSchema(sql, trial);
+  } finally {
+    await store.close();
+    await other.close();
+  }
+});
+
+pgTest("a write to more tables than a notice can name is kept, and tells every page", async () => {
+  const { openPostgresDocStore, postgresMembers } = await loadPg();
+  const schema = fresh();
+  const names = Array.from({ length: 180 }, (_, i) => `t${i}_${"x".repeat(44)}`);
+  await postgresMembers(sql, names.map((n) => `create table if not exists ${n} (id integer);`).join("\n"), {
+    schema,
+    root: "root-mended",
+  });
+  const store = await openPostgresDocStore(sql, { schema });
+  const other = await openPostgresDocStore(sql, { schema });
+  const heard: string[][] = [];
+  other.watch((tables) => heard.push(tables));
+  try {
+    await store.mutate(async (tx) => {
+      await tx.unsafe(names.map((n) => `insert into ${n} values (1);`).join("\n"));
+    });
+    await until(async () => heard.length > 0, "it is heard");
+    expect(heard[0]).toEqual(["*"]);
+  } finally {
+    await store.close();
+    await other.close();
+  }
+});
+
+pgTest("a SQLite Blank moved to Postgres keeps its links, who its agents were, and room for a time", async () => {
+  const { postgresApp, sqliteToPostgres } = await loadPg();
+  const schema = fresh();
+  const file = join(dir, "moved.sqlite");
+  const lite = blank(file, { port: 0, root: "root-mended", writer: "writer-mended", secret: "", store: folder(dir) });
+  await lite.server.stop(true);
+  await lite.s.drain();
+  lite.db.close();
+  const db = new Database(file);
+  db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
+    insert into catboat_link (token, member) values ('sam-mended', 2);
+    insert into catboat_link (id, token, member, label) values (9, 'gone', 1, 'Helper');
+    delete from catboat_link where id = 9;
+    create table "Event" (id integer primary key autoincrement, title text, at integer, owner integer references member);
+    create table below (id integer primary key, words text);
+    insert into below values (-3, 'x');
+    create table catboat_cell (member integer, path text);
+    insert into catboat_cell values (1, 'price'), (1, 'total');
+    create table customer (id integer primary key, token text);
+    insert into customer values (1, 'customer-mended');
+    insert into catboat_auth (mode, at, max_age, idle) values ('gone', 1, 120000, 60000)`);
+  db.query(`insert into catboat_undo (who, doc, kind, key, op) values ('1', 'x', 'x', '1', 'add')`).run();
+  db.close();
+
+  const { warnings } = await sqliteToPostgres(file, sql, { schema });
+  expect(warnings).toContain("left behind 2 row(s) of catboat_cell, which isn't moved");
+  expect(warnings).toContain("left behind 1 row(s) of catboat_undo, which isn't moved");
+  expect(warnings).toHaveLength(2);
+  expect(await rows(`select idle::int from "${schema}".catboat_auth`)).toEqual([{ idle: 60_000 }]);
+
+  const LINKS = `create or replace view link (token, who, agent) as select token, who, agent from member_links
+    union all select token, 'customer/' || id, 0 from customer;`;
+  // LINK_KEY said for the first time as it moves: each link opens what it did, and is kept encrypted
+  for (const secret of ["", "a secret said later", "a secret said later"]) {
+    const { s, stop } = await postgresApp(sql, LINKS, { schema, root: "root-mended", secret });
+    expect([await s.whoAsync("sam-mended"), await s.whoAsync("customer-mended")].map(String)).toEqual([
+      "2",
+      "customer/1",
+    ]);
+    await stop();
+  }
+  // and a start without it, or with another, stops before anyone is locked out
+  for (const [secret, says] of [
+    ["", "say LINK_KEY"],
+    ["another", "LINK_KEY isn't the secret"],
+  ] as const)
+    await expect(postgresApp(sql, LINKS, { schema, root: "root-mended", secret })).rejects.toThrow(says);
+  for (const table of ["catboat_link", "customer"])
+    expect(await rows(`select 1 from "${schema}".${table} where token not like 'sealed.%'`)).toEqual([]);
+
+  // an agent's who is never given again, nor is an id an app's table has used
+  const [link] = await rows<{ id: number }>(
+    `insert into "${schema}".catboat_link (token, member, label) values ('new', 1, 'New') returning id`,
+  );
+  expect(link!.id).toBe(10);
+  const at = Date.now();
+  expect(
+    await rows(`insert into "${schema}"."Event" (title, at) values ('x', ${at}) returning id::int, at::text`),
+  ).toEqual([{ id: 1, at: String(at) }]);
+  expect(await rows(`insert into "${schema}".below (words) values ('y') returning id::int`)).toEqual([{ id: 1 }]);
+});
+
+pgTest("a file kept again as another server sweeps it isn't lost, and two servers don't sweep it at once", async () => {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const bytes = folder(join(dir, "swept"));
+  const gate = () => {
+    let open!: () => void;
+    return { shut: new Promise<void>((is) => (open = is)), open: () => open() };
+  };
+  /** The files as one server has them, which waits where `at` says: once it has looked for one, or before it takes one away. */
+  const held = (at: { looked?: () => Promise<void>; takes?: (name: string) => Promise<void> | void }): Store => ({
+    file: (name) => {
+      const f = bytes.file(name);
+      return {
+        stream: () => f.stream(),
+        write: (data, as) => f.write(data, as),
+        exists: async () => {
+          const is = await f.exists();
+          await at.looked?.();
+          return is;
+        },
+        delete: async () => {
+          if (!name.endsWith(".sweeping")) await at.takes?.(name);
+          return f.delete();
+        },
+      };
+    },
+  });
+  const start = async (store: Store) => {
+    const { s, stop } = await postgresApp(sql, "", { schema, root: "root-mended", files: { store, after: 60_000 } });
+    const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+    const put = async () => {
+      const res = await fetch(`${server.url.origin}/file/a.txt`, {
+        method: "PUT",
+        headers: { cookie: "link=root-mended", origin: server.url.origin },
+        body: "milk and eggs",
+      });
+      expect(res.status).toBe(201);
+      return res.text();
+    };
+    return {
+      put,
+      stop: async () => {
+        await server.stop(true);
+        await stop();
+      },
+    };
+  };
+  const first = await start(bytes);
+  const name = await first.put();
+  await first.stop();
+  await sql.unsafe(`update "${schema}".catboat_file set unheld = 1`);
+
+  // one server is about to take the bytes away, as another starts
+  const begun = gate();
+  const go = gate();
+  const a = await start(held({ takes: async () => (begun.open(), go.shut) }));
+  await begun.shut;
+  const taken: string[] = [];
+  const c = await start(held({ takes: (n) => void taken.push(n) }));
+  await c.stop(); // once its sweep is done
+  expect(taken).toEqual([]);
+
+  const looked = gate();
+  const say = gate();
+  let hold = false;
+  const b = await start(
+    held({
+      looked: async () => {
+        if (!hold) return;
+        hold = false;
+        looked.open();
+        await say.shut;
+      },
+    }),
+  );
+  // it is given the file again, and finds its bytes there: then they go, before it has said it keeps them
+  hold = true;
+  const again = b.put();
+  await looked.shut;
+  go.open();
+  await until(
+    async () => !(await rows(`select 1 from "${schema}".catboat_file`)).length && [true],
+    "the first has swept it",
+  );
+  await a.stop();
+  say.open();
+  expect(await again).toBe(name);
+  await b.stop();
+  expect(await rows(`select name from "${schema}".catboat_file`)).toEqual([{ name }]);
+  expect(await bytes.file(name.slice(5)).exists()).toBe(true);
+});
+
+pgTest("an undo that doesn't say its step changes nothing", async () => {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const { store, stop } = await postgresApp(sql, "", { schema, root: "root-mended", undo: true });
+  try {
+    await store.mutate(async (tx) => {
+      await tx.unsafe(`insert into catboat_undo (who, doc, kind, key, op, undone) values ('1', 'x', 'x', '1', 'add', 1);
+        insert into doc_undo (who, doc, kind, fields) values ('1', 'undo', 'the-undo', '{}')`);
+    });
+    expect(await rows(`select undone from "${schema}".catboat_undo`)).toEqual([{ undone: 1 }]);
+  } finally {
+    await stop();
+  }
+});

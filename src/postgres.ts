@@ -3,7 +3,7 @@
 // re-checking open docs by `rev`), `UNNEST` batched part queries, `EXPLAIN (FORMAT JSON)` dependency/scan analysis,
 // in-process `LINK_KEY` sealing (never sent to Postgres), multi-instance presence, isolated `trial_<id>` schemas,
 // and transactional DDL approval.
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
@@ -23,7 +23,7 @@ import {
   postgresTrail,
   postgresUndo,
 } from "./postgres-extras.ts";
-import { sealer } from "./seal.ts";
+import { SEALED_BUT_NO_KEY, sealedWithAnother, sealer } from "./seal.ts";
 import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
 import {
   ANYONE,
@@ -52,6 +52,7 @@ const VIEW_NAME = /^doc_[a-z][a-z0-9_]*$/;
 const SEALED_PATH = /(\/(?:in|mcp)\/|[?&]link=)(sealed\.[A-Za-z0-9_-]+)/g;
 const CLOCK_RE =
   /\b(?:now|current_timestamp|current_date|current_time|localtime|localtimestamp|clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\b/i;
+const OUTSIDE_CALL_RE = /(?:"[^"]+"|[\w$]+)\.(?:"[^"]+"|[\w$]+)\(/;
 
 const PG_BARRED = new Set([
   "begin",
@@ -181,6 +182,11 @@ function stripPgLiteralsAndComments(sql: string): string {
         out += c;
         i++;
       }
+    } else if (c === '"') {
+      // a quoted name is kept whole: what looks like a comment in it isn't one
+      const end = pastPg(sql, i);
+      out += sql.slice(i, end);
+      i = end;
     } else if ((c === "-" && sql[i + 1] === "-") || (c === "/" && sql[i + 1] === "*")) {
       const end = pastPg(sql, i);
       out += " ";
@@ -255,16 +261,16 @@ function pgOuter(sql: string): { starts: string[]; outer: string; full: string; 
 const PG_BARRED_BODY: [RegExp, string][] = [
   [/\bas\s*(?:e\s*)?''/, "an assembly writes function bodies in `$$...$$`, not single quotes"],
   [/\bsecurity\s+definer\b/, "an assembly doesn't say `security definer`: its SQL runs with its caller's rights alone"],
-  [/\bset_config\s*\(/, "an assembly doesn't call `set_config`: its SQL is run on this store alone"],
+  [/\bset_config"?\s*\(/, "an assembly doesn't call `set_config`: its SQL is run on this store alone"],
   [/\b(?:reset\s+role|set\s+(?:local\s+)?role|set\s+session\s+authorization)\b/, "an assembly doesn't change roles"],
-  [/\bset\s+(?:local\s+)?search_path\b/, "an assembly doesn't change `search_path`"],
+  [/\bset\s+(?:local\s+)?"?search_path\b/, "an assembly doesn't change `search_path`"],
   [/\bset\s+schema\b/, "an assembly doesn't move objects between schemas"],
   [/(?:^|[^\w$])u&\s*["']/, "an assembly doesn't use unicode-escaped SQL identifiers or strings"],
   [/\bexecute\b(?!\s+(?:function|procedure)\b)/, "an assembly doesn't run dynamic `execute`"],
   [/\blanguage\s+(?!(?:sql|plpgsql)\b)(?:[a-z_"]|'')/, "an assembly writes functions in `sql` or `plpgsql` alone"],
-  [/\bpg_advisory[a-z0-9_]*\b/, "an assembly doesn't take advisory locks"],
+  [/\bpg_(?:try_)?advisory[a-z0-9_]*\b/, "an assembly doesn't take advisory locks"],
   [
-    /\b(?:pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_notify|pg_stat_activity|dblink[a-z0-9_]*|lo_[a-z0-9_]+|pg_read_[a-z0-9_]+|pg_ls_[a-z0-9_]+|pg_stat_file|pg_execute_server_program|query_to_xml[a-z0-9_]*|table_to_xml[a-z0-9_]*|schema_to_xml[a-z0-9_]*|database_to_xml[a-z0-9_]*|cursor_to_xml[a-z0-9_]*|ts_stat)\b/,
+    /\b(?:pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_notify|pg_stat_activity|dblink[a-z0-9_]*|lo_[a-z0-9_]+|loread|lowrite|pg_read_[a-z0-9_]+|pg_ls_[a-z0-9_]+|pg_stat_file|pg_execute_server_program|query_to_xml[a-z0-9_]*|table_to_xml[a-z0-9_]*|schema_to_xml[a-z0-9_]*|database_to_xml[a-z0-9_]*|cursor_to_xml[a-z0-9_]*|ts_stat)\b/,
     "an assembly doesn't call server, session, notification, or cross-database functions",
   ],
   [
@@ -275,11 +281,16 @@ const PG_BARRED_BODY: [RegExp, string][] = [
 
 const PG_SCHEMA_QUALIFIED: RegExp[] = [
   /\b(?:from|join|into|update|references|truncate|table|view|sequence|function|procedure|type|domain|index|trigger|rule|policy)\s+(?:only\s+)?(?:if\s+(?:not\s+)?exists\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-  /\bfrom\s+(?:(?:only\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)(?:\s+(?:as\s+)?[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)?\s*,\s*)+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
+  /\b(?:from|truncate|table|view|sequence|function|procedure|type|domain|index)\s+(?:if\s+exists\s+)?(?:(?:only\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)(?:\s+(?:as\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*))?\s*,\s*)+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
   /\bcreate\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\b[^;]*\bon\s+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
   /\bcreate\s+(?:unique\s+)?index\b[^;]*\bon\s+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
   /(?:^|[^\w$\u0080-\uffff])(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\.\s*(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\(/,
+  // a cast to its type, and a table made like its own (`(like …`: a comparison has something before its `like`)
+  /(?:::|[(,]\s*like\s)\s*(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
 ];
+
+/** A setting a function is given for as long as it runs: `create function … set statement_timeout = 0`. */
+const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure|routine)\b[^;]*?\bset\b/;
 
 const PG_BODY_UTILITY =
   /(?:^|;|\b(?:begin|then|else|loop))\s*(grant|revoke|lock|copy|set|reset|listen|notify|unlisten|prepare|deallocate|discard|vacuum|cluster|reindex|load|reassign|checkpoint|do)\b/;
@@ -287,7 +298,7 @@ const PG_BODY_UTILITY =
 /** Validate Postgres assembly SQL against statements, function bodies, or schema qualifiers that escape a trial schema,
  * touch server settings, take advisory locks, or end the transaction. */
 export function ownPg(code: string, liveSchema?: string) {
-  const { starts, full, bodies } = pgOuter(code);
+  const { starts, outer, full, bodies } = pgOuter(code);
   for (const w of starts) {
     if (PG_BARRED.has(w))
       throw new Error(`an assembly doesn't say \`${w}\`: its SQL is run on this store alone, all of it or none`);
@@ -303,6 +314,8 @@ export function ownPg(code: string, liveSchema?: string) {
   for (const [re, msg] of PG_BARRED_BODY) {
     if (re.test(full)) throw new Error(msg);
   }
+  if ([outer, ...bodies].some((text) => PG_FUNCTION_SETS.test(text)))
+    throw new Error("an assembly's functions don't change a setting: they run with the server's own");
   for (const body of bodies) {
     const util = PG_BODY_UTILITY.exec(body);
     if (util)
@@ -419,16 +432,59 @@ export function pgRefusal(e: unknown): string {
   return "that couldn't be written";
 }
 
-/** Extract referenced relation names, sequential scans, and clock-function usage from Postgres `EXPLAIN (FORMAT JSON, VERBOSE)`. */
+/** A function of the app's a plan can name, whether it reads the clock, and what a call of it looks like. */
+type PgFunction = { called: RegExp; clock: boolean };
+
+/** The functions in `schema` that may read more than what they are given: all but those that say they are `immutable`. */
+async function readingFunctions(tx: SQL, schema: string): Promise<PgFunction[]> {
+  const rows = (await tx`
+    select p.proname as name, coalesce(nullif(p.prosrc, ''), pg_get_function_sqlbody(p.oid), '') as body
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    join pg_language l on l.oid = p.prolang
+    where n.nspname = ${schema} and p.provolatile <> 'i' and l.lanname not in ('c', 'internal')
+      and p.prorettype <> 'trigger'::regtype
+  `) as { name: string; body: string }[];
+  const all = rows.map(({ name, body }) => ({
+    called: new RegExp(`(?:^|[^\\w$])"?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"?\\s*\\(`, "i"),
+    clock: CLOCK_RE.test(body),
+    body,
+  }));
+  // and one that calls another that reads the clock
+  for (let more = true; more;) {
+    const late = all.filter((f) => !f.clock && all.some((g) => g.clock && g.called.test(f.body)));
+    for (const f of late) f.clock = true;
+    more = late.length > 0;
+  }
+  return all;
+}
+
+/** What Postgres's plan (`EXPLAIN (FORMAT JSON, VERBOSE)`) says a view reads: its tables, those it scans, and whether it
+ * reads the clock. `reads` is null where it calls a function that may read more, since the plan doesn't say what. */
 export function analyzePgPlan(
   planJson: unknown,
   viewSql: string,
-): { reads: Set<string>; scans: string[]; clock: boolean } {
+  functions: PgFunction[] = [],
+): { reads: Set<string> | null; scans: string[]; clock: boolean } {
   const reads = new Set<string>();
   const scans = new Set<string>();
   let clock = CLOCK_RE.test(viewSql);
+  let hidden = false;
+
+  const said = (text: string) => {
+    const code = text.replace(/'(?:[^']|'')*'/g, "''");
+    if (CLOCK_RE.test(code)) clock = true;
+    // a function named with its schema is one from outside the app's
+    if (OUTSIDE_CALL_RE.test(code)) hidden = true;
+    for (const f of functions) {
+      if (!f.called.test(code)) continue;
+      hidden = true;
+      if (f.clock) clock = true;
+    }
+  };
 
   const walk = (node: unknown) => {
+    if (typeof node === "string") return said(node);
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) {
       for (const item of node) walk(item);
@@ -439,16 +495,10 @@ export function analyzePgPlan(
       reads.add(obj["Relation Name"]);
       if (obj["Node Type"] === "Seq Scan") scans.add(obj["Relation Name"]);
     }
-    for (const key of ["Output", "Filter", "Index Cond", "Recheck Cond", "Join Filter", "Hash Cond"]) {
-      const val = obj[key];
-      if (typeof val === "string" && CLOCK_RE.test(val)) clock = true;
-      else if (Array.isArray(val) && val.some((x) => typeof x === "string" && CLOCK_RE.test(x))) clock = true;
-    }
-    if (obj.Plan) walk(obj.Plan);
-    if (obj.Plans) walk(obj.Plans);
+    for (const value of Object.values(obj)) walk(value);
   };
   walk(planJson);
-  return { reads, scans: [...scans].sort(), clock };
+  return { reads: hidden ? null : reads, scans: [...scans].sort(), clock };
 }
 
 /** Unseal `/in/sealed.*`, `/mcp/sealed.*`, and `?link=sealed.*` values at any depth in doc rows without exposing `LINK_KEY` to Postgres. */
@@ -576,12 +626,15 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
   for (const { name } of tables) {
     const qTable = `${qSchema}.${qi(name)}`;
     const safeName = name.replaceAll("'", "''");
+    // Postgres cuts a name at 63 bytes, which would make these four the same: a long one is said by its hash
+    const long = Buffer.byteLength(name) > 63 - "catboat_touched__i".length;
+    const heard = `catboat_touched_${long ? createHash("sha256").update(name).digest("hex").slice(0, 16) : name}`;
     for (const [suffix, op] of [
       ["i", "insert"],
       ["u", "update"],
       ["d", "delete"],
     ] as const) {
-      const trigName = `catboat_touched_${name}_${suffix}`;
+      const trigName = `${heard}_${suffix}`;
       if (existing.has(`${name}:${trigName}`)) continue;
       await tx.unsafe(`
         create trigger ${qi(trigName)} after ${op} on ${qTable}
@@ -590,7 +643,7 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
         execute function ${qSchema}.catboat_touch();
       `);
     }
-    const truncName = `catboat_touched_${name}_t`;
+    const truncName = `${heard}_t`;
     if (!existing.has(`${name}:${truncName}`)) {
       await tx.unsafe(`
         create trigger ${qi(truncName)} after truncate on ${qTable}
@@ -599,6 +652,13 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
     }
   }
 }
+
+/** What a write tells the other servers: which write it is, and the tables it changed. Postgres takes a notice of under
+ * 8,000 bytes, so a list longer than that is said as `*`, any of them. */
+const noticeOf = (op: string, tables: string[]) => {
+  const notice = JSON.stringify({ op, tables });
+  return Buffer.byteLength(notice) < 8000 ? notice : JSON.stringify({ op, tables: ["*"] });
+};
 
 /** Rebuild the union `docs` view across every `doc_*` view in `schema`. */
 export async function rebuildPgDocsView(tx: SQL, schema: string) {
@@ -679,8 +739,24 @@ export async function postgresMembers(
   checkIdent(schema, "schema");
   checkIdent(channel, "channel");
   if (!root || !root.trim()) throw new Error("ROOT_TOKEN is required to seed the first member");
-  const { seal } = sealer(secret);
+  const { seal, unseal, sealed } = sealer(secret);
   const qSchema = qi(schema);
+
+  // As a start on SQLite does: each link `table` holds is kept encrypted where a secret is said, one from before there
+  // was a secret too, and a start stops where it holds one this secret can't open.
+  const keepSealed = async (tx: TransactionSQL, table: string, where: string) => {
+    const qTable = `${qSchema}.${qi(table)}`;
+    const kept = (await tx.unsafe(`
+      select distinct token, coalesce(to_jsonb(t) ->> 'until', '9') > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as live
+      from ${qTable} t where token is not null and ${where}
+    `)) as { token: string; live: boolean }[];
+    const closed = kept.filter((k) => k.live && k.token.startsWith("sealed.") && (!sealed || unseal(k.token) == null));
+    if (closed.length) throw new Error(sealed ? sealedWithAnother(closed.length) : SEALED_BUT_NO_KEY);
+    if (!sealed) return;
+    for (const { token } of kept)
+      if (!token.startsWith("sealed."))
+        await tx.unsafe(`update ${qTable} set token = $1 where token = $2`, [seal(token), token]);
+  };
 
   const remakeViews = async (tx: TransactionSQL) => {
     await tx.unsafe(`set local search_path to ${qSchema}`);
@@ -703,22 +779,36 @@ export async function postgresMembers(
     const existing = (await tx`select id from member where id = 1`) as { id: number }[];
     if (!existing.length) {
       await tx`insert into member (id, name, inviter, agent) values (1, ${owner}, null, 0)`;
-      await tx`select setval(pg_get_serial_sequence(${`${schema}.member`}, 'id'), greatest((select coalesce(max(id), 1) from member), 1))`;
+      await tx`select setval(pg_get_serial_sequence(${`${qSchema}.member`}, 'id'), greatest((select coalesce(max(id), 1) from member), 1))`;
       await tx`insert into catboat_link (token, member, label, until) values (${sealedRoot}, 1, null, null)`;
     } else {
       const linkRow = (await tx`select id, token from catboat_link where member = 1 and label is null`) as {
         id: number;
         token: string;
       }[];
+      // the first member's own is ROOT_TOKEN's, whatever sealed the last
+      await keepSealed(tx, "catboat_link", "(member is distinct from 1 or label is not null)");
       if (!linkRow.length) {
         await tx`insert into catboat_link (token, member, label, until) values (${sealedRoot}, 1, null, null)`;
       } else if (linkRow[0]!.token !== sealedRoot) {
         await tx`update catboat_link set token = ${sealedRoot}, until = null where id = ${linkRow[0]!.id}`;
-        await tx`delete from catboat_account where member = 1`;
-        await tx`delete from catboat_session where member = 1`;
+        // another ROOT_TOKEN signs them out; the same one, sealed for the first time, doesn't
+        if (linkRow[0]!.token !== root) {
+          await tx`delete from catboat_account where member = 1`;
+          await tx`delete from catboat_session where member = 1`;
+        }
       }
     }
     await remakeViews(tx);
+    const others = (await tx`
+      select c.relname as name
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${schema} and c.relkind in ('r', 'p') and c.relname not in ('catboat_link', 'catboat_session')
+        and a.attname = 'token' and a.atttypid in ('text'::regtype, 'varchar'::regtype) and not a.attisdropped
+    `) as { name: string }[];
+    for (const { name } of others) await keepSealed(tx, name, `token in (select token from ${qSchema}.link)`);
   });
 
   return Object.assign(remakeViews, { schema, secret });
@@ -749,7 +839,10 @@ export async function openPostgresDocStore(
   const allWatchers = new Set<{ onChanged: (touched: string[]) => void; onResubscribe?: () => void }>();
   const ownOps = new Set<string>();
   const viewCache = new Map<string, ViewMeta | null>();
-  let authTableCache: Set<string> | null = null;
+  /** The tables that say whose a link is, or `"any"` where a function finds it. */
+  let authTableCache: Set<string> | "any" | null = null;
+  // counted up as the views change, so that what was read before isn't kept after
+  let viewsAt = 0;
   let closed = false;
 
   const notifyLocal = (tables: string[], skip?: (touched: string[]) => void) => {
@@ -816,6 +909,7 @@ export async function openPostgresDocStore(
   async function inspectView(view: string, existingTx?: unknown): Promise<ViewMeta | null> {
     if (!VIEW_NAME.test(view)) return null;
     if (viewCache.has(view)) return viewCache.get(view)!;
+    const at = viewsAt;
     const meta = await runRead(async (tx) => {
       const cols = (await tx`
         select a.attname as name, format_type(a.atttypid, a.atttypmod) as typ
@@ -847,8 +941,9 @@ export async function openPostgresDocStore(
         from pg_class c
         join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v'
-      `) as { def: string }[];
-      const def = defRow!.def.replace(/;\s*$/, "");
+      `) as { def: string | null }[];
+      if (!defRow?.def) return null; // taken away since
+      const def = defRow.def.replace(/;\s*$/, "");
       const columnList = sort ? "who, doc, kind, key, fields, sort" : "who, doc, kind, key, fields";
       const splitParts = cut(`create view ${view} as ${def}`).parts;
       const partSqls =
@@ -858,24 +953,26 @@ export async function openPostgresDocStore(
             )
           : [`select ${columnList} from ${qSchema}.${qi(view)}`];
       const sampleWho = whoKind === "int" ? "$1::bigint" : whoKind === "jsonb" ? "$1::jsonb" : "$1::text";
+      const functions = await readingFunctions(tx, schema);
       const parts: (DocViewPart & { sql: string; scans: string[] })[] = [];
       for (const pSql of partSqls) {
         const [ex] = (await tx.unsafe(
           `explain (generic_plan, format json, verbose) select * from (${pSql}) d where d.who = ${sampleWho} and d.doc = $2::text`,
         )) as { "QUERY PLAN": unknown }[];
-        const { reads, scans, clock } = analyzePgPlan(ex!["QUERY PLAN"], pSql);
+        const { reads, scans, clock } = analyzePgPlan(ex!["QUERY PLAN"], pSql, functions);
         parts.push({ sql: pSql, reads, scans, clock, sort });
       }
       return { view, whoKind, keyKind, fieldsKind, sort, triggers, parts };
     }, existingTx);
-    viewCache.set(view, meta);
+    if (at === viewsAt) viewCache.set(view, meta);
     return meta;
   }
 
-  async function getAuthTables(): Promise<Set<string>> {
+  async function getAuthTables(): Promise<Set<string> | "any"> {
     if (authTableCache) return authTableCache;
+    const at = viewsAt;
     const base = new Set(["catboat_session", "catboat_account", "catboat_link", "catboat_auth", "member"]);
-    await runRead(async (tx) => {
+    const found = await runRead(async (tx) => {
       const linkExists = (await tx`
         select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = ${schema} and c.relname = 'link' and c.relkind = 'v'
@@ -884,14 +981,18 @@ export async function openPostgresDocStore(
         const [ex] = (await tx.unsafe(
           `explain (generic_plan, format json, verbose) select who from ${qSchema}.link where token = $1::text`,
         )) as { "QUERY PLAN": unknown }[];
-        for (const t of analyzePgPlan(ex!["QUERY PLAN"], "").reads) base.add(t);
+        const { reads } = analyzePgPlan(ex!["QUERY PLAN"], "", await readingFunctions(tx, schema));
+        if (!reads) return "any";
+        for (const t of reads) base.add(t);
       }
+      return base;
     });
-    authTableCache = base;
-    return base;
+    if (at === viewsAt) authTableCache = found;
+    return found;
   }
 
   const invalidateParts = () => {
+    viewsAt++;
     viewCache.clear();
     authTableCache = null;
   };
@@ -1138,7 +1239,7 @@ export async function openPostgresDocStore(
         if (ddlRow!.d === "1") writtenTables = ["*"];
         if (writtenTables.length) {
           recordOp(op);
-          await tx.notify(channel, JSON.stringify({ op, tables: writtenTables }));
+          await tx.notify(channel, noticeOf(op, writtenTables));
         }
         return writtenTables;
       });
@@ -1173,7 +1274,7 @@ export async function openPostgresDocStore(
       }
       if (tables.length) {
         recordOp(op);
-        await tx.notify(channel, JSON.stringify({ op, tables }));
+        await tx.notify(channel, noticeOf(op, tables));
       }
       return { value, tables };
     });
@@ -1529,6 +1630,7 @@ export async function openPostgresDocStore(
           meta.parts.length > 1 ? `${meta.parts.length} parts` : why ? `one part (${why})` : "one part",
           meta.sort ? "" : "no sort",
           meta.parts.some((p) => p.clock) ? "may read the clock" : "",
+          meta.parts.some((p) => !p.reads) ? "asked after any write (it calls a function that isn't `immutable`)" : "",
           ...meta.parts.map((p, i) =>
             p.scans.length ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}scans ${p.scans.join(", ")}` : "",
           ),
@@ -1619,8 +1721,8 @@ export async function openPostgresDocStore(
     read: (work) => runRead((tx) => work(tx)),
     authTouched: async (inv) => {
       if (inv.whole) return true;
-      const authSet = await getAuthTables();
-      return inv.tables.some((t) => authSet.has(t));
+      const auth = await getAuthTables();
+      return inv.tables.some((t) => auth === "any" || auth.has(t));
     },
     who: whoLookup,
     guestWhose: guestLookup,
@@ -1738,28 +1840,28 @@ export async function cloneTrialSchema(
       order by c.relname
     `) as { name: string }[];
 
-    const createdSeqs: string[] = [];
+    const createdSeqs = new Set<string>();
     for (const { name } of tables) {
       const qT = qi(name);
       await tx.unsafe(`create table ${qTrial}.${qT} (like ${qFrom}.${qT} including all)`);
       // Detach any serial nextval() defaults that still reference sequences in `fromSchema` and bind ownership to the column.
       const defaults = (await tx`
-        select a.attname as col, pg_get_expr(d.adbin, d.adrelid) as expr
+        select a.attname as col, s.relname as seq
         from pg_attrdef d
         join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
         join pg_class c on c.oid = d.adrelid
         join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${trialSchema} and c.relname = ${name}
-      `) as { col: string; expr: string }[];
-      for (const { col, expr } of defaults) {
-        if (/^nextval\(/i.test(expr)) {
-          const seqName = `${name}_${col}_seq`;
-          await tx.unsafe(`create sequence ${qTrial}.${qi(seqName)} owned by ${qTrial}.${qT}.${qi(col)}`);
-          await tx.unsafe(
-            `alter table ${qTrial}.${qT} alter column ${qi(col)} set default nextval('${trialSchema}.${seqName}'::regclass)`,
-          );
-          createdSeqs.push(seqName);
-        }
+        join pg_depend u on u.classid = 'pg_attrdef'::regclass and u.objid = d.oid and u.refclassid = 'pg_class'::regclass
+        join pg_class s on s.oid = u.refobjid and s.relkind = 'S'
+        where n.nspname = ${trialSchema} and c.relname = ${name} and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
+      `) as { col: string; seq: string }[];
+      for (const { col, seq } of defaults) {
+        const qSeq = `${qTrial}.${qi(seq)}`;
+        await tx.unsafe(`create sequence if not exists ${qSeq} owned by ${qTrial}.${qT}.${qi(col)}`);
+        await tx.unsafe(
+          `alter table ${qTrial}.${qT} alter column ${qi(col)} set default nextval('${qSeq.replaceAll("'", "''")}'::regclass)`,
+        );
+        createdSeqs.add(seq);
       }
       if (!TRIAL_CLEARED.has(name)) {
         // Copy non-generated columns explicitly so tables with `GENERATED ALWAYS AS (...) STORED` copy cleanly.
@@ -1794,7 +1896,7 @@ export async function cloneTrialSchema(
         ))
     `) as { tbl: string; col: string }[];
     for (const { tbl, col } of seqCols) {
-      const [sRow] = (await tx`select pg_get_serial_sequence(${`${trialSchema}.${tbl}`}, ${col}) as seq`) as {
+      const [sRow] = (await tx`select pg_get_serial_sequence(${`${qTrial}.${qi(tbl)}`}, ${col}) as seq`) as {
         seq: string | null;
       }[];
       if (sRow?.seq) {
@@ -1805,7 +1907,9 @@ export async function cloneTrialSchema(
       }
     }
 
-    // Recreate foreign keys pointing within `trialSchema` (not back to `fromSchema`).
+    // Recreate foreign keys pointing within `trialSchema` (not back to `fromSchema`): read from `fromSchema`, where a
+    // key names its table alone, and made in `trialSchema`, where that name is the copy's.
+    await tx.unsafe(`set local search_path to ${qFrom}`);
     const fks = (await tx`
       select c.relname as tbl, con.conname as name, pg_get_constraintdef(con.oid) as def
       from pg_constraint con
@@ -1814,11 +1918,9 @@ export async function cloneTrialSchema(
       where n.nspname = ${fromSchema} and con.contype = 'f'
       order by c.relname, con.conname
     `) as { tbl: string; name: string; def: string }[];
-    for (const fk of fks) {
-      const rewritten = fk.def.replaceAll(`REFERENCES ${fromSchema}.`, `REFERENCES ${trialSchema}.`);
-      await tx.unsafe(`set local search_path to ${qTrial}`);
-      await tx.unsafe(`alter table ${qTrial}.${qi(fk.tbl)} add constraint ${qi(fk.name)} ${rewritten}`);
-    }
+    await tx.unsafe(`set local search_path to ${qTrial}`);
+    for (const fk of fks)
+      await tx.unsafe(`alter table ${qTrial}.${qi(fk.tbl)} add constraint ${qi(fk.name)} ${fk.def}`);
 
     // Scrub every `token` column in any cloned table so no production link opens anything in the trial.
     const tokenTables = (await tx`

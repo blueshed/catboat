@@ -41,7 +41,7 @@ begin
     actor := old.who::text;
   end if;
   step_val := new.fields ->> 'step';
-  if step_val not in ('undo', 'redo') then return null; end if;
+  if step_val is null or step_val not in ('undo', 'redo') then return null; end if;
   want := case when step_val = 'undo' then 0 else 1 end;
   next_val := 1 - want;
   if step_val = 'undo' then

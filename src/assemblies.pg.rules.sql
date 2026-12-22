@@ -230,6 +230,8 @@ begin
       draft = draft + 1,
       tested = case when code_changed or places_changed then null else tested end,
       fails = case when code_changed or places_changed then null else fails end,
+      -- a trial under way is of the draft before: this one is free to be tried
+      trying_until = null,
       via = (select name from catboat_agent_name where who = old.who),
       at = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
       against = (select coalesce(max(version), 0) from catboat_assembly)
