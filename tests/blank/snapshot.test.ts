@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { blankSnapshot } from "catboat/blank";
 import { ConflictError, gcsFileStore, type ObjectMeta, type ObjectStore } from "catboat/snapshot";
 
+import { until } from "../until.ts";
+
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
@@ -73,15 +75,6 @@ function fakeGcsFiles() {
   };
 }
 
-const waitUntil = async (fn: () => boolean | Promise<boolean>, ms = 5_000) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn()) return;
-    await Bun.sleep(15);
-  }
-  throw new Error("timed out waiting for condition");
-};
-
 const mcpCall = async (url: string, name: string, args: Record<string, unknown> = {}) => {
   const res = await fetch(url, {
     method: "POST",
@@ -134,7 +127,7 @@ test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, an
     },
   })) as { key: number }[];
   const assemblyId = added[0]!.key;
-  await waitUntil(() => {
+  await until(() => {
     const row = r1.s.db
       .query<{ tested: string | null; fails: number | null }, [number]>(
         `select tested, fails from catboat_assembly where id = ?`,
@@ -150,11 +143,11 @@ test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, an
   ws.onmessage = (e) => msgs.push(JSON.parse(String(e.data)) as Record<string, unknown>);
   await new Promise((resolve) => (ws.onopen = resolve));
   ws.send(JSON.stringify({ try: assemblyId, open: "notes" }));
-  await waitUntil(() => msgs.some((m) => typeof m.trial === "string"));
+  await until(() => msgs.some((m) => typeof m.trial === "string"));
   const trialId = msgs.find((m) => typeof m.trial === "string")!.trial as string;
   expect(await mcpCall(door, "read_doc", { doc: "notes", trial: trialId })).toEqual([]);
   ws.send(JSON.stringify({ try: assemblyId, seen: 1 }));
-  await waitUntil(() => !!r1.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(assemblyId));
+  await until(() => !!r1.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(assemblyId));
 
   // Approve assembly, upload an image to GCS file store, and reference it in a note.
   await r1.s.writeAsync(1, {

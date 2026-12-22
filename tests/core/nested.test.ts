@@ -11,6 +11,7 @@ import { members } from "catboat/members";
 import { findTwice } from "../../src/assembly-sql.ts";
 import { tops } from "../../src/delta.ts";
 import { enter, leave } from "../dom.ts";
+import { until } from "../until.ts";
 
 // a shop: aisles referencing their items by `{ kind, key }` (todo 250). Every thing is declared once as a row of its
 // own, so a write finds it; catboat fills each child's fields into its aisle, and an item in no aisle stands at the top
@@ -158,7 +159,7 @@ test("the filled page draws what a thing holds inside it", async () => {
   ws.onmessage = (e) => heard.push(...JSON.parse(e.data).things);
   await new Promise((open) => (ws.onopen = open));
   ws.send(JSON.stringify({ open: "shop" }));
-  for (let n = 0; n < 400 && !heard.some((t) => t.kind === "a-shelf"); n++) await Bun.sleep(5);
+  await until(() => heard.some((t) => t.kind === "a-shelf"));
   ws.close();
   await server.stop(true);
   expect(

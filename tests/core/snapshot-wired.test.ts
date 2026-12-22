@@ -18,6 +18,7 @@ import { trail } from "catboat/trail";
 
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import { until } from "../until.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -74,15 +75,6 @@ const standIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),
   }),
-};
-
-const waitUntil = async (fn: () => boolean | Promise<boolean>, ms = 4000) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn()) return;
-    await Bun.sleep(10);
-  }
-  throw new Error("timed out waiting for condition");
 };
 
 const openWs = async (port: number, cookie: string, path = "/live") => {
@@ -161,7 +153,7 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   // Two sockets opening the same doc maintain in-memory refcount (`Open.n`), presence persists, and >=3 docs batch via catboat_asking.
   const a = await openWs(srv.port!, "link=root-tok");
   const b = await openWs(srv.port!, "link=root-tok");
-  await waitUntil(() => !!started.s.db.query(`select 1 from catboat_present where who = 1`).get());
+  await until(() => !!started.s.db.query(`select 1 from catboat_present where who = 1`).get());
   expect((await a.next({ open: "list/1" })).doc).toBe("list/1");
   expect((await b.next({ open: "list/1" })).doc).toBe("list/1");
   await a.next({ open: "list/2" });
@@ -214,7 +206,7 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   // Closing the last socket removes presence from the snapshot.
   b.ws.close();
   a.ws.close();
-  await waitUntil(() => !started.s.db.query(`select 1 from catboat_present where who = 1`).get());
+  await until(() => !started.s.db.query(`select 1 from catboat_present where who = 1`).get());
 
   // Reopen a fresh SnapshotStore against the same ObjectStore to confirm durable persistence of everything.
   await started.stop();
@@ -338,7 +330,7 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
     mark: 10,
   });
   const id = (added.key ?? (await ws.next()).key) as number;
-  await waitUntil(() => {
+  await until(() => {
     const row = app2.s.db
       .query<{ tested: string | null }, [number]>(`select tested from catboat_assembly where id = ?`)
       .get(id);
@@ -350,7 +342,7 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
   while (tried.try !== id) tried = await ws.next();
   expect(tried).toMatchObject({ try: id, pass: expect.any(String) });
   ws.ws.send(JSON.stringify({ try: id, seen: 1 }));
-  await waitUntil(() => !!app2.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(id));
+  await until(() => !!app2.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(id));
   await ws.next({
     doc: "assemblies",
     kind: "an-assembly",
@@ -358,7 +350,7 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
     fields: { approve: { draft: 1, version: 0 } },
     mark: 11,
   });
-  await waitUntil(
+  await until(
     () =>
       !!app2.s.db
         .query<{ approved: string | null }, [number]>(`select approved from catboat_assembly where id = ?`)
@@ -370,7 +362,7 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
   const killSpy = spyOn(process, "kill").mockImplementation(() => true);
   try {
     process.emit("SIGTERM", "SIGTERM");
-    await waitUntil(() => !mem2.data.has("store.lease"));
+    await until(() => !mem2.data.has("store.lease"));
   } finally {
     killSpy.mockRestore();
   }
@@ -552,19 +544,19 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
       db.run(`insert into catboat_assembly (id, says, by, draft, tested, fails) values (1, 'x', 1, 1, 'ok', 0)`),
     );
     const ws2 = await openWs(srv2.port!, "session=ok");
-    await waitUntil(() => !!s2.db.query(`select 1 from catboat_present where who = 1`).get());
+    await until(() => !!s2.db.query(`select 1 from catboat_present where who = 1`).get());
     let tried = await ws2.next({ try: 1, open: "lists" });
     while (tried.try !== 1) tried = await ws2.next();
     store2.mutate = () => Promise.reject(new Error("seen-fail"));
     ws2.ws.send(JSON.stringify({ try: 1, seen: 1 }));
-    await waitUntil(() => errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:")));
+    await until(() => errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:")));
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:"))).toBe(true);
     ws2.ws.close();
-    await waitUntil(() => errSpy.mock.calls.length >= 2);
+    await until(() => errSpy.mock.calls.length >= 2);
     expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     // Presence open non-FencedError logs cleanly too.
     const ws3 = await openWs(srv2.port!, "session=ok");
-    await waitUntil(() => errSpy.mock.calls.length >= 3);
+    await until(() => errSpy.mock.calls.length >= 3);
     expect(errSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
     let closeCalls = 0;
     store2.mutate = () => {
@@ -572,11 +564,11 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
       return Promise.reject(new FencedError("close-fence"));
     };
     ws3.ws.close();
-    await waitUntil(() => closeCalls >= 1);
+    await until(() => closeCalls >= 1);
     // Non-FencedError trail sweep rejection logs cleanly (FencedError stays quiet above).
     store2.mutate = () => Promise.reject(new Error("trail-fail"));
     t2!.serve(s2);
-    await waitUntil(() =>
+    await until(() =>
       errSpy.mock.calls.some((c) => String(c[0]).includes("sweeping the trail failed, to be tried again:")),
     );
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes("sweeping the trail failed, to be tried again:"))).toBe(
@@ -629,7 +621,7 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
     },
   });
   const id = (draft.find((t) => t.kind === "an-assembly")?.key ?? 1) as number;
-  await waitUntil(
+  await until(
     () =>
       started.s.db
         .query<{ tested: string | null }, [number]>(`select tested from catboat_assembly where id = ?`)
@@ -812,22 +804,22 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   hold = new Promise<void>((r) => (releaseHold = r));
   const blocker = started.store.mutate((db) => db.run(`insert into list (name, maker) values ('First', 1)`));
   ws.ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "AfterClose" }, mark: 1 }));
-  await waitUntil(() => wsQueued >= 1);
+  await until(() => wsQueued >= 1);
   ws.ws.close();
   await ws.next();
   hold = undefined;
   releaseHold!();
   await blocker;
-  await waitUntil(() => !!started.s.db.query(`select 1 from list where name = 'AfterClose'`).get());
+  await until(() => !!started.s.db.query(`select 1 from list where name = 'AfterClose'`).get());
 
   // 2. stop() drains queued WS writes before releasing the lease.
   const ws2 = await openWs(srv.port!, "link=root-tok");
   hold = new Promise<void>((r) => (releaseHold = r));
   const blocker2 = started.store.mutate((db) => db.run(`insert into list (name, maker) values ('Second', 1)`));
   ws2.ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "DuringStop" }, mark: 2 }));
-  await waitUntil(() => wsQueued >= 2);
+  await until(() => wsQueued >= 2);
   const stopping = started.stop();
-  await waitUntil(async () => (await fetch(new URL("/_ready", srv.url))).status === 503);
+  await until(async () => (await fetch(new URL("/_ready", srv.url))).status === 503);
   hold = undefined;
   releaseHold!();
   await blocker2;
@@ -884,7 +876,7 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   expect((await go("/")).status).toBe(200);
   expect(countPuts()).toBe(afterSignIn);
   const authWs = await openWs(srv2.port!, `session=${jar.get("session")!}`);
-  await waitUntil(() => !!authStarted.s.db.query(`select 1 from catboat_present where who = 1`).get());
+  await until(() => !!authStarted.s.db.query(`select 1 from catboat_present where who = 1`).get());
   const beforeWrite = countPuts();
   expect((await authWs.next({ doc: "lists", kind: "a-list", fields: { name: "OnePut" }, mark: 1 })).done).toBe(1);
   expect(countPuts()).toBe(beforeWrite + 1);
@@ -975,7 +967,7 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   };
   try {
     resumeDelete();
-    await waitUntil(() => sweepQueued >= 1);
+    await until(() => sweepQueued >= 1);
   } finally {
     sweepStarted.store.mutate = origSweepMutate;
   }
@@ -1051,10 +1043,10 @@ test("compute on the snapshot store: formulas are worked out in the write, and d
     ((await cells()).members as { kind: string; fields: { name: string } }[] | undefined)?.find(
       (m) => m.kind === "a-member",
     )?.fields.name;
-  await waitUntil(async () => (await name()) === "Root");
+  await until(async () => (await name()) === "Root");
   for (const renamed of ["Sam", "Pat"])
     await started.store.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: renamed } });
-  await waitUntil(async () => (await name()) === "Pat");
+  await until(async () => (await name()) === "Pat");
   await Bun.sleep(100);
   expect(await name()).toBe("Pat");
 });

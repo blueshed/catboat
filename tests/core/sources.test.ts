@@ -20,6 +20,7 @@ import {
   type Timers,
   type Web,
 } from "../../src/sources.ts";
+import { until } from "../until.ts";
 
 /** A clock that stands still until moved, and what waits on it, run in the order it comes due. */
 function clock(at = "2026-12-21T08:59:30.000Z") {
@@ -365,11 +366,11 @@ test("at most so many sources run; and the platform's clock tells the time and w
   me.rm("~/sources/s01");
   await settled();
   expect([ticks(), me.why("s02")]).toEqual([MAX_SOURCES - 1, undefined]);
-  let ran = false;
-  TIMERS.after(1, () => (ran = true));
-  TIMERS.after(1, () => (ran = false))();
-  await Bun.sleep(10);
-  expect(ran).toBe(true);
+  const ran: string[] = [];
+  TIMERS.after(1, () => ran.push("stopped"))();
+  TIMERS.after(2, () => ran.push("waited"));
+  await until(() => ran.length);
+  expect(ran).toEqual(["waited"]);
 });
 
 test("a fetch sets what its address answers, every so often or at a schedule, as JSON or words", async () => {

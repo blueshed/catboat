@@ -26,14 +26,12 @@ async function tried(told: string) {
   type Said = { key: number; fields: { tested: string | null } };
   const [written] = JSON.parse(told) as [Said];
   expect(written.fields.tested).toBeNull();
-  for (let i = 0; i < 200; i++) {
+  return until(async () => {
     const got = (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find(
       (a) => a.key === written.key,
     )?.fields.tested;
-    if (got != null) return got;
-    await Bun.sleep(5);
-  }
-  throw new Error("timed out waiting for assembly trial");
+    return got != null ? got : undefined;
+  }, "the assembly, tried");
 }
 
 beforeAll(async () => {

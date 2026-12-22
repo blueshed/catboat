@@ -10,6 +10,7 @@ import { FencedError } from "catboat/snapshot";
 import type { Net } from "../../src/credentials.ts";
 import type { Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
+import { until } from "../until.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -127,10 +128,10 @@ test("a page hears a cell change, and what reads it, as its doc's delta", async 
   ws.onmessage = (e) => heard.push(JSON.parse(e.data));
   await new Promise((resolve) => (ws.onopen = resolve));
   ws.send(JSON.stringify({ open: "cells" }));
-  for (let i = 0; i < 100 && !heard.some((m) => m.doc === "cells"); i++) await Bun.sleep(5);
+  await until(() => heard.some((m) => m.doc === "cells"));
   heard.length = 0;
   edit(s, 1, "guests", { json: "5" });
-  for (let i = 0; i < 100 && !heard.length; i++) await Bun.sleep(5);
+  await until(() => heard.length);
   expect(JSON.stringify(heard)).toContain('"json":"10"');
   ws.close();
 });
@@ -198,14 +199,14 @@ test("a cell said as it is writes nothing; one moved is read where it is now, an
   await (s.store as SqliteDocStore).mutate((on) =>
     on.run(`update catboat_cell set path = 'm' where member = 1 and path = 'n'`),
   );
-  for (let i = 0; i < 100 && cells(s, 1).twice !== 0; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).twice === 0);
   expect(cells(s, 1).twice).toBe(0);
   // and what reads one changed there, with no write after it
   add(s, 1, { name: "n", json: "2" });
   await (s.store as SqliteDocStore).mutate((on) =>
     on.run(`update catboat_cell set value = '5' where member = 1 and path = 'n'`),
   );
-  for (let i = 0; i < 100 && cells(s, 1).twice !== 10; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).twice === 10);
   expect(cells(s, 1).twice).toBe(10);
 });
 
@@ -435,9 +436,6 @@ test("where a source or a formula fails, what is worked out from it keeps its la
     const { json, error, trouble } = (s.read(who, doc) as any[]).find((c) => c.key === name).fields;
     return [json, error, trouble];
   };
-  const until = async (done: () => boolean) => {
-    for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
-  };
   const weather = { kind: "fetch", url: "https://a.example/", every: 60_000, into: "~/weather" };
   add(s, 1, { name: "sources/w", json: JSON.stringify(weather) });
   await until(() => cells(s, 1).weather !== undefined);
@@ -579,16 +577,15 @@ test("a member's sources run from when the server starts, with no page open, and
   const { s } = start(db, {
     timers: { now, after: (ms, run) => (waits.push(ms) === 1 && queueMicrotask(run), () => undefined) },
   });
-  for (let i = 0; i < 100 && !cells(s, 1).morning; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).morning);
   expect(cells(s, 1).morning).toBe("2026-12-21T09:00:00.000Z");
   expect((s.read(1, "cells") as any[]).find((t) => t.key === "morning").fields.type).toBe("text/plain");
   // one said wrongly says why on its own cell; Brenda's start as she says hers, and go as she does
   edit(s, 1, "sources/morning", { json: JSON.stringify({ kind: "clock", into: "~/morning" }) });
-  await Bun.sleep(20);
-  expect(cells(s, 1)["sources/morning"]).toBe('kind is "cron", "bag", "fetch", "doc" or "post"');
+  await until(() => cells(s, 1)["sources/morning"] === 'kind is "cron", "bag", "fetch", "doc" or "post"');
   add(s, 2, { name: "sources/tick", json: JSON.stringify({ kind: "cron", every: 1000, into: "~/now" }) });
   add(s, 2, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/now", into: "~/seen", keep: 2 }) });
-  await Bun.sleep(20);
+  await until(() => cells(s, 2).seen);
   expect([cells(s, 2).now, cells(s, 2).seen]).toEqual(["2026-12-21T09:00:00.000Z", ["2026-12-21T09:00:00.000Z"]]);
   for (const name of ["sources/tick", "sources/seen", "now", "seen"]) edit(s, 2, name, null);
   await Bun.sleep(20);
@@ -603,7 +600,7 @@ test("a formula the app's own SQL makes unreadable says why on it, and writes go
   await (s.store as SqliteDocStore).mutate((on) =>
     on.run(`update catboat_cell set formula = '{~/n} +' where member = 1 and path = 'f'`),
   );
-  for (let i = 0; i < 100 && typeof cells(s, 1).f === "number"; i++) await Bun.sleep(5);
+  await until(() => typeof cells(s, 1).f !== "number");
   expect(cells(s, 1).f).toBeString();
   // nothing is left marked to refuse the writes after it
   expect(add(s, 1, { name: "m", json: "2" })).toBe("");
@@ -626,8 +623,8 @@ test("what a source set as compute stopped isn't written after it", async () => 
     (1, 'sources/b', '{"kind":"cron","every":1000,"into":"~/b"}', '[]')`);
   stopping = () => void s.drain();
   await (s.store as SqliteDocStore).mutate((on) => on.run(`update catboat_cell set at = null where 0`));
+  await until(() => reads >= 2);
   await Bun.sleep(30);
-  expect(reads).toBeGreaterThanOrEqual(2);
   expect([cells(s, 1).a, cells(s, 1).b]).toEqual([undefined, undefined]);
 });
 
@@ -645,7 +642,7 @@ test("what sources set together is one commit, and one refused among them is ref
   });
   for (const n of [1, 2, 3, 4, 5])
     add(s, 1, { name: `sources/c${n}`, json: JSON.stringify({ kind: "cron", every: 1000, into: `~/c${n}` }) });
-  for (let i = 0; i < 100 && due.size < 5; i++) await Bun.sleep(5);
+  await until(() => due.size >= 5);
   let commits = 0;
   const store = s.store as SqliteDocStore;
   const mutate = store.mutate.bind(store);
@@ -655,7 +652,7 @@ test("what sources set together is one commit, and one refused among them is ref
     due.delete(run);
     run();
   }
-  for (let i = 0; i < 100 && cells(s, 1).c5 !== "2026-12-21T09:00:01.000Z"; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).c5 === "2026-12-21T09:00:01.000Z");
   expect([1, 2, 3, 4, 5].map((n) => cells(s, 1)[`c${n}`])).toEqual(Array(5).fill("2026-12-21T09:00:01.000Z"));
   expect(commits).toBe(1);
   // two answers at once: words a byte short of what an answer may be are more than a value may hold, as JSON
@@ -664,12 +661,12 @@ test("what sources set together is one commit, and one refused among them is ref
       name: `sources/${name}`,
       json: JSON.stringify({ kind: "fetch", url: `https://example.com/${name}`, every: 60_000, into: `~/${name}` }),
     });
-  for (let i = 0; i < 100 && answers.length < 2; i++) await Bun.sleep(5);
+  await until(() => answers.length >= 2);
   answers[0]!(new Response("x".repeat((1 << 20) - 1)));
   answers[1]!(new Response("y"));
   // what is refused is said in the commit after the one that refused it: until then `sources/big` reads as its entry
   const waits = () => cells(s, 1).small !== "y" || typeof cells(s, 1)["sources/big"] !== "string";
-  for (let i = 0; i < 100 && waits(); i++) await Bun.sleep(5);
+  await until(() => !waits());
   expect([cells(s, 1).small, cells(s, 1).big, cells(s, 1)["sources/big"]]).toEqual([
     "y",
     undefined,
@@ -682,9 +679,9 @@ test("a bag keeps each value its from was written as, though the writes come tog
   add(s, 1, { name: "guests", json: "0" });
   add(s, 1, { name: "twice", formula: "{~/guests} * 2" });
   add(s, 1, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/twice", into: "~/seen", keep: 5 }) });
-  for (let i = 0; i < 100 && !cells(s, 1).seen; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).seen);
   for (const n of [1, 2, 3]) edit(s, 1, "guests", { json: String(n) });
-  for (let i = 0; i < 100 && cells(s, 1).seen.length < 4; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).seen.length >= 4);
   expect(cells(s, 1).seen).toEqual([0, 2, 4, 6]);
 });
 
@@ -699,7 +696,7 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
   const fetching = (into: string) => JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 60_000, into });
   add(s, 1, { name: "sources/late", json: fetching("~/late") });
   add(s, 2, { name: "sources/late", json: fetching("~/late") });
-  for (let i = 0; i < 100 && answers.length < 2; i++) await Bun.sleep(5);
+  await until(() => answers.length >= 2);
   // taken away in the same turn as its answer comes, before compute hears that it is
   edit(s, 1, "sources/late", null);
   s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
@@ -709,20 +706,20 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
   // the way a member chose a source's cell shows is kept as it sets it again, where it is the same type; and what is
   // more than a cell holds is said, and not kept
   add(s, 1, { name: "sources/rate", json: fetching("~/rate") });
-  for (let i = 0; i < 100 && !answers.length; i++) await Bun.sleep(5);
+  await until(() => answers.length);
   answers.shift()!(Response.json({ eur: 1.1 }));
-  for (let i = 0; i < 100 && !cells(s, 1).rate; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).rate);
   edit(s, 1, "rate", { type: "application/json; shows=money; currency=EUR" });
   const type = () => (s.read(1, "cells") as any[]).find((t) => t.key === "rate").fields.type;
   edit(s, 1, "sources/rate", { json: fetching("~/rate").replace("q.example/", "q.example/2") });
-  for (let i = 0; i < 100 && !answers.length; i++) await Bun.sleep(5);
+  await until(() => answers.length);
   answers.shift()!(Response.json({ eur: 1.2 }));
-  for (let i = 0; i < 100 && cells(s, 1).rate.eur !== 1.2; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).rate.eur === 1.2);
   expect(type()).toBe("application/json; shows=money; currency=EUR");
   edit(s, 1, "sources/rate", { json: fetching("~/rate") });
-  for (let i = 0; i < 100 && !answers.length; i++) await Bun.sleep(5);
+  await until(() => answers.length);
   answers.shift()!(new Response("words"));
-  for (let i = 0; i < 100 && cells(s, 1).rate !== "words"; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).rate === "words");
   expect(type()).toBe("text/plain");
   expect(add(s, 1, { name: "big", json: JSON.stringify("x".repeat(1_048_577)) })).toBe(
     "a value is at most 1 MiB, as JSON",
@@ -732,9 +729,9 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
     name: "sources/halves",
     json: JSON.stringify({ kind: "bag", from: "~/half", into: "~/halves", keep: 2 }),
   });
-  await Bun.sleep(20);
+  await until(() => cells(s, 1).halves);
   edit(s, 1, "half", { json: JSON.stringify("y".repeat(600_000)) });
-  for (let i = 0; i < 100 && typeof cells(s, 1)["sources/halves"] !== "string"; i++) await Bun.sleep(5);
+  await until(() => typeof cells(s, 1)["sources/halves"] === "string");
   expect(cells(s, 1)["sources/halves"]).toBe("a value is at most 1 MiB, as JSON");
   expect(cells(s, 1).halves).toHaveLength(1);
 });
@@ -755,7 +752,7 @@ test("a fetch started again waits on its own last set, and fetches at once where
   const hourly = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 3_600_000, into: "~/rate" });
   let s = start(db, { net }).s;
   add(s, 1, { name: "sources/rate", json: hourly });
-  for (let i = 0; i < 100 && cells(s, 1).rate !== 1; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).rate === 1);
   // started again with its cell as it set it: nothing is fetched until the hour is up
   s = await restart();
   expect([asked, cells(s, 1).rate]).toEqual([1, 1]);
@@ -768,9 +765,9 @@ test("a fetch started again waits on its own last set, and fetches at once where
   expect(set()).toEqual([{ source: "rate" }]);
   edit(s, 1, "sources/rate", { json: JSON.stringify({ kind: "clock", into: "~/rate" }) });
   expect(set()).toEqual([]);
-  for (let i = 0; i < 100 && typeof cells(s, 1)["sources/rate"] !== "string"; i++) await Bun.sleep(5);
+  await until(() => typeof cells(s, 1)["sources/rate"] === "string");
   edit(s, 1, "sources/rate", { json: hourly });
-  for (let i = 0; i < 100 && !set().length; i++) await Bun.sleep(5);
+  await until(() => set().length);
   expect([asked, set()]).toEqual([3, [{ source: "rate" }]]);
   edit(s, 1, "sources/rate", null);
   expect(set()).toEqual([]);
@@ -789,7 +786,7 @@ test("a post is sent only with a credential that may post; its last and its day 
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
   add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
   const says = async (why: string) => {
-    for (let i = 0; i < 100 && cells(s, 1)["sources/p"] !== why; i++) await Bun.sleep(5);
+    await until(() => cells(s, 1)["sources/p"] === why);
     return cells(s, 1)["sources/p"];
   };
   // with no credential, or one that may not post, nothing is sent, nor counted; let, it goes at once
@@ -800,12 +797,12 @@ test("a post is sent only with a credential that may post; its last and its day 
   const held = "a may not post: say it may, in Credentials at your page";
   expect([await says(held), kept(), answered]).toEqual([held, [], 0]);
   expect(credential("a", { posts: true })).toBe("");
-  for (let i = 0; i < 100 && cells(s, 1).answer !== "answer 1"; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).answer === "answer 1");
   expect([cells(s, 1).answer, kept()]).toEqual(["answer 1", [{ credential: "a", posts: 1 }]]);
   // asked again within the minute, what is there says it answers what was asked before
   edit(s, 1, "ask", { json: '"rain?"' });
   const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
-  for (let i = 0; i < 100 && !answer().trouble; i++) await Bun.sleep(5);
+  await until(() => answer().trouble);
   expect(answer()).toMatchObject({ json: '"answer 1"', trouble: "sources/p: asked, and not answered yet" });
   for (const stop of stops.splice(0)) await stop();
   s = start(db, { net }).s;
@@ -830,7 +827,7 @@ test("a post its service refused is asked again once its credential is changed; 
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
   add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
   const says = async (name: string, what: string | undefined) => {
-    for (let i = 0; i < 100 && cells(s, 1)[name] !== what; i++) await Bun.sleep(5);
+    await until(() => cells(s, 1)[name] === what);
     return cells(s, 1)[name];
   };
   const refused = "a.example answered 401: it refused the credential";
@@ -870,9 +867,6 @@ test("what a post's cell says of its answer goes as it has nothing to ask, and a
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
   add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
   const fields = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields ?? {};
-  const until = async (ok: () => boolean) => {
-    for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(5);
-  };
   await until(() => fields().json === '"south"');
   // asked again within its minute, and back as it was before the minute is up: it has nothing to ask
   edit(s, 1, "ask", { json: '"rain?"' });
@@ -913,7 +907,7 @@ test("a member's sources post with one credential at most a hundred times a day,
   const post = (into: string) =>
     JSON.stringify({ kind: "post", url: "https://a.example/", from: "~/ask", into, credential: "a" });
   add(s, 1, { name: "sources/one", json: post("~/one") });
-  for (let i = 0; i < 100 && answered < 1; i++) await Bun.sleep(5);
+  await until(() => answered >= 1);
   for (const stop of stops.splice(0)) await stop();
   db.run(`update catboat_credential_posts set posts = 100`);
   // started again, and the source that posted taken away: the day's are spent
@@ -921,7 +915,7 @@ test("a member's sources post with one credential at most a hundred times a day,
   edit(s, 1, "sources/one", null);
   add(s, 1, { name: "sources/two", json: post("~/two") });
   const spent = "your sources posted with a 100 times today: they post with it again a day after the first of them";
-  for (let i = 0; i < 100 && cells(s, 1)["sources/two"] !== spent; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1)["sources/two"] === spent);
   expect([cells(s, 1)["sources/two"], answered]).toEqual([spent, 1]);
 });
 
@@ -974,16 +968,17 @@ test("a source taken away and added again while its post is out, a member's only
     credential: "a",
   });
   add(s, 1, { name: "sources/p", json: post });
-  for (let i = 0; i < 100 && !out.length; i++) await Bun.sleep(5);
+  await until(() => out.length);
   edit(s, 1, "sources/p", null);
   await Bun.sleep(20);
   add(s, 1, { name: "sources/p", json: post });
-  await Bun.sleep(20);
-  tick(60_000);
-  await Bun.sleep(20);
+  for (let i = 0; i < 4; i++) {
+    await Bun.sleep(5);
+    tick(60_000);
+  }
   expect(out.length).toBe(1);
   out[0]!(Response.json("south"));
-  for (let i = 0; i < 100 && cells(s, 1).answer !== "south"; i++) await Bun.sleep(5);
+  await until(() => (tick(60_000), cells(s, 1).answer === "south"));
   expect([cells(s, 1).answer, out.length]).toEqual(["south", 1]);
 });
 
@@ -1006,10 +1001,7 @@ function posting() {
     add(s, who, { name: "ask", json: JSON.stringify(ask) });
     add(s, who, { name: "sources/p", json: JSON.stringify(post) });
   };
-  const until = async (ok: () => boolean) => {
-    for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(5);
-  };
-  return { s, db, tick, out, begin, until };
+  return { s, db, tick, out, begin };
 }
 
 test("a member invited with the id of one just taken away has none of what their post was answered, nor of their day", async () => {
@@ -1025,18 +1017,18 @@ test("a member invited with the id of one just taken away has none of what their
   ]) {
     const t = posting();
     t.begin(2, "Brenda's question");
-    await t.until(() => t.out.length === 1);
+    await until(() => t.out.length === 1);
     swap(t);
     expect(t.db.query(`select id, name from member where id = 2`).get()).toEqual({ id: 2, name: "Cara" });
     t.begin(2, "Cara's question");
     t.out[0]!.answer(Response.json("Brenda's answer"));
-    await t.until(() => t.out.length === 2);
+    await until(() => t.out.length === 2);
     expect([t.out.map(({ body }) => body), cells(t.s, 2).answer]).toEqual([
       ['"Brenda\'s question"', '"Cara\'s question"'],
       undefined,
     ]);
     t.out[1]!.answer(Response.json("Cara's answer"));
-    await t.until(() => cells(t.s, 2).answer !== undefined);
+    await until(() => cells(t.s, 2).answer !== undefined);
     expect([
       cells(t.s, 2).answer,
       t.db.query(`select posts from catboat_credential_posts where member = 2`).all(),
@@ -1045,7 +1037,7 @@ test("a member invited with the id of one just taken away has none of what their
 });
 
 test("a post run again while it is out, its from changed since, says its answer is to what was asked before", async () => {
-  const { s, out, begin, until, tick } = posting();
+  const { s, out, begin, tick } = posting();
   begin(1, "wind?");
   await until(() => out.length === 1);
   edit(s, 1, "ask", { json: '"rain?"' });
@@ -1074,7 +1066,7 @@ test("sources past the most a member runs that feed one cell say so once, not in
       JSON.stringify({ kind: "bag", from: "~/none", into: i < 30 ? `~/c${i}` : "~/shared", keep: 1 }),
     ]);
   edit(s, 1, "shared", { json: "2" });
-  await Bun.sleep(50);
+  await until(() => [30, 31].every((n) => typeof cells(s, 1)[`sources/s${n}`] === "string"));
   let commits = 0;
   s.store.watch(() => void commits++);
   await Bun.sleep(50);
@@ -1139,17 +1131,17 @@ test("a credential changed while its check is out is checked again, not told the
       check: url,
     }),
   ).toBe("");
-  for (let i = 0; i < 100 && !held.length; i++) await Bun.sleep(5);
+  await until(() => held.length);
   // mended and checked again at the same address while the first is out
   expect(credential("finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", check: url })).toBe("");
   held.shift()!.answer(new Response("", { status: 401 }));
-  for (let i = 0; i < 100 && !held.length; i++) await Bun.sleep(5);
+  await until(() => held.length);
   const checked = () => (s.read(1, "credentials")[0]!.fields as { checked: unknown }).checked;
   // the first's 401 isn't the mended one's: it is asked again, with the header it has now
   expect(checked()).toBeNull();
   expect(held.map((h) => h.header)).toEqual(["X-Finnhub-Token"]);
   held.shift()!.answer(new Response("", { status: 200 }));
-  for (let i = 0; i < 100 && !checked(); i++) await Bun.sleep(5);
+  await until(checked);
   expect(checked()).toEqual({ said: "finnhub.io answered 200" });
 });
 
@@ -1183,7 +1175,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
       credential: "finnhub",
     }),
   });
-  for (let i = 0; i < 100 && cells(s, 1).price !== 271.5; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).price === 271.5);
   expect(cells(s, 1).price).toBe(271.5);
   expect(asked[0]).toEqual({ url: "https://finnhub.io/api/v1/quote?symbol=AAPL", headers: { "X-Finnhub-Token": key } });
   // told by its name, host and where it goes, never its value; and not to compute's own reader
@@ -1221,7 +1213,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   expect(credential(99, null, { name: "x" })).toBe("compute is a member's");
   // asked to be checked, at the page or by an agent, its address answers it, said as it was answered
   const checked = async () => {
-    for (let i = 0; i < 100 && !(s.read(1, "credentials") as any[])[0]?.fields.checked; i++) await Bun.sleep(5);
+    await until(() => (s.read(1, "credentials") as any[])[0]?.fields.checked);
     return (s.read(1, "credentials") as any[])[0].fields.checked;
   };
   expect(credential(1, "finnhub", { check: 5 })).toBe("check is an address, as https://api.example.com/");
@@ -1246,7 +1238,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
       check: "https://alphavantage.co/q",
     }),
   ).toBe("");
-  for (let i = 0; i < 100 && !asked.some((a) => a.url.startsWith("https://alphavantage.co/")); i++) await Bun.sleep(5);
+  await until(() => asked.some((a) => a.url.startsWith("https://alphavantage.co/")));
   expect(asked.find((a) => a.url.startsWith("https://alphavantage.co/"))!.url).toBe(
     `https://alphavantage.co/q?apikey=${key}`,
   );
@@ -1426,20 +1418,21 @@ test("a doc source reads the doc as an agent of its member may, and again when a
   add(s, 1, { name: "sources/members", json: source });
   add(s, 2, { name: "sources/members", json: source });
   add(s, 2, { name: "sources/nothing", json: JSON.stringify({ kind: "doc", doc: "nowhere", into: "~/nothing" }) });
-  await Bun.sleep(20);
   const names = (who: number) =>
     (cells(s, who).members as { kind: string; fields: { name: string } }[])
       .filter((t) => t.kind === "a-member")
       .map((t) => t.fields.name);
+  await until(
+    () => [1, 2].every((who) => cells(s, who).members) && cells(s, 2)["sources/nothing"] === "no doc called nowhere",
+  );
   expect(names(1)).toEqual(["Root", "Brenda", "Cara"]);
   // read as an agent of its member reads it: Brenda's page shows her Cara's link, and her cell (which her agent and
   // anyone she shares it with read) holds no link at all
   for (const who of [1, 2]) expect(JSON.stringify(cells(s, who).members)).not.toMatch(/caras-own|alice|brenda"/);
   expect(JSON.stringify(s.read(2, "members"))).toContain("caras-own");
-  expect(cells(s, 2)["sources/nothing"]).toBe("no doc called nowhere");
   // a write through the doc is heard, and the cell reads it
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Alice" } });
-  await Bun.sleep(20);
+  await until(() => names(2)[0] === "Alice");
   expect(names(2)).toEqual(["Alice", "Brenda", "Cara"]);
 });
 
@@ -1453,7 +1446,7 @@ test("a doc source reads its doc again only when a commit writes what its view r
   const read = s.read.bind(s);
   s.read = (who: string | number, doc: string) => (doc === "notes" && reads.push(String(who)), read(who, doc));
   add(s, 1, { name: "sources/notes", json: JSON.stringify({ kind: "doc", doc: "notes", into: "~/notes" }) });
-  for (let i = 0; i < 100 && !cells(s, 1).notes; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).notes);
   expect(cells(s, 1).notes).toHaveLength(1);
   // writes to what it doesn't read: each heard, none reads it again
   for (const n of [1, 2, 3]) add(s, 1, { name: `n${n}`, json: String(n) });
@@ -1461,7 +1454,7 @@ test("a doc source reads its doc again only when a commit writes what its view r
   expect(reads).toEqual(["compute/1"]);
   // one to what it reads: read again, and set
   await (s.store as SqliteDocStore).mutate((on) => on.run(`insert into note (text) values ('eggs')`));
-  for (let i = 0; i < 100 && cells(s, 1).notes.length < 2; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).notes.length >= 2);
   expect([reads.length, cells(s, 1).notes.length]).toEqual([2, 2]);
 });
 
@@ -1472,14 +1465,14 @@ test("a doc source reads a table made since the server started as itself, and on
   s.read = (who: string | number, doc: string) => (doc === "notes" && reads.push(String(who)), read(who, doc));
   // a doc source runs before the table it will read is made
   add(s, 1, { name: "sources/members", json: JSON.stringify({ kind: "doc", doc: "members", into: "~/members" }) });
-  for (let i = 0; i < 100 && !cells(s, 1).members; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).members);
   const notes = (table: string) =>
     db.run(`drop view if exists doc_notes; create view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, ${table} n`);
   db.run(`create table note (id integer primary key, text text); insert into note (text) values ('milk')`);
   notes("note");
   add(s, 1, { name: "sources/notes", json: JSON.stringify({ kind: "doc", doc: "notes", into: "~/notes" }) });
-  for (let i = 0; i < 100 && !cells(s, 1).notes; i++) await Bun.sleep(5);
+  await until(() => cells(s, 1).notes);
   // what it doesn't read is heard, and its doc isn't read again
   for (const n of [1, 2, 3]) add(s, 1, { name: `n${n}`, json: String(n) });
   await Bun.sleep(30);
@@ -1493,10 +1486,10 @@ test("a doc source reads a table made since the server started as itself, and on
   notes("jotting");
   await (s.store as SqliteDocStore).mutate((on) => on.run(`insert into jotting (text) values ('eggs')`));
   const said = () => cells(s, 1).notes.map((n: { fields: { text: string } }) => n.fields.text);
-  for (let i = 0; i < 100 && said()[0] !== "eggs"; i++) await Bun.sleep(5);
+  await until(() => said()[0] === "eggs");
   expect(said()).toEqual(["eggs"]);
   await (s.store as SqliteDocStore).mutate((on) => on.run(`update jotting set text = 'bread'`));
-  for (let i = 0; i < 100 && said()[0] !== "bread"; i++) await Bun.sleep(5);
+  await until(() => said()[0] === "bread");
   expect(said()).toEqual(["bread"]);
 });
 

@@ -428,11 +428,24 @@ async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Prom
   return trialUser;
 }
 
-/** Run a trial transaction on one reserved backend connection and release any session advisory locks on exit. */
-async function runOnTrialConn<T>(execSql: SQL, fn: (tx: TransactionSQL) => Promise<T>): Promise<T> {
+/** Run a transaction in a trial's schema, each statement given `timeoutMs`, on one reserved connection, and release any
+ * session advisory locks on exit. Postgres knows nothing yet of how little a new schema holds, so it would compile a
+ * query over every doc: a second, for one that takes a millisecond. */
+async function runInTrial<T>(
+  execSql: SQL,
+  schema: string,
+  timeoutMs: number,
+  fn: (tx: TransactionSQL) => Promise<T>,
+): Promise<T> {
   const conn = await execSql.reserve();
   try {
-    return await conn.begin(fn);
+    return await conn.begin(async (tx) => {
+      await tx.unsafe(`set local search_path to ${qi(schema)}`);
+      await tx.unsafe(`set local statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`);
+      await tx.unsafe(`set local lock_timeout = 1000`);
+      await tx.unsafe(`set local jit = off`);
+      return fn(tx);
+    });
   } finally {
     await Promise.allSettled([conn`select pg_advisory_unlock_all()`]);
     await Promise.allSettled([conn.release()]);
@@ -503,24 +516,22 @@ async function testAssemblyPg(
   try {
     const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
 
-    const timeout = Math.max(100, Math.floor(timeoutMs));
     // Apply current live views as the trial role so it owns all views/functions and captures before-state `doc_*` defs.
-    const { beforeCounts, beforeViews, beforeInstructions } = await runOnTrialConn(execSql, async (tx) => {
-      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
-      await tx.unsafe(`set local statement_timeout = ${timeout}`);
-      await tx.unsafe(`set local lock_timeout = 1000`);
-      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
-      return {
-        beforeCounts: await userTableCounts(tx, trialSchema),
-        beforeViews: await docViewDefs(tx, trialSchema),
-        beforeInstructions: await instructionKeysPg(tx, trialSchema),
-      };
-    });
+    const { beforeCounts, beforeViews, beforeInstructions } = await runInTrial(
+      execSql,
+      trialSchema,
+      timeoutMs,
+      async (tx) => {
+        await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+        return {
+          beforeCounts: await userTableCounts(tx, trialSchema),
+          beforeViews: await docViewDefs(tx, trialSchema),
+          beforeInstructions: await instructionKeysPg(tx, trialSchema),
+        };
+      },
+    );
 
-    await runOnTrialConn(execSql, async (tx) => {
-      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
-      await tx.unsafe(`set local statement_timeout = ${timeout}`);
-      await tx.unsafe(`set local lock_timeout = 1000`);
+    await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
       await applyLivePg(tx, assembly);
       await runStepsPg(tx, assembly, fromSchema);
       await remakeInSchema(tx, trialSchema, appSql, fromSchema);
@@ -528,19 +539,21 @@ async function testAssemblyPg(
     });
 
     // Cold start after approval: remake views & triggers again and verify no duplicate rows.
-    const { afterCounts, afterViews, afterInstructions } = await runOnTrialConn(execSql, async (tx) => {
-      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
-      await tx.unsafe(`set local statement_timeout = ${timeout}`);
-      await tx.unsafe(`set local lock_timeout = 1000`);
-      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
-      const dup = await findTwicePg(tx, execSql, trialSchema, true);
-      if (dup) throw new No(dup);
-      return {
-        afterCounts: await userTableCounts(tx, trialSchema),
-        afterViews: await docViewDefs(tx, trialSchema),
-        afterInstructions: new Set(await instructionKeysPg(tx, trialSchema)),
-      };
-    });
+    const { afterCounts, afterViews, afterInstructions } = await runInTrial(
+      execSql,
+      trialSchema,
+      timeoutMs,
+      async (tx) => {
+        await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+        const dup = await findTwicePg(tx, execSql, trialSchema, true);
+        if (dup) throw new No(dup);
+        return {
+          afterCounts: await userTableCounts(tx, trialSchema),
+          afterViews: await docViewDefs(tx, trialSchema),
+          afterInstructions: new Set(await instructionKeysPg(tx, trialSchema)),
+        };
+      },
+    );
 
     const lost = [...beforeCounts]
       .filter(([t, n]) => (afterCounts.get(t) ?? 0) < n)
@@ -622,13 +635,9 @@ async function openAssemblyPreviewPg(
   },
 ) {
   const trialSchema = makeTrialSchemaName("pv");
-  const timeout = Math.max(100, Math.floor(timeoutMs));
   try {
     const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
-    await runOnTrialConn(execSql, async (tx) => {
-      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
-      await tx.unsafe(`set local statement_timeout = ${timeout}`);
-      await tx.unsafe(`set local lock_timeout = 1000`);
+    await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
       await tx.unsafe(membersViewsSql);
       await tx.unsafe(assembliesViewsSql);
       await applyLivePg(tx, assembly);

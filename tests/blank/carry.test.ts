@@ -13,6 +13,7 @@ import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { everyones, out, places, read, standing, stepped, write as carried } from "../../examples/assemblies/carry.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
+import { until } from "../until.ts";
 
 const dir = `${tmpdir()}/catboat-blank-carry-${process.pid}`;
 const page = (name: string) => {
@@ -26,16 +27,14 @@ const [from, into, legacy, steppedPage] = [page("from"), page("into"), page("leg
 const pages = { one, other, from, into, legacy, steppedPage };
 /** The assembly not yet approved, once it is tried. */
 async function waiting(db: typeof one.db) {
-  for (let i = 0; i < 200; i++) {
+  return until(async () => {
     const row = db
       .query<{ id: number; draft: number; says: string; tested: string | null }, []>(
         `select id, draft, says, tested from catboat_assembly where approved is null`,
       )
       .get();
-    if (row?.tested != null) return row as { id: number; draft: number; says: string; tested: string };
-    await Bun.sleep(5);
-  }
-  throw new Error("timed out waiting for assembly trial");
+    return row?.tested != null ? (row as { id: number; draft: number; says: string; tested: string }) : undefined;
+  }, "the assembly, tried");
 }
 
 afterAll(async () => {

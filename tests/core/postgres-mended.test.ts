@@ -13,6 +13,7 @@ import { folder, type Store } from "catboat/files";
 
 import { blank } from "../../examples/blank/server.ts";
 import { asyncHooks } from "../../src/store.ts";
+import { until } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -35,14 +36,6 @@ afterAll(async () => {
 
 const page = () => new Response("<html><body></body></html>");
 const rows = async <T>(text: string) => (await sql.unsafe(text)) as T[];
-
-async function until<T>(so: () => Promise<T | undefined | false>, what: string, ms = 4_000): Promise<T> {
-  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(20)) {
-    const is = await so();
-    if (is) return is;
-  }
-  throw new Error(`never so: ${what}`);
-}
 
 /** `sql`, where a transaction begun as `kind` waits: before it begins, or after it is done and before it answers. */
 function waiting(kind: string, { before, after }: { before?: () => unknown; after?: () => unknown }, seen?: string[]) {
@@ -155,7 +148,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
 pgTest("a draft edited while it is tried is tried again, and one a stopped server had taken", async () => {
   const { blankPostgres } = await loadPg();
   const schema = fresh();
-  const opts = { port: 0, schema, root: "root-mended", timeout: 1000 };
+  const opts = { port: 0, schema, root: "root-mended" };
   const b = await blankPostgres(sql, page, opts);
   try {
     const at = `${b.server.url.origin}${b.writer}`;

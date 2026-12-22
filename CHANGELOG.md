@@ -6,6 +6,17 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **An assembly's trial on PostgreSQL no longer runs out of its time on a small server (review 093, finding 7;
+  `src/postgres-assemblies.ts`, `src/postgres-extras.ts`):** PostgreSQL compiles a query it takes for a long one, and one
+  over every doc of a store just copied looks long: it spent a second compiling what then ran in under a millisecond.
+  A trial, and the question which kept files a doc still holds, are asked with compiling off (`jit`).
+- **A page that replaces its own link on PostgreSQL stays in (`src/catboat.ts`, `src/postgres.ts`):** where another
+  server's news came between that write and its own page being told, the page's old link opened nothing and it was signed
+  out: 10 people of 25, each with news coming in as they did it. The write now keeps the page's new link until then.
+- **Tests wait for what they are waiting for (`tests/until.ts`):** many waited a set time, or gave up after half a second,
+  which a slow machine is slower than. They ask until it is so, by one helper in place of the copies in each file, and
+  one that never comes is said by name. Every test has 30 s, said once in `package.json`. Three things no test held now have
+  one: things put in order by number and by word, a trail kept where `TRAIL=1` on PostgreSQL, and a trial's compiling off.
 - **An upgrade for cafés already on Nibrun (`.claude/skills/releasing-catboat/SKILL.md`):** a café there keeps the
   source it was created with, so a release doesn't reach it. The skill says how the café is built as one file for its
   owner to run in Bun's place, how that is walked, what the owner does, and the way back.

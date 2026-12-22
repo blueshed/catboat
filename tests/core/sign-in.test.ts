@@ -15,6 +15,7 @@ import { sqliteDocStore } from "catboat/store";
 import sql from "../../examples/lists/lists.sql" with { type: "text" };
 import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { enter, leave } from "../dom.ts";
+import { until } from "../until.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -740,7 +741,7 @@ test("review 075: app() refuses account store before mutating links, rebind/repl
     ws.send(JSON.stringify({ doc: "lists", kind: "a-list", fields: { name: "B" }, mark: 2 }));
     if (!msgs.length) await new Promise<void>((r) => (wake = r));
     expect(msgs.shift()!.done).toBe(2);
-    for (let i = 0; i < 400 && errSpy.mock.calls.length < 2; i++) await Bun.sleep(5);
+    await until(() => errSpy.mock.calls.length >= 2);
     expect(errSpy).toHaveBeenCalledTimes(2);
     ws.close();
   } finally {

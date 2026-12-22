@@ -23,10 +23,10 @@
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:in": "bun examples/assemblies/write.ts in",
     "blank:to-postgres": "bun examples/assemblies/write.ts to-postgres",
-    "test": "bun test --isolate",
+    "test": "bun test --isolate --timeout 30000",
     "test:browser": "bun tests/browser/smoke.ts",
     "shinko": "bun tests/shinko/bring.ts",
-    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test --isolate --coverage",
+    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun run test --coverage",
     "bench": "bun tests/lists/difference.ts",
     "phases": "bun -e 'const { drawn } = await import(\"./docs/spec.ts\"); await Bun.write(\"docs/spec.svg\", await drawn())'",
     "lighthouse": "bun tests/lists/lighthouse.ts"

@@ -12,6 +12,7 @@ import { folder } from "catboat/files";
 
 import page from "../../examples/blank/index.html";
 import { blank } from "../../examples/blank/server.ts";
+import { until } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -67,13 +68,12 @@ pgTest(
     expect(await b.s.readAsync(1, "cells")).toEqual([]);
     // nor does a web component import what shows compute
     await add({ "a-cell-of-it.js": `import "catboat/the-cell";\nexport const boat = 1;` });
-    let tested: string | null = null;
-    for (const end = Date.now() + 4_000; tested == null && Date.now() < end; await Bun.sleep(20)) {
+    const tested = await until(async () => {
       const [last] = (await sql.unsafe(
         `select tested from "${schemas[0]}".catboat_assembly order by id desc limit 1`,
       )) as { tested: string | null }[];
-      tested = last!.tested;
-    }
+      return last!.tested;
+    }, "the assembly, tried");
     expect(tested).toBe(
       "It fails on a copy of the store: a-cell-of-it.js imports catboat/the-cell, which shows a member's compute, and there is none here",
     );

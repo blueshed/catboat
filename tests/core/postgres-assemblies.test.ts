@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { SQL } from "bun";
 
 import type { SignIn } from "../../src/sign-in.ts";
+import { until } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -48,16 +49,6 @@ async function mcpCall(url: string, name: string, args: Record<string, unknown> 
     error?: { message: string };
   };
   return { status: res.status, body };
-}
-
-async function waitFor<T>(fn: () => Promise<T | undefined>, timeoutMs = 10_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const val = await fn();
-    if (val !== undefined) return val;
-    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
-    await Bun.sleep(25);
-  }
 }
 
 type WsClient = {
@@ -320,7 +311,7 @@ pgTest(
         const asmId = (added.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
 
         // Wait for automatic background trial to complete (fails: 0) and inspect tested prose.
-        const testedRow = await waitFor(async () => {
+        const testedRow = await until(async () => {
           const r = await mcpCall(door, "read_doc", { doc: "assemblies" });
           const things = r.body.result?.structuredContent?.things as {
             key: number;
@@ -425,7 +416,7 @@ pgTest(
         expect(previewDone.doc).toBe("lists");
         wsA.send({ try: asmId, close: "lists" });
         wsA.send({ try: asmId, seen: 1 });
-        await waitFor(async () => {
+        await until(async () => {
           const rows = (await replicaA!.s.readAsync(1, "assemblies")).find((t) => t.key === asmId);
           return (rows?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;
         });
@@ -487,7 +478,7 @@ pgTest(
         });
         expect(revAdd.body.result?.isError).toBeUndefined();
         const revId = (revAdd.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-        const revTested = await waitFor(async () => {
+        const revTested = await until(async () => {
           const rows = await replicaA!.s.readAsync(1, "assemblies");
           const found = rows.find((t) => t.key === revId);
           return found?.fields && (found.fields as { tested: string | null }).tested != null ? found : undefined;
@@ -521,7 +512,6 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
 
 pgTest(
@@ -550,7 +540,7 @@ pgTest(
       const door = `${base}${started.writer}`;
       // Seed writer again with unset token -> hits reuse branch in seedWriterPg (also tested via restart below).
       const waitTested = (id: number) =>
-        waitFor(async () => {
+        until(async () => {
           const rows = await started!.s.readAsync(1, "assemblies");
           const row = rows.find((t) => t.key === id);
           const f = row?.fields as { tested?: string | null; fails?: number | null; draft?: number } | null;
@@ -715,7 +705,7 @@ pgTest(
         key: editId,
         fields: { says: "Updated", code: { "note.css": "body { color: navy; }", "temp.css": null } },
       });
-      const editedTested = await waitFor(async () => {
+      const editedTested = await until(async () => {
         const rows = await started!.s.readAsync(1, "assemblies");
         const f = rows.find((t) => t.key === editId)?.fields as { draft?: number; tested?: string | null } | undefined;
         return f?.draft === 2 && f.tested != null ? f : undefined;
@@ -807,7 +797,7 @@ pgTest(
         expect(bobJoin.body.result?.isError).toBe(true);
         // Mark seen & approve `editId`!
         wsRoot.send({ try: editId, seen: 1 });
-        await waitFor(async () => {
+        await until(async () => {
           const rows = await started!.s.readAsync(1, "assemblies");
           return (rows.find((t) => t.key === editId)?.fields as { seen?: number } | null)?.seen === 0
             ? true
@@ -936,7 +926,7 @@ pgTest(
           kind: "an-assembly",
           fields: { says: "No approver", code: { "x.css": "x {}" } },
         });
-        const row2 = await waitFor(async () => {
+        const row2 = await until(async () => {
           const rows = await app2.s.readAsync(1, "assemblies");
           return rows[0]?.fields && (rows[0].fields as { tested?: string | null }).tested != null ? rows[0] : undefined;
         });
@@ -965,7 +955,6 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
 
 pgTest(
@@ -993,7 +982,7 @@ pgTest(
       });
       const door = `${started.server.url.origin}${started.writer}`;
       const waitTested = (id: number) =>
-        waitFor(async () => {
+        until(async () => {
           const rows = await started!.s.readAsync(1, "assemblies");
           const f = rows.find((t) => t.key === id)?.fields as
             { tested?: string | null; fails?: number | null } | undefined;
@@ -1159,7 +1148,6 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
 
 pgTest(
@@ -1202,14 +1190,12 @@ pgTest(
       });
 
       const waitTested = async (id: number) => {
-        for (let i = 0; i < 200; i++) {
+        return until(async () => {
           const [row] = (await sql.unsafe(`select tested, fails from "${schema}".catboat_assembly where id = $1`, [
             id,
           ])) as { tested: string | null; fails: number | null }[];
-          if (row?.tested != null) return row;
-          await Bun.sleep(20);
-        }
-        throw new Error(`timed out waiting for assembly ${id}`);
+          return row?.tested != null ? row : undefined;
+        }, "the assembly, tried");
       };
 
       // 1. Assembly using `catboat_json_patch` in a custom `doc_members` view + `CREATE TABLE` + `ALTER TABLE` passes
@@ -1496,5 +1482,43 @@ pgTest(
       rmSync(filesDir, { recursive: true, force: true });
     }
   },
-  30_000,
 );
+
+pgTest("a trial's queries are run as they are, not compiled first, which takes Postgres a second each", async () => {
+  const { blankPostgres } = await import("../../src/postgres.ts");
+  const sql = new SQL(POSTGRES_URL!);
+  const schema = freshSchema();
+  const trial = await createTrialRole(sql);
+  const started = await blankPostgres(sql, () => new Response("<html><body></body></html>"), {
+    port: 0,
+    schema,
+    root: "root-jit",
+    trialSql: trial.trialSql,
+  });
+  try {
+    await started.s.writeAsync(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "What a trial is run with",
+        code: {
+          "run.migration.sql": `create table run_with (jit text check (jit = 'off'));
+            insert into run_with values (current_setting('jit'));`,
+        },
+      },
+    });
+    const { fails, tested } = await until(async () => {
+      const [row] = (await sql.unsafe(`select tested, fails from "${schema}".catboat_assembly`)) as {
+        tested: string | null;
+        fails: number;
+      }[];
+      return row?.tested != null && row;
+    });
+    expect([fails, tested]).toEqual([0, expect.stringContaining("It runs on a copy of the store")]);
+  } finally {
+    await started.stop();
+    await dropSchema(sql, schema);
+    await trial.cleanup();
+    await sql.close();
+  }
+});

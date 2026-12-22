@@ -16,6 +16,8 @@ import {
   RejectedError,
 } from "catboat/snapshot";
 
+import { until } from "../until.ts";
+
 type Entry = { generation: string; bytes: Uint8Array; opId?: string };
 
 function memoryObjects() {
@@ -179,8 +181,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
       leaseMarginMs: 40,
       onFence: (e) => (fencedAt = e),
     });
-    for (let i = 0; i < 400 && !h.fenced; i++) await Bun.sleep(5);
-    expect(h.fenced).toBe(true);
+    await until(() => h.fenced);
     expect(fencedAt?.message).toContain("deadline");
     expect(() => h.db).toThrow(FencedError);
     releaseHang();
@@ -204,12 +205,11 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
       leaseMarginMs: 100,
       onFence: (e) => (fencedErr = e),
     });
-    for (let i = 0; i < 400 && leasePuts < 3; i++) await Bun.sleep(5);
+    await until(() => leasePuts >= 3);
     expect(m.fenced).toBe(false);
     expect(leasePuts).toBeGreaterThanOrEqual(3);
     blipMem.map.set("store.lease", { generation: "555", bytes: new Uint8Array() });
-    for (let i = 0; i < 400 && !m.fenced; i++) await Bun.sleep(5);
-    expect(m.fenced).toBe(true);
+    await until(() => m.fenced);
     expect(fencedErr).toBeInstanceOf(FencedError);
     await m.release();
   }
@@ -694,7 +694,7 @@ test("cooperative revision handoff drains predecessor without deadlocking while 
   });
 
   // Let A's renewal hit the handoffTo conflict, then unblock A's in-flight commit so B sees it.
-  for (let i = 0; i < 200 && !fencedA; i++) await Bun.sleep(10);
+  await until(() => fencedA);
   expect(fencedA).toBeInstanceOf(FencedError);
   mem.setBeforePut(undefined);
   unblockCommit();
@@ -714,11 +714,10 @@ test("cooperative revision handoff drains predecessor without deadlocking while 
     handoffTimeoutMs: 5_000,
   });
   // Wait for C to stamp handoffTo onto B's lease, then release B (simulating SIGTERM before B's next renewal).
-  for (let i = 0; i < 200; i++) {
+  await until(() => {
     const raw = mem.map.get("store.lease");
-    if (raw && new TextDecoder().decode(raw.bytes).includes('"handoffTo":"c"')) break;
-    await Bun.sleep(10);
-  }
+    return raw && new TextDecoder().decode(raw.bytes).includes('"handoffTo":"c"');
+  });
   await b.release();
   const c = await bBootingC;
   expect(c.fenced).toBe(false);
@@ -774,7 +773,7 @@ test("cooperative revision handoff drains predecessor without deadlocking while 
   fMem.setBeforePut((key) => {
     if (key === "store.lease") throw new FencedError("revoked");
   });
-  for (let i = 0; i < 200 && !fencedOnErr; i++) await Bun.sleep(10);
+  await until(() => fencedOnErr);
   expect(fencedOnErr?.message).toBe("revoked");
   await fStore.release();
 

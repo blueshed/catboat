@@ -6,6 +6,8 @@ import { join } from "node:path";
 
 import { SQL } from "bun";
 
+import { until } from "../until.ts";
+
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
 const SECRET = "catboat-pg-extras-secret";
@@ -37,16 +39,6 @@ async function mcpCall(url: string, name: string, args: Record<string, unknown> 
     error?: { message: string };
   };
   return { status: res.status, body };
-}
-
-async function waitFor<T>(fn: () => Promise<T | undefined>, timeoutMs = 10_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const val = await fn();
-    if (val !== undefined) return val;
-    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
-    await Bun.sleep(25);
-  }
 }
 
 async function openWs(url: string, headers: Record<string, string>) {
@@ -269,7 +261,7 @@ pgTest(
         },
       });
       const asmId = (added.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      await waitFor(async () => {
+      await until(async () => {
         const rows = await started!.s.readAsync(1, "assemblies");
         const f = rows.find((t) => t.key === asmId)?.fields as
           { tested?: string | null; fails?: number | null } | undefined;
@@ -538,7 +530,7 @@ pgTest(
           secret: SECRET,
           files: { store: folder(dir2), unheld: 20, after: 1 },
         });
-        await waitFor(async () => {
+        await until(async () => {
           const rows = (await sql.unsafe(`select name, unheld from "${schema2}".catboat_file order by name`)) as {
             name: string;
             unheld: string | number | null;
@@ -681,7 +673,6 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
 
 pgTest(
@@ -936,5 +927,28 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
+
+pgTest("Blank on PostgreSQL keeps a trail where TRAIL=1 says so, and none where it doesn't", async () => {
+  const { blankPostgres } = await import("../../src/postgres.ts");
+  const sql = new SQL(POSTGRES_URL!);
+  const was = process.env.TRAIL;
+  const kept: boolean[] = [];
+  try {
+    for (const said of ["1", undefined]) {
+      if (said) process.env.TRAIL = said;
+      else delete process.env.TRAIL;
+      const schema = freshSchema();
+      const { s, stop } = await blankPostgres(sql, () => new Response(""), { port: 0, schema, root: "root-trail" });
+      await s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+      kept.push((await s.listAsync(1)).includes("trail"));
+      await stop();
+      await dropSchema(sql, schema);
+    }
+  } finally {
+    if (was === undefined) delete process.env.TRAIL;
+    else process.env.TRAIL = was;
+    await sql.close();
+  }
+  expect(kept).toEqual([true, false]);
+});

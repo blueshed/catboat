@@ -197,7 +197,8 @@ export type AsyncHooks = {
     msg: Write,
     onCommitted: (flushed: string[]) => Promise<void>,
     skipWatcher?: (touched: string[]) => void,
-    authorize?: (tx: unknown) => Promise<boolean>,
+    /** Whether the writer may, asked before the write; and asked again (`wrote`) in one that changed links. */
+    authorize?: (tx: unknown, wrote?: boolean) => Promise<boolean>,
   ): Promise<Written | Refusal>;
   watch(onChanged: (touched: string[]) => void, onResubscribe: () => void): () => void;
 };

@@ -37,14 +37,12 @@ async function call(endpoint: string, name: string, args: object = {}) {
 async function tried(told: string) {
   type Said = { key: number; fields: { tested: string | null } };
   const [written] = JSON.parse(told) as [Said];
-  for (let i = 0; i < 200; i++) {
+  return until(async () => {
     const got = (JSON.parse((await call(door, "read_doc", { doc: "assemblies" })).text) as Said[]).find(
       (a) => a.key === written.key,
     )?.fields.tested;
-    if (got != null) return got;
-    await Bun.sleep(5);
-  }
-  throw new Error("timed out waiting for assembly trial");
+    return got != null ? got : undefined;
+  }, "the assembly, tried");
 }
 
 beforeAll(async () => {

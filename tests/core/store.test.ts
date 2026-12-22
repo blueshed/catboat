@@ -688,6 +688,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   let failPresent = false;
   let failSnapshot = false;
   let forceRevoke = false;
+  let elsewhere: (() => Promise<void>) | undefined;
   let watchCb: ((t: string[]) => void) | undefined;
   let resubCb: (() => void) | undefined;
 
@@ -789,6 +790,8 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         if (forceRevoke) throw new RevokedError();
         if (authorize && !(await authorize(undefined))) throw new RevokedError();
         const res = await local.write(me, msg);
+        if (authorize && msg.doc === "members") await authorize(undefined, true);
+        await elsewhere?.();
         if ("changed" in res && res.changed) await onCommitted(res.touched);
         return res;
       },
@@ -984,7 +987,8 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(JSON.stringify(afterRace)).toContain("raced-mid-open");
     s.close(1, ["notes"]);
 
-    // Own link replacement: invite Bob, connect as Bob, replace Bob's link from Bob's own socket -> stays open!
+    // Own link replacement: invite Bob, connect as Bob, replace Bob's link from Bob's own socket -> stays open, though
+    // what changed elsewhere is told after the write is kept and before it is told itself.
     await local.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
     const bobRow = (await local.read(1, "members")).things.find((t) => (t.fields as { name: string }).name === "Bob")!;
     const bobLink = (bobRow.fields as { path: string }).path.slice(4);
@@ -1002,11 +1006,13 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
       } else bobMsgs.push(m);
     };
     await new Promise<void>((r) => (wsBob.onopen = () => r()));
+    elsewhere = () => s.changedAsync();
     wsBob.send(JSON.stringify({ doc: "members", kind: "a-member", key: bobRow.key, fields: { replace: 1 }, mark: 7 }));
     const replacedAns = bobMsgs.length
       ? bobMsgs.shift()!
       : await new Promise<Record<string, unknown>>((r) => (bobWait = r));
     expect(replacedAns).toEqual({ doc: "members", done: 7 });
+    elsewhere = undefined;
     // Revoking Bob's link externally closes wsBob with 4401 inside checkPagesAsync!
     const bobClosed = new Promise<number>((r) => (wsBob.onclose = (e) => r(e.code)));
     // First trigger an error in wsTails catch path while wsBob is open.

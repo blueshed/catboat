@@ -62,8 +62,15 @@ export type Provider = {
    * app's page. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
 };
-/** The who a doc says a file to for whoever asks (`catboat/files`): re-exported from `catboat/store`. */
-export type Socket = ServerWebSocket<{ link: string; who: Who; docs: string[]; no?: string; guest?: boolean }>;
+/** A page's socket. `next`, on Postgres, is the link the page's own write gave it, taken once the one before opens nothing. */
+export type Socket = ServerWebSocket<{
+  link: string;
+  who: Who;
+  docs: string[];
+  no?: string;
+  guest?: boolean;
+  next?: string;
+}>;
 export type CatboatOptions = {
   /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS` env var, on unless `"0"`/`"false"`). */
   guestLinks?: boolean;
@@ -892,7 +899,7 @@ export function catboat(
     }
     return late ? deliver(late.filter((o) => opened.get(at(o.who, o.doc)) === o)) : changed(writer, merged);
   }
-  async function checkPagesAsync(by?: Socket, inv?: Invalidation) {
+  async function checkPagesAsync(inv?: Invalidation) {
     if (!pages.size) return;
     if (inv && !inv.whole && !(await pg!.authTouched(inv))) return;
     const active = [...pages];
@@ -903,15 +910,18 @@ export function catboat(
           let ok: boolean;
           try {
             ok = (await currentAsync(ws, tx)) != null;
+            // its own write may be kept and not told yet, where what changed elsewhere is being told
+            if (!ok && ws.data.next) {
+              ws.data.link = ws.data.next;
+              ws.data.next = undefined;
+              ok = (await currentAsync(ws, tx)) != null;
+            }
           } catch (e) {
             console.error("a page couldn't be checked:", (e as Error).message);
             ws.close(...UNCHECKED);
             continue;
           }
-          if (ok) continue;
-          const mine = ws === by && !provider ? await pg!.ownToken(ws.data.who, tx) : null;
-          if (mine) ws.data.link = mine;
-          else ws.close(...SHUT);
+          if (!ok) ws.close(...SHUT);
         }
       });
     } catch (e) {
@@ -942,15 +952,15 @@ export function catboat(
       tables: a.whole || b.whole ? [] : [...new Set([...a.tables, ...b.tables])],
     };
   }
-  function tellAsync(opts: { writer?: Who; by?: Socket; inv?: Invalidation; late?: Open[] } = {}): Promise<Told[]> {
+  function tellAsync(opts: { writer?: Who; inv?: Invalidation; late?: Open[] } = {}): Promise<Told[]> {
     const run = async () => {
       if (isUnavailable()) return [];
       if (opts.late) {
-        await checkPagesAsync(opts.by);
+        await checkPagesAsync();
         return deliverAsync(opts.late.filter((o) => opened.get(at(o.who, o.doc)) === o));
       }
       const inv = opts.inv ?? { whole: true, blind: false, tables: [] };
-      await checkPagesAsync(opts.by, inv);
+      await checkPagesAsync(inv);
       await markAsync(inv);
       const all = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
       const mine = all.filter((o) => opts.writer != null && String(o.who) === String(opts.writer));
@@ -1205,7 +1215,12 @@ export function catboat(
     try {
       if (pg) {
         const check = by
-          ? async (tx: unknown) => String(await currentAsync(by, tx)) === String(me)
+          ? async (tx: unknown, wrote?: boolean) => {
+              if (String(await currentAsync(by, tx)) === String(me)) return true;
+              // let in as its write began and not after it: the write replaced its link
+              if (wrote && !provider) by.data.next = (await pg.ownToken(me, tx)) ?? undefined;
+              return false;
+            }
           : authorize
             ? async (tx: unknown) => Boolean(await authorize(tx))
             : undefined;
@@ -1213,7 +1228,7 @@ export function catboat(
           me,
           msg,
           async (flushed) => {
-            said = await tellAsync({ writer: me, by, inv: toInv(flushed) });
+            said = await tellAsync({ writer: me, inv: toInv(flushed) });
           },
           pgWatcher,
           check,

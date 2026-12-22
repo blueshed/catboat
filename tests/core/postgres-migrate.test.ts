@@ -13,6 +13,7 @@ import { folder } from "catboat/files";
 
 import { write as carried } from "../../examples/assemblies/carry.ts";
 import { blank } from "../../examples/blank/server.ts";
+import { until } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -42,27 +43,23 @@ afterAll(async () => {
 });
 
 async function waitAssemblySqlite(db: Database) {
-  for (let i = 0; i < 200; i++) {
+  return until(async () => {
     const row = db
       .query<{ id: number; draft: number; tested: string | null; fails: number | null }, []>(
         `select id, draft, tested, fails from catboat_assembly where approved is null order by id desc limit 1`,
       )
       .get();
-    if (row?.tested != null) return row;
-    await Bun.sleep(10);
-  }
-  throw new Error("timed out waiting for SQLite assembly trial");
+    return row?.tested != null ? row : undefined;
+  }, "the assembly, tried");
 }
 
 async function waitAssemblyPg(sql: SQL, schema: string) {
-  for (let i = 0; i < 200; i++) {
+  return until(async () => {
     const [row] = (await sql.unsafe(
       `select id, draft, tested, fails from "${schema}".catboat_assembly where approved is null order by id desc limit 1`,
     )) as { id: number; draft: number; tested: string | null; fails: number | null }[];
-    if (row?.tested != null) return row;
-    await Bun.sleep(20);
-  }
-  throw new Error("timed out waiting for Postgres assembly trial");
+    return row?.tested != null ? row : undefined;
+  }, "the assembly, tried");
 }
 
 pgTest(
@@ -316,7 +313,6 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );
 
 pgTest(
@@ -521,5 +517,4 @@ pgTest(
       await sql.close();
     }
   },
-  30_000,
 );

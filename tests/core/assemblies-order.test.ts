@@ -766,12 +766,11 @@ test("review 043: a trial that never ends is killed in its child process, Try re
   t.websocket.close(ws);
   // a restart with the untried hanging assembly in the store returns immediately and kills it in a child process
   on.run(`update catboat_assembly set tested = null, fails = null where id = 1`);
-  const t0 = performance.now();
   const w3 = assemblies(on, "", { timeout: 600 });
   const made3 = members(on, w3.sql, { root: "foo" });
   const t3 = catboat(on);
   w3.serve(t3, made3);
-  expect(performance.now() - t0).toBeLessThan(300);
+  expect(on.query(`select tested from catboat_assembly where id = 1`).get()).toEqual({ tested: null });
   await settled(on);
   expect(
     on.query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 1`).get(),

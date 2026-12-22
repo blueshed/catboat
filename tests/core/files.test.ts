@@ -14,6 +14,7 @@ import { members } from "catboat/members";
 import listsSql from "../../examples/lists/lists.sql" with { type: "text" };
 import listsTables from "../../examples/lists/lists.tables.sql" with { type: "text" };
 import { lists } from "../../examples/lists/server.ts";
+import { until } from "../until.ts";
 
 const DAY = 24 * 60 * 60_000;
 const dir = `${tmpdir()}/catboat-files-${process.pid}`;
@@ -296,7 +297,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [ghost]);
   // kept a moment ago, it is kept still at a start that sweeps what is a day old
   files(catboat(db), folder(dir), { after: DAY });
-  for (let i = 0; i < 1000 && db.query(`select 1 from catboat_file where name = ?`).get(ghost); i++) await Bun.sleep(2);
+  await until(() => !db.query(`select 1 from catboat_file where name = ?`).get(ghost));
   expect(await Bun.file(`${dir}/${raw}`).exists()).toBe(true);
   // a start that sweeps all that no doc holds
   const expected = [...new Set(holding.map((h) => h.file))].sort();
@@ -330,7 +331,7 @@ test("a file a view stops saying is swept only once it has been held by none for
     db.query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`).get(name);
   const sweep = async (ready: () => boolean) => {
     files(catboat(db), folder(dir), { after: DAY });
-    for (let i = 0; i < 1000 && !ready(); i++) await Bun.sleep(2);
+    await until(ready);
   };
   await sweep(() => since()?.unheld === null);
   expect(since()).toEqual({ unheld: null });
@@ -469,7 +470,7 @@ test("a sweep that fails is said, and the server goes on: tried again in an hour
   files(catboat(db), { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never, {
     after: 0,
   });
-  for (let i = 0; i < 1000 && error.mock.calls.length === 0; i++) await Bun.sleep(2);
+  await until(() => error.mock.calls.length !== 0);
   expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
   error.mockRestore();
   db.run(`delete from catboat_file where name = ?`, [name]);
@@ -852,8 +853,7 @@ function trackPuts(routes: ReturnType<typeof files>) {
     },
   };
   const waitPuts = async (n: number) => {
-    for (let i = 0; i < 1000 && puts < n; i++) await Bun.sleep(2);
-    expect(puts).toBeGreaterThanOrEqual(n);
+    await until(() => puts >= n);
     await Bun.sleep(15);
   };
   return { routes: wrapped, waitPuts };

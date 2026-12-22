@@ -8,6 +8,7 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
+import { first } from "../../src/store.ts";
 import { enter, leave } from "../dom.ts";
 
 // a list kept in the order its items are put: the open ones and the done ones are two parts, each giving its place
@@ -139,4 +140,14 @@ test("a thing taken away is let go: the doc keeps no hold on it, nor on what it 
   await Bun.sleep(0);
   Bun.gc(true);
   expect(gone.filter((r) => r.deref()).length).toBeLessThan(30);
+});
+
+test("places are put in the order SQLite puts them: none, then numbers, then words", () => {
+  const places = ["b", 10, null, "10", 9, "9", -1, "a", 2.5];
+  const db = new Database(":memory:");
+  const sorted = db
+    .query<{ value: unknown }, [string]>(`select value from json_each(?) order by value`)
+    .all(JSON.stringify(places));
+  expect(places.toSorted(first)).toEqual(sorted.map((r) => r.value) as never);
+  db.close();
 });

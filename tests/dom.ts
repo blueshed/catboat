@@ -2,6 +2,8 @@
 // so a page test speaks to the real server. `leave()` puts every global back, for the tests after.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import { until } from "./until.ts";
+
 const NATIVE = [
   "fetch",
   "WebSocket",
@@ -185,14 +187,7 @@ export async function loaded(url: string, entry: string) {
   await (new Function(`return (async () => {\n${script}\n})();`) as () => Promise<void>)();
 }
 
-/** Wait until it's so: a page hears by a socket, a moment after it asks. */
-export async function until(so: () => unknown, what = "it") {
-  for (let n = 0; n < 1000; n++) {
-    if (so()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error(`never so: ${what}`);
-}
+export { until };
 
 /** What a page is told, a thing at a time: a doc it opens is told whole, in one (`things`), spread out here, each
  * with the trial and doc it was told for. */

@@ -5,6 +5,7 @@ import { SQL } from "bun";
 
 import type { SignIn } from "../../src/sign-in.ts";
 import { asyncHooks, No, Unchanged } from "../../src/store.ts";
+import { until } from "../until.ts";
 
 const PG_URL = process.env.POSTGRES_URL ?? "";
 
@@ -1244,9 +1245,8 @@ test.if(!!PG_URL)(
             if (tables.includes("*")) malformedNotified = true;
           });
           await sql`select pg_notify(${store2.channel}, '{bad json')`;
-          for (let i = 0; i < 40 && !malformedNotified; i++) await Bun.sleep(10);
+          await until(() => malformedNotified);
           unwatchMal();
-          expect(malformedNotified).toBe(true);
 
           // Add a table with a `GENERATED ALWAYS AS (...) STORED` column to verify `cloneTrialSchema` copies it cleanly.
           await store2.mutate(

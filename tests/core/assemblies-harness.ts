@@ -7,6 +7,8 @@ import { assemblies } from "catboat/assemblies";
 import { computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
 
+import { until } from "../until.ts";
+
 export const assembly = (code: Record<string, string>, says?: string) => ({
   doc: "assemblies",
   kind: "an-assembly",
@@ -46,12 +48,10 @@ export const version = (t: { read: (me: Who, doc: string) => { fields?: Record<s
 /** An assembly written is tried in a worker after its write is answered: a test waits for it. */
 export const settled = async (on: Database) => {
   await Bun.sleep(5);
-  for (
-    let i = 0;
-    i < 200 && on.query(`select 1 from catboat_assembly where tested is null and approved is null`).get();
-    i++
-  )
-    await Bun.sleep(5);
+  await until(
+    () => !on.query(`select 1 from catboat_assembly where tested is null and approved is null`).get(),
+    "each assembly waiting, tried",
+  );
 };
 
 /** A fresh in-memory assemblies store with root `foo`, with compute where asked, plus convenience readers. */

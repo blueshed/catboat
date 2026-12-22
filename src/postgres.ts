@@ -1218,7 +1218,7 @@ export async function openPostgresDocStore(
     msg: Write,
     onCommitted?: (flushed: string[]) => Promise<void>,
     skipWatcher?: (touched: string[]) => void,
-    authorize?: (tx: unknown) => Promise<boolean>,
+    authorize?: (tx: unknown, wrote?: boolean) => Promise<boolean>,
   ): Promise<Written | Refusal> {
     validateWrite(msg);
     const view = viewOf(msg.doc);
@@ -1235,6 +1235,7 @@ export async function openPostgresDocStore(
         if (authorize && !(await authorize(tx))) throw new RevokedError();
         const meta = await inspectView(view, tx);
         let writtenTables = await runHooked(tx, meta, me, msg, arounds, recorders);
+        if (authorize && writtenTables.includes("catboat_link")) await authorize(tx, true);
         const [ddlRow] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as d`) as { d: string }[];
         if (ddlRow!.d === "1") writtenTables = ["*"];
         if (writtenTables.length) {

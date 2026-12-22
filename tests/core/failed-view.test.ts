@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { catboat } from "catboat";
 import { members } from "catboat/members";
 
+import { until } from "../until.ts";
+
 // `shout` reads the note's words as JSON: words that aren't fail its query, and only its
 const TABLES = `
   create table note (text);
@@ -32,12 +34,6 @@ afterEach(async () => {
   jest.useRealTimers();
   for (const stop of stops.splice(0)) await stop();
 });
-
-/** Until it is so, or a while has gone (`ms`). */
-async function until(so: () => boolean, ms = 3000) {
-  for (const end = Date.now() + ms; !so() && Date.now() < end;) await Bun.sleep(1);
-  return so();
-}
 
 function start(file = ":memory:", people = 3) {
   const db = new Database(file);
@@ -138,12 +134,12 @@ test("a turn after a write tells the other views, and asks a view that failed at
   const { s, failed } = start(":memory:", 40);
   for (let who = 1; who <= 40; who++) for (const doc of ["note", "shout"]) s.open(who, doc);
   s.write(1, say("not json"));
-  expect(await until(() => s.behind() === 40)).toBe(true);
+  await until(() => s.behind() === 40);
   await Bun.sleep(30);
   // the writer's shout failed, so the turns after it leave the others' shouts behind, unasked
   expect([failed("doc_shout"), s.behind()]).toEqual([1, 40]);
   s.write(1, say('{"z":3}'));
-  expect(await until(() => !s.behind())).toBe(true);
+  await until(() => !s.behind());
   expect([failed("doc_shout"), s.read(40, "shout")[0]!.fields]).toEqual([1, { z: 3 }]);
 });
 
@@ -163,7 +159,7 @@ test("a view mended by a write while a turn waits is asked by that turn: none is
     expect([failed("doc_shout"), s.behind()]).toEqual([1, 78]);
     // mended before the next turn, which was waiting already: more than 32 are behind, so this write waits for it
     expect(s.write(1, say('{"z":3}'))).toEqual([]);
-    expect(await until(() => !s.behind())).toBe(true);
+    await until(() => !s.behind());
   } finally {
     clock.mockRestore();
   }
@@ -248,7 +244,7 @@ test("a page whose link can't be checked is closed to come back, and the pages t
   expect(await p3()).toEqual({ closed: 1011 });
   expect(error).toHaveBeenCalledWith("a page couldn't be checked:", MALFORMED);
   expect((await writer()).fields).toEqual({ text: "one" });
-  expect(await until(() => !s.behind())).toBe(true);
+  await until(() => !s.behind());
   expect((await p2()).fields).toEqual({ text: "one" });
   expect(error.mock.calls.filter((c) => c[0] === TOLD)).toEqual([]);
 });

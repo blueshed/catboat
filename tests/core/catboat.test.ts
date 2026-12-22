@@ -7,6 +7,7 @@ import { seals } from "catboat/seal";
 
 import { lists } from "../../examples/lists/server.ts";
 import { enter, leave } from "../dom.ts";
+import { until } from "../until.ts";
 
 type Said = {
   doc?: string;
@@ -2142,31 +2143,27 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
       ws.onopen = () => res();
       ws.onerror = () => rej(new Error("ws failed"));
     });
-    const wait = async (pred: () => boolean) => {
-      for (let i = 0; i < 200 && !pred(); i++) await Bun.sleep(5);
-      expect(pred()).toBe(true);
-    };
     // Open flat (no nested children yet -> o.kept is undefined)
     ws.send(JSON.stringify({ open: "board" }));
-    await wait(() => inbox.some((m) => Array.isArray(m.things)));
+    await until(() => inbox.some((m) => Array.isArray(m.things)));
     inbox.length = 0;
 
     // Transition flat -> nested (exercises o.parts.flatMap in src/catboat.ts)
     on.run(`insert into child_t (id, grp, name) values (10, 1, 'one')`);
     s.changed();
-    await wait(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
+    await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
     inbox.length = 0;
 
     // Reorder while nested (exercises sort-order move check callback on nested delta)
     on.run(`update group_t set ord = 3 where id = 1`);
     s.changed();
-    await wait(() => inbox.some((m) => m.kind === "a-group" && m.after !== undefined));
+    await until(() => inbox.some((m) => m.kind === "a-group" && m.after !== undefined));
     inbox.length = 0;
 
     // Transition nested -> flat (exercises non-nested keep() in src/delta.ts)
     on.run(`delete from child_t`);
     s.changed();
-    await wait(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
+    await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
     expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)?.fields).toEqual({ name: "A" });
     ws.close();
   } finally {

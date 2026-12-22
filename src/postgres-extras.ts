@@ -87,6 +87,8 @@ export function postgresFiles(
     });
 
   const heldIn = async (tx: TransactionSQL) => {
+    // read now and then and over every doc, so not worth the second Postgres may take to compile it
+    await tx.unsafe(`set local jit = off`);
     const rows = (await tx`
       with recursive tree(v) as (
         select d.fields::jsonb from docs d where d.fields is not null
