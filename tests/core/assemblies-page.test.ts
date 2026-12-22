@@ -613,6 +613,10 @@ test("an Approve held back until it is previewed says so, and a tap on it opens 
   part(row, "close").click();
 });
 
+/** The page Preview shows, inside the document that holds it; "" when none is drawn. */
+const shown = (frame: HTMLIFrameElement) => frame.srcdoc && holder(frame).querySelector("iframe")!.srcdoc;
+const holder = (frame: HTMLIFrameElement) => new DOMParser().parseFromString(frame.srcdoc, "text/html");
+
 test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress (todos 243, 258, 272; review 056)", async () => {
   // pure-JS SHA-256 matches WebCrypto/Bun.CryptoHasher so Preview works on plain HTTP LAN without crypto.subtle (review 056, finding 8)
   const { sha256Base64 } = await import("../../src/sha256.ts");
@@ -638,35 +642,39 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   await drawn();
   expect(dialog.open).toBe(true);
   expect(part(row, "trying-words").textContent).toBe("Ticks.");
+  // where the page may be sent is said by the document holding it: nowhere, so a draft carries nothing out in an address.
+  // The app's own page says nothing of the kind, as it may hold other sites' frames (`tests/browser/smoke.ts` tries it)
+  expect(holder(frame).querySelector("meta[http-equiv]")!.getAttribute("content")).toBe("frame-src 'none'");
+  expect(holder(frame).querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
   // strict CSP with importmap SHA-256 hash, <link> stylesheet, import map, per-draw nonce, and /_catboat/frame.js
-  expect(frame.srcdoc).toContain(
+  expect(shown(frame)).toContain(
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
   // a code cell's runner, whose frame takes Preview's policy as well as its own (review 087, finding 5)
   const { RUNS } = await import("../../src/series.ts");
-  expect(frame.srcdoc).toContain(` '${RUNS}'; worker-src blob:;`);
+  expect(shown(frame)).toContain(` '${RUNS}'; worker-src blob:;`);
   // a worker from a Blob alone (todo 314): the frame's origin is its own, so none starts from an address
-  expect(frame.srcdoc).toContain(
+  expect(shown(frame)).toContain(
     `'; worker-src blob:; style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,
   );
   // the trial ID for an agent is a panel over the page, opened by the bar's Agent button, as who's in is
   const agent = part(row, "agent");
   expect(part<HTMLButtonElement>(row, "agent-toggle").popoverTargetElement).toBe(agent);
   expect(agent.getAttribute("popover")).toBe("auto");
-  expect(frame.srcdoc).toContain(`<link rel="stylesheet" href="${origin}/style.css">`);
-  expect(frame.srcdoc).toContain(`<script type="importmap">`);
-  expect(frame.srcdoc).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);
+  expect(shown(frame)).toContain(`<link rel="stylesheet" href="${origin}/style.css">`);
+  expect(shown(frame)).toContain(`<script type="importmap">`);
+  expect(shown(frame)).toContain(`"catboat/thing":"${origin}/_catboat/thing.js"`);
   // every module an assembly may import is mapped in the frame, so a draft that imports one starts
-  expect(frame.srcdoc).toContain(`"catboat/the-cells":"${origin}/_catboat/the-cells.js"`);
-  expect(frame.srcdoc).toContain(`<script type="module" src="${origin}/_catboat/frame.js"></script>`);
-  expect(frame.srcdoc).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
-  expect(frame.srcdoc).toContain(
+  expect(shown(frame)).toContain(`"catboat/the-cells":"${origin}/_catboat/the-cells.js"`);
+  expect(shown(frame)).toContain(`<script type="module" src="${origin}/_catboat/frame.js"></script>`);
+  expect(shown(frame)).toContain(`<catboat-doc id="code" doc="code"></catboat-doc>`);
+  expect(shown(frame)).toContain(
     `<the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members>`,
   );
-  const drawMatch = /<html lang="en" data-page="\/" data-origin="[^"]+" data-draw="([^"]+)">/.exec(frame.srcdoc);
+  const drawMatch = /<html lang="en" data-page="\/" data-origin="[^"]+" data-draw="([^"]+)">/.exec(shown(frame));
   expect(drawMatch).not.toBeNull();
   const draw1 = drawMatch![1]!;
-  expect(frame.srcdoc).toContain(`<html lang="en" data-page="/" data-origin="${origin}" data-draw="${draw1}">`);
+  expect(shown(frame)).toContain(`<html lang="en" data-page="/" data-origin="${origin}" data-draw="${draw1}">`);
 
   // what the frame says is said as the assembly's ONLY when matching the active draw nonce (review 056, finding 7)
   const from = (source: unknown, data: unknown) =>
@@ -717,7 +725,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   row.setAttribute("data-draft", "2");
   await drawn();
   expect([drawSpy.mock.calls.length, said.mock.calls.at(-1)]).toEqual([1, [{ try: 4, shut: 1 }]]);
-  const draw2 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const draw2 = /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
   expect(draw2).not.toBe(draw1);
   from(frame.contentWindow, { draw: draw1, ran: ["delayed result from prior draft"] });
   expect(part(row, "ran").textContent).toBe("Running it…");
@@ -747,7 +755,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   part(row, "again").click();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   expect(framed.disabled).toBe(true);
-  const draw3 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const draw3 = /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
   from(frame.contentWindow, { draw: draw3, ran: [] });
   expect(framed.disabled).toBe(false);
   framed.click();
@@ -763,7 +771,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   ]);
   part(row, "again").click();
   expect(framed.disabled).toBe(true);
-  const draw4 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const draw4 = /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
   from(frame.contentWindow, { draw: draw4, ran: [] });
   expect(framed.disabled).toBe(false);
   dispatchEvent(new CustomEvent("try", { detail: { try: 4, expired: 1 } }));
@@ -772,7 +780,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   );
   part(row, "again").click();
   expect(framed.disabled).toBe(true);
-  const draw5 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const draw5 = /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
   from(frame.contentWindow, { draw: draw5, ran: [] });
   expect(framed.disabled).toBe(false);
   try {
@@ -799,13 +807,13 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     true,
     true,
   ]);
-  const draw6 = /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const draw6 = /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
   from(frame.contentWindow, { draw: draw6, ran: [] });
   expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(3, 2)]);
   part(row, "close").click();
-  expect([dialog.open, frame.srcdoc]).toEqual([false, ""]);
+  expect([dialog.open, shown(frame)]).toEqual([false, ""]);
   // closed, it says so, and the copy it was drawn from goes
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
   pending.setAttribute("data-draft", "2");
@@ -814,7 +822,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(said).toHaveBeenCalledTimes(15);
   // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
   part(row, "try").click();
-  expect(frame.srcdoc).toContain("/_catboat/frame.js");
+  expect(shown(frame)).toContain("/_catboat/frame.js");
   row.remove();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
 
@@ -823,7 +831,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   const pApprove = pending.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   part(pending, "try").click();
   await drawn();
-  expect([part(pending, "ran").textContent, pApprove.disabled, pFrame.srcdoc]).toEqual([
+  expect([part(pending, "ran").textContent, pApprove.disabled, shown(pFrame)]).toEqual([
     "Testing on a copy of the store…",
     true,
     "",
@@ -838,14 +846,14 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     part(pending, "ran").textContent,
     part(pending, "ran").getAttribute("part"),
     pApprove.disabled,
-    pFrame.srcdoc,
+    shown(pFrame),
   ]).toEqual(["It fails on a copy of the store: bad sql", "ran fails", true, ""]);
   // redrafted & pending again, then succeeds: frame draws automatically
   pending.removeAttribute("data-tested");
   pending.removeAttribute("data-fails");
   pending.setAttribute("data-draft", "3");
   await drawn();
-  expect([part(pending, "ran").textContent, pApprove.disabled, pFrame.srcdoc]).toEqual([
+  expect([part(pending, "ran").textContent, pApprove.disabled, shown(pFrame)]).toEqual([
     "Testing on a copy of the store…",
     true,
     "",
@@ -853,15 +861,15 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   pending.setAttribute("data-fails", "0");
   pending.setAttribute("data-tested", "It runs.");
   await drawn();
-  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
-  const pDraw = /data-draw="([^"]+)"/.exec(pFrame.srcdoc)![1]!;
+  expect([pApprove.disabled, shown(pFrame)]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
+  const pDraw = /data-draw="([^"]+)"/.exec(shown(pFrame))![1]!;
   // Review 060 finding 3: initial srcdoc load keeps Preview open; any subsequent load (draft self-navigation) tears it down
   pFrame.dispatchEvent(new Event("load"));
-  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
+  expect([pApprove.disabled, shown(pFrame)]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
   from(pFrame.contentWindow, { draw: pDraw, ran: [] });
-  expect([pApprove.disabled, pFrame.srcdoc]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
+  expect([pApprove.disabled, shown(pFrame)]).toEqual([false, expect.stringContaining("/_catboat/frame.js")]);
   pFrame.dispatchEvent(new Event("load"));
-  expect([pFrame.srcdoc, pApprove.disabled, part(pending, "ran").textContent, part(pending, "again").hidden]).toEqual([
+  expect([shown(pFrame), pApprove.disabled, part(pending, "ran").textContent, part(pending, "again").hidden]).toEqual([
     "",
     true,
     "Preview closed: the draft navigated away.",
@@ -883,7 +891,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
   const framed = row.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   const from = (source: unknown, data: unknown) =>
     dispatchEvent(new MessageEvent("message", { source: source as Window, data }));
-  const drawOf = () => /data-draw="([^"]+)"/.exec(frame.srcdoc)![1]!;
+  const drawOf = () => /data-draw="([^"]+)"/.exec(shown(frame))![1]!;
 
   jest.useFakeTimers();
   try {
@@ -898,7 +906,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
     ]);
     jest.advanceTimersByTime(10_000);
     expect([
-      frame.srcdoc,
+      shown(frame),
       framed.disabled,
       part(row, "ran").textContent,
       part(row, "ran").getAttribute("part"),
@@ -921,7 +929,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       [{ try: 7, seen: 1 }],
     ]);
     jest.advanceTimersByTime(10_000);
-    expect([framed.disabled, part(row, "ran").textContent, frame.srcdoc]).toEqual([
+    expect([framed.disabled, part(row, "ran").textContent, shown(frame)]).toEqual([
       false,
       "It runs on the page.",
       expect.stringContaining("/_catboat/frame.js"),
@@ -948,7 +956,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       part(row, "ran").textContent,
       part(row, "ran").getAttribute("part"),
       part(row, "again").hidden,
-      frame.srcdoc.length > 0,
+      shown(frame).length > 0,
     ]).toEqual([true, "Preview is taking a while…", "ran", false, true]);
     from(frame.contentWindow, { draw: drawSlow, ran: [] });
     expect([framed.disabled, part(row, "again").hidden, part(row, "ran").textContent, sent.mock.calls.at(-1)]).toEqual([

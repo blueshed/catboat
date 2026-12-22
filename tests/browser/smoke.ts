@@ -1,7 +1,7 @@
 // Real-browser smoke suite built on `Bun.WebView` (zero npm dependencies, pure Bun).
 // Uses Bun's native WebView (`webkit` on macOS, `chrome` on Linux; override with `WEBVIEW_BACKEND=chrome|webkit`).
 // Verifies what Happy-DOM cannot: real CSP + SHA-256 import map + Blob Worker `connect-src 'none'` inside Blank's
-// Preview iframe, real Popover Top Layer + double-Escape disarm, real `:state(in)` CustomStateSet CSS, real
+// Preview iframe, that a draft there can't navigate its frame to another server, real Popover Top Layer + double-Escape disarm, real `:state(in)` CustomStateSet CSS, real
 // `dialog::backdrop`, and zero runtime/console/same-origin HTTP errors or horizontal overflow across all 6 example
 // apps at desktop (1280×800) and phone (375×812) viewports; and on blank, one of each module (the import map's), and
 // Compute, Credentials and Needs, each loaded when first opened, within the page, a cell's line drawn in sight.
@@ -266,6 +266,83 @@ async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: stri
   }
 }
 
+/** A draft that would carry the copy's data to another server in an address, each way a frame may send itself: nothing
+ * reaches that server, and Preview closes, saying so. A link to a place in the page still moves within it. */
+async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
+  const reached: string[] = [];
+  const elsewhere = Bun.serve({ port: 0, fetch: ({ url }) => (reached.push(url), new Response("reached")) });
+  const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-nowhere`) });
+  const ways = {
+    "its location": `location = to`,
+    "a link": `document.body.append(Object.assign(document.createElement("a"), { href: to, id: "out" }));
+      document.getElementById("out").click()`,
+    "a refresh": `document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: "0;url=" + to }))`,
+  };
+  try {
+    for (const go of Object.values(ways))
+      srv.s.write(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        fields: {
+          says: "Goes elsewhere.",
+          code: {
+            "home-page.js": `import { define } from "catboat/thing";
+              define("home-page", class extends HTMLElement {
+                connectedCallback() {
+                  this.setAttribute("data-catboat-page", "");
+                  if (this.firstChild) return;
+                  this.innerHTML = '<main><a id="within" href="#/within">Within</a></main>';
+                  addEventListener("message", (e) => {
+                    if (e.data !== "go") return;
+                    document.getElementById("within").click();
+                    const who = document.querySelector("a-member")?.dataset.name;
+                    const to = "http://127.0.0.1:${elsewhere.port}/?" + encodeURIComponent(location.hash + " " + who);
+                    parent.postMessage({ __smokeGoing: to }, "*");
+                    setTimeout(() => { ${go}; }, 50);
+                  });
+                }
+              });`,
+          },
+        },
+      });
+    await waitFor(
+      async () => !srv.db.query(`select 1 from catboat_assembly where tested is null`).get(),
+      "the drafts that go elsewhere settled",
+    );
+    await view.navigate(`http://localhost:${srv.server.port}/in/foo`);
+    await view.resize(1280, 800);
+    await view.evaluate(`(() => {
+      window.addEventListener("message", (e) => e.data?.__smokeGoing && (window.__smokeGoing = e.data.__smokeGoing));
+    })()`);
+    for (const [n, way] of Object.keys(ways).entries()) {
+      const row = `document.querySelector('#assemblies > an-assembly[key="${n + 1}"]').shadowRoot`;
+      const ran = async () => String(await view.evaluate(`${row}.querySelector('[part~="ran"]').textContent`));
+      await waitFor(
+        async () => Boolean(await view.evaluate(`Boolean(document.querySelector("catboat-doc:state(in)") && ${row})`)),
+        `the draft that goes by ${way}`,
+      );
+      await view.evaluate(`document.getElementById("assemblies-panel").showPopover()`);
+      await view.evaluate(`${row}.querySelector('[part~="try"]').click()`);
+      await waitFor(async () => (await ran()).includes("It runs on the page."), `Preview settled, before ${way}`);
+      await view.evaluate(`(() => {
+        window.__smokeGoing = "";
+        ${row}.querySelector("iframe").contentWindow.postMessage("go", "*");
+      })()`);
+      const to = await waitFor(async () => String(await view.evaluate(`window.__smokeGoing`)), `it goes by ${way}`);
+      assert(to.includes(encodeURIComponent("#/within")), `A link to a place in the page didn't move within it: ${to}`);
+      await waitFor(async () => (await ran()).includes("the draft navigated away"), `Preview closed after ${way}`);
+      await Bun.sleep(100);
+      assert(reached.length === 0, `Preview reached another server by ${way}: ${reached.join(", ")}`);
+      await view.evaluate(`${row}.querySelector('[part~="close"]').click()`);
+    }
+    console.log("  ✓ blank preview goes nowhere (its location, a link, a refresh)");
+  } finally {
+    await srv.server.stop(true);
+    await elsewhere.stop(true);
+    srv.db.close();
+  }
+}
+
 async function smokeApp(
   view: Bun.WebView,
   consoleErrors: string[],
@@ -349,6 +426,7 @@ async function main() {
     console.log(`Running Bun.WebView smoke suite [${label}]...`);
 
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
+    await testPreviewGoesNowhere(view, dir);
 
     await smokeApp(
       view,
@@ -838,7 +916,7 @@ async function main() {
     );
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All 7 Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All 8 Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();

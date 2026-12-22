@@ -6,6 +6,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **A previewed draft can't carry what it reads to another server by navigating (`src/an-assembly.ts`, `docs/spec.md`, `docs/guide.md`, `docs/deferred.md` P):**
+  A draft in Preview could set its frame's `location` to another server's address, with what it had read from the copy in
+  it. Preview closed on the frame's second `load`, after the request had gone. Where a frame may navigate is said by the
+  policy of the page holding it, so Preview's frame is now inside a document of catboat's own with `frame-src 'none'`,
+  which passes messages between the frame and the app's page. A script, a link or a refresh that would leave is stopped
+  before anything is sent, and Preview closes and says so, as before. The app's own page gets no new header, so it may
+  still hold other sites' frames. `bun run test:browser` tries all three ways (WebKit on a Mac, Chrome on Linux). A
+  `preconnect` and WebRTC can still reach another server, which no policy stops (deferred, P).
 - **Tests wait for the thing itself where a fixed wait, or another's word for it, stood in (`tests/dom.ts`,
   `tests/until.ts`, `tests/blank/`, `tests/core/`):** Approve was clicked once the door said an assembly had been
   tried, which may be before the page has heard and offers it; the click then did nothing, and the test failed on GitHub.

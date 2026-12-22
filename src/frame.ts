@@ -1,7 +1,8 @@
 // The page inside a frame trying an assembly (`catboat/an-assembly`): a frame of no origin of its own, with
-// nothing of the page that holds it but what it is told. Its socket is that page: what it says is passed on,
-// marked as the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the
-// assembly made, and its docs and their elements are catboat's as anywhere.
+// nothing of the page that holds it but what it is told. Its `parent` is a document that lets it navigate nowhere and
+// passes messages between it and that page (`confined`). Its socket is that page: what it says is passed on, marked as
+// the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the assembly made,
+// and its docs and their elements are catboat's as anywhere.
 import { pendingOpens } from "./relay.ts";
 
 const post = (msg: object) => {

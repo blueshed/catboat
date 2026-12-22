@@ -229,18 +229,21 @@ catboat union every view that says `doc = 'instructions'` into `docs`, so featur
 **When:** apps routinely compose many independent assemblies that each contribute instructions and editing one shared
 `instructions.sql` causes frequent merge friction despite the trial's lost-instructions notice.
 
-## P. Preview iframe top-level navigation
+## P. A connection a policy doesn't stop
 
-Preview renders an unapproved draft inside `<iframe sandbox="allow-scripts allow-forms">` with a strict CSP
-(`connect-src 'none'`, `form-action 'none'`, `img-src <origin>/file/ data:`), blocking programmatic `fetch`/`XHR`/
-`WebSocket` calls and form submissions. Browsers currently provide no CSP directive or `sandbox` flag that prevents
-a script inside an iframe from navigating the iframe itself (`location = "https://…"`, clicking a link, or injecting
-`<meta http-equiv="refresh">`). `catboat/an-assembly` tears down the preview frame on any `load` event after its
-initial `srcdoc` load so the preview cannot remain live after navigating, but an initial outbound navigation request
-cannot be prevented solely in browser CSP.
+Preview runs an unapproved draft in a sandboxed frame. Its policy stops requests, sockets and forms, and the document
+holding it (`confined` in `src/an-assembly.ts`) stops it navigating to another address. Two ways out remain, tried in
+Chrome 159 and WebKit on 22 Dec 2026, and neither sends an HTTP request:
 
-**When:** browsers add a CSP directive or `sandbox` restriction that blocks same-frame navigation while still allowing
-`srcdoc` scripts and forms.
+- **`<link rel="preconnect">`** opens a connection to the server it names. What a draft reads could be put in that
+  server's name, which the name lookup carries.
+- **`RTCPeerConnection`** sends a packet to the STUN server it is given. CSP's `webrtc 'block'` stopped it in neither.
+
+Taking `RTCPeerConnection` away from the frame's window wouldn't hold, as a draft can make a frame within its own and
+take that window's.
+
+**When:** browsers stop both by a policy or a `sandbox` flag, or drafts are previewed from people an app's members don't
+trust (`docs/guide.md`: what assemblies are for).
 
 ## R. A doc drawn in an agent's chat, a passkey, and a page kept on a phone
 

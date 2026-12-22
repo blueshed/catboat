@@ -4,10 +4,11 @@
 // server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
 // a secure context, review 056 finding 8), a worker starts only from a Blob of the frame's own making
 // (`worker-src blob:`, todo 314), stylesheets load by `<link>` (todo 272), images/media load only from
-// `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked;
-// any frame navigation that loads a new document after the initial load tears the preview down (docs/deferred.md, P; review 060). The
-// frame's socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7),
-// backed by an isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
+// `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked.
+// It is held by a document of catboat's own that lets it be sent nowhere (`frame-src 'none'`), and a draft that tries to
+// navigate closes Preview (`confined`; review 060). What a frame can still reach is in docs/deferred.md, P. The frame's
+// socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7), backed by an
+// isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { PUBLIC_MODULES } from "./public-modules.ts";
 import { RUNS } from "./series.ts";
@@ -132,6 +133,22 @@ function importMapFor(origin: string) {
   return { json, hash: sha256Base64(json) };
 }
 
+/** The document around the previewed page. Where a frame may be sent is said by the policy of the page holding it,
+ * never by its own: so the previewed page is held by this one, whose `frame-src 'none'` stops a draft carrying what it
+ * reads out in an address (`location = "https://…?" + words`, a link, a refresh). It isn't the app's page that says so,
+ * because an app may hold other sites' frames. It passes messages between the page and Preview, and when a draft
+ * navigates anyway it goes too, which Preview hears as its frame's second `load`. */
+const confined = (page: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">` +
+  `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">` +
+  `<style>html, body, iframe { display: block; block-size: 100%; inline-size: 100%; margin: 0; border: 0 }</style><script>` +
+  `let loads = 0;` +
+  `addEventListener("message", ({ source, data }) => {` +
+  `if (source === parent) frames[0]?.postMessage(data, "*");` +
+  `else if (source === frames[0]) parent.postMessage(data, "*"); });` +
+  `</script></head><body><iframe sandbox="allow-scripts allow-forms" title="The page, with this assembly" ` +
+  `onload="loads++ && location.replace('about:blank')" srcdoc="${escapeAttr(page)}"></iframe></body></html>`;
+
 /** Wait this long for the preview frame to boot, and after boot before offering Preview again if `ran` hasn't arrived. */
 const START_MS = 10_000;
 let drawSeq = 0;
@@ -189,7 +206,7 @@ export class AnAssembly extends Thing {
     });
     // opened or closed, the panel says nothing of the last copy
     this.$("agent").addEventListener("toggle", () => (this.$("copied").textContent = ""));
-    // Any load after the initial srcdoc load means the draft navigated the frame itself; tear down immediately (review 060)
+    // Any load after the initial srcdoc load means the draft tried to navigate its frame (`confined`): tear down (review 060)
     this.#frame.addEventListener("load", () => {
       if (!this.#shown) return;
       if (!this.#drawnLoad) {
@@ -449,14 +466,15 @@ export class AnAssembly extends Thing {
     ].join("; ");
     this.#drawnLoad = false;
     this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
-    this.#frame.srcdoc =
+    this.#frame.srcdoc = confined(
       `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
-      `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
-      `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
-      `<catboat-doc id="code" doc="code"></catboat-doc>` +
-      `<header class="shell"><catboat-doc id="undo" doc="undo"></catboat-doc><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
-      `<p id="no" role="status"></p>` +
-      `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`;
+        `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
+        `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
+        `<catboat-doc id="code" doc="code"></catboat-doc>` +
+        `<header class="shell"><catboat-doc id="undo" doc="undo"></catboat-doc><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
+        `<p id="no" role="status"></p>` +
+        `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`,
+    );
     this.#approves[1]!.disabled = true;
     this.#startTimer = setTimeout(() => {
       this.#clearFrame();

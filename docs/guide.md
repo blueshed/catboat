@@ -747,7 +747,10 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   `/code/p/:pass/v/:version/:name`, `/code/try/:pass/:name`). Preview runs in a CSP-locked opaque-origin frame
   (`connect-src 'none'`, `form-action 'none'`, `<link>` stylesheets, hashed import map, `worker-src blob:`; external
   fetches/tiles/fonts are blocked, `localStorage` throws, a worker starts only from a Blob, and the frame's address is
-  `about:srcdoc`). Styles change where they stand;
+  `about:srcdoc`). Where a frame may navigate is said by the page holding it, so the frame is inside a document of
+  catboat's own that says nowhere (`frame-src 'none'`) and passes messages between it and the app's page, which needs no
+  policy and may hold other sites' frames (`confined` in `src/an-assembly.ts`; what it can still reach is
+  [deferred](deferred.md), P). Styles change where they stand;
   appended modules hot-load against the pinned version without reloading, while replaced or removed modules reload
   the page once.
 - **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each live name, and
