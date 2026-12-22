@@ -10,3 +10,4 @@ examples/*/files
 docs/movie/build/
 docs/movie/**/*.mp4
 *.bun-build
+catboat-cafe-linux-x64

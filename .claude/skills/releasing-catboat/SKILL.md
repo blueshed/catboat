@@ -114,6 +114,26 @@ not replace source on an existing disk.
 - Keep sign-in links, exports, and claim links private; record only the pinned commit, candidate tag/commit, Bun
   version, and outcomes.
 
+### Cafés already on Nibrun
+
+A café keeps the source it was created with, so neither a release nor a new pin reaches it. Its owner replaces the
+program it runs: Bun, with the café as one file. The address, the disk and the settings stay. Build it at the tag, by
+this name (the name is in the file: the same commit, Bun and name give the same bytes):
+
+```bash
+bun build examples/cafe/main.ts --compile --minify --target=bun-linux-x64-baseline --outfile catboat-cafe-linux-x64
+```
+
+- Walk it before it is published, on a Linux x64 machine as small as Nibrun's (1 CPU, 256 MiB, not root, only
+  `/app/data` writable): the published café in service, stopped mid-order, and the file in its place on the same store
+  with the same arguments and settings. Then the way back.
+- Publish it, with its SHA-256 in the notes: `gh release create v<n> catboat-cafe-linux-x64 --verify-tag --notes-file <notes>`.
+- The notes tell an owner, in Nibrun's dashboard: **Export** the app first, and keep the export private (it holds the
+  settings, `ROOT_TOKEN` with them). Then **Update**, **From a url**,
+  `https://github.com/blueshed/catboat/releases/download/v<n>/catboat-cafe-linux-x64`, and change nothing else. The
+  arguments name the old source, and the file doesn't read them. `CAFE`, `FILES` and `ROOT_TOKEN` are still needed.
+- The way back is **Update** again with the preset's Bun URL, and the arguments as they were.
+
 ## After
 
 Say what was done, with commits and tags. Say what is left (a step not asked for, a deploy not applied), and ask

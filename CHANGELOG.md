@@ -6,6 +6,10 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **An upgrade for cafés already on Nibrun (`.claude/skills/releasing-catboat/SKILL.md`):** a café there keeps the
+  source it was created with, so a release doesn't reach it. The skill says how the café is built as one file for its
+  owner to run in Bun's place, how that is walked, what the owner does, and the way back.
+
 - **Compute and PostgreSQL, together (`src/app.ts`, `src/compute.ts`, `src/catboat.ts`, `src/assemblies.ts`,
   `src/postgres-assemblies.ts`, `src/postgres-migrate.ts`, `src/assemblies.pg.rules.sql`, `src/assemblies.pg.md`,
   `examples/blank/`, docs, tests)**: each was made apart from the other, and compute runs on SQLite alone.
