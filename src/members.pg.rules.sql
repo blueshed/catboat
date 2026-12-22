@@ -136,7 +136,7 @@ begin
     end if;
 
     if new.fields ? 'replace' and new.fields -> 'replace' <> 'null'::jsonb then
-      if jsonb_typeof(new.fields -> 'replace') <> 'number' or (new.fields ->> 'replace') <> '1' then
+      if new.fields -> 'replace' not in ('1'::jsonb, 'true'::jsonb) then
         raise exception 'write { replace: 1 } to replace a link' using errcode = 'P0001';
       end if;
       if actor_agent <> 0 or not exists (
@@ -161,7 +161,7 @@ begin
     end if;
 
     if new.fields ? 'rebind' and new.fields -> 'rebind' <> 'null'::jsonb then
-      if jsonb_typeof(new.fields -> 'rebind') <> 'number' or (new.fields ->> 'rebind') <> '1' then
+      if new.fields -> 'rebind' not in ('1'::jsonb, 'true'::jsonb) then
         raise exception 'write { rebind: 1 } to re-invite a member' using errcode = 'P0001';
       end if;
       if not exists (select 1 from catboat_auth where mode = 'accounts') then
@@ -198,7 +198,7 @@ begin
       update catboat_link set until = until_val where id = target_id;
     end if;
     if new.fields ? 'replace' and new.fields -> 'replace' <> 'null'::jsonb then
-      if jsonb_typeof(new.fields -> 'replace') <> 'number' or (new.fields ->> 'replace') <> '1' then
+      if new.fields -> 'replace' not in ('1'::jsonb, 'true'::jsonb) then
         raise exception 'write { replace: 1 } to replace a link' using errcode = 'P0001';
       end if;
       tok := catboat_next_token();

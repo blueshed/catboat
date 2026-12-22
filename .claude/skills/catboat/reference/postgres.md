@@ -26,6 +26,8 @@ Put tables, `alter table`, indexes, and initial seed rows in run-once migrations
   name text constraint "an item needs a name" check (name is not null and btrim(name) <> '')
   ```
 
+- **Ids may skip**: PostgreSQL never gives a sequence's number again, so a refused write, and an undo, which tries what it puts back first, can leave a gap. Order by an id, but don't count by it.
+- **Partitioned tables** are copied for a trial as one plain table each, so a migration that adds or detaches a partition fails its trial.
 - **Start-time SQL (`*.sql`)**: persistent views, functions, and triggers in the current schema only. No `create table`, `alter table`, `create index`, DML, `security definer`, or schema-qualified targets. Never define objects prefixed `catboat_`; catboat drops every view and non-`catboat_` user trigger before remaking on start or approval.
 
 ## Views and JSONB
@@ -122,7 +124,7 @@ instead of insert or update or delete on doc_lists
 for each row execute function write_item_fn();
 ```
 
-- **Refusals**: raise user-facing refusals with `raise exception '…' using errcode = 'P0001';` (or `raise exception '% is discontinued', v_name using errcode = 'P0001';`). User-defined `P0*` exceptions (`P0001`, etc.) and named `check` constraint names reach the page and agent verbatim; other database errors return "that couldn't be written".
+- **Refusals**: raise user-facing refusals with `raise exception '…' using errcode = 'P0001';` (or `raise exception '% is discontinued', v_name using errcode = 'P0001';`). What is raised so (`P0001`) and the name you gave a `check` reach the page and the agent as they are; any other error, a `check` you didn't name among them, is told as "that couldn't be written".
 - **Nothing changed (`is distinct from`)**: PostgreSQL rejects SQLite's `is not` for nullable comparisons — use `is distinct from` in every `update … where` guard so no-op writes change zero rows and are refused cleanly.
 - **Explicit casts**: `new.fields ->> 'x'` returns `text` (`null` if missing). Cast numbers and booleans explicitly (`(new.fields ->> 'qty')::integer`, `(old.key #>> '{}')::integer` when `key` is `jsonb`, or `old.key::integer` when `key` is `integer`/`text`).
 - **Route IDs**: extract doc path segments with `split_part(new.doc, '/', 2)::integer` (never count prefix lengths by hand).

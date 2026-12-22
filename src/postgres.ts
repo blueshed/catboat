@@ -15,6 +15,7 @@ import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
+import { misshapen, OPTIONAL_SHARED, SHARED } from "./members.ts";
 import { applyPatch, deepEqual, PatchError } from "./patch.ts";
 import {
   postgresFilePaths,
@@ -352,7 +353,42 @@ export type PostgresDocStoreOptions = {
   heartbeatMs?: number;
   /** Start session-mode `LISTEN` (default: `true`; set `false` for ephemeral trial schemas). */
   listen?: boolean;
+  /** How long one statement may take, in ms, on a trial's copy (default: as long as it takes). */
+  timeoutMs?: number;
 };
+
+/** What a transaction in `schema` begins with. On a trial's copy (`timeoutMs`), a statement is given a time to end; and
+ * Postgres knows nothing yet of how little a new schema holds, so it would compile a query over every doc there: a
+ * second, for one that takes a millisecond. */
+export const settings = (schema: string, timeoutMs?: number) =>
+  [
+    `set local search_path to ${qi(schema)}`,
+    ...(timeoutMs == null
+      ? []
+      : [`set local statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`, "set local jit = off"]),
+  ].join("; ");
+
+/** Every value in the `fields` of some docs, however deep, as `tree (v)`. */
+export const valuesIn = (docs: string) => `with recursive tree(v) as (
+  select d.fields::jsonb from ${docs}
+  union all
+  select e.value from tree t
+  cross join lateral (
+    select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
+    union all
+    select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
+  ) e
+  where jsonb_typeof(t.v) in ('object', 'array')
+)`;
+
+/** Read in `schema`, in a transaction that writes nothing. */
+export const reading =
+  (sql: SQL, schema: string, timeoutMs?: number) =>
+  <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
+    sql.begin("read only", async (tx) => {
+      await tx.unsafe(settings(schema, timeoutMs));
+      return work(tx);
+    });
 
 export interface PostgresDocStore extends DocStore {
   readonly sql: SQL;
@@ -414,22 +450,30 @@ const bindWho = (kind: ColKind, who: Who, col: string): { val: unknown; pred: st
   return { val: String(who), pred: `${col} = $1::text` };
 };
 
-type PgErr = { code?: string; errno?: string; message?: string; constraint?: string };
+type PgErr = { errno?: string; message: string; constraint?: string };
+const RAISED = "P0001";
+const CHECKED = "23514";
 
-/** True only for deliberate app refusals (`No`, `PatchError`, trigger `RAISE EXCEPTION`, or `CHECK` constraint). */
+/** True only for deliberate app refusals (`No`, `PatchError`, trigger `RAISE EXCEPTION`, or `CHECK` constraint). What else
+ * goes wrong in a function has a code beside `raise exception`'s, as `P0002` where no row was found. */
 export function isPgAppRefusal(e: unknown): boolean {
-  if (e instanceof No || e instanceof PatchError) return true;
-  const err = e as PgErr;
-  return err.errno === "23514" || (typeof err.errno === "string" && /^P0/.test(err.errno));
+  const { errno } = e as PgErr;
+  return e instanceof No || e instanceof PatchError || errno === RAISED || errno === CHECKED;
 }
+
+/** Whether what went wrong is of the moment (a deadlock, a lock not had in time, a server stopping, a connection lost),
+ * so it may go well the next time; anything else is wrong with what was asked. */
+export const isPassing = (e: unknown) => {
+  const { errno, code } = e as { errno?: string; code?: string };
+  return typeof errno === "string" ? /^(?:08|40|53|55|57|58)/.test(errno) : !!code?.startsWith("ERR_POSTGRES");
+};
 
 /** Human-readable refusal words for a Postgres app refusal. */
 export function pgRefusal(e: unknown): string {
-  if (e instanceof No || e instanceof PatchError) return e.message;
-  const err = e as PgErr;
-  if (typeof err.errno === "string" && /^P0/.test(err.errno)) return err.message ?? "that couldn't be written";
-  if (err.errno === "23514") return err.constraint || err.message || "that couldn't be written";
-  return "that couldn't be written";
+  const { errno, message, constraint } = e as PgErr;
+  if (errno !== CHECKED) return message;
+  // a check nobody named has a name Postgres made, as `item_price_check`, which says its tables
+  return constraint && !/^\w+_check\d*$/.test(constraint) ? constraint : "that couldn't be written";
 }
 
 /** A function of the app's a plan can name, whether it reads the clock, and what a call of it looks like. */
@@ -561,8 +605,10 @@ export async function verifyPgPass(
   pass: string,
   scope: "file" | "code",
 ): Promise<{ who: Who } | undefined> {
-  const row = await store.sql.begin("read only", async (tx) => {
-    await tx.unsafe(`set local search_path to ${qi(store.schema)}`);
+  const row = await reading(
+    store.sql,
+    store.schema,
+  )(async (tx) => {
     const rows = (await tx`
       select who, link from catboat_pass where pass = ${pass} and scope = ${scope} and until > ${Date.now()}
     `) as { who: string; link: string }[];
@@ -575,7 +621,7 @@ export async function verifyPgPass(
   const live =
     scope === "file"
       ? await s.whoAsync(plain, true)
-      : ((await hooks.guestWhose(row.link)) ?? (await s.whoAsync(plain, false)));
+      : ((s.guest() ? await hooks.guestWhose(row.link) : null) ?? (await s.whoAsync(plain, false)));
   if (live == null || String(live) !== row.who) return undefined;
   return { who: live };
 }
@@ -724,6 +770,19 @@ export type PostgresMembersOptions = {
   channel?: string;
 };
 
+/** What an app may say itself of what catboat asks (`link`, `approvers`, `trail`) has the columns it asks for, as on SQLite. */
+export async function checkShapesPg(tx: TransactionSQL, schema: string) {
+  const rows = (await tx`
+    select c.relname as name, array_agg(a.attname::text) as cols
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid
+    where n.nspname = ${schema} and c.relkind in ('r', 'p', 'v', 'm') and a.attnum > 0 and not a.attisdropped
+    group by c.relname
+  `) as { name: string; cols: string[] }[];
+  const has = new Map(rows.map((r) => [r.name, r.cols]));
+  for (const [name, cols] of [...SHARED.map(([name, , cols]) => [name, cols] as const), ...OPTIONAL_SHARED])
+    if (has.has(name) && cols.some((c) => !has.get(name)!.includes(c))) throw misshapen(name, cols);
+}
+
 export type PostgresRemake = ((tx: TransactionSQL) => Promise<void>) & {
   schema: string;
   secret: string;
@@ -765,6 +824,7 @@ export async function postgresMembers(
     const body = typeof appSql === "function" ? await appSql(tx) : appSql;
     if (body.trim()) await tx.unsafe(body);
     await tx.unsafe(membersRulesSql);
+    await checkShapesPg(tx, schema);
     await rebuildPgDocsView(tx, schema);
     await installPgTriggers(tx, schema, channel);
   };
@@ -827,11 +887,13 @@ export async function openPostgresDocStore(
     instance = randomUUID(),
     heartbeatMs = 20_000,
     listen = true,
+    timeoutMs,
   }: PostgresDocStoreOptions = {},
 ): Promise<PostgresDocStore> {
   checkIdent(schema, "schema");
   checkIdent(channel, "channel");
   const qSchema = qi(schema);
+  const begins = settings(schema, timeoutMs);
   const { seal, unseal, sealed } = sealer(secret);
 
   const arounds: PgAround[] = [];
@@ -843,6 +905,8 @@ export async function openPostgresDocStore(
   let authTableCache: Set<string> | "any" | null = null;
   // counted up as the views change, so that what was read before isn't kept after
   let viewsAt = 0;
+  /** What `viewsAt` was as a snapshot began: what it reads of a view is from then. */
+  const snapshots = new WeakMap<object, number>();
   let closed = false;
 
   const notifyLocal = (tables: string[], skip?: (touched: string[]) => void) => {
@@ -859,7 +923,7 @@ export async function openPostgresDocStore(
 
   // Startup metadata: check tables, account lock-in, link columns, presence, and clear any stale rows for this instance.
   const startup = await sql.begin(async (tx) => {
-    await tx.unsafe(`set local search_path to ${qSchema}`);
+    await tx.unsafe(begins);
     await installPgTriggers(tx, schema, channel);
     const objs = new Set(
       (
@@ -898,18 +962,14 @@ export async function openPostgresDocStore(
     };
   });
 
-  const runRead = async <T>(work: (tx: TransactionSQL) => Promise<T>, existingTx?: unknown): Promise<T> => {
-    if (existingTx) return work(existingTx as TransactionSQL);
-    return sql.begin("read only", async (tx) => {
-      await tx.unsafe(`set local search_path to ${qSchema}`);
-      return work(tx);
-    });
-  };
+  const readAlone = reading(sql, schema, timeoutMs);
+  const runRead = <T>(work: (tx: TransactionSQL) => Promise<T>, existingTx?: unknown): Promise<T> =>
+    existingTx ? work(existingTx as TransactionSQL) : readAlone(work);
 
   async function inspectView(view: string, existingTx?: unknown): Promise<ViewMeta | null> {
     if (!VIEW_NAME.test(view)) return null;
     if (viewCache.has(view)) return viewCache.get(view)!;
-    const at = viewsAt;
+    const at = (existingTx ? snapshots.get(existingTx) : undefined) ?? viewsAt;
     const meta = await runRead(async (tx) => {
       const cols = (await tx`
         select a.attname as name, format_type(a.atttypid, a.atttypmod) as typ
@@ -945,7 +1005,7 @@ export async function openPostgresDocStore(
       if (!defRow?.def) return null; // taken away since
       const def = defRow.def.replace(/;\s*$/, "");
       const columnList = sort ? "who, doc, kind, key, fields, sort" : "who, doc, kind, key, fields";
-      const splitParts = cut(`create view ${view} as ${def}`).parts;
+      const splitParts = cut(`create view ${view} as ${def}`, pastPg).parts;
       const partSqls =
         splitParts.length > 1
           ? splitParts.map(
@@ -1230,7 +1290,7 @@ export async function openPostgresDocStore(
       tables = await sql.begin(async (tx) => {
         await tx.unsafe(`set local lock_timeout = '10s'`);
         await lockSchema(tx, schema);
-        await tx.unsafe(`set local search_path to ${qSchema}`);
+        await tx.unsafe(begins);
         await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshTokens}, true), set_config('catboat.sealed', ${sealedFlag}, true)`;
         if (authorize && !(await authorize(tx))) throw new RevokedError();
         const meta = await inspectView(view, tx);
@@ -1251,8 +1311,12 @@ export async function openPostgresDocStore(
 
     if (tables.length) {
       if (tables.includes("*")) invalidateParts();
-      if (onCommitted) await onCommitted(tables);
-      notifyLocal(tables, skipWatcher);
+      // it is kept: where telling its own pages fails, they are told as any other server's are
+      const told = await onCommitted?.(tables).then(
+        () => true,
+        (e: unknown) => void console.error("telling what a write changed failed, to be told again:", e),
+      );
+      notifyLocal(tables, told ? skipWatcher : undefined);
     }
     return { changed: tables.length > 0, touched: tables };
   }
@@ -1263,7 +1327,7 @@ export async function openPostgresDocStore(
     const out = await sql.begin(async (tx) => {
       await tx.unsafe(`set local lock_timeout = '10s'`);
       if (lock || ddl) await lockSchema(tx, schema);
-      await tx.unsafe(`set local search_path to ${qSchema}`);
+      await tx.unsafe(begins);
       await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshTokens}, true), set_config('catboat.sealed', ${sealedFlag}, true)`;
       const value = await work(tx);
       let tables: string[];
@@ -1323,26 +1387,28 @@ export async function openPostgresDocStore(
   // Presence tracking scoped to this Bun instance with DB-clock upsert heartbeat so crashed instances expire cleanly.
   const presentWhos = new Set<string>();
   let heartbeat: Timer | undefined;
-  const onPresenceErr = (e: unknown) => {
-    if (!closed) console.error("presence update failed:", e);
-  };
+  // said one after another: whoever comes and is gone at once isn't kept here by the first being the last done
+  let presenceTail: Promise<unknown> = Promise.resolve();
+  const inTurn = (work: () => Promise<unknown>) =>
+    (presenceTail = presenceTail.then(work).catch((e: unknown) => {
+      if (!closed) console.error("presence update failed:", e);
+    }));
   const syncHeartbeat = () => {
     if (presentWhos.size && !heartbeat) {
       heartbeat = setInterval(() => {
-        if (closed || !presentWhos.size) return;
-        const whos = [...presentWhos];
-        void sql
-          .begin(async (tx) => {
-            await tx.unsafe(`set local search_path to ${qSchema}`);
+        void inTurn(async () => {
+          if (closed || !presentWhos.size) return;
+          await sql.begin(async (tx) => {
+            await tx.unsafe(begins);
             await tx`select set_config('catboat.in_write', '1', true)`;
             await tx.unsafe(
               `insert into ${qSchema}.catboat_present_instance (instance, who, seen)
                select $1, w, (extract(epoch from now()) * 1000)::bigint from unnest($2::text[]) as w
                on conflict (instance, who) do update set seen = excluded.seen`,
-              [instance, whos],
+              [instance, [...presentWhos]],
             );
-          })
-          .catch(onPresenceErr);
+          });
+        });
       }, heartbeatMs);
       heartbeat.unref();
     } else if (!presentWhos.size && heartbeat) {
@@ -1557,17 +1623,7 @@ export async function openPostgresDocStore(
     if (!bound) return false;
     return runRead(async (tx) => {
       const rows = (await tx.unsafe(
-        `with recursive tree(v) as (
-           select d.fields::jsonb from ${qSchema}.${qi(view)} d where ${bound.pred} and d.doc = $2
-           union all
-           select e.value from tree t
-           cross join lateral (
-             select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
-             union all
-             select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
-           ) e
-           where jsonb_typeof(t.v) in ('object', 'array')
-         )
+        `${valuesIn(`${qSchema}.${qi(view)} d where ${bound.pred} and d.doc = $2`)}
          select 1 from tree where jsonb_typeof(v) = 'string' and v #>> '{}' = $3 limit 1`,
         [bound.val, doc, value],
       )) as unknown[];
@@ -1626,7 +1682,7 @@ export async function openPostgresDocStore(
       for (const { name, def } of chosen) {
         const meta = await inspectView(name, tx);
         if (!meta) continue;
-        const { why } = cut(`create view ${name} as ${def.replace(/;\s*$/, "")}`);
+        const { why } = cut(`create view ${name} as ${def.replace(/;\s*$/, "")}`, pastPg);
         const of = [
           meta.parts.length > 1 ? `${meta.parts.length} parts` : why ? `one part (${why})` : "one part",
           meta.sort ? "" : "no sort",
@@ -1648,6 +1704,7 @@ export async function openPostgresDocStore(
       clearInterval(heartbeat);
       heartbeat = undefined;
     }
+    await presenceTail;
     if (startup.presence && presentWhos.size) {
       presentWhos.clear();
       await Promise.allSettled([
@@ -1692,6 +1749,7 @@ export async function openPostgresDocStore(
   };
 
   registerAsyncHooks(store, {
+    passing: isPassing,
     presence: startup.presence,
     hasAccountMode: startup.hasAccountMode,
     hasValidLink: startup.hasValidLink,
@@ -1708,16 +1766,22 @@ export async function openPostgresDocStore(
         const a = (await tx`select 1 from asks where who::text = ${String(me)} limit 1`) as unknown[];
         return a.length > 0;
       }),
-    partsOf: async (view) => {
-      const meta = await inspectView(view);
+    partsOf: async (view, tx) => {
+      const meta = await inspectView(view, tx);
       return meta ? meta.parts.map(({ reads, clock, sort }) => ({ reads, clock, sort })) : [];
     },
     invalidateParts,
     ask: askParts,
     snapshot: (work) =>
       sql.begin("read only isolation level repeatable read", async (tx) => {
-        await tx.unsafe(`set local search_path to ${qSchema}`);
-        return work((fn) => tx.savepoint((sp) => fn(sp)));
+        await tx.unsafe(begins);
+        const at = viewsAt;
+        return work((fn) =>
+          tx.savepoint((sp) => {
+            snapshots.set(sp, at);
+            return fn(sp);
+          }),
+        );
       }),
     read: (work) => runRead((tx) => work(tx)),
     authTouched: async (inv) => {
@@ -1740,23 +1804,20 @@ export async function openPostgresDocStore(
     present: async (me, online) => {
       if (!startup.presence || closed) return;
       const key = String(me);
-      if (online) {
-        presentWhos.add(key);
-        syncHeartbeat();
-        await mutate(async (tx) => {
-          await tx`
-            insert into catboat_present_instance (instance, who, seen)
-            values (${instance}, ${key}, (extract(epoch from now()) * 1000)::bigint)
-            on conflict (instance, who) do update set seen = excluded.seen
-          `;
-        }).catch(onPresenceErr);
-      } else {
-        presentWhos.delete(key);
-        syncHeartbeat();
-        await mutate(async (tx) => {
-          await tx`delete from catboat_present_instance where instance = ${instance} and who = ${key}`;
-        }).catch(onPresenceErr);
-      }
+      if (online) presentWhos.add(key);
+      else presentWhos.delete(key);
+      syncHeartbeat();
+      await inTurn(() =>
+        mutate(async (tx) => {
+          if (online)
+            await tx`
+              insert into catboat_present_instance (instance, who, seen)
+              values (${instance}, ${key}, (extract(epoch from now()) * 1000)::bigint)
+              on conflict (instance, who) do update set seen = excluded.seen
+            `;
+          else await tx`delete from catboat_present_instance where instance = ${instance} and who = ${key}`;
+        }),
+      );
     },
     close,
     writeAsync: commitWrite,
@@ -1785,7 +1846,8 @@ export function makeTrialSchemaName(kind: "bg" | "pv", nowMs = Date.now()): stri
   return `trial_${kind}_${sec}_${randomBytes(6).toString("hex")}`;
 }
 
-/** Sweep orphaned `trial_bg_*` / `trial_pv_*` schemas older than their respective TTLs (skipping `active` ones). */
+/** Sweep orphaned `trial_bg_*` / `trial_pv_*` schemas older than their respective TTLs (skipping `active` ones). One that
+ * can't be dropped is said, and the rest are. */
 export async function sweepTrialSchemas(
   sql: SQL,
   {
@@ -1805,9 +1867,12 @@ export async function sweepTrialSchemas(
     if (!m) continue;
     const createdMs = Number.parseInt(m[2]!, 36) * 1000;
     const maxAge = m[1] === "bg" ? bgMaxAgeMs : pvMaxAgeMs;
-    if (nowMs - createdMs >= maxAge) {
+    if (nowMs - createdMs < maxAge) continue;
+    try {
       await dropTrialSchema(sql, name);
       dropped.push(name);
+    } catch (e) {
+      console.error(`${name} couldn't be dropped:`, (e as Error).message);
     }
   }
   return dropped;
@@ -1815,7 +1880,7 @@ export async function sweepTrialSchemas(
 
 /** Clone all base tables, constraints, foreign keys, sequences, and non-sensitive rows from `fromSchema` into an
  * isolated `trial_*` schema inside one `REPEATABLE READ` snapshot, scrubbing every `token` column with fake copy
- * tokens and optionally transferring ownership to `trialRole`. */
+ * tokens and optionally transferring ownership to `trialRole`. A partitioned table is copied as one plain table. */
 export async function cloneTrialSchema(
   sql: SQL,
   fromSchema: string,
@@ -1837,7 +1902,7 @@ export async function cloneTrialSchema(
       select c.relname as name
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${fromSchema} and c.relkind = 'r' and not c.relispartition
+      where n.nspname = ${fromSchema} and c.relkind in ('r', 'p') and not c.relispartition
       order by c.relname
     `) as { name: string }[];
 
@@ -1902,7 +1967,7 @@ export async function cloneTrialSchema(
       }[];
       if (sRow?.seq) {
         await tx.unsafe(
-          `select setval($1::regclass, greatest((select coalesce(max(${qi(col)}), 1) from ${qTrial}.${qi(tbl)}), 1))`,
+          `select setval($1::regclass, greatest(max(${qi(col)}), 1), max(${qi(col)}) is not null) from ${qTrial}.${qi(tbl)}`,
           [sRow.seq],
         );
       }
@@ -1916,7 +1981,7 @@ export async function cloneTrialSchema(
       from pg_constraint con
       join pg_class c on c.oid = con.conrelid
       join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${fromSchema} and con.contype = 'f'
+      where n.nspname = ${fromSchema} and con.contype = 'f' and con.conparentid = 0
       order by c.relname, con.conname
     `) as { tbl: string; name: string; def: string }[];
     await tx.unsafe(`set local search_path to ${qTrial}`);

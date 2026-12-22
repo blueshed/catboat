@@ -362,8 +362,8 @@ export function catboat(
     return buildWhole(parts.length, !!parts[0]?.sort, texts, seen);
   }
   const partCounts = new Map<string, number>();
-  const partsAsync = async (view: string): Promise<DocViewPart[]> => {
-    const parts = /^doc_[a-z][a-z0-9_]*$/.test(view) ? await pg!.partsOf(view) : [];
+  const partsAsync = async (view: string, tx?: unknown): Promise<DocViewPart[]> => {
+    const parts = /^doc_[a-z][a-z0-9_]*$/.test(view) ? await pg!.partsOf(view, tx) : [];
     partCounts.set(view, parts.length);
     return parts;
   };
@@ -375,7 +375,7 @@ export function catboat(
     tx?: unknown,
   ) {
     const view = viewOf(doc);
-    const parts = await partsAsync(view);
+    const parts = await partsAsync(view, tx);
     texts ??= parts.length ? (await pg!.ask(view, [...parts.keys()], [{ who, doc }], tx)).get(at(who, doc)) : undefined;
     return buildWhole(parts.length, !!parts[0]?.sort, texts, seen);
   }
@@ -399,8 +399,9 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
-  /** A page closed because who it is couldn't be asked: it comes back, as from any socket lost. */
-  const UNCHECKED = [1011, "Who you are couldn't be asked: come back."] as const;
+  /** A page closed because the store couldn't be asked just then, who it is or what it wants: it comes back, as from any
+   * socket lost. */
+  const UNCHECKED = [1011, "The store couldn't be asked: come back."] as const;
   /** What is logged when a provider throws: never its own words, which could hold a session. */
   const FAILED = "the browser sign-in provider failed";
   /** What hears a page's messages before catboat does (`hear`). */
@@ -798,7 +799,7 @@ export function catboat(
     applyWholly(wholly, parts.length, isSorted, ask(view, [...parts.keys()], wholly), emit);
   };
   const viewAgainAsync = async (view: string, docs: Open[], told: Told[], tx: unknown) => {
-    const parts = await partsAsync(view);
+    const parts = await partsAsync(view, tx);
     const stamp = stamps.get(view) ?? [];
     const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
     for (const o of docs) o.gen = gen;
@@ -1444,6 +1445,11 @@ export function catboat(
     ws.subscribe(at(me, doc));
     if (revSeen !== joined.rev) ws.send(JSON.stringify({ doc, rev: joined.rev, things: joined.top }));
   };
+  /** A doc that can't be read is told so at its page, which would wait for it. */
+  const unread = (ws: Socket, doc: string, e: unknown) => {
+    console.error(`${viewOf(doc)} couldn't be asked:`, (e as Error).message);
+    if (pages.has(ws)) ws.send(JSON.stringify({ doc, no: "that couldn't be read" }));
+  };
   const wsTails = new WeakMap<Socket, Promise<void>>();
   const handleAsyncMessage = async (ws: Socket, text: string | Buffer) => {
     if (isUnavailable() || !pages.has(ws)) return;
@@ -1457,7 +1463,13 @@ export function catboat(
     if (typeof m.open === "string") {
       if (ws.data.docs.length >= OPEN)
         return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
-      const joined = await joinAsync(me, m.open, ws);
+      let joined: Awaited<ReturnType<typeof joinAsync>>;
+      try {
+        joined = await joinAsync(me, m.open, ws);
+      } catch (e) {
+        if (pg!.passing(e)) throw e;
+        return unread(ws, m.open, e);
+      }
       if (joined && pages.has(ws)) finishOpen(ws, me, m.open, m.rev, joined);
       return;
     }
@@ -1656,6 +1668,7 @@ export function catboat(
             ws,
             next.catch((e: unknown) => {
               console.error("websocket message failed:", (e as Error).message);
+              if (pages.has(ws)) ws.close(...UNCHECKED);
             }),
           );
           return;
@@ -1670,7 +1683,13 @@ export function catboat(
           if (ws.data.docs.length >= OPEN)
             return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
           // First catch up the pages already subscribed. This one starts with the current top.
-          const joined = join(me, m.open, ws);
+          let joined: ReturnType<typeof join>;
+          try {
+            joined = join(me, m.open, ws);
+          } catch (e) {
+            if (e instanceof FencedError) return ws.close(...FENCED);
+            return unread(ws, m.open, e);
+          }
           if (!joined) return;
           finishOpen(ws, me, m.open, m.rev, joined);
           return;

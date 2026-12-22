@@ -722,6 +722,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
       },
     };
     const baseHooks: AsyncHooks = {
+      passing: () => false,
       presence: true,
       hasAccountMode: false,
       hasValidLink: true,
@@ -992,9 +993,14 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     await local.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
     const bobRow = (await local.read(1, "members")).things.find((t) => (t.fields as { name: string }).name === "Bob")!;
     const bobLink = (bobRow.fields as { path: string }).path.slice(4);
-    const wsBob = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
-      headers: { cookie: `link=${bobLink}`, origin: wsOrigin },
-    } as any);
+    const asBob = async (link: string) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+        headers: { cookie: `link=${link}`, origin: wsOrigin },
+      } as any);
+      await new Promise<void>((r) => (ws.onopen = () => r()));
+      return { ws, closed: new Promise<number>((r) => (ws.onclose = (e) => r(e.code))) };
+    };
+    const { ws: wsBob, closed: bobUnchecked } = await asBob(bobLink);
     const bobMsgs: Record<string, unknown>[] = [];
     let bobWait: ((m: Record<string, unknown>) => void) | undefined;
     wsBob.onmessage = (e) => {
@@ -1005,22 +1011,26 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         fn(m);
       } else bobMsgs.push(m);
     };
-    await new Promise<void>((r) => (wsBob.onopen = () => r()));
     elsewhere = () => s.changedAsync();
     wsBob.send(JSON.stringify({ doc: "members", kind: "a-member", key: bobRow.key, fields: { replace: 1 }, mark: 7 }));
-    const replacedAns = bobMsgs.length
-      ? bobMsgs.shift()!
-      : await new Promise<Record<string, unknown>>((r) => (bobWait = r));
-    expect(replacedAns).toEqual({ doc: "members", done: 7 });
+    const bobTold = async () => bobMsgs.shift() ?? (await new Promise<Record<string, unknown>>((r) => (bobWait = r)));
+    expect(await bobTold()).toEqual({ doc: "members", done: 7 });
     elsewhere = undefined;
-    // Revoking Bob's link externally closes wsBob with 4401 inside checkPagesAsync!
-    const bobClosed = new Promise<number>((r) => (wsBob.onclose = (e) => r(e.code)));
-    // First trigger an error in wsTails catch path while wsBob is open.
+    // A doc that can't be read is told so at its page, which stays open.
+    failAsk = true;
+    wsBob.send(JSON.stringify({ open: "notes" }));
+    expect(await bobTold()).toEqual({ doc: "notes", no: "that couldn't be read" });
+    failAsk = false;
+    // A page whose message couldn't be answered, as who it is couldn't be asked, is closed to come back.
     failCheck = true;
     wsBob.send(JSON.stringify({ open: "notes" }));
-    await Bun.sleep(15);
+    expect(await bobUnchecked).toBe(1011);
     failCheck = false;
-    // Now delete Bob's link and tell -> checkPagesAsync closes wsBob with 4401; present error branch runs on close.
+    // Revoking Bob's link externally closes his page with 4401 inside checkPagesAsync; present error branch runs on close.
+    const bobNow = (await local.read(1, "members")).things.find((t) => t.key === bobRow.key)!.fields as {
+      path: string;
+    };
+    const { closed: bobClosed } = await asBob(bobNow.path.slice(4));
     failPresent = true;
     db.run(`delete from catboat_link where member = ?`, [bobRow.key]);
     await s.changedAsync();

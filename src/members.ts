@@ -119,7 +119,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
 };
 
 /** Required shared objects and their expected columns when `members()` runs. */
-const SHARED: [string, "table" | "any", string[]][] = [
+export const SHARED: [string, "table" | "any", string[]][] = [
   ["member", "table", ["id", "name", "inviter", "agent", "said"]],
   ["asks", "any", ["who", "member", "agent"]],
   ["member_links", "any", ["token", "who", "agent"]],
@@ -128,11 +128,14 @@ const SHARED: [string, "table" | "any", string[]][] = [
 ];
 
 /** Optional shared views validated whenever present in the store. */
-const OPTIONAL_SHARED: [string, string[]][] = [
+export const OPTIONAL_SHARED: [string, string[]][] = [
   ["approvers", ["member"]],
   ["auditors", ["member"]],
   ["trail", ["who", "doc", "kind", "key", "fields", "sort"]],
 ];
+
+export const misshapen = (name: string, cols: string[]) =>
+  new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
 
 const colsOf = (on: Database, name: string) =>
   new Set(
@@ -173,7 +176,7 @@ export function checkNames(on: Database) {
       )
       .get(name);
     if (!row || (kind === "table" && row.type !== "table") || cols.some((c) => !colsOf(on, row.name).has(c)))
-      throw new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
+      throw misshapen(name, cols);
   }
   for (const [name, cols] of OPTIONAL_SHARED) {
     const row = on
@@ -181,8 +184,7 @@ export function checkNames(on: Database) {
         `select name from sqlite_master where lower(name) = ? and type in ('table', 'view')`,
       )
       .get(name);
-    if (row && cols.some((c) => !colsOf(on, row.name).has(c)))
-      throw new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
+    if (row && cols.some((c) => !colsOf(on, row.name).has(c))) throw misshapen(name, cols);
   }
 }
 

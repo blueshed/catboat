@@ -315,20 +315,117 @@ pgTest(
   },
 );
 
+pgTest("a check's pattern and trim are said as PostgreSQL says them, and its other words are left", async () => {
+  const { extractNamedChecks, globToRegex } = await import("../../src/postgres.ts");
+  expect(globToRegex("file:*?.txt[0-9][a\\b]+(x)")).toBe("^file:.*.\\.txt[0-9][a\\\\b]\\+\\(x\\)$");
+  const expr = (check: string) =>
+    extractNamedChecks(`create table t (a text constraint "a's check" check (${check}))`).map((c) => c.expr);
+  expect(expr("a is not null and trim(a) <> '' and a glob 'a''*'")).toEqual([
+    "a is not null and btrim(a) <> '' and a ~ '^a''.*$'",
+  ]);
+  expect(expr("a <> 'trim (it)' and a <> 'glob ''x'''")).toEqual(["a <> 'trim (it)' and a <> 'glob ''x'''"]);
+  expect(expr("a <> '' -- constraint \"b\" check (a = ')')\n")).toEqual(["a <> ''"]);
+});
+
+/** A SQLite store with an owner, and what else is given it. */
+function store(tag: string, more = "", owner = 1) {
+  const path = `${mkTmp(tag)}.sqlite`;
+  const db = new Database(path);
+  db.run(`create table member (id integer primary key, name, inviter integer, agent integer default 0, said);
+    insert into member (id, name) values (${owner}, 'Root');${more}`);
+  db.close();
+  return path;
+}
+
+pgTest("a move keeps each value as SQLite has it, says what it changed, and stops at what it can't keep", async () => {
+  const { sqliteToPostgres } = await import("../../src/postgres.ts");
+  const sql = new SQL(POSTGRES_URL!);
+  let n = 0;
+  const schema = () => {
+    const name = `cb_mig_${process.pid}_${Date.now()}_${n++}`;
+    createdSchemas.push(name);
+    return name;
+  };
+  try {
+    const at = schema();
+    const long = "a_table_whose_name_takes_nearly_all_of_the_sixty_three_bytes";
+    const { warnings } = await sqliteToPostgres(
+      store(
+        "values",
+        `create table entry (id integer primary key, big integer, flag boolean, doc json, raw blob, words text, loose);
+         insert into entry values
+           (1, 9007199254740993, 'false', jsonb('{"a":[1]}'), 5, 'milk' || char(0) || 'eggs', 7),
+           (2, null, 'yes', '{"b":2}', x'00ff', 'tea', 'x'),
+           (3, -9007199254740993, 0, 12, 'raw', null, 1.5);
+         create table ${long} (id integer primary key, one integer references entry, two integer references entry);
+         create table catboatish (n integer);
+         insert into catboatish values (1);`,
+      ),
+      sql,
+      { schema: at },
+    );
+    expect(
+      await sql.unsafe(
+        `select id::int, big::text, flag, doc, encode(raw, 'hex') as raw, words, loose from "${at}".entry order by id`,
+      ),
+    ).toEqual([
+      { id: 1, big: "9007199254740993", flag: false, doc: { a: [1] }, raw: "35", words: "milkeggs", loose: "7" },
+      { id: 2, big: null, flag: true, doc: { b: 2 }, raw: "00ff", words: "tea", loose: "x" },
+      { id: 3, big: "-9007199254740993", flag: false, doc: 12, raw: "726177", words: null, loose: "1.5" },
+    ] as never);
+    expect(warnings).toEqual([
+      "table entry.words: took a NUL character out of its words, which PostgreSQL doesn't keep",
+    ]);
+    const [keys] = await sql.unsafe(
+      `select count(*)::int as n from pg_constraint where conrelid = '"${at}".${long}'::regclass and contype = 'f'`,
+    );
+    expect(keys).toEqual({ n: 2 });
+    expect(await sql.unsafe(`select n::int from "${at}".catboatish`)).toEqual([{ n: 1 }] as never);
+
+    const stops = (path: string) => sqliteToPostgres(path, sql, { schema: schema() });
+    await expect(
+      stops(store("half", "create table entry (n integer); insert into entry values (1.5);")),
+    ).rejects.toThrow("entry.n can't be moved: 1.5 isn't a whole number");
+    await expect(
+      stops(store("word", "create table entry (n integer); insert into entry values ('x');")),
+    ).rejects.toThrow('entry can\'t be moved: invalid input syntax for type bigint: "x"');
+    await expect(stops(store("owner", "", 2))).rejects.toThrow("no member 1");
+  } finally {
+    await sql.close();
+  }
+});
+
+pgTest(
+  "a move says the app's code is left behind where no folder is said, and writes in none it isn't given",
+  async () => {
+    const { sqliteToPostgres } = await import("../../src/postgres.ts");
+    const sql = new SQL(POSTGRES_URL!);
+    const live = (name: string) => `
+    create table catboat_assembly_code (assembly integer, name, code);
+    create table catboat_assembly_live (name, assembly integer, since integer);
+    insert into catboat_assembly_code values (1, '${name}', 'x'), (1, 'a-list.js', 'y');
+    insert into catboat_assembly_live values ('${name}', 1, 1), ('a-list.js', 1, 2);`;
+    const move = (path: string, outDir?: string) => {
+      const schema = `cb_mig_${process.pid}_${Date.now()}_code`;
+      createdSchemas.push(schema);
+      return sqliteToPostgres(path, sql, { schema, outDir });
+    };
+    try {
+      const { warnings } = await move(store("code", live("lists.sql")));
+      expect(warnings).toEqual(["left behind lists.sql, a-list.js: say a folder to have the app's code put there"]);
+      const out = mkTmp("out");
+      await expect(move(store("path", live("../beside.js")), out)).rejects.toThrow("../beside.js");
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
 pgTest(
   "sqliteToPostgres handles all SQLite types, defaults, FKs, FTS5/warnings, non-empty target refusal, and CLI subprocess",
   async () => {
-    const { extractNamedChecks, globToRegex, sqliteToPostgres } = await import("../../src/postgres.ts");
-
-    // Helper unit tests: globToRegex & extractNamedChecks.
-    expect(globToRegex("file:*?.txt[0-9][a\\b]+(x)")).toBe(
-      "^file:.*.\\.[t][x][t][0-9][a\\\\b]\\+\\(x\\)$".replace("[t][x][t]", "txt"),
-    );
-    expect(
-      extractNamedChecks(
-        `create table t (a text constraint "a's check" check (a is not null and trim(a) <> '' and a glob 'a''*'))`,
-      ),
-    ).toEqual([{ name: "a's check", expr: `a is not null and btrim(a) <> '' and a ~ '^a''.*$'` }]);
+    const { sqliteToPostgres } = await import("../../src/postgres.ts");
 
     const sql = new SQL(POSTGRES_URL!);
     try {
@@ -481,7 +578,6 @@ pgTest(
           `${ROOT}examples/assemblies/write.ts`,
           "to-postgres",
           edgePath,
-          POSTGRES_URL!,
           cliOut,
           "--schema",
           schemaCli,
@@ -490,7 +586,12 @@ pgTest(
           "--files-to",
           cliDstFiles,
         ],
-        { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+        {
+          cwd: ROOT,
+          env: { ...process.env, POSTGRES_URL: "", DATABASE_URL: POSTGRES_URL! },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
       );
       expect(proc.exitCode).toBe(0);
       const parsed = JSON.parse(proc.stdout.toString()) as { schema: string; filesCopied: number; members: number };
@@ -500,19 +601,23 @@ pgTest(
 
       // CLI error when `--files-from` is passed without `--files-to` or `S3_BUCKET`.
       const badProc = Bun.spawnSync(
-        [
-          process.execPath,
-          `${ROOT}examples/assemblies/write.ts`,
-          "to-postgres",
-          minPath,
-          POSTGRES_URL!,
-          "--files-from",
-          srcFiles,
-        ],
+        [process.execPath, `${ROOT}examples/assemblies/write.ts`, "to-postgres", minPath, "--files-from", srcFiles],
         { cwd: ROOT, env: { ...process.env, S3_BUCKET: "" }, stdout: "pipe", stderr: "pipe" },
       );
       expect(badProc.exitCode).not.toBe(0);
       expect(badProc.stderr.toString()).toContain("set S3_BUCKET");
+
+      // the address is no argument: any program on the machine can read those
+      const said = Bun.spawnSync(
+        [process.execPath, `${ROOT}examples/assemblies/write.ts`, "to-postgres", minPath, POSTGRES_URL!],
+        {
+          cwd: ROOT,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(said.exitCode).not.toBe(0);
+      expect(said.stderr.toString()).toContain("DATABASE_URL");
     } finally {
       await sql.close();
     }

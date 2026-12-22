@@ -17,8 +17,8 @@ import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
-import { served } from "./assemblies.ts";
-import { faults, literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
+import { runTrial, served } from "./assemblies.ts";
+import { literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
 import { twice as said } from "./attrs.ts";
 import { browserModules } from "./browser-modules.ts";
 import { type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
@@ -30,6 +30,7 @@ import { deepEqual } from "./patch.ts";
 import { attachUndoPg, undoOptionsOfPg } from "./postgres-extras.ts";
 import {
   checkIdent,
+  checkShapesPg,
   cloneTrialSchema,
   dropPgViews,
   dropTrialSchema,
@@ -43,7 +44,9 @@ import {
   type PostgresDocStore,
   type PostgresRemake,
   qi,
+  reading,
   rebuildPgDocsView,
+  settings,
   sweepTrialSchemas,
   verifyPgPass,
 } from "./postgres.ts";
@@ -148,45 +151,41 @@ export function remadePg(sql: string, label?: string) {
   return sql;
 }
 
-/** Whether `words` appear in the schema's view/function definitions or assembly code (for redacting trial errors). */
-async function writtenPg(sql: SQL, schema: string, words: string, ident = false): Promise<boolean> {
-  const single = `'${words.replaceAll("'", "''")}'`;
-  const dbl = `"${words.replaceAll('"', '""')}"`;
-  const idMatch = ident && /^[a-z_][a-z0-9_]*$/.test(words) ? words : null;
-  return sql.begin("read only", async (tx) => {
-    await tx.unsafe(`set local search_path to ${qi(schema)}`);
-    const rows = (await tx`
-      select 1 from catboat_assembly_code
-      where position(${single} in code) > 0
-         or (${ident} and (position(${dbl} in code) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(code)) > 0)))
-      union all
-      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${schema} and c.relkind = 'v'
-        and (position(${single} in pg_get_viewdef(c.oid, true)) > 0
-          or (${ident} and (position(${dbl} in pg_get_viewdef(c.oid, true)) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(pg_get_viewdef(c.oid, true))) > 0))))
-      union all
-      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = ${schema}
-        and (position(${single} in p.prosrc) > 0
-          or (${ident} and (position(${dbl} in p.prosrc) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(p.prosrc)) > 0))))
-      limit 1
-    `) as unknown[];
-    return rows.length > 0;
-  });
+/** Whether `words` are written in the schema's views and functions, or in an assembly's code, quoted as SQL quotes them;
+ * a name (`ident`), as a word of its own too. */
+async function writtenPg(on: SQL, schema: string, words: string, ident = false): Promise<boolean> {
+  const quoted = [`'${words.replaceAll("'", "''")}'`, ...(ident ? [`"${words.replaceAll('"', '""')}"`] : [])];
+  const bare = ident && /^[a-z_][a-z0-9_]*$/.test(words) ? `\\m${words}\\M` : null;
+  const rows = (await on.unsafe(
+    `select 1 from (
+       select code from ${qi(schema)}.catboat_assembly_code
+       union all
+       select pg_get_viewdef(c.oid, true) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $1 and c.relkind = 'v'
+       union all
+       select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = $1
+     ) as written (words)
+     where exists (select 1 from jsonb_array_elements_text($2::text::jsonb) as q where position(q in words) > 0)
+        or words ~* $3
+     limit 1`,
+    [schema, JSON.stringify(quoted), bare],
+  )) as unknown[];
+  return rows.length > 0;
 }
 
-/** Redact database-derived values from a Postgres trial error message unless written in SQL source. */
-async function fitPg(sql: SQL, schema: string, e: unknown): Promise<string> {
-  const err = e as { errno?: string; message?: string };
-  const message = err.message ?? String(e);
-  if (typeof err.errno === "string" && /^P0/.test(err.errno)) {
-    return (await writtenPg(sql, schema, message)) ? message : "a rule refused it, in words its SQL doesn't say";
-  }
+/** What went wrong with an assembly's SQL, in words a writer may read, as `fit` says it on SQLite: what Postgres quotes
+ * may be a value from any member's row, so it is told only where SQL says it. `on` can read `schema`. */
+async function fitPg(on: SQL, schema: string, e: unknown): Promise<string> {
+  if (e instanceof StepError) return `${e.file}: ${await fitPg(on, schema, e.raw)}`;
+  const { errno, message } = e as { errno?: string; message: string };
+  if (typeof errno !== "string") return message;
+  if (/^P0/.test(errno))
+    return (await writtenPg(on, schema, message)) ? message : "a rule refused it, in words its SQL doesn't say";
   let out = message;
   for (const m of message.matchAll(/(?:'((?:[^']|'')*)'|"([^"]+)")/g)) {
     const isSingle = m[1] !== undefined;
     const inner = isSingle ? m[1]!.replaceAll("''", "'") : m[2]!;
-    if (!(await writtenPg(sql, schema, inner, !isSingle))) out = out.replace(m[0], isSingle ? "'…'" : '"…"');
+    if (!(await writtenPg(on, schema, inner, !isSingle))) out = out.replace(m[0], isSingle ? "'…'" : '"…"');
   }
   return out;
 }
@@ -328,6 +327,7 @@ async function remakeInSchema(tx: TransactionSQL, schema: string, appSql: string
   await tx.unsafe(assembliesViewsSql);
   await tx.unsafe(assembliesRulesSql);
   await tx.unsafe(membersRulesSql);
+  await checkShapesPg(tx, schema);
   const extras = new Set(
     (
       (await tx`
@@ -382,55 +382,47 @@ async function instructionKeysPg(tx: TransactionSQL, schema: string): Promise<st
 const TRIAL_SQL_NEEDED =
   "draft SQL on Postgres needs a separate trialSql connection (POSTGRES_TRIAL_URL) with no rights on the live schema";
 
+/** The role a draft's SQL is tried as, refused where it could do more in the database than what its copy holds: it is a
+ * plain role in no other, that makes nothing where the app is, reads no table that isn't its own, and runs no function
+ * as someone else. What an extension gives everyone isn't counted. */
 async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Promise<string> {
-  const trialRows = (await trialSql`select current_user as u`) as { u: string }[];
-  const trialUser = trialRows[0]!.u;
-  const checkRows = (await sql`
-    select current_user as live,
-      coalesce((select rolsuper from pg_roles where rolname = ${trialUser}), false) as s,
-      (pg_has_role(${trialUser}, current_user, 'MEMBER')
-        or exists (
-          select 1 from pg_namespace n
-          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, n.nspowner, 'MEMBER')
-        )
-        or exists (
-          select 1 from pg_class c
-          join pg_namespace n on n.oid = c.relnamespace
-          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, c.relowner, 'MEMBER')
-        )
-        or exists (
-          select 1 from pg_proc p
-          join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, p.proowner, 'MEMBER')
-        )) as member,
-      (has_schema_privilege(${trialUser}, ${fromSchema}, 'CREATE')
-        or (has_schema_privilege(${trialUser}, ${fromSchema}, 'USAGE')
-          and (
-            exists (
-              select 1 from pg_class c
-              join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname = ${fromSchema} and c.relkind in ('r', 'p', 'v', 'm', 'f')
-                and (has_table_privilege(${trialUser}, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-                  or has_any_column_privilege(${trialUser}, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
-            )
-            or exists (
-              select 1 from pg_class c
-              join pg_namespace n on n.oid = c.relnamespace
-              where n.nspname = ${fromSchema} and c.relkind = 'S'
-                and has_sequence_privilege(${trialUser}, c.oid, 'USAGE,SELECT,UPDATE')
-            )
-          ))) as can_live
-  `) as { live: string; s: boolean; member: boolean; can_live: boolean }[];
-  const check = checkRows[0]!;
-  if (check.s || trialUser === check.live || check.member || check.can_live) {
-    throw new No("POSTGRES_TRIAL_URL must connect as a non-superuser role with no privileges on the live schema");
-  }
-  return trialUser;
+  const [{ role } = { role: "" }] = (await trialSql`select current_user as role`) as { role: string }[];
+  const [found] = (await sql`
+    with others as (
+      select oid from pg_namespace
+      where nspname !~ '^(pg_|trial_)' and nspname <> 'information_schema'
+        and pg_get_userbyid(nspowner) <> ${role} and has_schema_privilege(${role}, oid, 'USAGE')
+    )
+    select ${role} = current_user
+      or (select rolsuper or rolcreaterole or rolcreatedb or rolbypassrls or rolreplication from pg_roles where rolname = ${role})
+      or exists (select 1 from pg_roles r where r.rolname <> ${role} and pg_has_role(${role}, r.oid, 'MEMBER'))
+      or has_schema_privilege(${role}, ${fromSchema}, 'CREATE')
+      or exists (
+        select 1 from pg_class c
+        where c.relnamespace in (select oid from others)
+          and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+          and case
+            when c.relkind = 'S' then has_sequence_privilege(${role}, c.oid, 'USAGE,SELECT,UPDATE')
+            when c.relkind in ('r', 'p', 'v', 'm', 'f') then
+              has_table_privilege(${role}, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+              or has_any_column_privilege(${role}, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+          end
+      )
+      or exists (
+        select 1 from pg_proc p
+        where p.pronamespace in (select oid from others) and p.prosecdef and has_function_privilege(${role}, p.oid, 'EXECUTE')
+          and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+      ) as more
+  `) as { more: boolean }[];
+  if (found!.more)
+    throw new No(
+      "POSTGRES_TRIAL_URL must connect as a role with no rights but its own: not a superuser, in no other role, making no role or database, and with no privileges on the live schema or another's tables",
+    );
+  return role;
 }
 
 /** Run a transaction in a trial's schema, each statement given `timeoutMs`, on one reserved connection, and release any
- * session advisory locks on exit. Postgres knows nothing yet of how little a new schema holds, so it would compile a
- * query over every doc: a second, for one that takes a millisecond. */
+ * session advisory locks on exit. */
 async function runInTrial<T>(
   execSql: SQL,
   schema: string,
@@ -440,10 +432,8 @@ async function runInTrial<T>(
   const conn = await execSql.reserve();
   try {
     return await conn.begin(async (tx) => {
-      await tx.unsafe(`set local search_path to ${qi(schema)}`);
-      await tx.unsafe(`set local statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`);
+      await tx.unsafe(settings(schema, timeoutMs));
       await tx.unsafe(`set local lock_timeout = 1000`);
-      await tx.unsafe(`set local jit = off`);
       return fn(tx);
     });
   } finally {
@@ -489,8 +479,10 @@ async function testAssemblyPg(
 ): Promise<Outcome> {
   const id = Number(assembly);
   // 1. Validate JS web components (syntax, allowed imports, sibling exports, cycles) before cloning Postgres schema.
-  const { liveCode, mergedCode } = await sql.begin("read only", async (tx) => {
-    await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
+  const scripts = await reading(
+    sql,
+    fromSchema,
+  )(async (tx) => {
     const liveRows = (await tx`
       select l.name, c.code from catboat_assembly_live l
       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
@@ -499,17 +491,16 @@ async function testAssemblyPg(
     const draftRows = (await tx`
       select name, code from catboat_assembly_code where assembly = ${id} order by name
     `) as { name: string; code: string }[];
-    const liveCode = new Map(liveRows.map((r) => [r.name, r.code]));
-    const mergedCode = new Map(liveCode);
+    const live = new Map(liveRows.map((r) => [r.name, r.code]));
+    const next = new Map(live);
     for (const { name, code } of draftRows) {
-      if (code) mergedCode.set(name, code);
-      else mergedCode.delete(name);
+      if (code) next.set(name, code);
+      else next.delete(name);
     }
-    return { liveCode, mergedCode };
+    return { live: [...live], next: [...next] };
   });
-  const was = new Set(await faults(liveCode, false));
-  const broken = (await faults(mergedCode, false)).find((f) => !was.has(f));
-  if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
+  const read = await runTrial(scripts, timeoutMs);
+  if (read.fails) return read;
 
   // 2. Clone into an isolated `trial_bg_*` schema and run migrations, two remakes, guards, duplicate check, and health.
   const trialSchema = makeTrialSchemaName("bg");
@@ -584,7 +575,7 @@ async function testAssemblyPg(
     );
     let healthText = "";
     if (focusViews.size) {
-      const trialStore = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false });
+      const trialStore = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false, timeoutMs });
       try {
         healthText = await trialStore.health(focusViews);
       } finally {
@@ -604,13 +595,7 @@ async function testAssemblyPg(
       .join(" ");
     return { words, fails: 0 };
   } catch (e) {
-    const msg =
-      e instanceof No
-        ? e.message
-        : e instanceof StepError
-          ? `${e.file}: ${await fitPg(sql, trialSchema, e.raw)}`
-          : await fitPg(sql, trialSchema, e);
-    return { words: `It fails on a copy of the store: ${msg}`, fails: 1 };
+    return { words: `It fails on a copy of the store: ${await fitPg(trialSql ?? sql, trialSchema, e)}`, fails: 1 };
   } finally {
     await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
   }
@@ -645,7 +630,7 @@ async function openAssemblyPreviewPg(
       await remakeInSchema(tx, trialSchema, appSql, fromSchema);
       await checkGuardsPg(tx);
     });
-    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false });
+    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false, timeoutMs });
     const t = catboat(store, secret, undefined, relay);
     return {
       schema: trialSchema,
@@ -657,8 +642,9 @@ async function openAssemblyPreviewPg(
       },
     };
   } catch (e) {
+    const words = await fitPg(trialSql ?? sql, trialSchema, e);
     await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
-    throw e;
+    throw new No(words, { cause: e });
   }
 }
 
@@ -679,11 +665,12 @@ const pgWords = {
 
 export type PostgresAssembliesOptions = {
   schema?: string;
-  /** Statement timeout in ms for background assembly trials and Preview setup (default: 5_000). */
+  /** How long one statement may take, in ms, as a draft is tried and in its Preview; as it is approved, four times that
+   * (default: 5_000). */
   timeout?: number;
   /** Preview session lifetime in minutes (default: 24 * 60). */
   previewMinutes?: number;
-  /** Dedicated Postgres connection logged in as a non-superuser role with zero live-schema privileges (required for draft SQL). */
+  /** Dedicated Postgres connection logged in as a role with no rights but its own (required for draft SQL). */
   trialSql?: SQL;
   /** Secret used when scrubbing trial tokens (default: `""`). */
   secret?: string;
@@ -720,12 +707,7 @@ export function postgresAssemblies(
     words: pgWords,
 
     serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake) {
-      const qSchema = qi(store.schema);
-      const readPg = <T>(work: (tx: TransactionSQL) => Promise<T>) =>
-        sql.begin("read only", async (tx) => {
-          await tx.unsafe(`set local search_path to ${qSchema}`);
-          return work(tx);
-        });
+      const readPg = reading(sql, store.schema);
 
       const maxVersion = () =>
         readPg(async (tx) => {
@@ -747,11 +729,13 @@ export function postgresAssemblies(
       const trying = new Map<Socket, Trying>();
       const gone = new Map<Socket, Who>();
       const expired = new Map<Socket, Who>();
-      const pendingDrops = new Set<Promise<void>>();
+      const pendingDrops = new Set<Promise<unknown>>();
 
-      const trackClose = (p: Promise<void>) => {
-        pendingDrops.add(p);
-        void p.finally(() => pendingDrops.delete(p));
+      const trackClose = (p: Promise<unknown>) => {
+        const done: Promise<unknown> = p
+          .catch((e) => console.error("taking away what a page left failed:", e))
+          .finally(() => void pendingDrops.delete(done));
+        pendingDrops.add(done);
       };
 
       const letGo = (ws: Socket) => {
@@ -795,19 +779,19 @@ export function postgresAssemblies(
         try {
           for (;;) {
             if (stopped || s.unavailable()) break;
-            // Atomically claim one untested draft across replicas via `trying_until` so only one replica clones & runs it.
-            const claimUntil = Date.now() + timeout + 15_000;
+            // Atomically claim one untested draft across replicas via `trying_until` so only one replica clones & runs it,
+            // until then by Postgres's clock, which is the one they share.
             const next = await store.mutate(async (tx) => {
               const rows = (await tx`
                 select id, draft, (select coalesce(max(version), 0)::int from catboat_assembly) as version
                 from catboat_assembly
-                where tested is null and approved is null and (trying_until is null or trying_until < ${Date.now()})
+                where tested is null and approved is null and (trying_until is null or trying_until < (extract(epoch from clock_timestamp()) * 1000)::bigint)
                 order by id
                 limit 1
               `) as { id: number; draft: number; version: number }[];
               const picked = rows[0];
               if (!picked) return undefined;
-              await tx`update catboat_assembly set trying_until = ${claimUntil} where id = ${picked.id} and draft = ${picked.draft}`;
+              await tx`update catboat_assembly set trying_until = (extract(epoch from clock_timestamp()) * 1000)::bigint + ${timeout + 15_000} where id = ${picked.id} and draft = ${picked.draft}`;
               return picked;
             });
             if (!next || stopped || s.unavailable()) break;
@@ -868,17 +852,17 @@ export function postgresAssemblies(
             select 1 from catboat_assembly where id = ${key} and approved is not null limit 1
           `) as unknown[];
           if (!approved.length) return;
-          try {
-            await runStepsPg(tx, key, store.schema);
-          } catch (e) {
-            throw new No((e as Error).message);
-          }
-          try {
-            await liveSqlPg(tx, store.schema);
-            await remake(tx);
-          } catch (e) {
-            throw new No(`its SQL: ${(e as Error).message}`);
-          }
+          // what its trial ran on a copy, so given a time to end too: pages wait behind it to write
+          await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
+          await tx
+            .savepoint(async (sp) => {
+              await runStepsPg(sp, key, store.schema);
+              await remake(sp);
+            })
+            .catch(async (e: unknown) => {
+              const words = await fitPg(tx, store.schema, e);
+              throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
+            });
           await checkGuardsPg(tx);
           await tx`update catboat_assembly set tested = null, fails = null, trying_until = null where approved is null`;
           await tx`select set_config('catboat.ddl', '1', true)`;
@@ -890,30 +874,31 @@ export function postgresAssemblies(
       let lastVersion = 0;
       const syncState = () => {
         if (stopped || s.unavailable()) return;
-        const p = Promise.allSettled([
-          readPg(async (tx) => {
-            const [ver] = (await tx`
-              select coalesce(max(version), 0)::int as v,
-                     (
-                       select min(coalesce(trying_until, 0)) from catboat_assembly
-                       where tested is null and approved is null
-                     )::float8 as free
-              from catboat_assembly
-              where approved is not null
-            `) as { v: number; free: number | null }[];
-            if (stopped) return;
-            if (ver!.v !== lastVersion) {
-              lastVersion = ver!.v;
-              clearTrying();
-            }
-            // when the next untested draft is free to try: now, or once the server that took it has had its time
-            clearTimeout(freed);
-            if (ver!.free == null) return;
-            const wait = ver!.free - Date.now();
-            if (wait < 0) schedule();
-            else freed = setTimeout(syncState, wait + 1).unref();
-          }),
-        ]).then(() => void pendingSyncs.delete(p));
+        const p: Promise<void> = readPg(async (tx) => {
+          const [ver] = (await tx`
+            select coalesce(max(version), 0)::int as v,
+                   (
+                     select min(coalesce(trying_until, 0)) - (extract(epoch from clock_timestamp()) * 1000)::bigint from catboat_assembly
+                     where tested is null and approved is null
+                   )::float8 as wait
+            from catboat_assembly
+            where approved is not null
+          `) as { v: number; wait: number | null }[];
+          if (stopped) return;
+          if (ver!.v !== lastVersion) {
+            lastVersion = ver!.v;
+            clearTrying();
+          }
+          // when the next untested draft is free to try: now, or once the server that took it has had its time
+          clearTimeout(freed);
+          if (ver!.wait == null) return;
+          if (ver!.wait < 0) schedule();
+          else freed = setTimeout(syncState, ver!.wait + 1).unref();
+        })
+          .catch((e) => {
+            if (!stopped) console.error("looking for a draft to try failed:", e);
+          })
+          .finally(() => void pendingSyncs.delete(p));
         pendingSyncs.add(p);
       };
       const unwatch = store.watch((tables) => {
@@ -951,7 +936,8 @@ export function postgresAssemblies(
         clearTimeout(freed);
         if (activeTrial) await Promise.allSettled([activeTrial]);
         clearTrying();
-        if (pendingDrops.size) await Promise.allSettled([...pendingDrops]);
+        // a Preview still being made is taken away once it is
+        while (pendingDrops.size) await Promise.allSettled([...pendingDrops]);
       });
 
       const isPerson = (me: Who) =>
@@ -1032,7 +1018,7 @@ export function postgresAssemblies(
         }
         letGo(ws);
         const version = await maxVersion();
-        const preview = await openAssemblyPreviewPg(sql, store.schema, assembly, {
+        const making = openAssemblyPreviewPg(sql, store.schema, assembly, {
           appSql,
           secret,
           trialSql,
@@ -1041,6 +1027,12 @@ export function postgresAssemblies(
             if (String(who) === String(me) && holds()) ws.send(JSON.stringify({ try: assembly, ...thing }));
           },
         });
+        trackClose(Promise.allSettled([making]));
+        const preview = await making;
+        if (stopped || ws.readyState !== WebSocket.OPEN) {
+          trackClose(preview.close());
+          throw new No("the page has gone");
+        }
         const undoOpts = undoOptionsOfPg(s);
         if (undoOpts) attachUndoPg(preview.t, preview.store, undoOpts);
         const holds = () => trying.get(ws)?.preview === preview;
@@ -1106,7 +1098,17 @@ export function postgresAssemblies(
         }
       }
 
-      const livePasses = new Map<Socket, { pass: string; until: number }>();
+      const livePasses = new Map<Socket, { pass: string; until: number; link: string }>();
+      const endPass = (ws: Socket) => {
+        const held = livePasses.get(ws);
+        livePasses.delete(ws);
+        if (!held || stopped) return;
+        trackClose(
+          store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), {
+            lock: false,
+          }),
+        );
+      };
       s.hear({
         async message(ws, m, me) {
           if (m.try != null) {
@@ -1116,16 +1118,20 @@ export function postgresAssemblies(
           }
           if (m.open === "code") {
             let held = livePasses.get(ws);
-            if (!held || held.until <= Date.now()) {
-              held = await issuePgPass(store, me, ws.data.link, "code", 24 * 60);
+            // a page whose link was replaced since needs one of the new link's
+            if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
+              const { link } = ws.data;
+              endPass(ws);
+              held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
               livePasses.set(ws, held);
+              if (ws.readyState !== WebSocket.OPEN) endPass(ws);
             }
             ws.send(JSON.stringify({ codePass: held.pass }));
           }
           return false;
         },
         close(ws) {
-          livePasses.delete(ws);
+          endPass(ws);
           letGo(ws);
         },
       });
@@ -1205,14 +1211,13 @@ export function postgresAssemblies(
           const { name } = req.params;
           if (!JS_NAME.test(name)) return new Response("not found", { status: 404 });
           const previewStore = held.copy.store as PostgresDocStore;
-          const rows = (await sql.begin("read only", async (tx) => {
-            await tx.unsafe(`set local search_path to ${qi(previewStore.schema)}`);
-            return tx`
-              select c.code from catboat_assembly_live l
-              join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-              where l.name = ${name}
-            `;
-          })) as { code: string }[];
+          const at = qi(previewStore.schema);
+          const rows = (await previewStore.sql.unsafe(
+            `select c.code from ${at}.catboat_assembly_live l
+             join ${at}.catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+             where l.name = $1`,
+            [name],
+          )) as { code: string }[];
           if (!rows[0]?.code) return new Response("not found", { status: 404 });
           return jsRes(rows[0].code, "no-store", true);
         },
@@ -1237,10 +1242,15 @@ async function seedWriterPg(store: PostgresDocStore, secret: string, token?: str
     return `/mcp/${token}`;
   }
   return store.mutate(async (tx) => {
-    const existing = (await tx`
-      select token from catboat_link where member = 1 and label is not null order by id limit 1
+    // the first that opens still: one that has ended may have been sealed with another secret
+    const kept = (await tx`
+      select token from catboat_link
+      where member = 1 and label is not null
+        and (until is null or until > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+      order by id limit 1
     `) as { token: string }[];
-    if (existing[0]) return `/mcp/${unseal(existing[0].token)!}`;
+    const opens = kept[0] && unseal(kept[0].token);
+    if (opens) return `/mcp/${opens}`;
     const fresh = randomBytes(16).toString("hex");
     await tx`insert into catboat_link (token, member, label) values (${seal(fresh)!}, 1, 'Writer')`;
     return `/mcp/${fresh}`;

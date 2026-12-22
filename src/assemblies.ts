@@ -38,6 +38,7 @@ import {
   revertIssues,
   runSteps,
   runTrialStdin,
+  type Scripts,
   type Task,
   trialSpawnArgs,
   upgradeRetained,
@@ -109,10 +110,10 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
 const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
 const TRY = new URL("./try.ts", import.meta.url).href;
 
-/** Run a trial (JS validation + SQL migrations/views/health) in a separate stripped-env OS process, killing it
- * immediately (SIGKILL) if it runs past `timeout` ms (todo 242; review 060 finding 1). */
-async function runTrial(task: Task, timeout: number): Promise<Outcome> {
-  const { bytes, ...meta } = task;
+/** Run a trial (JS validation + SQL migrations/views/health, or a draft's scripts alone) in a separate stripped-env OS
+ * process, killing it immediately (SIGKILL) if it runs past `timeout` ms (todo 242; review 060 finding 1). */
+export async function runTrial(task: Task | Scripts, timeout: number): Promise<Outcome> {
+  const { bytes = new Uint8Array(), ...meta } = task as Partial<Task>;
   const header = new TextEncoder().encode(JSON.stringify(meta));
   const head = new Uint8Array(4);
   new DataView(head.buffer).setUint32(0, header.length);

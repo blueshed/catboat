@@ -15,6 +15,7 @@ import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import type { Store } from "./files.ts";
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
 import { checkIdent, qi } from "./postgres.ts";
+import { uncommented } from "./sql.ts";
 import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 
 type SqliteCol = {
@@ -102,6 +103,7 @@ export function globToRegex(pattern: string): string {
  * SQLite's `glob '...'` and `trim(...)` to PostgreSQL syntax. */
 export function extractNamedChecks(tableSql: string): { name: string; expr: string }[] {
   const checks: { name: string; expr: string }[] = [];
+  tableSql = uncommented(tableSql);
   const re = /\bconstraint\s+"([^"]+)"\s+check\s*\(/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(tableSql)) !== null) {
@@ -125,20 +127,22 @@ export function extractNamedChecks(tableSql: string): { name: string; expr: stri
       i++;
     }
     const raw = tableSql.slice(start, i - 1).trim();
-    const translated = raw
-      .replace(/\bglob\s+'((?:''|[^'])*)'/gi, (_g, pat: string) => {
-        const unescaped = pat.replaceAll("''", "'");
-        return `~ '${globToRegex(unescaped).replaceAll("'", "''")}'`;
-      })
-      .replace(/\btrim\s*\(/gi, "btrim(");
-    checks.push({ name, expr: translated });
+    // a string that isn't a pattern is matched whole, so what it says of `trim(` or `glob` is left as it is
+    const expr = raw.replace(
+      /\bglob\s+'((?:''|[^'])*)'|'(?:''|[^'])*'|\btrim\s*\(/gi,
+      (found, pattern: string | undefined) => {
+        if (pattern !== undefined) return `~ '${globToRegex(pattern.replaceAll("''", "'")).replaceAll("'", "''")}'`;
+        return found.startsWith("'") ? found : "btrim(";
+      },
+    );
+    checks.push({ name, expr });
   }
   return checks;
 }
 
 /** Count unnamed `check (...)` constraints in a SQLite `CREATE TABLE` DDL (excluding quoted string literals). */
 function countUnnamedChecks(tableSql: string, namedCount: number): number {
-  const stripped = tableSql.replace(/'(?:''|[^'])*'/g, "''");
+  const stripped = uncommented(tableSql).replace(/'(?:''|[^'])*'/g, "''");
   const total = (stripped.match(/\bcheck\s*\(/gi) ?? []).length;
   return Math.max(0, total - namedCount);
 }
@@ -173,23 +177,36 @@ function pgBaseType(declared: string): string {
   return "text";
 }
 
-function coerceValue(v: unknown, pgType: string): unknown {
-  if (v === null || v === undefined) return null;
-  if (pgType === "boolean") return Boolean(v);
-  if (pgType === "bytea") return v instanceof Uint8Array ? Buffer.from(v) : Buffer.from(v as string);
-  if (pgType === "jsonb") return typeof v === "string" ? v : JSON.stringify(v);
+type SqliteValue = string | number | bigint | Uint8Array | null;
+const FALSE = /^(?:|0|f|false|n|no|off)$/i;
+
+/** One of SQLite's values as a column of Postgres's takes it. What SQLite keeps as JSON of its own (`jsonb()`) is bytes,
+ * and only it reads them. */
+function coerceValue(db: Database, v: SqliteValue, pgType: string): unknown {
+  if (v === null) return null;
+  if (pgType === "boolean") return typeof v === "string" ? !FALSE.test(v.trim()) : Boolean(v);
+  if (pgType === "bytea") return Buffer.from(v instanceof Uint8Array ? v : new TextEncoder().encode(String(v)));
+  if (pgType === "jsonb") {
+    if (v instanceof Uint8Array) return db.query<{ json: string }, [Uint8Array]>(`select json(?) as json`).get(v)!.json;
+    return typeof v === "string" ? v : String(v);
+  }
+  if (pgType === "bigint" && typeof v === "number" && !Number.isInteger(v))
+    throw new Error(`${v} isn't a whole number, as its column says it is`);
   return v;
 }
 
+/** Put a table's rows in Postgres's, and answer which columns had a NUL in their words: Postgres keeps none, so it is
+ * taken out. A value that can't be moved stops it, and the table is said. */
 async function insertBatch(
+  db: Database,
   tx: TransactionSQL,
   table: string,
   cols: string[],
   pgTypes: string[],
   rows: Record<string, unknown>[],
   overridingSystem = false,
-) {
-  if (!rows.length) return;
+): Promise<string[]> {
+  const cleaned = new Set<string>();
   const colList = cols.map(qi).join(", ");
   const over = overridingSystem ? " overriding system value" : "";
   const batchSize = Math.max(1, Math.min(200, Math.floor(30_000 / Math.max(1, cols.length))));
@@ -202,13 +219,28 @@ async function insertBatch(
       const holders: string[] = [];
       for (let c = 0; c < cols.length; c++) {
         const pgType = pgTypes[c]!;
-        params.push(coerceValue(row[cols[c]!], pgType));
+        let value: unknown;
+        try {
+          value = coerceValue(db, (row[cols[c]!] ?? null) as SqliteValue, pgType);
+        } catch (e) {
+          throw new Error(`${table}.${cols[c]!} can't be moved: ${(e as Error).message}`, { cause: e });
+        }
+        if (typeof value === "string" && value.includes("\0")) {
+          value = value.replaceAll("\0", "");
+          cleaned.add(cols[c]!);
+        }
+        params.push(value);
         holders.push(pgType === "jsonb" ? `$${p++}::text::jsonb` : `$${p++}`);
       }
       tuples.push(`(${holders.join(", ")})`);
     }
-    await tx.unsafe(`insert into ${qi(table)} (${colList})${over} values ${tuples.join(", ")}`, params);
+    await tx
+      .unsafe(`insert into ${qi(table)} (${colList})${over} values ${tuples.join(", ")}`, params)
+      .catch((e: Error) => {
+        throw new Error(`${table} can't be moved: ${e.message}`, { cause: e });
+      });
   }
+  return [...cleaned];
 }
 
 /** Number a table on from the highest id it has given: the highest it holds, or `given`, what SQLite kept of an
@@ -255,6 +287,9 @@ function fkAction(action: string): string {
   return up === "CASCADE" || up === "SET NULL" || up === "SET DEFAULT" || up === "RESTRICT" ? up : "";
 }
 
+const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql)$/;
+const FILE_NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
+
 /** Migrate a SQLite Blank store into a PostgreSQL schema (`catboat/postgres`), copying CatBoat identity/auth/file/trail
  * tables (preserving exact IDs, sealed tokens, and sequences), translating and populating all app tables, optionally
  * copying kept files to another store (`Bun.s3` / folder), and exporting live code + SQLite SQL to `outDir`. */
@@ -268,7 +303,10 @@ export async function sqliteToPostgres(
   const db = new Database(sqlitePath, { readonly: true });
 
   try {
+    db.run("begin"); // read as it is now, whatever is written in it meanwhile
     if (!hasTable(db, "member")) throw new Error("source SQLite database has no member table");
+    if (!db.query(`select 1 from member where id = 1`).get())
+      throw new Error("source SQLite database has no member 1, who owns it");
     const given = new Map(
       hasTable(db, "sqlite_sequence")
         ? db
@@ -343,7 +381,7 @@ export async function sqliteToPostgres(
     const masterTables = db
       .query<{ name: string; sql: string | null }, []>(
         `select name, sql from sqlite_master
-         where type = 'table' and name not like 'sqlite_%' and name not like 'catboat_%' and name <> 'member'
+         where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*' and name <> 'member'
          order by rowid`,
       )
       .all();
@@ -409,7 +447,11 @@ export async function sqliteToPostgres(
       const cols = colInfoByTable.get(t.name)!;
       const pkCols = pkColsByTable.get(t.name)!;
       const fks = db.query<SqliteFk, []>(`pragma foreign_key_list(${qi(t.name)})`).all();
-      const rows = db.query<Record<string, unknown>, []>(`select * from ${qi(t.name)}`).all();
+      // a whole number of SQLite's may be more than a `number` holds
+      const rows = db
+        .query<Record<string, unknown>, []>(`select * from ${qi(t.name)}`)
+        .safeIntegers(true)
+        .all();
       const singleIntPk =
         pkCols.length === 1 &&
         cols
@@ -494,6 +536,17 @@ export async function sqliteToPostgres(
     for (const { name } of live)
       if (!liveCode.some((c) => c.name === name))
         warnings.push(`left behind ${name}: there is no compute on PostgreSQL`);
+    // each is written in a folder by its name
+    const strange = [
+      ...liveCode.filter(({ name }) => !CODE_NAME.test(name)),
+      ...files.filter(({ name }) => !FILE_NAME.test(name)),
+    ];
+    if (strange.length)
+      throw new Error(`source SQLite database holds a file with a name catboat gives none: ${strange[0]!.name}`);
+    if (!outDir && liveCode.length)
+      warnings.push(
+        `left behind ${liveCode.map((c) => c.name).join(", ")}: say a folder to have the app's code put there`,
+      );
     const liveOrder = liveCode.map((c) => c.name);
     const originalTableDdl = masterTables.map((t) => `${t.sql};`).join("\n\n");
     const hasAssembliesTable = hasTable(db, "catboat_assembly");
@@ -544,6 +597,16 @@ export async function sqliteToPostgres(
 
     // 5. Write everything to PostgreSQL atomically in one transaction.
     await sql.begin(async (tx) => {
+      const put = async (
+        table: string,
+        cols: string[],
+        pgTypes: string[],
+        rows: Record<string, unknown>[],
+        overridingSystem = false,
+      ) => {
+        for (const col of await insertBatch(db, tx, table, cols, pgTypes, rows, overridingSystem))
+          warnings.push(`table ${table}.${col}: took a NUL character out of its words, which PostgreSQL doesn't keep`);
+      };
       await tx.unsafe(`create schema if not exists ${qSchema}`);
       await tx.unsafe(`set local search_path to ${qSchema}`);
       await tx.unsafe(membersTablesSql);
@@ -554,8 +617,7 @@ export async function sqliteToPostgres(
       await refuseUsed(tx);
 
       // Copy members (insert with inviter = null first to allow any inviter ordering, then restore inviters).
-      await insertBatch(
-        tx,
+      await put(
         "member",
         ["id", "name", "inviter", "agent", "said"],
         ["integer", "text", "integer", "integer", "jsonb"],
@@ -566,8 +628,7 @@ export async function sqliteToPostgres(
       }
       await syncIdentity(tx, "member", "id", given.get("member"));
 
-      await insertBatch(
-        tx,
+      await put(
         "catboat_link",
         ["id", "token", "member", "label", "until"],
         ["integer", "text", "integer", "text", "text"],
@@ -576,39 +637,35 @@ export async function sqliteToPostgres(
       );
       await syncIdentity(tx, "catboat_link", "id", given.get("catboat_link"));
 
-      await insertBatch(tx, "catboat_account", ["issuer", "subject", "member"], ["text", "text", "integer"], accounts);
+      await put("catboat_account", ["issuer", "subject", "member"], ["text", "text", "integer"], accounts);
       // how long someone stays signed in, where the store is new enough to say it
       const authCols = ["mode", "at", "max_age", "idle"].filter((c) => authModes.every((m) => c in m));
-      await insertBatch(
-        tx,
+      await put(
         "catboat_auth",
         authCols,
         authCols.map((c) => (c === "mode" ? "text" : "bigint")),
         authModes,
       );
-      await insertBatch(
-        tx,
+      await put(
         "catboat_session",
         ["token", "member", "made", "used", "sid"],
         ["text", "integer", "bigint", "bigint", "text"],
         sessions,
       );
-      await insertBatch(
-        tx,
+      await put(
         "catboat_file",
         ["name", "who", "size", "at", "unheld"],
         ["text", "text", "bigint", "bigint", "bigint"],
         files.map((f) => ({ ...f, who: String(f.who) })),
       );
-      await insertBatch(
-        tx,
+      await put(
         "catboat_trail",
         ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
         ["integer", "text", "text", "integer", "text", "text", "text", "text", "text", "jsonb", "text"],
         trail.map((r) => ({ ...r, key: r.key == null ? null : JSON.stringify(r.key) })),
       );
       await syncIdentity(tx, "catboat_trail", "id", given.get("catboat_trail"));
-      await insertBatch(tx, "catboat_trail_limit", ["id", "n"], ["integer", "integer"], trailLimits);
+      await put("catboat_trail_limit", ["id", "n"], ["integer", "integer"], trailLimits);
 
       // Preserve monotonic app version past SQLite's highest approved version so 1-year `immutable` `/code/v/:version/*`
       // browser caches never serve stale SQLite-era bundles on reused version numbers.
@@ -638,8 +695,7 @@ export async function sqliteToPostgres(
         if (t.pkCols.length) defs.push(`primary key (${t.pkCols.map(qi).join(", ")})`);
         for (const u of t.uniqueSets) defs.push(`unique (${u.map(qi).join(", ")})`);
         await tx.unsafe(`create table ${qi(t.name)} (${defs.join(", ")})`);
-        await insertBatch(
-          tx,
+        await put(
           t.name,
           t.cols.map((c) => c.name),
           t.pgTypes,
@@ -656,7 +712,7 @@ export async function sqliteToPostgres(
           list.push(fk);
           grouped.set(fk.id, list);
         }
-        for (const [id, parts] of grouped) {
+        for (const parts of grouped.values()) {
           parts.sort((a, b) => a.seq - b.seq);
           const target = parts[0]!.table;
           if (!migratedNames.has(target)) {
@@ -668,9 +724,9 @@ export async function sqliteToPostgres(
           const toCols = parts.map((p, i) => qi(p.to ?? targetPks[i]!)).join(", ");
           const onDel = fkAction(parts[0]!.on_delete);
           const onUpd = fkAction(parts[0]!.on_update);
-          const cname = `${t.name}_fk_${id}`;
+          // named by Postgres, which keeps a name to the 63 bytes it has and gives none twice
           await tx.unsafe(
-            `alter table ${qi(t.name)} add constraint ${qi(cname)} foreign key (${fromCols}) references ${qi(target)} (${toCols})${onDel ? ` on delete ${onDel}` : ""}${onUpd ? ` on update ${onUpd}` : ""}`,
+            `alter table ${qi(t.name)} add foreign key (${fromCols}) references ${qi(target)} (${toCols})${onDel ? ` on delete ${onDel}` : ""}${onUpd ? ` on update ${onUpd}` : ""}`,
           );
         }
 

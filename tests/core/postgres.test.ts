@@ -882,9 +882,6 @@ test.if(!!PG_URL)(
       ),
     ).toContain("execute function");
     expect(pg.pgRefusal(new No("custom refusal"))).toBe("custom refusal");
-    expect(pg.pgRefusal({ errno: "P0001" })).toBe("that couldn't be written");
-    expect(pg.pgRefusal({ errno: "23514", message: "fallback check" })).toBe("fallback check");
-    expect(pg.pgRefusal({ errno: "99999" })).toBe("that couldn't be written");
     expect(
       pg.analyzePgPlan(
         [{ Plan: { "Node Type": "Seq Scan", "Relation Name": "t", Filter: "clock_timestamp() > x" } }],

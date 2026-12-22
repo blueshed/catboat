@@ -22,7 +22,8 @@ const { server, writer } = pgUrl
         process.env.S3_BUCKET?.trim() || !bucket ? defaultStore() : gcsFileStore({ bucket, prefix: `${prefix}files/` });
       const trialUrl = process.env.POSTGRES_TRIAL_URL?.trim();
       const trialSql = trialUrl ? new SQL(trialUrl) : undefined;
-      const started = await blankPostgres(new SQL(pgUrl), page, {
+      const sql = new SQL(pgUrl);
+      const started = await blankPostgres(sql, page, {
         root: ROOT,
         secret: process.env.LINK_KEY ?? "",
         store: fileStore,
@@ -34,7 +35,7 @@ const { server, writer } = pgUrl
         process.once(sig, () => {
           void started
             .stop()
-            .finally(() => trialSql?.close())
+            .finally(() => Promise.all([sql.close(), trialSql?.close()]))
             .finally(() => process.exit(0));
         });
       }

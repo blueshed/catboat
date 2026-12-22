@@ -13,14 +13,14 @@ const COLUMNS = "who, doc, kind, key, fields";
 
 /** A view's query after its `as`, cut at each top-level `union all`: one piece, and why, where that isn't safe (a
  * `with` before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read
- * past quoted words and comments; nothing else of the SQL is read. */
-export function cut(sql: string): { parts: string[]; why?: string } {
+ * past quoted words and comments, as `skip` finds them; nothing else of the SQL is read. */
+export function cut(sql: string, skip = past): { parts: string[]; why?: string } {
   const words: { word: string; at: number }[] = [];
   let depth = 0;
   let body = -1;
   for (let i = 0; i < sql.length;) {
     const c = sql[i]!;
-    const end = past(sql, i);
+    const end = skip(sql, i);
     if (end > i) i = end;
     else if (c === "(") {
       depth++;
@@ -49,7 +49,7 @@ export function cut(sql: string): { parts: string[]; why?: string } {
       if (all?.word !== "all") return { parts: [text], why: "it says `union`, not `union all`" };
       cuts.push([at - body, all.at + 3 - body]);
     }
-    if ((word === "order" || word === "limit") && cuts.length)
+    if (/^(?:order|limit|offset|fetch|for)$/.test(word) && cuts.length)
       return { parts: [text], why: `its last part says \`${word}\`` };
   }
   const parts: string[] = [];

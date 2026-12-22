@@ -208,22 +208,31 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     buf.set(bytes, 4 + head.length);
     return buf;
   };
-  const stdinSpy = spyOn(Bun.stdin, "bytes").mockResolvedValueOnce(
-    framePayload({ assembly: 1, parts: [], mark: "__MARK__" }, new Uint8Array()),
-  );
-  const stdoutChunks: string[] = [];
-  const stdoutSpy = spyOn(process.stdout, "write").mockImplementation((chunk: string) => {
-    stdoutChunks.push(chunk);
-    return true;
+  const worker = async (meta: object) => {
+    const stdinSpy = spyOn(Bun.stdin, "bytes").mockResolvedValueOnce(framePayload(meta, new Uint8Array()));
+    const stdoutChunks: string[] = [];
+    const stdoutSpy = spyOn(process.stdout, "write").mockImplementation((chunk: string) => {
+      stdoutChunks.push(chunk);
+      return true;
+    });
+    let exited: number | undefined;
+    await runTrialStdin((code) => {
+      exited = code;
+    });
+    stdinSpy.mockRestore();
+    stdoutSpy.mockRestore();
+    expect(exited).toBe(0);
+    return JSON.parse(stdoutChunks.join("")) as { words: string; fails: number };
+  };
+  expect(await worker({ assembly: 1, parts: [], mark: "__MARK__" })).toMatchObject({ fails: 1 });
+  // given scripts alone, as PostgreSQL's trial gives them, it reads those: what was wrong before isn't the draft's
+  const wrong: [string, string] = ["a.js", "export default class {"];
+  expect(await worker({ live: [], next: [["a.js", "export default 1"]] })).toEqual({ words: "", fails: 0 });
+  expect(await worker({ live: [wrong], next: [wrong] })).toEqual({ words: "", fails: 0 });
+  expect(await worker({ live: [], next: [wrong] })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("It fails on a copy of the store: ") as string,
   });
-  let exited: number | undefined;
-  await runTrialStdin((code) => {
-    exited = code;
-  });
-  stdinSpy.mockRestore();
-  stdoutSpy.mockRestore();
-  expect(exited).toBe(0);
-  expect(JSON.parse(stdoutChunks.join(""))).toMatchObject({ fails: 1 });
 
   // 2. Revert rejects non-1 values and combined code (todo 269)
   const on = new Database(":memory:");

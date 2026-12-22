@@ -510,16 +510,13 @@ pgTest("a file kept again as another server sweeps it isn't lost, and two server
       },
     }),
   );
-  // it is given the file again, and finds its bytes there: then they go, before it has said it keeps them
+  // it is given the file again, says it keeps it, and finds its bytes there: the first takes them away all the same, as
+  // it was about to, and puts them back
   hold = true;
   const again = b.put();
   await looked.shut;
   go.open();
-  await until(
-    async () => !(await rows(`select 1 from "${schema}".catboat_file`)).length && [true],
-    "the first has swept it",
-  );
-  await a.stop();
+  await a.stop(); // once its sweep is done
   say.open();
   expect(await again).toBe(name);
   await b.stop();

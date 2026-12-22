@@ -1,0 +1,338 @@
+// How a draft is tried on PostgreSQL, in the background and in Preview: who may run its SQL, what is said of a failure,
+// how long it is given, and what is left behind of it. Needs `POSTGRES_URL`.
+import { expect, setSystemTime, spyOn } from "bun:test";
+import { randomBytes } from "node:crypto";
+
+import { loadPg, onPostgres, pgTest, slowed } from "../pg.ts";
+import { until } from "../until.ts";
+
+const { sql, fresh, rows, trialRole } = onPostgres();
+const page = () => new Response("<html><body></body></html>");
+const ROOT = "root-trial";
+const JS = `export default class extends HTMLElement {}`;
+
+type Blank = Awaited<ReturnType<Awaited<ReturnType<typeof loadPg>>["blankPostgres"]>>;
+type Draft = { id: number; draft: number; tested: string | null; fails: number | null };
+
+const draft = (code: Record<string, string>, key?: number) => ({
+  doc: "assemblies",
+  kind: "an-assembly",
+  ...(key ? { key } : {}),
+  fields: { says: "a try", code },
+});
+const tested = (schema: string, id: number, n = 1) =>
+  until(async () => {
+    const [d] = await rows<Draft>(`select id, draft, tested, fails from "${schema}".catboat_assembly where id = ${id}`);
+    return d?.tested != null && d.draft === n && { ...d, tested: d.tested };
+  }, `draft ${n} of assembly ${id} is tried`);
+/** Try the draft and approve it, as its owner. */
+async function approve(b: Blank, id: number) {
+  const [now] = await rows<{ draft: number; version: number }>(
+    `select draft, (select coalesce(max(version), 0)::int from "${b.store.schema}".catboat_assembly) as version
+     from "${b.store.schema}".catboat_assembly where id = ${id}`,
+  );
+  const { draft, version } = now!;
+  await b.store.mutate(async (tx) => {
+    await tx`insert into catboat_assembly_seen (assembly, member, draft, version) values (${id}, 1, ${draft}, ${version})
+             on conflict (assembly, member) do update set draft = excluded.draft, version = excluded.version`;
+  });
+  return b.s.writeAsync(1, {
+    doc: "assemblies",
+    kind: "an-assembly",
+    key: id,
+    fields: { approve: { draft, version } },
+  });
+}
+/** The owner's page: what it sends, and what it is told. */
+async function owner(b: Blank) {
+  const at = b.server.url.origin;
+  const ws = new WebSocket(`${at.replace("http", "ws")}/live`, {
+    headers: { cookie: `link=${ROOT}`, origin: at },
+  } as never);
+  const told: Record<string, unknown>[] = [];
+  ws.onmessage = (e) => told.push(JSON.parse(String(e.data)) as Record<string, unknown>);
+  await until(() => ws.readyState === WebSocket.OPEN, "the owner's page is live");
+  return {
+    ws,
+    send: (m: object) => ws.send(JSON.stringify(m)),
+    refused: () => until(() => told.find((m) => "no" in m)?.no as string | undefined, "it is refused"),
+    told,
+  };
+}
+const previews = async () =>
+  (await rows<{ name: string }>(`select nspname as name from pg_namespace where nspname like 'trial\\_pv\\_%'`)).map(
+    (r) => r.name,
+  );
+
+pgTest("a draft's SQL is tried by a role that can do nothing else in the database", async () => {
+  const { blankPostgres } = await loadPg();
+  const { role, trialSql } = await trialRole();
+  const schema = fresh();
+  const theirs = fresh();
+  await sql.unsafe(`create schema "${theirs}"; create table "${theirs}".secret (words text)`);
+  await sql.unsafe(`create function "${theirs}".tell() returns text security definer language sql as 'select 1::text'`);
+  await sql.unsafe(`revoke all on function "${theirs}".tell() from public`);
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+  try {
+    await b.s.writeAsync(1, draft({ "a.sql": "create view a_one as select 1 as n" }));
+    expect((await tested(schema, 1)).fails).toBe(0);
+    const may = [
+      ["alter role R createrole", "alter role R nocreaterole"],
+      ["alter role R createdb", "alter role R nocreatedb"],
+      ["alter role R bypassrls", "alter role R nobypassrls"],
+      ["alter role R replication", "alter role R noreplication"],
+      ["grant pg_read_server_files to R", "revoke pg_read_server_files from R"],
+      [
+        `grant usage on schema "${theirs}" to R; grant select on "${theirs}".secret to R`,
+        `revoke select on "${theirs}".secret from R`,
+      ],
+      [`grant execute on function "${theirs}".tell() to R`, `revoke execute on function "${theirs}".tell() from R`],
+    ].map((pair) => pair.map((text) => text.replaceAll(/\bR\b/g, `"${role}"`)));
+    let n = 1;
+    for (const [give, take] of may) {
+      await sql.unsafe(give!);
+      await b.s.writeAsync(1, draft({ "a.sql": `create view a_one as select ${++n} as n` }, 1));
+      expect([give, (await tested(schema, 1, n)).tested]).toEqual([
+        give,
+        expect.stringContaining("POSTGRES_TRIAL_URL"),
+      ]);
+      await sql.unsafe(take!);
+    }
+    await b.s.writeAsync(1, draft({ "a.sql": "create view a_one as select 0 as n" }, 1));
+    expect((await tested(schema, 1, n + 1)).fails).toBe(0);
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("a copy that can't be dropped doesn't keep the others", async () => {
+  const { sweepTrialSchemas } = await loadPg();
+  const { role, trialSql } = await trialRole();
+  const old = (3_600).toString(36);
+  const name = (first: string) => `trial_bg_${old}_${first}${randomBytes(5).toString("hex")}`;
+  const [kept, goes] = [name("00"), name("ff")];
+  await sql.unsafe(`create schema "${kept}"; create schema "${goes}" authorization "${role}"`);
+  try {
+    expect(await sweepTrialSchemas(trialSql)).toEqual([goes]);
+    expect((await rows(`select 1 from pg_namespace where nspname = '${goes}'`)).length).toBe(0);
+  } finally {
+    await sql.unsafe(`drop schema if exists "${kept}" cascade; drop schema if exists "${goes}" cascade`);
+  }
+});
+
+pgTest("what Postgres says of a failure is told without a value only a row holds", async () => {
+  const { blankPostgres } = await loadPg();
+  const { trialSql } = await trialRole();
+  const schema = fresh();
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+  const p = await owner(b);
+  try {
+    await sql.unsafe(`create table "${schema}".entry (words text)`);
+    // it runs while each is a number, and `cre` is no word of its SQL's, though `create` is
+    await b.s.writeAsync(
+      1,
+      draft({
+        "a.migration.sql":
+          "alter table entry alter column words type integer using words::integer; create table z (n integer)",
+      }),
+    );
+    expect((await tested(schema, 1)).fails).toBe(0);
+    await sql.unsafe(`insert into "${schema}".entry values ('cre')`);
+    p.send({ try: 1, open: "members" });
+    expect(await p.refused()).toBe('a.migration.sql: invalid input syntax for type integer: "…"');
+    await expect(approve(b, 1)).rejects.toThrow('a.migration.sql: invalid input syntax for type integer: "…"');
+    await b.s.writeAsync(
+      1,
+      draft(
+        {
+          "a.migration.sql":
+            "alter table entry alter column words type integer using words::integer; create table z (n text)",
+        },
+        1,
+      ),
+    );
+    expect((await tested(schema, 1, 2)).tested).toContain('invalid input syntax for type integer: "…"');
+  } finally {
+    p.ws.close();
+    await b.stop();
+  }
+});
+
+pgTest("an assembly named by no number is none", async () => {
+  const { blankPostgres } = await loadPg();
+  const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT });
+  const p = await owner(b);
+  try {
+    p.send({ try: "mine", open: "members" });
+    expect(await p.refused()).toBe("that assembly isn't there to try: it is approved, or taken away");
+    await expect(
+      b.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: "mine",
+        fields: { approve: { draft: 1, version: 0 } },
+      }),
+    ).rejects.toThrow("nothing changed");
+  } finally {
+    p.ws.close();
+    await b.stop();
+  }
+});
+
+pgTest("a Preview whose page has gone is taken away, and one page's are made in turn", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  let copies = 0;
+  let held: Promise<void> | undefined;
+  const slow = slowed(sql, async (how) => {
+    if (how !== "isolation level repeatable read") return;
+    copies++;
+    await held;
+  });
+  const b = await blankPostgres(slow, page, { port: 0, schema, root: ROOT });
+  try {
+    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    expect((await tested(schema, 1)).fails).toBe(0);
+    const before = new Set(await previews());
+    const made = async () => (await previews()).filter((name) => !before.has(name));
+
+    const p = await owner(b);
+    copies = 0;
+    p.send({ try: 1, open: "members" });
+    p.send({ try: 1, open: "code" });
+    await until(() => p.told.filter((m) => m.opened).length === 2, "both docs are open in Preview");
+    expect([copies, (await made()).length]).toEqual([1, 1]);
+    p.ws.close();
+    await until(async () => !(await made()).length, "its copy goes with it");
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    held = promise;
+    const q = await owner(b);
+    copies = 0;
+    q.send({ try: 1, open: "members" });
+    await until(() => copies === 1, "a copy is begun");
+    q.ws.close();
+    await until(() => b.server.pendingWebSockets === 0, "its page has gone");
+    resolve();
+    await until(async () => (await made()).length > 0, "the copy is made");
+    await until(async () => !(await made()).length, "and is taken away");
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("a pass is gone with its page, and one that can't be taken away is said", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  const passes = async () => (await rows(`select 1 from "${schema}".catboat_pass`)).length;
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const p = await owner(b);
+    p.send({ open: "code" });
+    await until(() => p.told.some((m) => m.codePass), "it is given a pass");
+    expect(await passes()).toBe(1);
+    p.ws.close();
+    await until(async () => !(await passes()), "it goes with its page");
+
+    const q = await owner(b);
+    q.send({ open: "code" });
+    await until(() => q.told.some((m) => m.codePass), "another is given one");
+    await sql.unsafe(`alter table "${schema}".catboat_pass rename to pass_gone`);
+    q.ws.close();
+    await until(() => error.mock.calls.length, "it is said");
+    expect(error).toHaveBeenCalledWith("taking away what a page left failed:", expect.any(Error));
+  } finally {
+    error.mockRestore();
+    await b.stop();
+  }
+});
+
+pgTest("what a draft reads in Preview, and does as it is approved, is given a time to end", async () => {
+  const { blankPostgres } = await loadPg();
+  const { trialSql } = await trialRole();
+  const schema = fresh();
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql, timeout: 500 });
+  const p = await owner(b);
+  const LONG = "(select count(*) from entry e, generate_series(1, e.n))";
+  try {
+    await sql.unsafe(`create table "${schema}".entry (n bigint); insert into "${schema}".entry values (1)`);
+    await b.s.writeAsync(
+      1,
+      draft({
+        "a.sql": `create view doc_long (who, doc, kind, key, fields) as
+          select a.who, 'long'::text, 'a-count'::text, 1, jsonb_build_object('n', ${LONG}) from asks a`,
+      }),
+    );
+    expect((await tested(schema, 1)).tested).toStartWith("It runs");
+    await b.s.writeAsync(1, draft({ "b.migration.sql": `create table counted as select ${LONG} as n` }));
+    expect((await tested(schema, 2)).tested).toStartWith("It runs");
+    await sql.unsafe(`update "${schema}".entry set n = 100000000000`);
+    p.send({ try: 1, open: "long" });
+    expect(await p.refused()).toContain("statement timeout");
+    await expect(approve(b, 2)).rejects.toThrow("statement timeout");
+  } finally {
+    p.ws.close();
+    await b.stop();
+  }
+});
+
+pgTest("a draft's scripts are read in a process of their own, given a time to end", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, timeout: 1 });
+  try {
+    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    expect((await tested(schema, 1)).tested).toBe("It fails on a copy of the store: it didn't end in 0.001 seconds");
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("a draft another server left is tried by Postgres's clock, not this server's", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const first = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  await first.s.writeAsync(1, draft({ "a-one.js": JS }));
+  await tested(schema, 1);
+  await first.stop();
+  await sql.unsafe(`update "${schema}".catboat_assembly set tested = null, fails = null,
+    trying_until = extract(epoch from now()) * 1000 - 1`);
+  setSystemTime(new Date(Date.now() - 3_600_000)); // this server's is an hour behind
+  try {
+    const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+    try {
+      expect((await tested(schema, 1)).fails).toBe(0);
+    } finally {
+      await b.stop();
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+pgTest(
+  "a draft that says who is let in, or who reads the trail, without a column catboat asks for fails its trial",
+  async () => {
+    const { blankPostgres } = await loadPg();
+    const { trialSql } = await trialRole();
+    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+    try {
+      for (const [view, wants] of [
+        ["link (token, who) as select token, who from member_links", "token, who, agent"],
+        ["auditors (who) as select who from asks", "member"],
+      ] as const) {
+        await b.s.writeAsync(1, draft({ "a.sql": `create view ${view};` }));
+        const [{ id }] = (await rows<{ id: number }>(
+          `select max(id)::int as id from "${b.store.schema}".catboat_assembly`,
+        )) as [{ id: number }];
+        expect(await tested(b.store.schema, id)).toMatchObject({
+          fails: 1,
+          tested: `It fails on a copy of the store: "${view.split(" ")[0]}" does not have the columns catboat expects (${wants})`,
+        });
+      }
+    } finally {
+      await b.stop();
+    }
+  },
+);

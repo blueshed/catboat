@@ -333,6 +333,8 @@ export function files(
         const staged = store.file(staging(key));
         if (await staged.exists()) await staged.delete();
         await run((cur) => cur.run(`delete from catboat_sweeping where name = ?`, [name]));
+      } catch (e) {
+        console.error(`sweeping ${name} failed, to be tried again:`, e);
       } finally {
         sweeping.delete(name);
         swept();

@@ -22,6 +22,8 @@ export type Task = {
   mark: string;
   seal?: string;
 };
+/** The web components a draft would leave live, and those live now, where its SQL is tried elsewhere (`catboat/postgres`). */
+export type Scripts = { live: [string, string][]; next: [string, string][] };
 export type Outcome = { words: string; fails: 0 | 1 };
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
@@ -319,6 +321,12 @@ export async function faults(code: Map<string, string>, compute: boolean) {
   return said;
 }
 
+/** The first fault a draft brings: one that is live already isn't its own. */
+async function newFault(live: Map<string, string>, next: Map<string, string>, compute: boolean) {
+  const was = new Set(await faults(live, compute));
+  return (await faults(next, compute)).find((f) => !was.has(f));
+}
+
 /** Whether compute is on: its rules say so, as its tables stay where it has been turned off since. */
 export const computes = (on: Database) =>
   !!on.query(`select 1 from sqlite_master where name = 'catboat_cell_added'`).get();
@@ -338,18 +346,16 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
       );
     const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
     const compute = computes(on);
-    const was = new Set(await faults(code(`${LIVE} order by l.name`), compute));
-    const broken = (
-      await faults(
-        code(
-          `select name, code from catboat_assembly_code where assembly = ? and code <> ''
-           union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
-          assembly,
-          assembly,
-        ),
-        compute,
-      )
-    ).find((f) => !was.has(f));
+    const broken = await newFault(
+      code(`${LIVE} order by l.name`),
+      code(
+        `select name, code from catboat_assembly_code where assembly = ? and code <> ''
+         union all ${LIVE} where l.name not in (select name from catboat_assembly_code where assembly = ?) order by 1`,
+        assembly,
+        assembly,
+      ),
+      compute,
+    );
     if (broken) throw new No(broken);
     on.run(
       `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
@@ -427,13 +433,18 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
 export const trialSpawnArgs = (tryUrl: string, execPath = process.execPath) =>
   tryUrl.startsWith("file:///$bunfs/") ? [execPath] : [execPath, "--no-env-file", new URL(tryUrl).pathname];
 
-/** Single-shot framed trial protocol on stdin/stdout: `[4-byte BE uint32 headerLen][UTF-8 JSON meta][raw bytes]`. */
+/** Single-shot framed trial protocol on stdin/stdout: `[4-byte BE uint32 headerLen][UTF-8 JSON meta][raw bytes]`. Where
+ * the meta holds `Scripts` there are no bytes, and those alone are read. */
 export async function runTrialStdin(exit?: (code: number) => void) {
   const buf = await Bun.stdin.bytes();
   const headerLen = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0);
-  const meta = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headerLen))) as Omit<Task, "bytes">;
-  const bytes = buf.subarray(4 + headerLen);
-  process.stdout.write(JSON.stringify(await runTrialInMemory({ ...meta, bytes })));
+  const meta = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headerLen))) as Omit<Task, "bytes"> | Scripts;
+  let outcome: Outcome;
+  if ("live" in meta) {
+    const broken = await newFault(new Map(meta.live), new Map(meta.next), false);
+    outcome = broken ? { words: `It fails on a copy of the store: ${broken}`, fails: 1 } : { words: "", fails: 0 };
+  } else outcome = await runTrialInMemory({ ...meta, bytes: buf.subarray(4 + headerLen) });
+  process.stdout.write(JSON.stringify(outcome));
   exit?.(0);
 }
 

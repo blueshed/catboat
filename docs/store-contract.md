@@ -25,7 +25,13 @@ Implemented by `sqliteDocStore(db, { secret })` (returning `LocalDocStore`), `sn
 
 ```ts
 export type Who = string | number;
-export type Write = { doc: string; kind: string; key?: string | number | null; fields?: object | null };
+export type Write = {
+  doc: string;
+  kind: string;
+  key?: string | number | null;
+  fields?: object | null;
+  patch?: PatchOp[];
+};
 export type Written = { changed: boolean; touched: string[] }; // table names, [] on no-op, ["*"] when unknown/DDL
 export type Refusal = { no: string };
 
@@ -60,7 +66,7 @@ On local SQLite the underlying work stays synchronous; the interface is async so
 
 Already enforced in `src/snapshot.ts` (wired via `snapshotApp()` in `src/app.ts`, `todos 297 & 303`):
 
-- **Store-wide write serialization:** one mutex serializes every persistent write. Triggers write across tables and one write touches many docs, so per-doc locking is insufficient.
+- **Store-wide write serialization:** one mutex serializes every persistent write. Triggers write across tables and one write touches many docs, so per-doc locking is insufficient. On Postgres it is an advisory lock on the schema, which sessions, passes and presence don't take (`mutate(…, { lock: false })`): each says one row of its own.
 - **No phantom rollback on ambiguous commits:** network timeouts or `5xx` responses on a conditional `PUT` never report rollback unless an abort barrier succeeds against the original generation.
 - **Fencing primitive:** when a snapshot lease is lost or its deadline expires, `handle.db` throws `FencedError` and `onFence` fires. When `revision` (Cloud Run's `K_REVISION`) differs on startup, the new revision cooperatively requests handoff on `store.lease` so the warm predecessor drains any in-flight commit and releases the lease without deadlock, while same-revision instances stay fenced.
 - **Keyless GCS storage:** `gcsObjectStore()` and `gcsFileStore()` share one auth chain (`STORAGE_EMULATOR_HOST` -> `GOOGLE_APPLICATION_CREDENTIALS` / gcloud ADC -> Cloud Run metadata server), so `store/` snapshots and `files/` blobs use one bucket and `roles/storage.objectUser` with no static keys.

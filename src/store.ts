@@ -164,6 +164,8 @@ export type DocViewPart = {
 /** Internal engine hooks registered by async SQL backends (e.g. `catboat/postgres`) so `catboat()` can run the full
  * runtime loop (SSR, delta, publish, presence, auth, MCP, files) without a SQLite `Database` handle (todo 304). */
 export type AsyncHooks = {
+  /** Whether what went wrong is of the moment, so it may go well the next time. */
+  passing(e: unknown): boolean;
   readonly presence: boolean;
   readonly hasAccountMode: boolean;
   readonly hasValidLink: boolean;
@@ -171,7 +173,7 @@ export type AsyncHooks = {
   unseal(kept: string | null): string | null;
   hasView(doc: string): Promise<boolean>;
   hasAssembliesFor(me: Who): Promise<boolean>;
-  partsOf(view: string): Promise<DocViewPart[]>;
+  partsOf(view: string, tx?: unknown): Promise<DocViewPart[]>;
   invalidateParts(): void;
   ask(
     view: string,

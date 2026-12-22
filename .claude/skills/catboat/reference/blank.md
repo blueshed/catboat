@@ -129,7 +129,7 @@ import { blankPostgres } from "catboat/postgres";
 const started = await blankPostgres(new SQL(pgUrl), page, {
   root: ROOT,
   secret: process.env.LINK_KEY ?? "",
-  store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files"),
+  store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files"), // or GCS_BUCKET's, where that is said
   schema: process.env.POSTGRES_SCHEMA || "public",
   trialSql: process.env.POSTGRES_TRIAL_URL ? new SQL(process.env.POSTGRES_TRIAL_URL) : undefined,
   fresh: dev,
@@ -144,10 +144,12 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   `/code/p/:pass/*`, and agent `/file/:name?pass=*` passes are backed by `catboat_pass` and work across replicas without
   sticky sessions; interactive Preview sessions (`try` WebSocket + MCP `trial` join) live in the replica that opened
   them (use session affinity when previewing on multiple replicas; see todo 434).
-- **Trial isolation**: draft `*.sql` on PostgreSQL requires `POSTGRES_TRIAL_URL` pointing at a dedicated non-superuser
-  login role with zero privileges on the live schema (`CREATE ROLE catboat_trial LOGIN PASSWORD '...' NOSUPERUSER
-  NOCREATEDB NOCREATEROLE NOINHERIT; GRANT CONNECT ON DATABASE <db> TO catboat_trial;`). Without `POSTGRES_TRIAL_URL`,
-  JS/CSS-only drafts still run and draft `*.sql` is refused. `ownPg()` also blocks `DO`, dynamic `EXECUTE`,
+- **Trial isolation**: draft `*.sql` on PostgreSQL requires `POSTGRES_TRIAL_URL` pointing at a dedicated login role with
+  no rights but its own (`CREATE ROLE catboat_trial LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  GRANT CONNECT ON DATABASE <db> TO catboat_trial;`). One that is in another role, may make a role or a database, or has
+  any right on the live schema or another's tables, sequences or `security definer` functions is refused, whether the
+  right was given to it or to `PUBLIC` (before PostgreSQL 15: `REVOKE CREATE ON SCHEMA public FROM PUBLIC`). Without
+  `POSTGRES_TRIAL_URL`, JS/CSS-only drafts still run and draft `*.sql` is refused. `ownPg()` also blocks `DO`, dynamic `EXECUTE`,
   `U&"..."`, `SET SCHEMA`, `set_config`, role/search_path changes, a function's own settings, advisory locks,
   notifications, server I/O, and cross-schema qualifiers. It reads the SQL as text, so it is a second look: the trial
   role's rights and a person's approval are what hold (todo 435).
@@ -156,12 +158,13 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   and migrations directly.
 - **Migrating an existing SQLite Blank store to PostgreSQL** (e.g. Railway volume → Railway Postgres + S3/R2):
   1. Keep `BLANK=/data/blank.sqlite` set while taking a clean copy of `blank.sqlite` (and `files/` if moving to S3/R2).
-  2. Run `bun run blank:to-postgres blank.sqlite "$DATABASE_URL" ./pg-export [--files-from ./files] [--schema public]`:
-     copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), `catboat_account`, `catboat_auth`,
+  2. Run `bun run blank:to-postgres blank.sqlite ./pg-export [--files-from ./files] [--schema public]`, with
+     `DATABASE_URL` set in its environment (an argument could be read by any program on the machine): it copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), `catboat_account`, `catboat_auth`,
      `catboat_session`, `catboat_file`, `catboat_trail`, and all app tables + rows + FKs + indexes + sequences; uploads
      files to `Bun.s3` when `S3_BUCKET` is set (or `--files-to <dir>`); and exports live `*.js`, `*.css`,
      `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`. An app's whole numbers become
-     `bigint`, as wide as SQLite's. What it leaves behind, undo steps and compute (cells, credentials
+     `bigint`, as wide as SQLite's; a NUL character, which PostgreSQL keeps in no text, is taken out; and a value its
+     column's type can't hold stops the move, which leaves nothing. What it changed or leaves behind, undo steps and compute (cells, credentials
      and needs files) among it, it says in `warnings` and `MIGRATE.md`.
   3. Unset `BLANK` (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`, and `S3_*`) so Blank boots on
      PostgreSQL with every existing member and agent link working immediately. A `LINK_KEY` said for the first time here

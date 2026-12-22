@@ -117,7 +117,8 @@ test("assemblies write CLI validates missing arguments cleanly across all subcom
     [["pattern", "chat"], "say the pattern and the door: bun run blank:pattern"],
     [["out", "blank.sqlite"], "say the store and the folder: bun run blank:out"],
     [["in", "http://localhost:3433/mcp/tok"], "say the door and the folder: bun run blank:in"],
-    [["to-postgres", "blank.sqlite"], "say the store and the postgres url: bun run blank:to-postgres"],
+    [["to-postgres"], "say the store, and where PostgreSQL is in DATABASE_URL: bun run blank:to-postgres"],
+    [["to-postgres", "blank.sqlite", "--schema"], "--schema"],
   ];
   for (const [args, expected] of cases) {
     const proc = Bun.spawnSync([process.execPath, `${ROOT}examples/assemblies/write.ts`, ...args], {

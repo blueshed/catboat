@@ -8,8 +8,10 @@
 // `bun run blank:dungeon <door>`: the dungeon pattern, a game on a board that an agent is the master of, as another.
 // `bun run blank:out <store> <folder>`: what is everyone's in a store, taken out to a folder (carry.ts).
 // `bun run blank:in <door> <folder> [says]`: a folder written in through a door, as one assembly (carry.ts).
-// `bun run blank:to-postgres <store> <postgres-url> [out-folder] [--schema name] [--files-from dir] [--files-to dir]`:
-// migrate a SQLite Blank store (members, links, files, trail, app tables) to PostgreSQL and export live code.
+// `bun run blank:to-postgres <store> [out-folder] [--schema name] [--files-from dir] [--files-to dir]`: migrate a SQLite
+// Blank store (members, links, files, trail, app tables) to the PostgreSQL `DATABASE_URL` names, and export live code.
+import { parseArgs } from "node:util";
+
 import { write as aisles } from "./aisles.ts";
 import { out, write as carried } from "./carry.ts";
 import { write as japan } from "./japan.ts";
@@ -28,21 +30,22 @@ if (first === "out") {
   if (!door || !folder) throw new Error("say the door and the folder: bun run blank:in http://…/mcp/<link> <folder>");
   console.log(await carried(door, folder, says));
 } else if (first === "to-postgres") {
-  const pos: string[] = [];
-  let schema = "public";
-  let filesFromDir: string | undefined;
-  let filesToDir: string | undefined;
-  for (let i = 0; i < rest.length; i++) {
-    const arg = rest[i]!;
-    if (arg === "--schema" && rest[i + 1]) schema = rest[++i]!;
-    else if (arg === "--files-from" && rest[i + 1]) filesFromDir = rest[++i]!;
-    else if (arg === "--files-to" && rest[i + 1]) filesToDir = rest[++i]!;
-    else pos.push(arg);
-  }
-  const [store, pgUrl, outDir] = pos;
-  if (!store || !pgUrl)
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      schema: { type: "string", default: "public" },
+      "files-from": { type: "string" },
+      "files-to": { type: "string" },
+    },
+  });
+  const { schema, "files-from": filesFromDir, "files-to": filesToDir } = values;
+  const [store, outDir] = positionals;
+  // taken from the environment, as Blank takes it: what is said on a command line, any program on the machine can read
+  const pgUrl = process.env.POSTGRES_URL?.trim() || process.env.DATABASE_URL?.trim();
+  if (!store || !pgUrl || positionals.some((p) => p.includes("://")))
     throw new Error(
-      "say the store and the postgres url: bun run blank:to-postgres blank.sqlite postgres://… [out-folder] [--schema public] [--files-from ./files]",
+      "say the store, and where PostgreSQL is in DATABASE_URL: bun run blank:to-postgres blank.sqlite [out-folder] [--schema public] [--files-from ./files] [--files-to ./kept]",
     );
   const { SQL } = await import("bun");
   const { folder } = await import("catboat/files");

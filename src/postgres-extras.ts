@@ -18,12 +18,15 @@ import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import { disposition, type FilesOptions, heldPass, ifNoneMatch, openKept, type Store, wait } from "./files.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import {
+  isPassing,
   isPgAppRefusal,
   issuePgPass,
   type PgAround,
   type PgRecorded,
   type PostgresDocStore,
   qi,
+  reading,
+  valuesIn,
   verifyPgPass,
 } from "./postgres.ts";
 import { asyncHooks } from "./store.ts";
@@ -76,45 +79,53 @@ export function postgresFiles(
   { max = 8 * 1024 * 1024, guest, publicFiles, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
 ) {
   const allowPublic = publicFiles ?? s.publicFiles();
-  const qSchema = qi(store.schema);
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
 
-  const readPg = <T>(work: (tx: TransactionSQL) => Promise<T>) =>
-    store.sql.begin("read only", async (tx) => {
-      await tx.unsafe(`set local search_path to ${qSchema}`);
-      return work(tx);
-    });
+  const readPg = reading(store.sql, store.schema);
+  if (store.sql.options.max === 1)
+    throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
 
   const heldIn = async (tx: TransactionSQL) => {
     // read now and then and over every doc, so not worth the second Postgres may take to compile it
     await tx.unsafe(`set local jit = off`);
-    const rows = (await tx`
-      with recursive tree(v) as (
-        select d.fields::jsonb from docs d where d.fields is not null
-        union all
-        select e.value from tree t
-        cross join lateral (
-          select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
-          union all
-          select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
-        ) e
-        where jsonb_typeof(t.v) in ('object', 'array')
-      )
-      select distinct v #>> '{}' as name
-      from tree
-      where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'
-    `) as { name: string }[];
+    const rows = (await tx.unsafe(
+      `${valuesIn("docs d where d.fields is not null")}
+       select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
+    )) as { name: string }[];
     return new Set(rows.map((r) => r.name));
   };
 
-  const uploading = new Map<string, { keeper: string; size: number; done: Promise<boolean> }>();
+  const uploading = new Map<string, Promise<boolean>>();
   const sweeping = new Map<string, Promise<void>>();
-  const coming = (keeper: string) => {
-    let n = 0;
-    for (const u of uploading.values()) if (u.keeper === keeper) n += u.size;
-    return n;
-  };
+
+  /** Say a file is kept before its bytes are, so that what somebody keeps at once, on any server, counts towards what
+   * they may keep that nothing holds. Which of theirs are `held` is asked only where all of them come to more than that.
+   * Answers when it was said, and whether for the first time; nothing, where there is no room. */
+  async function claim(
+    name: string,
+    keeper: string,
+    size: number,
+    held?: Set<string>,
+  ): Promise<{ at: number; fresh: boolean } | undefined> {
+    const at = Date.now();
+    const fresh = await store.mutate(async (tx) => {
+      const [had] = (await tx`select unheld from catboat_file where name = ${name}`) as { unheld: unknown }[];
+      if (had) {
+        if (had.unheld != null) await tx`update catboat_file set unheld = ${at} where name = ${name}`;
+        return false;
+      }
+      const [loose] = (await tx`
+        select coalesce(sum(size), 0)::float8 as n from catboat_file
+        where who = ${keeper} and name not in (select jsonb_array_elements_text(${JSON.stringify([...(held ?? [])])}::text::jsonb))
+      `) as { n: number }[];
+      if (loose!.n + size > unheld) return undefined;
+      await tx`insert into catboat_file (name, who, size, at, unheld) values (${name}, ${keeper}, ${size}, ${at}, ${at})`;
+      return true;
+    });
+    if (fresh !== undefined) return { at, fresh };
+    return held ? undefined : claim(name, keeper, size, await readPg(heldIn));
+  }
 
   const neededIn = async (tx: TransactionSQL, name: string, now: number) => {
     const rows = (await tx`select unheld from catboat_file where name = ${name}`) as {
@@ -213,6 +224,8 @@ export function postgresFiles(
         await store.mutate(async (tx) => {
           await tx`delete from catboat_sweeping where name = ${name}`;
         });
+      } catch (e) {
+        console.error(`sweeping ${name} failed, to be tried again:`, e);
       } finally {
         sweeping.delete(name);
         sweptDone();
@@ -262,54 +275,31 @@ export function postgresFiles(
       }
       const active = uploading.get(name);
       if (active) {
-        if (await active.done) break;
+        if (await active) break;
         continue;
       }
-      const quota = await readPg(async (tx) => {
-        const exists = ((await tx`select 1 from catboat_file where name = ${name}`) as unknown[]).length > 0;
-        if (exists) return { fresh: false, over: false };
-        const [sumRow] =
-          (await tx`select coalesce(sum(size), 0)::bigint as n from catboat_file where who = ${keeper}`) as {
-            n: string | number;
-          }[];
-        const total = Number(sumRow!.n);
-        const more = coming(keeper) + bytes.length;
-        if (total + more <= unheld) return { fresh: true, over: false };
-        const holding = await heldIn(tx);
-        const ownFiles = (await tx`select name, size from catboat_file where who = ${keeper}`) as {
-          name: string;
-          size: string | number;
-        }[];
-        const looseBytes = ownFiles.reduce((n, f) => (holding.has(f.name) ? n : n + Number(f.size)), 0);
-        return { fresh: true, over: looseBytes + more > unheld };
-      });
-      if (quota.over)
-        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
-      let finish!: (ok: boolean) => void;
-      const done = new Promise<boolean>((resolve) => (finish = resolve));
-      uploading.set(name, { keeper, size: quota.fresh ? bytes.length : 0, done });
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      uploading.set(name, promise);
       let ok = false;
       try {
-        // asked anew each time: a Bun file that has been seen says it is there after it has gone
-        const keepBytes = async () => {
+        const claimed = await claim(name, keeper, bytes.length);
+        if (!claimed)
+          return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
+        try {
+          // said to be kept, they are left by a sweep on another server, or put back by it
           const keptFile = blobStore.file(key);
           if (!(await keptFile.exists())) await keptFile.write(bytes, { type: Bun.file(key).type });
-        };
-        await keepBytes();
-        const now = Date.now();
-        await store.mutate(async (tx) => {
-          await tx`
-            insert into catboat_file (name, who, size, at, unheld)
-            values (${name}, ${keeper}, ${bytes.length}, ${now}, ${now})
-            on conflict (name) do update set unheld = ${now} where catboat_file.unheld is not null
-          `;
-        });
-        // another server may have swept them away before that was said; now it is, a sweep leaves them or puts them back
-        await keepBytes();
+        } catch (e) {
+          if (claimed.fresh)
+            await store.mutate(async (tx) => {
+              await tx`delete from catboat_file where name = ${name} and unheld = ${claimed.at}`;
+            });
+          throw e;
+        }
         ok = true;
       } finally {
         uploading.delete(name);
-        finish(ok);
+        resolve(ok);
       }
       break;
     }
@@ -428,7 +418,6 @@ export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {})
     sweep,
     serve(s: Catboat, store: PostgresDocStore) {
       attached = { s, store };
-      const qSchema = qi(store.schema);
 
       store.recorded(async (me, w, tx) => {
         if (w.doc === "undo" && w.kind === "the-undo") return;
@@ -445,15 +434,11 @@ export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {})
             `;
           };
         }
-        const view = viewOf(w.doc);
-        const fetchKeys = async () =>
-          (await tx.unsafe(
-            `select to_jsonb(key)::text as k from ${qSchema}.${qi(view)} where who::text = $1 and doc = $2 and kind = $3`,
-            [whoStr, w.doc, w.kind],
-          )) as { k: string }[];
-        const before = new Set((await fetchKeys()).map((r) => r.k));
+        const keys = async () =>
+          (await allKeysPg(tx, store.schema, viewOf(w.doc), me, w.doc, w.kind)).map((k) => JSON.stringify(k));
+        const before = new Set(await keys());
         return async () => {
-          const added = (await fetchKeys()).map((r) => r.k).filter((k) => !before.has(k));
+          const added = (await keys()).filter((k) => !before.has(k));
           const unique = [...new Set(added)];
           const found = unique.length === 1 ? unique[0]! : null;
           await tx`
@@ -518,7 +503,8 @@ class RollbackSentinel extends Error {}
 const ROLLBACK_PROBE = new RollbackSentinel();
 
 const whoKey = (me: Who) => String(both(me)[0]);
-const parseFields = (raw: string | null) => JSON.parse(raw ?? "{}") as Record<string, unknown>;
+const parseFields = (raw: string | null) => (JSON.parse(raw ?? "{}") ?? {}) as Record<string, unknown>;
+
 const jsonKeysOf = (key: string | number): [string, string] => {
   const [n, s] = both(key);
   return [JSON.stringify(n), JSON.stringify(s)];
@@ -636,15 +622,14 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
 
   const dropIds = (ids: number[]) => {
     if (!ids.length) return;
-    const cleanup = () => {
-      if (pgPendingDrops.get(s) === drop) pgPendingDrops.delete(s);
-    };
-    const drop: Promise<void> = store
-      .mutate(async (tx) => {
-        await tx`delete from catboat_undo where id = any(${ids}::int[])`;
-      })
-      .then(cleanup, cleanup);
-    pgPendingDrops.set(s, drop);
+    const drop = store.mutate(async (tx) => {
+      await tx`delete from catboat_undo where id = any(${ids}::int[])`;
+    });
+    // with those still being dropped, so whoever waits waits for them all
+    pgPendingDrops.set(
+      s,
+      Promise.allSettled([pgPendingDrops.get(s), drop]).then(() => undefined),
+    );
   };
 
   s.onStop(async () => {
@@ -805,11 +790,8 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
         dropIds(entryId != null ? [...staleIds, entryId] : staleIds);
         throw new No(`that can't be ${verb} any more`, { cause: e });
       }
-      if (!isPgAppRefusal(e)) {
-        dropIds(entryId != null ? [...staleIds, entryId] : staleIds);
-        throw e;
-      }
-      dropIds(staleIds);
+      const spent = entryId != null && !isPgAppRefusal(e) && !isPassing(e);
+      dropIds(spent ? [...staleIds, entryId!] : staleIds);
       throw e;
     }
   };

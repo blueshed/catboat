@@ -1395,7 +1395,7 @@ pgTest(
       const badTrialId = (badTrialDraft.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
       const badTrialRes = await waitTested(badTrialId);
       expect(badTrialRes.fails).toBe(1);
-      expect(badTrialRes.tested).toContain("non-superuser role");
+      expect(badTrialRes.tested).toContain("a role with no rights but its own");
 
       // 5. A `NOINHERIT` trial role that is a `MEMBER` of a live table's distinct owner role (not the connecting user)
       // is refused by `verifyTrialSql`, as is a trial role granted `CREATE` on the live schema!
@@ -1430,7 +1430,7 @@ pgTest(
         const memDraftId = (memDraft.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
         const memRes = await waitTested(memDraftId);
         expect(memRes.fails).toBe(1);
-        expect(memRes.tested).toContain("non-superuser role");
+        expect(memRes.tested).toContain("a role with no rights but its own");
 
         // Revoke owner membership, then grant `CREATE` on the live schema -> still refused!
         await sql.unsafe(`revoke "${ownerRole}" from "${memberTrial.role}"`);
@@ -1446,7 +1446,7 @@ pgTest(
         const createDraftId = (createDraft.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
         const createRes = await waitTested(createDraftId);
         expect(createRes.fails).toBe(1);
-        expect(createRes.tested).toContain("non-superuser role");
+        expect(createRes.tested).toContain("a role with no rights but its own");
 
         // Revoke `CREATE`, grant `USAGE` + column-level `SELECT (label)` only -> still refused!
         await sql.unsafe(`revoke create on schema "${schema}" from "${memberTrial.role}"`);
@@ -1463,7 +1463,7 @@ pgTest(
         const colDraftId = (colDraft.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
         const colRes = await waitTested(colDraftId);
         expect(colRes.fails).toBe(1);
-        expect(colRes.tested).toContain("non-superuser role");
+        expect(colRes.tested).toContain("a role with no rights but its own");
       } finally {
         await repMem?.stop();
         const liveRows = (await sql`select current_user as u`) as { u: string }[];

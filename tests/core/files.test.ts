@@ -462,18 +462,33 @@ test("lists upgrade refuses unkept item files without silently discarding them, 
   rmSync(file, { force: true });
 });
 
-test("a sweep that fails is said, and the server goes on: tried again in an hour (review 021)", async () => {
+test("a file that can't be swept is said, and tried again in an hour: the others are swept (review 021)", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
-  const name = `file:${"1".repeat(64)}.png`;
-  db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [name]);
+  const [name, other] = ["1", "2"].map((n) => `file:${n.repeat(64)}.png`) as [string, string];
+  for (const n of [name, other]) db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [n]);
   const dropped = () => Promise.reject(new Error("the bucket dropped it"));
-  files(catboat(db), { file: () => ({ exists: dropped, write: dropped, stream: dropped, delete: dropped }) } as never, {
-    after: 0,
-  });
-  await until(() => error.mock.calls.length !== 0);
-  expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
-  error.mockRestore();
+  const store = {
+    file: (key: string) =>
+      other.endsWith(key)
+        ? { exists: () => Promise.resolve(false) }
+        : { exists: dropped, write: dropped, stream: dropped, delete: dropped },
+  };
+  files(catboat(db), store as never, { after: 0 });
+  await until(() => !db.query(`select 1 from catboat_file where name = ?`).get(other));
+  expect(error).toHaveBeenCalledWith(`sweeping ${name} failed, to be tried again:`, expect.any(Error));
+  expect(db.query(`select 1 from catboat_file where name = ?`).get(name)).not.toBeNull();
   db.run(`delete from catboat_file where name = ?`, [name]);
+
+  // and where the store itself can't be asked which are old, that is said
+  const broken = new Database(":memory:");
+  fileTables(broken);
+  members(broken, "", { root: "foo" });
+  const lost = catboat(broken);
+  broken.run(`alter table catboat_file rename column unheld to lost`);
+  files(lost, store as never, { after: 0 });
+  await until(() => error.mock.calls.length > 1);
+  expect(error).toHaveBeenLastCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
+  error.mockRestore();
 });
 
 // A library: its resources are its members', and those that are `open` are said to `anyone` too

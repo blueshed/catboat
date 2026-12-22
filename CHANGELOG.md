@@ -6,6 +6,32 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **What review 092 left open on PostgreSQL is mended (todos 436–446, fixed; `src/postgres.ts`,
+  `src/postgres-assemblies.ts`, `src/postgres-extras.ts`, `src/postgres-migrate.ts`, `src/assembly-sql.ts`,
+  `src/catboat.ts`, `src/files.ts`, `src/members.pg.rules.sql`, `examples/blank/main.ts`,
+  `examples/assemblies/write.ts`, docs, tests):**
+  - **A trial's role has no rights but its own (436).** `POSTGRES_TRIAL_URL` is refused where its role may make a role or
+    a database, is in another role, or has a right on the live schema or another's. One that worked before may be refused
+    now: `blank.md` says how it is made.
+  - **A trial and a Preview leave nothing behind, and end (437, 442).** A copy whose page has gone is taken away, one that
+    can't be dropped doesn't keep the others, what a draft reads has a time limit in Preview and as it is approved, and its
+    scripts are read in a process of their own.
+  - **What PostgreSQL says for itself isn't told (439, 440).** A mistake in a function, or a check with no name of its own,
+    is "that couldn't be written"; Preview and approval keep a row's value out of an error, as a trial does.
+  - **A draft that says `link`, `auditors` or `trail` without a column catboat asks for fails its trial (443)**, as on
+    SQLite. It passed.
+  - **What a member keeps at once is counted, on every server (438)**, and a file that couldn't be written leaves no row
+    (444). Files need a pool of two connections or more, and one of one is refused in words (441).
+  - **An undo stopped by a deadlock or a lost connection can be taken again (444).** Its step was spent.
+  - **A doc that can't be read is told so at its page, on both stores (443).** The page waited for it. Where the database
+    was lost as it asked, the page is closed and comes back.
+  - **A file that can't be deleted doesn't keep a sweep from the rest, on both stores (444).**
+  - **A move from SQLite keeps what it can and says what it can't (445).** Whole numbers past 2^53 keep their digits, `'0'`
+    and `'false'` in a boolean column are false, and SQLite's own JSON is read as JSON. A NUL character is taken out, and
+    said; a value its column can't hold stops the move, which leaves nothing. `bun run blank:to-postgres` takes the
+    database's address from `DATABASE_URL`, not as an argument, which any program on the machine could read.
+  - **Who may do what among members is one test on both stores (446, `tests/core/both-stores.test.ts`)**, and
+    `{ replace: true }` is taken on PostgreSQL as it is on SQLite.
 - **An assembly's trial on PostgreSQL no longer runs out of its time on a small server (review 093, finding 7;
   `src/postgres-assemblies.ts`, `src/postgres-extras.ts`):** PostgreSQL compiles a query it takes for a long one, and one
   over every doc of a store just copied looks long: it spent a second compiling what then ran in under a millisecond.
@@ -553,7 +579,7 @@ credentials`; watch goes on telling, and the door answers once) and its args, as
     finds, and one with a missing or another `LINK_KEY` stops, as on SQLite (findings 9, 10, 20).
   - Two servers could sweep a file at once, or lose one kept again as it was swept: one sweeps at a time, and an upload
     looks again once it is said (finding 6). An undo that doesn't say its step does nothing (finding 7).
-  - Still open: todos 435–446. Todo 323 is 434 now.
+  - Made todos: 435–446. Todo 323 is 434 now.
 
 - **PostgreSQL store adapter, Blank on PostgreSQL, S3/R2 file wiring, and SQLite-to-PostgreSQL migrator (`src/postgres*.ts`, `src/*.pg*.sql`, `examples/blank/`, `examples/assemblies/write.ts`, `.claude/skills/`, `.github/workflows/verify.yml`, `docs/{spec,store-contract,create}.md`, todos 304, 434):**
   Added `catboat/postgres` on Bun's built-in `Bun.SQL` with zero runtime dependencies, lifting `catboat()`, `sign-in()`,
