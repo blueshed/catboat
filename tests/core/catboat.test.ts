@@ -478,17 +478,18 @@ test("a document closed is told no more", async () => {
 });
 
 test("a link replaced while a message to the door is on its way opens nothing when it comes", async () => {
-  const { at, page } = start();
+  const { s, at, page } = start();
   const peter = await page("foo");
   peter.send({ open: "members" });
   await peter.next();
   const link = await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const whose = spyOn(s, "whoAsync");
   let send!: (text: string) => void;
   const body = new ReadableStream<Uint8Array>({
     start: (c) => void (send = (text) => (c.enqueue(new TextEncoder().encode(text)), c.close())),
   });
   const asked = fetch(at + link.fields!.path, { method: "POST", body, duplex: "half" } as RequestInit);
-  await Bun.sleep(10);
+  await until(() => whose.mock.calls.length, "the door, asked whose link it is");
   await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
   send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
   expect((await asked).status).toBe(404);

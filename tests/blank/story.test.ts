@@ -14,7 +14,7 @@ import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
 import { blank, defaultDir, defaultStore } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
-import { browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
+import { approve, browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -189,7 +189,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   ).toBe("approving is a person's");
 
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  part($("#assemblies > an-assembly"), "approve").click();
+  await approve();
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
@@ -221,7 +221,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
   // is loaded again to run it, once, and runs none of it first (todo 224)
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  part($("#assemblies > an-assembly"), "approve").click();
+  await approve();
   await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, "aisles, approved");
   expect([reload.mock.calls.length, customElements.get("an-aisle")]).toEqual([1, undefined]);
   reload.mockRestore();
@@ -275,7 +275,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   const approved = async (told: string, what: string) => {
     expect(await tried(told)).toStartWith("It runs on a copy of the store");
     const reload = spyOn(location, "reload").mockImplementation(() => {});
-    part($("#assemblies > an-assembly"), "approve").click();
+    await approve();
     await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, what);
     reload.mockRestore();
     await again();
@@ -297,7 +297,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(await tried(await tasks(door))).toStartWith(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits. Its doc views",
   );
-  part($("#assemblies > an-assembly"), "approve").click();
+  await approve();
   await until(() => !$("#assemblies > an-assembly"), "tasks, approved");
   // tasks say their own docs: lists' SQL is not touched
   const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];

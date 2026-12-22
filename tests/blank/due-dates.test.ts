@@ -9,7 +9,7 @@ import { callTool } from "../../examples/assemblies/as-code.ts";
 import { dueDates, write as dates } from "../../examples/assemblies/due-dates.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
+import { approve, browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-dates-${process.pid}`;
 let { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -53,8 +53,7 @@ afterAll(async () => {
 test("CB-02: try dates privately, then adopt and use them from Lists and MCP", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket");
   expect(await tried(await write(door))).toStartWith("It runs");
-  const approve = () => part($("#assemblies > an-assembly"), "approve").click();
-  approve();
+  await approve();
   await until(() => $("#new-list"), "Lists");
   type($<HTMLInputElement>("#new-list"), "Shopping");
   await until(() => $("#lists > a-list"), "Shopping");
@@ -97,7 +96,7 @@ test("CB-02: try dates privately, then adopt and use them from Lists and MCP", a
   expect(await agent("list_docs", {})).not.toContain('"due"');
   expect($("#list > an-item").shadowRoot!.querySelector('[part="due"]')).toBeNull();
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  approve();
+  await approve();
   await until(() => reload.mock.calls.length, "reload");
   reload.mockRestore();
   await again();

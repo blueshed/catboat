@@ -249,7 +249,7 @@ test("a fetch says when what it feeds was last set, and is run at once by Run no
   // kept to a schedule, it waits for it
   say({ unit: "schedule", when: "0 9 * * 1" });
   save();
-  await until(() => cell("sources/rate")!.json.includes("0 9"), "on a schedule");
+  await until(() => cell("sources/rate")!.json.includes("0 9") && !turned(), "on a schedule, and turned back");
   await Bun.sleep(20);
   expect(net.asked.length).toBe(1);
   const pressed = $('[aria-label="Run sources/rate now"]');

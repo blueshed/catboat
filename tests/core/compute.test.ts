@@ -585,12 +585,12 @@ test("a member's sources run from when the server starts, with no page open, and
   await until(() => cells(s, 1)["sources/morning"] === 'kind is "cron", "bag", "fetch", "doc" or "post"');
   add(s, 2, { name: "sources/tick", json: JSON.stringify({ kind: "cron", every: 1000, into: "~/now" }) });
   add(s, 2, { name: "sources/seen", json: JSON.stringify({ kind: "bag", from: "~/now", into: "~/seen", keep: 2 }) });
-  await until(() => cells(s, 2).seen);
+  await until(() => cells(s, 2).seen?.length);
   expect([cells(s, 2).now, cells(s, 2).seen]).toEqual(["2026-12-21T09:00:00.000Z", ["2026-12-21T09:00:00.000Z"]]);
   for (const name of ["sources/tick", "sources/seen", "now", "seen"]) edit(s, 2, name, null);
-  await Bun.sleep(20);
-  expect(cells(s, 2)).toEqual({});
+  await until(() => !Object.keys(cells(s, 2)).length);
   await s.drain();
+  expect(cells(s, 2)).toEqual({});
 });
 
 test("a formula the app's own SQL makes unreadable says why on it, and writes go on", async () => {
@@ -745,9 +745,7 @@ test("a fetch started again waits on its own last set, and fetches at once where
   };
   const restart = async () => {
     for (const stop of stops.splice(0)) await stop();
-    const { s } = start(db, { net });
-    await Bun.sleep(30);
-    return s;
+    return start(db, { net }).s;
   };
   const hourly = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 3_600_000, into: "~/rate" });
   let s = start(db, { net }).s;
@@ -755,11 +753,13 @@ test("a fetch started again waits on its own last set, and fetches at once where
   await until(() => cells(s, 1).rate === 1);
   // started again with its cell as it set it: nothing is fetched until the hour is up
   s = await restart();
+  await Bun.sleep(30);
   expect([asked, cells(s, 1).rate]).toEqual([1, 1]);
   // set by hand since: started again, it fetches at once
   edit(s, 1, "rate", { json: "5" });
   s = await restart();
-  expect([asked, cells(s, 1).rate]).toEqual([2, 2]);
+  await until(() => cells(s, 1).rate === 2);
+  expect(asked).toBe(2);
   // what it set is forgotten as its entry changes, or goes
   const set = () => db.query(`select source from catboat_source_set`).all();
   expect(set()).toEqual([{ source: "rate" }]);
@@ -835,7 +835,7 @@ test("a post its service refused is asked again once its credential is changed; 
   // asked only how an address answers it, or another credential given, it is let be
   credential("a", { check: "https://a.example/" });
   credential(null, { name: "b", host: "a.example", header: "X-Key", value: "other" });
-  await Bun.sleep(20);
+  await until(() => took.length === 2);
   tick(60_000);
   await Bun.sleep(20);
   expect(took).toEqual(["wrong", "wrong"]); // its post, and the check
@@ -1044,16 +1044,13 @@ test("a post run again while it is out, its from changed since, says its answer 
   edit(s, 1, "sources/p", { run: true });
   await Bun.sleep(20);
   out[0]!.answer(Response.json("south"));
-  await until(() => cells(s, 1).answer === "south");
-  await Bun.sleep(30);
-  const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
+  const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields;
+  await until(() => answer()?.json === '"south"' && answer().trouble);
   expect(answer()).toMatchObject({ json: '"south"', trouble: "sources/p: asked, and not answered yet" });
   tick(60_000);
   await until(() => out.length === 2);
   out[1]!.answer(Response.json("dry"));
-  await until(() => cells(s, 1).answer === "dry");
-  await Bun.sleep(20);
-  expect(answer().trouble).toBeNull();
+  await until(() => cells(s, 1).answer === "dry" && answer().trouble === null);
 });
 
 test("sources past the most a member runs that feed one cell say so once, not in turn for ever", async () => {

@@ -638,7 +638,7 @@ test("one is removed from its back once the dialog asks, and kept if not; one as
   const said = () => $("removing").querySelector("p")!.textContent;
   expect(said()).toBe("A formula that names it will say why, until it is there again.");
   me.set("~/sources/hourly", { kind: "cron", every: 3_600_000, into: "~/hour" });
-  await until(() => button("Edit sources/hourly"), "the source");
+  await until(() => button("Edit sources/hourly") && has("hour"), "the source, and the cell it sets");
   button("Edit sources/hourly").click();
   $("remove-this").click();
   expect(said()).toBe("The cell it sets keeps what it was last set to, and is set no more.");

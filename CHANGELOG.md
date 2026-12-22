@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Tests wait for the thing itself where a fixed wait, or another's word for it, stood in (`tests/dom.ts`,
+  `tests/until.ts`, `tests/blank/`, `tests/core/`):** Approve was clicked once the door said an assembly had been
+  tried, which may be before the page has heard and offers it; the click then did nothing, and the test failed on GitHub.
+  Others, of compute, cells, the door, presence and Preview, leaned on a few milliseconds being enough. They were found
+  by running every test with its fixed waits cut to nothing, and with what a page hears 80 ms late.
 - **What review 092 left open on PostgreSQL is mended (todos 436–446, fixed; `src/postgres.ts`,
   `src/postgres-assemblies.ts`, `src/postgres-extras.ts`, `src/postgres-migrate.ts`, `src/assembly-sql.ts`,
   `src/catboat.ts`, `src/files.ts`, `src/members.pg.rules.sql`, `examples/blank/main.ts`,

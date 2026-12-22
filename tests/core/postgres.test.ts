@@ -449,12 +449,12 @@ test.if(!!PG_URL)(
         await Promise.all([wsA.next(), wsB.next()]);
 
         // Multi-instance presence: both Ann (on A) and Bob (on B) are present in Postgres.
-        await Bun.sleep(60);
-        const membersNow = await sB.readAsync(2, "members");
-        const annM = membersNow.find((t) => t.key === 1)!;
-        const bobM = membersNow.find((t) => t.key === 2)!;
-        expect((annM.fields as { present: number | null }).present).toBe(1);
-        expect((bobM.fields as { present: number | null }).present).toBe(1);
+        const present = async (s: { readAsync: typeof sB.readAsync }, me: number) =>
+          (await s.readAsync(me, "members"))
+            .filter((t) => t.fields!.present)
+            .map((t) => Number(t.key))
+            .toSorted((a, b) => a - b);
+        await until(async () => (await present(sB, 2)).join() === "1,2", "both here");
 
         // Write on Server A -> Server B receives NOTIFY and pushes live delta to Bob!
         wsA.send({ doc: "list/1", kind: "an-item", fields: { text: "From A" }, mark: 10 });
@@ -493,10 +493,7 @@ test.if(!!PG_URL)(
         // Closing Bob on B removes Bob's presence without clobbering Ann's presence on A!
         wsB.ws.close();
         await wsB.closed;
-        await Bun.sleep(60);
-        const membersAfter = await appA.s.readAsync(1, "members");
-        expect((membersAfter.find((t) => t.key === 1)!.fields as { present: number | null }).present).toBe(1);
-        expect((membersAfter.find((t) => t.key === 2)!.fields as { present: number | null }).present).toBeNull();
+        await until(async () => (await present(appA.s, 1)).join() === "1", "Bob gone, and Ann here");
 
         wsA.ws.close();
         await wsA.closed;

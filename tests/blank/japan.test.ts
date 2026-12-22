@@ -7,7 +7,7 @@ import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/japan.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, sockets, until } from "../dom.ts";
+import { approve, browser, enter, leave, sockets, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-japan-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -53,13 +53,8 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
     ),
   });
 
-  await until(
-    () =>
-      $("#assemblies > an-assembly") && !part<HTMLButtonElement>($("#assemblies > an-assembly"), "approve").disabled,
-    "assembly tested and ready to approve",
-  );
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  part($("#assemblies > an-assembly"), "approve").click();
+  await approve();
   await until(() => $("#list")?.children.length === 3, "three Japan decks rendered");
   location.hash = "#/deck/1";
   await until(() => $(`#here > the-deck[key="1"]`), "Kyoto deck opened");

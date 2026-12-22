@@ -220,6 +220,13 @@ const canImplicitSubmit = (form: HTMLFormElement) => {
   return textInputs.length <= 1;
 };
 
+/** Approve the assembly waiting, as a person does: once the page offers it, a moment after the server has tried it. */
+export async function approve() {
+  const button = () => part<HTMLButtonElement>(document.querySelector("#assemblies > an-assembly"), "approve");
+  await until(() => document.querySelector("#assemblies > an-assembly") && !button().disabled, "Approve, offered");
+  button().click();
+}
+
 /** Type into a field and press a key (`composing`: while a word is still being composed, as an IME does). When
  * pressing Enter (not composing) inside a `<form>` that qualifies for native implicit submission, emulates browser
  * implicit form submission (respecting `required` / constraint validation). */

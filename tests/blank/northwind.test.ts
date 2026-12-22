@@ -12,7 +12,7 @@ import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/northwind.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, sockets, until } from "../dom.ts";
+import { approve, browser, enter, leave, part, sockets, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-blank-northwind-${process.pid}`;
 const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
@@ -74,13 +74,8 @@ test("Northwind is written through the door in one call, its scripts importing f
 });
 
 test("approved, the page is Northwind's: the orders, and an order opened beside them, each live", async () => {
-  await until(
-    () =>
-      $("#assemblies > an-assembly") && !part<HTMLButtonElement>($("#assemblies > an-assembly"), "approve").disabled,
-    "the assembly",
-  );
   const reload = spyOn(location, "reload").mockImplementation(() => {});
-  part($("#assemblies > an-assembly"), "approve").click();
+  await approve();
   await until(() => $("#list")?.children.length === 830, "the orders");
   // the first member is the VP, at the top of the tree; who's in is Northwind's own, in its nav
   expect(db.query(`select name from member where id = 1`).get()).toEqual({ name: "Andrew Fuller" });

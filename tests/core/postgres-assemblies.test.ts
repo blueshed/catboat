@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { SQL } from "bun";
@@ -1020,8 +1020,9 @@ pgTest(
       });
       try {
         ws.send({ try: expId, open: "code" });
+        const { expiresAt } = await ws.next((m) => m.try === expId && m.expiresAt != null);
         await ws.next((m) => m.try === expId && m.doc === "code" && m.opened === 1);
-        await Bun.sleep(90);
+        await until(() => Date.now() > Number(expiresAt), "its end");
         ws.send({ try: expId, open: "members" });
         const exp1 = await ws.next((m) => m.try === expId && m.expired === 1);
         expect(String(exp1.no)).toContain("This preview ended");
@@ -1123,6 +1124,7 @@ pgTest(
       const sql4 = new SQL(POSTGRES_URL!);
       const closedTrialSql = new SQL(POSTGRES_URL!);
       await closedTrialSql.close();
+      const failed = spyOn(console, "error").mockImplementation(() => {});
       const s4 = await blankPostgres(sql4, dummyPage, {
         port: 0,
         schema: schema3,
@@ -1133,7 +1135,9 @@ pgTest(
         instance: "blank-err",
       });
       await sql4.close();
-      await Bun.sleep(40);
+      for (const what of ["trying an assembly", "looking for a draft", "sweeping orphaned trial schemas"])
+        await until(() => failed.mock.calls.some(([said]) => String(said).startsWith(what)), `${what}, failed`);
+      failed.mockRestore();
       await s4.stop();
       await dropSchema(sql, schema3);
 
