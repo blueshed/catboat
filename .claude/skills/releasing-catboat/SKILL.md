@@ -47,12 +47,12 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 
 - `CHANGELOG.md`: a heading `## [<n>] - <date>` under `## [Unreleased]`, so the lines below it are the version's,
   and `## [Unreleased]` is left empty.
-- `todo.jsonl`: sweep any `fixed` todos into `docs/archive/todo-closed.jsonl` (per CLAUDE.md's continuous-numbering
-  rule), and run `bun run phases` if any `open` todo changed.
+- The first of a new minor (0.6.0): the versions before it move from `CHANGELOG.md` to `docs/archive/changelog-<minor>.md`,
+  and its opening lines link that.
 - `package.json`: `"version": "<n>"`.
 - `docs/create.md`: every `v<old>` becomes `v<n>` (three: the pin `catboat#v<n>`, and the checklist's tag and pin).
 - `bun run verify` passes.
-- Commit those four files: `<n>: <what it brings, short>`, and nothing more. Tag it annotated, as the others are:
+- Commit those files: `<n>: <what it brings, short>`, and nothing more. Tag it annotated, as the others are:
   `git tag -a v<n> -m "<n>"`.
 
 ## 2. Pushed

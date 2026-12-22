@@ -19,4 +19,6 @@ test("the picture's phases are the spec's own, each loop's in order, and every t
   expect(said.size).toBe([...loops.flatMap((l) => l.boxes), ...beside].flatMap((b) => b.slugs).length);
   const todos = (await Bun.file(new URL("../../todo.jsonl", import.meta.url)).text()).split("\n").filter(Boolean);
   expect(todos.map((l) => JSON.parse(l).phase).filter((p: string) => !said.has(p))).toEqual([]);
+  // one done is in docs/archive/todo-closed.jsonl
+  expect(todos.map((l) => JSON.parse(l)).filter((t: { status: string }) => t.status !== "open")).toEqual([]);
 });

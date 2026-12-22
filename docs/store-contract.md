@@ -106,4 +106,4 @@ Blank's architecture ports to Postgres; existing SQLite-dialect SQL (`json_group
 ## Related notes
 
 - Semantic element guidance stays in `.claude/skills/catboat/reference/elements.md`.
-- Transform patterns deferred for `todo 294` (JSON Patch writes and backend-independent element adapters) are recorded in `docs/deferred.md` Addendum Q.
+- Four ways of moving things that were weighed before JSON Patch writes were built are in `docs/archive/deferred-closed.md`, Q.

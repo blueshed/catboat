@@ -60,7 +60,7 @@ What an organisation adds sits beneath the same `SignIn` modules without changin
 - **Fresh sign-in and freezing live assemblies:** require recent authentication (for example within 10 minutes) before
   approving an assembly, managing members, or issuing an agent key; approval still names the exact version seen.
   Support a deployment toggle to freeze live assembly approvals altogether
-  ([trials and previews have limits](deferred.md#g-assemblies-and-the-code-a-store-keeps-todos-44-46-52-60-71-82-105-106)).
+  ([trials and previews have limits](deferred.md#g-assemblies-and-the-code-a-store-keeps)).
 - **Agents:** issue revocable, expiring keys shown once in the `Authorization` header (keep a row in the store naming the
   agent for `asks`, while the key hash lives in the sign-in file). Deployments can disable or scope agents; agents cannot
   sign in as a person, manage members, or approve assemblies. `WRITER_TOKEN` and `/mcp/<link>` remain for link-mode

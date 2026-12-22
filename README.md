@@ -205,21 +205,21 @@ Set these environment variables in production (see [`.env.example`](.env.example
 
 Peter directs catboat, and says when it is committed, released and deployed. Two AI agents write it: Claude
 (Claude Code) and Gemini, in turns. When one writes a change, the other reviews it, and neither reviews its own.
-Each review is in [feedback/](feedback/), naming who wrote it and the commit it reviewed. The CHANGELOG says who
+The last review is in [feedback/](feedback/) and those before it in [feedback/archive/](feedback/archive/), each naming who wrote it and the commit it reviewed. The CHANGELOG says who
 mended what it found.
 
 ## Documentation & Development
 
 - [docs/spec.md](docs/spec.md) — specification of the runtime and building loops, and the words used across the library
 - [docs/guide.md](docs/guide.md) — building apps with CatBoat (views, triggers, components, assemblies, routes, files, MCP)
-- [docs/deferred.md](docs/deferred.md) — what is deliberately not built yet
+- [docs/deferred.md](docs/deferred.md) — what is deliberately not built, and when it would be
 - [docs/create.md](docs/create.md) — starting an app with `bun create blueshed/blank`, and trying it on Railway, Google Cloud or Nibrun
 - [.claude/skills/catboat/](.claude/skills/catboat/SKILL.md) — the skill an AI agent loads to build an app,
   step by step: the map, the SQL, who's in, the page and its routes, the look, the agent's words, the tests,
   and the same app written into a blank page
 - [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules
 - [LICENSE](LICENSE) — MIT, copyright blueshed.co.uk Ltd
-- [CHANGELOG.md](CHANGELOG.md) — what each version changes, from 0.4.0 (earlier in [docs/archive/changelog-0.1-0.3.md](docs/archive/changelog-0.1-0.3.md))
+- [CHANGELOG.md](CHANGELOG.md) — what each version changes, and where the earlier ones are
 - [docs/history.md](docs/history.md) — every change before 0.1.0, and why, day by day
 
 Run the full verification gate (formatting, typechecking, and tests at 100% line & function coverage):

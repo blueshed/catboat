@@ -1,85 +1,12 @@
-# Deferred: parameterized queries
+# Deferred
 
-Written down while `src/` is small, and not built until a real app hits it.
+What catboat deliberately doesn't do: a limit kept, or an idea not built until an app needs it. None of it is a todo.
 
-## 1. What `doc_` views already cover
+Each entry has a letter, and the number of the todo it was, where it was one. Neither is used again; the next letter is Y.
+Each ends with **When**, what would make it worth doing. When that happens, it becomes a todo. Built, no longer so, or
+decided against, it moves to [the archive](archive/deferred-closed.md) in the same commit, so what is here is so now.
 
-`catboat` asks one thing of an app: a SQLite view `doc_<name> (who, doc, kind, key, fields)` for
-each kind of doc, queried one person and one doc at a time (`where who = ? and doc = ?`). That
-already covers two kinds of filtered reads with no new concept:
-
-- **Named buckets:** `orders/open`, `orders/today`, `kitchen` — fixed `where` clauses inside the
-  SQL view.
-- **Resource-addressed docs:** `order/12`, `table/4`, `list/1` — the `doc` string _is_
-  the parameter, because the SQL view can enumerate every finite resource that exists.
-
-Two deferred todos sit right at this edge: 14, revisited as §A says, and 26, as §4 says.
-
-- **Todo 14 (`examples/lists/lists.sql`):** `doc = 'list/' || id` can't always be pushed into an
-  index on `id` (expression indexes help for child tables; keeping it inside the SQL view matches
-  `docs/spec.md`'s rule).
-- **Todo 26 (`src/catboat.ts`):** the open list is named after `#`, which the server
-  never sees. Moving it into the URL path (`/list/1`, `/order/12`) lets `s.page()` fill it on the
-  server too.
-
-## 2. Where a SQL view hits its wall
-
-**Arbitrary query parameters** — free-text search (`?q=oat`), date ranges
-(`?from=2026-12-01&to=2026-12-08`), sorting, or pagination (`?limit=20&offset=40`).
-
-A SQL view has to produce every valid `doc` value before `where doc = ?` filters it. It can
-enumerate every `order/12` in the table; it cannot enumerate every possible `(q, from, to)` tuple.
-
-## 3. Three shapes, when an app actually needs it
-
-1. **Keep `catboat` for named live docs; serve ad-hoc reads beside it.**
-   A plain `Bun.serve` route (`GET /search?q=…`, gated by `s.who(req.cookies.get("link"))`) runs a
-   parameterized SQLite query and returns JSON or HTML.
-   - **Pro:** zero growth in `src/`; one-off searches and reports don't add live diff cost to
-     `heard` (todo 12).
-   - **Con:** not live over the WebSocket, and not automatically exposed through `mcp.ts`.
-
-2. **Keep the viewer's filter in SQL.**
-   A `filter` row per `who` (e.g. `q = 'oat'`), written like any other thing; a `search` doc joins
-   against `who`'s filter row (`where name like '%' || f.q || '%'`).
-   - **Pro:** pure `catboat`, zero changes to `src/`, live updates and SSR included.
-   - **Con:** shared across a viewer's open tabs unless scoped per tab, and every write re-evaluates
-     the search while it's open.
-
-3. **Parameterized doc queries.**
-   Allow named parameterized queries alongside `doc_` SQL views, keyed by `(who, doc, params)` —
-   e.g. `open(me, "orders", { status: "open", since })`.
-   - **Pro:** solves arbitrary parameters directly, and pairs naturally with URL-path SSR
-     (todo 26).
-   - **Con:** breaks `docs/spec.md`'s rule (each doc is a `doc_` SQL view, with nothing declared
-     beside it); requires parameter validation, canonical keying in `heard`, and bounds against a
-     client opening many distinct parameterized queries (raising `todo 12` write cost).
-
-## 4. When to revisit
-
-Not yet. `lists`, `cafe` (`menu`, `orders`, `order/<id>`, `order`, `kitchen`, `members`), `northwind`, and `japan` all
-live inside §1. `examples/calendar` (`window/<tab>`, `todo 306`, review 066) now exercises §3.2 in pure SQL with zero
-changes to `src/` over 3,659 seeded events (2025–2028), measured on `:memory:` under Bun 1.4.5: month `2027-01` (with
-neighbouring-month spill-over days `2026-12-28`–`31`) 94 rows in 4.14 ms, month `2028-12` 89 rows in 2.46 ms (10× /
-36,590 events: 21.40 ms, because the overlap predicate bounds `starts < range_end` with no index on `ends`), week
-`2027-01-11` 22 rows in 0.89 ms, agenda page 1 and page 5 (keyset `(starts, id) > (?, ?)`, single metadata subquery
-plus list query) 26 rows in 0.27 ms and 0.23 ms, no-match search 1.33 ms (10×: 10.41 ms), empty member 0.14 ms (10×:
-0.09 ms). An event write takes 0.31 ms with no windows open and 37.98 ms with 20 open `2028-12` month windows (because
-`touched` re-asks every open window). `EXPLAIN QUERY PLAN` on `doc_window` uses `event_calendar_starts_id` without
-scanning `e2`. Revisit §3.3 only when a real story cannot live inside §3.2 (or if `todo 304` needs a canonical query
-shape across SQLite and Postgres).
-
----
-
-# Addendum (9 Dec 2026): what else was weighed against PocketBase
-
-Peter asked what would change the answer to "how is this not PocketBase?". Eight things were named.
-Five are built: the trust network as something an app takes (`catboat/members`), links sealed at
-rest with an end (`catboat/seal`), files (`catboat/files`), migrations (`catboat/forward`), and the
-audit trail (`catboat/trail`, todo 6 — [the guide](guide.md#the-audit-trail)). These are the remaining
-three (§A, §B, §D), written down and not built. Where a todo already says it, the todo is named.
-
-## A. A write's cost that doesn't grow with what's open (todos 12, 14)
+## A. A write's cost that doesn't grow with what's open
 
 - **Which docs a changed row reaches, not which parts its table does (12).** A write asks again each part of a doc's
   view that reads a table it changed (`src/touched.ts`), and asking a view once for many open docs (`joined` and
@@ -87,12 +14,10 @@ three (§A, §B, §D), written down and not built. Where a todo already says it,
   `src/catboat.ts` — answered in 1 to 2 ms with 1,000 people each holding a list open (0.3.1). What isn't built is
   asking only the docs the changed row is in; asking only the changed thing for 1,000 people was measured at 1.6 ms
   (`docs/12/fable-view.md`, in git at `v0.3.14`).
-- **A doc's name split into a name and a key column (14)** is ruled out by `docs/spec.md`'s rule (§1 says what it
-  would mend).
 
 **When:** an app with more than a few hundred pages open at once, or a doc that many share.
 
-## B. May I, asked beforehand (todos 2, 10, 50)
+## B. May I, asked beforehand
 
 A refusal is a trigger's, in words, so a page learns it by trying, and an agent by guessing. The
 apps answer it one field at a time (`mine`, `yours`), which the stylesheet reads.
@@ -120,48 +45,9 @@ Whoever chooses between this and PocketBase weighs that against a single binary 
 Not weighed: an admin screen, or a REST API for each table. Those would make it a smaller
 PocketBase. The store is one file, and SQLite's own tools read it (its links apart, when sealed).
 
-**When:** somebody other than Peter is to build on it.
+**When:** somebody other than its author is to build on it.
 
----
-
-# Addendum (12 Dec 2026): external side effects and background work (todo 25)
-
-A write in catboat is local and synchronous: SQLite triggers never call out over the network, and
-an assembly in `blank` intentionally carries no server-side scripts.
-
-What comes in is compute's to fetch (`src/sources.ts`): a member's fetch source asks an address the server reaches
-for them, every so often or at a schedule, and puts what it answers in a cell. A credential it names
-(`src/credentials.ts`) is given at the member's own page, sealed as sign-in tokens are (encrypted with `LINK_KEY`,
-kept as given without it), and sent to the host it was given for alone, over https; it is never said again, to a
-page, a cell or an agent. A fetch reaches only a public address, never the server's own or its network's, follows no
-redirect, and says what went wrong by its host alone. It reaches the address its name was looked up as and found
-public, its name sent as the `Host` and checked against its certificate (todo 325). What goes out, and has an
-effect there, still goes by the outbox:
-
-When an app needs external side effects — payments, email, webhooks, retries on transient `503`s,
-or waking an agent when it is its turn (todo 25) — the boundary is an **outbox**:
-
-1. **The write records intent in the store** (e.g. a row with `status = 'pending'`), committed
-   atomically like any other write.
-2. **An external actor performs the call** — a `Bun.serve` route or background worker in a static
-   app, or an AI agent through the MCP door — handles retries and transient failures outside
-   SQLite, and writes the outcome back into the store (`status = 'done'` or `'failed'`) as an
-   ordinary write.
-
-What is deferred is a built-in notification or webhook hook so catboat itself can wake a worker
-or an agent when a doc changes, instead of polling or waiting for a person to say go.
-
-**When:** a real app needs unattended retries, scheduled work, or agents woken automatically on a
-write.
-
----
-
-# Addendum (12 Dec 2026): limits kept, and the examples' polish
-
-Each is said here alone, under the number it was given, and isn't in `todo.jsonl`. None is built until what its
-**When** says happens.
-
-## E. The socket and the browser (todos 3, 17, 19, 20)
+## E. The socket and the browser
 
 - **`bun --hot` loses what's open (3).** What's open is `heard`, a temp table on the store's connection. A hot
   reload makes a new connection while sockets stay, so their writes land and nobody is told. The examples run
@@ -171,7 +57,7 @@ Each is said here alone, under the number it was given, and isn't in `todo.jsonl
   refused as nobody. Comparing them needs the proxy to say what the request was (`x-forwarded-proto`), and one
   that doesn't would lock every page out.
 - **"Not connected" is words from the stylesheet (19).** `#no` is given them by `::before` while a doc is lost,
-  to keep the page's words in one place without script (Peter's word). A screen reader may not say them.
+  to keep the page's words in one place without script. A screen reader may not say them.
 - **Signing out by link leaves the browser's other tabs in (20).** Under plain links, `/out` forgets the browser's
   cookie while another tab keeps its socket until it loads again or loses it (with a sign-in provider such as
   `catboat/sign-in`, `POST /out` closes every open page holding that session in `src/catboat.ts`).
@@ -179,7 +65,7 @@ Each is said here alone, under the number it was given, and isn't in `todo.jsonl
 **When:** a reader on a screen reader (19), a proxy that says the scheme (17), or someone signing out by link on a
 shared machine (20).
 
-## F. Files and links at rest (todos 34, 36, 39, 40, 41, 135, 191, 193, 195)
+## F. Files and links at rest
 
 - **A file is read whole to be kept, and given whole (34).** It is held in memory to be named by its content, so
   it is only so big (`max`); and no part of it can be asked for (a `Range`), so a film can't be moved about in.
@@ -218,11 +104,11 @@ at its moment (39), a dropped read seen in production (40), a file that must be 
 filled by agents' files no doc holds (135), a way for `anyone` to read more than files (191), strangers' asking seen to
 slow an app (193), people who would read a PDF and not keep it (195).
 
-## G. Assemblies and the code a store keeps (todos 44, 46, 52, 60, 105, 106)
+## G. Assemblies and the code a store keeps
 
-- **Whoever approves an assembly runs it as themself to see it (44).** Try puts another's draft on my page, as
-  me: among people who trust each other, the look before yes. Not built: a link that reads and can't write to try
-  by, or the change shown beside what it replaces.
+me: among people who trust each other, the look before yes. Not built: a link that reads and can't write to try
+by, or the change shown beside what it replaces.
+
 - **What is run and then taken away stays until a reload (46), and a web component changed loads every open
   page again (52).** A browser can't take back a custom element it defined; so what's typed in a field is lost
   when one changes.
@@ -236,65 +122,37 @@ slow an app (193), people who would read a PDF and not keep it (195).
   the write is answered (todo 77). Better: only the docs of the views the assembly makes or changes, and those
   that read them.
 
-**When:** people who don't trust each other write assemblies (44, 105), long forms on a page that changes (52),
-or a trial that holds up a server (106).
+**When:** people who don't trust each other write assemblies (105), long forms on a page that changes (52),
+or a trial that runs out of its time over the docs it has to check (106).
 
-## H. A trick kept (todo 87)
+## I. The examples
 
-`tops()` (`src/delta.ts`) finds whether anything is held by counting `"kind":` in a doc's JSON text: correct, since a field can't
-say it unescaped, and quick, but a trick to know. **When:** a reading of the JSON itself is shown quicker.
-
-## I. The examples (todos 21, 24, 83)
-
-What the examples could do better, and none of it the library's:
-
-- **Review 004's leftovers (21):** a page test signed in as an invited member, and `on delete cascade` in
+- **Lists' leftovers from review 004 (21):** a page test signed in as an invited member, and `on delete cascade` in
   lists' SQL, which an existing store takes only by a migration.
-- **spec (24):** retired with `examples/spec` for 0.4.0 (review 046, finding 19). Its point editing, and a changed point
   losing its ticks, are in git at `5947203`.
-- **Joins in the page (83, tracked in `todo 282`):** Northwind's datalist is made again at any change in products.
   Better: a join in the query. (spec's half, its points reading their sayer's colour from another doc's elements, went
   with spec.)
 
 **When:** the example is shown to someone for what it lacks.
 
-## J. Functions on the server (todos 130, 131)
+## J. Functions on the server
 
 What a doc works out is its query's: a total or a count is SQL in its view, and after a write each open doc whose view
 reads a changed table is asked again (runtime 8–9), so it stays right with nothing more. limakilo built `src/through.ts` to find which records a
-change reaches; catboat gets that from the delta. Two ways past plain SQL were weighed (12 Dec 2026):
+change reaches; catboat gets that from the delta. One way past plain SQL is left:
 
 - **A function in TypeScript, called from SQL (130).** Bun's `db.function()` gives SQL a function of the server's;
-  the library has two already, `seal` and `unseal` (`src/seal.ts`). An app's own would be code on the server, which
-  the spec's rule doesn't ask of an app and an assembly doesn't carry (the addendum on side effects, above). It must
+  the library has its own already (`src/seal.ts`). An app's own would be code on the server, which
+  the spec's rule doesn't ask of an app and an assembly doesn't carry (X). It must
   be deterministic: a doc is asked again only after a write, so one that reads the clock is stale until the next
   write, and nobody is told when it changes. Time is the page's: the store keeps a date, and a web component
   compares it with now.
-- **A formula kept as data (131).** A row holds an expression and a view works it out, by one function the library
-  gives, `formula(text, json)`: shinko's language, pure, bounded in steps, with no clock, network or host; a
-  function the host passes in (`sum`, `count`, `days`) takes plain values and gives one. The one form of code as
-  data that needs no approval, since it can reach nothing; and it lets a person, not a developer, say a computed
-  field. Sources: blueshed/shinko `src/formula.ts` (run's host functions, its todo 104); blueshed/limakilo
-  `docs/plans/formulas.md` (§3, the language; phase 4, host functions), `src/formulas.ts` and `src/through.ts`.
 
-pips (blueshed/pips) is where the idea began: a node's code, run where it says (`@browser`), a generator yielding a
-value and when to yield again (`yield { value, delay }`); its Swiss clock is one, in `pears.db` at `/swiss_clock`.
-blueshed/apples_pears `pears.md` says it as a rule: "A value only ever changes by a yield", and a node that yields
-unprompted is a source. In catboat such a generator is a web component's own, in an assembly: what it draws is the
-page's, and nothing of it crosses the socket.
+**When:** a computed field SQL can't say readably.
 
-**When:** a computed field SQL can't say readably (130, 131), or people who aren't developers want to write one
-(131).
+## K. What a page could do
 
-# Addendum (13 Dec 2026): the page, alive
-
-Gemini's wish list (`docs/12/wish-list.md`, taken away once said here: in git at f17b21f), at Peter's asking ("surely we can wow with a better web somehow?"), reviewed by Claude, and put
-here by Peter's word ("i think they can all go into deferred.md?"). Each keeps the DOM the only thing between
-`<catboat-doc>` and an element. Each is said here alone, under the number it was given, and isn't in `todo.jsonl`.
-
-## K. What a page could do (todos 160, 161, 162, 163)
-
-- **Point at a thing to change the app (160).** Peter: "I personally think 4 is good". An element on the page is
+- **Point at a thing to change the app (160).** An element on the page is
   in a `<catboat-doc>`, whose doc names its view; the page already holds the `code` doc (`src/code.ts`), each
   `a-migration`, `a-component` and `a-style` the store's rules let in. So a click can say, with no new server
   work, the migration that makes the element's view, the component that draws its kind, and its style, and give
@@ -310,9 +168,9 @@ here by Peter's word ("i think they can all go into deferred.md?"). Each keeps t
   routes, with `prefers-reduced-motion` kept: a transition draws the page from pictures of itself while it runs,
   so others' writes arriving every second would keep it moving while someone types (to be seen in a browser
   first).
-- **Who's here (162).** Member-level online presence (`present (who)` kept by catboat on socket open/close and
-  exposed as `present` on `members`) is built. Still deferred: per-doc presence and focus (`present (who, doc, at)`),
-  so two people in one doc see which thing the other is in, and an agent's live work while it is at the door.
+- **Where in a doc each person is (162).** Whether a member has a page open is known (`present`, on `members`). Which
+  doc they are in, and where in it, isn't. Known (`present (who, doc, at)`), two people in one doc would see which thing
+  the other is in, and an agent's work while it is at the door.
 - **A write shown before the store answers it, and a doc kept for when there's no network (163).** A page that
   shows what it wrote at once guesses what the trigger makes of it (trimmed, or refused); taken back on a
   refusal, put right by the delta on a trim, but for a moment it shows what the store never said, where the spec's
@@ -321,31 +179,18 @@ here by Peter's word ("i think they can all go into deferred.md?"). Each keeps t
 
 **When:** an agent a person would point at the page for (160); long forms on a page that changes, or 160 built
 (161); two people in one doc at once who want to see each other, or an agent's work that should be seen (162); a
-page used where the network is slow or gone, on Peter's word, since it changes what the page promises and what a
-device keeps (163).
-
-# Addendum (16 Dec 2026): people who don't trust each other
+page used where the network is slow or gone, which changes what the page promises and what a device keeps, so it is
+decided first (163).
 
 ## L. Signing in (196)
 
-A link is who you are, and whoever has it is in. An app whose people don't trust each other needs them
-to sign in with a second factor for a limited time.
+A sign-in link is who someone is, and whoever has it is in. An app whose people don't trust each other asks them to
+[sign in with another's account](guide.md#a-link-is-who-you-are), as `catboat/google` does. What an organisation needs
+beyond that is planned and not built: accounts and sessions in a file an assembly's SQL can't reach, a sign-in asked
+again before a sensitive action, agents' keys that can be taken back, Microsoft's accounts and an independent review.
+The [sign-in plan](sign-in.md#for-an-organisation-or-council) says each.
 
-Someone can now [sign in with another's account](guide.md#a-link-is-who-you-are): `AUTH` names a sign-in, a
-package or a file of the app's own, whose routes prove the account; catboat binds it to a member when their
-invitation is opened, and keeps each browser's session in the store. Apps still use links, and no sign-in is built
-but a stand-in. Active work is in `todo.jsonl` (todos 208 to 210, 212, and 213: invitations and store lock-in, guests, Google, idle
-limit, and member sessions; todo 211's `/sign-in` redirect, close wording, and `4401` navigation are built). Deferred in the [sign-in plan](sign-in.md) until an organisation
-needs them: a separate sign-in file unreachable by assembly SQL, authenticating-proxy sign-in (`catboat/iap`), fresh
-sign-in and freezing live assembly approvals, revocable agent keys, Microsoft Entra, and an independent security
-review.
-
-**When:** an app is to keep something about a person who could be harmed by it, or is used by people who don't trust
-each other.
-
----
-
-# Addendum (17 Dec 2026): an app's own words at the door
+**When:** an app is to keep something about a person who could be harmed by it, or an organisation is to run one.
 
 ## M. Named app instructions at the door (239)
 
@@ -361,10 +206,6 @@ fetched on demand through `read_instructions`, read as the caller on each call s
 **When:** an app's own words in `doc_instructions` no longer fit in one `read_instructions()` answer beside `src/door.md` and
 `src/assemblies.md`.
 
----
-
-# Addendum (18 Dec 2026): what is known only by an error's words
-
 ## N. SQLite's words, and Bun's, for an error (256)
 
 Two things are known only by the words of an error. A write to a doc whose view has no trigger for it is answered
@@ -377,10 +218,6 @@ given, so a wording changed fails it before a release.
 **When:** SQLite or Bun gives either a code of its own, or a write is found that says the view's words for another
 reason.
 
----
-
-# Addendum (18 Dec 2026): composable app instructions across assemblies
-
 ## O. A doc read from every view that says it (268)
 
 Each assembly that adds words to an app's `instructions` currently edits `instructions.sql` (`doc_instructions`), and
@@ -392,11 +229,7 @@ catboat union every view that says `doc = 'instructions'` into `docs`, so featur
 **When:** apps routinely compose many independent assemblies that each contribute instructions and editing one shared
 `instructions.sql` causes frequent merge friction despite the trial's lost-instructions notice.
 
----
-
-# Addendum (18 Dec 2026): preview iframe self-navigation
-
-## P. Preview iframe top-level navigation (review 060, finding 3)
+## P. Preview iframe top-level navigation
 
 Preview renders an unapproved draft inside `<iframe sandbox="allow-scripts allow-forms">` with a strict CSP
 (`connect-src 'none'`, `form-action 'none'`, `img-src <origin>/file/ data:`), blocking programmatic `fetch`/`XHR`/
@@ -408,31 +241,6 @@ cannot be prevented solely in browser CSP.
 
 **When:** browsers add a CSP directive or `sandbox` restriction that blocks same-frame navigation while still allowing
 `srcdoc` scripts and forms.
-
----
-
-# Addendum (18 Dec 2026): transform patterns for JSON Patch and semantic elements
-
-## Q. Four small transform patterns (and two avoided)
-
-Four patterns from a side-by-side semantic-component prototype are worth weighing when revisiting `todo 294` (JSON
-Patch writes) and a backend-independent element layer:
-
-1. **Placement separate from `fields` (`parent`, `position`):** Carrying `parent` and `position` alongside `{ kind, key, fields }` lets a move between containers update one element by `(position, key)` binary search instead of rewriting both containers' child lists.
-2. **One pure helper module for server and client (`attributes`, `order`, `checkKeys`):** Sharing the exact attribute, ordering, and duplicate-identity check functions between `HTMLRewriter` and live DOM patching catches `kind/key` collisions (e.g. numeric `1` vs string `"1"`) explicitly instead of silently merging nodes.
-3. **Collect touched keys across a batch, project after state settles:** Folding a batch of patch ops into distinct `(collection, key)` pairs and projecting once the doc commits handles delete + re-add in one batch and falls back cleanly to a full snapshot on open/resync.
-4. **Semantic `intent` with `(saved, failed)` callbacks:** Emitting `{ change, saved, failed }` behind a small adapter lets the same semantic elements run unchanged across different backends without coupling UI code to storage field names.
-
-Patterns deliberately avoided:
-
-- **App-side table-to-thing projection duplicated in TypeScript:** repeats what the doc query already declares once.
-- **Query-shape-specific SQLite micro-optimisations:** tied to one ownership/table shape and work against a uniform snapshot → SQLite → Postgres progression ([store-contract.md](store-contract.md)).
-
-**When:** revisiting `todo 294` (outgoing/incoming patch shape) or adding a backend-independent semantic element layer.
-
----
-
-# Addendum (19 Dec 2026): three ideas from outside catboat
 
 ## R. A doc drawn in an agent's chat, a passkey, and a page kept on a phone
 
@@ -457,15 +265,15 @@ Patterns deliberately avoided:
    worker, so none is installed on a phone's home screen, and nothing reaches a person whose page is closed. Web Push
    would: the browser gives a subscription, the store keeps it for its member, and the server signs (VAPID, RFC 8292)
    and encrypts (RFC 8291) each message with WebCrypto alone, for the browser's push service to carry. Sending one is
-   a call out over the network, so it is the outbox's (the addendum on side effects, todo 25): a write records that
+   a call out over the network, so it is the outbox's (X): a write records that
    someone is to be told, and a worker sends it. On an iPhone, a page is sent pushes only once it is on the home
    screen.
 
 **When:** 1 is to be the next of the three made a todo. 2, when an app's people have no Google or Microsoft account,
 or a link alone is too little for them (L). 3, when people wait on each other from their phones (the task wall, the
-dungeon), or the outbox (todo 25) is built.
+dungeon), or the outbox (X) is built.
 
-## S. JavaScript called from SQL (review 080)
+## S. JavaScript called from SQL
 
 A single SQLite function, `js(source,input)`, would let an assembly's SQL call a reviewed JavaScript function on one
 JSON value, in a fresh QuickJS context. It was tried over 100 successive changes to a sailing club and a radio station.
@@ -480,7 +288,7 @@ need without an interpreter.
 **When:** a real app, free to choose its own schema, meets rules that are demonstrably easier to write, understand
 and change correctly in JavaScript than in SQL.
 
-## T. Cells of the app's own (todo 360)
+## T. Cells of the app's own (360)
 
 Every cell is a member's (`catboat_cell.member`): one shared with everyone (`shared: ["*"]`) is still under their name,
 and only they change it. An app-wide total or rate is kept so by a member, and an app's needs (`<app>.needs.json`) let
@@ -507,3 +315,35 @@ draft (`trying_until`). So `catboat/postgres` has none, and says so: Blank's pag
 `read_instructions`, and a move from SQLite says what it leaves behind.
 
 **When:** an app that needs more than one server also wants what its members work out.
+
+## W. A doc asked for with words of its own (26)
+
+A `doc_` view has to say every name its docs have. It can say every `order/12` there is, and not every search, range of
+dates or page of results someone might ask for. Three ways to give those:
+
+1. **Read them beside catboat.** A route of the app's (`GET /search?q=…`, for whoever `s.who(…)` says is asking) runs a
+   query and gives JSON or HTML. Nothing is added to `src/`, and a search costs a write nothing; but it isn't live, and an
+   agent at the door doesn't have it.
+2. **Keep what each person asked for in the store.** A row for each person, or each of their tabs, is written like any
+   other thing, and the view reads it. It is live, and nothing is added to `src/`; but every write asks an open search
+   again. Calendar does this (`window/<tab>`).
+3. **Give a doc parameters**: `open(me, "orders", { status: "open", since })`. That breaks the spec's rule that a doc is a
+   view and nothing is declared beside it, and each different asking is one more doc for a write to ask again (A).
+
+An app needs nothing new for the first two. Beside them, the list open on Lists' page is named after `#`, which a browser
+never sends, so the server can't fill it in: named by the page's own path, it could (26).
+
+**When:** a real app can't live with the second.
+
+## X. Work outside the store, done for an app (25)
+
+A write is local: a trigger never calls out over the network, and an assembly carries nothing that runs on the server.
+A member's own [sources](guide.md#compute) do reach out, for that member alone: a fetch brings in what an address answers,
+and a post sends what a cell holds to a service and keeps its answer.
+
+What an app does for everyone (a payment, an email, an agent woken when it is its turn) goes by an **outbox**: the write
+records what is to be done as a row, whoever does it (a route or a worker of the app's, or an agent at the door) calls out
+and tries again when it fails, and what came of it is written back as any write is. That needs nothing of catboat's. What
+isn't built is a way for catboat to wake them when a doc changes, so that they needn't keep asking.
+
+**When:** an app needs work tried again with nobody there, done at a set time for everyone, or an agent woken by a write.

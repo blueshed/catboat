@@ -29,14 +29,19 @@ nothing else, in JavaScript, and say what the repository holds as its.
   `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
   to the blank template and public presets too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
-  A todo is `open` (to be done: the spec's picture shows it) or `fixed` (done, or no longer so). Closed todos may be
-  moved to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the highest in either file. What is
-  deferred (a limit kept, or an idea not built until an app meets it) isn't a todo: it is said in
-  `docs/deferred.md`, with when to revisit it, under the number it was given, and that number isn't used again.
+  A todo in `todo.jsonl` is `open` (the spec's picture shows it). The commit that does it, or finds it no longer so, marks
+  it `fixed` with a note and moves it to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the
+  highest in either file. What is deferred (a limit kept, or an idea not built until an app needs it) isn't a todo: it is
+  in `docs/deferred.md`, which says how it is kept.
+- **What is finished is archived, so what is open is all there is to read.** `CHANGELOG.md` holds the versions of one
+  minor (0.5.0, 0.5.1…): the next minor's release moves them to `docs/archive/changelog-<minor>.md`. A closed todo, a
+  settled review and a deferred entry since built or dropped each go in the commit that closes them. A link in what is
+  moved is made to work from where it now is.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
   `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming
-  who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which. Older
-  reviews may be moved into `feedback/archive/` (flat). How to review is the `reviewing-catboat` skill
+  who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which.
+  `feedback/` keeps the last review, and any with something found that is neither yet; the rest are in `feedback/archive/`
+  (flat). How to review is the `reviewing-catboat` skill
   (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **What is written down is about the code, not the conversation.** Commit messages, the CHANGELOG, docs, todos
