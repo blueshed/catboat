@@ -20,11 +20,40 @@ import { check, FormulaError, type HostFunction, type Json, refs, run } from "./
 import { FencedError } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { statements, uncommented } from "./sql.ts";
+import type { SqliteDocStore } from "./store.ts";
 import { type Touched, touched } from "./touched.ts";
 
-/** Why an app's SQL can't have compute beside it, before anything is changed: a doc of the app's own that compute says too
- * (`cells`, `credentials`, and where the store holds assemblies, `needs`), as an app made before compute may have. */
-export function clashes(db: Database, sql: string | ((on: Database) => string)) {
+/** Compute put beside an app's SQL, where the app asks for it: its tables made, and its SQL after the app's. An app may
+ * have a doc of its own that compute says too, as one made before compute may: it is refused before anything is changed,
+ * or, where compute `yields`, started without it, and the log says why. */
+export function besides(
+  db: Database,
+  sql: string | ((on: Database) => string),
+  asked: boolean | ComputeOptions | undefined,
+) {
+  if (!asked) return { sql, compute: undefined };
+  const compute = asked === true ? {} : asked;
+  const doc = clash(db, sql);
+  if (doc && !compute.yields)
+    throw new Error(
+      `the app has a doc of its own called ${doc}, which compute has too, so compute wasn't started: the ` +
+        `store opens as before on the catboat it ran on. Rename the app's doc (its view doc_${doc}) there, or start it ` +
+        `with compute off`,
+    );
+  if (doc) {
+    console.warn(
+      `Compute is off: the app has a doc of its own called ${doc}, which compute has too. Rename the app's doc (its ` +
+        `view doc_${doc}), and the next start has compute.`,
+    );
+    return { sql, compute: undefined };
+  }
+  computeTables(db);
+  return { sql: computeSql(sql), compute };
+}
+
+/** The doc of the app's own that compute says too (`cells`, `credentials`, and where the store holds assemblies,
+ * `needs`), if it has one. */
+function clash(db: Database, sql: string | ((on: Database) => string)) {
   const own = typeof sql === "string" ? sql : sql(db);
   const held = !!db.query(`select 1 from sqlite_master where name = 'catboat_assembly_live'`).get();
   // the name each statement that makes a view gives it, quoted or not, with its schema or not
@@ -36,13 +65,7 @@ export function clashes(db: Database, sql: string | ((on: Database) => string)) 
       return (quoted ?? bare)?.toLowerCase();
     }),
   );
-  const doc = ["cells", "credentials", ...(held ? ["needs"] : [])].find((d) => docs.has(d));
-  if (doc)
-    throw new Error(
-      `the app has a doc of its own called ${doc}, which compute has too, so compute wasn't started: the ` +
-        `store opens as before on the catboat it ran on. Rename the app's doc (its view doc_${doc}) there, or start it ` +
-        `with compute off`,
-    );
+  return ["cells", "credentials", ...(held ? ["needs"] : [])].find((d) => docs.has(d));
 }
 
 /** Compute's tables, made once: each member's cells, what each formula reads, what a write has changed, and when each
@@ -595,8 +618,9 @@ function credentialWritten(db: Database, me: Who, { kind, key, fields: said_, pa
   );
 }
 
-/** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. */
-export type ComputeOptions = { timers?: Timers; net?: Net };
+/** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on; and whether it `yields` to an
+ * app with a doc of its own that compute says too, which starts without compute, not refused. */
+export type ComputeOptions = { timers?: Timers; net?: Net; yields?: boolean };
 
 /** Compute on `s`'s live store: its writes worked out, each member's sources run from as it starts, and each
  * credential asked to be checked, checked. */
@@ -607,7 +631,8 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
     if (e instanceof FencedError) stop();
     throw e;
   };
-  const mutate = (work: (on: Database) => void) => s.store.mutate(work as (on: Database) => never).catch(fenced);
+  const mutate = (work: (on: Database) => void) =>
+    (s.store as SqliteDocStore).mutate(work as (on: Database) => never).catch(fenced);
   // what sources set and say at once (clocks that tick together, answers that come in together) is one commit, so one
   // upload on a snapshot store: each in a savepoint of its own, so one refused is refused alone
   let together: { work: (on: Database) => void; kept: (why?: Error) => void }[] = [];
@@ -841,7 +866,7 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
       const stop = sources(cells, timers, {
         // fenced, nothing more is asked of the net for a store that is no longer this instance's
         web: async (url, credential, sent) => {
-          if (s.store.fenced) return Promise.reject(new FencedError()).catch(fenced);
+          if ((s.store as SqliteDocStore).fenced) return Promise.reject(new FencedError()).catch(fenced);
           still(s.db);
           return keys.fetched(String(member), url, credential, sent);
         },

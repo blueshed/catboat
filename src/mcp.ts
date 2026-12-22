@@ -3,16 +3,7 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import {
-  both,
-  type Catboat,
-  orUnavailable,
-  unavailableResponse,
-  Unchanged,
-  viewOf,
-  type Who,
-  type Write,
-} from "./catboat.ts";
+import { type Catboat, orUnavailable, unavailableResponse, Unchanged, type Who, type Write } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
@@ -196,7 +187,10 @@ async function imageBlocks(things: Thing[], store?: Store) {
 export type Preview = (
   agent: Who,
   id: string,
-) => { t: Catboat; refuses: (name: string, doc: string) => boolean } | undefined;
+) =>
+  | { t: Catboat; refuses: (name: string, doc: string) => boolean }
+  | undefined
+  | Promise<{ t: Catboat; refuses: (name: string, doc: string) => boolean } | undefined>;
 
 /** The app's own words for an agent go after the endpoint's: first its `instructions` doc, as the member the link
  * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
@@ -207,7 +201,7 @@ export type Preview = (
 export function mcp(
   s: Catboat,
   instructions: Instructions = "",
-  file?: (me: Who, at: string, link: string) => object,
+  file?: (me: Who, at: string, link: string) => object | Promise<object>,
   store?: Store,
   preview?: Preview,
 ) {
@@ -231,7 +225,7 @@ export function mcp(
     }),
   );
 
-  function readInstructions(s: Catboat, me: Who, name: unknown) {
+  async function readInstructions(s: Catboat, me: Who, name: unknown) {
     if (name !== undefined && name !== null && name !== "") {
       if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
       const found = references.get(name);
@@ -243,7 +237,7 @@ export function mcp(
     }
     const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
     const told = [
-      ...s.read(me, "instructions").map((t) => (t.fields as { text?: string } | null)?.text),
+      ...(await s.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
       words,
       index.length &&
         `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
@@ -254,7 +248,7 @@ export function mcp(
   }
 
   async function call(
-    s: Catboat,
+    target: Catboat,
     me: Who,
     name: string,
     a: Record<string, unknown>,
@@ -266,14 +260,13 @@ export function mcp(
     if (!tool) throw new Error(`no tool called ${name}`);
     // a verb takes just what its schema says, so an edit without its key is never an add
     for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_instructions") return readInstructions(s, me, a.name);
-    if (name === "list_docs") return s.list(me).filter((doc) => !refuses?.("read_doc", doc));
+    if (name === "read_instructions") return readInstructions(target, me, a.name);
+    if (name === "list_docs") return (await target.listAsync(me)).filter((doc) => !refuses?.("read_doc", doc));
     if (name === "file_path") return file!(me, at, link);
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
     // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
-    if (!s.db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(viewOf(a.doc)))
-      throw new Error(`no doc called ${a.doc}: see list_docs`);
-    if (name === "read_doc") return s.read(me, a.doc);
+    if (!(await target.hasViewAsync(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
+    if (name === "read_doc") return target.readAsync(me, a.doc);
     let msg: Write;
     if (name === "edit_thing") {
       const hasFields = Object.hasOwn(a, "fields");
@@ -293,25 +286,30 @@ export function mcp(
     } else {
       msg = Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write;
     }
-    // the doc is open for the length of the write, so it answers what changed in it
-    const things = s.open(me, a.doc);
+    // the doc is open for the length of the write, so it answers what changed in it; re-authorize against the live
+    // store `s` (reusing `tx` on live writes so Postgres never nests a second pool connection; preview copies check
+    // live auth before entering their trial transaction)
+    const things = await target.openAsync(me, a.doc);
     try {
-      return (await s.writeAsync(me, msg, undefined, () => s.who(link, true) === me))
-        .filter((t) => t.who === me && t.doc === a.doc)
+      if (target !== s && String(await s.whoAsync(link, true)) !== String(me)) throw new RevokedError();
+      return (
+        await target.writeAsync(
+          me,
+          msg,
+          undefined,
+          target === s ? async (tx) => String(await s.whoAsync(link, true, tx)) === String(me) : undefined,
+        )
+      )
+        .filter((t) => String(t.who) === String(me) && t.doc === a.doc)
         .map(({ kind, key, fields }) => ({ kind, key, fields }));
     } catch (e) {
       // a write that did nothing: which nothing is said from what the doc holds for them, so an agent
       // (who can't see a page) knows what to do next
       if (!(e instanceof Unchanged)) throw e;
       const { doc, kind, key } = a as { doc: string; kind: string; key: string | number };
-      if (!things.length && !s.list(me).includes(doc))
+      if (!things.length && !(await target.listAsync(me)).includes(doc))
         throw new Error(`no doc called ${doc} is yours to write: see list_docs`, { cause: e });
-      if (
-        name === "add_thing" &&
-        doc === "code" &&
-        s.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_assemblies'`).get() &&
-        s.db.query(`select 1 from asks where who in (?, ?)`).get(...both(me))
-      )
+      if (name === "add_thing" && doc === "code" && (await target.hasAssembliesForAsync(me)))
         throw new Error(
           "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies",
           { cause: e },
@@ -324,7 +322,7 @@ export function mcp(
       if (name === "remove_thing") throw new Error(`${kind} ${key} isn't taken away through ${doc}`, { cause: e });
       throw new Error("nothing changed: it is already so, or those fields are read, not written", { cause: e });
     } finally {
-      s.close(me, [a.doc]);
+      target.close(me, [a.doc]);
     }
   }
 
@@ -339,7 +337,7 @@ export function mcp(
     try {
       // an agent's link alone opens the door (404 when unknown because the token is part of the path, todo 277)
       const token = req.params.token;
-      const me = s.who(token, true);
+      const me = await s.whoAsync(token, true);
       if (me == null) return fail(null, -32001, "That link opens nothing.", 404);
       // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
       const here = new URL(req.url);
@@ -360,7 +358,8 @@ export function mcp(
       const m = (await req.json().catch(() => null)) as RpcMessage | null;
       // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
       // finding 4)
-      if (s.who(token, true) !== me) return fail(null, -32001, "That link opens nothing.", 404);
+      if (String(await s.whoAsync(token, true)) !== String(me))
+        return fail(null, -32001, "That link opens nothing.", 404);
       if (!m || typeof m !== "object" || Array.isArray(m))
         return fail(null, -32700, "one JSON-RPC message at a time", 400);
       // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
@@ -430,7 +429,7 @@ export function mcp(
             let refuses: ((name: string, doc: string) => boolean) | undefined;
             if (args.trial !== undefined) {
               if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-              const found = preview(me, args.trial as string);
+              const found = await preview(me, args.trial as string);
               if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
               const doc = typeof args.doc === "string" ? args.doc : "";
               if (!TOOLS.some((t) => t.name === tool.name) || (doc && found.refuses(tool.name, doc)))

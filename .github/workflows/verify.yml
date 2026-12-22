@@ -16,6 +16,29 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run verify
+  verify-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: catboat
+          POSTGRES_PASSWORD: catboat
+          POSTGRES_DB: catboat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: POSTGRES_URL="postgres://catboat:catboat@127.0.0.1:5432/catboat" bun run verify
   browser:
     runs-on: ubuntu-latest
     steps:

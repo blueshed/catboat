@@ -1,7 +1,7 @@
 // Compute (`catboat/compute`): each member's cells as the `cells` doc, formulas worked out inside the write that
 // changes what they read, shared between members, read and written at the door, and sources run by the server.
 import type { Database } from "bun:sqlite";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 import { compute, FUNCTIONS, lookup } from "catboat/compute";
@@ -9,6 +9,7 @@ import { FencedError } from "catboat/snapshot";
 
 import type { Net } from "../../src/credentials.ts";
 import type { Timers } from "../../src/sources.ts";
+import type { SqliteDocStore } from "../../src/store.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -194,12 +195,16 @@ test("a cell said as it is writes nothing; one moved is read where it is now, an
   expect(edit(s, 1, "n", { ...said })).toBe("nothing changed");
   expect(changes.get()!.n).toBe(before);
   // moved by the app's own SQL, what read it where it was is worked out again in a commit of its own
-  await s.store.mutate((on) => on.run(`update catboat_cell set path = 'm' where member = 1 and path = 'n'`));
+  await (s.store as SqliteDocStore).mutate((on) =>
+    on.run(`update catboat_cell set path = 'm' where member = 1 and path = 'n'`),
+  );
   for (let i = 0; i < 100 && cells(s, 1).twice !== 0; i++) await Bun.sleep(5);
   expect(cells(s, 1).twice).toBe(0);
   // and what reads one changed there, with no write after it
   add(s, 1, { name: "n", json: "2" });
-  await s.store.mutate((on) => on.run(`update catboat_cell set value = '5' where member = 1 and path = 'n'`));
+  await (s.store as SqliteDocStore).mutate((on) =>
+    on.run(`update catboat_cell set value = '5' where member = 1 and path = 'n'`),
+  );
   for (let i = 0; i < 100 && cells(s, 1).twice !== 10; i++) await Bun.sleep(5);
   expect(cells(s, 1).twice).toBe(10);
 });
@@ -382,6 +387,27 @@ test("an app with a doc of its own that compute has too is refused before its st
   // with compute off, the app is as it was
   db.run(`drop table catboat_assembly_live`);
   expect(app(db, view("cells"), { root: "alice" }).s.read(1, "cells")).toEqual([]);
+});
+
+test("asked to yield, compute is left off an app with a doc of its own that compute has too, and the log says why", () => {
+  const db = database(":memory:");
+  const view = (name: string) =>
+    `create view doc_${name} (who, doc, kind, key, fields) as select who, '${name}', 'a-room', 1, json_object() from asks`;
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const off = app(db, view("cells"), { root: "alice", compute: { yields: true } });
+  expect(warned.mock.calls).toEqual([
+    [
+      "Compute is off: the app has a doc of its own called cells, which compute has too. Rename the app's doc (its view doc_cells), and the next start has compute.",
+    ],
+  ]);
+  warned.mockRestore();
+  expect(off.compute).toBe(false);
+  expect(off.s.read(1, "cells")).toMatchObject([{ kind: "a-room" }]);
+  expect(db.query(`select name from sqlite_master where name glob 'catboat_c*'`).all()).toEqual([]);
+  // with none, it is on
+  const on = app(db, view("rooms"), { root: "alice", compute: { yields: true } });
+  stops.push(() => on.s.drain());
+  expect([on.compute, on.s.read(1, "cells")]).toEqual([true, []]);
 });
 
 test("a member taken away takes their compute, and what was shared with them", () => {
@@ -574,7 +600,9 @@ test("a formula the app's own SQL makes unreadable says why on it, and writes go
   const { s } = start();
   add(s, 1, { name: "n", json: "1" });
   add(s, 1, { name: "f", formula: "{~/n} + 1" });
-  await s.store.mutate((on) => on.run(`update catboat_cell set formula = '{~/n} +' where member = 1 and path = 'f'`));
+  await (s.store as SqliteDocStore).mutate((on) =>
+    on.run(`update catboat_cell set formula = '{~/n} +' where member = 1 and path = 'f'`),
+  );
   for (let i = 0; i < 100 && typeof cells(s, 1).f === "number"; i++) await Bun.sleep(5);
   expect(cells(s, 1).f).toBeString();
   // nothing is left marked to refuse the writes after it
@@ -597,7 +625,7 @@ test("what a source set as compute stopped isn't written after it", async () => 
     (1, 'sources/a', '{"kind":"cron","every":1000,"into":"~/a"}', '[]'),
     (1, 'sources/b', '{"kind":"cron","every":1000,"into":"~/b"}', '[]')`);
   stopping = () => void s.drain();
-  await s.store.mutate((on) => on.run(`update catboat_cell set at = null where 0`));
+  await (s.store as SqliteDocStore).mutate((on) => on.run(`update catboat_cell set at = null where 0`));
   await Bun.sleep(30);
   expect(reads).toBeGreaterThanOrEqual(2);
   expect([cells(s, 1).a, cells(s, 1).b]).toEqual([undefined, undefined]);
@@ -619,8 +647,9 @@ test("what sources set together is one commit, and one refused among them is ref
     add(s, 1, { name: `sources/c${n}`, json: JSON.stringify({ kind: "cron", every: 1000, into: `~/c${n}` }) });
   for (let i = 0; i < 100 && due.size < 5; i++) await Bun.sleep(5);
   let commits = 0;
-  const mutate = s.store.mutate.bind(s.store);
-  s.store.mutate = (work: never) => (commits++, mutate(work));
+  const store = s.store as SqliteDocStore;
+  const mutate = store.mutate.bind(store);
+  store.mutate = (work: never) => (commits++, mutate(work));
   at += 1000;
   for (const run of [...due]) {
     due.delete(run);
@@ -1260,7 +1289,7 @@ test("a credential's value is said nowhere again: not in undo, nor the trail; an
     expect(credential(who, "finnhub", { patch: away })).toBe("a credential is changed by its fields, not by a patch");
   // the doc's own rules hold it too, written to the view as no write would be
   const view = (who: number | string, fields: object) =>
-    s.store.mutate((on) =>
+    (s.store as SqliteDocStore).mutate((on) =>
       on.run(`update doc_credentials set fields = json_patch(fields, ?) where who = ? and key = 'finnhub'`, [
         JSON.stringify(fields),
         who,
@@ -1273,7 +1302,7 @@ test("a credential's value is said nowhere again: not in undo, nor the trail; an
     "finnhub's value was given for finnhub.io: give it again for elsewhere.example",
   );
   await expect(
-    s.store.mutate((on) =>
+    (s.store as SqliteDocStore).mutate((on) =>
       on.run(`insert into doc_credentials (who, doc, kind, fields) values (?, 'credentials', 'a-credential', ?)`, [
         agent,
         JSON.stringify({ name: "x", host: "x.io", header: "h", value: "v" }),
@@ -1429,7 +1458,7 @@ test("a doc source reads its doc again only when a commit writes what its view r
   await Bun.sleep(30);
   expect(reads).toEqual(["compute/1"]);
   // one to what it reads: read again, and set
-  await s.store.mutate((on) => on.run(`insert into note (text) values ('eggs')`));
+  await (s.store as SqliteDocStore).mutate((on) => on.run(`insert into note (text) values ('eggs')`));
   for (let i = 0; i < 100 && cells(s, 1).notes.length < 2; i++) await Bun.sleep(5);
   expect([reads.length, cells(s, 1).notes.length]).toEqual([2, 2]);
 });
@@ -1460,11 +1489,11 @@ test("a doc source reads a table made since the server started as itself, and on
   db.run(`drop table note; create table jotting (id integer primary key, text text)`);
   expect(root("jotting")).toBe(was);
   notes("jotting");
-  await s.store.mutate((on) => on.run(`insert into jotting (text) values ('eggs')`));
+  await (s.store as SqliteDocStore).mutate((on) => on.run(`insert into jotting (text) values ('eggs')`));
   const said = () => cells(s, 1).notes.map((n: { fields: { text: string } }) => n.fields.text);
   for (let i = 0; i < 100 && said()[0] !== "eggs"; i++) await Bun.sleep(5);
   expect(said()).toEqual(["eggs"]);
-  await s.store.mutate((on) => on.run(`update jotting set text = 'bread'`));
+  await (s.store as SqliteDocStore).mutate((on) => on.run(`update jotting set text = 'bread'`));
   for (let i = 0; i < 100 && said()[0] !== "bread"; i++) await Bun.sleep(5);
   expect(said()).toEqual(["bread"]);
 });

@@ -16,6 +16,7 @@ import {
   isAppRefusal,
   isLocalDocStore,
   type Recorded,
+  type SqliteDocStore,
   viewIn,
 } from "./store.ts";
 import rules from "./undo.rules.sql" with { type: "text" };
@@ -51,7 +52,7 @@ const pendingDrops = new WeakMap<Catboat, Promise<unknown>>();
 /** Return the resolved `UndoOptions` attached to `s` so Preview copies mirror the live app's config. */
 export const undoOptionsOf = (s: Catboat) => optionsByServer.get(s);
 
-function checkMax(max: number) {
+export function checkMax(max: number) {
   if (!Number.isInteger(max) || max < 1) throw new Error("undo max is a whole number above zero");
   return max;
 }
@@ -201,7 +202,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       const cleanup = () => {
         if (pendingDrops.get(s) === drop) pendingDrops.delete(s);
       };
-      const drop: Promise<void> = s.store
+      const drop: Promise<void> = (s.store as SqliteDocStore)
         .mutate((db) => {
           db.run(`delete from catboat_undo where id in (${marks})`, ids);
         })
@@ -257,7 +258,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         const runTarget = (msg: Write) => {
           let delta: number;
           try {
-            delta = applyWithHooks(s.store, on, me, msg, undoAround, undoRecorder);
+            delta = applyWithHooks(s.store as SqliteDocStore, on, me, msg, undoAround, undoRecorder);
           } catch (e) {
             if (/^cannot modify doc_\w+ because it is a view$/.test((e as Error).message))
               throw new SpentError(`that couldn't be ${verb}`, { cause: e });

@@ -12,7 +12,7 @@ import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { words as said } from "../../examples/assemblies/as-code.ts";
 import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
-import { blank, defaultDir } from "../../examples/blank/server.ts";
+import { blank, defaultDir, defaultStore } from "../../examples/blank/server.ts";
 import { words } from "../../examples/lists/server.ts";
 import { browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
 
@@ -624,4 +624,13 @@ test("the writer's link said anew replaces the one before, and an end given it i
 test("defaultDir falls back to process.cwd() inside a compiled binary (todo 293)", () => {
   expect(defaultDir("/$bunfs/root")).toBe(process.cwd());
   expect(defaultDir("/tmp/x")).toBe("/tmp/x");
+});
+
+test("defaultStore selects Bun.s3 when S3_BUCKET is set, else FILES or <dir>/files", () => {
+  expect(defaultStore({ S3_BUCKET: "catboat-files" })).toBe(Bun.s3);
+  const fromFiles = defaultStore({ FILES: "/tmp/custom-files" });
+  expect(fromFiles).not.toBe(Bun.s3);
+  expect((fromFiles.file("a.txt") as unknown as { name: string }).name).toBe("/tmp/custom-files/a.txt");
+  const fromDir = defaultStore({}, "/tmp/app-dir");
+  expect((fromDir.file("b.txt") as unknown as { name: string }).name).toBe("/tmp/app-dir/files/b.txt");
 });

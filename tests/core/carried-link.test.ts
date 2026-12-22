@@ -57,6 +57,23 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("what a page has for something the app hasn't is left out of it, and the rest is as it was", async () => {
+  const html = () =>
+    new Response(`<p id="kept"></p><div data-some><b>gone</b></div><i data-some>gone</i>${"<p>and on</p>"}`, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  const less = Bun.serve({
+    port: 0,
+    routes: { ...s.page("/", html, { without: "[data-some]" }), ...s.page("/all", html), ...s.routes },
+    websocket: s.websocket,
+  });
+  const read = async (path: string) =>
+    (await fetch(new URL(path, less.url), { headers: { cookie: "link=foo" } })).text();
+  expect(await read("/")).toBe(`<p id="kept"></p><p>and on</p>`);
+  expect(await read("/all")).toContain("<b>gone</b>");
+  await less.stop(true);
+});
+
 test("a page whose shell isn't given once asks for it again, and doesn't keep it failed (review 024)", async () => {
   let asked = 0;
   const once = () => (asked++ ? shell() : new Response("a build half done", { status: 503 }));

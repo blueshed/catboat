@@ -8,6 +8,7 @@
 - [Compute](#compute)
 - [A database](#a-database)
 - [Migrations](#migrations)
+- [PostgreSQL](#postgresql)
 
 Shown working in `examples/northwind/server.ts`, and in `examples/lists/server.ts` with a secret, files and a migration.
 
@@ -51,12 +52,14 @@ Bun.serve({
 
 ## Pages
 
-- `s.page(path, html, { fresh, guest })` gives the routes for one page. Each `<catboat-doc doc>` in it arrives
+- `s.page(path, html, { fresh, guest, without })` gives the routes for one page. Each `<catboat-doc doc>` in it arrives
   filled with that doc's things, for whoever opens it.
 - `fresh: dev` reads the page again at each request. Without it, the page is read once.
 - `guest: true` is a page opened by `?link=…`: a customer's page (`<catboat-doc guest>`). It comes in by that link
   first, by the browser's own link (its cookie) when the address has none, and never sets the cookie. It has its own
   websocket, sends no referrer, and automatically enables `?link=…` auth on `files()` unless overridden.
+- `without` is a selector: what it finds in the page is left out as it is served, for what this app hasn't. Blank marks
+  what its page has for compute `data-compute`, and leaves it out where compute is off.
 - `s.routes` is `/in/:link` (signs a browser in by a sign-in link, then goes to `/`), `/out` (signs it out; POST,
   from the page), `/live` (the page's websocket), plus `/file/:name` and `/mcp/:token` when `files` or `mcp` are passed
   to `app()`.
@@ -78,7 +81,10 @@ Bun.serve({
   and shared between members. The server runs each member's sources (cells under `sources/`: a cron, a bag, a fetch,
   a doc or a post) from when it starts, and keeps their credentials for their fetches and posts, sealed as links are (encrypted with
   `secret`, as given without one). `compute: { timers, net }`
-  runs them on a test's own clock and net. `blank()` passes it.
+  runs them on a test's own clock and net. `blank()` passes it, with `yields: true`: an app with a doc of its own that
+  compute says too (`cells`) starts without compute and logs why, where `compute: true` refuses to start. What `app()`
+  gives says whether it is on (`compute`). It runs on SQLite, a snapshot store too, and not on
+  PostgreSQL (`docs/deferred.md`, V).
 - A page and an agent at the MCP endpoint read and write them as any doc. With `preview`, a draft's page in Preview
   writes its copy's cells, and its formulas are worked out there.
 - A page may place `<the-cells>`, `<the-credentials>` and `<the-needs>`, the member's panels (`catboat/the-cells`,
@@ -117,3 +123,46 @@ step("lists tables", () => {
   `legacy_alter_table` off, so a rename checks every view on a Mac as it does on Linux. A migration that renames a table
   drops the views that read it first, as `src/assemblies.ts`' own migrations do.
 - Test a migration on a copy of an old database before it goes live.
+
+## PostgreSQL
+
+Multi-replica apps run on PostgreSQL through `catboat/postgres` using Bun's built-in `SQL` client (zero extra packages):
+
+```ts
+import { SQL } from "bun";
+import { dev, ROOT } from "catboat/app";
+import { folder } from "catboat/files";
+import { postgresApp } from "catboat/postgres";
+
+const sql = new SQL(process.env.POSTGRES_URL ?? process.env.DATABASE_URL!);
+await sql.begin(async (tx) => {
+  await tx.unsafe(tablesSql);                                 // run-once DDL / idempotent schema setup
+});
+const { s, stop } = await postgresApp(sql, viewsSql, {
+  root: ROOT,
+  secret: process.env.LINK_KEY ?? "",
+  schema: process.env.POSTGRES_SCHEMA || "public",
+  files: { store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files") },
+  trail: process.env.TRAIL === "1" ? { keep: { rows: 1000, days: 90 } } : false,
+  undo: true,
+  mcp: words,
+});
+const server = Bun.serve({
+  port,
+  routes: { ...s.page("/", page, { fresh: dev }), ...s.routes },
+  websocket: s.websocket,
+});
+process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
+```
+
+- **Connection pool**: `LISTEN`/`NOTIFY` requires a direct Postgres connection or session-mode pooler (not transaction-mode
+  PgBouncer). `postgresApp` keeps a dedicated listener connection alongside the query pool.
+- **SQL dialect**: write `tablesSql` and `viewsSql` in PostgreSQL syntax — see [PostgreSQL in CatBoat](postgres.md).
+- **Files across replicas**: set `S3_BUCKET` (plus `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
+  `S3_SECRET_ACCESS_KEY`) so `Bun.s3` shares uploads across instances, or `GCS_BUCKET` for `gcsFileStore`.
+  One instance sweeps at a time.
+- **`LINK_KEY`**: stays inside Bun (never passed to PostgreSQL); `postgresMembers` seals links in-process before writing
+  to `catboat_link` and unseals them on read. Links kept before there was one are sealed at the next start, and a start
+  whose `LINK_KEY` is missing, or isn't the one they were sealed with, stops.
+- **Shutdown**: call `stop()` on `SIGINT`/`SIGTERM` so the `LISTEN` client, presence heartbeats, and file sweep timers
+  close cleanly.

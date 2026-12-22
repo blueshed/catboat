@@ -13,7 +13,7 @@ import { forward, has } from "./forward.ts";
 import { dropViews, type SQL } from "./members.ts";
 import { FencedError } from "./snapshot.ts";
 import { remade } from "./sql.ts";
-import { isLocalDocStore } from "./store.ts";
+import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 
@@ -39,7 +39,7 @@ const PRIVATE: Record<string, string[]> = { credentials: ["value"], cells: ["jso
 /** How a write's `fields` are kept: an assembly's `code` is summarized as its file names (or `"[code]"` for individual
  * file patch ops; the code itself is already in `catboat_assembly_code`), and anything past `maxFields` bytes is kept
  * by its size and keys (or op count for patch arrays). */
-function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
+export function kept(w: Write, maxFields: number, redact?: (w: Write) => object | null | undefined): string | null {
   const raw = w.patch ?? w.fields;
   if (raw == null) return null;
   // whatever `redact` says
@@ -156,7 +156,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   async function sweepAsync() {
     if (!keep || !server || server.unavailable()) return 0;
     if (isLocalDocStore(server.store)) return sweep();
-    return server.store.mutate((on) => trim(on) as never);
+    return (server.store as SqliteDocStore).mutate((on) => trim(on) as never);
   }
 
   const composed = (on: Database) => {

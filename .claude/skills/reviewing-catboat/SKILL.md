@@ -10,8 +10,8 @@ pick by when it's run. Any reviewer reads this, Claude or Gemini or another; it 
 `.claude/skills/reviewing-catboat/SKILL.md`.
 
 **The principles behind the lenses:** keep it simple; build nothing for an imagined future; share code on its
-second real use, not before; use what Bun, SQLite, HTML, CSS and the browser already do; leave nothing that can be
-taken away.
+second real use, not before; use what Bun, SQLite/PostgreSQL, HTML, CSS and the browser already do; leave nothing that
+can be taken away.
 
 **A review starts from what the work makes possible**, in the spec's terms, and only then says what it needs to
 keep that promise. A fault the idea needs mended is written as part of the idea, not as a verdict on it (Peter, 9
@@ -62,10 +62,10 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 
 ## `approach`: is it the way the platform does it?
 
-- What do Bun (`Bun.serve`, `bun:sqlite`, HTML imports, WebSockets), SQLite (views, `instead of` triggers, named
-  `check` constraints, `json_patch`, expression indexes) and the browser (shadow DOM, `::part()`, `:state()`,
-  forms and focus) already give?
-- Is it built by hand in a script where SQLite or CSS says it in a line?
+- What do Bun (`Bun.serve`, `bun:sqlite`, `Bun.SQL`, `Bun.s3`, HTML imports, WebSockets), SQLite/PostgreSQL (views,
+  `instead of` triggers, named `check` constraints, `json_patch`/`jsonb`, `LISTEN`/`NOTIFY`, expression indexes) and the
+  browser (shadow DOM, `::part()`, `:state()`, forms and focus) already give?
+- Is it built by hand in a script where SQL or CSS says it in a line?
 - What would it look like with half the code?
 - A pattern in two examples moves into `src/` only when both uses are real.
 
@@ -74,7 +74,7 @@ measured, what you would do. Change nobody else's words. `todo.jsonl` is the one
 - Read the change against `docs/spec.md` first (its phase, and the rule), then `README.md`, `CLAUDE.md`,
   `src/door.md`, `todo.jsonl`, and the review or spec it answers.
 - The contract, as the `catboat` skill's references say it: each doc's view, `link`, refusals in the app's own
-  words, never SQLite's.
+  words, never SQLite's or PostgreSQL's (and on PostgreSQL, `LINK_KEY` never sent to the database).
 - Look for silent failures, lost updates, seams between layers (a trigger, a websocket's link, a cookie, a
   stylesheet), the page's websocket states (`in`, `lost`, `out`, 4401), `!` that could be null, and `innerHTML` with
   words a person wrote.

@@ -13,7 +13,7 @@ import type { BunRequest } from "bun";
 
 import { ANYONE, type Catboat, here, orUnavailable, unavailableResponse, type Who } from "./catboat.ts";
 import { forward, has } from "./forward.ts";
-import { isLocalDocStore } from "./store.ts";
+import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
 type Kept = {
@@ -65,7 +65,7 @@ export async function readBounded(stream: ReadableStream<Uint8Array>, max: numbe
 }
 
 /** RFC 9110 weak comparison for `If-None-Match` (handles `*`, weak `W/"..."`, comma lists, and commas inside quotes). */
-function ifNoneMatch(header: string | null, etag: string): boolean {
+export function ifNoneMatch(header: string | null, etag: string): boolean {
   if (!header) return false;
   let i = 0;
   while (i < header.length) {
@@ -95,7 +95,7 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
 /** How long a file no doc holds is kept before it is swept: the days SWEEP_FILES says, or for good, unsaid. */
-function wait(days = process.env.SWEEP_FILES) {
+export function wait(days = process.env.SWEEP_FILES) {
   if (!days) return Infinity;
   if (!(Number(days) > 0 && Number.isFinite(Number(days))))
     throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
@@ -104,7 +104,7 @@ function wait(days = process.env.SWEEP_FILES) {
 
 /** How a file is let out: shown or taken down, and by what name, where its doc says one (`called`). It ends as the
  * file does, whatever the name says. Sent twice (RFC 6266): in ASCII, and whole, which a browser takes first. */
-function disposition(how: "inline" | "attachment", called: string | null, file: string) {
+export function disposition(how: "inline" | "attachment", called: string | null, file: string) {
   const ext = file.slice(file.indexOf("."));
   let name = (called ?? "").replace(UNSAFE, " ").trim();
   if (name.toLowerCase().endsWith(ext)) name = name.slice(0, -ext.length).trim();
@@ -220,10 +220,13 @@ export function files(
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
   const db = () => s.db;
+  const sqliteStore = s.store as SqliteDocStore;
   const isLocal = isLocalDocStore(s.store);
   if (isLocal) fileTables(db());
   const run = <T>(work: (on: Database) => T): Promise<T> =>
-    isLocal ? Promise.resolve(db().transaction(() => work(db()))()) : s.store.mutate(work as (on: Database) => never);
+    isLocal
+      ? Promise.resolve(db().transaction(() => work(db()))())
+      : sqliteStore.mutate(work as (on: Database) => never);
   /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
   const held = (cur: Database = db()) =>
     new Set(

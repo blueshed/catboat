@@ -71,6 +71,10 @@ the same one. Then a copy of the database, without the secret, opens nothing.
   a member's, and the app's own. Temp triggers on every table read by `link` that carries a `token` column (never
   `catboat_session`) refuse unencrypted inserts or updates.
 - Once a database is encrypted, every start needs that secret, and reports any link it doesn't open.
+- **On PostgreSQL (`catboat/postgres`)**: `LINK_KEY` never leaves Bun (there are no SQL `encrypt()`/`decrypt()`
+  functions in Postgres). `sealer(secret)` seals tokens in Bun before writing to `catboat_link` and unseals them on
+  read, so a Postgres dump or SQL query never sees the key. Keep the same `LINK_KEY` when migrating from SQLite so
+  sealed tokens stay valid.
 
 ## Agents
 

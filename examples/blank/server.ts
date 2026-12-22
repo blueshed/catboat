@@ -18,13 +18,15 @@ const sql = `create view approvers (member) as select 1;`;
 export type BlankOptions = {
   port?: number;
   root?: string;
+  secret?: string;
   store?: Store;
   writer?: string;
   trail?: boolean;
   undo?: boolean;
   max?: number;
   signIn?: SignIn;
-  /** What compute runs its sources on: the platform clock and net, or a test's own (`src/compute.ts`). */
+  /** What compute runs its sources on: the platform clock and net, or a test's own (`src/compute.ts`); or `false`, none.
+   * Unless said, compute is on, but for an app with a doc of its own that compute says too, which starts without it. */
   compute?: AppOptions["compute"];
 };
 
@@ -37,6 +39,10 @@ export type BlankSnapshotOptions = BlankOptions & {
 
 /** Default data directory: beside this module from source, or `process.cwd()` inside a compiled binary (`/$bunfs`). */
 export const defaultDir = (dir = import.meta.dir) => (dir.startsWith("/$bunfs") ? process.cwd() : dir);
+
+/** Default file store: S3/R2 when `S3_BUCKET` is set (Bun reads `S3_*`), else a local folder. */
+export const defaultStore = (env: Record<string, string | undefined> = process.env, dir = defaultDir()): Store =>
+  env.S3_BUCKET?.trim() ? Bun.s3 : folder(env.FILES ?? `${dir}/files`);
 
 /** Ensure member 1 has a Writer agent link (using `WRITER_TOKEN` when set, else creating one once) and return its path. */
 function seedWriter(db: Database, token?: string): string {
@@ -64,10 +70,16 @@ function seedWriter(db: Database, token?: string): string {
   return `/mcp/${made}`;
 }
 
-function serveBlank(s: Catboat, tries: ReturnType<ReturnType<typeof assemblies>["serve"]>, port: number) {
+function serveBlank(
+  s: Catboat,
+  tries: ReturnType<ReturnType<typeof assemblies>["serve"]>,
+  port: number,
+  compute: boolean,
+) {
+  const without = compute ? "" : "[data-compute]";
   // a page of its own, by its path (`<customer-page>` at `/customer`): guest, its link in the address, or the
   // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page (review 019)
-  const pages = s.page("/:page", page, { fresh: dev, guest: true });
+  const pages = s.page("/:page", page, { fresh: dev, guest: true, without });
   type Serve = (req: BunRequest<"/:page">, at: Server<unknown>) => Response | Promise<Response>;
   const named = pages["/:page"] as Serve;
   const only: Serve = (req, at) =>
@@ -77,7 +89,7 @@ function serveBlank(s: Catboat, tries: ReturnType<ReturnType<typeof assemblies>[
   return Bun.serve({
     port,
     routes: {
-      ...s.page("/", page, { fresh: dev }),
+      ...s.page("/", page, { fresh: dev, without }),
       ...pages,
       "/:page": only,
       ...s.routes,
@@ -94,13 +106,14 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
   const {
     port = Number(process.env.PORT ?? 3433),
     root,
-    store = folder(process.env.FILES ?? `${defaultDir()}/files`),
+    secret,
+    store = defaultStore(),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
     undo = true,
     max,
     signIn,
-    compute = true,
+    compute: asked = { yields: true },
   } = options ?? {};
   const db = database(file);
   preflightRetainedUpgrade(db);
@@ -110,19 +123,20 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
   // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
   // isn't run again
   forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake } = app(db, a.sql, {
+  const { s, remake, compute } = app(db, a.sql, {
     root,
+    secret,
     signIn,
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,
     files: { store, max },
     mcp: a.words,
-    compute,
+    compute: asked,
     preview: a.preview,
   });
   const tries = a.serve(s, remake);
   const writer = seedWriter(db, token);
-  const server = serveBlank(s, tries, port);
+  const server = serveBlank(s, tries, port, compute);
   return { db, server, s, writer };
 }
 
@@ -132,12 +146,14 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
   const {
     port = Number(process.env.PORT ?? 3433),
     root,
-    store = folder(process.env.FILES ?? `${defaultDir()}/files`),
+    secret,
+    store = defaultStore(),
     writer: token = process.env.WRITER_TOKEN,
     trail = process.env.TRAIL === "1",
     undo = true,
     max,
     signIn,
+    compute: asked = { yields: true },
     snapshot,
     signals,
   } = options ?? {};
@@ -145,12 +161,13 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
   const composed = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
   const started = await snapshotApp(objects, composed, {
     root,
+    secret,
     signIn,
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,
     files: { store, max },
     mcp: assemblies.words,
-    compute: true,
+    compute: asked,
     preview: (agent, id) => a?.preview(agent, id),
     snapshot,
     signals,
@@ -162,7 +179,7 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
   });
   const tries = a!.serve(started.s, started.remake);
   const writer = await started.store.mutate((db) => seedWriter(db, token));
-  const server = serveBlank(started.s, tries, port);
+  const server = serveBlank(started.s, tries, port, started.compute);
   started.s.onStop(() => server.stop());
   return {
     server,

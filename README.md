@@ -111,7 +111,7 @@ assemblies, each a migration, web components and a description of the change for
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
-- **Each member's compute.** With `app(..., { compute: true })`, each member keeps cells beside the app's docs:
+- **Each member's compute.** On SQLite, with `app(..., { compute: true })`, each member keeps cells beside the app's docs:
   values, and formulas over other cells, kept up as they change and shared with other members if they choose. A
   formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc, or what a
   service such as Claude answers to a question a cell holds), with a key the member gave at their own page, sent to its

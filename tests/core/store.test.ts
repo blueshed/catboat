@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 
-import { type Catboat, catboat } from "catboat";
+import { type Catboat, catboat, OPEN } from "catboat";
 import { app } from "catboat/app";
+import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 import { seals } from "catboat/seal";
+import { sessions, type SignIn } from "catboat/sign-in";
 import {
   AbortedError,
   ConflictError,
@@ -13,7 +15,18 @@ import {
   type ObjectStore,
   openSnapshotStore,
 } from "catboat/snapshot";
-import { type DocStore, snapshotDocStore, type SqliteDocStore, sqliteDocStore } from "catboat/store";
+import {
+  type AsyncHooks,
+  asyncHooks,
+  both,
+  type DocStore,
+  registerAsyncHooks,
+  RevokedError,
+  snapshotDocStore,
+  type SqliteDocStore,
+  sqliteDocStore,
+  viewIn,
+} from "catboat/store";
 import { trail } from "catboat/trail";
 
 const SECRET = "a-store-contract-secret";
@@ -653,5 +666,440 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
     expect(store2.auth.findSession("h2", 0, 0)).toEqual({ member: 1, sid: "s2" });
   } finally {
     await reopened.release();
+  }
+});
+
+test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest links, presence, clock, and errors (todo 304)", async () => {
+  const db = new Database(":memory:");
+  db.run("pragma foreign_keys = on");
+  seed(db);
+  db.run(`
+    create view if not exists link_with_guest (token, who, agent) as
+      select token, who, agent from member_links
+      union all
+      select 'guest-tok', 'guest/1', 0;
+  `);
+  const local = sqliteDocStore(db, { secret: SECRET });
+  const { seal, unseal } = seals(db, SECRET);
+
+  let failAsk = false;
+  let failCheck = false;
+  let failRead = false;
+  let failPresent = false;
+  let failSnapshot = false;
+  let forceRevoke = false;
+  let watchCb: ((t: string[]) => void) | undefined;
+  let resubCb: (() => void) | undefined;
+
+  const makeAsyncStore = (
+    overrides: Partial<AsyncHooks> = {},
+  ): { store: DocStore; trigger: (t: string[]) => void; resub: () => void } => {
+    const asyncAuth = {
+      markAccounts: (now: number, maxAgeMs?: number, idleMs?: number) => local.auth.markAccounts(now, maxAgeMs, idleMs),
+      findSession: (h: string, m: number, u: number) => Promise.resolve(local.auth.findSession(h, m, u)),
+      touchSession: (h: string, n: number, s?: number) => local.auth.touchSession(h, n, s),
+      createSession: (h: string, sid: string, m: number, n: number, mb: number, ub: number, r?: string) =>
+        local.auth.createSession(h, sid, m, n, mb, ub, r),
+      deleteSession: (h: string) => local.auth.deleteSession(h),
+      findAccount: (i: string, s: string) => Promise.resolve(local.auth.findAccount(i, s)),
+      checkInvite: (t: string) => Promise.resolve(local.auth.checkInvite(t)),
+      bindInvite: (t: string, i: string, s: string) => local.auth.bindInvite(t, i, s),
+    };
+    const store: DocStore = {
+      auth: asyncAuth,
+      who: (token, agent) => local.who(token, agent),
+      list: (me) => local.list(me),
+      read: (me, doc) => local.read(me, doc),
+      write: (me, msg) => local.write(me, msg),
+      watch: (onChanged, onResubscribe) => {
+        watchCb = onChanged;
+        resubCb = onResubscribe;
+        return () => {
+          watchCb = undefined;
+          resubCb = undefined;
+        };
+      },
+    };
+    const baseHooks: AsyncHooks = {
+      presence: true,
+      hasAccountMode: false,
+      hasValidLink: true,
+      seal,
+      unseal,
+      hasView: async (doc) => viewIn(db, doc) != null,
+      hasAssembliesFor: async () => false,
+      partsOf: async (view) => local.touched.parts(view).map(({ reads, clock, sort }) => ({ reads, clock, sort })),
+      invalidateParts: () => {},
+      ask: async (view, which, docs) => {
+        if (failAsk) throw new Error("view boom");
+        const parts = local.touched.parts(view);
+        const by = new Map<string, Map<number, string>>();
+        for (const { who: w, doc } of docs) {
+          const map = new Map<number, string>();
+          for (const i of which) {
+            const p = parts[i]!;
+            const row = db
+              .query<{ things: string }, [string | number, string, string]>(
+                `select json_group_array(json_array(d.kind, d.key, json_quote('' || json(d.fields))${p.sort ? ", d.sort" : ""})) things from (${p.sql}) d where d.who in (?1, ?2) and d.doc = ?3`,
+              )
+              .get(...both(w), doc);
+            if (row && row.things !== "[]") map.set(i, row.things);
+          }
+          if (map.size) by.set(JSON.stringify([String(w), doc]), map);
+        }
+        return by;
+      },
+      snapshot: async (work) => {
+        if (failSnapshot) throw new Error("snapshot boom");
+        return work((fn) => fn(undefined));
+      },
+      read: async (work) => {
+        if (failRead) throw new Error("read boom");
+        return work(undefined);
+      },
+      authTouched: async (inv) =>
+        inv.whole || inv.tables.some((t) => ["catboat_link", "catboat_session", "member"].includes(t)),
+      who: async (kept, agent) => {
+        if (failCheck) throw new Error("check boom");
+        return (
+          db
+            .query<{ who: string | number }, [string, number]>(
+              `select who from link where token = ? and (agent <> 0) = ?`,
+            )
+            .get(kept, agent ? 1 : 0)?.who ?? null
+        );
+      },
+      guestWhose: async (kept) => (unseal(kept) === "guest-tok" ? "guest/1" : null),
+      ownToken: async (me) =>
+        db
+          .query<{ token: string }, [string | number, string]>(
+            `select token from link where who in (?, ?) and agent = 0`,
+          )
+          .get(...both(me))?.token ?? null,
+      list: (me) => local.list(me),
+      holds: async () => true,
+      called: async () => "file.png",
+      present: async (me, online) => {
+        if (failPresent) throw new Error("present boom");
+        if (online) db.run(`insert or ignore into catboat_present (who) values (?)`, [both(me)[0]]);
+        else db.run(`delete from catboat_present where who = ?`, [both(me)[0]]);
+      },
+      close: async () => {},
+      writeAsync: async (me, msg, onCommitted, _skip, authorize) => {
+        if (forceRevoke) throw new RevokedError();
+        if (authorize && !(await authorize(undefined))) throw new RevokedError();
+        const res = await local.write(me, msg);
+        if ("changed" in res && res.changed) await onCommitted(res.touched);
+        return res;
+      },
+      watch: (onChanged, onResubscribe) => store.watch(onChanged, onResubscribe),
+      ...overrides,
+    };
+    registerAsyncHooks(store, baseHooks);
+    return {
+      store,
+      trigger: (t) => watchCb?.(t),
+      resub: () => resubCb?.(),
+    };
+  };
+
+  // Startup guards for non-SQLite DocStore.
+  expect(() => catboat(makeAsyncStore({ hasAccountMode: true }).store, SECRET)).toThrow(
+    "refusing to start in link mode",
+  );
+  expect(() => catboat(makeAsyncStore({ hasValidLink: false }).store, SECRET)).toThrow("does not have the columns");
+
+  const { store, trigger, resub } = makeAsyncStore();
+  const s = catboat(store, SECRET);
+
+  // SQLite-only APIs fail cleanly on non-SQLite DocStore.
+  expect(() => s.db).toThrow("no SQLite Database handle");
+  expect(() => s.around(() => {})).toThrow("requires a SQLite DocStore");
+  expect(() => s.recorded(() => {})).toThrow("requires a SQLite DocStore");
+  expect(await s.holdsAsync(1, "notes", "x")).toBe(true);
+  expect(await s.calledAsync(1, "notes", "x")).toBe("file.png");
+  expect(await s.hasAssembliesForAsync(1)).toBe(false);
+  expect(await s.readAsync(1, "notes")).toEqual([{ kind: "a-holder", key: 0, fields: { count: 0, items: [] } }]);
+  await s.changedAsync();
+  s.changed();
+  // Also exercise SQLite-path `changedAsync()` and direct async helpers (`listAsync`, `hasViewAsync`, `writeAsync`).
+  const sLocal = catboat(local, SECRET);
+  await sLocal.changedAsync();
+  expect(await s.listAsync(1)).toContain("notes");
+  expect(await s.hasViewAsync("notes")).toBe(true);
+  await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { text: "direct" } });
+  await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { text: "auth-ok" } }, undefined, () => true);
+
+  // Server with SSR, guest page, WS, and MCP door.
+  const shell = () =>
+    new Response('<!doctype html><catboat-doc doc="notes"></catboat-doc><catboat-doc></catboat-doc>', {
+      headers: { "content-type": "text/html" },
+    });
+  const srv = Bun.serve({
+    port: 0,
+    routes: {
+      ...s.page("/", shell),
+      ...s.page("/guest", shell, { guest: true }),
+      ...s.routes,
+      "/mcp/:token": mcp(s),
+    },
+    websocket: s.websocket,
+  });
+
+  try {
+    // /in/:link + SSR (authenticated and unauthenticated guest)
+    expect((await fetch(`${srv.url}in/${ROOT}`, { redirect: "manual" })).status).toBe(302);
+    expect((await fetch(`${srv.url}in/bad`)).status).toBe(401);
+    const ssrRes = await fetch(srv.url.toString(), { headers: { cookie: `link=${ROOT}` } });
+    expect(ssrRes.status).toBe(200);
+    const guestSsr = await fetch(`${srv.url}guest?link=guest-tok`);
+    expect(await guestSsr.text()).toContain("guest");
+
+    // WebSocket open, pipelined messages, write, close, OPEN limit, malformed, revocation, link replacement follow!
+    const msgs: Record<string, unknown>[] = [];
+    const waiters: ((m: Record<string, unknown>) => void)[] = [];
+    const wsOrigin = `http://127.0.0.1:${srv.port}`;
+    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+      headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
+    } as any);
+    const closedP = new Promise<number>((r) => (ws.onclose = (e) => r(e.code)));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as Record<string, unknown>;
+      const w = waiters.shift();
+      if (w) w(m);
+      else msgs.push(m);
+    };
+    const next = () =>
+      msgs.length ? Promise.resolve(msgs.shift()!) : new Promise<Record<string, unknown>>((r) => waiters.push(r));
+    await new Promise<void>((r) => (ws.onopen = () => r()));
+
+    // Open, write (triggers nested/wholly diff + plain diff), coalesced external notify, resubscribe, error branches.
+    ws.send(JSON.stringify({ open: "notes" }));
+    expect((await next()).doc).toBe("notes");
+    ws.send(JSON.stringify({ doc: "notes", kind: "a-note", fields: { text: "first" }, mark: 1 }));
+    const firstMsg = await next();
+    expect(["a-note", "a-holder"]).toContain(String(firstMsg.kind));
+    let done1 = await next();
+    if (!("done" in done1)) done1 = await next();
+    expect(done1).toEqual({ doc: "notes", done: 1 });
+    // Async hearer interception & pass-through.
+    s.hear({
+      async message(sock, m) {
+        if (m.ping !== 1) return false;
+        await Promise.resolve();
+        sock.send(JSON.stringify({ pong: 1 }));
+        return true;
+      },
+      close() {},
+    });
+    ws.send(JSON.stringify({ ping: 1 }));
+    expect(await next()).toEqual({ pong: 1 });
+    // Malformed & bad-shape WS messages + close doc.
+    ws.send("not json");
+    expect(await next()).toEqual({ no: "that isn't a message" });
+    ws.send(JSON.stringify({ doc: "notes", bad: 1, mark: 2 }));
+    expect((await next()).mark).toBe(2);
+    // Coalesce two rapid notifies in one turn, plus resubscribe.
+    trigger(["note"]);
+    trigger(["side"]);
+    resub();
+    await Bun.sleep(20);
+    // Broken view isolated inside snapshot + snapshot error logged cleanly.
+    failAsk = true;
+    await s.changedAsync();
+    failAsk = false;
+    failSnapshot = true;
+    await s.changedAsync().catch(() => {});
+    failSnapshot = false;
+    // Open limit guard (OPEN = 64) + close.
+    for (let i = 0; i < OPEN; i++) ws.send(JSON.stringify({ open: `missing_${i}` }));
+    let limitMsg: Record<string, unknown> | undefined;
+    for (let i = 0; i <= OPEN; i++) {
+      const m = await next();
+      if (m.no === "too many docs are open on this page") {
+        limitMsg = m;
+        break;
+      }
+    }
+    expect(limitMsg?.no).toBe("too many docs are open on this page");
+    // RevokedError during WS write closes socket with 4401.
+    forceRevoke = true;
+    ws.send(JSON.stringify({ doc: "notes", kind: "a-note", fields: { text: "revoked" }, mark: 9 }));
+    expect(await closedP).toBe(4401);
+    forceRevoke = false;
+
+    // Socket check error closes with 1011 (UNCHECKED), and own link replacement follows new token!
+    const ws2 = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+      headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
+    } as any);
+    const closed2 = new Promise<number>((r) => (ws2.onclose = (e) => r(e.code)));
+    await new Promise<void>((r) => (ws2.onopen = () => r()));
+    failCheck = true;
+    await s.changedAsync();
+    expect(await closed2).toBe(1011);
+    failCheck = false;
+
+    // Outer pg.read() error in checkPagesAsync also closes active sockets with 1011 (UNCHECKED).
+    const ws2b = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+      headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
+    } as any);
+    const closed2b = new Promise<number>((r) => (ws2b.onclose = (e) => r(e.code)));
+    await new Promise<void>((r) => (ws2b.onopen = () => r()));
+    failRead = true;
+    await s.changedAsync();
+    expect(await closed2b).toBe(1011);
+    failRead = false;
+
+    // joinAsync pending-change catch-up: queued invalidation (`coalesced`) + lagging doc (`was && behind(was)`) flush
+    // before a second join overwrites the shared open entry (reviews 025, 039).
+    await s.openAsync(1, "notes");
+    db.run(`insert into note (owner, text) values (1, 'queued-before-join')`);
+    trigger(["note"]);
+    const afterJoin = await s.openAsync(1, "notes");
+    expect(JSON.stringify(afterJoin)).toContain("queued-before-join");
+    s.close(1, ["notes"]);
+    db.run(`insert into note (owner, text) values (1, 'behind-before-join')`);
+    failSnapshot = true;
+    await s.changedAsync().catch(() => {});
+    failSnapshot = false;
+    const afterCatchup = await s.openAsync(1, "notes");
+    expect(JSON.stringify(afterCatchup)).toContain("behind-before-join");
+    s.close(1, ["notes"]);
+    s.close(1, ["notes"]);
+    // Mid-open generation bump: `joinAsync` re-reads so it never stores a stale snapshot under the newer `gen`.
+    const hooksS = asyncHooks(s.store)!;
+    const origAskS = hooksS.ask.bind(hooksS);
+    let bumpedMidOpen = false;
+    hooksS.ask = async (...args) => {
+      const res = await origAskS(...args);
+      if (!bumpedMidOpen) {
+        bumpedMidOpen = true;
+        db.run(`insert into note (owner, text) values (1, 'raced-mid-open')`);
+        await s.changedAsync();
+      }
+      return res;
+    };
+    const afterRace = await s.openAsync(1, "notes");
+    hooksS.ask = origAskS;
+    expect(JSON.stringify(afterRace)).toContain("raced-mid-open");
+    s.close(1, ["notes"]);
+
+    // Own link replacement: invite Bob, connect as Bob, replace Bob's link from Bob's own socket -> stays open!
+    await local.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    const bobRow = (await local.read(1, "members")).things.find((t) => (t.fields as { name: string }).name === "Bob")!;
+    const bobLink = (bobRow.fields as { path: string }).path.slice(4);
+    const wsBob = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+      headers: { cookie: `link=${bobLink}`, origin: wsOrigin },
+    } as any);
+    const bobMsgs: Record<string, unknown>[] = [];
+    let bobWait: ((m: Record<string, unknown>) => void) | undefined;
+    wsBob.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as Record<string, unknown>;
+      if (bobWait) {
+        const fn = bobWait;
+        bobWait = undefined;
+        fn(m);
+      } else bobMsgs.push(m);
+    };
+    await new Promise<void>((r) => (wsBob.onopen = () => r()));
+    wsBob.send(JSON.stringify({ doc: "members", kind: "a-member", key: bobRow.key, fields: { replace: 1 }, mark: 7 }));
+    const replacedAns = bobMsgs.length
+      ? bobMsgs.shift()!
+      : await new Promise<Record<string, unknown>>((r) => (bobWait = r));
+    expect(replacedAns).toEqual({ doc: "members", done: 7 });
+    // Revoking Bob's link externally closes wsBob with 4401 inside checkPagesAsync!
+    const bobClosed = new Promise<number>((r) => (wsBob.onclose = (e) => r(e.code)));
+    // First trigger an error in wsTails catch path while wsBob is open.
+    failCheck = true;
+    wsBob.send(JSON.stringify({ open: "notes" }));
+    await Bun.sleep(15);
+    failCheck = false;
+    // Now delete Bob's link and tell -> checkPagesAsync closes wsBob with 4401; present error branch runs on close.
+    failPresent = true;
+    db.run(`delete from catboat_link where member = ?`, [bobRow.key]);
+    await s.changedAsync();
+    expect(await bobClosed).toBe(4401);
+    await Bun.sleep(20);
+    failPresent = false;
+  } finally {
+    await srv.stop(true);
+    await s.drain();
+  }
+
+  // Async provider + guest `?link=` + throwing provider + ANYONE guard + async sign-in `sessions()` + clock tick!
+  const fakeSignIn: SignIn = {
+    routes(signedIn) {
+      return { "/sign-in": (req) => signedIn(req, { issuer: "iss", subject: "sub" }) };
+    },
+  };
+  let providerMode: "ok" | "anyone" | "throw" = "ok";
+  const asyncStore2 = makeAsyncStore();
+  const baseProvider = sessions(asyncStore2.store, fakeSignIn);
+  // Sync `.who()` refuses async stores while `.whoAsync()` returns the Promise!
+  expect(() => baseProvider.who("nonexistent")).toThrow("use whoAsync()");
+  expect(await baseProvider.whoAsync!("nonexistent")).toBeNull();
+  const wrappedProvider = {
+    ...baseProvider,
+    whoAsync: async (tok: string, tx?: unknown) => {
+      if (providerMode === "anyone") return "anyone";
+      if (providerMode === "throw") throw new Error("provider fail");
+      return baseProvider.whoAsync!(tok, tx);
+    },
+  };
+  const sAuth = catboat(asyncStore2.store, SECRET, wrappedProvider);
+  // Trigger provider.attach callback path + whoOfAsync + guest + ANYONE/throw branches.
+  expect(await sAuth.whoAsync("bad")).toBeNull();
+  providerMode = "anyone";
+  expect(await sAuth.whoAsync("anything")).toBeNull();
+  providerMode = "throw";
+  expect(await sAuth.whoAsync("anything")).toBeNull();
+  providerMode = "ok";
+
+  const srvAuth = Bun.serve({
+    port: 0,
+    routes: {
+      ...sAuth.page(
+        "/g",
+        () => new Response('<catboat-doc doc="notes"></catboat-doc>', { headers: { "content-type": "text/html" } }),
+        {
+          guest: true,
+        },
+      ),
+      ...sAuth.routes,
+    },
+    websocket: sAuth.websocket,
+  });
+  try {
+    expect((await fetch(`${srvAuth.url}g?link=guest-tok`)).status).toBe(200);
+    // Provider cookie-only resolution path (`resolveAsync` without `?link=`) + `whoOfAsync`.
+    expect((await fetch(`${srvAuth.url}g`)).status).toBe(200);
+    expect(await sAuth.whoOfAsync({ url: `${srvAuth.url}g`, cookies: new Bun.CookieMap() } as never)).toBeNull();
+    // Upgrade error path when async resolve throws.
+    const badStore = makeAsyncStore({
+      guestWhose: () => Promise.reject(new FencedError("gone")),
+    });
+    const sBad = catboat(badStore.store, SECRET, wrappedProvider);
+    const srvBad = Bun.serve({
+      port: 0,
+      routes: { ...sBad.page("/g", () => new Response(""), { guest: true }), ...sBad.routes },
+      websocket: sBad.websocket,
+    });
+    expect(
+      (await fetch(`${srvBad.url}_live/g?link=guest-tok`, { headers: { origin: srvBad.url.origin } })).status,
+    ).toBe(503);
+    await srvBad.stop(true);
+    await sBad.drain();
+  } finally {
+    await srvAuth.stop(true);
+  }
+
+  // Clock tick interval on async DocStore using fake timers.
+  jest.useFakeTimers();
+  try {
+    await sAuth.openAsync(1, "notes");
+    jest.advanceTimersByTime(60_000);
+    await sAuth.drain();
+  } finally {
+    jest.useRealTimers();
   }
 });

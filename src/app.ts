@@ -10,7 +10,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
-import { clashes, compute as makeCompute, type ComputeOptions, computeSql, computeTables } from "./compute.ts";
+import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
@@ -104,10 +104,10 @@ function wire(
   files: AppOptions["files"],
   mcp: AppOptions["mcp"],
   preview: Preview | undefined,
-  compute: AppOptions["compute"],
+  compute: ComputeOptions | undefined,
 ) {
   audited?.serve(s);
-  if (compute) makeCompute(s, compute === true ? {} : compute);
+  if (compute) makeCompute(s, compute);
   undone?.serve(s);
   let fileStore: Store | undefined;
   if (files) {
@@ -135,7 +135,7 @@ export function app(
     undo,
     files,
     mcp,
-    compute,
+    compute: asked,
     preview,
     guestLinks,
     publicFiles,
@@ -143,16 +143,14 @@ export function app(
   }: AppOptions = {},
 ) {
   refuseLinkModeOnAccountStore(db, !!signIn);
-  if (compute) clashes(db, sql);
-  if (compute) computeTables(db);
-  const own = compute ? computeSql(sql) : sql;
+  const { sql: own, compute } = besides(db, sql, asked);
   const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
   const undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
   const remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
   wire(s, audited, undone, files, mcp, preview, compute);
-  return { s, remake, ...(audited && { trail: audited }), ...(undone && { undo: undone }) };
+  return { s, remake, compute: !!compute, ...(audited && { trail: audited }), ...(undone && { undo: undone }) };
 }
 
 export type SnapshotAppOptions = AppOptions & {
@@ -179,7 +177,7 @@ export async function snapshotApp(
     undo,
     files,
     mcp,
-    compute,
+    compute: asked,
     preview,
     guestLinks,
     publicFiles,
@@ -208,15 +206,16 @@ export async function snapshotApp(
   const store = snapshotDocStore(snap, { secret });
   let audited: ReturnType<typeof makeTrail> | undefined;
   let undone: ReturnType<typeof makeUndo> | undefined;
+  let compute: ComputeOptions | undefined;
   let remake!: ReturnType<typeof members>;
   try {
     await store.mutate((db) => {
       refuseLinkModeOnAccountStore(db, !!signIn);
       prepare?.(db);
       if (files) fileTables(db);
-      if (compute) clashes(db, sql);
-      if (compute) computeTables(db);
-      const own = compute ? computeSql(sql) : sql;
+      const beside = besides(db, sql, asked);
+      const own = beside.sql;
+      compute = beside.compute;
       audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
       undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
       remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
@@ -260,6 +259,7 @@ export async function snapshotApp(
     })());
   return {
     s,
+    compute: !!compute,
     store,
     snapshot: snap,
     remake,

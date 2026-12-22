@@ -1,0 +1,933 @@
+// Postgres (`catboat/postgres`) implementations of `files`, `trail`, and `undo`, preserving exact wire shapes,
+// refusal messages, and invariants from SQLite rungs 1 & 2 (`src/{files,trail,undo}.ts`).
+import type { BunRequest, TransactionSQL } from "bun";
+
+import {
+  ANYONE,
+  both,
+  type Catboat,
+  here,
+  No,
+  orUnavailable,
+  unavailableResponse,
+  viewOf,
+  type Who,
+  type Write,
+} from "./catboat.ts";
+import filesTablesSql from "./files.pg.sql" with { type: "text" };
+import { disposition, type FilesOptions, heldPass, ifNoneMatch, openKept, type Store, wait } from "./files.ts";
+import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
+import {
+  isPgAppRefusal,
+  issuePgPass,
+  type PgAround,
+  type PgRecorded,
+  type PostgresDocStore,
+  qi,
+  verifyPgPass,
+} from "./postgres.ts";
+import { asyncHooks } from "./store.ts";
+import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
+import trailTablesSql from "./trail.pg.sql" with { type: "text" };
+import { kept, type TrailOptions } from "./trail.ts";
+import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
+import undoTablesSql from "./undo.pg.sql" with { type: "text" };
+import { checkMax, type UndoOptions } from "./undo.ts";
+
+const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
+const rawFileKey = (name: string) => name.slice(5);
+const stagingKey = (key: string) => `${key}.sweeping`;
+const SHOWN = /^(image|audio|video)\//;
+const HOUR = 60 * 60_000;
+
+export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
+
+const evalAppSql = async (sql: PgAppSql, tx: TransactionSQL) => (typeof sql === "function" ? await sql(tx) : sql);
+
+// ============================================================================
+// Postgres Files (`catboat_file`, `catboat_sweeping`, `/file/:name`, MCP paths)
+// ============================================================================
+
+/** Ensure `catboat_file` and `catboat_sweeping` exist in the active Postgres schema. */
+export async function postgresFileTables(tx: TransactionSQL) {
+  await tx.unsafe(filesTablesSql);
+}
+
+/** MCP `file_path` provider for Postgres apps: issues a multi-replica `"file"`-scoped pass stored in `catboat_pass`,
+ * re-verified against the live store on each `/file/:name` request (so a rotated/revoked agent link stops working). */
+export const postgresFilePaths =
+  (_s: Catboat, store: PostgresDocStore, minutes = 10) =>
+  async (me: Who, at: string, link: string) => {
+    const sealed = asyncHooks(store)!.seal(link)!;
+    const { pass: p, until } = await issuePgPass(store, me, sealed, "file", minutes);
+    return {
+      keep: `${at}/file/NAME?pass=${p}`,
+      read: `${at}/file/NAME?doc=DOC&pass=${p}`,
+      until: new Date(until).toISOString(),
+    };
+  };
+
+/** `/file/:name` route for Postgres apps (`GET`/`HEAD`/`PUT`), matching `catboat/files` quotas, ETag revalidation,
+ * crash-safe sweep staging, and Preview copy reads (`?pass=` with `"try"` scope). */
+export function postgresFiles(
+  s: Catboat,
+  store: PostgresDocStore,
+  blobStore: Store,
+  { max = 8 * 1024 * 1024, guest, publicFiles, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
+) {
+  const allowPublic = publicFiles ?? s.publicFiles();
+  const qSchema = qi(store.schema);
+  const no = (status: number, words: string) => new Response(words, { status });
+  const shut = () => no(401, "That link opens nothing.");
+
+  const readPg = <T>(work: (tx: TransactionSQL) => Promise<T>) =>
+    store.sql.begin("read only", async (tx) => {
+      await tx.unsafe(`set local search_path to ${qSchema}`);
+      return work(tx);
+    });
+
+  const heldIn = async (tx: TransactionSQL) => {
+    const rows = (await tx`
+      with recursive tree(v) as (
+        select d.fields::jsonb from docs d where d.fields is not null
+        union all
+        select e.value from tree t
+        cross join lateral (
+          select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
+          union all
+          select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
+        ) e
+        where jsonb_typeof(t.v) in ('object', 'array')
+      )
+      select distinct v #>> '{}' as name
+      from tree
+      where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'
+    `) as { name: string }[];
+    return new Set(rows.map((r) => r.name));
+  };
+
+  const uploading = new Map<string, { keeper: string; size: number; done: Promise<boolean> }>();
+  const sweeping = new Map<string, Promise<void>>();
+  const coming = (keeper: string) => {
+    let n = 0;
+    for (const u of uploading.values()) if (u.keeper === keeper) n += u.size;
+    return n;
+  };
+
+  const neededIn = async (tx: TransactionSQL, name: string, now: number) => {
+    const rows = (await tx`select unheld from catboat_file where name = ${name}`) as {
+      unheld: string | number | null;
+    }[];
+    if (!rows.length) return false;
+    const u = rows[0]!.unheld == null ? null : Number(rows[0]!.unheld);
+    if (u == null || u > now - after) return true;
+    return (await heldIn(tx)).has(name);
+  };
+
+  /** One server sweeps at a time: another, whose turn comes meanwhile, leaves it to the one that is. A server that stops
+   * lets go as its connection closes. */
+  async function sweepAlone() {
+    if (s.unavailable()) return;
+    const conn = await store.sql.reserve();
+    try {
+      const [mine] = (await conn`
+        select pg_try_advisory_lock(hashtextextended(${`catboat sweeps ${store.schema}`}, 0)) as yes
+      `) as { yes: boolean }[];
+      if (mine!.yes) await sweep();
+    } finally {
+      await Promise.allSettled([conn`select pg_advisory_unlock_all()`]);
+      await Promise.allSettled([conn.release()]);
+    }
+  }
+
+  async function sweep() {
+    const now = Date.now();
+    const { old, pending } = await store.mutate(async (tx) => {
+      const oldList: string[] = [];
+      const holding = await heldIn(tx);
+      const all = (await tx`select name, unheld from catboat_file`) as {
+        name: string;
+        unheld: string | number | null;
+      }[];
+      for (const row of all) {
+        const u = row.unheld == null ? null : Number(row.unheld);
+        if (holding.has(row.name)) {
+          if (u != null) await tx`update catboat_file set unheld = null where name = ${row.name}`;
+        } else if (u == null) {
+          await tx`update catboat_file set unheld = ${now} where name = ${row.name}`;
+        } else if (u <= now - after) {
+          oldList.push(row.name);
+        }
+      }
+      const pend = (await tx`select name from catboat_sweeping`) as { name: string }[];
+      return { old: oldList, pending: pend.map((r) => r.name) };
+    });
+
+    for (const name of new Set([...pending, ...old])) {
+      if (uploading.has(name) || sweeping.has(name)) continue;
+      const key = rawFileKey(name);
+      const keptFile = blobStore.file(key);
+      const copy = blobStore.file(stagingKey(key));
+      const needed = () => readPg((tx) => neededIn(tx, name, now));
+      const isSweeping = () =>
+        readPg(async (tx) => ((await tx`select 1 from catboat_sweeping where name = ${name}`) as unknown[]).length > 0);
+      let sweptDone!: () => void;
+      sweeping.set(name, new Promise<void>((resolve) => (sweptDone = resolve)));
+      let gone = false;
+      try {
+        if (!(await isSweeping())) {
+          if (!(await keptFile.exists())) {
+            await store.mutate(async (tx) => {
+              if (!(await neededIn(tx, name, now))) await tx`delete from catboat_file where name = ${name}`;
+            });
+            continue;
+          }
+          if (await needed()) continue;
+          await copy.write(await new Response(keptFile.stream()).bytes(), { type: Bun.file(key).type });
+          await store.mutate(async (tx) => {
+            await tx`insert into catboat_sweeping (name) values (${name}) on conflict do nothing`;
+          });
+        }
+        if (!(await needed()) && (await keptFile.exists())) {
+          await keptFile.delete();
+          gone = true;
+        }
+        let deleted = false;
+        if (!(await needed())) {
+          deleted = await store.mutate(async (tx) => {
+            if (await neededIn(tx, name, now)) return false;
+            await tx`delete from catboat_file where name = ${name}`;
+            return true;
+          });
+        }
+        if (!deleted) {
+          const restore = blobStore.file(key);
+          const staged = blobStore.file(stagingKey(key));
+          if ((gone || !(await restore.exists())) && (await staged.exists()))
+            await restore.write(await new Response(staged.stream()).bytes(), { type: Bun.file(key).type });
+        }
+        const staged = blobStore.file(stagingKey(key));
+        if (await staged.exists()) await staged.delete();
+        await store.mutate(async (tx) => {
+          await tx`delete from catboat_sweeping where name = ${name}`;
+        });
+      } finally {
+        sweeping.delete(name);
+        sweptDone();
+      }
+    }
+  }
+
+  let activeSweep: Promise<void> | undefined;
+  const runSweep = () => {
+    activeSweep = (async () => {
+      try {
+        await sweepAlone();
+      } catch (e) {
+        console.error("sweeping the files failed, to be tried again:", e);
+      } finally {
+        activeSweep = undefined;
+      }
+    })();
+  };
+  runSweep();
+  const timer = setInterval(runSweep, HOUR);
+  timer.unref();
+  s.onStop(async () => {
+    clearInterval(timer);
+    await activeSweep;
+  });
+
+  async function keep(req: BunRequest<"/file/:name">, me: Who) {
+    if (!here(req)) return no(403, "not from here");
+    if (Number(req.headers.get("content-length")) > max) return no(413, "that file is too big");
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of req.body ?? []) {
+      if ((size += part.length) > max) return no(413, "that file is too big");
+      parts.push(part);
+    }
+    const bytes = Buffer.concat(parts);
+    if (!bytes.length) return no(400, "there is nothing in that file");
+    const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
+    const key = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
+    const name = `file:${key}`;
+    const keeper = String(me);
+    for (;;) {
+      if (sweeping.has(name)) {
+        await sweeping.get(name);
+        continue;
+      }
+      const active = uploading.get(name);
+      if (active) {
+        if (await active.done) break;
+        continue;
+      }
+      const quota = await readPg(async (tx) => {
+        const exists = ((await tx`select 1 from catboat_file where name = ${name}`) as unknown[]).length > 0;
+        if (exists) return { fresh: false, over: false };
+        const [sumRow] =
+          (await tx`select coalesce(sum(size), 0)::bigint as n from catboat_file where who = ${keeper}`) as {
+            n: string | number;
+          }[];
+        const total = Number(sumRow!.n);
+        const more = coming(keeper) + bytes.length;
+        if (total + more <= unheld) return { fresh: true, over: false };
+        const holding = await heldIn(tx);
+        const ownFiles = (await tx`select name, size from catboat_file where who = ${keeper}`) as {
+          name: string;
+          size: string | number;
+        }[];
+        const looseBytes = ownFiles.reduce((n, f) => (holding.has(f.name) ? n : n + Number(f.size)), 0);
+        return { fresh: true, over: looseBytes + more > unheld };
+      });
+      if (quota.over)
+        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
+      let finish!: (ok: boolean) => void;
+      const done = new Promise<boolean>((resolve) => (finish = resolve));
+      uploading.set(name, { keeper, size: quota.fresh ? bytes.length : 0, done });
+      let ok = false;
+      try {
+        // asked anew each time: a Bun file that has been seen says it is there after it has gone
+        const keepBytes = async () => {
+          const keptFile = blobStore.file(key);
+          if (!(await keptFile.exists())) await keptFile.write(bytes, { type: Bun.file(key).type });
+        };
+        await keepBytes();
+        const now = Date.now();
+        await store.mutate(async (tx) => {
+          await tx`
+            insert into catboat_file (name, who, size, at, unheld)
+            values (${name}, ${keeper}, ${bytes.length}, ${now}, ${now})
+            on conflict (name) do update set unheld = ${now} where catboat_file.unheld is not null
+          `;
+        });
+        // another server may have swept them away before that was said; now it is, a sweep leaves them or puts them back
+        await keepBytes();
+        ok = true;
+      } finally {
+        uploading.delete(name);
+        finish(ok);
+      }
+      break;
+    }
+    return new Response(name, { status: 201, headers: { location: `/file/${name}` } });
+  }
+
+  async function give(req: BunRequest<"/file/:name">, me: Who | null, doc: string, on = s) {
+    const { name } = req.params;
+    const none = () => (me == null ? shut() : no(404, "there is no such file"));
+    if (!NAME.test(name)) return none();
+    const theirs = me != null && (await on.holdsAsync(me, doc, name));
+    if (!theirs && (!allowPublic || !(await on.holdsAsync(ANYONE, doc, name)))) return none();
+    const called = await on.calledAsync(theirs ? me : ANYONE, doc, name);
+    const key = rawFileKey(name);
+    const keptFile = await openKept(blobStore, key);
+    if (!keptFile) return none();
+    const type = Bun.file(key).type;
+    const disp = disposition(SHOWN.test(type) ? "inline" : "attachment", called, key);
+    const etag = disp === "inline" || disp === "attachment" ? `"${key}"` : `"${key}-${Bun.hash(disp).toString(16)}"`;
+    if (!theirs && ifNoneMatch(req.headers.get("if-none-match"), etag))
+      return new Response(null, {
+        status: 304,
+        headers: { "cache-control": "no-cache", etag, "content-disposition": disp },
+      });
+    const headers: Record<string, string> = {
+      "content-type": type,
+      "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-cache",
+      ...(!theirs ? { etag } : {}),
+      "content-security-policy": "sandbox; default-src 'none'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "content-disposition": disp,
+    };
+    return new Response(req.method === "HEAD" ? null : keptFile.stream(), { headers });
+  }
+
+  return {
+    async "/file/:name"(req: BunRequest<"/file/:name">) {
+      if (s.unavailable()) return unavailableResponse();
+      try {
+        const at = new URL(req.url).searchParams;
+        const given = at.get("pass");
+        const tryHeld = given == null ? undefined : heldPass(s, given, "try");
+        const dbPass = given != null && !tryHeld ? await verifyPgPass(store, s, given, "file") : undefined;
+        const me = given == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (tryHeld?.who ?? dbPass?.who ?? null);
+        if (req.method === "GET" || req.method === "HEAD")
+          return await give(req, me, at.get("doc") ?? "", me == null ? s : tryHeld?.copy);
+        if (me == null) return shut();
+        if (req.method === "PUT")
+          return tryHeld?.copy ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
+        return new Response("a file is GET, HEAD or PUT", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
+      } catch (e) {
+        return orUnavailable(e);
+      }
+    },
+  };
+}
+
+// ============================================================================
+// Postgres Audit Trail (`catboat_trail`, `doc_trail`)
+// ============================================================================
+
+type Hand = { by: number | null; by_name: string | null; via: string | null };
+
+/** Audit trail for Postgres (`catboat/postgres`): creates `catboat_trail` / `catboat_trail_limit` before `appSql`,
+ * installs default `auditors`/`trail`/`doc_trail` views after, and records committed writes atomically via `store.recorded()`. */
+export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {}) {
+  const { maxFields = 4096, redact, keep, limit = 200 } = options;
+  if (!Number.isInteger(limit) || limit < 1) throw new Error("trail limit is a whole number above zero");
+
+  const composed = async (tx: TransactionSQL) => {
+    await tx.unsafe(trailTablesSql);
+    await tx`insert into catboat_trail_limit (id, n) values (1, ${limit}) on conflict (id) do update set n = excluded.n`;
+    const body = await evalAppSql(appSql, tx);
+    return [body, trailRulesSql].filter((part) => part.trim()).join("\n;\n");
+  };
+
+  let attached: { s: Catboat; store: PostgresDocStore } | undefined;
+
+  async function hand(me: Who, tx: TransactionSQL): Promise<Hand> {
+    const whoStr = String(me);
+    const viaRows = (await tx`select name from catboat_agent_name where who = ${whoStr} limit 1`) as { name: string }[];
+    const via = viaRows[0]?.name ?? null;
+    const memberRows = (await tx`
+      select a.member as by, m.name as by_name
+      from asks a join member m on m.id = a.member
+      where a.who = ${whoStr} limit 1
+    `) as { by: number; by_name: string }[];
+    if (memberRows[0]) return { by: memberRows[0].by, by_name: memberRows[0].by_name, via };
+    return { by: null, by_name: null, via };
+  }
+
+  async function sweep(): Promise<number> {
+    if (!keep || !attached || attached.s.unavailable()) return 0;
+    return attached.store.mutate(async (tx) => {
+      let removed = 0;
+      if (keep.days != null) {
+        const cutoff = new Date(Date.now() - keep.days * 24 * HOUR).toISOString().replace(/\.\d{3}Z$/, "Z");
+        const del = (await tx`delete from catboat_trail where at < ${cutoff} returning id`) as { id: number }[];
+        removed += del.length;
+      }
+      if (keep.rows != null) {
+        const del = (await tx`
+          delete from catboat_trail
+          where id not in (select id from catboat_trail order by id desc limit ${keep.rows})
+          returning id
+        `) as { id: number }[];
+        removed += del.length;
+      }
+      return removed;
+    });
+  }
+
+  return {
+    sql: composed,
+    sweep,
+    serve(s: Catboat, store: PostgresDocStore) {
+      attached = { s, store };
+      const qSchema = qi(store.schema);
+
+      store.recorded(async (me, w, tx) => {
+        if (w.doc === "undo" && w.kind === "the-undo") return;
+        const who = await hand(me, tx);
+        const op = w.key == null ? "add" : w.fields == null && w.patch == null ? "remove" : "edit";
+        const fields = kept(w, maxFields, redact);
+        const whoStr = String(me);
+        if (w.key != null) {
+          const keyJson = JSON.stringify(both(w.key)[0]);
+          return async () => {
+            await tx`
+              insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields)
+              values (${whoStr}, ${who.by}, ${who.by_name}, ${who.via}, ${op}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${fields})
+            `;
+          };
+        }
+        const view = viewOf(w.doc);
+        const fetchKeys = async () =>
+          (await tx.unsafe(
+            `select to_jsonb(key)::text as k from ${qSchema}.${qi(view)} where who::text = $1 and doc = $2 and kind = $3`,
+            [whoStr, w.doc, w.kind],
+          )) as { k: string }[];
+        const before = new Set((await fetchKeys()).map((r) => r.k));
+        return async () => {
+          const added = (await fetchKeys()).map((r) => r.k).filter((k) => !before.has(k));
+          const unique = [...new Set(added)];
+          const found = unique.length === 1 ? unique[0]! : null;
+          await tx`
+            insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields)
+            values (${whoStr}, ${who.by}, ${who.by_name}, ${who.via}, ${op}, ${w.doc}, ${w.kind}, ${found}::text::jsonb, ${fields})
+          `;
+        };
+      });
+
+      if (keep) {
+        let activeSweep: Promise<void> | undefined;
+        const runSweep = () => {
+          activeSweep = (async () => {
+            try {
+              await sweep();
+            } catch (e) {
+              console.error("sweeping the trail failed, to be tried again:", e);
+            } finally {
+              activeSweep = undefined;
+            }
+          })();
+        };
+        runSweep();
+        const timer = setInterval(runSweep, HOUR);
+        timer.unref();
+        s.onStop(async () => {
+          clearInterval(timer);
+          await activeSweep;
+        });
+      }
+    },
+  };
+}
+
+// ============================================================================
+// Postgres Undo / Redo (`catboat_undo`, `doc_undo`, savepoint probes)
+// ============================================================================
+
+type UndoEntry = {
+  id: number;
+  who: string;
+  doc: string;
+  kind: string;
+  key: string | number;
+  op: "add" | "edit" | "remove";
+  undo_data: string | null;
+  redo_data: string | null;
+  undone: number;
+};
+
+const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members"];
+const pgUndoOptions = new WeakMap<Catboat, UndoOptions>();
+const pgPendingDrops = new WeakMap<Catboat, Promise<unknown>>();
+
+/** Return resolved `UndoOptions` attached to a Postgres `Catboat` so Preview copies mirror live config. */
+export const undoOptionsOfPg = (s: Catboat) => pgUndoOptions.get(s);
+
+class SpentError extends No {}
+class RollbackSentinel extends Error {}
+const ROLLBACK_PROBE = new RollbackSentinel();
+
+const whoKey = (me: Who) => String(both(me)[0]);
+const parseFields = (raw: string | null) => JSON.parse(raw ?? "{}") as Record<string, unknown>;
+const jsonKeysOf = (key: string | number): [string, string] => {
+  const [n, s] = both(key);
+  return [JSON.stringify(n), JSON.stringify(s)];
+};
+
+async function viewExistsPg(tx: TransactionSQL, schema: string, doc: string): Promise<string | null> {
+  const view = viewOf(doc);
+  const rows = (await tx`
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v' limit 1
+  `) as unknown[];
+  return rows.length ? view : null;
+}
+
+async function readRowPg(
+  tx: TransactionSQL,
+  schema: string,
+  view: string,
+  me: Who,
+  doc: string,
+  kind: string,
+  key: string | number,
+): Promise<{ fields: string | null } | undefined> {
+  const [k1, k2] = jsonKeysOf(key);
+  const rows = (await tx.unsafe(
+    `select fields::jsonb::text as fields from ${qi(schema)}.${qi(view)}
+     where who::text = $1 and doc = $2 and kind = $3
+       and to_jsonb(key) in ($4::text::jsonb, $5::text::jsonb)
+     limit 1`,
+    [String(me), doc, kind, k1, k2],
+  )) as { fields: string | null }[];
+  return rows[0];
+}
+
+async function allKeysPg(
+  tx: TransactionSQL,
+  schema: string,
+  view: string,
+  me: Who,
+  doc: string,
+  kind: string,
+): Promise<(string | number)[]> {
+  const rows = (await tx.unsafe(
+    `select to_jsonb(key)::text as k from ${qi(schema)}.${qi(view)}
+     where who::text = $1 and doc = $2 and kind = $3`,
+    [String(me), doc, kind],
+  )) as { k: string }[];
+  return rows.map((r) => JSON.parse(r.k) as string | number);
+}
+
+async function runProbeSavepoint(
+  tx: TransactionSQL,
+  probe: (sp: TransactionSQL) => Promise<boolean>,
+): Promise<boolean> {
+  let ok = false;
+  try {
+    await tx.savepoint(async (sp) => {
+      ok = await probe(sp);
+      throw ROLLBACK_PROBE;
+    });
+  } catch (e) {
+    if (e !== ROLLBACK_PROBE) ok = false;
+  }
+  return ok;
+}
+
+async function spendRemovedPg(
+  tx: TransactionSQL,
+  schema: string,
+  view: string,
+  who: string,
+  doc: string,
+  kind: string,
+  key: string | number,
+) {
+  const [k1, k2] = jsonKeysOf(key);
+  await tx`
+    delete from catboat_undo
+    where who <> ${who} and doc = ${doc} and kind = ${kind}
+      and key in (${k1}::text::jsonb, ${k2}::text::jsonb)
+  `;
+  const rows = (await tx`
+    select id, who, kind, key::text as key_json
+    from catboat_undo
+    where doc = ${doc} and op <> 'remove'
+      and not (who = ${who} and kind = ${kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb))
+  `) as { id: number; who: string; kind: string; key_json: string }[];
+  for (const r of rows) {
+    const k = JSON.parse(r.key_json) as string | number;
+    if (!(await readRowPg(tx, schema, view, r.who, doc, r.kind, k)))
+      await tx`delete from catboat_undo where id = ${r.id}`;
+  }
+}
+
+/** Attach Postgres undo/redo capture and replay hooks directly onto `s` and `store` (also reused by Preview copies). */
+export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoOptions = {}) {
+  const max = checkMax(options.max ?? 50);
+  const skipped = new Set([...DEFAULT_SKIP, ...(options.skip ?? [])]);
+  pgUndoOptions.set(s, { max, skip: skipped });
+
+  const dropIds = (ids: number[]) => {
+    if (!ids.length) return;
+    const cleanup = () => {
+      if (pgPendingDrops.get(s) === drop) pgPendingDrops.delete(s);
+    };
+    const drop: Promise<void> = store
+      .mutate(async (tx) => {
+        await tx`delete from catboat_undo where id = any(${ids}::int[])`;
+      })
+      .then(cleanup, cleanup);
+    pgPendingDrops.set(s, drop);
+  };
+
+  s.onStop(async () => {
+    await pgPendingDrops.get(s);
+  });
+
+  const undoAround: PgAround = async (me, w, run, tx) => {
+    if (w.doc !== "undo") return run();
+    const who = whoKey(me);
+    if (w.kind !== "the-undo" || w.patch != null || w.fields == null || (w.key != null && String(w.key) !== who))
+      return;
+    const step = (w.fields as { step?: unknown }).step;
+    if (step !== "undo" && step !== "redo") throw new No('write {"step": "undo"} or {"step": "redo"} to undo');
+    const isUndo = step === "undo";
+    const verb = isUndo ? "undone" : "redone";
+    const staleIds: number[] = [];
+    let entryId: number | null = null;
+
+    try {
+      let entry: UndoEntry | undefined;
+      for (;;) {
+        const want = isUndo ? 0 : 1;
+        const rows = (await tx.unsafe(
+          `select id, who, doc, kind, key::text as key_json, op, undo_data, redo_data, undone
+           from catboat_undo where who = $1 and undone = $2
+           order by id ${isUndo ? "desc" : "asc"} limit 1`,
+          [who, want],
+        )) as (Omit<UndoEntry, "key"> & { key_json: string })[];
+        const row = rows[0];
+        if (!row) {
+          if (staleIds.length) throw new SpentError(`that can't be ${verb} any more`);
+          throw new No(isUndo ? "nothing to undo" : "nothing to redo");
+        }
+        entry = { ...row, key: JSON.parse(row.key_json) as string | number };
+        const view = await viewExistsPg(tx, store.schema, entry.doc);
+        const needsRow = entry.op === "edit" || (entry.op === "add" && isUndo) || (entry.op === "remove" && !isUndo);
+        if (needsRow && (!view || !(await readRowPg(tx, store.schema, view, me, entry.doc, entry.kind, entry.key)))) {
+          staleIds.push(entry.id);
+          await tx`delete from catboat_undo where id = ${entry.id}`;
+          continue;
+        }
+        entryId = entry.id;
+        break;
+      }
+
+      const curEntry = entry;
+      const targetView = await viewExistsPg(tx, store.schema, curEntry.doc);
+      if (!targetView) throw new SpentError(`that couldn't be ${verb}`);
+
+      const runTarget = async (msg: Write) => {
+        const changed = await store.applyInTx(tx, me, msg, {
+          withHooks: true,
+          skipAround: undoAround,
+          skipRecorder: undoRecorder,
+        });
+        if (!changed) throw new SpentError(`that couldn't be ${verb}`);
+      };
+
+      if (curEntry.op === "edit") {
+        const cur = (await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, curEntry.key))!;
+        const curObj = parseFields(cur.fields);
+        const patch = JSON.parse(isUndo ? curEntry.undo_data! : curEntry.redo_data!) as PatchOp[];
+        const tested = new Set(patch.filter((op) => op.op === "test").map((op) => op.path));
+        for (const op of patch) {
+          if (op.op === "add" && !tested.has(op.path) && Object.hasOwn(curObj, parsePointer(op.path)[0]!))
+            throw new SpentError("it changed since you read it");
+        }
+        await runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch });
+      } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
+        const cur = (await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, curEntry.key))!;
+        if (!deepEqual(parseFields(cur.fields), parseFields(curEntry.undo_data)))
+          throw new SpentError("it changed since you read it");
+        await runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, fields: null });
+        await spendRemovedPg(tx, store.schema, targetView, who, curEntry.doc, curEntry.kind, curEntry.key);
+      } else {
+        const before = new Set(
+          (await allKeysPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind)).map(String),
+        );
+        await runTarget({
+          doc: curEntry.doc,
+          kind: curEntry.kind,
+          fields: parseFields(curEntry.op === "add" ? curEntry.redo_data : curEntry.undo_data),
+        });
+        const added = (await allKeysPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind)).filter(
+          (k) => !before.has(String(k)),
+        );
+        if (added.length === 0) throw new SpentError(`that couldn't be ${verb}`);
+        if (added.length === 1) {
+          const createdKey = added[0]!;
+          const created = await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, createdKey);
+          let snapshot = created?.fields ?? "{}";
+          if (curEntry.op === "remove") {
+            const rest = diffPatch(parseFields(created?.fields ?? "{}"), parseFields(curEntry.undo_data));
+            if (rest.length) {
+              const ROLLBACK_RESTORE = new RollbackSentinel();
+              try {
+                await tx.savepoint(async (sp) => {
+                  await store.applyInTx(sp, me, {
+                    doc: curEntry.doc,
+                    kind: curEntry.kind,
+                    key: createdKey,
+                    patch: rest,
+                  });
+                  const after = await readRowPg(
+                    sp,
+                    store.schema,
+                    targetView,
+                    me,
+                    curEntry.doc,
+                    curEntry.kind,
+                    createdKey,
+                  );
+                  if (!after) throw ROLLBACK_RESTORE;
+                  snapshot = after.fields ?? "{}";
+                });
+              } catch (e) {
+                if (e !== ROLLBACK_RESTORE && !isPgAppRefusal(e)) throw e;
+              }
+            }
+          }
+          await tx`update catboat_undo set undo_data = ${snapshot} where id = ${curEntry.id}`;
+          if (String(createdKey) !== String(curEntry.key)) {
+            const [oldK1, oldK2] = jsonKeysOf(curEntry.key);
+            const newKeyJson = JSON.stringify(both(createdKey)[0]);
+            if (curEntry.op === "remove") {
+              await tx`
+                update catboat_undo set key = ${newKeyJson}::text::jsonb
+                where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                  and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and id <= ${curEntry.id}
+                  and id > coalesce((
+                    select max(id) from catboat_undo
+                    where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                      and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and op = 'remove' and id < ${curEntry.id}
+                  ), 0)
+              `;
+            } else {
+              await tx`
+                update catboat_undo set key = ${newKeyJson}::text::jsonb
+                where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                  and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and id >= ${curEntry.id}
+                  and id < coalesce((
+                    select min(id) from catboat_undo
+                    where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                      and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and op = 'add' and id > ${curEntry.id}
+                  ), 2147483647)
+              `;
+            }
+          }
+        }
+      }
+      await run();
+    } catch (e) {
+      if (e instanceof SpentError || e instanceof PatchError) {
+        dropIds(entryId != null ? [...staleIds, entryId] : staleIds);
+        throw new No(`that can't be ${verb} any more`, { cause: e });
+      }
+      if (!isPgAppRefusal(e)) {
+        dropIds(entryId != null ? [...staleIds, entryId] : staleIds);
+        throw e;
+      }
+      dropIds(staleIds);
+      throw e;
+    }
+  };
+  store.around(undoAround);
+
+  const undoRecorder: PgRecorded = async (me, w, tx) => {
+    if (w.doc === "members" && w.key != null && w.fields == null && w.patch == null) {
+      if (w.kind === "a-member") {
+        const memberId = Number(w.key);
+        const linkWhos = ((await tx`select id from catboat_link where member = ${memberId}`) as { id: number }[]).map(
+          (r) => `agent/${r.id}`,
+        );
+        const memberWho = String(both(w.key)[0]);
+        return async () => {
+          await tx`delete from catboat_undo where who = any(${[memberWho, ...linkWhos]}::text[])`;
+        };
+      }
+      if (w.kind === "a-link") {
+        const linkWho = `agent/${w.key}`;
+        return async () => {
+          await tx`delete from catboat_undo where who = ${linkWho}`;
+        };
+      }
+    }
+    if (skipped.has(w.doc.split("/")[0]!)) return;
+    const view = viewOf(w.doc);
+    const who = whoKey(me);
+
+    const push = async (
+      op: UndoEntry["op"],
+      key: string | number,
+      undoData: string | null,
+      redoData: string | null,
+    ) => {
+      const keyJson = JSON.stringify(both(key)[0]);
+      await tx`delete from catboat_undo where who = ${who} and undone = 1`;
+      await tx`
+        insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data)
+        values (${who}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${op}, ${undoData}, ${redoData})
+      `;
+      await tx`
+        delete from catboat_undo
+        where id in (
+          select id from catboat_undo where who = ${who} and undone = 0 order by id desc offset ${max}
+        )
+      `;
+    };
+
+    if (w.key == null) {
+      const before = new Set((await allKeysPg(tx, store.schema, view, me, w.doc, w.kind)).map(String));
+      return async () => {
+        const added = (await allKeysPg(tx, store.schema, view, me, w.doc, w.kind)).filter(
+          (k) => !before.has(String(k)),
+        );
+        if (added.length !== 1) return;
+        const key = added[0]!;
+        const reversible = await runProbeSavepoint(tx, async (sp) => {
+          const changed = await store.applyInTx(sp, me, { doc: w.doc, kind: w.kind, key, fields: null });
+          return changed && !(await readRowPg(sp, store.schema, view, me, w.doc, w.kind, key));
+        });
+        if (!reversible) return;
+        const row = await readRowPg(tx, store.schema, view, me, w.doc, w.kind, key);
+        await push("add", both(key)[0], row?.fields ?? "{}", JSON.stringify(w.fields ?? {}));
+      };
+    }
+
+    const before = await readRowPg(tx, store.schema, view, me, w.doc, w.kind, w.key);
+    if (!before) return;
+    if (w.fields == null && w.patch == null) {
+      return async () => {
+        if (await readRowPg(tx, store.schema, view, me, w.doc, w.kind, w.key!)) return;
+        await spendRemovedPg(tx, store.schema, view, who, w.doc, w.kind, w.key!);
+        const beforeKeys = new Set((await allKeysPg(tx, store.schema, view, me, w.doc, w.kind)).map(String));
+        const reversible = await runProbeSavepoint(tx, async (sp) => {
+          const changed = await store.applyInTx(sp, me, {
+            doc: w.doc,
+            kind: w.kind,
+            fields: parseFields(before.fields),
+          });
+          if (!changed) return false;
+          const inserted = (await allKeysPg(sp, store.schema, view, me, w.doc, w.kind)).filter(
+            (k) => !beforeKeys.has(String(k)),
+          );
+          return inserted.length === 1;
+        });
+        if (reversible) await push("remove", both(w.key!)[0], before.fields ?? "{}", null);
+      };
+    }
+
+    return async () => {
+      const after = await readRowPg(tx, store.schema, view, me, w.doc, w.kind, w.key!);
+      if (!after) return;
+      const beforeObj = parseFields(before.fields);
+      const afterObj = parseFields(after.fields);
+      const undoOps = guardedPatch(afterObj, beforeObj);
+      if (!undoOps.length) return;
+      const redoOps = guardedPatch(beforeObj, afterObj);
+      await push("edit", both(w.key!)[0], JSON.stringify(undoOps), JSON.stringify(redoOps));
+    };
+  };
+  store.recorded(undoRecorder);
+}
+
+/** Per-member undo/redo ledger for Postgres (`catboat/postgres`): creates `catboat_undo` before `appSql`, installs
+ * `doc_undo` and triggers after, and exposes `serve(s, store)`, `undoAsync(me)`, and `redoAsync(me)`. */
+export function postgresUndo(appSql: PgAppSql = "", options: UndoOptions = {}) {
+  checkMax(options.max ?? 50);
+
+  const composed = async (tx: TransactionSQL) => {
+    await tx.unsafe(undoTablesSql);
+    const body = await evalAppSql(appSql, tx);
+    return [body, undoRulesSql].filter((part) => part.trim()).join("\n;\n");
+  };
+
+  let server: Catboat | undefined;
+  const requireServer = () => {
+    if (!server) throw new Error("call postgresUndo.serve(s, store) first");
+    return server;
+  };
+
+  return {
+    sql: composed,
+    serve(s: Catboat, store: PostgresDocStore) {
+      server = s;
+      attachUndoPg(s, store, options);
+    },
+    undoAsync: async (me: Who) => {
+      const s = requireServer();
+      try {
+        return await s.writeAsync(me, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
+      } finally {
+        await pgPendingDrops.get(s);
+      }
+    },
+    redoAsync: async (me: Who) => {
+      const s = requireServer();
+      try {
+        return await s.writeAsync(me, { doc: "undo", kind: "the-undo", fields: { step: "redo" } });
+      } finally {
+        await pgPendingDrops.get(s);
+      }
+    },
+  };
+}

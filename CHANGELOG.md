@@ -6,6 +6,19 @@ day in [docs/history.md](docs/history.md).
 
 ## [Unreleased]
 
+- **Compute and PostgreSQL, together (`src/app.ts`, `src/compute.ts`, `src/catboat.ts`, `src/assemblies.ts`,
+  `src/postgres-assemblies.ts`, `src/postgres-migrate.ts`, `src/assemblies.pg.rules.sql`, `src/assemblies.pg.md`,
+  `examples/blank/`, docs, tests)**: each was made apart from the other, and compute runs on SQLite alone.
+  - **Blank on PostgreSQL has nothing of compute at its page.** Compute, Credentials and Needs would have opened there on
+    docs that aren't. `s.page` takes `without`, a selector for what the app hasn't, and leaves it out as it serves. A
+    `.needs.json` is refused in words that say why, an agent is told before it writes one, and a move from SQLite says
+    which cells, credentials and needs files it leaves behind, and exports none. What compute there would take is
+    `docs/deferred.md`, V.
+  - **Blank starts an app with a doc of its own called `cells`, `credentials` or `needs`**, as one grown before compute
+    may have, without compute, and logs which to rename (`compute: { yields: true }`). It was refused, so an upgrade would
+    have stopped it. `app(…, { compute: true })` still refuses.
+  - **Preview opens where compute has been turned off since.** It asked the store for compute's tables, which stay, and
+    not whether compute is on, so it answered `no such table: doc_needs`.
 - **An app without compute has nothing of it in its store (`src/members.ts`, `src/members.sql`,
   `src/members.tables.sql`)**: a member's compute was one who asks (`compute/<id>`, in `asks`) in every app, with an index
   for it (`catboat_member_compute`) made only in a store new to this version. So a store from 0.4.5, a public café's as it
@@ -478,6 +491,41 @@ credentials`; watch goes on telling, and the door answers once) and its args, as
   waits only for them to be opened from the store, not resumed, and starts their resume: resuming sends to those
   they share with, so two members who share with each other, opened again after a restart, each waited on the
   other, and neither answered.
+
+- **Mend what review 092 found in `catboat/postgres` (`src/postgres*.ts`, `src/assemblies.pg.rules.sql`,
+  `src/undo.pg.rules.sql`, `src/seal.ts`, `src/members.ts`, `tests/core/postgres-mended.test.ts`):**
+  - A draft given SQL just as its trial or Preview began could run it on the app's own connection where there was no
+    `POSTGRES_TRIAL_URL`. Whether it holds SQL is now asked of the copy, which is what is run (finding 1). `ownPg()`
+    refuses the ten ways past it the review reproduced (finding 2).
+  - A draft edited while it was tried stayed untried. An edit frees it, and one left by a server that stopped is tried
+    once its time is up (finding 17).
+  - A doc that reads through a function wasn't told of changes. It is asked again after any write, unless the function
+    says it is `immutable`; a clock read in a function or a filter counts too, and what was read of a view as it changed
+    isn't kept (findings 5, 14).
+  - Table names of 46 letters and more stopped the start, capitals and quotes stopped a trial, and a write to so many
+    tables that their names pass 8,000 bytes failed (findings 8, 16).
+  - `blank:to-postgres` could give an agent a removed one's `who`, stopped on capitals and on ids of 0 and less, made
+    integer columns too narrow for a time in ms, dropped how long sessions last, and copied files before it looked
+    whether the schema was empty. It says what it leaves behind. A start with a first `LINK_KEY` seals the links it
+    finds, and one with a missing or another `LINK_KEY` stops, as on SQLite (findings 9, 10, 20).
+  - Two servers could sweep a file at once, or lose one kept again as it was swept: one sweeps at a time, and an upload
+    looks again once it is said (finding 6). An undo that doesn't say its step does nothing (finding 7).
+  - Still open: todos 435–446. Todo 323 is 434 now.
+
+- **PostgreSQL store adapter, Blank on PostgreSQL, S3/R2 file wiring, and SQLite-to-PostgreSQL migrator (`src/postgres*.ts`, `src/*.pg*.sql`, `examples/blank/`, `examples/assemblies/write.ts`, `.claude/skills/`, `.github/workflows/verify.yml`, `docs/{spec,store-contract,create}.md`, todos 304, 434):**
+  Added `catboat/postgres` on Bun's built-in `Bun.SQL` with zero runtime dependencies, lifting `catboat()`, `sign-in()`,
+  and `mcp()` onto the async `DocStore` seam while keeping SQLite rungs 1 and 2 unchanged. Writes and DDL serialize per
+  schema under a bounded advisory lock (`lock_timeout`), authorize on the active transaction without nested pool
+  checkouts, guard views without `INSTEAD OF` triggers, seal and unseal `LINK_KEY` tokens strictly in-process, and fan
+  changes across Bun replicas over session-mode `LISTEN`/`NOTIFY` with multi-replica `catboat_pass` tickets and
+  database-clock presence heartbeats. Blank on PostgreSQL runs background trials and Preview in isolated `trial_*`
+  schemas (requiring a separate non-superuser `POSTGRES_TRIAL_URL` role with no live-schema privileges for draft SQL,
+  alongside static `ownPg()` checks, per-trial advisory-lock cleanup, and orphan sweeping), transactional DDL approval
+  with unique version numbers, versioned `/code/*` modules, files (with `Bun.s3` / R2 via `S3_BUCKET`), `AUTH`,
+  `TRAIL=1`, and undo/redo — alongside `bun run blank:to-postgres` for migrating an existing SQLite Blank store,
+  PostgreSQL builder/MCP reference guidance, and a Postgres 17 CI gate. Interactive Preview remains process-local and
+  requires sticky routing across replicas (todo 434).
+
 - **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
   Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in
   `releasing-catboat` step 4, and removed dangling links from `CLAUDE.md` and `reviewing-catboat`.

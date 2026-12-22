@@ -35,9 +35,9 @@
       <button id="assemblies-btn" popovertarget="assemblies-panel"></button>
       <button id="trail-btn" popovertarget="trail-panel" hidden>Trail</button>
       <the-members id="shell-members" as="avatar"
-        ><button slot="mine" id="compute-btn" type="button">Compute</button
-        ><button slot="mine" id="credentials-btn" type="button">Credentials</button
-        ><button slot="mine" id="needs-btn" type="button">Needs</button
+        ><button slot="mine" id="compute-btn" type="button" data-compute>Compute</button
+        ><button slot="mine" id="credentials-btn" type="button" data-compute>Credentials</button
+        ><button slot="mine" id="needs-btn" type="button" data-compute>Needs</button
         ><catboat-doc id="members" doc="members"></catboat-doc
       ></the-members>
     </header>
@@ -56,9 +56,9 @@
       <button id="start-copy" type="button">Copy</button>
       <p>Each change it writes waits at the top right, for you to try and approve.</p>
     </section>
-    <the-cells id="cells"></the-cells>
-    <the-credentials id="credentials"></the-credentials>
-    <the-needs id="needs"></the-needs>
+    <the-cells id="cells" data-compute></the-cells>
+    <the-credentials id="credentials" data-compute></the-credentials>
+    <the-needs id="needs" data-compute></the-needs>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>
   </body>

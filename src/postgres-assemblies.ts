@@ -1,0 +1,1316 @@
+// Assemblies kept in Postgres (`catboat/postgres`), powering full Blank functionality (building loop, JS + isolated
+// `trial_<id>` validation, interactive Preview iframe relay + MCP `trial` join, transactional DDL approval with
+// cross-replica `NOTIFY "*"` fan-out, and versioned ES module serving).
+import { randomBytes, randomUUID } from "node:crypto";
+
+import type { BunRequest, Server, SQL, TransactionSQL } from "bun";
+
+import elements from "../.claude/skills/catboat/reference/elements.md" with { type: "text" };
+import pageRef from "../.claude/skills/catboat/reference/page-and-routes.md" with { type: "text" };
+import patterns from "../.claude/skills/catboat/reference/patterns.md" with { type: "text" };
+import postgresRef from "../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
+import queryRef from "../.claude/skills/catboat/reference/query.md" with { type: "text" };
+import writesRef from "../.claude/skills/catboat/reference/writes-and-rules.md" with { type: "text" };
+import modelling from "../.claude/skills/modelling-catboat/SKILL.md" with { type: "text" };
+import assemblyMd from "./assemblies.md" with { type: "text" };
+import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
+import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
+import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
+import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
+import { served } from "./assemblies.ts";
+import { faults, literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
+import { twice as said } from "./attrs.ts";
+import { browserModules } from "./browser-modules.ts";
+import { type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
+import { heldPass, pass, type Store } from "./files.ts";
+import type { Instructions, Preview } from "./mcp.ts";
+import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
+import membersViewsSql from "./members.pg.sql" with { type: "text" };
+import { deepEqual } from "./patch.ts";
+import { attachUndoPg, undoOptionsOfPg } from "./postgres-extras.ts";
+import {
+  checkIdent,
+  cloneTrialSchema,
+  dropPgViews,
+  dropTrialSchema,
+  issuePgPass,
+  makeTrialSchemaName,
+  openPostgresDocStore,
+  ownPg,
+  pastPg,
+  postgresApp,
+  type PostgresAppOptions,
+  type PostgresDocStore,
+  type PostgresRemake,
+  qi,
+  rebuildPgDocsView,
+  sweepTrialSchemas,
+  verifyPgPass,
+} from "./postgres.ts";
+import { sealer } from "./seal.ts";
+import { viewOf } from "./store.ts";
+import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
+import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
+
+const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
+const BUILTIN_DOCS = new Set(["doc_assemblies", "doc_code", "doc_members", "doc_trail", "doc_undo"]);
+const PREVIEW_MINUTES = 24 * 60;
+const PREVIEW_EXPIRED = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.";
+
+const REMADE_KINDS = new Set(["view", "function", "trigger"]);
+
+type PgStmtHead = string[];
+
+/** Split Postgres SQL into top-level statement token heads (skipping strings, comments, and `$$...$$` bodies). */
+function pgStatementHeads(sql: string): PgStmtHead[] {
+  const out: PgStmtHead[] = [];
+  let head: string[] = [];
+  let hasToken = false;
+  const flush = () => {
+    if (hasToken) out.push(head);
+    head = [];
+    hasToken = false;
+  };
+  for (let i = 0; i < sql.length;) {
+    const end = pastPg(sql, i);
+    const c = sql[i]!;
+    if (end > i) {
+      if (c !== "-" && c !== "/") {
+        hasToken = true;
+        if (head.length < 8) head.push(c === '"' ? sql.slice(i, end) : "");
+      }
+      i = end;
+    } else if (c === ";") {
+      flush();
+      i++;
+    } else if (/\s/.test(c)) {
+      i++;
+    } else if (/[A-Za-z_]/.test(c)) {
+      const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
+      hasToken = true;
+      if (head.length < 8) head.push(word.toLowerCase());
+      i += word.length;
+    } else {
+      hasToken = true;
+      if (head.length < 8) head.push(c);
+      i++;
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Check whether a Postgres statement head creates or drops a view, function, or trigger in the current schema only. */
+function isPgRemadeHead(head: PgStmtHead): { ok: true } | { ok: false; kind: string } {
+  const verb = head[0];
+  if (verb === "create") {
+    let idx = 1;
+    if (head[idx] === "or" && head[idx + 1] === "replace") idx += 2;
+    const kind = head[idx];
+    if (kind && REMADE_KINDS.has(kind)) {
+      const nameIdx = idx + 1;
+      if (head[nameIdx + 1] === ".") return { ok: false, kind: `create ${kind} ${head[nameIdx]}.…` };
+      return { ok: true };
+    }
+    const mod = head[1] === "temp" || head[1] === "temporary" || head[1] === "unique" || head[1] === "or";
+    return {
+      ok: false,
+      kind: head
+        .slice(0, mod ? 3 : 2)
+        .filter(Boolean)
+        .join(" "),
+    };
+  }
+  if (verb === "drop") {
+    const kind = head[1];
+    if (kind && REMADE_KINDS.has(kind)) {
+      let nameIdx = 2;
+      if (head[nameIdx] === "if" && head[nameIdx + 1] === "exists") nameIdx += 2;
+      if (head[nameIdx + 1] === ".") return { ok: false, kind: `drop ${kind} ${head[nameIdx]}.…` };
+      return { ok: true };
+    }
+    return { ok: false, kind: head.slice(0, 2).filter(Boolean).join(" ") };
+  }
+  return { ok: false, kind: verb === "alter" ? head.slice(0, 2).filter(Boolean).join(" ") : verb || "that statement" };
+}
+
+/** Validate Postgres start-time SQL (`*.sql`): allows only unqualified views, functions, and triggers in the current schema. */
+export function remadePg(sql: string, label?: string) {
+  for (const head of pgStatementHeads(sql)) {
+    const check = isPgRemadeHead(head);
+    if (!check.ok) {
+      const prefix = label ? `${label}: ` : "";
+      throw new Error(
+        `${prefix}only views, functions and triggers run at every start, not \`${check.kind}\`: put tables, indexes and seeds in a run-once migration`,
+      );
+    }
+  }
+  return sql;
+}
+
+/** Whether `words` appear in the schema's view/function definitions or assembly code (for redacting trial errors). */
+async function writtenPg(sql: SQL, schema: string, words: string, ident = false): Promise<boolean> {
+  const single = `'${words.replaceAll("'", "''")}'`;
+  const dbl = `"${words.replaceAll('"', '""')}"`;
+  const idMatch = ident && /^[a-z_][a-z0-9_]*$/.test(words) ? words : null;
+  return sql.begin("read only", async (tx) => {
+    await tx.unsafe(`set local search_path to ${qi(schema)}`);
+    const rows = (await tx`
+      select 1 from catboat_assembly_code
+      where position(${single} in code) > 0
+         or (${ident} and (position(${dbl} in code) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(code)) > 0)))
+      union all
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${schema} and c.relkind = 'v'
+        and (position(${single} in pg_get_viewdef(c.oid, true)) > 0
+          or (${ident} and (position(${dbl} in pg_get_viewdef(c.oid, true)) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(pg_get_viewdef(c.oid, true))) > 0))))
+      union all
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = ${schema}
+        and (position(${single} in p.prosrc) > 0
+          or (${ident} and (position(${dbl} in p.prosrc) > 0 or (${idMatch}::text is not null and position(${idMatch}::text in lower(p.prosrc)) > 0))))
+      limit 1
+    `) as unknown[];
+    return rows.length > 0;
+  });
+}
+
+/** Redact database-derived values from a Postgres trial error message unless written in SQL source. */
+async function fitPg(sql: SQL, schema: string, e: unknown): Promise<string> {
+  const err = e as { errno?: string; message?: string };
+  const message = err.message ?? String(e);
+  if (typeof err.errno === "string" && /^P0/.test(err.errno)) {
+    return (await writtenPg(sql, schema, message)) ? message : "a rule refused it, in words its SQL doesn't say";
+  }
+  let out = message;
+  for (const m of message.matchAll(/(?:'((?:[^']|'')*)'|"([^"]+)")/g)) {
+    const isSingle = m[1] !== undefined;
+    const inner = isSingle ? m[1]!.replaceAll("''", "'") : m[2]!;
+    if (!(await writtenPg(sql, schema, inner, !isSingle))) out = out.replace(m[0], isSingle ? "'…'" : '"…"');
+  }
+  return out;
+}
+
+/** Collect and validate every live `*.sql` file (excluding `*.migration.sql`) in name order. */
+async function liveSqlPg(tx: TransactionSQL, liveSchema?: string): Promise<string> {
+  const files = (await tx`
+    select l.name, c.code
+    from catboat_assembly_live l
+    join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+    where l.name like '%.sql' and l.name not like '%.migration.sql'
+    order by l.name
+  `) as { name: string; code: string }[];
+  return files
+    .map(({ name, code }) => {
+      ownPg(code, liveSchema);
+      return remadePg(code, name);
+    })
+    .join("\n;\n");
+}
+
+class StepError extends Error {
+  constructor(
+    readonly file: string,
+    readonly raw: unknown,
+  ) {
+    super(`${file}: ${(raw as Error).message}`);
+  }
+}
+
+/** Run an assembly's `*.migration.sql` files once in name order, recording each in `catboat_forward`. */
+async function runStepsPg(tx: TransactionSQL, assembly: Who, liveSchema?: string) {
+  const steps = (await tx`
+    select name, code
+    from catboat_assembly_code
+    where assembly = ${Number(assembly)} and name like '%.migration.sql' and code <> ''
+    order by name
+  `) as { name: string; code: string }[];
+  for (const { name, code } of steps) {
+    const key = `assembly ${assembly}: ${name}`;
+    const done = (await tx`select 1 from catboat_forward where name = ${key}`) as unknown[];
+    if (done.length) continue;
+    try {
+      ownPg(code, liveSchema);
+      await tx.unsafe(code);
+    } catch (e) {
+      throw new StepError(name, e);
+    }
+    await tx`insert into catboat_forward (name) values (${key})`;
+  }
+}
+
+/** Post-remake invariants enforced on both trial and approval: `members`, `code`, and all waiting assemblies visible to member 1. */
+async function checkGuardsPg(tx: TransactionSQL) {
+  for (const doc of ["members", "code"]) {
+    const rows = (await tx`select 1 from docs where who = '1' and doc = ${doc} limit 1`) as unknown[];
+    if (!rows.length) throw new No(`it takes ${doc} from the page`);
+  }
+  const [shown] = (await tx`select count(*)::int as n from docs where who = '1' and doc = 'assemblies'`) as {
+    n: number;
+  }[];
+  const [waiting] = (await tx`select count(*)::int as n from catboat_assembly where approved is null`) as {
+    n: number;
+  }[];
+  if (shown!.n !== waiting!.n) throw new No("it takes assemblies from the page");
+}
+
+/** Check whether any doc says the same `(who, doc, kind, key)` twice with differing fields (or mismatched legacy inline `fields`). */
+async function findTwicePg(tx: TransactionSQL, sql: SQL, schema: string, redact = false): Promise<string | undefined> {
+  const format = async (doc: string, kind: string, key: unknown) => {
+    if (!redact) return `${kind} ${String(key)} is said twice in ${doc}, differently`;
+    const view = viewOf(doc);
+    const there = (await tx`
+      select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v' limit 1
+    `) as unknown[];
+    const kindOk = await writtenPg(sql, schema, kind);
+    return `${kindOk ? kind : "a thing"} is said twice in ${there.length ? `a doc of ${view}` : "a doc"}, differently`;
+  };
+  const hits = (await tx`
+    select who, doc, kind, key,
+           count(distinct coalesce(fields::text, 'null')) > 1 as dup,
+           bool_or(fields::text ~ '"fields": (\\{|null)') as inline
+    from docs
+    group by who, doc, kind, key
+    having count(distinct coalesce(fields::text, 'null')) > 1
+        or bool_or(fields::text ~ '"fields": (\\{|null)')
+  `) as { who: string; doc: string; kind: string; key: unknown; dup: boolean; inline: boolean }[];
+  for (const h of hits) {
+    if (!h.dup) continue;
+    const vals = (
+      (await tx`
+        select fields::text as fields from docs
+        where who = ${h.who} and doc = ${h.doc} and kind = ${h.kind} and key = ${JSON.stringify(h.key)}::text::jsonb
+      `) as { fields: string | null }[]
+    ).map((r) => (r.fields ? (JSON.parse(r.fields) as unknown) : null));
+    if (vals.slice(1).some((v) => !deepEqual(vals[0], v))) return format(h.doc, h.kind, h.key);
+  }
+  const inlineDocs = new Map<string, [string, string]>();
+  for (const h of hits) if (h.inline) inlineDocs.set(JSON.stringify([h.who, h.doc]), [h.who, h.doc]);
+  for (const [who, doc] of inlineDocs.values()) {
+    const things = (
+      (await tx`select kind, key, fields::text as fields from docs where who = ${who} and doc = ${doc}`) as {
+        kind: string;
+        key: string | number;
+        fields: string | null;
+      }[]
+    ).map((r) => ({
+      kind: r.kind,
+      key: r.key,
+      fields: r.fields ? (JSON.parse(r.fields) as Record<string, unknown>) : null,
+    }));
+    const t = said(things);
+    if (t) return format(doc, t.kind, t.key);
+  }
+  return undefined;
+}
+
+async function applyLivePg(tx: TransactionSQL, assembly: Who) {
+  const id = Number(assembly);
+  await tx`
+    delete from catboat_assembly_live
+    where name in (select name from catboat_assembly_code where assembly = ${id} and code = '')
+  `;
+  await tx`
+    insert into catboat_assembly_live (name, assembly, since)
+    select name, assembly, since from catboat_assembly_place where assembly = ${id}
+    on conflict (name) do update set assembly = excluded.assembly
+  `;
+}
+
+async function remakeInSchema(tx: TransactionSQL, schema: string, appSql: string, liveSchema?: string) {
+  await tx.unsafe(`set local search_path to ${qi(schema)}`);
+  await dropPgViews(tx, schema);
+  await tx.unsafe(membersViewsSql);
+  if (appSql.trim()) await tx.unsafe(appSql);
+  const live = await liveSqlPg(tx, liveSchema);
+  if (live.trim()) await tx.unsafe(live);
+  await tx.unsafe(assembliesViewsSql);
+  await tx.unsafe(assembliesRulesSql);
+  await tx.unsafe(membersRulesSql);
+  const extras = new Set(
+    (
+      (await tx`
+        select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = ${schema} and c.relname in ('catboat_trail', 'catboat_undo') and c.relkind = 'r'
+      `) as { name: string }[]
+    ).map((r) => r.name),
+  );
+  if (extras.has("catboat_trail")) await tx.unsafe(trailRulesSql);
+  if (extras.has("catboat_undo")) await tx.unsafe(undoRulesSql);
+  await rebuildPgDocsView(tx, schema);
+}
+
+async function userTableCounts(tx: TransactionSQL, schema: string): Promise<Map<string, number>> {
+  const qSchema = qi(schema);
+  const tbls = (await tx`
+    select c.relname as name
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relkind = 'r' and not c.relispartition and c.relname !~ '^catboat_'
+    order by c.relname
+  `) as { name: string }[];
+  const counts = new Map<string, number>();
+  for (const { name } of tbls) {
+    const [r] = (await tx.unsafe(`select count(*)::int as n from ${qSchema}.${qi(name)}`)) as { n: number }[];
+    counts.set(name, r!.n);
+  }
+  return counts;
+}
+
+async function docViewDefs(tx: TransactionSQL, schema: string): Promise<Map<string, string>> {
+  const rows = (await tx`
+    select c.relname as name, pg_get_viewdef(c.oid, true) as def
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relkind = 'v' and c.relname ~ '^doc_[a-z][a-z0-9_]*$'
+    order by c.relname
+  `) as { name: string; def: string }[];
+  return new Map(rows.map((r) => [r.name, r.def]));
+}
+
+async function instructionKeysPg(tx: TransactionSQL, schema: string): Promise<string[]> {
+  const has = (await tx`
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relname = 'doc_instructions' and c.relkind = 'v' limit 1
+  `) as unknown[];
+  if (!has.length) return [];
+  const rows = (await tx`
+    select key::text as key from doc_instructions where who::text = '1' and doc = 'instructions' order by key
+  `) as { key: string }[];
+  return rows.map((r) => r.key);
+}
+
+const TRIAL_SQL_NEEDED =
+  "draft SQL on Postgres needs a separate trialSql connection (POSTGRES_TRIAL_URL) with no rights on the live schema";
+
+async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Promise<string> {
+  const trialRows = (await trialSql`select current_user as u`) as { u: string }[];
+  const trialUser = trialRows[0]!.u;
+  const checkRows = (await sql`
+    select current_user as live,
+      coalesce((select rolsuper from pg_roles where rolname = ${trialUser}), false) as s,
+      (pg_has_role(${trialUser}, current_user, 'MEMBER')
+        or exists (
+          select 1 from pg_namespace n
+          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, n.nspowner, 'MEMBER')
+        )
+        or exists (
+          select 1 from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, c.relowner, 'MEMBER')
+        )
+        or exists (
+          select 1 from pg_proc p
+          join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = ${fromSchema} and pg_has_role(${trialUser}, p.proowner, 'MEMBER')
+        )) as member,
+      (has_schema_privilege(${trialUser}, ${fromSchema}, 'CREATE')
+        or (has_schema_privilege(${trialUser}, ${fromSchema}, 'USAGE')
+          and (
+            exists (
+              select 1 from pg_class c
+              join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname = ${fromSchema} and c.relkind in ('r', 'p', 'v', 'm', 'f')
+                and (has_table_privilege(${trialUser}, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                  or has_any_column_privilege(${trialUser}, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+            )
+            or exists (
+              select 1 from pg_class c
+              join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname = ${fromSchema} and c.relkind = 'S'
+                and has_sequence_privilege(${trialUser}, c.oid, 'USAGE,SELECT,UPDATE')
+            )
+          ))) as can_live
+  `) as { live: string; s: boolean; member: boolean; can_live: boolean }[];
+  const check = checkRows[0]!;
+  if (check.s || trialUser === check.live || check.member || check.can_live) {
+    throw new No("POSTGRES_TRIAL_URL must connect as a non-superuser role with no privileges on the live schema");
+  }
+  return trialUser;
+}
+
+/** Run a trial transaction on one reserved backend connection and release any session advisory locks on exit. */
+async function runOnTrialConn<T>(execSql: SQL, fn: (tx: TransactionSQL) => Promise<T>): Promise<T> {
+  const conn = await execSql.reserve();
+  try {
+    return await conn.begin(fn);
+  } finally {
+    await Promise.allSettled([conn`select pg_advisory_unlock_all()`]);
+    await Promise.allSettled([conn.release()]);
+  }
+}
+
+/** Copy the live schema for one assembly's trial or Preview, and say who runs it: `trialSql`, or the app's own connection
+ * where the draft holds no SQL. That is asked of the copy, which is what is run: the draft may be edited meanwhile. */
+async function copyForTrial(
+  sql: SQL,
+  fromSchema: string,
+  trialSchema: string,
+  assembly: Who,
+  { secret, trialSql }: { secret: string; trialSql?: SQL },
+): Promise<SQL> {
+  const trialRole = trialSql ? await verifyTrialSql(sql, trialSql, fromSchema) : undefined;
+  await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole });
+  if (trialSql) return trialSql;
+  const [written] = (await sql.unsafe(
+    `select exists (select 1 from ${qi(trialSchema)}.catboat_assembly_code
+       where assembly = $1 and name like '%.sql' and code ~ '\\S') as in_sql`,
+    [Number(assembly)],
+  )) as { in_sql: boolean }[];
+  if (written!.in_sql) throw new No(TRIAL_SQL_NEEDED);
+  return sql;
+}
+
+async function testAssemblyPg(
+  sql: SQL,
+  fromSchema: string,
+  assembly: Who,
+  { appSql, secret, trialSql, timeoutMs }: { appSql: string; secret: string; trialSql?: SQL; timeoutMs: number },
+): Promise<Outcome> {
+  const id = Number(assembly);
+  // 1. Validate JS web components (syntax, allowed imports, sibling exports, cycles) before cloning Postgres schema.
+  const { liveCode, mergedCode } = await sql.begin("read only", async (tx) => {
+    await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
+    const liveRows = (await tx`
+      select l.name, c.code from catboat_assembly_live l
+      join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+      order by l.name
+    `) as { name: string; code: string }[];
+    const draftRows = (await tx`
+      select name, code from catboat_assembly_code where assembly = ${id} order by name
+    `) as { name: string; code: string }[];
+    const liveCode = new Map(liveRows.map((r) => [r.name, r.code]));
+    const mergedCode = new Map(liveCode);
+    for (const { name, code } of draftRows) {
+      if (code) mergedCode.set(name, code);
+      else mergedCode.delete(name);
+    }
+    return { liveCode, mergedCode };
+  });
+  const was = new Set(await faults(liveCode));
+  const broken = (await faults(mergedCode)).find((f) => !was.has(f));
+  if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
+
+  // 2. Clone into an isolated `trial_bg_*` schema and run migrations, two remakes, guards, duplicate check, and health.
+  const trialSchema = makeTrialSchemaName("bg");
+  try {
+    const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
+
+    const timeout = Math.max(100, Math.floor(timeoutMs));
+    // Apply current live views as the trial role so it owns all views/functions and captures before-state `doc_*` defs.
+    const { beforeCounts, beforeViews, beforeInstructions } = await runOnTrialConn(execSql, async (tx) => {
+      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+      await tx.unsafe(`set local statement_timeout = ${timeout}`);
+      await tx.unsafe(`set local lock_timeout = 1000`);
+      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      return {
+        beforeCounts: await userTableCounts(tx, trialSchema),
+        beforeViews: await docViewDefs(tx, trialSchema),
+        beforeInstructions: await instructionKeysPg(tx, trialSchema),
+      };
+    });
+
+    await runOnTrialConn(execSql, async (tx) => {
+      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+      await tx.unsafe(`set local statement_timeout = ${timeout}`);
+      await tx.unsafe(`set local lock_timeout = 1000`);
+      await applyLivePg(tx, assembly);
+      await runStepsPg(tx, assembly, fromSchema);
+      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      await checkGuardsPg(tx);
+    });
+
+    // Cold start after approval: remake views & triggers again and verify no duplicate rows.
+    const { afterCounts, afterViews, afterInstructions } = await runOnTrialConn(execSql, async (tx) => {
+      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+      await tx.unsafe(`set local statement_timeout = ${timeout}`);
+      await tx.unsafe(`set local lock_timeout = 1000`);
+      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      const dup = await findTwicePg(tx, execSql, trialSchema, true);
+      if (dup) throw new No(dup);
+      return {
+        afterCounts: await userTableCounts(tx, trialSchema),
+        afterViews: await docViewDefs(tx, trialSchema),
+        afterInstructions: new Set(await instructionKeysPg(tx, trialSchema)),
+      };
+    });
+
+    const lost = [...beforeCounts]
+      .filter(([t, n]) => (afterCounts.get(t) ?? 0) < n)
+      .map(([t, n]) => `${t} ${n} → ${afterCounts.get(t) ?? "gone"}`);
+    const fresh = [...afterCounts].filter(([t]) => !beforeCounts.has(t)).map(([t]) => t);
+    const grew = [...afterCounts]
+      .filter(([t, n]) => beforeCounts.has(t) && n > beforeCounts.get(t)!)
+      .map(([t, n]) => `${t} ${beforeCounts.get(t)} → ${n}`);
+
+    const staticKeys = literalInstructionKeys(
+      beforeViews.has("doc_instructions")
+        ? `create view doc_instructions as ${beforeViews
+            .get("doc_instructions")!
+            .replace(/::[a-z_][a-z0-9_ ]*(?=\s*(?:as\b|,|\bfrom\b|\bwhere\b|\bunion\b|$))/gi, "")}`
+        : undefined,
+    );
+    const droppedInstructions = beforeInstructions.filter((k) => !afterInstructions.has(k));
+    const droppedPublic = droppedInstructions.filter((k) => staticKeys.has(k));
+    const droppedHidden = droppedInstructions.length - droppedPublic.length;
+    const lostInstructions = droppedInstructions.length
+      ? `instructions no longer says: ${[...droppedPublic, ...(droppedHidden ? [`${droppedHidden} other`] : [])].join(", ")}.`
+      : "";
+
+    const focusViews = new Set(
+      [...afterViews.entries()]
+        .filter(([name, def]) => !BUILTIN_DOCS.has(name) || beforeViews.get(name) !== def)
+        .map(([name]) => name),
+    );
+    let healthText = "";
+    if (focusViews.size) {
+      const trialStore = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false });
+      try {
+        healthText = await trialStore.health(focusViews);
+      } finally {
+        await trialStore.close();
+      }
+    }
+
+    const words = [
+      "It runs on a copy of the store, and a start after it.",
+      lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
+      fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
+      grew.length ? `Rows added: ${grew.join(", ")}.` : "",
+      lostInstructions,
+      healthText,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return { words, fails: 0 };
+  } catch (e) {
+    const msg =
+      e instanceof No
+        ? e.message
+        : e instanceof StepError
+          ? `${e.file}: ${await fitPg(sql, trialSchema, e.raw)}`
+          : await fitPg(sql, trialSchema, e);
+    return { words: `It fails on a copy of the store: ${msg}`, fails: 1 };
+  } finally {
+    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
+  }
+}
+
+async function openAssemblyPreviewPg(
+  sql: SQL,
+  fromSchema: string,
+  assembly: Who,
+  {
+    appSql,
+    secret,
+    trialSql,
+    timeoutMs,
+    relay,
+  }: {
+    appSql: string;
+    secret: string;
+    trialSql?: SQL;
+    timeoutMs: number;
+    relay: Parameters<typeof catboat>[3];
+  },
+) {
+  const trialSchema = makeTrialSchemaName("pv");
+  const timeout = Math.max(100, Math.floor(timeoutMs));
+  try {
+    const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
+    await runOnTrialConn(execSql, async (tx) => {
+      await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+      await tx.unsafe(`set local statement_timeout = ${timeout}`);
+      await tx.unsafe(`set local lock_timeout = 1000`);
+      await tx.unsafe(membersViewsSql);
+      await tx.unsafe(assembliesViewsSql);
+      await applyLivePg(tx, assembly);
+      await runStepsPg(tx, assembly, fromSchema);
+      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      await checkGuardsPg(tx);
+    });
+    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false });
+    const t = catboat(store, secret, undefined, relay);
+    return {
+      schema: trialSchema,
+      store,
+      t,
+      close: async () => {
+        await t.drain();
+        await Promise.allSettled([dropTrialSchema(execSql, trialSchema)]);
+      },
+    };
+  } catch (e) {
+    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
+    throw e;
+  }
+}
+
+const pgWords = {
+  instructions: `${served(assemblyMd, "assemblies.md")}\n\n${served(pgGuideMd, "assemblies.pg.md")}`,
+  named: Object.fromEntries(
+    Object.entries({
+      modelling,
+      query: queryRef,
+      writes: writesRef,
+      elements,
+      page: pageRef,
+      patterns,
+      postgres: postgresRef,
+    }).map(([name, text]) => [name, served(text, name)]),
+  ),
+} satisfies Instructions;
+
+export type PostgresAssembliesOptions = {
+  schema?: string;
+  /** Statement timeout in ms for background assembly trials and Preview setup (default: 5_000). */
+  timeout?: number;
+  /** Preview session lifetime in minutes (default: 24 * 60). */
+  previewMinutes?: number;
+  /** Dedicated Postgres connection logged in as a non-superuser role with zero live-schema privileges (required for draft SQL). */
+  trialSql?: SQL;
+  /** Secret used when scrubbing trial tokens (default: `""`). */
+  secret?: string;
+};
+
+/** Full assemblies runtime for Postgres (`catboat/postgres`): composes `assemblies.pg.*` views/rules around `appSql`
+ * and live assembly `*.sql`, runs JS + `trial_*` background trials, serves interactive Preview frames + MCP `trial`
+ * join, executes transactional DDL approvals with cross-replica `NOTIFY "*"`, and serves versioned ES modules. */
+export function postgresAssemblies(
+  sql: SQL,
+  appSql: string,
+  {
+    schema = "public",
+    timeout = 5_000,
+    previewMinutes = PREVIEW_MINUTES,
+    trialSql,
+    secret = "",
+  }: PostgresAssembliesOptions = {},
+) {
+  checkIdent(schema, "schema");
+
+  const composed = async (tx: TransactionSQL) => {
+    await tx.unsafe(assembliesTablesSql);
+    await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
+    const live = await liveSqlPg(tx, schema);
+    return [appSql, live, assembliesViewsSql, assembliesRulesSql].filter((part) => part.trim()).join("\n;\n");
+  };
+
+  let lookup: Preview | undefined;
+
+  return {
+    preview: ((agent, id) => lookup?.(agent, id)) as Preview,
+    sql: composed,
+    words: pgWords,
+
+    serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake) {
+      const qSchema = qi(store.schema);
+      const readPg = <T>(work: (tx: TransactionSQL) => Promise<T>) =>
+        sql.begin("read only", async (tx) => {
+          await tx.unsafe(`set local search_path to ${qSchema}`);
+          return work(tx);
+        });
+
+      const maxVersion = () =>
+        readPg(async (tx) => {
+          const [row] = (await tx`
+            select coalesce(max(version), 0)::int as v from catboat_assembly where approved is not null
+          `) as { v: number }[];
+          return row!.v;
+        });
+
+      type Trying = {
+        id: string;
+        assembly: Who;
+        draft: number;
+        version: number;
+        preview: Awaited<ReturnType<typeof openAssemblyPreviewPg>>;
+        pass: string;
+        expiresAt: number;
+      };
+      const trying = new Map<Socket, Trying>();
+      const gone = new Map<Socket, Who>();
+      const expired = new Map<Socket, Who>();
+      const pendingDrops = new Set<Promise<void>>();
+
+      const trackClose = (p: Promise<void>) => {
+        pendingDrops.add(p);
+        void p.finally(() => pendingDrops.delete(p));
+      };
+
+      const letGo = (ws: Socket) => {
+        const active = trying.get(ws);
+        trying.delete(ws);
+        gone.delete(ws);
+        expired.delete(ws);
+        if (active) trackClose(active.preview.close());
+      };
+
+      const clearTrying = () => {
+        for (const [ws, active] of trying) {
+          gone.set(ws, active.assembly);
+          trackClose(active.preview.close());
+        }
+        trying.clear();
+      };
+
+      // Background trial queue: validates JS + isolated `trial_<id>` Postgres schema one assembly at a time.
+      let stopped = false;
+      let due: ReturnType<typeof setTimeout> | undefined;
+      let freed: ReturnType<typeof setTimeout> | undefined;
+      let draining = false;
+      let rerun = false;
+      let activeTrial: Promise<void> | undefined;
+      const pendingSyncs = new Set<Promise<void>>();
+      const schedule = () => {
+        if (stopped || s.unavailable()) return;
+        due ??= setTimeout(() => {
+          due = undefined;
+          activeTrial = untested();
+        });
+      };
+
+      const untested = async () => {
+        if (draining) {
+          rerun = true;
+          return;
+        }
+        draining = true;
+        try {
+          for (;;) {
+            if (stopped || s.unavailable()) break;
+            // Atomically claim one untested draft across replicas via `trying_until` so only one replica clones & runs it.
+            const claimUntil = Date.now() + timeout + 15_000;
+            const next = await store.mutate(async (tx) => {
+              const rows = (await tx`
+                select id, draft, (select coalesce(max(version), 0)::int from catboat_assembly) as version
+                from catboat_assembly
+                where tested is null and approved is null and (trying_until is null or trying_until < ${Date.now()})
+                order by id
+                limit 1
+              `) as { id: number; draft: number; version: number }[];
+              const picked = rows[0];
+              if (!picked) return undefined;
+              await tx`update catboat_assembly set trying_until = ${claimUntil} where id = ${picked.id} and draft = ${picked.draft}`;
+              return picked;
+            });
+            if (!next || stopped || s.unavailable()) break;
+            const { words, fails } = await testAssemblyPg(sql, store.schema, next.id, {
+              appSql,
+              secret,
+              trialSql,
+              timeoutMs: timeout,
+            });
+            if (stopped || s.unavailable()) break;
+            await store.mutate(async (tx) => {
+              await tx`
+                update catboat_assembly
+                set tested = ${words}, fails = ${fails}, trying_until = null
+                where id = ${next.id} and draft = ${next.draft} and approved is null and tested is null
+                  and (select coalesce(max(version), 0) from catboat_assembly) = ${next.version}
+              `;
+            });
+          }
+        } catch (e) {
+          console.error("trying an assembly, or telling what it did, failed:", e);
+        } finally {
+          draining = false;
+          if (rerun && !stopped) {
+            rerun = false;
+            schedule();
+          }
+        }
+      };
+
+      // Transactional DDL approval hook inside the same Postgres transaction as `catboat_approve_assembly`.
+      store.around(async (me, w, run, tx) => {
+        if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
+        if (
+          w.patch?.some(
+            (op) => op.op !== "test" && (op.path === "/approve" || op.path.startsWith("/approve/") || op.path === ""),
+          )
+        )
+          throw new No("approve an assembly with fields: { approve: { draft, version } }");
+        const fields = (w.fields ?? {}) as Record<string, unknown>;
+        if (w.key != null && "approve" in fields) {
+          const key = Number(w.key);
+          const pending = (await tx`
+            select 1 from catboat_assembly where id = ${key} and approved is null limit 1
+          `) as unknown[];
+          if (!pending.length) return run();
+          const memberOk = (await tx`select 1 from asks where who = ${String(me)} limit 1`) as unknown[];
+          if (!memberOk.length) return run();
+          if ("code" in fields || "says" in fields || "places" in fields)
+            throw new No("an assembly is approved, or written again: not both at once");
+          if (fields.approve == null)
+            throw new No(
+              'approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}',
+            );
+          await tx.unsafe(`set local lock_timeout = '10s'`);
+          await run();
+          const approved = (await tx`
+            select 1 from catboat_assembly where id = ${key} and approved is not null limit 1
+          `) as unknown[];
+          if (!approved.length) return;
+          try {
+            await runStepsPg(tx, key, store.schema);
+          } catch (e) {
+            throw new No((e as Error).message);
+          }
+          try {
+            await liveSqlPg(tx, store.schema);
+            await remake(tx);
+          } catch (e) {
+            throw new No(`its SQL: ${(e as Error).message}`);
+          }
+          await checkGuardsPg(tx);
+          await tx`update catboat_assembly set tested = null, fails = null, trying_until = null where approved is null`;
+          await tx`select set_config('catboat.ddl', '1', true)`;
+          return;
+        }
+        await run();
+      });
+
+      let lastVersion = 0;
+      const syncState = () => {
+        if (stopped || s.unavailable()) return;
+        const p = Promise.allSettled([
+          readPg(async (tx) => {
+            const [ver] = (await tx`
+              select coalesce(max(version), 0)::int as v,
+                     (
+                       select min(coalesce(trying_until, 0)) from catboat_assembly
+                       where tested is null and approved is null
+                     )::float8 as free
+              from catboat_assembly
+              where approved is not null
+            `) as { v: number; free: number | null }[];
+            if (stopped) return;
+            if (ver!.v !== lastVersion) {
+              lastVersion = ver!.v;
+              clearTrying();
+            }
+            // when the next untested draft is free to try: now, or once the server that took it has had its time
+            clearTimeout(freed);
+            if (ver!.free == null) return;
+            const wait = ver!.free - Date.now();
+            if (wait < 0) schedule();
+            else freed = setTimeout(syncState, wait + 1);
+          }),
+        ]).then(() => void pendingSyncs.delete(p));
+        pendingSyncs.add(p);
+      };
+      const unwatch = store.watch((tables) => {
+        if (tables.includes("*") || tables.some((t) => t.startsWith("catboat_assembly"))) syncState();
+      }, syncState);
+      syncState();
+
+      // Sweep orphaned `trial_*` schemas from crashed processes on startup and periodically.
+      const sweepOrphans = () => {
+        if (stopped) return;
+        const activeSchemas = new Set<string>();
+        for (const t of trying.values()) activeSchemas.add(t.preview.schema);
+        const p: Promise<void> = sweepTrialSchemas(trialSql ?? sql, {
+          active: activeSchemas,
+          pvMaxAgeMs: (previewMinutes + 60) * 60_000,
+        })
+          .then(() => undefined)
+          .catch((e) => {
+            if (!stopped) console.error("sweeping orphaned trial schemas failed:", e);
+          })
+          .finally(() => void pendingDrops.delete(p));
+        pendingDrops.add(p);
+      };
+      sweepOrphans();
+      const orphanTimer = setInterval(sweepOrphans, 60 * 60_000);
+      orphanTimer.unref();
+
+      s.onStop(async () => {
+        stopped = true;
+        clearInterval(orphanTimer);
+        unwatch();
+        clearTimeout(due);
+        due = undefined;
+        if (pendingSyncs.size) await Promise.allSettled([...pendingSyncs]);
+        clearTimeout(freed);
+        if (activeTrial) await Promise.allSettled([activeTrial]);
+        clearTrying();
+        if (pendingDrops.size) await Promise.allSettled([...pendingDrops]);
+      });
+
+      const isPerson = (me: Who) =>
+        readPg(async (tx) => {
+          const rows =
+            (await tx`select 1 from member where id::text = ${String(me)} and agent = 0 limit 1`) as unknown[];
+          return rows.length > 0;
+        });
+
+      const currentOf = (assembly: Who) =>
+        readPg(async (tx) => {
+          const rows = (await tx`
+            select draft, tested, fails from catboat_assembly where id = ${Number(assembly)} and approved is null
+          `) as { draft: number; tested: string | null; fails: number | null }[];
+          return rows[0];
+        });
+
+      const recordSeen = (assembly: Who, me: Who, draft: number, version: number) =>
+        store.mutate(async (tx) => {
+          await tx`
+            insert into catboat_assembly_seen (assembly, member, draft, version)
+            select ${Number(assembly)}, ${Number(me)}, ${draft}, ${version}
+            where (select coalesce(max(version), 0) from catboat_assembly) = ${version}
+              and exists (
+                select 1 from catboat_assembly
+                where id = ${Number(assembly)} and draft = ${draft} and approved is null
+              )
+            on conflict (assembly, member) do update set draft = excluded.draft, version = excluded.version
+          `;
+        });
+
+      const trialRoot = (doc: unknown) => (typeof doc === "string" ? doc.split("/")[0] : "");
+      const trialRefuses = (name: string, doc: unknown) => {
+        const root = trialRoot(doc);
+        return root === "assemblies" || (root === "members" && name !== "read_doc");
+      };
+
+      const memberOf = (agent: Who) =>
+        readPg(async (tx) => {
+          const rows = (await tx`select member from asks where who = ${String(agent)} and agent <> 0`) as {
+            member: number;
+          }[];
+          return rows[0]?.member;
+        });
+
+      lookup = async (agent, id) => {
+        for (const [ws, active] of trying) {
+          if (active.id !== id) continue;
+          const owner = await memberOf(agent);
+          if (
+            owner == null ||
+            String(owner) !== String(ws.data.who) ||
+            String(await s.currentAsync(ws)) !== String(owner) ||
+            (await currentOf(active.assembly))?.draft !== active.draft ||
+            !heldPass(s, active.pass, "try")
+          )
+            return undefined;
+          return { t: active.preview.t, refuses: trialRefuses };
+        }
+        return undefined;
+      };
+
+      class PreviewExpired extends No {}
+
+      async function copyFor(ws: Socket, assembly: Who, me: Who): Promise<Trying> {
+        if (gone.get(ws) === assembly) throw new No("another assembly has been approved since: try it again");
+        if (expired.get(ws) === assembly) throw new PreviewExpired(PREVIEW_EXPIRED);
+        const at = await currentOf(assembly);
+        if (!at) throw new No("that assembly isn't there to try: it is approved, or taken away");
+        if (at.tested == null) throw new No("it is being tested on a copy of the store: look again in a moment");
+        if (at.fails) throw new No(at.tested.replace(/^It fails on a copy of the store: /, ""));
+        const had = trying.get(ws);
+        if (had && had.assembly === assembly && had.draft === at.draft) {
+          if (heldPass(s, had.pass, "try")) return had;
+          letGo(ws);
+          expired.set(ws, assembly);
+          throw new PreviewExpired(PREVIEW_EXPIRED);
+        }
+        letGo(ws);
+        const version = await maxVersion();
+        const preview = await openAssemblyPreviewPg(sql, store.schema, assembly, {
+          appSql,
+          secret,
+          trialSql,
+          timeoutMs: timeout,
+          relay: ({ who, ...thing }) => {
+            if (String(who) === String(me) && holds()) ws.send(JSON.stringify({ try: assembly, ...thing }));
+          },
+        });
+        const undoOpts = undoOptionsOfPg(s);
+        if (undoOpts) attachUndoPg(preview.t, preview.store, undoOpts);
+        const holds = () => trying.get(ws)?.preview === preview;
+        const active: Trying = {
+          id: randomUUID(),
+          assembly,
+          draft: at.draft,
+          version,
+          preview,
+          pass: pass(s, me, holds, previewMinutes, preview.t, "try").pass,
+          expiresAt: Date.now() + previewMinutes * 60_000,
+        };
+        trying.set(ws, active);
+        return active;
+      }
+
+      async function trial(ws: Socket, m: Record<string, unknown>, me: Who) {
+        if (m.shut) return void letGo(ws);
+        if (m.seen) {
+          const active = trying.get(ws);
+          if (
+            active &&
+            String(active.assembly) === String(m.try) &&
+            (await currentOf(active.assembly))?.draft === active.draft &&
+            active.version === (await maxVersion()) &&
+            heldPass(s, active.pass, "try")
+          )
+            await recordSeen(active.assembly, me, active.draft, active.version);
+          return;
+        }
+        const tell = (saidMsg: object) => ws.send(JSON.stringify({ try: m.try, ...saidMsg }));
+        const open = typeof m.open === "string" ? m.open : undefined;
+        const close = typeof m.close === "string" ? m.close : undefined;
+        const writes = open === undefined && close === undefined;
+        const doc = (open ?? close ?? m.doc) as string;
+        const kept = trialRoot(doc) === "assemblies";
+        const opened = () => open !== undefined && tell({ doc: open, opened: 1 });
+        if (kept && !writes) return void opened();
+        const mark = typeof m.mark === "number" ? m.mark : undefined;
+        try {
+          if (writes && trialRefuses("write", doc))
+            throw new No("an assembly is tried without writing who's in, or the assemblies");
+          const hadId = trying.get(ws)?.id;
+          const active = await copyFor(ws, m.try as Who, me);
+          const {
+            preview: { t },
+            pass: tryPass,
+            id,
+            expiresAt,
+          } = active;
+          if (close !== undefined) return void t.close(me, [close]);
+          if (open !== undefined) {
+            tell({ pass: tryPass, trial: id, expiresAt });
+            for (const thing of await t.openAsync(me, open)) tell({ doc: open, ...thing });
+            return void opened();
+          }
+          if (hadId && hadId !== id) tell({ trial: id, expiresAt });
+          await t.writeAsync(me, m as Write);
+          if (mark !== undefined) tell({ doc, done: mark });
+        } catch (e) {
+          tell({ doc, no: (e as Error).message, mark, ...(e instanceof PreviewExpired && { expired: 1 }) });
+          opened();
+        }
+      }
+
+      const livePasses = new Map<Socket, { pass: string; until: number }>();
+      s.hear({
+        async message(ws, m, me) {
+          if (m.try != null) {
+            if (await isPerson(me)) await trial(ws, m, me);
+            else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
+            return true;
+          }
+          if (m.open === "code") {
+            let held = livePasses.get(ws);
+            if (!held || held.until <= Date.now()) {
+              held = await issuePgPass(store, me, ws.data.link, "code", 24 * 60);
+              livePasses.set(ws, held);
+            }
+            ws.send(JSON.stringify({ codePass: held.pass }));
+          }
+          return false;
+        },
+        close(ws) {
+          livePasses.delete(ws);
+          letGo(ws);
+        },
+      });
+
+      const jsRes = (body: string, cache: string, cors = false, etag?: string) =>
+        new Response(body, {
+          headers: {
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": cache,
+            "x-content-type-options": "nosniff",
+            ...(cors ? { "access-control-allow-origin": "*" } : {}),
+            ...(etag ? { etag } : {}),
+          },
+        });
+
+      const liveModule = async (versionStr: string, name: string) => {
+        if (!JS_NAME.test(name) || !/^\d+$/.test(versionStr)) return new Response("not found", { status: 404 });
+        const version = Number(versionStr);
+        return readPg(async (tx) => {
+          const [maxRow] = (await tx`
+            select coalesce(max(version), 0)::int as v from catboat_assembly where approved is not null
+          `) as { v: number }[];
+          if (version > maxRow!.v) return new Response("not found", { status: 404 });
+          const atVersion = (await tx`
+            select c.code from catboat_assembly_code c join catboat_assembly a on a.id = c.assembly
+            where c.name = ${name} and a.version <= ${version} and a.approved is not null
+            order by a.version desc limit 1
+          `) as { code: string }[];
+          if (atVersion[0]?.code) return jsRes(atVersion[0].code, "private, max-age=31536000, immutable");
+          const firstAfter = (await tx`
+            select c.code from catboat_assembly_code c join catboat_assembly a on a.id = c.assembly
+            where c.name = ${name} and a.version > ${version} and a.approved is not null and c.code <> ''
+            order by a.version asc limit 1
+          `) as { code: string }[];
+          if (!firstAfter[0]?.code) return new Response("not found", { status: 404 });
+          return jsRes(firstAfter[0].code, "private, max-age=31536000, immutable");
+        });
+      };
+
+      return {
+        "/_catboat/:name": async (req: BunRequest<"/_catboat/:name">) => {
+          const mods = await browserModules();
+          const mod = mods.get(req.params.name);
+          if (!mod) return new Response("not found", { status: 404 });
+          if (!mod.chunk && req.headers.get("if-none-match") === mod.etag)
+            return new Response(null, {
+              status: 304,
+              headers: {
+                "cache-control": "public, no-cache",
+                etag: mod.etag,
+                "access-control-allow-origin": "*",
+              },
+            });
+          return jsRes(
+            mod.code,
+            mod.chunk ? "public, max-age=31536000, immutable" : "public, no-cache",
+            true,
+            mod.etag,
+          );
+        },
+        "/code/v/:version/:name": async (req: BunRequest<"/code/v/:version/:name">) => {
+          if (s.unavailable()) return unavailableResponse();
+          if ((await s.whoOfAsync(req, false)) == null)
+            return new Response("That link opens nothing.", { status: 401 });
+          return liveModule(req.params.version, req.params.name);
+        },
+        "/code/p/:pass/v/:version/:name": async (req: BunRequest<"/code/p/:pass/v/:version/:name">) => {
+          if (s.unavailable()) return unavailableResponse();
+          if (!(await verifyPgPass(store, s, req.params.pass, "code")))
+            return new Response("That link opens nothing.", { status: 401 });
+          return liveModule(req.params.version, req.params.name);
+        },
+        "/code/try/:pass/:name": async (req: BunRequest<"/code/try/:pass/:name">) => {
+          if (s.unavailable()) return unavailableResponse();
+          const held = heldPass(s, req.params.pass, "try");
+          if (!held?.copy) return new Response("That link opens nothing.", { status: 401 });
+          const { name } = req.params;
+          if (!JS_NAME.test(name)) return new Response("not found", { status: 404 });
+          const previewStore = held.copy.store as PostgresDocStore;
+          const rows = (await sql.begin("read only", async (tx) => {
+            await tx.unsafe(`set local search_path to ${qi(previewStore.schema)}`);
+            return tx`
+              select c.code from catboat_assembly_live l
+              join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+              where l.name = ${name}
+            `;
+          })) as { code: string }[];
+          if (!rows[0]?.code) return new Response("not found", { status: 404 });
+          return jsRes(rows[0].code, "no-store", true);
+        },
+      };
+    },
+  };
+}
+
+postgresAssemblies.words = pgWords;
+
+/** Seed or retrieve member 1's `Writer` agent link in Postgres (sealed in Bun; `LINK_KEY` never leaves Bun). */
+async function seedWriterPg(store: PostgresDocStore, secret: string, token?: string): Promise<string> {
+  const { seal, unseal } = sealer(secret);
+  if (token) {
+    const kept = seal(token)!;
+    await store.mutate(async (tx) => {
+      await tx`delete from catboat_link where member = 1 and label = 'Writer' and token <> ${kept}`;
+      const existing = (await tx`select 1 from catboat_link where token = ${kept}`) as unknown[];
+      if (!existing.length) await tx`insert into catboat_link (token, member, label) values (${kept}, 1, 'Writer')`;
+      await tx`update catboat_link set until = null where token = ${kept}`;
+    });
+    return `/mcp/${token}`;
+  }
+  return store.mutate(async (tx) => {
+    const existing = (await tx`
+      select token from catboat_link where member = 1 and label is not null order by id limit 1
+    `) as { token: string }[];
+    if (existing[0]) return `/mcp/${unseal(existing[0].token)!}`;
+    const fresh = randomBytes(16).toString("hex");
+    await tx`insert into catboat_link (token, member, label) values (${seal(fresh)!}, 1, 'Writer')`;
+    return `/mcp/${fresh}`;
+  });
+}
+
+const BLANK_PG_SQL = `create view approvers (member) as select 1;`;
+
+export type BlankPostgresOptions = Omit<PostgresAppOptions, "mcp" | "preview" | "files"> & {
+  port?: number;
+  store?: Store;
+  max?: number;
+  writer?: string;
+  fresh?: boolean;
+  timeout?: number;
+  previewMinutes?: number;
+  trialSql?: SQL;
+};
+
+/** Full Blank server backed by PostgreSQL (`Bun.SQL`): serves `/`, `/:page`, `/_catboat/*`, `/code/*`, `/file/:name`,
+ * `/mcp/:token`, background assembly trials, Preview frames + MCP `trial` join, undo/redo, optional audit trail,
+ * and cross-replica `LISTEN`/`NOTIFY` approval. */
+export async function blankPostgres(
+  sql: SQL,
+  page: Parameters<Catboat["page"]>[1],
+  {
+    port = Number(process.env.PORT ?? 3433),
+    root,
+    secret = "",
+    store: blobStore,
+    max,
+    writer: token = process.env.WRITER_TOKEN,
+    trail = process.env.TRAIL === "1",
+    undo = true,
+    fresh = false,
+    schema = "public",
+    timeout,
+    previewMinutes,
+    trialSql,
+    ...appOpts
+  }: BlankPostgresOptions,
+) {
+  const a = postgresAssemblies(sql, BLANK_PG_SQL, { schema, timeout, previewMinutes, trialSql, secret });
+  const started = await postgresApp(sql, a.sql, {
+    ...appOpts,
+    schema,
+    root,
+    secret,
+    trail: trail === true ? { keep: { rows: 1000, days: 90 } } : trail,
+    undo,
+    files: blobStore ? { store: blobStore, max } : undefined,
+    mcp: a.words,
+    preview: a.preview,
+  });
+  const tries = a.serve(started.s, started.store, started.remake);
+  const writer = await seedWriterPg(started.store, secret, token);
+  // compute runs on SQLite alone: what the page has for it is left out
+  const without = "[data-compute]";
+  const pages = started.s.page("/:page", page, { fresh, guest: true, without });
+  type Serve = (req: BunRequest<"/:page">, at: Server<unknown>) => Response | Promise<Response>;
+  const named = pages["/:page"] as Serve;
+  const only: Serve = (req, at) =>
+    /^[a-z][a-z0-9-]*$/.test(req.params.page)
+      ? named(req, at)
+      : new Response("There is no such page.", { status: 404 });
+  const server = Bun.serve({
+    port,
+    routes: {
+      ...started.s.page("/", page, { fresh, without }),
+      ...pages,
+      "/:page": only,
+      ...started.s.routes,
+      ...tries,
+    },
+    websocket: started.s.websocket,
+  });
+  started.s.onStop(async () => {
+    await server.stop(true);
+  });
+  return {
+    server,
+    s: started.s,
+    store: started.store,
+    remake: started.remake,
+    writer,
+    stop: started.stop,
+    ...(started.trail ? { trail: started.trail } : {}),
+    ...(started.undo ? { undo: started.undo } : {}),
+  };
+}

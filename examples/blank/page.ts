@@ -5,7 +5,7 @@
 // and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), their
 // credentials, for their fetch sources (`the-credentials`), and what the app needs of them (`the-needs`), open from the
 // avatar's panel, each by its icon and name, its code loaded the first time it is opened; a credential the app needs
-// is asked for in Credentials, filled in.
+// is asked for in Credentials, filled in. A server without compute leaves them out of the page (`data-compute`).
 import type * as Said from "catboat/said";
 import type { TheCredentials } from "catboat/the-credentials";
 import type { CredentialAsked } from "catboat/the-needs";
@@ -41,16 +41,19 @@ for (const [button, id, name, drawn] of [
   ["credentials-btn", "credentials", "the-credentials", CREDENTIAL],
   ["needs-btn", "needs", "the-needs", NEEDS],
 ] as const) {
-  $(button).insertAdjacentHTML("afterbegin", icon(drawn, "icon"));
-  $(button).addEventListener("click", () => void panel(id, name).then((p) => p.show()));
+  const opens = document.getElementById(button);
+  opens?.insertAdjacentHTML("afterbegin", icon(drawn, "icon"));
+  opens?.addEventListener("click", () => void panel(id, name).then((p) => p.show()));
 }
-$("needs").addEventListener(
-  "credential",
-  (e) =>
-    void panel<TheCredentials>("credentials", "the-credentials").then((c) =>
-      c.give((e as CustomEvent<CredentialAsked>).detail),
-    ),
-);
+document
+  .getElementById("needs")
+  ?.addEventListener(
+    "credential",
+    (e) =>
+      void panel<TheCredentials>("credentials", "the-credentials").then((c) =>
+        c.give((e as CustomEvent<CredentialAsked>).detail),
+      ),
+  );
 
 // the button says how many assemblies wait; with none, it isn't there
 const count = () => {

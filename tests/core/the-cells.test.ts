@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 
+import type { SqliteDocStore } from "../../src/store.ts";
 import { browser, enter, leave, sockets, until } from "../dom.ts";
 
 const db = database(":memory:");
@@ -414,7 +415,7 @@ test("a card not up to date shows the last it had, and why; one shared with a me
   const small = (name: string, part: string) =>
     el.shadowRoot!.querySelector<HTMLElement>(`#cells li[data-name="${name}"] .${part}`)!;
   expect([small("wind", "late").hidden, small("wind", "with").hidden]).toEqual([true, true]);
-  await s.store.mutate(
+  await (s.store as SqliteDocStore).mutate(
     (on) =>
       void on.run(
         `update catboat_cell set trouble = 'sources/w: a.example answered 500', shared = '[2]' where path = 'wind'`,

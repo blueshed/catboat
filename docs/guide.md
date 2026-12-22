@@ -420,8 +420,10 @@ Each member's cells, beside the app's docs, as docs of their own: `app(db, sql, 
 (`src/compute.ts`, its docs and rules `src/compute.sql`). An app whose SQL says a doc compute says too (`cells`,
 `credentials`, or `needs` where the store holds assemblies; read as SQLite reads it, so not one only spoken of), as one
 made before compute may, is refused before compute
-makes its tables, so the store still opens on the catboat it ran on, where the doc is renamed; `blank()` takes
-`compute: false`. A cell is a row (`catboat_cell`): its member, its name (a
+makes its tables, so the store still opens on the catboat it ran on, where the doc is renamed. Asked with
+`{ yields: true }`, as `blank()` asks unless told otherwise, compute is left off such an app instead: it starts as it
+did, the log says which doc to rename, and its page is served without what is compute's (`s.page`'s `without`).
+`compute: false` turns it off, and what each member kept stays in the store. It runs on SQLite alone. A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and, for a value, when it was last written (a formula keeps no time: what it reads keeps it, and a page that
 says when shows the time of the cell it reads, as the harbour does for the weather it reads from another's). `cells`
