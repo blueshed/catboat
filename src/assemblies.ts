@@ -29,6 +29,7 @@ import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
 import {
   checkGuards,
+  computes,
   findTwice,
   fit,
   liveSql,
@@ -618,11 +619,11 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           });
           // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
           // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
-          // write worked out. Compute's rules say it is on: its tables stay where it has been turned off since
-          const computes = !!on.query(`select 1 from sqlite_master where name = 'catboat_cell_added'`).get();
-          if (computes) attachCompute(t, examples);
+          // write worked out
+          const compute = computes(on);
+          if (compute) attachCompute(t, examples);
           if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-          if (computes) setUp(t, on, me, assembly);
+          if (compute) setUp(t, on, me, assembly);
           const active = {
             id: crypto.randomUUID(),
             assembly,
@@ -851,4 +852,14 @@ const words = {
   ),
 } satisfies Instructions;
 assemblies.words = words;
+
+const NO_COMPUTE = `## Compute is off here
+
+What is said above of compute isn't so in this app: there are no \`cells\`, \`credentials\` or \`needs\` docs, no Compute,
+Credentials or Needs at the page, and no web component imports \`catboat/the-cell\` or the others that show them; a
+\`.needs.json\` is refused. Keep what a member sets in a table of the app's, and what is worked out from it in a view.`;
+
+/** What an agent is told by an app that has compute, or has none: given to `app` as its `mcp`, which says which. */
+assemblies.told = (compute: boolean): Instructions =>
+  compute ? words : { ...words, instructions: `${words.instructions}\n\n${NO_COMPUTE}` };
 export { preflightRetainedUpgrade };

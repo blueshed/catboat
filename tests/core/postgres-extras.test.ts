@@ -844,7 +844,8 @@ pgTest(
       await s.writeAsync(`agent/${bobLinkId}`, { doc: "notes", kind: "a-note", fields: { name: "ByAgent" } });
       // Root deletes SharedNote -> cascades CascadeChild AND spends Bob's undo entry!
       await s.writeAsync(1, { doc: "notes", kind: "a-note", key: shared.key, fields: null });
-      await expect(undo!.undoAsync(bobId)).rejects.toThrow("nothing to undo");
+      // what is left is his agent's, which is his to take back
+      expect((await s.readAsync(bobId, "undo"))[0]!.fields).toMatchObject({ undo: 1, lastBy: "BobAgent" });
 
       //    g) Conflict / spent step handling (`PatchError`, add-on-existing, add-undo snapshot mismatch, stale deleted row, missing view, non-updatable view)!
       await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { name: "ConflictNote" } });
@@ -912,7 +913,7 @@ pgTest(
         await dropSchema(sql, schemaClosed);
       }
 
-      //    h) Removing agent link and member cleans up their `catboat_undo` rows!
+      //    h) Removing an agent's link gives its rows to its member; removing the member deletes them!
       await s.writeAsync(bobId, { doc: "members", kind: "a-link", key: bobLinkId, fields: null });
       expect(
         (await sql.unsafe(`select 1 from "${schema}".catboat_undo where who = 'agent/${bobLinkId}'`)) as unknown[],

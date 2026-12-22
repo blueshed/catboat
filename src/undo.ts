@@ -57,6 +57,10 @@ export function checkMax(max: number) {
   return max;
 }
 
+/** Why a step asked for by its id isn't taken: another, whose it says, has been written since. */
+export const comesFirst = (whose: string | null, isUndo: boolean) =>
+  `a change of ${whose == null ? "your own" : `${whose}'s`} comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`;
+
 class SpentError extends No {}
 
 /** Probe whether deleting `(doc, kind, key)` works and removes the row, then roll back via savepoint. */
@@ -162,6 +166,20 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
 const whoKey = (me: Who) => String(both(me)[0]);
 const parseFields = (raw: string | null) => JSON.parse(raw ?? "{}") as Record<string, unknown>;
 
+/** The fields of a thing an edit names. They are what is undone: a field its doc's triggers set from them (a time it was
+ * set, a result) is set again from what is undone, and is no reason to refuse a redo. */
+export function namedBy(w: Write) {
+  const said = w.patch
+    ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
+    : Object.keys(w.fields as Record<string, unknown>);
+  // a cell's value and its formula are one: a formula sets the value, so the value it had is kept with it
+  if (w.doc === "cells" && said.some((k) => k === "formula" || k === "json")) said.push("formula", "json");
+  return (fields: string | null) =>
+    said.includes(undefined)
+      ? parseFields(fields)
+      : Object.fromEntries(Object.entries(parseFields(fields)).filter(([k]) => said.includes(k)));
+}
+
 /** What of a thing its writer says, to tell whether it is still as they left it: a cell's formula, or its value, its type
  * and who may read it, and not when it was set nor what its formula gives, which change with no one changing it. */
 function saidOf(doc: string, raw: string | null) {
@@ -245,10 +263,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             continue;
           }
           // asked for by the step it was: one written since, by the member or an agent, is not taken in its place
-          if (id != null && id !== entry.id)
-            throw new No(
-              `a change of ${entry.whose == null ? "your own" : `${entry.whose}'s`} comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`,
-            );
+          if (id != null && id !== entry.id) throw new No(comesFirst(entry.whose, isUndo));
           entryId = entry.id;
           break;
         }
@@ -327,12 +342,13 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
               const whos = among(kin(on, who).all);
               const oldKeys = both(curEntry.key);
               const newKey = both(createdKey)[0];
+              // back to the thing before of that key, if there was one: a remove undone since took nothing away
               if (curEntry.op === "remove")
                 on.run(
                   `update catboat_undo set key = ?
                    where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and id <= ?
                      and id > coalesce((select max(id) from catboat_undo
-                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'remove' and id < ?), 0)`,
+                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'remove' and undone = 0 and id < ?), 0)`,
                   [
                     newKey,
                     whos,
@@ -435,17 +451,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       };
     }
 
-    // what the write said is what is undone: a field its doc's triggers set from it (a time it was set, a result) is
-    // set again from what is undone, and is no reason to refuse a redo
-    const said = w.patch
-      ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
-      : Object.keys(w.fields as Record<string, unknown>);
-    // a cell's value and its formula are one: a formula sets the value, so the value it had is kept with it
-    if (w.doc === "cells" && said.some((k) => k === "formula" || k === "json")) said.push("formula", "json");
-    const named = (fields: string | null) =>
-      said.includes(undefined)
-        ? parseFields(fields)
-        : Object.fromEntries(Object.entries(parseFields(fields)).filter(([k]) => said.includes(k)));
+    const named = namedBy(w);
     return () => {
       const after = readRow(on, view, me, w.doc, w.kind, w.key!);
       if (!after) return;

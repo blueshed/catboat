@@ -4,6 +4,7 @@ import { expect } from "bun:test";
 
 import { catboat, type Who } from "catboat";
 import { assemblies } from "catboat/assemblies";
+import { computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
 
 export const assembly = (code: Record<string, string>, says?: string) => ({
@@ -53,12 +54,13 @@ export const settled = async (on: Database) => {
     await Bun.sleep(5);
 };
 
-/** A fresh in-memory assemblies store with root `foo`, plus convenience readers. */
-export function makeAssemblyStore(sql = "") {
+/** A fresh in-memory assemblies store with root `foo`, with compute where asked, plus convenience readers. */
+export function makeAssemblyStore(sql = "", compute = false) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
   const a = assemblies(db, sql);
-  const remake = members(db, a.sql, { root: "foo" });
+  if (compute) computeTables(db);
+  const remake = members(db, compute ? computeSql(a.sql) : a.sql, { root: "foo" });
   const s = catboat(db);
   const routes = a.serve(s, remake);
   const read = (me: Who, doc: string) => {

@@ -440,7 +440,8 @@ async function runOnTrialConn<T>(execSql: SQL, fn: (tx: TransactionSQL) => Promi
 }
 
 /** Copy the live schema for one assembly's trial or Preview, and say who runs it: `trialSql`, or the app's own connection
- * where the draft holds no SQL. That is asked of the copy, which is what is run: the draft may be edited meanwhile. */
+ * where the draft holds no SQL. That is asked of the draft before anything is copied, and of the copy, which is what is run:
+ * the draft may be edited meanwhile. */
 async function copyForTrial(
   sql: SQL,
   fromSchema: string,
@@ -448,15 +449,22 @@ async function copyForTrial(
   assembly: Who,
   { secret, trialSql }: { secret: string; trialSql?: SQL },
 ): Promise<SQL> {
-  const trialRole = trialSql ? await verifyTrialSql(sql, trialSql, fromSchema) : undefined;
-  await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole });
-  if (trialSql) return trialSql;
-  const [written] = (await sql.unsafe(
-    `select exists (select 1 from ${qi(trialSchema)}.catboat_assembly_code
-       where assembly = $1 and name like '%.sql' and code ~ '\\S') as in_sql`,
-    [Number(assembly)],
-  )) as { in_sql: boolean }[];
-  if (written!.in_sql) throw new No(TRIAL_SQL_NEEDED);
+  if (trialSql) {
+    const trialRole = await verifyTrialSql(sql, trialSql, fromSchema);
+    await cloneTrialSchema(sql, fromSchema, trialSchema, { secret, trialRole });
+    return trialSql;
+  }
+  const holdsNoSql = async (schema: string) => {
+    const [written] = (await sql.unsafe(
+      `select exists (select 1 from ${qi(schema)}.catboat_assembly_code
+         where assembly = $1 and name like '%.sql' and code ~ '\\S') as in_sql`,
+      [Number(assembly)],
+    )) as { in_sql: boolean }[];
+    if (written!.in_sql) throw new No(TRIAL_SQL_NEEDED);
+  };
+  await holdsNoSql(fromSchema);
+  await cloneTrialSchema(sql, fromSchema, trialSchema, { secret });
+  await holdsNoSql(trialSchema);
   return sql;
 }
 
@@ -486,8 +494,8 @@ async function testAssemblyPg(
     }
     return { liveCode, mergedCode };
   });
-  const was = new Set(await faults(liveCode));
-  const broken = (await faults(mergedCode)).find((f) => !was.has(f));
+  const was = new Set(await faults(liveCode, false));
+  const broken = (await faults(mergedCode, false)).find((f) => !was.has(f));
   if (broken) return { words: `It fails on a copy of the store: ${broken}`, fails: 1 };
 
   // 2. Clone into an isolated `trial_bg_*` schema and run migrations, two remakes, guards, duplicate check, and health.
@@ -894,7 +902,7 @@ export function postgresAssemblies(
             if (ver!.free == null) return;
             const wait = ver!.free - Date.now();
             if (wait < 0) schedule();
-            else freed = setTimeout(syncState, wait + 1);
+            else freed = setTimeout(syncState, wait + 1).unref();
           }),
         ]).then(() => void pendingSyncs.delete(p));
         pendingSyncs.add(p);

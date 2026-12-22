@@ -24,15 +24,17 @@ is all a new blank needs. An app grows from it by assemblies, written through th
 
 ```ts
 const a = assemblies(db, sql);
-const { s, remake } = app(db, a.sql);
+const { s, remake } = app(db, a.sql, { files: store, mcp: assemblies.told });
 const tries = a.serve(s, remake);
-Bun.serve({ routes: { …, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) }, websocket: s.websocket });
+Bun.serve({ routes: { …, ...s.routes, ...tries }, websocket: s.websocket });
 ```
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
 Blank serves compute (`app(db, a.sql, { …, compute: { yields: true } })`). It doesn't on PostgreSQL, nor for an app with
-a doc of its own that compute says too (`cells`), which starts without it and logs why. Each member's Compute, Credentials and Needs open from
+a doc of its own that compute says too (`cells`), which starts without it and logs why. Where it has none, an agent is told
+so in `read_instructions` (`assemblies.told`), and an assembly's `.needs.json`, or a web component of its that imports
+`catboat/the-cell` or another that shows compute, is refused. Each member's Compute, Credentials and Needs open from
 the avatar's panel, and their cells, credentials and needs are docs, at the page and its MCP endpoint. An assembly's
 page opens `cells` as any doc (`src/assemblies.md`); Preview's copy works its formulas out as the app does. Two
 assemblies are kept as files that show it: `examples/assemblies/headcount/`, a total over what everyone shares, and
@@ -135,7 +137,8 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
 ```
 
 - **What it has of Blank**: all but compute, which runs on SQLite alone: its page has no Compute, Credentials or Needs, and
-  a `.needs.json` is refused. Assemblies, background `trial_*` schema trials (claimed by one replica at a time and swept if
+  a `.needs.json` is refused, as is a web component that imports what shows compute. Assemblies, background `trial_*`
+  schema trials (claimed by one replica at a time and swept if
   orphaned), Preview iframe + MCP `trial` join, transactional approval + cross-replica `NOTIFY "*"`, versioned `/code/*`,
   revert, files (`Bun.s3` / GCS / folder), undo/redo, `AUTH`, and `TRAIL=1` all work on PostgreSQL. Live pages, guest
   `/code/p/:pass/*`, and agent `/file/:name?pass=*` passes are backed by `catboat_pass` and work across replicas without

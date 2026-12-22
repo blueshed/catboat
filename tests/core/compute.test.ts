@@ -667,7 +667,9 @@ test("what sources set together is one commit, and one refused among them is ref
   for (let i = 0; i < 100 && answers.length < 2; i++) await Bun.sleep(5);
   answers[0]!(new Response("x".repeat((1 << 20) - 1)));
   answers[1]!(new Response("y"));
-  for (let i = 0; i < 100 && cells(s, 1).small !== "y"; i++) await Bun.sleep(5);
+  // what is refused is said in the commit after the one that refused it: until then `sources/big` reads as its entry
+  const waits = () => cells(s, 1).small !== "y" || typeof cells(s, 1)["sources/big"] !== "string";
+  for (let i = 0; i < 100 && waits(); i++) await Bun.sleep(5);
   expect([cells(s, 1).small, cells(s, 1).big, cells(s, 1)["sources/big"]]).toEqual([
     "y",
     undefined,

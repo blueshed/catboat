@@ -1,6 +1,11 @@
 // The `catboat/*` modules a page and an assembly may import: served under `/_catboat/` (`browser-modules.ts`),
 // allowed in an assembly's code (`assembly-sql.ts`), and mapped in Preview's frame (`an-assembly.ts`). One list, so
-// what is allowed and mapped are the same, and served; blank's own page's (`SHELL_MODULES`) are served beside them.
+// what is allowed and mapped are the same, and served, but for compute's where an app has none; blank's own page's
+// (`SHELL_MODULES`) are served beside them.
+
+/** Those that show a member's compute, not an assembly's to import where the app has none. */
+export const COMPUTE_MODULES = ["the-credentials", "the-cell", "the-cells", "the-needs"] as const;
+
 export const PUBLIC_MODULES = [
   "thing",
   "route",
@@ -12,10 +17,7 @@ export const PUBLIC_MODULES = [
   "a-link",
   "the-members",
   "the-undo",
-  "the-credentials",
-  "the-cell",
-  "the-cells",
-  "the-needs",
+  ...COMPUTE_MODULES,
 ] as const;
 
 /** The modules blank's own page is made of beside those: served under `/_catboat/` too, so the page loads every one

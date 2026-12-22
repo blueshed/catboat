@@ -42,7 +42,11 @@ beforeAll(async () => {
   browser.link = "root-tok";
   await import("../../examples/calendar/page.ts");
   await until(
-    () => $("#win > the-window") && all("#cals > a-calendar").length === 3 && all("#win > an-event").length > 50,
+    () =>
+      $("#win > the-window") &&
+      all("#cals > a-calendar").length === 3 &&
+      all("#win > an-event").length > 50 &&
+      $("#grid").shadowRoot?.querySelector(`[part~="chip"]`),
     "calendar initial window loaded",
   );
   await drawn();

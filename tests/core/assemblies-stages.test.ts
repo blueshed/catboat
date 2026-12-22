@@ -369,6 +369,10 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 1,
     words: expect.stringContaining("not node:fs"),
   });
+  expect(await trialInProc({ "bad.js": `import "catboat/the-cell";` })).toMatchObject({
+    fails: 1,
+    words: expect.stringContaining("which shows a member's compute, and there is none here"),
+  });
   expect(await trialInProc({ "bad.js": `import { x } from "./missing.js"; export { x };` })).toMatchObject({
     fails: 1,
     words: expect.stringContaining("there is no such web component"),

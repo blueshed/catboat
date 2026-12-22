@@ -10,6 +10,30 @@ day in [docs/history.md](docs/history.md).
   source it was created with, so a release doesn't reach it. The skill says how the café is built as one file for its
   owner to run in Bun's place, how that is walked, what the owner does, and the way back.
 
+- **Mend review 093 (`src/postgres-extras.ts`, `src/undo.ts`, `src/undo.pg.sql`, `src/undo.pg.rules.sql`,
+  `src/postgres.ts`, `src/postgres-assemblies.ts`, `src/assembly-sql.ts`, `src/assemblies.ts`, `src/assemblies.rules.sql`,
+  `src/public-modules.ts`, `src/app.ts`, `examples/blank/server.ts`, docs, tests):**
+  - **Undo on PostgreSQL is SQLite's (finding 3).** It had a member's own steps alone, so where an agent had changed a
+    thing since, its member's Undo was refused and the step lost; it took the newest step, whichever the page showed; and
+    an agent's steps went with its link. A member takes back what their agents did, told whose it is; a step asked for by
+    its id is that one or is refused; and a link taken away gives its steps to its member. A field a doc sets for itself
+    no longer refuses a redo there, and another member's step on a row of their own by the same key is kept.
+    `tests/core/postgres-undo.test.ts` walks both stores and holds them to the same answers. A store gains the column
+    (`by`) as it starts.
+  - **A thing taken away by an agent and brought back is followed by the steps before it, on both stores.** Where a remove
+    of the member's was undone and waiting to be redone, those steps kept the id the thing had, and were refused, unless
+    SQLite gave the id again.
+  - **A start on PostgreSQL without `LINK_KEY` stops where only the owner's link is encrypted (finding 2)**, as on
+    SQLite. It started, kept that link as it is written, and signed the owner out.
+  - **Where an app has no compute, an agent is told so and what needs it is refused (findings 4 and 5):** on SQLite a
+    `.needs.json` was taken though no one could set it up, and on either store a web component could import
+    `catboat/the-cell`. `app`'s `mcp` may be a function told whether there is compute, and Blank gives it
+    `assemblies.told`. What was live before compute was turned off stays, and refuses nothing written after.
+  - **A draft with SQL and no trial connection is refused before the store is copied for it (finding 5)**, and the timer
+    that waits for another server's trial keeps no process alive.
+  - **A compute test waits for the refusal it asks of (finding 1)**, which is said a commit later: it failed about one run in
+    forty on Linux. The calendar page's waits for its grid to be drawn, as it failed on a busy machine.
+  - Finding 6's fixed todo (304) is moved as a version is made.
 - **Compute and PostgreSQL, together (`src/app.ts`, `src/compute.ts`, `src/catboat.ts`, `src/assemblies.ts`,
   `src/postgres-assemblies.ts`, `src/postgres-migrate.ts`, `src/assemblies.pg.rules.sql`, `src/assemblies.pg.md`,
   `examples/blank/`, docs, tests)**: each was made apart from the other, and compute runs on SQLite alone.

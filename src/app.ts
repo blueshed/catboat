@@ -76,9 +76,9 @@ export type AppOptions = Partial<Options> & {
   /** File storage: a `Store` (`folder(...)` or `Bun.s3`), or `{ store, max, guest, unheld, after }`. Routes are merged
    * into `s.routes`, and `file_path` is added to `/mcp/:token` when `mcp` is enabled. */
   files?: Store | ({ store: Store } & FilesOptions);
-  /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`). Adds
-   * `/mcp/:token` to `s.routes`. */
-  mcp?: boolean | Instructions;
+  /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`; or a function
+   * that gives them, told whether the app has compute, as `assemblies.told`). Adds `/mcp/:token` to `s.routes`. */
+  mcp?: boolean | Instructions | ((compute: boolean) => Instructions);
   /** Each member's cells, values and formulas over other cells, as the `cells` and `credentials` docs, and their
    * sources run by the server (`catboat/compute`): `true`, or the clock and the net they run on. */
   compute?: boolean | ComputeOptions;
@@ -116,7 +116,7 @@ function wire(
     Object.assign(s.routes, makeFiles(s, store, opts));
   }
   if (mcp) {
-    const words = mcp === true ? "" : mcp;
+    const words = mcp === true ? "" : typeof mcp === "function" ? mcp(!!compute) : mcp;
     Object.assign(s.routes, {
       "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview),
     });

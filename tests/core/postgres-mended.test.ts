@@ -87,11 +87,13 @@ pgTest("a draft given SQL as its trial begins runs none of it, where there is no
   const { blankPostgres } = await loadPg();
   const schema = fresh();
   let swap: (() => Promise<void>) | undefined;
+  let copies = 0;
   const seen: string[] = [];
   const slow = waiting(
     "isolation level repeatable read",
     {
       before: async () => {
+        copies++;
         const now = swap;
         swap = undefined;
         await now?.();
@@ -113,6 +115,8 @@ pgTest("a draft given SQL as its trial begins runs none of it, where there is no
     expect(now!.tested).toContain("POSTGRES_TRIAL_URL");
     // a trial runs a draft on a connection it reserves: neither draft came to that
     expect(seen).not.toContain("reserve");
+    // and the edited one was refused before the store was copied for it (review 093, finding 5)
+    expect(copies).toBe(1);
   } finally {
     await b.stop();
   }
@@ -412,6 +416,31 @@ pgTest("a SQLite Blank moved to Postgres keeps its links, who its agents were, a
   ).toEqual([{ id: 1, at: String(at) }]);
   expect(await rows(`insert into "${schema}".below (words) values ('y') returning id::int`)).toEqual([{ id: 1 }]);
 });
+
+pgTest(
+  "a start without LINK_KEY stops where only the owner's link is encrypted, and nothing of theirs is lost",
+  async () => {
+    const { postgresApp } = await loadPg();
+    const schema = fresh();
+    const start = (secret: string, root = "root-mended") => postgresApp(sql, "", { schema, root, secret });
+    await (await start("a secret")).stop();
+    await sql.unsafe(`insert into "${schema}".catboat_session (token, member, made) values ('s1', 1, 0);
+    insert into "${schema}".catboat_account values ('iss', 'sub', 1)`);
+    const kept = () =>
+      rows(`select l.token, s.token as session, a.subject from "${schema}".catboat_link l
+      join "${schema}".catboat_session s on s.member = l.member join "${schema}".catboat_account a on a.member = l.member`);
+    const before = await kept();
+    expect(before).toEqual([{ token: expect.stringMatching(/^sealed\./), session: "s1", subject: "sub" }]);
+    await expect(start("")).rejects.toThrow("say LINK_KEY");
+    expect(await kept()).toEqual(before);
+    // the same secret starts it again; another, with ROOT_TOKEN said, is the owner's to choose, as on SQLite
+    await (await start("a secret")).stop();
+    expect(await kept()).toEqual(before);
+    const { s, stop } = await start("another secret");
+    expect(String(await s.whoAsync("root-mended"))).toBe("1");
+    await stop();
+  },
+);
 
 pgTest("a file kept again as another server sweeps it isn't lost, and two servers don't sweep it at once", async () => {
   const { postgresApp } = await loadPg();

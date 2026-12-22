@@ -786,8 +786,8 @@ export async function postgresMembers(
         id: number;
         token: string;
       }[];
-      // the first member's own is ROOT_TOKEN's, whatever sealed the last
-      await keepSealed(tx, "catboat_link", "(member is distinct from 1 or label is not null)");
+      // the first member's own is ROOT_TOKEN's, whatever sealed the last; with no secret said, theirs is asked of too
+      await keepSealed(tx, "catboat_link", sealed ? "(member is distinct from 1 or label is not null)" : "true");
       if (!linkRow.length) {
         await tx`insert into catboat_link (token, member, label, until) values (${sealedRoot}, 1, null, null)`;
       } else if (linkRow[0]!.token !== sealedRoot) {

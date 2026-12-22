@@ -129,7 +129,7 @@ test("a needs file says cells, sources and credentials, each held to what a memb
 });
 
 test("an assembly whose needs can't be set up fails its trial by their name; one whose can is made live with them", async () => {
-  const { db, s, last, settled, read } = makeAssemblyStore();
+  const { db, s, last, settled, read } = makeAssemblyStore("", true);
   s.write(1, assembly({ "harbour.needs.json": JSON.stringify({ cells: { "harbour/x": { formula: "1 +" } } }) }));
   await settled();
   expect(last().tested).toStartWith("It fails on a copy of the store: harbour.needs.json: harbour/x: its formula: ");
@@ -145,7 +145,7 @@ test("an assembly whose needs can't be set up fails its trial by their name; one
 });
 
 test("an assembly that needs a name another live one needs to be something else fails its trial, and says whose", async () => {
-  const { db, s, last, settled } = makeAssemblyStore();
+  const { db, s, last, settled } = makeAssemblyStore("", true);
   const tried = async (code: Record<string, object>) => {
     s.write(1, assembly(Object.fromEntries(Object.entries(code).map(([n, c]) => [n, JSON.stringify(c)]))));
     await settled();

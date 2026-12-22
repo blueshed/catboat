@@ -1,6 +1,7 @@
 // Blank where there is no compute, in happy-dom against the real server: an app with a doc of its own that compute says
 // too, as one made before compute may, starts as it did, and its page has nothing of compute's; so does one told
-// `compute: false`, whose Preview still opens where the store had compute before.
+// `compute: false`, whose Preview still opens where the store had compute before. Either way an agent is told so, and an
+// assembly that needs compute is refused.
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,4 +98,80 @@ test("told compute: false, a store that had compute still opens a draft in Previ
   expect(heard.filter((h) => h.no)).toEqual([]);
   ws.close();
   await stop(b);
+});
+
+/** The agent's door, and an assembly written through it, then tried. */
+const doorOf = (b: ReturnType<typeof blank>) => {
+  const call = async (name: string, args: object) => {
+    const res = await fetch(new URL(b.writer, b.server.url), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const { result } = (await res.json()) as { result: { isError?: boolean; content: { text: string }[] } };
+    const text = result.content.map((c) => c.text).join("\n");
+    if (result.isError) throw new Error(text);
+    return text;
+  };
+  const one = (id: number) =>
+    b.db
+      .query<{ tested: string | null; fails: number | null }, [number]>(
+        `select tested, fails from catboat_assembly where id = ?`,
+      )
+      .get(id)!;
+  return {
+    told: () => call("read_instructions", {}),
+    edit: (key: number, fields: object) => call("edit_thing", { doc: "assemblies", kind: "an-assembly", key, fields }),
+    add: async (code: Record<string, string>) => {
+      await call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: { says: "A boat", code } });
+      const { id } = b.db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!;
+      await until(() => one(id).tested, "the draft, tried");
+      return { id, ...one(id) };
+    },
+    approve: (id: number) => {
+      const { draft, version } = b.s.read(1, "assemblies").find((t) => t.key === id)!.fields as Record<string, number>;
+      b.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
+    },
+  };
+};
+const settled = (b: ReturnType<typeof blank>) =>
+  until(
+    () => !b.db.query(`select 1 from catboat_assembly where tested is null and approved is null`).get(),
+    "each draft, tried",
+  );
+const NEEDS = JSON.stringify({ cells: { "boat/most_wind": { json: 18 } } });
+const CELL = `import "catboat/the-cell";\nexport const boat = 1;`;
+const NO_NEEDS = "an assembly has no needs file here, as lists.needs.json: compute is off";
+const NO_CELL = "imports catboat/the-cell, which shows a member's compute, and there is none here";
+
+test("where compute is off an agent is told so, and an assembly that needs it is refused; what was live stays", async () => {
+  // with compute, an app that uses it is approved
+  const b = start();
+  const on = doorOf(b);
+  expect(await on.told()).not.toContain("Compute is off here");
+  const boat = await on.add({ "a-boat.js": CELL, "boat.needs.json": NEEDS });
+  expect(boat.fails).toBe(0);
+  on.approve(boat.id);
+  await settled(b);
+  await stop(b);
+
+  const off = start(false);
+  const { told, add, edit, approve } = doorOf(off);
+  expect(await told()).toContain("## Compute is off here");
+  await expect(add({ "raft.needs.json": NEEDS })).rejects.toThrow(NO_NEEDS);
+  expect((await add({ "a-raft.js": CELL })).tested).toBe(`It fails on a copy of the store: a-raft.js ${NO_CELL}`);
+  // written without, then given it: refused, and its words alone changed are not
+  const raft = await add({ "a-raft.js": "export const raft = 1;" });
+  expect(raft.fails).toBe(0);
+  await expect(edit(raft.id, { code: { "raft.needs.json": NEEDS } })).rejects.toThrow(NO_NEEDS);
+  await edit(raft.id, { says: "A raft" });
+  // the boat is live from before, so it is no reason to refuse another; and its needs file can be taken away
+  const last = await add({ "boat.needs.json": "" });
+  expect(last.fails).toBe(0);
+  approve(last.id);
+  expect(off.db.query(`select name from catboat_assembly_live where name glob '*boat*'`).all()).toEqual([
+    { name: "a-boat.js" },
+  ]);
+  await settled(off);
+  await stop(off);
 });

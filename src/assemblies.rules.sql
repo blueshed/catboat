@@ -5,6 +5,9 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
   and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code'));
+  select raise(abort, 'an assembly has no needs file here, as lists.needs.json: compute is off, so no member has cells to set up')
+    where not exists (select 1 from sqlite_master where name = 'catboat_cell_added')
+      and exists (select 1 from json_each(new.fields, '$.code') where key glob '*.needs.json' and value <> '');
   select raise(abort, 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]')
     where json_type(new.fields, '$.places') not in ('array', 'null')
       or (json_type(new.fields, '$.places') = 'array'
@@ -25,6 +28,10 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is null
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where new.fields -> 'code' is not old.fields -> 'code'
       and (json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code')));
+  select raise(abort, 'an assembly has no needs file here, as lists.needs.json: compute is off, so no member has cells to set up')
+    where not exists (select 1 from sqlite_master where name = 'catboat_cell_added')
+      and exists (select 1 from json_each(new.fields, '$.code') where key glob '*.needs.json' and value <> '')
+      and new.fields -> 'code' is not old.fields -> 'code';
   select raise(abort, 'an assembly gives its names'' order as a list of them: ["z.css", "a.css"]')
     where json_type(new.fields, '$.places') not in ('array', 'null')
       or (json_type(new.fields, '$.places') = 'array'

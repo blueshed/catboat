@@ -32,7 +32,7 @@ import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 import { kept, type TrailOptions } from "./trail.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };
-import { checkMax, type UndoOptions } from "./undo.ts";
+import { checkMax, comesFirst, namedBy, type UndoOptions } from "./undo.ts";
 
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 const rawFileKey = (name: string) => name.slice(5);
@@ -500,6 +500,8 @@ type UndoEntry = {
   undo_data: string | null;
   redo_data: string | null;
   undone: number;
+  /** The agent whose step it is, by name; null for one's own. */
+  whose: string | null;
 };
 
 const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members"];
@@ -581,6 +583,19 @@ async function runProbeSavepoint(
   return ok;
 }
 
+/** A writer's member, as `catboat_undo` names them, and every agent whose link that member made. */
+async function kinPg(tx: TransactionSQL, who: string) {
+  const links = (await tx`
+    select member::text as member, 'agent/' || id as who from catboat_link
+    where label is not null and member::text = coalesce(
+      (select member::text from catboat_link where label is not null and 'agent/' || id = ${who}), ${who})
+  `) as { member: string; who: string }[];
+  const member = links[0]?.member ?? who;
+  return { member, all: [member, ...links.map((l) => l.who)] };
+}
+
+/** Spend the steps in `doc` that need a row no longer there, as `spendRemoved` does on SQLite (`undo.ts`), which says why
+ * another agent's on the removed row are their member's from here. */
 async function spendRemovedPg(
   tx: TransactionSQL,
   schema: string,
@@ -591,16 +606,18 @@ async function spendRemovedPg(
   key: string | number,
 ) {
   const [k1, k2] = jsonKeysOf(key);
+  const { member, all } = await kinPg(tx, who);
   await tx`
-    delete from catboat_undo
-    where who <> ${who} and doc = ${doc} and kind = ${kind}
-      and key in (${k1}::text::jsonb, ${k2}::text::jsonb)
+    update catboat_undo u set who = ${member}, by = l.label
+    from catboat_link l
+    where u.who = 'agent/' || l.id and u.who <> ${who} and u.who = any(${all}::text[])
+      and u.doc = ${doc} and u.kind = ${kind} and u.key in (${k1}::text::jsonb, ${k2}::text::jsonb)
   `;
   const rows = (await tx`
     select id, who, kind, key::text as key_json
     from catboat_undo
     where doc = ${doc} and op <> 'remove'
-      and not (who = ${who} and kind = ${kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb))
+      and not (who = any(${all}::text[]) and kind = ${kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb))
   `) as { id: number; who: string; kind: string; key_json: string }[];
   for (const r of rows) {
     const k = JSON.parse(r.key_json) as string | number;
@@ -637,7 +654,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
     const who = whoKey(me);
     if (w.kind !== "the-undo" || w.patch != null || w.fields == null || (w.key != null && String(w.key) !== who))
       return;
-    const step = (w.fields as { step?: unknown }).step;
+    const { step, id } = w.fields as { step?: unknown; id?: unknown };
     if (step !== "undo" && step !== "redo") throw new No('write {"step": "undo"} or {"step": "redo"} to undo');
     const isUndo = step === "undo";
     const verb = isUndo ? "undone" : "redone";
@@ -649,9 +666,9 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       for (;;) {
         const want = isUndo ? 0 : 1;
         const rows = (await tx.unsafe(
-          `select id, who, doc, kind, key::text as key_json, op, undo_data, redo_data, undone
-           from catboat_undo where who = $1 and undone = $2
-           order by id ${isUndo ? "desc" : "asc"} limit 1`,
+          `select u.id, u.who, u.doc, u.kind, u.key::text as key_json, u.op, u.undo_data, u.redo_data, u.undone, o.by as whose
+           from catboat_undo_of o join catboat_undo u on u.id = o.id where o.who = $1 and o.undone = $2
+           order by o.id ${isUndo ? "desc" : "asc"} limit 1`,
           [who, want],
         )) as (Omit<UndoEntry, "key"> & { key_json: string })[];
         const row = rows[0];
@@ -667,6 +684,8 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
           await tx`delete from catboat_undo where id = ${entry.id}`;
           continue;
         }
+        // asked for by the step it was: one written since, by the member or an agent, is not taken in its place
+        if (id != null && id !== entry.id) throw new No(comesFirst(entry.whose, isUndo));
         entryId = entry.id;
         break;
       }
@@ -748,27 +767,29 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
           }
           await tx`update catboat_undo set undo_data = ${snapshot} where id = ${curEntry.id}`;
           if (String(createdKey) !== String(curEntry.key)) {
+            const { all } = await kinPg(tx, who);
             const [oldK1, oldK2] = jsonKeysOf(curEntry.key);
             const newKeyJson = JSON.stringify(both(createdKey)[0]);
+            // back to the thing before of that key, if there was one: a remove undone since took nothing away
             if (curEntry.op === "remove") {
               await tx`
                 update catboat_undo set key = ${newKeyJson}::text::jsonb
-                where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
                   and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and id <= ${curEntry.id}
                   and id > coalesce((
                     select max(id) from catboat_undo
-                    where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
-                      and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and op = 'remove' and id < ${curEntry.id}
+                    where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                      and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and op = 'remove' and undone = 0 and id < ${curEntry.id}
                   ), 0)
               `;
             } else {
               await tx`
                 update catboat_undo set key = ${newKeyJson}::text::jsonb
-                where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
                   and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and id >= ${curEntry.id}
                   and id < coalesce((
                     select min(id) from catboat_undo
-                    where who = ${who} and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                    where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
                       and key in (${oldK1}::text::jsonb, ${oldK2}::text::jsonb) and op = 'add' and id > ${curEntry.id}
                   ), 2147483647)
               `;
@@ -793,24 +814,6 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
   store.around(undoAround);
 
   const undoRecorder: PgRecorded = async (me, w, tx) => {
-    if (w.doc === "members" && w.key != null && w.fields == null && w.patch == null) {
-      if (w.kind === "a-member") {
-        const memberId = Number(w.key);
-        const linkWhos = ((await tx`select id from catboat_link where member = ${memberId}`) as { id: number }[]).map(
-          (r) => `agent/${r.id}`,
-        );
-        const memberWho = String(both(w.key)[0]);
-        return async () => {
-          await tx`delete from catboat_undo where who = any(${[memberWho, ...linkWhos]}::text[])`;
-        };
-      }
-      if (w.kind === "a-link") {
-        const linkWho = `agent/${w.key}`;
-        return async () => {
-          await tx`delete from catboat_undo where who = ${linkWho}`;
-        };
-      }
-    }
     if (skipped.has(w.doc.split("/")[0]!)) return;
     const view = viewOf(w.doc);
     const who = whoKey(me);
@@ -822,7 +825,9 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       redoData: string | null,
     ) => {
       const keyJson = JSON.stringify(both(key)[0]);
-      await tx`delete from catboat_undo where who = ${who} and undone = 1`;
+      // a member's own write ends what they could redo, their agents' too; an agent's, its own alone
+      const { member, all } = await kinPg(tx, who);
+      await tx`delete from catboat_undo where who = any(${who === member ? all : [who]}::text[]) and undone = 1`;
       await tx`
         insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data)
         values (${who}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${op}, ${undoData}, ${redoData})
@@ -876,11 +881,12 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       };
     }
 
+    const named = namedBy(w);
     return async () => {
       const after = await readRowPg(tx, store.schema, view, me, w.doc, w.kind, w.key!);
       if (!after) return;
-      const beforeObj = parseFields(before.fields);
-      const afterObj = parseFields(after.fields);
+      const beforeObj = named(before.fields);
+      const afterObj = named(after.fields);
       const undoOps = guardedPatch(afterObj, beforeObj);
       if (!undoOps.length) return;
       const redoOps = guardedPatch(beforeObj, afterObj);

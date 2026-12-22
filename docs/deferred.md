@@ -503,6 +503,7 @@ Compute works a write's formulas out inside the write, in JavaScript called betw
 runs each member's sources. On PostgreSQL a write is a transaction awaited over a connection, and several servers share
 the store: formulas would be worked out in that transaction, and each source run by one server at a time, as one tries a
 draft (`trying_until`). So `catboat/postgres` has none, and says so: Blank's page leaves its parts out, a
-`.needs.json` is refused, an agent is told in `read_instructions`, and a move from SQLite says what it leaves behind.
+`.needs.json` is refused, and so is a web component that imports what shows compute, an agent is told in
+`read_instructions`, and a move from SQLite says what it leaves behind.
 
 **When:** an app that needs more than one server also wants what its members work out.

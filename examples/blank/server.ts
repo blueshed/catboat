@@ -130,7 +130,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,
     files: { store, max },
-    mcp: a.words,
+    mcp: assemblies.told,
     compute: asked,
     preview: a.preview,
   });
@@ -166,7 +166,7 @@ export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapsho
     trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
     undo,
     files: { store, max },
-    mcp: assemblies.words,
+    mcp: assemblies.told,
     compute: asked,
     preview: (agent, id) => a?.preview(agent, id),
     snapshot,

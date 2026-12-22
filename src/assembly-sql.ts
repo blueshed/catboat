@@ -9,6 +9,7 @@ import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
 import { deepEqual } from "./patch.ts";
+import { COMPUTE_MODULES } from "./public-modules.ts";
 import { plain, seals } from "./seal.ts";
 import { begins, past, remade, remadeHead, statementKind, statements, unquote } from "./sql.ts";
 import { viewIn } from "./store.ts";
@@ -223,12 +224,14 @@ function remakeParts(on: Database, parts: string[], mark: string, seal?: string)
 }
 
 const ALLOWED_CATBOAT = new Set(PUBLIC_MODULES.map((m) => `catboat/${m}`));
+const OF_COMPUTE = new Set(COMPUTE_MODULES.map((m) => `catboat/${m}`));
 const SIBLING = /^\.\/([a-z0-9.-]+\.js)$/;
 
 /** What is wrong with the web components of some code, in words: each that uses macros or doesn't parse as a JS
- * module, imports from an unknown specifier or missing sibling, imports a name a sibling doesn't export, or imports in
- * a circle (runs inside the isolated trial subprocess with `macro: false` — todo 248, review 060 finding 1). */
-export async function faults(code: Map<string, string>) {
+ * module, imports from an unknown specifier or missing sibling, or what shows compute where there is none (`compute`),
+ * imports a name a sibling doesn't export, or imports in a circle (runs inside the isolated trial subprocess with
+ * `macro: false` — todo 248, review 060 finding 1). */
+export async function faults(code: Map<string, string>, compute: boolean) {
   const from = new Map<string, string[]>();
   const valid = new Map<string, string>();
   const said: string[] = [];
@@ -239,6 +242,10 @@ export async function faults(code: Map<string, string>) {
       const siblings: string[] = [];
       let bad = false;
       for (const { path } of scanned.imports) {
+        if (OF_COMPUTE.has(path) && !compute) {
+          said.push(`${name} imports ${path}, which shows a member's compute, and there is none here`);
+          bad = true;
+        }
         if (ALLOWED_CATBOAT.has(path)) continue;
         const m = SIBLING.exec(path);
         if (m) {
@@ -312,6 +319,10 @@ export async function faults(code: Map<string, string>) {
   return said;
 }
 
+/** Whether compute is on: its rules say so, as its tables stay where it has been turned off since. */
+export const computes = (on: Database) =>
+  !!on.query(`select 1 from sqlite_master where name = 'catboat_cell_added'`).get();
+
 /** Run an assembly trial on a serialized sanitized copy of the store (JS validation + SQL migrations/views/health),
  * returning a structured `Outcome` (`fails: 0 | 1`). Runs inside the stripped-env trial subprocess (review 060). */
 export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: Task): Promise<Outcome> {
@@ -326,7 +337,8 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
           .map((c) => [c.name, c.code]),
       );
     const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
-    const was = new Set(await faults(code(`${LIVE} order by l.name`)));
+    const compute = computes(on);
+    const was = new Set(await faults(code(`${LIVE} order by l.name`), compute));
     const broken = (
       await faults(
         code(
@@ -335,6 +347,7 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
           assembly,
           assembly,
         ),
+        compute,
       )
     ).find((f) => !was.has(f));
     if (broken) throw new No(broken);

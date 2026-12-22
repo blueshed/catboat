@@ -9,6 +9,9 @@ create table if not exists catboat_undo (
   op text not null check (op in ('add', 'edit', 'remove')),
   undo_data text,
   redo_data text,
-  undone integer not null default 0 check (undone in (0, 1))
+  undone integer not null default 0 check (undone in (0, 1)),
+  -- whose it was, by name, where it was an agent's and is now its member's to step back through alone
+  by text
 );
+alter table catboat_undo add column if not exists by text;
 create index if not exists catboat_undo_who on catboat_undo (who, undone, id);
