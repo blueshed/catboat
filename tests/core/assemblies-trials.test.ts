@@ -144,6 +144,48 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   db.close();
 });
 
+test("an assembly's SQL writes no file behind a parameter, whose brackets SQLite reads a quote in as a letter", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/catboat-parameter-`);
+  const { db, s, last, settled: wait } = makeAssemblyStore();
+  for (const mark of ["$", "@", ":", "#"])
+    for (const [how, reach] of [
+      ["vacuum", (file: string) => `vacuum into "${file}"`],
+      ["attach", (file: string) => `attach "${file}" as x; create table x.y (z); detach x`],
+    ] as const) {
+      const file = `${dir}/${how}-${mark.charCodeAt(0)}.sqlite`;
+      const code = `select ${mark}a('); commit; ${reach(file)}; begin; select '1'; -- '`;
+      // it is SQLite's to run, where it isn't refused
+      const plain = new Database(":memory:");
+      plain.run(`begin; ${code}`);
+      plain.close();
+      expect(existsSync(file)).toBe(true);
+      rmSync(file);
+
+      const refused = `x.migration.sql: an assembly doesn't say \`${mark}\` outside quotes: nothing gives its SQL a parameter`;
+      s.write(1, assembly({ "x.migration.sql": code }));
+      await wait();
+      expect([existsSync(file), last().tested]).toEqual([false, `It fails on a copy of the store: ${refused}`]);
+      // one tried before this was so is refused as it is approved
+      db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [last().key]);
+      expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(refused);
+      expect(existsSync(file)).toBe(false);
+      s.write(1, edit(last().key, null));
+      await wait();
+    }
+  // in quotes and comments they are words as any other, and a name may hold a `$`
+  s.write(
+    1,
+    assembly({
+      "x.migration.sql": `create table a$b ([c:d] text default '$.x'); -- @a(' or #1
+        insert into a$b values (json('{"at": "10:30"}') ->> '$.at')`,
+    }),
+  );
+  await wait();
+  expect(last().tested).toStartWith(RUNS);
+  rmSync(dir, { recursive: true });
+  db.close();
+});
+
 // own files, the live store among them
 test("an assembly's SQL reaches no file but the store it is run on, tried or approved", async () => {
   const dir = mkdtempSync(`${tmpdir()}/catboat-reach-`);

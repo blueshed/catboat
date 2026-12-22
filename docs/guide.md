@@ -708,7 +708,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   every database it holds; and one that begins `begin`, `commit`, `end`, `rollback`, `savepoint` or `release`, as it
   ends the transaction it is run in, or opens one inside it, and what was written before would be kept though the rest
   is refused. The `end` a trigger closes with is its own. A comment `/*` left open is refused, as it would take in what
-  is run after it.
+  is run after it; and a parameter (`$`, `@`, `:` or `#` outside quotes), as nothing gives an assembly's SQL one, and
+  SQLite reads a quote in its brackets as a letter, so what stands after it isn't the string it looks to be.
 - **It is on nobody's page until it is approved.** Preview opens the page as it would be with it, in a frame of no
   origin of its own (`sandbox="allow-scripts allow-forms"`: its scripts run and its forms and dialogs answer), over the
   page: what the assembly runs there can't reach the page, its link or its socket. The frame's socket is the page holding

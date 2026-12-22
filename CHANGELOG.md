@@ -11,6 +11,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
   tried, which may be before the page has heard and offers it; the click then did nothing, and the test failed on GitHub.
   Others, of compute, cells, the door, presence and Preview, leaned on a few milliseconds being enough. They were found
   by running every test with its fixed waits cut to nothing, and with what a page hears 80 ms late.
+- **A draft's SQL can't write a file, or end its transaction, behind a parameter (`src/sql.ts`,
+  `tests/core/assemblies-trials.test.ts`):** SQLite reads a quote in a parameter's brackets (`$a(')`) as a letter, and
+  catboat read it as the start of a string, so the statements after it weren't seen: a trial, which runs before anyone
+  approves, could `vacuum into` or `attach` a file. A `$`, `@`, `:` or `#` outside quotes is refused now, as nothing gives
+  an assembly's SQL a parameter; a name may hold a `$`, as SQLite lets it.
 - **What review 092 left open on PostgreSQL is mended (todos 436–446, fixed; `src/postgres.ts`,
   `src/postgres-assemblies.ts`, `src/postgres-extras.ts`, `src/postgres-migrate.ts`, `src/assembly-sql.ts`,
   `src/catboat.ts`, `src/files.ts`, `src/members.pg.rules.sql`, `examples/blank/main.ts`,

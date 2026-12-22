@@ -57,9 +57,13 @@ export function past(sql: string, i: number) {
   return i;
 }
 
+/** A word or a name as SQLite reads one: it may hold a dollar sign, not begin with it. */
+const NAME = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
+
 /** The word each statement begins with, as a trigger's own do inside it; the `end` that closes a trigger begins
  * none. Comments and quotes left open are refused: SQLite reads them to the end, and what is put after them would be
- * read as part of them. */
+ * read as part of them. So is a parameter, as nothing gives this SQL one: in the brackets of one (`$a(')`) SQLite reads a
+ * quote as a letter, and what follows, read here as a string, is a statement there. */
 export function begins(sql: string) {
   const words: string[] = [];
   let fresh = true;
@@ -77,8 +81,11 @@ export function begins(sql: string) {
       i++;
       fresh = true;
     } else if (/\s/.test(c)) i++;
+    else if ("$@:#".includes(c))
+      throw new Error(`an assembly doesn't say \`${c}\` outside quotes: nothing gives its SQL a parameter`);
     else {
-      const word = /^[A-Za-z_]+/.exec(sql.slice(i, i + 32))?.[0] ?? c;
+      NAME.lastIndex = i;
+      const word = NAME.exec(sql)?.[0] ?? c;
       const w = word.toLowerCase();
       if (fresh) said = w;
       else if (said.length < 24) said += ` ${w}`;
