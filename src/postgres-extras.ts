@@ -35,7 +35,7 @@ import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 import { kept, type TrailOptions } from "./trail.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };
-import { checkMax, comesFirst, namedBy, type UndoOptions } from "./undo.ts";
+import { checkMax, comesFirst, namedBy, setBeside, type UndoOptions, withThese } from "./undo.ts";
 
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 const rawFileKey = (name: string) => name.slice(5);
@@ -604,6 +604,39 @@ async function comesBackPg(
   return found.length > 0;
 }
 
+type OfPg = { doc: string; kind: string };
+
+/** Steps of another thing, gone, that had this key wait under one no row has, as `setAside` says (`undo.ts`). */
+async function setAsidePg(tx: TransactionSQL, whos: string[], { doc, kind }: OfPg, key: string | number) {
+  const [k1, k2] = jsonKeysOf(key);
+  await tx`
+    update catboat_undo set key = ${JSON.stringify(crypto.randomUUID())}::text::jsonb
+    where who = any(${whos}::text[]) and doc = ${doc} and kind = ${kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb)
+  `;
+}
+
+/** What the store set beside a write of one's own is no one else's change, as `settle` says (`undo.ts`). */
+async function settlePg(
+  tx: TransactionSQL,
+  who: string,
+  { doc, kind, key }: OfPg & { key: string | number },
+  before: string | null,
+  after: string | null,
+  named: (fields: string | null) => object,
+) {
+  const names = setBeside(before, after, named);
+  if (!names.length) return;
+  const [k1, k2] = jsonKeysOf(key);
+  const { all } = await kinPg(tx, who);
+  const held = (await tx`
+    select id, undo_data from catboat_undo
+    where who = any(${all}::text[]) and doc = ${doc} and kind = ${kind}
+      and key in (${k1}::text::jsonb, ${k2}::text::jsonb) and op <> 'edit'
+  `) as { id: number; undo_data: string | null }[];
+  for (const h of held)
+    await tx`update catboat_undo set undo_data = ${withThese(names, h.undo_data, after)} where id = ${h.id}`;
+}
+
 /** Spend the steps in `doc` that need a row no longer there, as `spendRemoved` does on SQLite (`undo.ts`), which says why
  * another agent's on the removed row are their member's from here. */
 async function spendRemovedPg(
@@ -623,17 +656,23 @@ async function spendRemovedPg(
     where u.who = 'agent/' || l.id and u.who <> ${who} and u.who = any(${all}::text[])
       and u.doc = ${doc} and u.kind = ${kind} and u.key in (${k1}::text::jsonb, ${k2}::text::jsonb)
   `;
-  const rows = (await tx`
-    select id, who, kind, key::text as key_json
-    from catboat_undo
-    where doc = ${doc} and op <> 'remove'
-      and not (who = any(${all}::text[]) and kind = ${kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb))
-  `) as { id: number; who: string; kind: string; key_json: string }[];
-  for (const r of rows) {
-    const k = JSON.parse(r.key_json) as string | number;
-    if (!(await readRowPg(tx, schema, view, r.who, doc, r.kind, k)) && !(await comesBackPg(tx, doc, r, k)))
+  // asked once for every thing with a step: a doc many share has many, and the store may be a network away. Compiling
+  // such a question takes longer than answering it
+  await tx`set local jit = off`;
+  const rows = (await tx.unsafe(
+    `select u.id, u.who, u.kind, u.key::text as key_json
+     from (select distinct who, kind, key from catboat_undo
+           where doc = $1 and (op <> 'remove' or undone = 1)
+             and not (who = any($2::text[]) and kind = $3 and key in ($4::text::jsonb, $5::text::jsonb))) t
+     join catboat_undo u on u.doc = $1 and u.who = t.who and u.kind = t.kind and u.key = t.key
+       and (u.op <> 'remove' or u.undone = 1)
+     where not exists (select 1 from ${qi(schema)}.${qi(view)} v
+       where v.who::text = t.who and v.doc = $1 and v.kind = t.kind and to_jsonb(v.key) #>> '{}' = t.key #>> '{}')`,
+    [doc, tx.array(all, "text"), kind, k1, k2],
+  )) as { id: number; who: string; kind: string; key_json: string }[];
+  for (const r of rows)
+    if (!(await comesBackPg(tx, doc, r, JSON.parse(r.key_json) as string | number)))
       await tx`delete from catboat_undo where id = ${r.id}`;
-  }
 }
 
 /** Attach Postgres undo/redo capture and replay hooks directly onto `s` and `store` (also reused by Preview copies). */
@@ -721,7 +760,10 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
           if (op.op === "add" && !tested.has(op.path) && Object.hasOwn(curObj, parsePointer(op.path)[0]!))
             throw new SpentError("it changed since you read it");
         }
-        await runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch });
+        const again: Write = { doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch };
+        await runTarget(again);
+        const after = await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, curEntry.key);
+        if (after) await settlePg(tx, who, curEntry, cur.fields, after.fields, namedBy(again));
       } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
         const cur = (await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, curEntry.key))!;
         if (!deepEqual(parseFields(cur.fields), parseFields(curEntry.undo_data)))
@@ -774,18 +816,13 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
               }
             }
           }
+          await settlePg(tx, who, curEntry, curEntry.undo_data, snapshot, () => ({}));
           await tx`update catboat_undo set undo_data = ${snapshot} where id = ${curEntry.id}`;
           if (String(createdKey) !== String(curEntry.key)) {
             const { all } = await kinPg(tx, who);
             const [oldK1, oldK2] = jsonKeysOf(curEntry.key);
             const newKeyJson = JSON.stringify(both(createdKey)[0]);
-            const [newK1, newK2] = jsonKeysOf(createdKey);
-            // another thing, gone, may have had that key: its steps wait under one no row has, as `follow` says (`undo.ts`)
-            await tx`
-              update catboat_undo set key = ${JSON.stringify(crypto.randomUUID())}::text::jsonb
-              where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
-                and key in (${newK1}::text::jsonb, ${newK2}::text::jsonb)
-            `;
+            await setAsidePg(tx, all, curEntry, createdKey);
             // back to the thing before of that key, if there was one: a remove undone since took nothing away
             if (curEntry.op === "remove") {
               await tx`
@@ -838,9 +875,14 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       redoData: string | null,
     ) => {
       const keyJson = JSON.stringify(both(key)[0]);
-      // a member's own write ends what they could redo, their agents' too; an agent's, its own alone
       const { member, all } = await kinPg(tx, who);
-      await tx`delete from catboat_undo where who = any(${who === member ? all : [who]}::text[]) and undone = 1`;
+      const [k1, k2] = jsonKeysOf(key);
+      if (op === "add") await setAsidePg(tx, all, w, key);
+      // what a write ends of what could be redone, as on SQLite (`undo.ts`)
+      await tx`
+        delete from catboat_undo where who = any(${all}::text[]) and undone = 1
+          and (${who === member} or (doc = ${w.doc} and kind = ${w.kind} and key in (${k1}::text::jsonb, ${k2}::text::jsonb)))
+      `;
       await tx`
         insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data)
         values (${who}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${op}, ${undoData}, ${redoData})
@@ -901,6 +943,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       if (!after) return;
       const beforeObj = named(before.fields);
       const afterObj = named(after.fields);
+      await settlePg(tx, who, { ...w, key: w.key! }, before.fields, after.fields, named);
       const undoOps = guardedPatch(afterObj, beforeObj);
       if (!undoOps.length) return;
       const redoOps = guardedPatch(beforeObj, afterObj);

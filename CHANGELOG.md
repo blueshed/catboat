@@ -26,6 +26,35 @@ What each version of catboat changes, newest first; how a line is written is [CL
     and four of them take from others: a phase takes what its row says.
 - **What is kept of a doc as it is opened is said once, for both stores (`src/catboat.ts`, `tests/core/store.test.ts`):** it was
   written twice, and PostgreSQL's was tested only where there is one.
+- **Mend reviews 094 and 095 (`src/postgres-assemblies.ts`, `src/delta.ts`, `src/catboat-doc.ts`, `src/undo.ts`,
+  `src/postgres-extras.ts`, `src/postgres.ts`, `src/an-assembly.ts`, docs, tests):**
+  - **Preview on PostgreSQL shows the page (095, finding 1).** It opened, and stayed empty: each doc was sent a thing at
+    a time, and a page waits for one sent whole. `bun run test:browser` previews and approves a draft there now, where
+    `POSTGRES_URL` says one, and on GitHub: every check before it stopped at the server saying the doc was open.
+  - **A thing whose fields come in another order is told whole (095, 2).** Told by the fields whose values changed, it
+    was told none, and its children, or two fields that are one attribute (`Name`, `name`), stayed as they had stood.
+  - **A page without a child it is told of asks for the doc again (094, 2; 095, 3)**, as it did for a thing at the doc's
+    top, and takes nothing said meanwhile for the whole. A field called `__proto__` is told as gone (094, 5).
+  - **Redo offers what can be redone (094, 1).** A thing an agent changed or took away since kept its member's undone
+    steps waiting, and Redo refused them; so did one another member took away. An agent's write ends what could be redone
+    of the thing it wrote, by the member or any agent of theirs, and of no other.
+  - **A thing whose store sets a field of its own at each change (a time, a count) is undone and redone all the way.**
+    Added and then changed, it was undone one step and refused the next, as if another had changed it. What the store set
+    beside a write of the member's or their agents' is no one else's change; another member's still is. Found by an undo
+    walk these reviews led to.
+  - **Taking a thing away on PostgreSQL asks once which steps it spends (094, 7).** It asked for each step in the doc:
+    with 100 members of 50 steps each, 956 ms, and 36 now.
+  - **A draft's temporary table on PostgreSQL is `on commit drop`, or refused (094, 4).** One left on its connection
+    failed the next write there, or hid the app's table of that name. A schema with a line's end in its name is known in
+    a draft's SQL.
+  - **That a draft was seen is Preview's to say (094, 3)**, not its page's. The guide says what a clean report doesn't
+    prove.
+  - **Left as they are, with why.** A rule, a procedure or a disabled trigger is of the draft's own store,
+    `current_setting` reads what any role may, and what acts on the server (a publication, an event trigger) is refused
+    to the role a trial runs as (094, 4). The link a page takes when its write replaced its own is always of whoever it
+    is, and isn't told to the page: a guest's is a guest's (094, 6). A query that says one thing twice, two ways, is its
+    own fault, which a trial says; a field's hash keeps 53 bits, and an agent's answer is read as the doc now is (094,
+    7).
 - **The favicon is a sailboat (`docs/artwork/favicon.svg`, the examples' pages, `docs/movie/index.html`):** the cat in its
   boat has too much in it to be read at the 16 pixels of a tab. It stays the icon mark (`catboat-icon.svg`).
 - **Every todo is closed (todos 164, 255, 321, 426–435, fixed; `docs/archive/todo-closed.jsonl` says how each was):**

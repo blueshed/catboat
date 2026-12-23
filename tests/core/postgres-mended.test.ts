@@ -138,6 +138,12 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     [body(`create trigger t after insert on item execute function g()`), "functions don't say `create`"],
     [body(`create rule r as on insert to item do nothing`), "functions don't say `create`"],
     [body(`drop view doc_x`), "functions don't say `drop`"],
+    // what is temporary, and stays: a second write on the connection finds it there
+    [body(`create temp table seen (id integer); insert into seen select id from t`), "on commit drop"],
+    [body(`create temporary view seen as select 1; create temp table a (id integer) on commit drop`), "on commit drop"],
+    [`create temp table was as select * from item; drop table item`, "on commit drop"],
+    [`create local temp sequence n`, "on commit drop"],
+    [`select * from "a\nb".t`, "another schema"],
     [body(`if true then alter table item disable trigger all; end if`), "functions don't say `alter`"],
     [`create table t (a other.mytype)`, "another schema"],
     [`select cast('x' as other.mytype)`, "another schema"],
@@ -152,7 +158,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     [`drop view a, other.b`, "another schema"],
     [`select * from a as "x", other.b`, "another schema"],
   ] as const)
-    expect(() => ownPg(code, ["public", "Other", 'od"d']), code).toThrow(says);
+    expect(() => ownPg(code, ["public", "Other", 'od"d', "a\nb"]), code).toThrow(says);
   // and what only looks like it isn't
   for (const code of [
     `select t.name from t join p on t.name like p.pattern`,
@@ -164,6 +170,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     `select setval(pg_get_serial_sequence('item', 'id'), 10)`,
     `create trigger a after update on item for each row when (pg_trigger_depth() = 0) execute function f()`,
     body(`create temp table seen (id integer) on commit drop; insert into seen select id from t`),
+    `create temp table was on commit drop as select * from item`,
     body(`raise exception 'create a list first'`),
   ])
     expect(ownPg(code, ["other"])).toBe(code);

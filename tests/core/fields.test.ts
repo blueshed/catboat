@@ -2,18 +2,20 @@
 // neither sent nor drawn again. On the server, what is told; and in happy-dom, a page told so, after each of many
 // writes made at random, beside one that opens the doc then. With a store of its own.
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
+import { amended, hashed } from "../../src/delta.ts";
 import { browser, enter, leave } from "../dom.ts";
 import { until } from "../until.ts";
 
 const ABOUT = "Newbury is a racecourse in Berkshire. ".repeat(100);
 // a racecourse: its own words; two lists of runners it holds; and its lead, which is a runner (in neither list), a word, or nothing.
-// `Note` and `note` are one attribute, as the mapping has it (the last that says something is it)
+// `Note` and `note` are one attribute, as the mapping has it (the last that says something is it); turned, it says its fields in
+// another order
 const refs = (list: string) => `json((select json_group_array(json_object('kind', 'a-runner', 'key', r.id))
   from (select id from runner where course = c.id and list = '${list}' and id is not c.lead order by place, id) r))`;
 const sql = `
@@ -24,7 +26,9 @@ const sql = `
     from member m, course c where c.plain
     union all
     select m.id, 'day', 'a-course', c.id, json_object('name', c.name, 'about', c.about, 'going', c.going,
-      'Note', c.upper, 'note', c.lower, 'flat', ${refs("flat")}, 'jumps', ${refs("jumps")},
+      iif(c.turned, 'note', 'Note'), iif(c.turned, c.lower, c.upper), iif(c.turned, 'Note', 'note'), iif(c.turned, c.upper, c.lower),
+      iif(c.turned, 'jumps', 'flat'), json(iif(c.turned, ${refs("jumps")}, ${refs("flat")})),
+      iif(c.turned, 'flat', 'jumps'), json(iif(c.turned, ${refs("flat")}, ${refs("jumps")})),
       'lead', case when c.lead is null then c.word else json((select json_object('kind', 'a-runner', 'key', id) from runner where id = c.lead)) end),
       c.place * 10 + c.id
     from member m, course c where not c.plain
@@ -44,7 +48,7 @@ const sql = `
 function start() {
   const db = new Database(":memory:");
   db.run(`create table course (id integer primary key, name, about, going, upper, lower, lead integer, word, place integer default 1,
-      plain integer default 0);
+      plain integer default 0, turned integer default 0);
     create table runner (id integer primary key, name, odds, course integer, list, place integer default 1);
     create table tick (id integer primary key, n integer);
     insert into tick values (1, 0)`);
@@ -94,6 +98,26 @@ test("a thing that changed is told by the fields that changed, and no other", ()
   expect(told(`update course set place = 3 where id = 1`)).toEqual([{ ...course, fields: {}, after: ["a-course", 2] }]);
 });
 
+test("a thing whose fields are in another order is told whole, as its element's children and attributes are by that order", () => {
+  const { s, told } = start();
+  told(`insert into runner (id, name, course, list) values (2, 'Kauto', 1, 'flat')`);
+  told(`update course set upper = 'A', lower = 'b'`);
+  s.open(1, "day");
+  const [turned] = told(`update course set turned = 1`);
+  expect(turned).not.toHaveProperty("some");
+  expect(Object.keys(turned!.fields!)).toEqual(["name", "about", "going", "note", "Note", "jumps", "flat", "lead"]);
+});
+
+test("a field of any name is told as gone, `__proto__` too", () => {
+  const says = (fields: string) => {
+    const t = { kind: "an-item", key: 1, fields: JSON.parse(fields) as Record<string, unknown> };
+    return [t, hashed(t.fields)] as const;
+  };
+  const [, was] = says(`{"name":"a","__proto__":"b"}`);
+  const [t, is] = says(`{"name":"a"}`);
+  expect(JSON.stringify(amended(t, was, is))).toBe(`{"kind":"an-item","key":1,"fields":{"__proto__":null},"some":1}`);
+});
+
 test("one new to the doc is told whole; a field it no longer has is told as null", () => {
   const { s, told } = start();
   s.open(1, "day");
@@ -122,6 +146,7 @@ function some(r: (n: number) => number) {
     () => `update course set lead = null, word = ${word()} where id = ${id()}`,
     () => `update course set lead = (select id from runner where id = ${id()}) where id = ${id()}`,
     () => `update course set plain = not plain where id = ${id()}`,
+    () => `update course set turned = not turned where id = ${id()}`,
     () => `update course set place = ${r(4)} where id = ${id()}`,
     () => `delete from course where id = ${id()}`,
     () => `insert or ignore into course (id, name, plain, place) values (${id()}, ${word()}, ${r(2)}, ${r(4)})`,
@@ -130,7 +155,7 @@ function some(r: (n: number) => number) {
     () => `update runner set course = ${id()}, list = ${list()} where id = ${id()}`,
     () => `update runner set place = ${r(4)} where id = ${id()}`,
     () => `delete from runner where id = ${id()}`,
-  ][r(15)]!();
+  ][r(16)]!();
 }
 
 /** An element's words, its attributes in one order. */
@@ -199,6 +224,27 @@ test("a page told of a change to a thing it hasn't asks for the doc again, whole
     expect(doc.querySelector("a-course")!.getAttribute("data-about")).toBe(ABOUT);
     going("Heavy");
     await until(() => doc.querySelector("a-course")!.getAttribute("data-going") === "Heavy");
+    // one held inside another too, and what is said meanwhile isn't taken for the whole
+    const odds = (odds: string) => {
+      db.run(`update runner set odds = ?`, [odds]);
+      s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+    };
+    doc.querySelector("a-runner")!.remove();
+    const heard = spyOn(doc, "hear");
+    odds("5/1");
+    odds("6/1");
+    await until(() => heard.mock.calls.some(([said]) => said.things));
+    const [first, second, whole] = heard.mock.calls
+      .map(([said]) => said)
+      .filter((m) => m.kind === "a-runner" || m.things);
+    expect([first!.fields, second!.fields, whole!.rev]).toEqual([
+      { odds: "5/1" },
+      { odds: "6/1" },
+      doc.getAttribute("rev")!,
+    ]);
+    expect(doc.querySelector("a-course > a-runner")!.getAttribute("data-odds")).toBe("6/1");
+    odds("7/1");
+    await until(() => doc.querySelector("a-runner")!.getAttribute("data-odds") === "7/1");
     // a page left open since before: its rev is as revs were
     const old = new WebSocket(new URL("/live", server.url));
     const shut = new Promise<CloseEvent>((r) => (old.onclose = r));

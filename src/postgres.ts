@@ -292,6 +292,9 @@ const PG_MAY_NAME = new Set(["pg_typeof", "pg_trigger_depth", "pg_get_serial_seq
 const PG_BODY_SHAPE =
   /\b(create)\s+(?!(?:local\s+|global\s+)?temp)|(?:^|;|\b(?:begin|then|else|loop))\s*(alter|drop)\b/;
 
+/** A temporary thing that outlives its transaction: the connection keeps it, for whoever's write comes next on it. */
+const PG_STAYS = /\bcreate\s+(?:local\s+|global\s+)?temp(?:orary)?\s+(?!table\b[^;]*\bon\s+commit\s+drop\b)/;
+
 /** A setting a function is given for as long as it runs: `create function … set statement_timeout = 0`. */
 const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure|routine)\b[^;]*?\bset\b/;
 
@@ -322,6 +325,10 @@ export function ownPg(code: string, schemas: string[] = []) {
   for (const [re, msg] of PG_BARRED_BODY) {
     if (re.test(full)) throw new Error(msg);
   }
+  if (PG_STAYS.test(full))
+    throw new Error(
+      "an assembly makes nothing temporary but `create temp table … on commit drop`: another would stay, for the next write",
+    );
   if ([outer, ...bodies].some((text) => PG_FUNCTION_SETS.test(text)))
     throw new Error("an assembly's functions don't change a setting: they run with the server's own");
   for (const body of bodies) {
@@ -329,7 +336,8 @@ export function ownPg(code: string, schemas: string[] = []) {
     if (util)
       throw new Error(`an assembly doesn't say \`${util[1]}\`: its SQL is run on this store alone, all of it or none`);
   }
-  const others = new Set(schemas.map((name) => name.toLowerCase()));
+  // spaces as `full` has them
+  const others = new Set(schemas.map((name) => name.toLowerCase().replace(/\s+/g, " ")));
   for (const [, quoted, bare, dot] of full.matchAll(PG_NAME)) {
     const name = quoted?.replaceAll('""', '"') ?? bare!;
     if (dot && (PG_SCHEMAS.test(name) || others.has(name)))

@@ -41,7 +41,8 @@ changes that. Where what a thing holds changed, every field of its that holds th
 (`"holds": 1`): on the page they are its element's children, and don't say which field each is in. `s.write()` answers
 what was told so. An agent has no page to put some of a thing's fields on, so the MCP endpoint answers it the thing whole.
 
-A page told some of a thing it hasn't (it is out of step) asks for the doc again, whole. A page left open from a release
+A page told some of a thing it hasn't (it is out of step), at the doc's top or inside another, asks for the doc again, whole. A thing whose
+fields come in another order than they did is told whole too, as its children stand by that order. A page left open from a release
 that told a thing whole each time would take some of its fields for all: it is known by its `rev`, which didn't begin
 with `~`, and is closed (4401) and says to load it again. A message from a page loaded before the library said `key` and
 `fields` (one with `id` or `body`) is refused, and the page told to load again: by those words an edit would
@@ -737,7 +738,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   refused. Each assembly keeps the version it was last written against (`against`), and its number is never given again
   (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, or once it has been
   edited (`draft > 1`), it is approved by a person the database has seen preview that draft on the app as it is:
-  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). Until then its row's Approve says "Preview to approve", in place of its Preview button, and a tap on it opens Preview, where it is approved; it is disabled only while its trial on a copy runs, or after it failed, as the row says. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
+  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). The draft's scripts share a page with what
+  reports them, so a clean report finds a mistake and proves nothing of a draft meant to deceive: the person reading it is the gate. Until then its row's Approve says "Preview to approve", in place of its Preview button, and a tap on it opens Preview, where it is approved; it is disabled only while its trial on a copy runs, or after it failed, as the row says. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
   whether whoever reads it has previewed it (`yours`). An open frame is let go on approval and answered no until it is
   shut; the page explains why and offers Preview again. Written again while it is open, it is shut and rendered again;
   a frame not rendered by the time another is approved, or closed, isn't rendered at all; and a doc the frame is refused
@@ -867,13 +869,14 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
 - **Whose:** A member steps through their own changes and those of the agents whose links they made, the newest first;
   an agent, through its own alone. The last 50 are kept, of a member and their agents together (`max`). `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
   `lastId` and `nextId` are those steps. A write may name the step it means (`{"step": "undo", "id": 42}`), as the
-  buttons do: where another, anyone's, has been written since, it is refused, and says whose comes first. A member's own write ends what they could
-  redo; an agent's leaves it.
+  buttons do: where another, anyone's, has been written since, it is refused, and says whose comes first. A member's own write ends what they and
+  their agents could redo; an agent's ends what they could of the thing it wrote, and leaves the rest.
 - **Replay:** Writing `{"step": "undo"}` or `{"step": "redo"}` to `doc: "undo"` (`kind: "the-undo"`) replays the top
   step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
   target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers
   `"that can't be undone any more"` / `"that can't be redone any more"`. A thing added is undone only while it is as it
-  was left; a cell is by its value or formula, its type and who may read it, not by when it was set, nor by what its formula gives,
+  was left, by them or their agents: what the store set beside one of their own writes in that doc (a time, a count) is no one else's change, and
+  another member's is. A cell is as it was left by its value or formula, its type and who may read it, not by when it was set, nor by what its formula gives,
   which changes with what it reads.
 - **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy, lastId, nextId }` only while the member has history (omitted from
   `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for

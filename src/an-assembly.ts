@@ -339,7 +339,8 @@ export class AnAssembly extends Thing {
         this.$("again").hidden = false;
       }, START_MS);
     }
-    if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key() });
+    // that it was seen, or is shut, is Preview's own to say
+    if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key(), seen: undefined, shut: undefined });
     // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
     // that is no longer, it is not heard
     if (Array.isArray(e.data.ran) && shown.version === this.#now()) {

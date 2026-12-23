@@ -51,10 +51,17 @@ const same = (a: Says | undefined, b: Says | undefined) =>
     a.names.length === b?.names.length &&
     a.names.every((n, i) => n === b.names[i] && a.hashes[i] === b.hashes[i]));
 
+/** Whether what two lists share is in the same order in both. */
+const inStep = (a: string[], b: string[]) => {
+  const both = a.filter((n) => b.includes(n));
+  return b.filter((n) => a.includes(n)).every((n, i) => n === both[i]);
+};
+
 /** A thing that says other than it did, told by the fields that changed. */
 export function amended(t: Thing, was: Says | undefined, is: Says | undefined): Said {
-  // it wasn't there, or said nothing: whole
-  if (!was || !is || !t.fields) return t;
+  // it wasn't there, or said nothing: whole. So too where fields it had already are in another order: its things are its
+  // element's children in that order, and of two fields that are one attribute (`Name`, `name`) the last is it
+  if (!was || !is || !t.fields || !inStep(was.names, is.names)) return t;
   const differ = [...new Set([...was.names, ...is.names])].filter(
     (n) => was.hashes[was.names.indexOf(n)] !== is.hashes[is.names.indexOf(n)],
   );
@@ -62,10 +69,10 @@ export function amended(t: Thing, was: Says | undefined, is: Says | undefined): 
   const moved = differ.some((n) => was.holds?.includes(n) || is.holds?.includes(n));
   // two fields may be one attribute (`Name`, `name`), and which is it depends on both
   const names = new Set(differ.map((n) => n.toLowerCase()));
-  const fields: Record<string, unknown> = {};
-  for (const n of differ) if (!Object.hasOwn(t.fields, n)) fields[n] = null;
-  for (const [n, v] of Object.entries(t.fields))
-    if (is.holds?.includes(n) ? moved : names.has(n.toLowerCase())) fields[n] = v;
+  const now = t.fields;
+  const gone = differ.filter((n) => !Object.hasOwn(now, n)).map((n) => [n, null]);
+  const told = Object.entries(now).filter(([n]) => (is.holds?.includes(n) ? moved : names.has(n.toLowerCase())));
+  const fields = Object.fromEntries([...gone, ...told]) as Record<string, unknown>;
   return { kind: t.kind, key: t.key, fields, some: 1, ...(moved && { holds: 1 as const }) };
 }
 

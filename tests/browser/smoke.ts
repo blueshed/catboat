@@ -8,8 +8,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { SQL } from "bun";
 import { folder } from "catboat/files";
 
+import page from "../../examples/blank/index.html";
 import { blank } from "../../examples/blank/server.ts";
 import { cafe } from "../../examples/cafe/server.ts";
 import { calendar } from "../../examples/calendar/server.ts";
@@ -349,6 +351,100 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
   }
 }
 
+/** The same on PostgreSQL, where there is one (`POSTGRES_URL`): a draft's own table, doc and element are drawn in Preview, and
+ * live once it is approved. In a schema of its own, and with a role of its own to try it as. */
+async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[], dir: string, url: string) {
+  const { blankPostgres } = await import("catboat/postgres");
+  const name = `cb_smoke_${crypto.randomUUID().slice(0, 8)}`;
+  const sql = new SQL(url);
+  await sql.unsafe(`create role "${name}" login password 'trial'`);
+  const as = new URL(url);
+  [as.username, as.password] = [name, "trial"];
+  const trialSql = new SQL(as.href);
+  const started = await blankPostgres(sql, page, {
+    port: 0,
+    root: "foo",
+    schema: name,
+    trialSql,
+    store: folder(`${dir}/blank-postgres`),
+  });
+  const origin = `http://localhost:${started.server.port}`;
+  try {
+    await started.s.writeAsync(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "A card, on PostgreSQL.",
+        code: {
+          "smoke.migration.sql": `create table smoke_card (id integer primary key, text text not null);
+            insert into smoke_card values (1, 'Hello from PostgreSQL');`,
+          "smoke.sql": `create view doc_smoke (who, doc, kind, key, fields) as
+            select a.who, 'smoke', 'a-card', c.id, jsonb_build_object('text', c.text) from asks a cross join smoke_card c;`,
+          "a-card.js": `import { define, template, Thing } from "catboat/thing";
+            const display = template('<span part="words"></span>');
+            define("a-card", class extends Thing {
+              constructor() { super(display); }
+              render() {
+                const words = (this.$("words").textContent = this.field("text") ?? "");
+                if (window.parent !== window) window.parent.postMessage({ __smokeCard: words }, "*");
+              }
+            });`,
+          "home-page.js": `import { define } from "catboat/thing";
+            define("home-page", class extends HTMLElement {
+              connectedCallback() {
+                this.setAttribute("data-catboat-page", "");
+                if (!this.firstChild) this.innerHTML = '<main><catboat-doc id="smoke" doc="smoke"></catboat-doc></main>';
+              }
+            });`,
+        },
+      },
+    });
+    const tried = await waitFor(async () => {
+      const [row] = (await sql.unsafe(`select tested, fails from "${name}".catboat_assembly`)) as {
+        tested: string | null;
+        fails: number;
+      }[];
+      return row?.tested == null ? null : row;
+    }, "the draft on PostgreSQL is tried");
+    assert(tried.fails === 0, `The draft on PostgreSQL failed its trial: ${tried.tested}`);
+
+    consoleErrors.length = 0;
+    await view.navigate(`${origin}/in/foo`);
+    await view.resize(1280, 800);
+    await installPageErrorHooks(view);
+    await view.evaluate(`(() => {
+      window.addEventListener("message", (e) => e.data?.__smokeCard && (window.__smokeCard = e.data.__smokeCard));
+    })()`);
+    const row = `document.querySelector("#assemblies > an-assembly")?.shadowRoot`;
+    await waitFor(async () => Boolean(await view.evaluate(`Boolean(${row})`)), "the draft on PostgreSQL is listed");
+    await view.evaluate(`document.getElementById("assemblies-panel").showPopover()`);
+    await view.evaluate(`${row}.querySelector('[part~="try"]').click()`);
+    const seen = await waitFor(async () => await view.evaluate(`window.__smokeCard`), "Preview draws the card");
+    assert(seen === "Hello from PostgreSQL", `Preview on PostgreSQL drew ${JSON.stringify(seen)}`);
+    const approve = `${row}.querySelector('[part="trying"] [part~="approve"]')`;
+    await waitFor(async () => Boolean(await view.evaluate(`!${approve}.disabled`)), "Preview offers Approve");
+    await view.evaluate(`${approve}.click()`);
+    await waitFor(
+      async () =>
+        (await view.evaluate(
+          `document.querySelector("#smoke a-card")?.shadowRoot.querySelector('[part="words"]').textContent`,
+        )) === seen,
+      "the card is live once approved",
+    );
+    const { errors, badHttp } = await collectFailures(view, origin, consoleErrors, true);
+    assert(errors.length === 0, `Preview on PostgreSQL had errors:\n${errors.join("\n")}`);
+    assert(badHttp.length === 0, `Preview on PostgreSQL had HTTP failures:\n${badHttp.join("\n")}`);
+    console.log("  ✓ blank preview on PostgreSQL (a draft's table, doc and element drawn, and approved)");
+  } finally {
+    await started.stop();
+    await trialSql.close();
+    await sql.unsafe(`drop schema if exists "${name}" cascade`);
+    await sql.unsafe(`drop owned by "${name}" cascade`);
+    await sql.unsafe(`drop role "${name}"`);
+    await sql.close();
+  }
+}
+
 async function smokeApp(
   view: Bun.WebView,
   consoleErrors: string[],
@@ -433,6 +529,9 @@ async function main() {
 
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
     await testPreviewGoesNowhere(view, dir);
+    const postgres = process.env.POSTGRES_URL?.trim();
+    if (postgres) await testPreviewOnPostgres(view, consoleErrors, dir, postgres);
+    else console.log("  - blank preview on PostgreSQL not tried: no POSTGRES_URL");
 
     await smokeApp(
       view,
@@ -922,7 +1021,7 @@ async function main() {
     );
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All 8 Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All ${postgres ? 9 : 8} Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();

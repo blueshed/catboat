@@ -692,6 +692,9 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   from(frame.contentWindow, { draw: draw1, other: 1 });
   from(null, { draw: draw1, say: { open: "members" } });
   expect(said.mock.calls).toEqual([[{ open: "code", try: 4 }]]);
+  // that it was seen, or is shut, isn't the draft's to say
+  from(frame.contentWindow, { draw: draw1, say: { seen: 1, shut: 1 } });
+  expect(JSON.stringify(said.mock.calls.pop())).toBe(`[{"try":4}]`);
   // the page with it, settled, says whether it runs: while it runs, it says so; stale draw reports are dropped
   expect(part(row, "ran").textContent).toBe("Running it…");
   from(frame.contentWindow, { draw: "stale-draw", ran: ["old fault"] });

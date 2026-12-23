@@ -168,7 +168,7 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
       [string, string, string, string | number, string]
     >(
       `select id, who, doc, kind, key from catboat_undo
-       where doc = ? and op <> 'remove' and not (who in (select value from json_each(?)) and kind = ? and key in (?, ?))`,
+       where doc = ? and (op <> 'remove' or undone = 1) and not (who in (select value from json_each(?)) and kind = ? and key in (?, ?))`,
     )
     .all(doc, among(all), kind, ...keys);
   for (const r of rows) {
@@ -177,19 +177,53 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
   }
 }
 
-/** A thing made again by another key is followed by the steps on it: those up to its remove, back to the thing before of
- * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key.
- * A key the store gives again may be one that another thing, gone, had: its steps wait under a key no row has until it
+/** The steps on one thing, of a member and their agents. */
+const its = `who in (select value from json_each(?1)) and doc = ?2 and kind = ?3 and key in (?4, ?5)`;
+type Of = Pick<Entry, "doc" | "kind">;
+
+/** A key the store gives again may be one that another thing, gone, had: its steps wait under a key no row has until it
  * comes back, or they would be taken for this one's. */
+const setAside = (on: Database, whos: string[], { doc, kind }: Of, key: string | number) =>
+  on.run(`update catboat_undo set key = ?6 where ${its}`, [among(whos), doc, kind, ...both(key), crypto.randomUUID()]);
+
+/** The fields of a thing that a write changed and didn't name: what its doc's triggers set (when it was changed, a count). */
+export function setBeside(before: string | null, after: string | null, named: (fields: string | null) => object) {
+  const [was, is, said] = [parseFields(before), parseFields(after), { ...named(before), ...named(after) }];
+  return Object.keys({ ...was, ...is }).filter((k) => !Object.hasOwn(said, k) && !deepEqual(was[k], is[k]));
+}
+/** A thing as it was, with these of its fields as they are now. */
+export function withThese(names: string[], was: string | null, now: string | null) {
+  const [fields, is] = [parseFields(was), parseFields(now)];
+  for (const k of names)
+    if (Object.hasOwn(is, k)) fields[k] = is[k];
+    else delete fields[k];
+  return JSON.stringify(fields);
+}
+/** What the store set beside a write of one's own is no one else's change: the steps that hold the whole thing, to tell
+ * whether it is as it was left (its add, its remove), hold it as it is now. */
+function settle(
+  on: Database,
+  who: string,
+  { doc, kind, key }: Of & { key: string | number },
+  before: string | null,
+  after: string | null,
+  named: (fields: string | null) => object,
+) {
+  const names = setBeside(before, after, named);
+  if (!names.length) return;
+  const held = on
+    .query<{ id: number; undo_data: string | null }, [string, string, string, string | number, string]>(
+      `select id, undo_data from catboat_undo where ${its} and op <> 'edit'`,
+    )
+    .all(among(kin(on, who).all), doc, kind, ...both(key));
+  for (const h of held)
+    on.run(`update catboat_undo set undo_data = ? where id = ?`, [withThese(names, h.undo_data, after), h.id]);
+}
+
+/** A thing made again by another key is followed by the steps on it: those up to its remove, back to the thing before of
+ * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key. */
 function follow(on: Database, whos: string[], step: Entry, key: string | number) {
-  const its = `who in (select value from json_each(?1)) and doc = ?2 and kind = ?3 and key in (?4, ?5)`;
-  on.run(`update catboat_undo set key = ?6 where ${its}`, [
-    among(whos),
-    step.doc,
-    step.kind,
-    ...both(key),
-    crypto.randomUUID(),
-  ]);
+  setAside(on, whos, step, key);
   on.run(
     `update catboat_undo set key = ?7 where ${its} and ${
       step.op === "remove"
@@ -335,7 +369,10 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             if (op.op === "add" && !tested.has(op.path) && Object.hasOwn(curObj, parsePointer(op.path)[0]!))
               throw new SpentError("it changed since you read it");
           }
-          runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch });
+          const again: Write = { doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, patch };
+          runTarget(again);
+          const after = readRow(on, targetView, me, curEntry.doc, curEntry.kind, curEntry.key);
+          if (after) settle(on, who, curEntry, cur.fields, after.fields, namedBy(again));
         } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
           const cur = readRow(on, targetView, me, curEntry.doc, curEntry.kind, curEntry.key)!;
           if (!deepEqual(saidOf(curEntry.doc, cur.fields), saidOf(curEntry.doc, curEntry.undo_data)))
@@ -381,10 +418,10 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
                 }
               }
             }
+            settle(on, who, curEntry, curEntry.undo_data, snapshot, () => ({}));
             on.run(`update catboat_undo set undo_data = ? where id = ?`, [snapshot, curEntry.id]);
-            if (String(createdKey) !== String(curEntry.key)) {
+            if (String(createdKey) !== String(curEntry.key))
               follow(on, kin(on, who).all, curEntry, both(createdKey)[0]);
-            }
           }
         }
         run();
@@ -409,11 +446,15 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     const view = viewOf(w.doc);
     const who = whoKey(me);
     const push = (op: Entry["op"], key: string | number, undoData: string | null, redoData: string | null) => {
-      // a member's own write ends what they could redo, their agents' too; an agent's, its own alone
       const { member, all } = kin(on, who);
-      on.run(`delete from catboat_undo where who in (select value from json_each(?)) and undone = 1`, [
-        among(who === member ? all : [who]),
-      ]);
+      if (op === "add") setAside(on, all, w, key);
+      // a member's own write ends what they and their agents could redo; an agent's, what they could of the thing it wrote,
+      // which is no longer as they left it
+      on.run(
+        `delete from catboat_undo where who in (select value from json_each(?1)) and undone = 1
+         and (?6 or (doc = ?2 and kind = ?3 and key in (?4, ?5)))`,
+        [among(all), w.doc, w.kind, ...both(key), who === member],
+      );
       on.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values (?, ?, ?, ?, ?, ?, ?)`, [
         who,
         w.doc,
@@ -460,6 +501,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       if (!after) return;
       const beforeObj = named(before.fields);
       const afterObj = named(after.fields);
+      settle(on, who, { ...w, key: w.key! }, before.fields, after.fields, named);
       const undoOps = between(w.doc, afterObj, beforeObj);
       if (!undoOps.length) return;
       const redoOps = between(w.doc, beforeObj, afterObj);

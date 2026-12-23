@@ -120,8 +120,8 @@ export class CatboatDoc extends HTMLElement {
   readonly states = this.attachInternals().states;
   #open = "";
   #on?: WebSocket;
-  /** Asked for its doc holding nothing, and not yet told it whole: what it is told of a thing meanwhile was said to a
-   * doc of that name the page had open before it, and the whole, when it comes, says it too. */
+  /** Asked for its doc whole, and not yet told it: what it is told of a thing meanwhile was said to a doc of that name the
+   * page had open before it, or before it asked again, and the whole, when it comes, says it too. */
   #waiting = false;
 
   get doc() {
@@ -191,7 +191,7 @@ export class CatboatDoc extends HTMLElement {
     // right where it stands, never emptied: what is being typed, a dialog open and where it's scrolled stay
     const rev = this.getAttribute("rev") ?? (this.querySelector("[key]") ? "" : null);
     if (was) send(ws, { close: was });
-    this.#waiting = !!doc && rev === null;
+    this.#waiting = !!doc && !rev;
     if (doc) send(ws, rev === null ? { open: doc } : { open: doc, rev });
   }
   /** Add a new thing to this doc (convenience wrapper over `write(kind, null, fields)`). */
@@ -281,7 +281,7 @@ export class CatboatDoc extends HTMLElement {
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
     // what changed, of a thing that isn't here to change: this page is out of step
-    if (some && !within && !top) return void this.#again();
+    if (some && !(within ? all.length : top)) return void this.#again();
     if (!within && !top) all.push(this.#put(made(kind, key), after));
     // one already here, told where it goes now (its place changed), is moved there
     else if (top && after !== undefined) this.#put(top, after);
@@ -290,7 +290,7 @@ export class CatboatDoc extends HTMLElement {
   }
   /** Ask for the doc again, whole: a rev that is no doc's says so. */
   async #again() {
-    if (this.getAttribute("rev") === "") return;
+    this.#waiting = true;
     this.setAttribute("rev", "");
     send(await connect(), { close: this.#open });
     this.#open = "";

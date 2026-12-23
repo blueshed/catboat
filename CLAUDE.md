@@ -102,7 +102,8 @@ alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
 `bun run phases` draws the spec's picture again after a todo or a
 phase changes; the tests fail while it is behind. `bun run test:browser` runs the real-browser smoke suite
 (`tests/browser/smoke.ts`) in `Bun.WebView` (WKWebView on macOS, Chrome on Linux; `WEBVIEW_BACKEND=chrome|webkit`
-overrides) across Blank Preview and all six examples at desk and phone widths. `bun run lighthouse` checks lists'
+overrides) across Blank Preview and all six examples at desk and phone widths, and Preview on PostgreSQL where
+`POSTGRES_URL` says one. `bun run lighthouse` checks lists'
 page in Chrome (100 on all four is the bar).
 
 To see before a push whether the gate passes on Linux, run it in Docker, in Bun's own image at `package.json`'s

@@ -201,7 +201,7 @@ onBoth("a member takes back what their agents did, told whose it is; an agent, i
   expect(await w.undo(1, tides)).toBe("a change of your own comes first now: press Undo again if you mean it");
   // an agent writes: what its member could redo is kept; the member does, and it is over, the agents' too
   await w.add(tide, "jam");
-  expect(await w.history(1)).toEqual([2, 1, "Tide", null]);
+  expect(await w.history(1)).toEqual([2, 2, "Tide", "Tide"]);
   expect(await w.undo(1)).toBe("");
   await w.add(1, "rice");
   expect([await w.history(1), await w.history(tide)]).toEqual([[2, 0, null, null], undefined]);
@@ -316,3 +316,49 @@ for (const [kind, ids] of [
         expect([await w.redo(1), await names()]).toEqual(["", now]);
     }
   });
+
+onBoth("what an agent writes ends what could be redone of that thing, and of no other", async (w) => {
+  const { tide } = w;
+  await w.add(1, "milk");
+  await w.add(1, "tea");
+  await w.drop(1, "milk");
+  await w.drop(1, "tea");
+  expect([await w.undo(1), await w.undo(1), await w.names(), await w.history(1)]).toEqual([
+    "",
+    "",
+    "tea, milk",
+    [2, 2, null, null],
+  ]);
+  // it takes milk away: taking it away again is no longer to be offered, and tea still is
+  await w.drop(tide, "milk");
+  expect(await w.history(1)).toEqual([3, 1, "Tide", null]);
+  expect([await w.undo(1), await w.names(), await w.redo(1), await w.names()]).toEqual(["", "tea, milk", "", "milk"]);
+  expect([await w.redo(1), await w.names(), await w.redo(1)]).toEqual(["", "", "nothing to redo"]);
+  // nor is it where another member takes the thing away
+  await w.add(1, "rice");
+  await w.drop(1, "rice");
+  expect([await w.undo(1), (await w.history(1))?.[1]]).toEqual(["", 1]);
+  await w.drop(w.sam, "rice");
+  expect([(await w.history(1))?.[1], await w.redo(1)]).toEqual([0, "nothing to redo"]);
+});
+
+onBoth("a thing whose store counts its changes is undone and redone all the way, and not past another's", async (w) => {
+  const turns = async () => (await w.s.readAsync(1, "notes")).map((t) => [t.fields?.name, t.fields?.turns]);
+  await w.add(1, "milk", "a-tally");
+  await w.rename(1, "milk", "oat milk", "a-tally");
+  // written as it is, it is counted, and no step
+  await w.rename(w.tide, "oat milk", "oat milk", "a-tally");
+  expect([await turns(), await w.history(1)]).toEqual([[["oat milk", 2]], [2, 0, null, null]]);
+  expect([await w.undo(1), await turns(), await w.undo(1), await turns()]).toEqual(["", [["milk", 3]], "", []]);
+  expect([await w.redo(1), await w.redo(1), await turns()]).toEqual(["", "", [["oat milk", 1]]]);
+  await w.drop(1, "oat milk", "a-tally");
+  for (const _ of [1, 2]) {
+    for (const now of ["oat milk", "milk", ""]) expect([await w.undo(1), await w.names()]).toEqual(["", now]);
+    for (const now of ["milk", "oat milk", ""]) expect([await w.redo(1), await w.names()]).toEqual(["", now]);
+  }
+  // counted by another's change, even one put back, it isn't as its member left it
+  await w.add(1, "tea", "a-tally");
+  await w.rename(w.sam, "tea", "green tea", "a-tally");
+  await w.rename(w.sam, "green tea", "tea", "a-tally");
+  expect([await w.undo(1), await w.names()]).toEqual(["that can't be undone any more", "tea"]);
+});

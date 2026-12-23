@@ -212,7 +212,8 @@ assembly changes that, and a delta carries new values alone. One with no value n
 one the thing had from one part of its query, where a write moved it to another that doesn't say it. A thing's children are its
 element's children, with nothing to say which field each is from: so where what a thing holds changed (one came, went, or
 stands elsewhere in it), the delta is every field that holds any, each child whole. A child that changed itself is told by
-itself. A part that may read the clock is asked again each minute while a doc of it is
+itself. The order of a thing's fields is its query's too, and its children stand by it: where fields it had come in another order,
+the thing is told whole. A part that may read the clock is asked again each minute while a doc of it is
 open, and every part after a write by another connection to the database.
 
 ### 10. The publish
@@ -232,8 +233,8 @@ is asked of the app.
 A message changes the elements of its thing wherever they stand in the doc: a new thing is added, a changed one
 has the `data-*` attributes of the fields it is sent set as the mapping (4) says, and its children where they are sent, and one
 gone is removed. A field sent as `null` takes its `data-*` attribute away. Every other `data-*` attribute stays as it is, and one
-sent as it is already is not touched. A page sent a change to a thing it doesn't have is out of step, and asks for the doc again,
-whole (1). Every non-`data-*` attribute (the page's classes, `style`, `hidden`, `key`, or the
+sent as it is already is not touched. A page sent a change to a thing it doesn't have, at the doc's top or inside another, is out
+of step: it asks for the doc again, whole (1), and draws nothing more of it until that comes. Every non-`data-*` attribute (the page's classes, `style`, `hidden`, `key`, or the
 element's own) is left untouched. A new top-level thing is put where the publish says it stands, and
 last where it says nothing; one already there that it says stands elsewhere now is moved there. A doc sent whole is put right by key, in place: each thing kept where it can be and
 rendered, in the order it says, and one no longer there removed. Nothing is emptied, so what someone is typing, a

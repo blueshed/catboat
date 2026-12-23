@@ -368,8 +368,9 @@ pgTest(
 
         // Open `lists` in Preview -> sees seeded 'Groceries'.
         wsA.send({ try: asmId, open: "lists" });
-        const seededPreview = await wsA.next((m) => m.try === asmId && m.doc === "lists" && m.kind === "a-list");
-        expect((seededPreview.fields as { name: string }).name).toBe("Groceries");
+        // told whole, in one: a page that asked for a doc waits for that
+        const seededPreview = await wsA.next((m) => m.try === asmId && m.doc === "lists" && m.things !== undefined);
+        expect(seededPreview.things).toEqual([{ kind: "a-list", key: 1, fields: { name: "Groceries" } }]);
         await wsA.next((m) => m.try === asmId && m.doc === "lists" && m.opened === 1);
 
         // Preview refuses writing to `assemblies` or `members`.

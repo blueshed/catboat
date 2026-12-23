@@ -1185,7 +1185,8 @@ export function postgresAssemblies(
           if (close !== undefined) return void t.close(me, [close]);
           if (open !== undefined) {
             tell({ pass: tryPass, trial: id, expiresAt });
-            for (const thing of await t.openAsync(me, open)) tell({ doc: open, ...thing });
+            // told whole, in one, as the server tells a page
+            tell({ doc: open, things: await t.openAsync(me, open) });
             return void opened();
           }
           if (hadId && hadId !== id) tell({ trial: id, expiresAt });
