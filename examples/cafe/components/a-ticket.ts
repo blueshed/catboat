@@ -3,7 +3,7 @@ import { define, template, Thing } from "catboat/thing";
 const LABELS: Record<string, string> = { in: "Waiting", fired: "Fired", up: "Up" };
 const NEXT: Record<string, [string, string]> = { in: ["Fire", "fired"], fired: ["Bump", "up"] };
 
-const display = template(`<span part="words"></span><span part="status"></span><button part="action"></button>`);
+const display = template(`<span part="words"></span><span part="status aside"></span><button part="action"></button>`);
 
 /** A ticket on the kitchen screen: waiting to be fired, fired to be bumped, or up on the pass. */
 export class ATicket extends Thing {

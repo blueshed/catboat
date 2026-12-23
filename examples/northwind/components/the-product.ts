@@ -1,12 +1,12 @@
 import { define, template } from "catboat/thing";
 
-import { field, Fields, link } from "./fields.ts";
+import { choices, field, Fields, link, stocked } from "./fields.ts";
 
 const display = template(
-  `<h1 part="title"></h1><p part="links"><span part="category"></span> · supplied by <a part="supplier"></a></p>` +
+  `<header part="head"><h1 part="title"></h1><span part="state"></span></header><p part="links"><span part="category"></span> · supplied by <a part="supplier"></a></p>` +
     `<div part="fields">${field("price", "Price, $", "money")}${field("stock", "In stock", "int")}` +
-    `<label part="field" data-choose><span part="label">Supplier</span><select part="choice"></select></label>` +
-    `<label part="field"><span part="label">Discontinued</span><input part="check" type="checkbox" data-gone /></label></div>` +
+    `<label part="field" data-choose><span part="label">Supplier</span><select part="control writes chooses choice"></select></label>` +
+    `<label part="field tick"><input part="check" type="checkbox" data-gone />No longer sold</label></div>` +
     `<p part="whose"></p>`,
 );
 
@@ -15,8 +15,6 @@ const display = template(
 export class TheProduct extends Fields {
   readonly #choose = this.root.querySelector<HTMLLabelElement>("[data-choose]")!;
   readonly #supplier = this.#choose.querySelector("select")!;
-  /** The suppliers it was last drawn with, as the doc said them. */
-  #suppliers: string | null | undefined;
 
   constructor() {
     super(display);
@@ -32,6 +30,10 @@ export class TheProduct extends Fields {
     const a = (k: string) => this.field(k);
     const mine = this.yes("mine");
     this.$("title").textContent = a("name");
+    const [how, words] = stocked(this.number("stock") ?? 0, this.number("reorder") ?? 0, this.yes("discontinued"));
+    const state = this.$("state");
+    state.textContent = words;
+    state.setAttribute("part", `state ${how}`);
     this.$("category").textContent = a("category");
     const supplier = this.$<HTMLAnchorElement>("supplier");
     supplier.textContent = a("company") ?? "nobody yet";
@@ -41,19 +43,10 @@ export class TheProduct extends Fields {
     const gone = this.root.querySelector<HTMLInputElement>("[data-gone]")!;
     gone.checked = this.yes("discontinued");
     gone.disabled = !mine;
-    // who may set it chooses from those the doc says; nobody yet is a choice too. Made again only when they
-    // change, and the one chosen shown unless someone is choosing (review 023)
-    if (a("suppliers") !== this.#suppliers) {
-      this.#suppliers = a("suppliers");
-      const suppliers = (JSON.parse(this.#suppliers ?? "null") as [number, string][] | null) ?? [];
-      this.#choose.hidden = !suppliers.length;
-      const option = (words: string, value: string) =>
-        Object.assign(document.createElement("option"), { textContent: words, value });
-      this.#supplier.replaceChildren(
-        option("Nobody yet", ""),
-        ...suppliers.map(([id, name]) => option(name, String(id))),
-      );
-    }
+    // who may set it chooses from those the doc says; nobody yet is a choice too
+    const suppliers = JSON.parse(a("suppliers") ?? "[]") as [number, string][];
+    this.#choose.hidden = !suppliers.length;
+    choices(this.#supplier, [["", "Nobody yet"], ...suppliers]);
     this.fillIn(this.#supplier, a("supplier") ?? "");
     this.fill(mine);
   }

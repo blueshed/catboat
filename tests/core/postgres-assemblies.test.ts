@@ -261,7 +261,11 @@ pgTest(
         key: string | number;
         fields: Record<string, unknown>;
       }[];
-      expect(initThings.find((t) => t.kind === "a-plan")?.fields).toEqual({ scripts: [], version: 0 });
+      expect(initThings.find((t) => t.kind === "a-plan")?.fields).toEqual({
+        scripts: [],
+        version: 0,
+        approved: null,
+      });
       expect(initThings.find((t) => t.kind === "a-table" && t.key === "member")?.fields.sql).toContain(
         "create table member",
       );

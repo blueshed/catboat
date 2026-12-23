@@ -7,8 +7,7 @@ import "./components/the-order.ts";
 import "./components/an-order-line.ts";
 import "./components/a-ticket.ts";
 import "./components/a-ticket-line.ts";
-import "catboat/a-member";
-import "catboat/a-link";
+import "catboat/the-members";
 import type { CatboatDoc } from "catboat/doc";
 import { route } from "catboat/route";
 import { sent } from "catboat/thing";
@@ -54,11 +53,4 @@ $<HTMLFormElement>("invite").addEventListener("submit", (e) => {
   const kitchen = $<HTMLInputElement>("role-kitchen");
   const member = { name: name.value.trim(), front: front.checked ? 1 : 0, kitchen: kitchen.checked ? 1 : 0 };
   if (member.name) void sent(members.add("a-member", member), name);
-});
-
-$<HTMLFormElement>("add-link").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = $<HTMLInputElement>("new-link");
-  const name = input.value.trim();
-  if (name) void sent(members.add("a-link", { name }), input);
 });

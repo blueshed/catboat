@@ -3,7 +3,8 @@
 // assembly, to be tried there and approved by a person, or not (`bun run blank:in <door> <folder> [says]`). So
 // what an agent wrote into one store alone is kept as files, and goes into another. Where each style and script
 // stands is kept beside them (`places.json`, its names in their places), and written in with them, so they stand in
-// the same order there; a folder without it is written in by name. Code made with steps isn't: each ran once, at its
+// the same order there; a folder without it is written in by name. SQL said again for PostgreSQL is in a folder beside
+// the rest (`postgres/`), and goes in its place where the store is one. Code made with steps isn't: each ran once, at its
 // turn, on the tables as they stood then.
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
@@ -104,24 +105,25 @@ export async function places(folder: string): Promise<string[] | undefined> {
   return (await said.exists()) ? ((await said.json()) as string[]) : undefined;
 }
 
+/** Call one of a door's tools. */
+async function call(door: string, name: string, args: object) {
+  const res = await fetch(door, {
+    method: "POST",
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+}
+
+/** What is said again for PostgreSQL, where the door is that of a store there: it alone has instructions for it. */
+async function dialect(door: string, folder: string) {
+  const said = await read(join(folder, "postgres")).catch(() => ({}));
+  return Object.keys(said).length && !(await call(door, "read_instructions", { name: "postgres" })).isError ? said : {};
+}
+
 /** Write a folder in through a door (`http://…/mcp/<link>`), as one assembly, its names in their places. Answers what
  * the door said. */
 export async function write(door: string, folder: string, says = `${folder}, from files`) {
-  const res = await fetch(door, {
-    method: "POST",
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "add_thing",
-        arguments: {
-          doc: "assemblies",
-          kind: "an-assembly",
-          fields: { says, code: await read(folder), places: await places(folder) },
-        },
-      },
-    }),
-  });
-  return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  const code = { ...(await read(folder)), ...(await dialect(door, folder)) };
+  const fields = { says, code, places: await places(folder) };
+  return (await call(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields })).content[0]!.text;
 }

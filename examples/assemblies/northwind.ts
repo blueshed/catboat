@@ -21,6 +21,7 @@ export async function written() {
     "northwind.migration.sql": [
       tables,
       (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into "),
+      await from("dates.sql"),
       // the first member is whoever is at the top of the tree: the VP
       `update member set name = (select first || ' ' || last from employee where reports_to is null)
         where id = 1 and name = 'Root';`,

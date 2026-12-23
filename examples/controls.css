@@ -1,0 +1,327 @@
+/* The bar and the controls Calendar and Northwind share, over examples.css: every control as tall as the next, with the
+   same edge and letters. A web component's take them by their parts: `control`, and with it `writes` (words are written in it),
+   `chooses` (one of several is chosen in it) or `primary` (what is most often wanted). Buttons that belong together are
+   one control, a `group`, and each of them `grouped`. */
+:root {
+  --control: 2.25rem;
+  --gap: 0.6rem;
+  /* the bar, and what is looked at beneath it */
+  --tall: calc(var(--control) + 1.5rem);
+  --title: 1.45rem;
+  --edge: 1px solid light-dark(#d5dae3, #3a4150);
+  --letters: 600 0.85rem / 1.2 system-ui, sans-serif;
+  /* the arrow of every choice, in from its end by as much */
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808898' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E")
+    no-repeat right 0.6rem center / 0.75rem;
+}
+/* a finger's size, where fingers press them */
+@media (pointer: coarse) {
+  :root {
+    --control: 2.75rem;
+  }
+}
+the-members::part(avatar) {
+  inline-size: var(--control);
+  block-size: var(--control);
+}
+
+/* The bar: the page's name, the ways to go, what is new, and who's in. Beneath it is the page's head: what is looked at,
+   as large in one as in another, and what is done to it. */
+body {
+  /* where the bar ends, which what stays in sight beneath it keeps clear of: it is at the top, or, grown in Blank,
+     beneath Blank's own strip */
+  --bar: calc(var(--strip, 0px) + var(--tall));
+  /* what is scrolled past isn't seen through that strip */
+  --cover: 0 calc(-1 * var(--strip, 0px)) Canvas;
+  display: block;
+  padding: 0 1rem 4rem;
+}
+body > nav,
+body > [data-catboat-page] > nav {
+  position: sticky;
+  inset-block-start: var(--strip, 0px);
+  z-index: 3;
+  /* it is as its page is wide, and nothing in it asks it */
+  container-type: normal;
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  box-sizing: border-box;
+  block-size: var(--tall);
+  background: Canvas;
+  box-shadow: var(--cover);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0.6rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.tabs {
+  display: flex;
+  gap: 0.15rem;
+}
+nav :is(a:not([slot]), .tabs > button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  block-size: var(--control);
+  padding: 0 0.7rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: var(--letters);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  nav :is(a:not([slot]), .tabs > button):hover {
+    background: var(--hover);
+  }
+}
+nav :is(a:not([slot]), .tabs > button):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+nav :is(a:not([slot])[aria-current="page"], .tabs > button[aria-pressed="true"]) {
+  background: var(--open-row);
+  color: var(--blue);
+}
+button.primary,
+main :is(input, select, button),
+main .group,
+main ::part(control) {
+  box-sizing: border-box;
+  block-size: var(--control);
+  min-block-size: 0;
+  margin: 0;
+  padding: 0 0.75rem;
+  border: var(--edge);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  font: var(--letters);
+}
+main :is(input, select),
+main ::part(writes) {
+  font-weight: 400;
+}
+main :is(select, input[list]),
+main ::part(chooses) {
+  appearance: none;
+  padding-inline-end: 1.75rem;
+  background: var(--arrow) var(--surface);
+  text-overflow: ellipsis;
+}
+/* a browser's own arrow for a list to choose from is pressed, and ours is seen */
+main input[list]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+button.primary,
+main button.primary,
+main ::part(primary) {
+  border-color: transparent;
+  background: var(--blue);
+  color: Canvas;
+  cursor: pointer;
+}
+main ::part(control):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+nav > .primary {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+nav > .primary > b {
+  font-size: 1.15em;
+}
+
+/* Buttons that belong together are one control, a line between each */
+main .group,
+main ::part(group) {
+  display: flex;
+  flex: none;
+  padding: 0;
+  overflow: hidden;
+}
+main .group > button,
+main ::part(grouped) {
+  /* the first's own line is out of sight, at the group's edge */
+  block-size: auto;
+  margin: 0 0 0 -1px;
+  padding: 0 0.75rem;
+  border: 0;
+  border-inline-start: var(--edge);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: var(--letters);
+  white-space: nowrap;
+  cursor: pointer;
+}
+main .group > button:focus-visible,
+main ::part(grouped):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  main .group > button:hover,
+  main ::part(grouped):hover {
+    background: var(--hover);
+  }
+}
+main .group > button[aria-pressed="true"],
+main ::part(active) {
+  background: var(--open-row);
+  color: var(--blue);
+}
+
+/* A form in a dialog: a label over each field, and its buttons at either end of its foot */
+main dialog {
+  box-sizing: border-box;
+  inline-size: min(30rem, calc(100vw - 2rem));
+  padding: 1.15rem;
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: CanvasText;
+}
+main dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+main dialog:modal {
+  overscroll-behavior: contain;
+}
+main dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+main dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+main dialog form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+}
+main dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+main dialog :is(input, select) {
+  inline-size: 100%;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-block-start: 0.25rem;
+}
+.dialog-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+/* a thing's own question, before what can't be undone, has the same buttons */
+catboat-doc ::part(ask) {
+  padding: 1.15rem;
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+catboat-doc ::part(keep),
+catboat-doc ::part(sure) {
+  min-block-size: var(--control);
+  padding: 0 0.75rem;
+  font: var(--letters);
+}
+catboat-doc ::part(keep) {
+  border: var(--edge);
+}
+/* what was refused, and why, said where it was asked */
+.why {
+  margin: 0;
+  font-size: 0.85rem;
+  color: light-dark(#b3261e, #ff8a80);
+}
+.why:empty {
+  display: none;
+}
+/* A little less room: what is new shows its sign, and still says its words to a screen reader */
+@media (max-width: 60rem) {
+  nav > .primary {
+    inline-size: var(--control);
+    padding: 0;
+  }
+  nav > .primary > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* A phone: the ways to go are at its foot, under the thumb; what is new and who's in at its head, beside what is looked
+   at; and beneath that, what is done to it */
+@media (max-width: 45rem) {
+  :root {
+    --gap: 0.4rem;
+    --title: 1.15rem;
+  }
+  body {
+    --bar: var(--strip, 0px);
+    --tabs: calc(3.25rem + env(safe-area-inset-bottom, 0px));
+    /* what is new and who's in take this much of the head */
+    --end: calc(2 * var(--control) + 2 * var(--gap));
+    padding-block-end: calc(var(--tabs) + 1rem);
+  }
+  body > nav:has(.tabs),
+  body > [data-catboat-page] > nav:has(.tabs) {
+    position: fixed;
+    inset: calc(var(--bar) + 0.6rem) 1rem auto auto;
+    block-size: auto;
+    margin: 0;
+    background: none;
+    box-shadow: none;
+  }
+  nav:has(.tabs) > .brand {
+    display: none;
+  }
+  .tabs {
+    position: fixed;
+    inset: auto 0 0;
+    justify-content: space-evenly;
+    gap: 0;
+    box-sizing: border-box;
+    block-size: var(--tabs);
+    padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+    border-block-start: var(--edge);
+    background: Canvas;
+  }
+  nav .tabs > :is(a, button) {
+    flex: 1 1 auto;
+    block-size: auto;
+    padding: 0 0.35rem;
+    font-size: 0.8rem;
+  }
+  #no {
+    inset-block-end: calc(var(--tabs) + 0.6rem);
+  }
+  .dialog-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

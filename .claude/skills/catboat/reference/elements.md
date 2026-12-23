@@ -11,8 +11,8 @@
 
 The examples here are JavaScript, as an assembly's web components are.
 
-In catboat's repository, shown working in `examples/northwind/components/`. The smallest is `a-sum.ts`; fields
-are `fields.ts`.
+In catboat's repository, shown working in `examples/northwind/components/`. The smallest is `a-category.ts`;
+fields are `fields.ts`.
 
 ## A kind's element
 

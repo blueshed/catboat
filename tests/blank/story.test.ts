@@ -121,6 +121,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "lists.migration.sql",
     "lists.sql",
     "instructions.sql",
+    "columns.css",
     "lists.css",
     "a-list.js",
     "the-list.js",
@@ -193,7 +194,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
-  expect(theirs(2).length).toBe(8);
+  expect(theirs(2).length).toBe(9);
   // and what it says it does is said on the page, as a notice, at its top (todo 51)
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
@@ -318,7 +319,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   );
   expect(await agent("read_instructions", {})).toContain("Tasks, kept to be done again");
   // lists and tasks share the column; with nothing open, the wall stands beside it
-  expect([...$("nav").querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
+  expect([...$("nav").querySelectorAll("h1")].map((h) => h.textContent)).toEqual(["Lists", "Tasks"]);
   location.hash = "";
   await until(() => !$("#list").hasAttribute("doc"), "nothing open");
   type($<HTMLInputElement>("#new-task"), "Cup of tea");

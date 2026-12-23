@@ -1,0 +1,195 @@
+/* What Japan and Calendar share: the look of a week and a month. In Japan both are `japan-calendar`, in Calendar
+   `calendar-grid`, and their parts have the same names. An event's colour is its `--hue`. */
+
+:is(japan-calendar, calendar-grid)::part(week) {
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  overflow-x: auto;
+  background: var(--surface);
+}
+:is(japan-calendar, calendar-grid)::part(week-head) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--wash);
+}
+:is(japan-calendar, calendar-grid)::part(day-head) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem 0.25rem;
+  border-inline-start: 1px solid var(--line);
+}
+:is(japan-calendar, calendar-grid)::part(busy) {
+  color: var(--blue);
+}
+:is(japan-calendar, calendar-grid)::part(dow) {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+:is(japan-calendar, calendar-grid)::part(dom) {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+:is(japan-calendar, calendar-grid)::part(week-body) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  position: relative;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 41px,
+    color-mix(in srgb, var(--line) 45%, transparent) 41px,
+    color-mix(in srgb, var(--line) 45%, transparent) 42px,
+    transparent 42px,
+    transparent 83px,
+    var(--line) 83px,
+    var(--line) 84px
+  );
+}
+:is(japan-calendar, calendar-grid)::part(rail) {
+  position: relative;
+  background: var(--wash);
+}
+:is(japan-calendar, calendar-grid)::part(hour) {
+  position: absolute;
+  inset-inline: 0.35rem;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+  transform: translateY(-0.45em);
+}
+:is(japan-calendar, calendar-grid)::part(col) {
+  position: relative;
+  border-inline-start: 1px solid var(--line);
+}
+:is(japan-calendar, calendar-grid)::part(event) {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.22rem 0.38rem;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--hue, #4f46e5) 16%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--hue, #4f46e5) 45%, transparent);
+  border-inline-start: 3.5px solid var(--hue, #4f46e5);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  font-size: 0.74rem;
+  line-height: 1.2;
+}
+:is(japan-calendar, calendar-grid)::part(event):hover {
+  z-index: 3;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.14);
+}
+:is(japan-calendar, calendar-grid)::part(short) {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.35rem;
+}
+:is(japan-calendar, calendar-grid)::part(ev-time) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--hue, #4f46e5);
+  font-size: 0.68rem;
+  flex: none;
+}
+:is(japan-calendar, calendar-grid)::part(ev-name) {
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+:is(japan-calendar, calendar-grid)::part(single) {
+  display: block;
+  min-inline-size: 0;
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(japan-calendar, calendar-grid)::part(done) {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+/* Month grid */
+:is(japan-calendar, calendar-grid)::part(month) {
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  overflow-x: auto;
+  background: var(--surface);
+}
+:is(japan-calendar, calendar-grid)::part(month-head) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+:is(japan-calendar, calendar-grid)::part(m-dow) {
+  text-align: center;
+  padding: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+:is(japan-calendar, calendar-grid)::part(month-grid) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+}
+:is(japan-calendar, calendar-grid)::part(month-grid),
+:is(japan-calendar, calendar-grid)::part(weeks) {
+  overflow: clip;
+}
+:is(japan-calendar, calendar-grid)::part(m-cell) {
+  min-block-size: 6.5rem;
+  padding: 0.35rem;
+  /* a line before each and above it: the first ones are cut off, where the month has an edge of its own */
+  box-shadow:
+    -1px 0 var(--line),
+    0 -1px var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-inline-size: 0;
+}
+:is(japan-calendar, calendar-grid)::part(out) {
+  opacity: 0.4;
+  background: var(--wash);
+}
+:is(japan-calendar, calendar-grid)::part(m-num) {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+:is(japan-calendar, calendar-grid)::part(m-pill) {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.14rem 0.35rem;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--hue, #4f46e5) 16%, var(--surface));
+  border-inline-start: 3px solid var(--hue, #4f46e5);
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

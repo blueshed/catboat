@@ -1,6 +1,6 @@
 import { define, drop, template, Thing } from "catboat/thing";
 const display = template(
-  `<span part="when"></span><span part="by"></span><span part="clash">clashes</span>${drop("Take the booking away")}`,
+  `<span part="when"></span><span part="by aside"></span><span part="clash">clashes</span>${drop("Take the booking away")}`,
 );
 const day = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });

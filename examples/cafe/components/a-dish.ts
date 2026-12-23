@@ -1,18 +1,17 @@
 import { asks, define, drop, template, Thing } from "catboat/thing";
 
-import { money } from "./money.ts";
+import { money } from "./said.ts";
 
 const display = template(
   `<button part="words"></button><input part="name" aria-label="Dish name" hidden />` +
-    `<button part="price" title="Change price"></button><input part="pence" type="number" min="0" aria-label="Dish price in pence" hidden />` +
-    `<input part="count" type="number" min="0" aria-label="Dish count" />` +
-    `<span part="eighty-six" hidden>86’d</span>` +
     `<button part="does rename" aria-label="Rename dish" title="Rename dish">✎</button>${drop("Remove dish")}` +
+    `<button part="price" title="Change price"></button><input part="pence" inputmode="numeric" aria-label="Dish price in pence" hidden />` +
+    `<input part="count" inputmode="numeric" aria-label="Dish count" /><span part="left"></span>` +
     asks("Take {name} off the menu?", "Remove"),
 );
 
 /** A dish on the menu: its name asks the page to add one to the open order; name (✎), price (in pence) and count
- * are editable by front of house and kitchen alike; × takes it off the menu, asked first. */
+ * are editable by front of house and kitchen alike, and none left is 86’d; × takes it off the menu, asked first. */
 export class ADish extends Thing {
   constructor() {
     super(display);
@@ -53,7 +52,8 @@ export class ADish extends Thing {
     const field = this.$<HTMLInputElement>("count");
     this.fillIn(field, count);
     field.setAttribute("aria-label", `${name} count`);
-    this.$("eighty-six").hidden = count !== "0";
+    field.size = count.length;
+    this.$("left").textContent = count === "0" ? "86’d" : "left";
   }
 }
 define("a-dish", ADish);

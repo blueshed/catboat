@@ -276,8 +276,8 @@ migrations; what runs at every start is views and triggers alone (dropped and re
 and by name within a version, unless the assembly gave their order: one replaced keeps its place, one removed and
 written again comes in anew, and one reverted is where it stood. Its views and triggers are run by name. It is read as
 `code`, by whoever would write the next assembly, with its plan (`scripts` and `version`). Every page loads its
-planned web components as native browser ES modules from version-snapshot URLs (`/code/v/<version>/<name>`, or
-`/code/p/<pass>/v/<version>/<name>` for `?link=` guest pages), resolving `catboat/*` via the page's import map
+planned web components as native browser ES modules from version-snapshot URLs (`/code/v/<version>/<name>`, its
+version said with when it was approved, as a browser keeps each for a year, or `/code/p/<pass>/v/<version>/<name>` for `?link=` guest pages), resolving `catboat/*` via the page's import map
 (`/_catboat/*.js`) and sibling `./*.js` imports across assembly boundaries: the browser handles module order,
 single evaluation, default/namespace imports, and re-exports.
 

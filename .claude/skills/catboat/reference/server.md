@@ -83,8 +83,8 @@ Bun.serve({
   `secret`, as given without one). `compute: { timers, net }`
   runs them on a test's own clock and net. `blank()` passes it, with `yields: true`: an app with a doc of its own that
   compute says too (`cells`) starts without compute and logs why, where `compute: true` refuses to start. What `app()`
-  gives says whether it is on (`compute`). It runs on SQLite, a snapshot store too, and not on
-  PostgreSQL (`docs/deferred.md`, V).
+  gives says whether it is on (`compute`). `postgresApp()` takes and gives the same, and one of its servers runs the
+  sources for all.
 - A page and an agent at the MCP endpoint read and write them as any doc. With `preview`, a draft's page in Preview
   writes its copy's cells, and its formulas are worked out there.
 - A page may place `<the-cells>`, `<the-credentials>` and `<the-needs>`, the member's panels (`catboat/the-cells`,
@@ -155,6 +155,7 @@ const server = Bun.serve({
 process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
 ```
 
+- **Version**: PostgreSQL 16 or later.
 - **Connection pool**: `LISTEN`/`NOTIFY` requires a direct Postgres connection or session-mode pooler (not transaction-mode
   PgBouncer). `postgresApp` keeps a dedicated listener connection alongside the query pool.
 - **SQL dialect**: write `tablesSql` and `viewsSql` in PostgreSQL syntax — see [PostgreSQL in CatBoat](postgres.md).

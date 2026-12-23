@@ -70,7 +70,7 @@ test("a member names themself by the pencil, and Escape leaves the name be", asy
 
 test("inviting, an agent's link, copying a link and replacing one", async () => {
   // leaving a field writes nothing; Return does, and empties it once it is done
-  const invite = $<HTMLInputElement>("#new-member");
+  const invite = part<HTMLInputElement>($("the-members"), "invite");
   type(invite, "Sam", "Tab");
   type(invite, "Sam", "Enter", true); // a word still being composed
   expect(invite.value).toBe("Sam");
@@ -88,7 +88,7 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   expect(invite.value).toBe("Sam");
   invite.value = "";
 
-  type($<HTMLInputElement>("#new-link"), "claude");
+  type(part<HTMLInputElement>($("the-members"), "agent-link"), "claude");
   await until(() => $("#members > a-link"), "the agent's link");
   const link = $("#members > a-link");
   // a robot at its head says what it is, and a person at a member's, each in whose colour it is, with accessible labels
@@ -159,10 +159,7 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => $("#list > the-list"), "the list itself");
   expect([$("#list").getAttribute("doc"), marked(among)]).toEqual(["list/1", true]);
   const head = $("#list > the-list");
-  expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").textContent]).toEqual([
-    "Shopping",
-    "Peter’s",
-  ]);
+  expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").hidden]).toEqual(["Shopping", true]);
 
   type($<HTMLInputElement>("#new-item"), "milk");
   await until(() => $("#list > an-item"), "milk");
@@ -231,8 +228,18 @@ test("a list is made, opened by its link, and worked", async () => {
   expect(part(milk, "file")).toBeNull();
   expect(part(milk, "unclip")).toBeNull();
 
-  type($<HTMLInputElement>("#new-share"), "Sam");
+  // Share asks who with: a button for each member it isn't shared with yet
+  const sharing = $<HTMLDialogElement>("#sharing");
+  const others = () => all("#others > button").map((b) => b.textContent);
+  part(head, "share").click();
+  expect([sharing.open, others(), $("#nobody").hidden]).toEqual([true, ["Sam"], true]);
+  $("#others > button").click();
+  expect(sharing.open).toBe(false);
   await until(() => $("#list > a-share"), "the share");
+  // with nobody left to share it with, it says so
+  part(head, "share").click();
+  expect([sharing.open, others(), $("#nobody").hidden]).toEqual([true, [], false]);
+  sharing.close();
   expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
   // shared after its items were, it stands in the page where it is drawn, before them: the keyboard goes as the
   // eye does (todo 11)
@@ -320,7 +327,12 @@ test("another's list says whose it is, and offers no name to change", async () =
   for (const [name, value] of Object.entries({ "data-name": "Walks", "data-by": "Sam", "data-mine": "0" }))
     head.setAttribute(name, value);
   await drawn();
-  expect([part<HTMLInputElement>(head, "name").readOnly, part(head, "whose").textContent]).toEqual([true, "Sam’s"]);
+  const whose = part(head, "whose");
+  expect([part<HTMLInputElement>(head, "name").readOnly, whose.hidden, whose.textContent]).toEqual([
+    true,
+    false,
+    "Sam’s",
+  ]);
   // a name is asked about as it's written, whatever is in it
   const odd = document.body.appendChild(document.createElement("the-list"));
   odd.setAttribute("data-name", "US$$ & $&");

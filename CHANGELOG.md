@@ -24,6 +24,30 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - **The spec says what its phases do.** Phase 8, "The query, again", asks no query: it is where the triggers run, so it is
     "The triggers" (`triggers` in a todo's `phase`). The rule said that a phase takes only what the one before it gives,
     and four of them take from others: a phase takes what its row says.
+- **Compute on PostgreSQL (`src/postgres-compute.ts`, `src/compute.pg.tables.sql`, `src/compute.pg.rules.sql`,
+  `src/needs.pg.sql`, `src/postgres.ts`, `src/postgres-assemblies.ts`, `src/postgres-migrate.ts`, `src/compute.ts`,
+  `src/sources.ts`, `src/needs.ts`, docs, skills, tests):** `catboat/postgres` has the compute SQLite has: cells, formulas
+  worked out in the write that changes what they read, sources, credentials and needs. `postgresApp` takes `compute` as
+  `app` does, and Blank there has it unless told `compute: false`.
+  - **It is the same code.** Each server keeps a copy of compute's tables in its memory and works a write's formulas out on
+    that, inside the write's transaction. One walk runs on both stores and holds them to the same answers
+    (`tests/core/postgres-compute.test.ts`).
+  - **Several servers share it.** A cell written on one is worked out for all. One of them runs the members' sources, and
+    another takes them up where it stops. A bag misses no value another server wrote. A credential is sealed before it is
+    sent, so neither it nor `LINK_KEY` reaches PostgreSQL.
+  - **Assemblies there say what they need** (`.needs.json`), are tried and previewed with it, and each member sets it up in
+    Needs. A trial's copy and a Preview's hold no credential's value.
+  - **A store moved from SQLite brings its cells, sources, credentials and needs files**
+    (`bun run blank:to-postgres`). A credential opens with the same `LINK_KEY`.
+  - **A store already on PostgreSQL** gains the tables as it starts. An app there with a doc of its own called `cells`,
+    `credentials` or `needs` starts without compute, as on SQLite, and the log says which to rename.
+  - **The harbour and the headcount run there** (`examples/assemblies/harbour/postgres/`, `tests/blank/compute-postgres.test.ts`):
+    `blank:in` writes a folder's `postgres/` SQL in place of its SQLite SQL where the door is a PostgreSQL store's.
+  - **What it costs:** an assembly's trial there takes about 0.2 s, where it was 0.16 s.
+- **The headcount is designed as one page (`examples/assemblies/headcount/`, its test):** everyone's together is said large;
+  then who brings how many, each other member's from `cells/*`, in their colour, and mine first, with one more and one
+  fewer; and the total's formula is on its card under How it's worked out. A number written with Enter is written once: it
+  was written twice, and the page said `nothing changed` of one that had. The harbour's How it's worked out has a caret.
 - **What is kept of a doc as it is opened is said once, for both stores (`src/catboat.ts`, `tests/core/store.test.ts`):** it was
   written twice, and PostgreSQL's was tested only where there is one.
 - **Mend reviews 094 and 095 (`src/postgres-assemblies.ts`, `src/delta.ts`, `src/catboat-doc.ts`, `src/undo.ts`,
@@ -55,6 +79,91 @@ What each version of catboat changes, newest first; how a line is written is [CL
     is, and isn't told to the page: a guest's is a guest's (094, 6). A query that says one thing twice, two ways, is its
     own fault, which a trial says; a field's hash keeps 53 bits, and an agent's answer is read as the doc now is (094,
     7).
+- **Calendar loaded again says nothing (`examples/calendar/calendar.sql`, its test):** the page asks for its window as it
+  opens, and where the tab had one already it was told "nothing changed", in red. The window is kept as it was left, and
+  noted as seen.
+- **Calendar is designed as one page (`examples/calendar/`, `examples/week-and-month.css`, `examples/japan/`,
+  `examples/assemblies/as-code.ts`, tests):**
+  - **Its bar is Northwind's**, said once in `controls.css`: its name, the month, week and agenda, a new event, and who's in.
+    Beneath it are the days looked at, what is shown, and back, Today and on. On a phone the month, week and agenda are at the
+    foot. There were three rows of its own.
+  - **Today is the day it is.** It was always 15 January 2027. A new store's events run from two years ago to the end of next
+    year, with a few about the day it is first started.
+  - **What is shown is one button**, with each calendar's colour on it, or the one chosen and the words looked for. It opens a
+    panel with the search, which its × clears, each calendar by its colour and name, and the way to edit them.
+  - **Every control has one height, one edge and one arrow**, and the calendars, their shares and both forms stand in the same
+    columns.
+  - **The six colours are clearer**, and an event's tint is as light in one as in another, in light and in dark.
+  - **Its events are a week somebody might have**: stand-ups in the morning, no work at a weekend or on New Year's Day.
+  - **On a phone** a month fits the page, and a week opens at the day looked at, its hours kept beside it. The agenda names a
+    day once, and its pages are turned at its foot.
+  - **What is so already isn't written:** pressing the view it is on, Today when it is there, or Enter on the same search said
+    "nothing changed", in red.
+  - Japan and Calendar each kept a copy of the look of a week and a month. It is said once. Japan's pages are as they were,
+    but for the line at a month's right and foot, which was drawn twice in both.
+- **Northwind is designed as one page (`examples/northwind/`, `examples/controls.css`, `examples/calendar/calendar.css`,
+  `examples/blank/blank.css`, `examples/assemblies/northwind.ts`, docs, skills, tests):**
+  - **An order is taken by the customer's name**, chosen as it is typed, where it asked for their code. A new order, customer,
+    product or supplier is asked for in a dialog, which says why where it is refused, and opens what it made.
+  - **Each list has a search**: by name, place, number, or who took it, with an accent or without.
+  - **How an order stands is said in words and a colour**: "2 days late", "Ship by 13 Jan", "Shipped 16 Dec". Those to ship, and
+    those late, are each counted, and shown alone at a press. A product says when it is low, or out.
+  - **Sales are a chart**, a bar for each month, this month's outlined as it isn't over. A month pressed, or reached by the
+    keyboard, says who sold what in it. The figures are under it, as they were.
+  - **Whoever has people below them looks as each of them does.** The orders' title says whose they are, and opens the tree of
+    those people. One chosen, the lists show the orders that person sees, and a bar says so until it is put back. Whose
+    orders each sees is the store's to say, in a doc of its own (`employees`), and a test holds it to what they are sent.
+  - **The orders are the last two years'**, the newest a week or so ago: they were taken from 1996 to 1998. A new store's are
+    moved so, and once an older store's (`dates.sql`, a step): its orders as they came, and none taken since.
+  - **A customer's own page fits a phone.**
+  - **Calendar and Northwind have the same bar, title, buttons, boxes and dialogs**, said once in `controls.css`, and so has
+    the question a thing asks before what can't be undone.
+  - **A refusal is said in the dialog it was asked in**, and in Calendar's new event too: it was at the page's foot, dimmed
+    behind the dialog ("an event can't end before it starts").
+  - **A box shows what was just chosen in it.** Who ships an order, and whom someone reports to, were saved as they were
+    chosen, but the box said the first of its choices until it was left.
+  - **A page grown in Blank can keep a bar of its own in sight**, beneath the strip that says an assembly waits:
+    `top: var(--strip, 0px)`.
+- **A database made by 0.4.0, 0.4.1 or 0.4.2 opens (`src/members.ts`, `tests/core/forward-0.4.test.ts`, its store):** from
+  0.4.3 to 0.4.5 it was refused at the start, `"catboat_auth" uses the reserved catboat_ prefix`: the table that says how a
+  store signs people in was made for it with two of its four columns. A step adds the others, to one that was refused
+  too. Nothing it held was lost.
+- **Lists is designed as one page (`examples/lists/`, `examples/columns.css`, `examples/assemblies/lists.ts`, `aisles/`,
+  `tasks/`, tests):**
+  - **It has a title, rows a thumb can tap, and one button in blue**, and says what to do where there is no list yet. Undo
+    and who's in are at the end of the title's line, and inviting is in who's in.
+  - **A list is shared by a button on it**, which opens a box with a button for each member it isn't shared with yet. Their
+    name had to be typed. Those it is shared with are under its name.
+  - **An item is ticked by the whole of its row**, a ring that fills. On a phone a list's name has its own line, and the field
+    for an item is at the foot of the screen.
+  - **In Blank it has the same look**, and so have aisles and tasks beside it. Its assembly has `columns.css` as a file of
+    its own.
+- **The café is designed as one page (`examples/cafe/`, `examples/columns.css`, tests):**
+  - **Orders, the order that is open, the kitchen and the menu each have a place**, and each role sees its own. An order
+    says whose it is, what it comes to, how it stands in words, and how many dishes are on it. What the kitchen has put up is
+    in green.
+  - **While an order takes dishes, the menu is tiles**, and a tap anywhere on one puts it on. When it doesn't, each dish is a
+    row, with its price and how many are left changed where they stand.
+  - **A ticket is a card**, with its dishes under it. What is done next, to an order or a ticket, is one button, at the foot of
+    the screen on a phone.
+  - **The customer's page says how their order stands, large**: Preparing, Ready, Served.
+  - **Someone is invited in who's in**, with what they do there, and an agent's link is made there too.
+  - Its SQL, its docs and its store are as they were.
+- **The patterns share one look (`examples/columns.css`, `examples/assemblies/patterns.ts`, each pattern's folder, their tests):**
+  chat, the inbox, polls, the leaderboard, bookings, reminders and search each had a look of its own, or none. Each has a
+  title, its words in one line down the page, rows a thumb can tap, and one button in blue; on a phone what is written
+  is at the foot of the screen. `patterns.ts` puts the one stylesheet in each one's assembly. The leaderboard's points
+  have one pair of buttons, where the browser added its own.
+- **Tasks is let be on a page that isn't lists' (`examples/assemblies/tasks/`):** beside chat, or any page at a path of its
+  own, it said an error at the foot of the page, and put lists' heading in that page's column.
+- **The desktop has a look (`examples/assemblies/desktop/desktop.css`):** it had none.
+- **A web component's address says when its version was approved (`src/code.ts`, `src/assemblies.ts`, `src/assemblies.sql`,
+  `src/postgres-assemblies.ts`, `src/assemblies.pg.sql`, tests):** a browser keeps each for a year by its address, which
+  was the app's version alone. So a store emptied and begun again, or another app's at the same address, was given the
+  first one's scripts where the numbers were the same. The `code` doc's plan says `approved` beside `version`.
+- **The README shows six examples (`README.md`, `examples/README.md`, `docs/guide.md`, its test):** Lists, the café,
+  Northwind, Blank, the harbour and the dungeon, each with what it alone shows. The harbour, which computes, was missing
+  from it. The rest are in `examples/README.md`, whose commands are held to the scripts as the README's are.
 - **The favicon is a sailboat (`docs/artwork/favicon.svg`, the examples' pages, `docs/movie/index.html`):** the cat in its
   boat has too much in it to be read at the 16 pixels of a tab. It stays the icon mark (`catboat-icon.svg`).
 - **Every todo is closed (todos 164, 255, 321, 426–435, fixed; `docs/archive/todo-closed.jsonl` says how each was):**
@@ -181,12 +290,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - Finding 6's fixed todo (304) is moved as a version is made.
 - **Compute and PostgreSQL, together (`src/app.ts`, `src/compute.ts`, `src/catboat.ts`, `src/assemblies.ts`,
   `src/postgres-assemblies.ts`, `src/postgres-migrate.ts`, `src/assemblies.pg.rules.sql`, `src/assemblies.pg.md`,
-  `examples/blank/`, docs, tests)**: each was made apart from the other, and compute runs on SQLite alone.
-  - **Blank on PostgreSQL has nothing of compute at its page.** Compute, Credentials and Needs would have opened there on
+  `examples/blank/`, docs, tests)**: each was made apart from the other.
+  - **Blank without compute has nothing of it at its page.** Compute, Credentials and Needs would have opened there on
     docs that aren't. `s.page` takes `without`, a selector for what the app hasn't, and leaves it out as it serves. A
-    `.needs.json` is refused in words that say why, an agent is told before it writes one, and a move from SQLite says
-    which cells, credentials and needs files it leaves behind, and exports none. What compute there would take is
-    `docs/deferred.md`, V.
+    `.needs.json` is refused in words that say why, and an agent is told before it writes one.
   - **Blank starts an app with a doc of its own called `cells`, `credentials` or `needs`**, as one grown before compute
     may have, without compute, and logs which to rename (`compute: { yields: true }`). It was refused, so an upgrade would
     have stopped it. `app(…, { compute: true })` still refuses.

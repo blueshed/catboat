@@ -1,9 +1,9 @@
 // Migrate an existing SQLite Blank store (`blank.sqlite`) to PostgreSQL (`catboat/postgres`):
 // copies CatBoat tables (`member`, `catboat_link` preserving IDs and `LINK_KEY`-sealed tokens, `catboat_account`,
-// `catboat_auth`, `catboat_session`, `catboat_file`, `catboat_trail`, `catboat_trail_limit`), translates and populates
-// every app table (columns, primary keys, identity sequences, foreign keys, unique constraints, translated named check
+// `catboat_auth`, `catboat_session`, `catboat_file`, `catboat_trail`, `catboat_trail_limit`, and each member's cells,
+// sources and sealed credentials), translates and populates every app table (columns, primary keys, identity sequences, foreign keys, unique constraints, translated named check
 // constraints, and column indexes), optionally copies kept files to a destination store (e.g. `Bun.s3`), and exports
-// live `*.js`/`*.css`/`places.json` beside `sqlite-sql/*.sql` + `MIGRATE.md` for dialect translation and `blank:in`.
+// live `*.js`/`*.css`/`*.needs.json`/`places.json` beside `sqlite-sql/*.sql` + `MIGRATE.md` for dialect translation and `blank:in`.
 import { Database } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text"
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import type { Store } from "./files.ts";
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
+import { computeTablesPg, COPIED, workedOut } from "./postgres-compute.ts";
 import { checkIdent, qi } from "./postgres.ts";
 import { uncommented } from "./sql.ts";
 import trailTablesSql from "./trail.pg.sql" with { type: "text" };
@@ -67,6 +68,8 @@ export type SqliteToPostgresResult = {
   files: number;
   filesCopied: number;
   trail: number;
+  cells: number;
+  credentials: number;
   tables: { name: string; rows: number }[];
   exported: { code: string[]; sql: string[]; outDir?: string };
   warnings: string[];
@@ -257,8 +260,10 @@ const hasTable = (db: Database, name: string) =>
   db.query<{ name: string }, [string]>(`select name from sqlite_master where type = 'table' and name = ?`).get(name) !=
   null;
 
-/** Catboat's own tables whose rows are moved, or are said another way (assemblies are exported), or start again empty; and
- * those that keep account of a member's cells and credentials, which are said where they are left behind. */
+/** What compute keeps, moved as it is: a credential stays sealed, and opens with the same `LINK_KEY`. */
+const ofCompute = () => [...Object.keys(COPIED).filter((name) => name !== "member"), "catboat_cell_dirty"];
+
+/** Catboat's own tables whose rows are moved, or are said another way (assemblies are exported), or start again empty. */
 const MOVED = new Set([
   "catboat_account",
   "catboat_assembly",
@@ -266,17 +271,12 @@ const MOVED = new Set([
   "catboat_assembly_live",
   "catboat_assembly_seen",
   "catboat_auth",
-  "catboat_cell_dirty",
   "catboat_cell_input",
-  "catboat_compute_left",
-  "catboat_credential_posts",
   "catboat_file",
   "catboat_forward",
   "catboat_link",
   "catboat_present",
   "catboat_session",
-  "catboat_source_posts",
-  "catboat_source_set",
   "catboat_sweeping",
   "catboat_trail",
   "catboat_trail_limit",
@@ -287,11 +287,11 @@ function fkAction(action: string): string {
   return up === "CASCADE" || up === "SET NULL" || up === "SET DEFAULT" || up === "RESTRICT" ? up : "";
 }
 
-const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql)$/;
+const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql|needs\.json)$/;
 const FILE_NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 
 /** Migrate a SQLite Blank store into a PostgreSQL schema (`catboat/postgres`), copying CatBoat identity/auth/file/trail
- * tables (preserving exact IDs, sealed tokens, and sequences), translating and populating all app tables, optionally
+ * tables (preserving exact IDs, sealed tokens, and sequences) and what compute keeps, translating and populating all app tables, optionally
  * copying kept files to another store (`Bun.s3` / folder), and exporting live code + SQLite SQL to `outDir`. */
 export async function sqliteToPostgres(
   sqlitePath: string,
@@ -373,6 +373,17 @@ export async function sqliteToPostgres(
           >(`select id, at, who, by, by_name, via, op, doc, kind, key, fields from catboat_trail order by id`)
           .all()
       : [];
+    const compute = ofCompute()
+      .filter((name) => hasTable(db, name))
+      .map((name) => ({
+        name,
+        cols: db
+          .query<SqliteCol, []>(`pragma table_info(${name})`)
+          .all()
+          .map((c) => c.name),
+        rows: db.query<Record<string, unknown>, []>(`select * from ${name}`).all(),
+      }));
+    const kept = (table: string) => compute.find(({ name }) => name === table)?.rows.length ?? 0;
     const trailLimits = hasTable(db, "catboat_trail_limit")
       ? db.query<{ id: number; n: number }, []>(`select id, n from catboat_trail_limit`).all()
       : [];
@@ -391,7 +402,7 @@ export async function sqliteToPostgres(
         `select name from sqlite_master where type = 'table' and name glob 'catboat_*' order by name`,
       )
       .all()) {
-      if (MOVED.has(name)) continue;
+      if (MOVED.has(name) || compute.some((c) => c.name === name)) continue;
       const { n } = db.query<{ n: number }, []>(`select count(*) n from ${qi(name)}`).get()!;
       if (n) warnings.push(`left behind ${n} row(s) of ${name}, which isn't moved`);
     }
@@ -523,7 +534,7 @@ export async function sqliteToPostgres(
 
     // 3. Read live Blank code, max approved version (to prevent immutable `/code/v/:version/*` browser cache collisions),
     // and count any unapproved drafts before mutating Postgres.
-    const live: { name: string; code: string }[] = hasTable(db, "catboat_assembly_live")
+    const liveCode: { name: string; code: string }[] = hasTable(db, "catboat_assembly_live")
       ? db
           .query<{ name: string; code: string }, []>(
             `select l.name, c.code from catboat_assembly_live l
@@ -532,10 +543,6 @@ export async function sqliteToPostgres(
           )
           .all()
       : [];
-    const liveCode = live.filter(({ name }) => !name.endsWith(".needs.json"));
-    for (const { name } of live)
-      if (!liveCode.some((c) => c.name === name))
-        warnings.push(`left behind ${name}: there is no compute on PostgreSQL`);
     // each is written in a folder by its name
     const strange = [
       ...liveCode.filter(({ name }) => !CODE_NAME.test(name)),
@@ -667,6 +674,28 @@ export async function sqliteToPostgres(
       await syncIdentity(tx, "catboat_trail", "id", given.get("catboat_trail"));
       await put("catboat_trail_limit", ["id", "n"], ["integer", "integer"], trailLimits);
 
+      if (compute.length) {
+        await computeTablesPg(tx);
+        const typed = (await tx`
+          select c.relname || '.' || a.attname as col, format_type(a.atttypid, a.atttypmod) as type
+          from pg_attribute a join pg_class c on c.oid = a.attrelid
+          where c.relnamespace = ${schema}::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+        `) as { col: string; type: string }[];
+        const types = new Map(typed.map(({ col, type }) => [col, type]));
+        await workedOut(tx, true);
+        for (const { name, cols, rows } of compute) {
+          // a store from before a post's day was its credential's has a column more
+          const now = cols.filter((c) => types.has(`${name}.${c}`));
+          await put(
+            name,
+            now,
+            now.map((c) => types.get(`${name}.${c}`)!),
+            rows,
+          );
+        }
+        await workedOut(tx, false);
+      }
+
       // Preserve monotonic app version past SQLite's highest approved version so 1-year `immutable` `/code/v/:version/*`
       // browser caches never serve stale SQLite-era bundles on reused version numbers.
       if (maxApprovedVersion > 0) {
@@ -781,8 +810,9 @@ export async function sqliteToPostgres(
         "",
         `- Members: ${members.length}, Links: ${links.length}, Accounts: ${accounts.length}, Sessions: ${sessions.length}`,
         `- Files metadata: ${files.length}${filesFrom && filesTo ? ` (${filesCopied} copied to target store)` : ""}, Audit trail: ${trail.length}`,
+        `- Cells: ${kept("catboat_cell")}, Credentials: ${kept("catboat_compute_credential")}`,
         `- App tables: ${appTables.length ? appTables.map((t) => `${t.name} (${t.rows.length})`).join(", ") : "none"}`,
-        `- Exported JS/CSS: ${exportedCode.length ? exportedCode.join(", ") : "none"}`,
+        `- Exported JS, CSS and needs: ${exportedCode.length ? exportedCode.join(", ") : "none"}`,
         `- SQLite SQL awaiting translation in \`sqlite-sql/\`: ${exportedSql.length ? exportedSql.join(", ") : "none"}`,
         ...(warnings.length ? ["", "## Warnings", ...warnings.map((w) => `- ${w}`)] : []),
         "",
@@ -802,6 +832,8 @@ export async function sqliteToPostgres(
       files: files.length,
       filesCopied,
       trail: trail.length,
+      cells: kept("catboat_cell"),
+      credentials: kept("catboat_compute_credential"),
       tables: appTables.map((t) => ({ name: t.name, rows: t.rows.length })),
       exported: { code: exportedCode, sql: exportedSql, ...(outDir ? { outDir } : {}) },
       warnings,

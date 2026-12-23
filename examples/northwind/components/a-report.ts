@@ -2,7 +2,7 @@ import { define, template, Thing } from "catboat/thing";
 
 import { to } from "./fields.ts";
 
-const display = template(`<a part="open"><span part="words"></span><small part="whose"></small></a>`);
+const display = template(`<a part="open"><span part="words"></span><span part="whose"></span></a>`);
 
 /** Someone who reports to the employee whose doc it is. */
 export class AReport extends Thing {

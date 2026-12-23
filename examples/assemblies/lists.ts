@@ -22,19 +22,20 @@ export async function written() {
     "lists.migration.sql": await from("lists.tables.sql"),
     "lists.sql": await from("lists.sql"),
     "instructions.sql": instructions([["lists", words]]),
-    "lists.css": await exampleCss(await from("lists.css")),
+    // what the patterns share too, in its own file as theirs is, so a store keeps it once
+    "columns.css": await from("../columns.css"),
+    "lists.css": await exampleCss((await from("lists.css")).replace(/^@import "\.\.\/columns\.css";\n/m, "")),
   };
   for (const kind of kinds) code[`${kind}.js`] = await js(`components/${kind}.ts`);
-  // the page at `/`: what lists' page holds but its line of words and who's in, which the blank page has; and its
-  // script, but for where a member or a link is made, which the blank page's avatar does
+  // the page at `/`: what lists' page holds under its head, which the blank page has its own of (undo and who's in), so
+  // its title goes to the head of its column
   code["home-page.js"] = page(
     "home-page",
     html
-      .slice(html.indexOf("<nav>"), html.indexOf("<p id="))
-      .replace(/\n\s*<catboat-doc\s+id="(?:members|undo)"[^>]*><\/catboat-doc>/g, "")
-      .replace(/\n\s*<form>\s*<input\s+id="new-(?:member|link)"[\s\S]*?<\/form>/g, "")
+      .slice(html.indexOf("<nav"), html.indexOf("<p id="))
+      .replace(/<nav[^>]*>/, "$&\n      <h1>Lists</h1>")
       .trim(),
-    (await js("page.ts")).replace(/^adds\("new-(member|link)".*\n?/gm, "").trim(),
+    await js("page.ts"),
   );
   return {
     says: "Lists, shared by their maker: what is kept, what an agent is told, the page, how it looks, and what it runs.",

@@ -16,6 +16,7 @@ import { fileTables } from "catboat/files";
 import { forward, has } from "catboat/forward";
 import type { SignIn } from "catboat/sign-in";
 
+import { cafe } from "../../examples/cafe/server.ts";
 import { spread } from "../dom.ts";
 import {
   createForwardHarness,
@@ -83,6 +84,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
         .get(),
     ).toEqual({ tested: expect.stringContaining("New tables: tag."), fails: 0 });
     const added = [
+      "a store's sign-in says how long a session lasts",
       "an assembly says what it needs",
       "assemblies use draft, version, tested, and migrations",
       "assembly 1: notes.sql (tables)",
@@ -441,6 +443,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
         "catboat's trail limit table",
         "catboat's trail table",
         "sessions track last use and public id, and store records auth mode",
+        "a store's sign-in says how long a session lasts",
       ].sort(),
     );
     expect(has(first.db, "brought_forward")).toBe(false);
@@ -503,6 +506,41 @@ const record = (db: Database) => ({
     .all()
     .map((c) => c.name),
   rows: has(db, "catboat_forward") ? db.query(`select name, at from catboat_forward order by rowid`).all() : [],
+});
+
+test("a café as 0.4.2 left it starts with what it held, and so does one a start of 0.4.3 to 0.4.5 left half way", async () => {
+  const dump = await Bun.file(new URL("before/cafe-0.4.2.sql", import.meta.url)).text();
+  const rows = (db: Database) =>
+    ["dish", "orders", "order_line", "member", "catboat_link"].map((t) => db.query(`select * from ${t}`).all());
+  for (const half of [false, true]) {
+    const file = `${dir}/cafe-0.4.2-${half}.sqlite`;
+    const old = new Database(file);
+    old.run(dump);
+    // those starts had this step, which made the table with two of the four columns they then asked for, and stopped
+    if (half)
+      old.run(`alter table catboat_session add column used integer not null default 0;
+        alter table catboat_session add column sid not null default '';
+        create table catboat_auth (mode primary key, at integer not null) without rowid;
+        insert into catboat_forward (name) values ('sessions track last use and public id, and store records auth mode')`);
+    const was = rows(old);
+    old.close();
+    for (let n = 0; n < 2; n++) {
+      const { db, server } = cafe(file, 0, "foo", "");
+      try {
+        sound(db);
+        expect(rows(db)).toEqual(was);
+        expect(db.query(`select name, dflt_value from pragma_table_info('catboat_auth')`).values()).toEqual([
+          ["mode", null],
+          ["at", null],
+          ["max_age", "28800000"],
+          ["idle", "1800000"],
+        ]);
+      } finally {
+        await server.stop(true);
+        db.close();
+      }
+    }
+  }
 });
 
 test("a store with nothing in it: its record of steps is made, and its first step is the first in it", () => {
@@ -614,6 +652,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         "catboat's trail limit table",
         "catboat's trail table",
         "sessions track last use and public id, and store records auth mode",
+        "a store's sign-in says how long a session lasts",
       ].sort(),
     );
     callers(started);

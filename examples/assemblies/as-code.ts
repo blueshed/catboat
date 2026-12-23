@@ -285,13 +285,15 @@ export const words = (sql = ""): [string, string][] =>
     m[2]!.replaceAll("''", "'"),
   ]);
 
-/** Replace `@import "../examples.css";` with the shared static-example stylesheet body (without its `catboat/page.css`
- * import, which Blank already loads). */
+/** An example's stylesheet with those it shares (`@import "../examples.css";`) said in it, each without its own import
+ * (`catboat/page.css`, which Blank already loads). */
 export async function exampleCss(raw: string) {
-  const shared = (await Bun.file(new URL("../examples.css", import.meta.url)).text())
-    .replace(/^@import.*$/m, "")
-    .trim();
-  return raw.replace(/^@import\s+"[^"]*examples\.css";$/m, shared).trim();
+  let css = raw;
+  for (const [line, name] of raw.matchAll(/^@import\s+"\.\.\/([\w-]+\.css)";$/gm)) {
+    const shared = await Bun.file(new URL(`../${name}`, import.meta.url)).text();
+    css = css.replace(line, () => shared.replace(/^@import.*$/m, "").trim());
+  }
+  return css.trim();
 }
 
 /** Call one MCP tool on a door (`http://…/mcp/<link>`) and return its first text block (review 058, finding 5). */

@@ -543,6 +543,7 @@ test("a bearer who isn't a member reads the web components and styles, which dra
       ["guest-page.js", d!.key],
     ],
     version: 1,
+    approved: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) as string,
   });
   expect(guest.find((v) => v.key === "a.js")!.fields).toEqual({ code: "1", assembly: d!.key });
   // and nothing of the tables, nor the assemblies

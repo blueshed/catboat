@@ -1,38 +1,18 @@
-/* Lists and tasks share the column, each under its name. */
-nav h2 {
-  margin: 0 0.5rem 0.25rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  opacity: 0.6;
+/* Lists and tasks share the column, each under its name; the wall is beside it where nothing is open */
+body:has(#wall) nav.column {
+  grid-column: auto;
+  inline-size: auto;
 }
-nav h2:not(:first-child) {
-  margin-block-start: 1.75rem;
-}
-#tasks > a-task {
-  padding: 0;
-  font-weight: 600;
-}
-#tasks > a-task::part(open) {
-  flex: 1;
-  padding: 0.3rem 0.5rem;
-  border-radius: 0.5rem;
-  color: inherit;
-  text-decoration: none;
+home-page nav h1:not(:first-child) {
+  margin-block-start: 2rem;
 }
 #tasks > a-task::part(when),
 #tasks > a-task::part(pips),
 #tasks > a-task::part(now) {
   display: none;
 }
-#tasks > a-task:state(here) {
-  color: var(--blue);
-}
-@media (hover: hover) {
-  #tasks > a-task:hover {
-    background: color-mix(in srgb, currentColor 7%, transparent);
-  }
+#tasks > a-task:state(here)::part(open) {
+  background: var(--open-row);
 }
 
 /* The wall of every task: where nothing is open, how far each has got. An open task leads back to it at
@@ -50,21 +30,16 @@ body:has(main catboat-doc[doc]:not([doc=""])) #wall {
   padding: 0;
 }
 #wall-tasks > a-task::part(open) {
-  flex: 1;
-  min-inline-size: 0;
   display: grid;
+  margin: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.4rem 0.75rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  color: inherit;
-  text-decoration: none;
-}
-#wall-tasks > a-task::part(words) {
-  font-weight: 600;
+  border-radius: 14px;
 }
 #wall-tasks > a-task::part(when) {
+  font-weight: 400;
   opacity: 0.7;
   text-align: end;
 }
@@ -89,6 +64,7 @@ a-task::part(done) {
 a-task::part(now) {
   grid-column: 1 / -1;
   font-size: 0.9rem;
+  font-weight: 400;
 }
 
 /* A task's wall: courses down, lanes beside; the lines beneath the bricks. */
@@ -140,12 +116,15 @@ the-task {
   box-sizing: border-box;
   flex-wrap: wrap;
   gap: 0.25rem 0.5rem;
-  font-weight: 600;
-  font-size: 1.1rem;
   margin-block-end: -1rem;
 }
 the-task::part(name) {
   flex: 1;
+}
+@media (max-width: 42rem) {
+  the-task::part(name) {
+    flex: 1 0 100%;
+  }
 }
 /* run or edit: one pressed of the two, side by side */
 the-task::part(modes) {
@@ -163,8 +142,8 @@ the-task::part(edit) {
   border-radius: 0;
 }
 the-task::part(on) {
-  color: Canvas;
-  background: CanvasText;
+  font-weight: 600;
+  background: var(--open-row);
 }
 /* running, the task is done: started again, not renamed or deleted; editing, it is built */
 #task[data-mode="edit"] the-task::part(again),
@@ -180,21 +159,13 @@ a-step::part(said-how) {
 #task[data-mode="run"] a-step::part(said-how some) {
   display: block;
   flex-basis: 100%;
-  padding-inline-start: 1.4rem;
+  padding-inline-start: 1.75rem;
   font-size: 0.75rem;
   opacity: 0.7;
 }
 #task[data-mode="run"] the-task::part(name),
 #task[data-mode="edit"] a-step::part(toggle) {
   pointer-events: none;
-}
-the-task::part(again) {
-  font-size: 0.8rem;
-  font-weight: 400;
-  opacity: 1;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  padding: 0.1rem 0.75rem;
 }
 /* a brick: its tick and its words; who did it, under */
 a-step {
@@ -223,20 +194,8 @@ a-step::part(toggle) {
   flex: none;
   padding: 0.15rem 0;
 }
-a-step::part(tick) {
-  display: block;
-  inline-size: 1rem;
-  block-size: 1rem;
-  border: 1.5px solid;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
 a-step:state(waiting)::part(tick) {
   border-style: dashed;
-}
-a-step:state(done)::part(tick) {
-  background: currentColor;
-  opacity: 0.6;
 }
 a-step::part(detail) {
   flex: 1;
@@ -254,7 +213,7 @@ a-step::part(whose) {
   flex: 1 0 100%;
   font-size: 0.75rem;
   opacity: 0.7;
-  padding-inline-start: 1.4rem;
+  padding-inline-start: 1.75rem;
 }
 /* opened: what it is, and what it waits on, changed there */
 a-step::part(open) {

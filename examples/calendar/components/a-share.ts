@@ -2,7 +2,7 @@ import { define, drop, template, Thing } from "catboat/thing";
 
 const display = template(
   `<span part="words"></span>` +
-    `<select part="role" aria-label="Share role"><option value="view">View</option><option value="edit">Edit</option></select>` +
+    `<select part="control writes chooses role" aria-label="Share role"><option value="view">Can view</option><option value="edit">Can edit</option></select>` +
     `${drop("Remove share")}`,
 );
 
@@ -15,7 +15,7 @@ export class AShare extends Thing {
     });
   }
   render() {
-    this.$("words").textContent = `${this.field("calendar_name") ?? ""} → ${this.field("name") ?? ""}`;
+    this.$("words").textContent = `${this.field("calendar_name") ?? ""}, with ${this.field("name") ?? ""}`;
     this.$<HTMLSelectElement>("role").value = this.field("role") ?? "view";
   }
 }

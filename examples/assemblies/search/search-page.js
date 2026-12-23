@@ -1,6 +1,6 @@
 // The page at /search: what I ask, the notes found for it, and a note to add.
 import { define, sent } from "catboat/thing";
-const HTML = `<main class="search"><catboat-doc id="search" doc="search"></catboat-doc><form id="add-note"><input id="new-note" name="text" placeholder="A note for everyone" aria-label="A note for everyone" required /></form></main>`;
+const HTML = `<main class="search column one"><h1>Notes</h1><catboat-doc id="search" doc="search" class="rows"></catboat-doc><form id="add-note"><input id="new-note" name="text" placeholder="A note for everyone" aria-label="A note for everyone" required /></form></main>`;
 define(
   "search-page",
   class extends HTMLElement {

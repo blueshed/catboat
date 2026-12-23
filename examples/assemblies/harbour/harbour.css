@@ -301,6 +301,21 @@ main.harbour .workings summary {
   align-items: center;
   font-weight: 600;
 }
+/* a caret, as the summary's own goes with its `display`: to the side while it is shut, down once it is open */
+main.harbour .workings summary::before {
+  content: "";
+  flex: none;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  margin-inline: 0.15rem 0.65rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  rotate: -45deg;
+  transition: rotate 0.15s;
+}
+main.harbour .workings[open] summary::before {
+  rotate: 45deg;
+}
 main.harbour .workings p {
   margin: 0 0 0.5rem;
   opacity: 0.75;

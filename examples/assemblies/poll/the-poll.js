@@ -1,5 +1,5 @@
 import { define, template, Thing } from "catboat/thing";
-const display = template(`<h2 part="words"></h2><span part="votes"></span>`);
+const display = template(`<h2 part="words head"></h2><span part="votes aside"></span>`);
 /** The open poll's head: its question, and how many have voted. */
 define(
   "the-poll",

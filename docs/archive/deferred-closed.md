@@ -10,6 +10,7 @@ each had. What is said of the code was so when it was written.
   of its own, answered from a copy of the store.
 - **H, a trick kept (87):** `tops()` counted `"kind":` in a doc's text to find whether a thing holds another. The code
   says so where it does it (`holding`, `src/delta.ts`).
+- **V, compute on PostgreSQL:** built. `catboat/postgres` has what SQLite has ([the guide](../guide.md#compute)).
 - **24, the spec example's leftovers:** went with `examples/spec` in 0.4.0. They are in git at `5947203`.
 - **83, joins made in the page:** Northwind's order takes a product by its name or its number in SQL (todo 282). Its list of
   choices is still made from `products` in the page.

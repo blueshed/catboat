@@ -1,6 +1,6 @@
 import { define, drop, template, Thing } from "catboat/thing";
 const display = template(
-  `<button part="toggle"><span part="from"></span><span part="text"></span></button>${drop("Take it away")}`,
+  `<button part="toggle"><span part="from aside"></span><span part="text"></span></button>${drop("Take it away")}`,
 );
 /** A letter: who from, and what; a tap marks it read, or unread again. */
 define(

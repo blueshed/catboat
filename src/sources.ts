@@ -102,7 +102,7 @@ type Post = {
 };
 type Source = Cron | Bag | Fetch | Doc | Post;
 
-/** What a doc source reads, as the member: a doc's things, through its own view. */
+/** What a doc source reads, as the member: a doc's things, or a promise of them, through its own view. */
 export type Docs = { read: (doc: string) => Json };
 
 /** What is posted: a body, as JSON text, and the headers said beside it. */
@@ -208,10 +208,12 @@ export type By = { id: string; said: string; depth: number };
  * and when it was set; a cell set by a source, with its type if one is said, only while its entry says what it said;
  * why a source can't run, said on its own cell; each change to the store, heard once it is committed, with the
  * depth of the deepest source's set among what is heard (0 for none); and each commit told at once, one by one, for
- * what must see each (a bag), before those heard together. */
+ * what must see each (a bag), before those heard together, with what a path has been since it was last asked. */
 export type Cells = {
   entries(): [string, Json, number?][];
   get(path: string): Json;
+  /** What `path` has been since bag `id` was last told, the latest, what it is now, last. */
+  been(id: string, path: string): Json[];
   /** When source `id` last set `path`, where none has set it since. */
   since(id: string, path: string): string | undefined;
   set(path: string, value: Json, type: string | undefined, by: By): Promise<unknown>;
@@ -512,40 +514,49 @@ export function sources(
       // what it has written is moved on once the write is kept: one refused is written again at the next commit
       let written: string | undefined;
       let writing: string | undefined;
-      const look = (depth = 0) => {
+      // read again while it is still being read, only the last is heard, as deep as the deepest of them
+      let looks = 0;
+      let deep = 0;
+      const look = async (depth = 0) => {
+        const mine = ++looks;
+        deep = Math.max(deep, depth);
         let now: string;
         try {
-          now = JSON.stringify(docs.read(source.doc));
+          now = JSON.stringify(await docs.read(source.doc));
         } catch (e) {
-          return fails(e as Error);
+          return mine === looks ? void fails(e as Error) : undefined;
         }
+        if (mine !== looks) return;
+        const from = deep;
+        deep = 0;
         if (now === written || now === writing) return;
         writing = now;
-        void set(source.into, JSON.parse(now) as Json, JSON_, depth)
+        void set(source.into, JSON.parse(now) as Json, JSON_, from)
           .then(() => (written = now), fails)
           .finally(() => writing === now && (writing = undefined));
       };
-      look();
-      stops.push(cells.heard(look));
+      void look();
+      stops.push(cells.heard((depth) => void look(depth)));
     } else {
       const { from, into, keep } = source;
       // `from`'s values as it changes, the latest last, each commit's, seen as it is made; one taken away (no value) is
       // kept as nothing. Started again as it was, or asked to run, it goes on from what it kept
       const had = cells.get(into);
       let kept: Json[] = (starting || asked) && Array.isArray(had) ? had.slice(-keep) : [];
-      const first = cells.get(from);
-      let seen = JSON.stringify(first);
-      if (first !== undefined && seen !== JSON.stringify(kept.at(-1))) kept = [...kept, first].slice(-keep);
-      let fresh = JSON.stringify(kept) !== JSON.stringify(had);
+      let seen = JSON.stringify(kept.at(-1));
       const see = () => {
-        const value = cells.get(from);
-        const now = JSON.stringify(value);
-        if (now === seen) return;
-        seen = now;
-        if (value === undefined) return;
-        kept = [...kept, value].slice(-keep);
-        fresh = true;
+        for (const value of cells.been(id, from)) {
+          const now = JSON.stringify(value);
+          if (now === seen) continue;
+          seen = now;
+          if (value === undefined) continue;
+          kept = [...kept, value].slice(-keep);
+          fresh = true;
+        }
       };
+      let fresh = false;
+      see();
+      fresh = JSON.stringify(kept) !== JSON.stringify(had);
       const write = (depth = 0) => {
         if (!fresh) return;
         fresh = false;

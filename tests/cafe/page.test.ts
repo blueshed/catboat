@@ -39,10 +39,10 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
   submit("#add-dish");
   await until(() => $("#menu > a-dish"), "Croissant on menu");
   const dish = $("#menu > a-dish");
-  expect([part(dish, "words").textContent, part(dish, "price").textContent, part(dish, "eighty-six").hidden]).toEqual([
+  expect([part(dish, "words").textContent, part(dish, "price").textContent, part(dish, "left").textContent]).toEqual([
     "Croissant",
     "£3.20",
-    true,
+    "left",
   ]);
   // Clicking a dish with no order open does nothing
   part(dish, "words").click();
@@ -80,7 +80,7 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
   count.value = "0";
   count.dispatchEvent(new Event("change"));
   await until(() => dish.getAttribute("data-count") === "0", "86'd");
-  expect(part(dish, "eighty-six").hidden).toBe(false);
+  expect(part(dish, "left").textContent).toBe("86’d");
   count.value = "4";
   count.dispatchEvent(new Event("change"));
   await until(() => dish.getAttribute("data-count") === "4", "count 4");
@@ -108,10 +108,10 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   submit("#open-order");
   await until(() => $("#orders > an-order"), "Window order");
   const row = $("#orders > an-order");
-  expect([part(row, "words").textContent, part(row, "status").textContent, part(row, "whose").textContent]).toEqual([
+  expect([part(row, "words").textContent, part(row, "stands").textContent, part(row, "total").textContent]).toEqual([
     "Window",
-    "open",
-    "0 · £0.00",
+    "Open · 0 dishes",
+    "£0.00",
   ]);
   location.hash = part<HTMLAnchorElement>(row, "open").hash;
   await until(() => $("#order > the-order"), "open order");
@@ -126,6 +126,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
     "1",
     "£3.20",
   ]);
+  await until(() => part(row, "stands").textContent === "Open · 1 dish", "the dish counted among the orders");
   // + increases qty, - decreases qty
   part(line, "more").click();
   await until(() => line.getAttribute("data-qty") === "2", "qty 2");
@@ -252,8 +253,9 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   await until(() => all("#members > a-member").length === 1, "Ben removed");
 
   // Agent link: add, copy, replace, delete asks in <dialog>
-  type($<HTMLInputElement>("#new-link"), "Ignored", "Enter", true);
-  type($<HTMLInputElement>("#new-link"), "pos-agent");
+  const agent = part<HTMLInputElement>($("the-members"), "agent-link");
+  type(agent, "Ignored", "Enter", true);
+  type(agent, "pos-agent");
   await until(() => $("#members > a-link"), "agent link");
   const alink = $("#members > a-link");
   part(alink, "words").click();

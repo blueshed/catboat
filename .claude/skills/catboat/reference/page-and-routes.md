@@ -61,7 +61,7 @@ route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* wh
 - The nav's `<a>` to where you are gets `aria-current`. `data-to` names the routes it stands for.
   `body[data-doc]` and `body[data-route]` (its name's first word) say where the page is.
 - The last argument runs at each route. Open there what goes with it: an order's lines are chosen from the
-  products, so Northwind opens `catalogue` on `products` while an order is open.
+  products, so Northwind opens `products` in a hidden `<catboat-doc>` while an order is open.
 - A thing new at a doc's top goes where the doc's query puts it: a new order first, where they are newest first.
 
 ## Writing, and the line of words
@@ -99,7 +99,8 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
   it has a non-empty `doc`, and treats `main:has(catboat-doc[doc]:not([doc=""]))` as an open detail pane
   on a phone (hiding `nav`, showing `.back`, and sticking `main > :is(input, form):first-of-type` to the foot).
 - A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
-  corner at top right (`#undo`, `#assemblies-btn`, `#trail-btn`): leave it room.
+  corner at top right (`#undo`, `#assemblies-btn`, `#trail-btn`): leave it room. A bar of the page's own that stays in
+  sight is stuck beneath it, `top: var(--strip, 0px)`: blank says `--strip` while the corner holds something.
 - Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
   `42rem`.
 - Let each column lay out its rows by its own width: `container-type: inline-size` on it, and
@@ -112,7 +113,7 @@ catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure sta
   the rest. A page grown from blank does the same: members are in its light DOM, and in Preview too. A control on a
   thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
 - A field in the page (`body > * > form > input`, or inside a `display: contents` page element) has page.css's look; one in a thing's display starts plain, as the words
-  it is, and is the app's to style by its part (Northwind's `catboat-doc ::part(input)`, `::part(add)`).
+  it is, and is the app's to style by its part (Northwind's `catboat-doc ::part(input)`, `the-order::part(choice)`).
 - Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
   page's own look is said where its element is, `:root:has(customer-page) { … }` (the page renders inside its element
   with `display: contents`).

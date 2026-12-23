@@ -12,9 +12,11 @@ import "./components/a-product.ts";
 import "./components/the-product.ts";
 import "./components/a-supplier.ts";
 import "./components/the-supplier.ts";
+import "./components/an-employee.ts";
 import "./components/the-employee.ts";
 import "./components/a-report.ts";
 import "./components/a-sum.ts";
+import "./components/the-sales.ts";
 import { route } from "catboat/route";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

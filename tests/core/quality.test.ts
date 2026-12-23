@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 // Static, bundle, CSS-variable, dialog-policy, and CLI checks across `src/` and `examples/`.
 import { Glob } from "bun";
 
+import { PATTERNS } from "../../examples/assemblies/patterns.ts";
+
 const ROOT = new URL("../..", import.meta.url).pathname;
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 
@@ -37,25 +39,31 @@ test("every example HTML entrypoint bundles cleanly with no unexpected CSS or JS
 });
 
 test("every example and assembly CSS file resolves all fallback-free var(--*) custom properties", async () => {
-  const [pageCss, blankCss, examplesCss] = await Promise.all([
+  const [pageCss, blankCss] = await Promise.all([
     Bun.file(`${ROOT}src/page.css`).text(),
     Bun.file(`${ROOT}examples/blank/blank.css`).text(),
-    Bun.file(`${ROOT}examples/examples.css`).text(),
   ]);
   const blankBase = new Set([...cssDefs(pageCss), ...cssDefs(blankCss)]);
-  const staticBase = new Set([...cssDefs(pageCss), ...cssDefs(examplesCss)]);
+  const shared = cssDefs(await Bun.file(`${ROOT}examples/columns.css`).text());
+  const sharing = [...PATTERNS.filter((name) => name !== "dungeon"), "aisles", "tasks"];
   const missing: string[] = [];
 
   for (const rel of [...new Glob("examples/assemblies/**/*.css").scanSync(ROOT)].sort()) {
     const css = await Bun.file(`${ROOT}${rel}`).text();
     const defs = cssDefs(css);
+    // what the patterns share goes in with each but the dungeon (`patterns.ts`), and with the lists that aisles and
+    // tasks are put beside (`lists.ts`)
+    if (sharing.some((name) => rel.startsWith(`examples/assemblies/${name}/`))) for (const v of shared) defs.add(v);
     for (const v of bareCssRefs(css)) if (!blankBase.has(v) && !defs.has(v)) missing.push(`${rel}: ${v}`);
   }
   for (const rel of [...new Glob("examples/*/*.css").scanSync(ROOT)].sort()) {
     if (rel === "examples/blank/blank.css") continue;
     const css = await Bun.file(`${ROOT}${rel}`).text();
-    const defs = cssDefs(css);
-    for (const v of bareCssRefs(css)) if (!staticBase.has(v) && !defs.has(v)) missing.push(`${rel}: ${v}`);
+    // what it says itself, and what the shared files it imports say
+    const defs = new Set([...cssDefs(pageCss), ...cssDefs(css)]);
+    for (const [, name] of css.matchAll(/^@import "\.\.\/([\w-]+\.css)";$/gm))
+      for (const v of cssDefs(await Bun.file(`${ROOT}examples/${name}`).text())) defs.add(v);
+    for (const v of bareCssRefs(css)) if (!defs.has(v)) missing.push(`${rel}: ${v}`);
   }
   expect(missing).toEqual([]);
 });

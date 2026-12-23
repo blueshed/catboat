@@ -14,15 +14,19 @@ address when you want them to look at something.
 | `suppliers`       | `a-supplier` for every supplier                                                   | `supplier/<id>`                                                     |
 | `supplier/<id>`   | `the-supplier`, and an `a-product` for each product they supply                   | `product/<id>`                                                      |
 | `employee/<id>`   | `the-employee`, and an `a-report` for each person reporting to them               | `employee/<id>` of each report                                      |
+| `employees`       | `an-employee` for each person whose orders you can see, down the tree from you    | `employee/<id>`                                                     |
 | `sales`           | `a-sum` per person per month: `orders`, `total`; its id is `<employee>/<yyyy-mm>` | `employee/<employee>`                                               |
 
 ## Numbers
 
 - Money is whole cents: $21.00 is `2100`. Say it to your user in dollars.
 - An order's `total` is its lines' subtotals, and no more: its `freight` is charged on top. Order 10248's
-  total of $440.00 and its freight of $32.38 come to $472.38 for the customer. (It shipped in 1996, so it stays so.)
+  total of $440.00 and its freight of $32.38 come to $472.38 for the customer. (It has shipped, so it stays so.)
 - A discount is a whole percent: `5` is 5% off.
-- Dates are `YYYY-MM-DD`.
+- Dates are `YYYY-MM-DD`. An order not yet `shipped` is late once the day it is wanted, `required`, has passed.
+- An employee's `sees` is whose orders they see, by id: their own, and those of everyone below them. `orders` is how
+  many that is, and `own` how many they took themselves.
+- A product is low once its `stock` is down to its `reorder`.
 - An order line's id is its product's id: Queso Cabrales (product 11) on order 10248 is line `11` there.
 
 ## Doing things for your user

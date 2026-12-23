@@ -1,6 +1,6 @@
 import { asks, define, drop, template, Thing } from "catboat/thing";
 const display = template(
-  `<input part="name" aria-label="This task's name" /><button part="does again">Start again</button>` +
+  `<input part="name head" aria-label="This task's name" /><button part="pill again">Start again</button>` +
     `<span part="modes" role="group" aria-label="Run it or edit it"><button part="does run">Run</button><button part="does edit">Edit</button></span>` +
     `${drop("Delete this task")}` +
     asks("Delete “{name}” and its steps?", "Delete"),

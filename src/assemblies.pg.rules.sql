@@ -1,5 +1,19 @@
 -- What a write to `assemblies` means beneath it, on `doc_assemblies` for Postgres (`catboat/postgres`).
 
+-- An assembly says what it needs only where a member has cells to set up: where compute's rules are.
+create or replace function catboat_needs_held(code jsonb) returns void language plpgsql as $$
+begin
+  if exists (select 1 from jsonb_each_text(code) where key like '%.needs.json' and value <> '')
+    and not exists (
+      select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+      where c.relnamespace = current_schema()::regnamespace and c.relname = 'doc_cells' and t.tgname = 'catboat_doc_cells_i'
+    ) then
+    raise exception 'an assembly has no needs file here, as lists.needs.json: compute is off, so no member has cells to set up'
+      using errcode = 'P0001';
+  end if;
+end;
+$$;
+
 create or replace function catboat_doc_assemblies_insert() returns trigger language plpgsql as $$
 declare
   actor_member integer;
@@ -74,10 +88,11 @@ begin
 
   if exists (
     select 1 from jsonb_object_keys(new.fields -> 'code') as k
-    where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql)$'
+    where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|needs\.json)$'
   ) then
-    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css, and not lists.needs.json: there is no compute on PostgreSQL' using errcode = 'P0001';
+    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json' using errcode = 'P0001';
   end if;
+  perform catboat_needs_held(new.fields -> 'code');
 
   insert into catboat_assembly (says, by, via, against, places)
   values (
@@ -199,10 +214,11 @@ begin
     end if;
     if exists (
       select 1 from jsonb_object_keys(new.fields -> 'code') as k
-      where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql)$'
+      where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|needs\.json)$'
     ) then
-      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js or lists.css, and not lists.needs.json: there is no compute on PostgreSQL' using errcode = 'P0001';
+      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json' using errcode = 'P0001';
     end if;
+    perform catboat_needs_held(new.fields -> 'code');
   end if;
 
   if new.fields ? 'places' and new.fields -> 'places' <> 'null'::jsonb then

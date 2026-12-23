@@ -1,8 +1,9 @@
 import { qrDialog, showQr } from "catboat/qr";
 import { asks, define, template, Thing } from "catboat/thing";
 
-import { money } from "./money.ts";
+import { called, money, STANDS } from "./said.ts";
 
+/** How it stands, as its customer is told it. */
 const CUSTOMER: Record<string, string> = {
   open: "Preparing",
   in: "Preparing",
@@ -19,10 +20,10 @@ const NEXT: Record<string, [string, string]> = {
 };
 
 const display = template(
-  `<div part="head"><span part="title"></span><input part="name" aria-label="Order label" />` +
-    `<span part="status"></span><span part="total"></span></div>` +
-    `<div part="actions"><button part="action"></button><button part="link">Customer link</button>` +
-    `<button part="qr">QR</button><button part="void">Void</button></div>${qrDialog()}${asks("Void {name}?", "Void")}`,
+  `<span part="title head"></span><input part="name head" aria-label="Order label" /><span part="total head"></span>` +
+    `<span part="status"></span>` +
+    `<div part="actions"><button part="action"></button><button part="pill link">Customer link</button>` +
+    `<button part="pill qr">QR</button><button part="pill void">Void</button></div>${qrDialog()}${asks("Void {name}?", "Void")}`,
 );
 
 /** The order itself: editable and actionable for front of house (when it carries `path`), read-only for the customer. */
@@ -34,30 +35,29 @@ export class TheOrder extends Thing {
       const next = NEXT[this.field("status") ?? ""];
       if (next) void this.write({ status: next[1] });
     });
-    this.$("link").addEventListener("click", () =>
-      this.copy(this.field("label") || `Order #${this.getAttribute("key")}`),
-    );
+    this.$("link").addEventListener("click", () => this.copy(this.#called()));
     this.$("qr").addEventListener("click", () => {
-      const name = this.field("label") || `Order #${this.getAttribute("key")}`;
+      const name = this.#called();
       const href = new URL(this.field("path")!, location.origin).href;
       showQr(this.root, href, `${name} — scan to follow live`, `QR code for ${name}`);
     });
     this.ask(this.$("void"), { status: "void" }, () => this.field("label") || `order #${this.getAttribute("key")}`);
   }
+  #called() {
+    return called(this.field("label"), this.getAttribute("key"));
+  }
   render() {
     const staff = this.field("path") != null;
-    const key = this.getAttribute("key") ?? "";
-    const label = this.field("label") ?? "";
     const status = this.field("status") ?? "open";
     const editable = staff && (status === "open" || status === "in");
     const title = this.$("title");
     const field = this.$<HTMLInputElement>("name");
     title.hidden = staff;
-    title.textContent = label || `Order #${key}`;
+    title.textContent = this.#called();
     field.hidden = !staff;
-    field.placeholder = `Order #${key}`;
+    field.placeholder = called(null, this.getAttribute("key"));
     this.nameOf(field, editable, "label");
-    this.$("status").textContent = staff ? status : (CUSTOMER[status] ?? status);
+    this.$("status").textContent = (staff ? STANDS : CUSTOMER)[status] ?? status;
     this.$("total").textContent = money(this.field("total"));
     this.$("actions").hidden = !staff;
     this.$("link").hidden = !staff;

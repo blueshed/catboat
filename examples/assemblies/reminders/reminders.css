@@ -1,12 +1,14 @@
-/* reminders: one column, the soonest first; one that is due in bold, its time in red */
-main.reminders {
-  grid-column: 1 / -1;
-  max-inline-size: 36rem;
+/* reminders: the soonest first, each with when under it; one that is due in bold, its time in red */
+#reminders > a-reminder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.5rem;
 }
 a-reminder::part(when) {
-  font-size: 0.85rem;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
+  grid-area: 2 / 1;
+}
+a-reminder::part(drop) {
+  grid-area: 1 / 2 / span 2;
 }
 a-reminder[data-now="1"]::part(words) {
   font-weight: 600;
@@ -15,24 +17,15 @@ a-reminder[data-now="1"]::part(when) {
   opacity: 1;
   color: light-dark(#b3261e, #ff8a80);
 }
-#remind {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block-start: 1rem;
+/* what has the room, and when what it needs */
+#remind #due {
+  flex: 0 1 13.5rem;
 }
-#remind input {
-  font: inherit;
-  flex: 1 1 10rem;
-  min-block-size: var(--target);
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: none;
-  color: inherit;
-}
-#remind button {
-  font: inherit;
-  min-block-size: var(--target);
-  padding-inline: 1rem;
+@media (max-width: 42rem) {
+  #remind #text {
+    flex: 1 0 100%;
+  }
+  #remind #due {
+    flex: 1;
+  }
 }

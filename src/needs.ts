@@ -153,6 +153,40 @@ export function clash(needs: Needs, others: Needs): string | undefined {
   );
 }
 
+/** The needs of the files an assembly holds (`drafts`), each held to what a member's own write is held to, and to what the
+ * others that stay live beside it (`live`) need by the same names; thrown, why not, by its file. */
+export function heldNeeds(drafts: { name: string; code: string }[], live: { name: string; code: string }[]) {
+  const beside = live.map(({ name, code }) => {
+    try {
+      return { name, needs: needed(code) };
+    } catch {
+      return { name, needs: undefined }; // live since before it was held to this: it is no reason to refuse another
+    }
+  });
+  for (const { name, code } of drafts)
+    try {
+      const needs = needed(code);
+      for (const other of beside) {
+        const both = other.needs && clash(needs, other.needs);
+        if (both)
+          throw new Error(
+            `${both}: ${other.name} needs it to be something else, and a member's cells are named once for every app: name yours otherwise`,
+          );
+      }
+      beside.push({ name, needs });
+    } catch (e) {
+      throw new Error(`${name}: ${(e as Error).message}`, { cause: e });
+    }
+}
+
+/** What a Preview sets up for the member looking at it, as they would in Needs, so the page is seen working: each cell and
+ * source its assembly's `files` need, unmet and not optional, by its key in their `needs` doc (`things`). */
+export const toSetUp = (things: { key?: unknown; fields?: unknown }[], files: string[]) =>
+  things.flatMap(({ key, fields }) => {
+    const { what, file, met, optional } = fields as Record<string, unknown>;
+    return what === "credential" || met || optional || !files.includes(file as string) ? [] : [key as string];
+  });
+
 /** On a copy of the store, whose sources aren't run: the example of what each live need's source brings put in the cell
  * it feeds, for each member who keeps that source as it is said, where that cell holds nothing yet; its `trouble` says it
  * is one, so all that is worked out from it says so too. */

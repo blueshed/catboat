@@ -1,6 +1,6 @@
 import { define, template, Thing } from "catboat/thing";
 const display = template(
-  `<a part="open row"><span part="words"></span><span part="people"></span></a><button part="does join"></button>`,
+  `<a part="open row"><span part="words"></span><span part="people aside"></span></a><button part="pill join"></button>`,
 );
 /** A room in the column: its name and how many are in it, opened where I am in it; and join it, or leave. */
 define(

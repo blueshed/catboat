@@ -9,6 +9,7 @@ import type { SQL, TransactionSQL } from "bun";
 
 import { chosen } from "./app.ts";
 import { type Catboat, catboat, type CatboatOptions, type Provider } from "./catboat.ts";
+import type { ComputeOptions } from "./compute.ts";
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import type { FilesOptions, Store } from "./files.ts";
 import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
@@ -17,6 +18,7 @@ import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
 import { misshapen, OPTIONAL_SHARED, SHARED } from "./members.ts";
 import { applyPatch, deepEqual, PatchError } from "./patch.ts";
+import { postgresCompute } from "./postgres-compute.ts";
 import {
   postgresFilePaths,
   postgresFiles,
@@ -1862,6 +1864,7 @@ const TRIAL_CLEARED = new Set([
   "catboat_pass",
   "catboat_preview",
   "catboat_present_instance",
+  "catboat_compute_lead",
 ]);
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
@@ -2033,6 +2036,10 @@ export async function cloneTrialSchema(
       }
     }
 
+    // nor is a member's credential, though sealed, any draft's to read
+    if (tables.some((t) => t.name === "catboat_compute_credential"))
+      await tx.unsafe(`update ${qTrial}.catboat_compute_credential set value = ''`);
+
     if (trialRole) {
       const qRole = qi(trialRole);
       // Transfer ownership of the schema and every cloned table/sequence to `trialRole` so migrations and view remakes
@@ -2060,15 +2067,18 @@ export type PostgresAppOptions = Omit<PostgresMembersOptions, "channel"> & {
   trail?: boolean | TrailOptions;
   undo?: boolean | UndoOptions;
   files?: { store: Store } & FilesOptions;
-  mcp?: boolean | Instructions;
+  /** What an agent is told, or a function that gives it, told whether the app has compute. */
+  mcp?: boolean | Instructions | ((compute: boolean) => Instructions);
+  /** Each member's cells, credentials and sources (`src/postgres-compute.ts`): `true`, or the clock and net they run on. */
+  compute?: boolean | ComputeOptions;
   preview?: Preview;
   guestLinks?: boolean;
   publicFiles?: boolean;
 };
 
 /** Start a CatBoat app backed by Postgres (`Bun.SQL`): runs `postgresMembers()`, opens `PostgresDocStore` with
- * session-mode `LISTEN`/`NOTIFY`, wires `sessions()`, optional `trail`, `undo`, `files`, and `/mcp/:token`,
- * and returns `{ s, store, remake, stop, trail?, undo? }`. */
+ * session-mode `LISTEN`/`NOTIFY`, wires `sessions()`, optional `trail`, `compute`, `undo`, `files`, and
+ * `/mcp/:token`, and returns `{ s, store, remake, stop, compute, trail?, undo? }`. */
 export async function postgresApp(
   sql: SQL,
   appSql: string | ((tx: TransactionSQL) => string | Promise<string>),
@@ -2086,12 +2096,15 @@ export async function postgresApp(
     undo: undoOpt,
     files: filesOpt,
     mcp,
+    compute: computeOpt,
     preview,
     guestLinks,
     publicFiles,
   }: PostgresAppOptions,
 ) {
   let sqlChain: string | ((tx: TransactionSQL) => string | Promise<string>) = appSql;
+  const computeMod = computeOpt ? postgresCompute(sqlChain, secret, computeOpt === true ? {} : computeOpt) : undefined;
+  if (computeMod) sqlChain = computeMod.sql;
   const trailMod = trailOpt ? postgresTrail(sqlChain, trailOpt === true ? {} : trailOpt) : undefined;
   if (trailMod) sqlChain = trailMod.sql;
   const undoMod = undoOpt ? postgresUndo(sqlChain, undoOpt === true ? {} : undoOpt) : undefined;
@@ -2114,10 +2127,12 @@ export async function postgresApp(
   const catOpts: CatboatOptions = { guestLinks, publicFiles };
   const s: Catboat = catboat(store, secret, provider, undefined, catOpts);
   trailMod?.serve(s, store);
+  const compute = !!computeMod?.on();
+  if (compute) await computeMod!.serve(s, store);
   undoMod?.serve(s, store);
   if (filesOpt) Object.assign(s.routes, postgresFiles(s, store, filesOpt.store, filesOpt));
   if (mcp) {
-    const words = mcp === true ? "" : mcp;
+    const words = mcp === true ? "" : typeof mcp === "function" ? mcp(compute) : mcp;
     const filePaths = filesOpt ? postgresFilePaths(s, store) : undefined;
     Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, filePaths, filesOpt?.store, preview) });
   }
@@ -2125,7 +2140,16 @@ export async function postgresApp(
     s.closeAll(1001, "Server shutting down: reconnect.");
     await s.drain();
   };
-  return { s, store, remake, stop, ...(trailMod ? { trail: trailMod } : {}), ...(undoMod ? { undo: undoMod } : {}) };
+  return {
+    s,
+    store,
+    remake,
+    stop,
+    /** Whether compute is on: where it was asked for, but for an app with a doc of its own that it yields to. */
+    compute,
+    ...(trailMod ? { trail: trailMod } : {}),
+    ...(undoMod ? { undo: undoMod } : {}),
+  };
 }
 
 export {

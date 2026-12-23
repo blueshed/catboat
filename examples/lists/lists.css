@@ -1,80 +1,120 @@
-/* Lists' own things, over examples.css. */
+/* Lists' own things, over the look its columns share. */
 @import "../examples.css";
-/* sharing is its maker's: offered once the list is here and says it's mine */
-main:not(:has(the-list[data-mine="1"])) form:has(#new-share),
+@import "../columns.css";
+/* an item is added once its list is here */
 main:not(:has(the-list)) form:has(#new-item) {
   display: none;
 }
-a-share {
+a-list::part(whose),
+the-list::part(whose) {
+  flex: none;
+  opacity: 1;
+}
+a-list::part(words) {
+  flex: 1;
+}
+/* the list's name, and what is done to it beside it; on a phone beneath, so a long name has the room */
+#list > the-list {
+  flex-wrap: wrap;
+  padding-block: 0;
+}
+the-list::part(name) {
+  flex: 1;
+  field-sizing: fixed;
+}
+@media (max-width: 42rem) {
+  the-list::part(name) {
+    flex: 1 0 100%;
+  }
+  the-list::part(drop) {
+    margin-inline-start: auto;
+  }
+  #list > the-list {
+    padding-block-end: 0.5rem;
+  }
+}
+/* it resets only where something is ticked; sharing it and deleting it are its maker's */
+#list:not(:has(> an-item[data-done="1"])) > the-list::part(reset),
+the-list:not([data-mine="1"])::part(share),
+the-list:not([data-mine="1"])::part(drop),
+a-share:not([data-mine="1"])::part(drop) {
+  display: none;
+}
+/* those it's shared with stand in a row beneath its name, wrapping; everything else has a row of its own */
+#list {
+  flex-flow: row wrap;
+}
+#list > * {
+  flex: 1 0 100%;
+}
+#list > a-share {
+  flex: none;
+  max-inline-size: 100%;
+  min-block-size: 0;
+  margin: 0 0 0.6rem var(--in);
+  padding: 0 0.7rem 0 0.6rem;
+  gap: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  line-height: 2rem;
   color: var(--hue, inherit);
 }
-/* who's in stands apart from the lists above them */
-#members {
-  margin-top: 2rem;
+#list > a-share + a-share {
+  margin-inline-start: 0.4rem;
+}
+#list > a-share[data-mine="1"] {
+  padding-inline-end: 0.35rem;
+}
+a-share::part(person) {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+a-share::part(drop) {
+  margin: 0;
+}
+
+/* an item: the whole of its row ticks it, but for what is at its end */
+#list an-item {
+  min-block-size: 44px;
+  box-sizing: border-box;
+  padding: 0 var(--in) 0 0;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
 }
 @media (hover: hover) {
   an-item:hover {
     background: var(--hover);
   }
 }
-the-list {
-  font-weight: 600;
-}
-a-list::part(words) {
-  flex: 0 1 auto;
-}
-a-list::part(whose) {
-  flex: none;
-}
-/* its name and whose it is stand on one line of writing */
-the-list {
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-the-list::part(name) {
-  flex: 0 1 auto;
-}
-the-list::part(whose) {
-  flex: none;
-}
-/* resetting it and deleting it keep to the row's end, away from its name; it resets only where something is ticked */
-the-list::part(reset) {
-  margin-inline-start: auto;
-  font-size: 0.85rem;
-  padding-inline: 0.5rem;
-}
-#list:not(:has(> an-item[data-done="1"])) > the-list::part(reset) {
-  display: none;
-}
-#list:not(:has(> an-item[data-done="1"])) > the-list::part(drop) {
-  margin-inline-start: auto;
-}
 an-item::part(toggle) {
   display: flex;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: 0.65rem;
+  padding: 0.55rem 0 0.55rem var(--in);
 }
 an-item::part(tick) {
-  flex: none;
-  inline-size: 1.1rem;
-  block-size: 1.1rem;
-  margin-block-start: 0.2em;
-  border: 1.5px solid;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-an-item[data-done="1"]::part(tick) {
-  background: currentColor;
-  opacity: 0.6;
+  margin-block-start: 0.08rem;
 }
 an-item[data-done="1"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
-/* the file an item holds: a picture small, anything else by what kind it says it is */
+/* the file an item holds, a picture small and anything else by what kind it says it is, and the × that takes it off
+   are one chip, so it is plain which × is the file's (todo 38) */
 an-item::part(file) {
   flex: none;
-  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  border-inline-end: 0;
+  border-radius: 0.4rem 0 0 0.4rem;
   font-size: 0.75rem;
   color: inherit;
 }
@@ -85,102 +125,71 @@ an-item::part(picture) {
   border-radius: 0.25rem;
   vertical-align: middle;
 }
-/* the file and the × that takes it off are one chip, so it is plain which × is the file's (todo 38) */
-an-item::part(file) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-inline-size: var(--target);
-  min-block-size: var(--target);
-  padding: 0.1rem 0.25rem;
-  border: 1px solid var(--line);
-  border-inline-end: 0;
-  border-radius: 0.4rem 0 0 0.4rem;
-}
 an-item::part(unclip) {
   box-sizing: border-box;
-  align-self: stretch;
+  align-self: center;
+  min-block-size: 2rem;
   margin-inline-start: -0.5rem;
   border: 1px solid var(--line);
   border-inline-start: 0;
   border-radius: 0 0.4rem 0.4rem 0;
 }
+an-item::part(attach) {
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+}
 an-item::part(clip) {
-  inline-size: 1em;
-  block-size: 1em;
-  vertical-align: -0.1em;
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
 }
-a-share {
-  align-self: start;
-  font-size: 0.85rem;
-  border: 1px solid var(--line);
-  padding: 0 0.2rem 0 0.6rem;
-  border-radius: 1rem;
-  gap: 0.2rem;
-}
-/* those it's shared with stand in a row beneath its name, wrapping; everything else has a row of its own */
-#list {
-  flex-flow: row wrap;
-  gap: 0.3rem;
-}
-#list > * {
-  flex: 1 0 100%;
+
+/* who to share it with: a button each */
+#sharing {
   box-sizing: border-box;
+  inline-size: min(22rem, calc(100% - 2rem));
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
 }
-#list > a-share {
-  flex: none;
-  max-inline-size: 100%;
+#sharing::backdrop {
+  background: rgb(0 0 0 / 0.35);
 }
-a-share:not([data-mine="1"]) {
-  padding-inline-end: 0.6rem;
+#sharing h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
 }
-the-list:not([data-mine="1"])::part(drop),
-a-share:not([data-mine="1"])::part(does) {
-  display: none;
+#sharing p {
+  margin: 0;
 }
-an-item {
-  padding: 0 0.25rem 0 0;
+#others {
+  display: grid;
 }
-an-item::part(toggle) {
-  padding: 0.35rem 0.25rem 0.35rem 0.5rem;
+#sharing button {
+  min-block-size: 44px;
 }
-@media (pointer: coarse) {
-  an-item::part(toggle) {
-    padding-block: 0.55rem;
-  }
-  a-share {
-    padding-block: 0.1rem;
-  }
-  a-share::part(does) {
-    min-inline-size: 2.1rem;
-    min-block-size: 2.1rem;
-  }
+#others button {
+  margin-inline: -0.65rem;
+  padding: 0.4rem 0.65rem;
+  border: 0;
+  background: none;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: start;
 }
-
-/* Narrow (the shared width): "Add" keeps to the foot of the screen, so sharing sits above it, after the list. */
-@media (max-width: 42rem) {
-  form:has(#new-item) {
-    order: 1;
-  }
-  /* sharing is the list's last thing, and stands clear of the field at the foot */
-  form:has(#new-share) {
-    margin-block-end: 1.5rem;
+@media (hover: hover) {
+  #others button:hover {
+    background: var(--hover);
   }
 }
-
-/* Always reserve top-right undo space when #undo is present so the first tick never shifts rows; keep #no below it on narrow screens. */
-body:has(> #undo) {
-  padding-block-start: calc(3.25rem + env(safe-area-inset-top, 0px));
+#sharing button:focus-visible {
+  outline-offset: -2px;
 }
-body > #undo > the-undo {
-  position: fixed;
-  inset-block-start: calc(0.75rem + env(safe-area-inset-top, 0px));
-  inset-inline-end: max(1rem, env(safe-area-inset-right, 0px));
-  z-index: 9;
+#sharing form {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 0.75rem;
 }
-@media (max-width: 42rem) {
-  body:has(> #undo):has(main catboat-doc[doc]:not([doc=""])) #no {
-    top: calc(3.25rem + env(safe-area-inset-top, 0px));
-  }
+#sharing form button {
+  padding-inline: 1.25rem;
+  border-radius: 999px;
 }

@@ -641,22 +641,22 @@ async function main() {
         );
         await v.resize(375, 812);
         await Bun.sleep(50);
-        const state = await v.evaluate<{ kitchen: string; menu: string; nav: string; sw: number; iw: number }>(`({
-          kitchen: getComputedStyle(document.getElementById("kitchen-pane")).display,
+        const state = await v.evaluate<{ kitchen: number; menu: string; nav: string; sw: number; iw: number }>(`({
+          kitchen: document.getElementById("kitchen-pane").getClientRects().length,
           menu: getComputedStyle(document.getElementById("menu")).display,
           nav: getComputedStyle(document.querySelector("nav")).display,
           sw: document.documentElement.scrollWidth,
           iw: window.innerWidth,
         })`);
         assert(
-          state.kitchen === "none",
-          `cafe (phone 375×812) #kitchen-pane should step aside when order open, got ${state.kitchen}`,
+          state.kitchen === 0,
+          `cafe (phone 375×812) #kitchen-pane should step aside when order open, got ${state.kitchen} boxes`,
         );
         assert(
           state.menu === "grid",
           `cafe (phone 375×812) #menu should be grid picker when order open, got ${state.menu}`,
         );
-        assert(state.nav === "block", `cafe (phone 375×812) <nav> should stay block when order open, got ${state.nav}`);
+        assert(state.nav === "none", `cafe (phone 375×812) <nav> should step aside when order open, got ${state.nav}`);
         assert(
           state.sw <= state.iw + 1,
           `cafe (phone 375×812 open) overflowed horizontally: scrollWidth=${state.sw} > innerWidth=${state.iw}`,
@@ -741,9 +741,7 @@ async function main() {
           "calendar the-window rendered",
         );
         for (const mode of ["month", "week", "agenda"] as const) {
-          await v.evaluate(
-            `document.querySelector("#win > the-window").shadowRoot.querySelector('[data-mode="${mode}"]').click()`,
-          );
+          await v.evaluate(`document.querySelector('.tabs > [data-mode="${mode}"]').click()`);
           await waitFor(
             async () =>
               Boolean(

@@ -14,11 +14,14 @@
   <body data-route="orders">
     <nav>
       <p class="brand">Northwind</p>
-      <a href="#/orders" data-to="orders order">Orders</a>
-      <a href="#/customers" data-to="customers customer">Customers</a>
-      <a href="#/products" data-to="products product">Products</a>
-      <a href="#/suppliers" data-to="suppliers supplier">Suppliers</a>
-      <a href="#/sales" data-to="sales">Sales</a>
+      <div class="tabs">
+        <a href="#/orders" data-to="orders order">Orders</a>
+        <a href="#/customers" data-to="customers customer">Customers</a>
+        <a href="#/products" data-to="products product">Products</a>
+        <a href="#/suppliers" data-to="suppliers supplier">Suppliers</a>
+        <a href="#/sales" data-to="sales">Sales</a>
+      </div>
+      <button id="new" class="primary" type="button"><b aria-hidden="true">+</b> <span>New order</span></button>
       <the-members as="avatar">
         <a slot="mine" id="me" href="#/employee/">My page</a>
         <catboat-doc doc="members"></catboat-doc>
@@ -26,34 +29,124 @@
     </nav>
     <main>
       <section id="lists">
-        <form id="take-order">
-          <input name="customer" required placeholder="Customer code, as VINET" aria-label="Customer code" />
-          <button type="submit">Take an order</button>
-        </form>
-        <form id="add-customer">
-          <input name="code" required maxlength="5" placeholder="Code" aria-label="Customer code, five letters" />
-          <input name="name" required placeholder="Company" aria-label="Company name" />
-          <input name="country" placeholder="Country" aria-label="Country" />
-          <button type="submit">Add</button>
-        </form>
-        <form id="add-supplier" class="bosses">
-          <input name="name" required placeholder="Supplier" aria-label="Supplier name" />
-          <input name="country" placeholder="Country" aria-label="Country" />
-          <button type="submit">Add</button>
-        </form>
-        <catboat-doc id="list" doc="orders"></catboat-doc>
+        <header id="head">
+          <h1>
+            <button id="seen" type="button" popovertarget="us">Orders you see</button>
+            <span id="title"></span>
+          </h1>
+          <p id="rule"></p>
+          <input id="q" type="search" placeholder="Search" aria-label="Search this list" />
+          <div id="stands" class="group" role="group" aria-label="Which orders">
+            <button type="button" data-stands="" aria-pressed="true">All</button>
+            <button type="button" data-stands="waits" aria-pressed="false">To ship <b></b></button>
+            <button type="button" data-stands="late" aria-pressed="false">Late <b></b></button>
+          </div>
+        </header>
+        <div id="us" popover>
+          <p>Each of us sees their own orders, and those of everyone below them. Look as someone else does:</p>
+          <catboat-doc id="team" doc="employees"></catboat-doc>
+        </div>
+        <the-sales></the-sales>
+        <button id="figures" type="button" aria-expanded="false" aria-controls="list">
+          The figures, month by month
+        </button>
+        <catboat-doc id="list"></catboat-doc>
+        <p id="none" hidden>Nothing here matches.</p>
       </section>
       <section id="open">
         <a class="back"></a>
         <catboat-doc id="here"></catboat-doc>
         <form id="add-line">
-          <input name="product" required list="choices" placeholder="Product" aria-label="Product to add" />
+          <input
+            name="product"
+            required
+            list="products"
+            placeholder="Add a product, by name"
+            aria-label="Product to add"
+          />
           <input name="qty" inputmode="numeric" placeholder="Qty" aria-label="Quantity" />
           <button type="submit">Add</button>
         </form>
-        <datalist id="choices"></datalist>
-        <catboat-doc id="catalogue" hidden></catboat-doc>
       </section>
+      <dialog id="new-order" closedby="any" aria-labelledby="new-order-title">
+        <h2 id="new-order-title">New order</h2>
+        <form>
+          <label>
+            <span>Customer</span>
+            <input name="customer" required autofocus list="customers" placeholder="Start typing their name" />
+          </label>
+          <p class="why" role="alert"></p>
+          <div class="dialog-actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button class="primary" type="submit">Take the order</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="new-customer" closedby="any" aria-labelledby="new-customer-title">
+        <h2 id="new-customer-title">New customer</h2>
+        <form>
+          <label>
+            <span>Company</span>
+            <input name="name" required autofocus />
+          </label>
+          <div class="dialog-row">
+            <label>
+              <span>Code, five letters</span>
+              <input name="code" required maxlength="5" autocapitalize="characters" />
+            </label>
+            <label>
+              <span>Country</span>
+              <input name="country" />
+            </label>
+          </div>
+          <p class="why" role="alert"></p>
+          <div class="dialog-actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button class="primary" type="submit">Add customer</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="new-product" closedby="any" aria-labelledby="new-product-title">
+        <h2 id="new-product-title">New product</h2>
+        <form>
+          <label>
+            <span>Name</span>
+            <input name="name" required autofocus />
+          </label>
+          <label>
+            <span>Category</span>
+            <select id="categories" name="category" required></select>
+          </label>
+          <p class="why" role="alert"></p>
+          <div class="dialog-actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button class="primary" type="submit">Add product</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="new-supplier" closedby="any" aria-labelledby="new-supplier-title">
+        <h2 id="new-supplier-title">New supplier</h2>
+        <form>
+          <label>
+            <span>Company</span>
+            <input name="name" required autofocus />
+          </label>
+          <label>
+            <span>Country</span>
+            <input name="country" />
+          </label>
+          <p class="why" role="alert"></p>
+          <div class="dialog-actions">
+            <button type="button" data-cancel>Cancel</button>
+            <button class="primary" type="submit">Add supplier</button>
+          </div>
+        </form>
+      </dialog>
+      <p id="as" hidden><span></span> <button type="button">Back to yours</button></p>
+      <datalist id="products"></datalist>
+      <datalist id="customers"></datalist>
+      <catboat-doc id="all-products" hidden></catboat-doc>
+      <catboat-doc id="all-customers" hidden></catboat-doc>
     </main>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

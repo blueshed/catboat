@@ -9,34 +9,39 @@
     <link rel="stylesheet" href="./lists.css" />
   </head>
   <body>
-    <nav>
-      <catboat-doc id="lists" doc="lists"></catboat-doc>
-      <form><input id="new-list" name="name" placeholder="New list" aria-label="New list" required /></form>
-      <catboat-doc
-        id="members"
-        doc="members"
-        data-asks="Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them."
-      ></catboat-doc>
+    <header class="top">
+      <h1><a href="#">Lists</a></h1>
+      <catboat-doc id="undo" doc="undo"></catboat-doc>
+      <the-members>
+        <catboat-doc
+          id="members"
+          doc="members"
+          data-asks="Remove {name}? Their link will open nothing. Their lists, and those they invited, pass to whoever invited them."
+        ></catboat-doc>
+      </the-members>
+    </header>
+    <nav class="column">
+      <catboat-doc id="lists" doc="lists" class="links"></catboat-doc>
+      <p class="none">Make a list, share it with whoever you like, and tick it off together.</p>
       <form>
-        <input id="new-member" name="name" placeholder="Invite" aria-label="Invite someone by name" required />
-      </form>
-      <form>
-        <input
-          id="new-link"
-          name="name"
-          placeholder="Link for an agent"
-          aria-label="Name a link for an agent"
-          required
-        />
+        <input id="new-list" name="name" placeholder="New list" aria-label="New list" required />
+        <button>Make</button>
       </form>
     </nav>
-    <main>
+    <main class="column">
       <a class="back" href="#">Lists</a>
       <catboat-doc id="list"></catboat-doc>
-      <form><input id="new-item" name="text" placeholder="Add" aria-label="Add an item" required /></form>
-      <form><input id="new-share" name="name" placeholder="Share with" aria-label="Share with" required /></form>
+      <form>
+        <input id="new-item" name="text" placeholder="Add an item" aria-label="Add an item" required />
+        <button>Add</button>
+      </form>
+      <dialog id="sharing" closedby="any" aria-labelledby="share-with">
+        <h2 id="share-with">Share with</h2>
+        <div id="others"></div>
+        <p id="nobody">Everyone who is in has it. Invite somebody from your initial, at the top right.</p>
+        <form method="dialog"><button>Cancel</button></form>
+      </dialog>
     </main>
-    <catboat-doc id="undo" doc="undo"></catboat-doc>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>
   </body>

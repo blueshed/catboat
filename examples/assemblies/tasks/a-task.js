@@ -2,7 +2,7 @@ import { define, template, Thing } from "catboat/thing";
 
 import { when } from "./when.js";
 const display = template(
-  `<a part="open"><span part="words"></span><small part="when"></small><span part="pips"></span><small part="now"></small></a>`,
+  `<a part="open row"><span part="words"></span><small part="when"></small><span part="pips"></span><small part="now"></small></a>`,
 );
 /** A task on the wall: its steps, done, ready or to come, and what is ready now. */
 define(

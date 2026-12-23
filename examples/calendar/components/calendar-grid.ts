@@ -5,7 +5,6 @@ import { define, template } from "catboat/thing";
 
 import {
   addDays,
-  DEFAULT_DAY,
   diffDays,
   fromMinutes,
   hourLabel,
@@ -19,13 +18,14 @@ import {
   shiftEventByDays,
   shortDay,
   snap15,
+  today,
   toMinutes,
   weekDays,
   type WeekSpan,
 } from "./format.ts";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const PX_PER_HOUR = 48;
+const PX_PER_HOUR = 84;
 const MIN_HOUR = 7;
 const MAX_HOUR = 22;
 const TOUCH_HOLD_MS = 300;
@@ -52,15 +52,20 @@ type Gesture = {
 };
 
 const display = template(
-  `<style>[hidden]{display:none!important}</style>` +
+  // an event too narrow for its time says its name alone: where it stands says when
+  `<style>[hidden]{display:none!important}[part~="event"]{container-type:size}` +
+    `@container (max-width:4.75rem){[part~="ev-time"]{display:none}[part~="event-link"]{padding:0.2rem 0 0.2rem 0.2rem!important}[part~="ev-name"]{display:block!important;font-size:0.68rem!important;line-height:1.1}}</style>` +
     `<div part="live" aria-live="polite"></div>` +
-    `<div part="scroll"><div part="head"></div><div part="allday" hidden></div><div part="body"></div></div>`,
+    `<div part="days"><div part="head"></div><div part="allday" hidden></div><div part="body"></div></div>`,
 );
 
 /** Draws interactive Month and Week grids straight from live `<catboat-doc>` DOM elements. */
 export class CalendarGrid extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
   readonly #live: HTMLElement;
+  readonly #days: HTMLElement;
+  /** The day the week was last opened at. */
+  #opened = "";
   readonly #head: HTMLElement;
   readonly #allday: HTMLElement;
   readonly #body: HTMLElement;
@@ -83,6 +88,7 @@ export class CalendarGrid extends HTMLElement {
     super();
     this.#root.append(display.content.cloneNode(true));
     this.#live = this.#root.querySelector(`[part="live"]`)!;
+    this.#days = this.#root.querySelector(`[part="days"]`)!;
     this.#head = this.#root.querySelector(`[part="head"]`)!;
     this.#allday = this.#root.querySelector(`[part="allday"]`)!;
     this.#body = this.#root.querySelector(`[part="body"]`)!;
@@ -208,7 +214,7 @@ export class CalendarGrid extends HTMLElement {
       g.nextEnds = next.ends;
       const height = ((toMinutes(next.ends) - g.origStartMins) / 60) * PX_PER_HOUR;
       g.el.style.height = `${Math.max(18, height)}px`;
-      const when = g.el.querySelector(`[part="block-time"]`);
+      const when = g.el.querySelector(`[part="ev-time"]`);
       if (when) when.textContent = `${next.starts.slice(11)}–${next.ends.slice(11)}`;
       return;
     }
@@ -232,7 +238,7 @@ export class CalendarGrid extends HTMLElement {
     g.nextStarts = next.starts;
     g.nextEnds = next.ends;
     g.el.style.top = `${((toMinutes(next.starts) - g.startHour * 60) / 60) * PX_PER_HOUR}px`;
-    const when = g.el.querySelector(`[part="block-time"]`);
+    const when = g.el.querySelector(`[part="ev-time"]`);
     if (when) when.textContent = `${next.starts.slice(11)}–${next.ends.slice(11)}`;
   }
   #handleUp(e: PointerEvent) {
@@ -281,20 +287,18 @@ export class CalendarGrid extends HTMLElement {
     const starts = ev.getAttribute("data-starts") ?? "";
     const ends = ev.getAttribute("data-ends") ?? starts;
     const title = ev.getAttribute("data-title") ?? "";
-    const multi = isMultiDay(starts, ends);
     const bar = document.createElement("div");
     const link = document.createElement("a");
-    link.setAttribute("part", "chip-link");
-    const flags = ["chip", multi ? "multiday" : "", contLeft ? "cont-left" : "", contRight ? "cont-right" : ""]
-      .filter(Boolean)
-      .join(" ");
+    link.setAttribute("part", mode === "allday" ? "pill-link stays" : "pill-link");
+    const flags = ["m-pill", contLeft ? "cont-left" : "", contRight ? "cont-right" : ""].filter(Boolean).join(" ");
     this.#bindEventAttrs(bar, link, ev, flags);
     bar.style.gridColumn = `${startCol} / ${endCol + 1}`;
     bar.style.gridRow = `${lane + 1}`;
-    const text = document.createElement("span");
-    text.setAttribute("part", "chip-text");
-    text.textContent = multi ? (contLeft ? title : `${starts.slice(11)} ${title}`) : `${starts.slice(11)} ${title}`;
-    link.append(text);
+    const when = document.createElement("span");
+    when.setAttribute("part", "pill-time");
+    when.textContent = isMultiDay(starts, ends) ? "" : `${starts.slice(11)} `;
+    link.append(when, title);
+    bar.title = title;
     bar.append(link);
     bar.addEventListener("pointerdown", (e) => this.#startGesture(e, "move", mode, bar, 0));
     if (!contRight && bar.dataset.editable === "1") {
@@ -329,28 +333,36 @@ export class CalendarGrid extends HTMLElement {
     }
     const win = this.#target?.querySelector("the-window");
     const mode = win?.getAttribute("data-mode") ?? "month";
-    const anchor = win?.getAttribute("data-anchor") ?? DEFAULT_DAY;
+    const anchor = win?.getAttribute("data-anchor") ?? today();
     const rangeStart = win?.getAttribute("data-range_start") ?? `${anchor.slice(0, 7)}-01T00:00`;
     const open = this.closest<HTMLElement>("#window-pane");
     if (open) open.dataset.mode = mode;
     this.hidden = !win || mode === "agenda";
-    if (this.hidden) return;
+    if (this.hidden) {
+      let day = "";
+      for (const ev of this.#target?.querySelectorAll("an-event") ?? []) {
+        const its = ev.getAttribute("data-starts")?.slice(0, 10) ?? "";
+        ev.toggleAttribute("new-day", its !== day);
+        day = its;
+      }
+      return;
+    }
 
     const allEvents = [...this.#target!.querySelectorAll("an-event")];
     const head = this.#head;
     const allday = this.#allday;
     const body = this.#body;
-    head.setAttribute("data-mode", mode);
-    body.setAttribute("data-mode", mode);
+    this.#days.setAttribute("part", `days ${mode}`);
 
     if (mode === "month") {
       allday.hidden = true;
       head.setAttribute("part", "head month-head");
       body.setAttribute("part", "body weeks");
+      body.style.height = "";
       head.replaceChildren(
         ...WEEKDAYS.map((d) => {
           const span = document.createElement("span");
-          span.setAttribute("part", "dow");
+          span.setAttribute("part", "m-dow");
           span.textContent = d;
           return span;
         }),
@@ -371,7 +383,7 @@ export class CalendarGrid extends HTMLElement {
         bg.replaceChildren(
           ...slice.map(({ day, inMonth }) => {
             const cell = document.createElement("div");
-            const base = inMonth ? "cell" : "cell out";
+            const base = inMonth ? "m-cell" : "m-cell out";
             cell.setAttribute("part", base);
             cell.dataset.basePart = base;
             cell.dataset.day = day;
@@ -380,7 +392,7 @@ export class CalendarGrid extends HTMLElement {
               this.#openSlot(day, 9 * 60);
             });
             const num = document.createElement("span");
-            num.setAttribute("part", day === DEFAULT_DAY ? "day today" : "day");
+            num.setAttribute("part", day === today() ? "m-num today" : "m-num");
             num.textContent = String(Number(day.slice(8, 10)));
             cell.append(num);
             return cell;
@@ -395,6 +407,7 @@ export class CalendarGrid extends HTMLElement {
         rows.push(row);
       }
       body.replaceChildren(...rows);
+      this.#opened = "";
       return;
     }
 
@@ -426,14 +439,20 @@ export class CalendarGrid extends HTMLElement {
     body.setAttribute("part", "body week-body");
 
     const corner = document.createElement("span");
-    corner.setAttribute("part", "gutter-head");
+    corner.setAttribute("part", "corner");
     head.replaceChildren(
       corner,
       ...days.map((day) => {
-        const span = document.createElement("span");
-        span.setAttribute("part", day === DEFAULT_DAY ? "dow today" : "dow");
-        span.textContent = shortDay(day);
-        return span;
+        const cell = document.createElement("div");
+        cell.setAttribute("part", day === today() ? "day-head busy" : "day-head");
+        const dow = document.createElement("span");
+        dow.setAttribute("part", "dow");
+        dow.textContent = shortDay(day).slice(0, 3);
+        const dom = document.createElement("strong");
+        dom.setAttribute("part", day === today() ? "dom today" : "dom");
+        dom.textContent = String(Number(day.slice(8, 10)));
+        cell.append(dow, dom);
+        return cell;
       }),
     );
 
@@ -442,7 +461,7 @@ export class CalendarGrid extends HTMLElement {
       allday.setAttribute("part", "allday allday-row");
       const label = document.createElement("span");
       label.setAttribute("part", "allday-label");
-      label.textContent = "Multi-day";
+      label.textContent = "";
       const strip = document.createElement("div");
       strip.setAttribute("part", "allday-grid");
       const stripBg = document.createElement("div");
@@ -463,14 +482,14 @@ export class CalendarGrid extends HTMLElement {
       allday.replaceChildren(label, strip);
     }
 
-    const gutter = document.createElement("div");
-    gutter.setAttribute("part", "gutter");
-    gutter.style.height = `${hours * PX_PER_HOUR}px`;
-    gutter.replaceChildren(
+    body.style.height = `${hours * PX_PER_HOUR}px`;
+    const rail = document.createElement("div");
+    rail.setAttribute("part", "rail");
+    rail.replaceChildren(
       ...Array.from({ length: hours }, (_, i) => {
         const lbl = document.createElement("span");
         lbl.setAttribute("part", "hour");
-        lbl.style.height = `${PX_PER_HOUR}px`;
+        lbl.style.top = `${i * PX_PER_HOUR}px`;
         lbl.textContent = hourLabel(startHour + i);
         return lbl;
       }),
@@ -478,10 +497,9 @@ export class CalendarGrid extends HTMLElement {
 
     const lanes = days.map((day) => {
       const lane = document.createElement("div");
-      lane.setAttribute("part", "lane");
-      lane.dataset.basePart = "lane";
+      lane.setAttribute("part", "col");
+      lane.dataset.basePart = "col";
       lane.dataset.day = day;
-      lane.style.height = `${hours * PX_PER_HOUR}px`;
       lane.addEventListener("click", (e) => {
         if ((e.target as Element).closest(`[data-key]`)) return;
         const top = lane.getBoundingClientRect().top;
@@ -495,17 +513,19 @@ export class CalendarGrid extends HTMLElement {
         const title = item.el.getAttribute("data-title") ?? "";
         const block = document.createElement("div");
         const link = document.createElement("a");
-        link.setAttribute("part", "block-link");
-        this.#bindEventAttrs(block, link, item.el, "block");
+        const mins = item.end - item.start;
+        link.setAttribute("part", mins < 30 ? "event-link short-link" : "event-link");
+        this.#bindEventAttrs(block, link, item.el, "event");
+        block.title = `${starts.slice(11)}–${ends.slice(11)} · ${title}`;
         block.style.top = `${((item.start - startHour * 60) / 60) * PX_PER_HOUR}px`;
-        block.style.height = `${Math.max(18, ((item.end - item.start) / 60) * PX_PER_HOUR)}px`;
-        block.style.left = `calc(${(item.col / item.cols) * 100}% + 2px)`;
-        block.style.width = `calc(${(1 / item.cols) * 100}% - 4px)`;
+        block.style.height = `${Math.max(19, (mins / 60) * PX_PER_HOUR - 2)}px`;
+        block.style.left = `${(item.col / item.cols) * 100}%`;
+        block.style.width = `calc(${100 / item.cols}% - 3px)`;
         const when = document.createElement("span");
-        when.setAttribute("part", "block-time");
-        when.textContent = `${starts.slice(11)}–${ends.slice(11)}`;
+        when.setAttribute("part", "ev-time");
+        when.textContent = starts.slice(11);
         const text = document.createElement("span");
-        text.setAttribute("part", "block-title");
+        text.setAttribute("part", mins < 45 && item.cols === 1 ? "ev-name single" : "ev-name");
         text.textContent = title;
         link.append(when, text);
         block.append(link);
@@ -530,7 +550,11 @@ export class CalendarGrid extends HTMLElement {
       return lane;
     });
 
-    body.replaceChildren(gutter, ...lanes);
+    body.replaceChildren(rail, ...lanes);
+    // where a week is wider than the page, it opens at the day looked at
+    if (this.#opened === anchor) return;
+    this.#opened = anchor;
+    this.#days.scrollLeft = (lanes[days.indexOf(anchor)]?.offsetLeft ?? 0) - rail.offsetWidth;
   }
 }
 define("calendar-grid", CalendarGrid);

@@ -380,6 +380,13 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
     }
     db.run(`create table if not exists catboat_auth (mode primary key, at integer not null) without rowid`);
   });
+  // a store made by 0.4.0 to 0.4.2 has its member tables, so the step above makes it one with neither of these
+  step("a store's sign-in says how long a session lasts", () => {
+    if (!has(db, "catboat_auth", "max_age"))
+      db.run(`alter table catboat_auth add column max_age integer not null default 28800000`);
+    if (!has(db, "catboat_auth", "idle"))
+      db.run(`alter table catboat_auth add column idle integer not null default 1800000`);
+  });
   // a member's compute is one who asks only where the store holds its cells: an app without it asks as it did, reading
   // no more than it did, and the catboat it ran on opens its store again
   const computed = has(db, "catboat_cell");

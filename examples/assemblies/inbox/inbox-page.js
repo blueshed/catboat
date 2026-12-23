@@ -1,6 +1,6 @@
 // The page at /inbox: the letters sent to me, the newest first; and who to write to (who's in) and what.
 import { define, sent } from "catboat/thing";
-const HTML = `<main class="inbox"><catboat-doc id="inbox" doc="inbox"></catboat-doc>
+const HTML = `<main class="inbox column one"><h1>Inbox</h1><catboat-doc id="inbox" doc="inbox" class="rows"></catboat-doc>
 <form id="send"><input id="to" list="people" placeholder="To" aria-label="To" required /><datalist id="people"></datalist><input id="text" placeholder="Write to them" aria-label="What to write" required /><button>Send</button></form></main>`;
 define(
   "inbox-page",

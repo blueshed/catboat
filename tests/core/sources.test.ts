@@ -98,6 +98,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([p, v]) => [p.slice("sources/".length), v, runs.get(p.slice("sources/".length))]),
     get: (p) => values.get(path(p)),
+    been: (_, p) => [values.get(path(p))],
     since: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
     set: (p, value, type, by) => {
       if (fault.on) return Promise.reject(new Error("the disk is full"));

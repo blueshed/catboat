@@ -7,7 +7,7 @@ import "./components/a-calendar.ts";
 import "./components/a-share.ts";
 import "./components/an-event.ts";
 import "./components/calendar-grid.ts";
-import { DEFAULT_DAY } from "./components/format.ts";
+import { today } from "./components/format.ts";
 import "./components/the-event.ts";
 import type { TheEvent } from "./components/the-event.ts";
 import "./components/the-window.ts";
@@ -40,7 +40,6 @@ function tabId(): string {
 
 const myTab = tabId();
 const myWindowDoc = `window/${myTab}`;
-$<HTMLAnchorElement>("#nav-cal").href = `#/${myWindowDoc}`;
 $<HTMLAnchorElement>("#event-close").href = `#/${myWindowDoc}`;
 
 function syncCalendarSelects() {
@@ -63,8 +62,7 @@ function syncCalendarSelects() {
   };
   fill($<HTMLSelectElement>("#event-cal"), (el) => el.getAttribute("data-can_edit") === "1");
   fill($<HTMLSelectElement>("#share-cal"), (el) => el.getAttribute("data-mine") === "1");
-  const w = winDoc.querySelector<TheWindow>("the-window");
-  w?.syncCalendars();
+  winDoc.querySelector<TheWindow>("the-window")?.syncCalendars();
   const ev = evDoc.querySelector<TheEvent>("the-event");
   ev?.syncCalendars();
 }
@@ -76,19 +74,28 @@ let ensuredWindow = "";
 function ensureWindow(doc: string) {
   if (!doc.startsWith("window/") || ensuredWindow === doc) return;
   ensuredWindow = doc;
-  void winDoc.add("the-window", { mode: "month", anchor: DEFAULT_DAY });
+  void winDoc.add("the-window", { mode: "month", anchor: today() });
 }
+
+// the bar's month, week or agenda: the one looked at is marked, and from the calendars themselves none is
+const tabs = [...document.querySelectorAll<HTMLButtonElement>(".tabs > button")];
+const win = () => winDoc.querySelector<TheWindow>("the-window");
+function syncTabs() {
+  const mode = document.body.dataset.route === "calendars" ? "" : win()?.getAttribute("data-mode");
+  for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+}
+winDoc.addEventListener("changed", syncTabs);
+for (const tab of tabs)
+  tab.addEventListener("click", () => {
+    win()?.look({ mode: tab.dataset.mode! });
+    if (document.body.dataset.route === "calendars") location.hash = `#/${winDoc.getAttribute("doc")}`;
+  });
 
 function go() {
   const raw = location.hash.replace(/^#\/?/, "") || myWindowDoc;
   const route = raw.split("/")[0]!;
   document.body.dataset.route = route;
   document.body.dataset.doc = raw;
-  for (const a of document.querySelectorAll<HTMLAnchorElement>("nav a[data-to]")) {
-    const match = a.dataset.to!.split(" ").includes(route);
-    if (match) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  }
   const isEvent = route === "event";
   const showWindow = route === "window" || isEvent;
   $("#window-pane").hidden = !showWindow;
@@ -98,13 +105,12 @@ function go() {
   if (route === "window") {
     winDoc.setAttribute("doc", raw);
     ensureWindow(raw);
-  } else if (isEvent) {
-    if (!winDoc.getAttribute("doc")) {
-      winDoc.setAttribute("doc", myWindowDoc);
-      ensureWindow(myWindowDoc);
-    }
-    evDoc.setAttribute("doc", raw);
+  } else if (!winDoc.getAttribute("doc")) {
+    winDoc.setAttribute("doc", myWindowDoc);
+    ensureWindow(myWindowDoc);
   }
+  if (isEvent) evDoc.setAttribute("doc", raw);
+  syncTabs();
 }
 
 function closeEventPanel() {
@@ -121,7 +127,7 @@ addEventListener("keydown", (e) => {
 addEventListener("hashchange", go);
 go();
 
-function openNewEvent(starts = `${DEFAULT_DAY}T09:00`, ends = `${DEFAULT_DAY}T10:00`) {
+function openNewEvent(starts = `${today()}T09:00`, ends = `${today()}T10:00`) {
   addEventForm.querySelector<HTMLInputElement>('input[name="starts"]')!.value = starts;
   addEventForm.querySelector<HTMLInputElement>('input[name="ends"]')!.value = ends;
   eventDialog.showModal();
@@ -129,6 +135,13 @@ function openNewEvent(starts = `${DEFAULT_DAY}T09:00`, ends = `${DEFAULT_DAY}T10
 
 $("#new-event-btn").addEventListener("click", () => openNewEvent());
 $("#new-event-cancel").addEventListener("click", () => eventDialog.close());
+// a refusal is said in the dialog, not at the page's foot behind it, until it closes
+const why = eventDialog.querySelector(".why")!;
+eventDialog.addEventListener("no", (e) => {
+  e.stopPropagation();
+  why.textContent = (e as CustomEvent<string>).detail;
+});
+eventDialog.addEventListener("close", () => (why.textContent = ""));
 
 gridEl.addEventListener("slot-create", (e) => {
   const { starts, ends } = (e as CustomEvent<{ starts: string; ends: string }>).detail;

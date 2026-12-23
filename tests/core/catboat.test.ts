@@ -798,6 +798,7 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { name: "a member may be an agent, and keeps what their invitation said" },
     { name: "a link may have an end" },
     { name: "sessions track last use and public id, and store records auth mode" },
+    { name: "a store's sign-in says how long a session lasts" },
   ]);
 });
 
@@ -1408,12 +1409,14 @@ test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and
   expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
 });
 
-test("every `bun run` the README tells a visitor to try is a script", async () => {
+test("every `bun run` the README and the examples' page tell a visitor to try is a script", async () => {
   const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
-  const readme = await Bun.file(new URL("../../README.md", import.meta.url)).text();
-  const named = [...readme.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
-  expect(named.length).toBeGreaterThan(0);
-  expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
+  for (const page of ["README.md", "examples/README.md"]) {
+    const text = await Bun.file(new URL(`../../${page}`, import.meta.url)).text();
+    const named = [...text.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
+  }
 });
 
 test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {

@@ -1,7 +1,7 @@
 // The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-plan` (`scripts`) names the web
-// components to load as native browser ES modules from version- or preview-snapshot URLs (`/code/v/<version>/<name>`
-// or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map (todos 248, 289). What the page
+// components to load as native browser ES modules from version- or preview-snapshot URLs
+// (`/code/v/<version>-<when it was approved>/<name>` or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map (todos 248, 289). What the page
 // holds is a web component's: the page at `/` places `<home-page>` and the page at `/customer` places
 // `<customer-page>`, before the doc that holds the code, and whichever web component defines it draws what the page
 // holds inside itself (`display: contents`). An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
@@ -13,9 +13,9 @@ import { define } from "./thing.ts";
 const loaded: [string, number][] = [];
 const executed: string[] = [];
 const failedLoads = new Set<string>();
-/** The app version and guest code pass pinned on first non-empty plan so hot-appended scripts resolve relative imports
+/** The app version, with when it was approved, and guest code pass pinned on first non-empty plan so hot-appended scripts resolve relative imports
  * to already-loaded module instances without reloading the page (todo 289; review 056, findings 1 & 2). */
-let baseVersion: number | undefined;
+let baseVersion: string | undefined;
 let pinnedCodePass: string | undefined;
 /** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
 let reloading = false;
@@ -95,7 +95,7 @@ function fault(el: HTMLElement, name: string, e: unknown) {
 
 /** Load any new modules appended to the plan; if any already-loaded script was replaced, removed, reordered, or
  * previously failed to load, reload the page once without running the new plan first (todos 224, 248, 289; review 056). */
-function applyPlan(host: HTMLElement, next: [string, number][], version: number) {
+function applyPlan(host: HTMLElement, next: [string, number][], version: string) {
   if (reloading) return;
   if (
     loaded.some(
@@ -173,11 +173,12 @@ export class Part extends HTMLElement {
 }
 for (const kind of ["a-style", "a-component"]) define(kind, class extends Part {});
 
-/** The plan of the scripts, as the code doc says it: each `[name, assembly]` in order, and the app's version. */
+/** The plan of the scripts, as the code doc says it: each `[name, assembly]` in order, the app's version, and when
+ * that was approved. */
 define(
   "a-plan",
   class extends HTMLElement {
-    static observedAttributes = ["data-scripts", "data-version"];
+    static observedAttributes = ["data-scripts", "data-version", "data-approved"];
     #due = false;
     connectedCallback() {
       this.#schedule();
@@ -193,8 +194,11 @@ define(
         if (!this.isConnected) return;
         const raw = this.getAttribute("data-scripts");
         if (!raw) return;
-        const version = Number(this.getAttribute("data-version") ?? "0");
-        applyPlan(this, JSON.parse(raw) as [string, number][], version);
+        // a browser keeps a module by its address for a year, and another store at this one, or this one emptied and
+        // begun again, has a version of the same number: when it was approved tells them apart
+        const { version = "0", approved = "" } = this.dataset;
+        const at = [version, approved.replace(/\D/g, "")].filter(Boolean).join("-");
+        applyPlan(this, JSON.parse(raw) as [string, number][], at);
       });
     }
   },

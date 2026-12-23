@@ -103,6 +103,9 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
     "private, max-age=31536000, immutable",
     "export const v = 1;",
   ]);
+  // its address says when the version was approved too, so another store's is never taken for it; what it says is let be
+  expect(await (await fetch(`${base}/code/v/1-20261223154009/a.js`, auth)).text()).toBe("export const v = 1;");
+  expect((await fetch(`${base}/code/v/99-20261223154009/a.js`, auth)).status).toBe(404);
   // b.js was added at v2 and replaced at v3 -> /code/v/1/b.js serves exact v2 bytes (firstAfter), never v3!
   const hot = await fetch(`${base}/code/v/1/b.js`, auth);
   expect([hot.status, hot.headers.get("cache-control"), await hot.text()]).toEqual([

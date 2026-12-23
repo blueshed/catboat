@@ -1,12 +1,12 @@
 import { define, template, Thing } from "catboat/thing";
 
-import { link } from "./fields.ts";
+import { choices, day, link } from "./fields.ts";
 
 const display = template(
   `<h1 part="title"></h1><p part="links"><span part="role"></span> · reports to ` +
-    `<a part="boss"></a><select part="choice" aria-label="Reports to"></select></p>` +
+    `<a part="boss"></a><select part="control writes chooses choice" aria-label="Reports to"></select></p>` +
     `<p part="whose"></p><p part="notes"></p>` +
-    `<button part="invite">Invite as a member</button>` +
+    `<button part="control invite">Invite as a member</button>` +
     `<h2 part="heading">Who reports to them</h2>`,
 );
 
@@ -33,10 +33,9 @@ export class TheEmployee extends Thing {
     // who reports to whom: a choice for the VP, else the name of whom they report to
     const select = this.$<HTMLSelectElement>("choice");
     const bosses = JSON.parse(a("bosses") ?? "[]") as { id: number; name: string }[];
-    select.replaceChildren(
-      ...bosses.map((b) =>
-        Object.assign(document.createElement("option"), { value: String(b.id), textContent: b.name }),
-      ),
+    choices(
+      select,
+      bosses.map((b) => [b.id, b.name]),
     );
     this.fillIn(select, a("reports_to") ?? "");
     // the VP reports to nobody, and that isn't a choice
@@ -46,7 +45,7 @@ export class TheEmployee extends Thing {
     const bits = [
       [a("city"), a("country")].filter(Boolean).join(", "),
       a("phone") && `${a("phone")}${a("extension") ? ` ext. ${a("extension")}` : ""}`,
-      a("hired") && `hired ${a("hired")}`,
+      a("hired") && `hired ${day(a("hired"))}`,
     ].filter(Boolean) as string[];
     this.$("whose").replaceChildren(
       ...bits.flatMap((bit, n) => {

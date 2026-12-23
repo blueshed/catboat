@@ -1,7 +1,7 @@
 // Story, permissions, per-tab window isolation, live cross-boundary moves, keyset cursor paging, and index plans
-// for the Calendar example (todo 306) over 3,650+ seeded events spanning 2025–2028.
+// for the Calendar example (todo 306) over some 3,500 seeded events spanning 2025–2028.
 import { Database } from "bun:sqlite";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 
 import { Unchanged } from "catboat";
 
@@ -13,8 +13,11 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
 });
 
-function start() {
+function start(day = "2027-01-15") {
+  // what it starts with is laid about the day it is started
+  setSystemTime(new Date(`${day}T12:00:00`));
   const app = calendar(":memory:", 0, "root-tok");
+  setSystemTime();
   stops.push(async () => {
     await app.server.stop(true);
     app.db.close();
@@ -40,10 +43,38 @@ function start() {
   return { ...app, sam, samCal, refused };
 }
 
+test("what it starts with is about the day it is started: this month and the next, and work on days that are worked", () => {
+  // the Wednesday before Christmas, whose month ends before New Year's Day; and a Saturday
+  const about = (day: string) =>
+    start(day)
+      .db.query<{ title: string; starts: string; ends: string }, []>(
+        `select title, starts, ends from event
+         where title in ('Leeds train', 'York sync', 'Hull sync', 'Go or no-go', 'Mum to stay', 'Month-end freeze') order by id`,
+      )
+      .all()
+      .map((e) => `${e.title}: ${e.starts.slice(0, 10)} to ${e.ends.slice(0, 10)}`);
+  expect(about("2026-12-23")).toEqual([
+    "Leeds train: 2026-12-31 to 2026-12-31",
+    "York sync: 2026-12-23 to 2026-12-23",
+    "Hull sync: 2026-12-23 to 2026-12-23",
+    "Go or no-go: 2027-01-04 to 2027-01-04",
+    "Mum to stay: 2026-12-23 to 2026-12-25",
+    "Month-end freeze: 2026-12-29 to 2027-01-02",
+  ]);
+  expect(about("2027-02-27")[1]).toBe("York sync: 2027-03-01 to 2027-03-01");
+  // a window is asked for with no day: it opens on today
+  const { s, db } = start();
+  s.write(1, { doc: "window/plain", kind: "the-window", fields: {} });
+  const { anchor, day } = db
+    .query<{ anchor: string; day: string }, []>(`select anchor, date('now') day from tab_window where id = 'plain'`)
+    .get()!;
+  expect(anchor).toBe(day);
+});
+
 test("private and shared calendars, shares, and every role refusal", () => {
   const { db, s, sam, samCal, refused } = start();
-  // Seed holds 3,659 events across 2025–2028 (including two multi-day spanning events).
-  expect(db.query<{ n: number }, []>(`select count(*) n from event`).get()!.n).toBe(3659);
+  // Seed holds 3,550 events across 2025–2028 (including two multi-day spanning events).
+  expect(db.query<{ n: number }, []>(`select count(*) n from event`).get()!.n).toBe(3550);
   expect(
     s
       .read(1, "calendars")
@@ -154,7 +185,7 @@ test("per-tab window isolation and live cross-boundary move (Jan 31 -> Feb 1)", 
   // Both tabs open live at once.
   const janOpen = s.open(1, "window/tab-jan");
   const febOpen = s.open(1, "window/tab-feb");
-  const boundary = janOpen.find((t) => t.kind === "an-event" && t.fields!.title === "January close review")!;
+  const boundary = janOpen.find((t) => t.kind === "an-event" && t.fields!.title === "Leeds train")!;
   expect(boundary).toBeDefined();
   expect(febOpen.some((t) => t.kind === "an-event" && t.key === boundary.key)).toBe(false);
   // Multi-day event spanning Jan 29 -> Feb 2 shows in BOTH open tabs via interval overlap.
@@ -246,7 +277,7 @@ test("per-tab window isolation and live cross-boundary move (Jan 31 -> Feb 1)", 
         (m.fields as { starts?: string } | null)?.starts === "2027-02-01T14:00",
     ),
   ).toBe(true);
-  expect(s.read(1, `event/${boundary.key}`)[0]!.fields!.notes).toBe("Move to Feb 1 to test live tabs.");
+  expect(s.read(1, `event/${boundary.key}`)[0]!.fields!.notes).toBe("Seats are booked.");
   s.write(sam, {
     doc: "window/sam-ev",
     kind: "the-window",
@@ -266,11 +297,11 @@ test("per-tab window isolation and live cross-boundary move (Jan 31 -> Feb 1)", 
   ).toBe("you cannot edit events on that calendar");
 
   // Search filter on Tab Jan does not alter Tab Feb; editing title triggers live match/unmatch on Tab Jan.
-  s.write(1, { doc: "window/tab-jan", kind: "the-window", key: "tab-jan", fields: { mode: "week", q: "Sync" } });
+  s.write(1, { doc: "window/tab-jan", kind: "the-window", key: "tab-jan", fields: { mode: "week", q: "sync" } });
   expect(s.read(1, "window/tab-feb")[0]!.fields).toMatchObject({ mode: "month", q: "" });
   const syncA = s
     .read(1, "window/tab-jan")
-    .find((t) => t.kind === "an-event" && String(t.fields!.title).includes("Sync A"))!;
+    .find((t) => t.kind === "an-event" && String(t.fields!.title).includes("York sync"))!;
   const out = s.write(1, {
     doc: `event/${syncA.key}`,
     kind: "the-event",
@@ -328,6 +359,19 @@ test("per-tab window isolation and live cross-boundary move (Jan 31 -> Feb 1)", 
   // Deleting an event removes it from open windows.
   s.write(1, { doc: `event/${boundary.key}`, kind: "the-event", key: boundary.key, fields: null });
   expect(s.read(1, "window/tab-feb").some((t) => t.key === boundary.key)).toBe(false);
+  // A page loaded again asks for the window it has, a day later or twice in one second: it is kept as it was left.
+  s.write(1, { doc: "window/fresh-tab", kind: "the-window", key: "fresh-tab", fields: { mode: "week" } });
+  db.run(`update tab_window set seen = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') where id = 'fresh-tab'`);
+  for (let n = 0; n < 2; n++) {
+    s.write(1, { doc: "window/fresh-tab", kind: "the-window", fields: { mode: "month", anchor: "2027-01-15" } });
+    expect(
+      db
+        .query(
+          `select mode, seen > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour') as seen from tab_window where id = 'fresh-tab'`,
+        )
+        .get(),
+    ).toEqual({ mode: "week", seen: 1 });
+  }
   // Deleting a tab window removes only the owner's tab.
   s.write(1, { doc: "window/tab-jan", kind: "the-window", key: "tab-jan", fields: null });
   expect(s.read(1, "window/tab-jan")).toEqual([]);
@@ -367,9 +411,9 @@ test("agenda keyset cursor paging ((starts, id) > (?, ?)) handles tied timestamp
     .all()
     .map((r) => r.id);
   expect(seen).toEqual(expected);
-  // Both tied `2027-01-15T09:00` events appear exactly once across the paged sequence.
+  // Both tied `2027-01-15T14:00` events appear exactly once across the paged sequence.
   const tiedIds = db
-    .query<{ id: number }, []>(`select id from event where starts = '2027-01-15T09:00' order by id asc`)
+    .query<{ id: number }, []>(`select id from event where starts = '2027-01-15T14:00' order by id asc`)
     .all()
     .map((r) => r.id);
   expect(tiedIds.length).toBeGreaterThanOrEqual(2);

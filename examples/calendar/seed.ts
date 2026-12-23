@@ -1,29 +1,63 @@
-// Deterministic multi-year seed for the Calendar example (todo 306): 3 calendars for Root (Personal, Work, Releases)
-// and 3,650+ events spanning 2025-01-01 to 2028-12-31, including tied timestamps and events on 2027-01-31 / 2027-02-01.
+// What Calendar starts with (todo 306): three calendars of Root's (Personal, Work, Releases) and some 3,500 events, from two
+// years ago to the end of next year: a week that repeats, with what comes every other week or every month among it, and a
+// few of their own about the day it is first started.
 import type { Database } from "bun:sqlite";
 
-const TITLES = [
-  "Morning standup",
-  "Design review",
-  "Dentist checkup",
-  "Sprint planning",
-  "Family dinner",
-  "Release cut",
-  "Coffee with Alex",
-  "Quarterly retro",
-  "Gym session",
-  "Customer call",
-  "Docs polish",
-  "Schema check",
+import { addDays, diffDays, isoDay, parseDay, today } from "./components/format.ts";
+
+const PERSONAL = 1;
+const WORK = 2;
+const RELEASES = 3;
+
+/** What a week holds: its day (0 is Monday), from, to, whose calendar, what, where, and in which weeks: every `every`th,
+ * from the `from`th. */
+type Weekly = [
+  day: number,
+  starts: string,
+  ends: string,
+  calendar: number,
+  title: string,
+  place: string,
+  every?: number,
+  from?: number,
 ];
-const PLACES = ["", "Studio A", "Room 3", "Downtown Cafe", "Remote", "Harbour Park", "HQ"];
-const HOURS = ["08:30", "09:00", "09:00", "10:00", "11:30", "13:00", "14:00", "16:30", "18:00"];
-const END_HOURS = ["09:00", "09:30", "10:00", "11:00", "12:15", "14:00", "15:00", "17:15", "19:30"];
+const WEEK: Weekly[] = [
+  [0, "09:30", "10:00", WORK, "Stand-up", "Remote"],
+  [0, "11:00", "12:00", WORK, "Planning", "Room 3"],
+  [0, "18:00", "19:00", PERSONAL, "Gym", "Harbour Sports"],
+  [1, "10:00", "11:00", WORK, "Design crit", "Studio A"],
+  [1, "14:00", "15:30", RELEASES, "Docs", ""],
+  [1, "08:30", "09:15", PERSONAL, "Dentist", "Quay Street", 13, 2],
+  [1, "19:00", "21:00", PERSONAL, "Choir", "St Mary's", 2],
+  [2, "09:30", "10:00", WORK, "Stand-up", "Remote"],
+  [2, "12:30", "13:15", PERSONAL, "Swim", "City Baths"],
+  [2, "15:00", "16:00", WORK, "Client call", "Remote"],
+  [3, "10:00", "11:30", WORK, "Backlog", "Room 3", 2],
+  [3, "10:00", "11:00", WORK, "Retro", "Room 3", 2, 1],
+  [3, "14:00", "15:00", RELEASES, "Dry run", "Remote"],
+  [3, "18:00", "19:00", PERSONAL, "Gym", "Harbour Sports"],
+  [4, "09:30", "10:00", WORK, "Stand-up", "Remote"],
+  [4, "11:00", "12:00", RELEASES, "Release", "Remote"],
+  [4, "15:00", "15:30", WORK, "Demo", "Studio A"],
+  [4, "19:30", "22:00", PERSONAL, "Dinner out", "", 2, 1],
+  [5, "09:00", "10:00", PERSONAL, "Parkrun", "Harbour Park"],
+  [6, "13:00", "15:00", PERSONAL, "Family lunch", "Home"],
+];
 
-const pad = (n: number) => String(n).padStart(2, "0");
+/** Days nobody works. */
+const HOLIDAYS = ["01-01", "12-25", "12-26"];
 
-/** Seed 3 calendars and 3,650+ deterministic events across 2025–2028 inside one transaction. */
+/** The day of the week, from 0 for Monday. */
+const weekday = (day: string) => (parseDay(day).getUTCDay() + 6) % 7;
+/** That day, or the next one that is worked. */
+const worked = (day: string): string =>
+  weekday(day) > 4 || HOLIDAYS.includes(day.slice(5)) ? worked(addDays(day, 1)) : day;
+
 export function seedCalendar(db: Database) {
+  const now = today();
+  const year = Number(now.slice(0, 4));
+  const first = `${year - 2}-01-01`;
+  const last = `${year + 1}-12-31`;
   db.transaction(() => {
     db.run(
       `insert into calendar (id, owner, name, colour) values
@@ -34,36 +68,38 @@ export function seedCalendar(db: Database) {
     const put = db.query(
       `insert into event (calendar, title, starts, ends, location, notes) values (?, ?, ?, ?, ?, ?)`,
     );
-    // Named boundary events for live cross-month moves and tied timestamps for keyset paging.
+    // the last day of this month and the start of the next, two at the same time, and two that run over days
+    const wednesday = addDays(now, 2 - weekday(now));
+    const end = isoDay(new Date(Date.UTC(year, Number(now.slice(5, 7)), 0)));
+    const next = worked(addDays(end, 1));
+    put.run(WORK, "Leeds train", `${end}T16:00`, `${end}T18:30`, "Platform 4", "Seats are booked.");
+    put.run(WORK, "York sync", `${worked(now)}T14:00`, `${worked(now)}T15:00`, "Remote", "");
+    put.run(WORK, "Hull sync", `${worked(now)}T14:00`, `${worked(now)}T15:00`, "Remote", "");
+    put.run(RELEASES, "Go or no-go", `${next}T14:00`, `${next}T15:00`, "Remote", "");
     put.run(
-      2,
-      "January close review",
-      "2027-01-31T10:00",
-      "2027-01-31T11:00",
-      "Room 3",
-      "Move to Feb 1 to test live tabs.",
+      PERSONAL,
+      "Mum to stay",
+      `${wednesday}T09:00`,
+      `${addDays(wednesday, 2)}T17:00`,
+      "Home",
+      "Her train is in at nine.",
     );
-    put.run(2, "Sync A (tied slot)", "2027-01-15T09:00", "2027-01-15T09:30", "Remote", "Keyset tie-breaker #1.");
-    put.run(2, "Sync B (tied slot)", "2027-01-15T09:00", "2027-01-15T09:30", "Remote", "Keyset tie-breaker #2.");
-    put.run(3, "v0.5 readiness check", "2027-02-01T10:00", "2027-02-01T11:00", "Remote", "First event of February.");
-    // Multi-day spanning events (one inside mid-Jan week, one spanning Jan -> Feb boundary).
-    put.run(1, "Winter offsite", "2027-01-13T09:00", "2027-01-15T17:00", "Bath", "Multi-day event across Wed–Fri.");
-    put.run(3, "Month-end freeze", "2027-01-29T09:00", "2027-02-02T17:00", "Remote", "Spans January into February.");
+    put.run(
+      RELEASES,
+      "Month-end freeze",
+      `${addDays(end, -2)}T09:00`,
+      `${addDays(end, 2)}T17:00`,
+      "",
+      "Nothing goes out till it is over.",
+    );
 
-    const start = Date.UTC(2025, 0, 1);
-    const days = 365 * 4 + 1; // includes leap day 2028-02-29
-    for (let d = 0; d < days; d++) {
-      const dt = new Date(start + d * 86_400_000);
-      const day = `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
-      const count = d % 2 === 0 ? 3 : 2; // 3,653 generated + 6 named = 3,659 events
-      for (let i = 0; i < count; i++) {
-        const n = d * 7 + i * 13;
-        const cal = (n % 3) + 1;
-        const slot = (n + i) % HOURS.length;
-        const title = `${TITLES[n % TITLES.length]} #${d + 1}-${i + 1}`;
-        const place = PLACES[n % PLACES.length]!;
-        put.run(cal, title, `${day}T${HOURS[slot]}`, `${day}T${END_HOURS[slot]}`, place, "");
+    const monday = addDays(first, -weekday(first));
+    for (let week = 0; week * 7 <= diffDays(monday, last); week++)
+      for (const [day, starts, ends, calendar, title, place, every = 1, from = 0] of WEEK) {
+        const date = addDays(monday, week * 7 + day);
+        if (week % every !== from || date < first || date > last) continue;
+        if (calendar !== PERSONAL && HOLIDAYS.includes(date.slice(5))) continue;
+        put.run(calendar, title, `${date}T${starts}`, `${date}T${ends}`, place, "");
       }
-    }
   })();
 }

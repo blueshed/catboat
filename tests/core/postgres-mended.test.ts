@@ -403,10 +403,8 @@ pgTest("a SQLite Blank moved to Postgres keeps its links, who its agents were, a
   db.query(`insert into catboat_undo (who, doc, kind, key, op) values ('1', 'x', 'x', '1', 'add')`).run();
   db.close();
 
-  const { warnings } = await sqliteToPostgres(file, sql, { schema });
-  expect(warnings).toContain("left behind 2 row(s) of catboat_cell, which isn't moved");
-  expect(warnings).toContain("left behind 1 row(s) of catboat_undo, which isn't moved");
-  expect(warnings).toHaveLength(2);
+  const { warnings, cells } = await sqliteToPostgres(file, sql, { schema });
+  expect([warnings, cells]).toEqual([["left behind 1 row(s) of catboat_undo, which isn't moved"], 2]);
   expect(await rows(`select idle::int from "${schema}".catboat_auth`)).toEqual([{ idle: 60_000 }]);
 
   const LINKS = `create or replace view link (token, who, agent) as select token, who, agent from member_links

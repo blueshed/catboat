@@ -236,7 +236,7 @@ export class JapanCalendar extends HTMLElement {
         a.style.height = `${height}px`;
         a.style.left = `${(lane / lanes) * 100}%`;
         a.style.width = `calc(${100 / lanes}% - 3px)`;
-        a.style.setProperty("--mode", (MODES[e.mode] ?? MODES.see!).color);
+        a.style.setProperty("--hue", (MODES[e.mode] ?? MODES.see!).color);
         a.title = `${e.start}${e.end ? `–${e.end}` : ""} · ${e.name} (${e.deckName})`;
         const time = document.createElement("span");
         time.setAttribute("part", "ev-time");
@@ -297,7 +297,7 @@ export class JapanCalendar extends HTMLElement {
         const pill = document.createElement("a");
         pill.href = to(`deck/${e.deck}`);
         pill.setAttribute("part", `m-pill${e.done ? " done" : ""}`);
-        pill.style.setProperty("--mode", (MODES[e.mode] ?? MODES.see!).color);
+        pill.style.setProperty("--hue", (MODES[e.mode] ?? MODES.see!).color);
         pill.textContent = `${e.start} ${e.name}`;
         pill.title = `${e.start} · ${e.name} (${e.deckName})`;
         cell.append(pill);

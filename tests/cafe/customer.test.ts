@@ -35,7 +35,7 @@ beforeAll(async () => {
   browser.link = "foo";
   enter(`${at}/order?link=cust-tok`);
   const html = await Bun.file(new URL("../../examples/cafe/order.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<main>"), html.indexOf("<script"));
+  document.body.innerHTML = html.slice(html.indexOf("<main"), html.indexOf("<script"));
   await import("../../examples/cafe/order.ts");
   await until(() => $("#order > the-order"), "customer's order");
 });

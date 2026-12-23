@@ -46,7 +46,8 @@ select b.who, 'code', iif(l.name glob '*.js', 'a-component', 'a-style'), l.name,
 union all
 select w.who, 'code', 'a-plan', 'scripts', json_object('scripts', json((select json_group_array(json_array(name, assembly))
       from (select name, assembly from catboat_assembly_live where name glob '*.js' order by since, name))),
-    'version', (select coalesce(max(version), 0) from catboat_assembly)), '3'
+    'version', (select coalesce(max(version), 0) from catboat_assembly),
+    'approved', (select approved from catboat_assembly where version is not null order by version desc limit 1)), '3'
   from (select who from asks union select who from link) w
 union all
 select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql), '4 ' || t.name

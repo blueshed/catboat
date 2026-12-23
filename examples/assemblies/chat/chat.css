@@ -1,32 +1,30 @@
-/* chat: a room's head over its messages; mine to the right, in blue */
-a-room::part(people),
-the-room::part(people) {
-  font-weight: 400;
-  opacity: 0.6;
-  font-size: 0.85rem;
-}
+/* chat: who is in beside a room's name; what I say to the right, in blue */
 a-room:not([data-in="1"])::part(open) {
   cursor: default;
 }
-the-room::part(words) {
-  margin: 0;
-  font-size: 1.25rem;
+#room > #here {
+  gap: 0.35rem;
 }
-a-message {
+#here > a-message {
   flex-direction: column;
-  align-items: start !important;
-  gap: 0 !important;
+  align-items: start;
+  justify-content: center;
+  gap: 0;
   align-self: start;
   max-inline-size: 80%;
+  border-radius: 1rem;
+  border-end-start-radius: 0.25rem;
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
-a-message[data-mine="1"] {
+#here > a-message[data-mine="1"] {
   align-self: end;
+  border-radius: 1rem;
+  border-end-end-radius: 0.25rem;
   background: color-mix(in srgb, var(--blue) 14%, transparent);
 }
 a-message::part(by) {
   font-size: 0.75rem;
-  opacity: 0.6;
+  opacity: 0.7;
 }
 a-message[data-mine="1"]::part(by) {
   display: none;

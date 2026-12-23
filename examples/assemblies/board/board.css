@@ -1,30 +1,64 @@
-/* a leaderboard: one column; places and points in columns of figures; me in blue */
-main.board {
-  grid-column: 1 / -1;
-  max-inline-size: 32rem;
+/* a leaderboard: my score at its head, to change; then places and points in columns of figures, me in blue */
+.board > .rows > my-score {
+  margin-block-end: 0.5rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+}
+.board > .rows > my-score + a-player {
+  border-block-start: 0;
+}
+my-score::part(place) {
+  flex: 1;
+  font-weight: 600;
+}
+my-score::part(step) {
+  display: grid;
+  grid-template-columns: 44px 5ch 44px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: Canvas;
+  overflow: clip;
+}
+my-score::part(less),
+my-score::part(more),
+my-score::part(points) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+my-score::part(less),
+my-score::part(more) {
+  color: var(--blue);
+  font-size: 1.3rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+my-score::part(less):focus-visible,
+my-score::part(more):focus-visible,
+my-score::part(points):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -4px;
+  border-radius: 999px;
 }
 a-player::part(place) {
-  min-inline-size: 2.5ch;
+  min-inline-size: 2ch;
   text-align: end;
-  opacity: 0.6;
+  opacity: 0.7;
   font-variant-numeric: tabular-nums;
 }
 a-player::part(points) {
   font-variant-numeric: tabular-nums;
 }
-a-player[data-me="1"] {
+.board a-player[data-me="1"] {
   color: var(--blue);
   font-weight: 600;
-}
-my-score {
-  margin-block-end: 0.75rem;
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-}
-my-score::part(place) {
-  flex: 1;
-}
-my-score::part(name) {
-  inline-size: 6ch;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }

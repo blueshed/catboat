@@ -12,52 +12,63 @@
     <link rel="stylesheet" href="./cafe.css" />
   </head>
   <body>
-    <nav>
-      <section id="orders-pane">
-        <h2>Orders</h2>
-        <catboat-doc id="orders" doc="orders"></catboat-doc>
-        <form id="open-order">
-          <input id="new-order" placeholder="Table or name" aria-label="New order label" />
-          <button type="submit">Open</button>
-        </form>
-      </section>
-      <section id="menu-pane">
-        <h2>Menu</h2>
-        <catboat-doc id="menu" doc="menu"></catboat-doc>
-        <form id="add-dish">
-          <input id="dish-name" placeholder="Dish" aria-label="Dish name" />
-          <input id="dish-price" type="number" min="0" placeholder="p" aria-label="Price in pence" />
-          <input id="dish-count" type="number" min="0" placeholder="Count" aria-label="Dish count" />
-          <button type="submit">Add</button>
-        </form>
-      </section>
-      <section id="members-pane">
-        <h2>Staff</h2>
+    <header class="top">
+      <h1><a href="#">The café</a></h1>
+      <the-members>
         <catboat-doc id="members" doc="members" data-roles="front kitchen"></catboat-doc>
         <form id="invite">
-          <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" />
+          <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" required />
           <label><input id="role-front" type="checkbox" checked /> Front</label>
           <label><input id="role-kitchen" type="checkbox" /> Kitchen</label>
-          <button type="submit">Invite</button>
+          <button>Invite</button>
         </form>
-        <form id="add-link">
-          <input
-            id="new-link"
-            name="name"
-            placeholder="Link for an agent"
-            aria-label="Name a link for an agent"
-            required
-          />
+      </the-members>
+    </header>
+    <nav>
+      <section id="orders-pane" class="column">
+        <h2>Orders</h2>
+        <catboat-doc id="orders" doc="orders" class="links rows"></catboat-doc>
+        <p class="none">Open one for a table, or for a name.</p>
+        <form id="open-order">
+          <input id="new-order" placeholder="Table or name" aria-label="Whose order, a table or a name" />
+          <button>Open</button>
         </form>
       </section>
+      <section id="kitchen-pane" class="column">
+        <h2>Kitchen</h2>
+        <catboat-doc id="kitchen" doc="kitchen"></catboat-doc>
+        <p class="none">Nothing to cook.</p>
+      </section>
     </nav>
-    <main id="order-pane">
+    <main id="order-pane" class="column">
       <a class="back" href="#">Orders</a>
       <catboat-doc id="order"></catboat-doc>
+      <p id="first">Tap what they would like on the menu.</p>
     </main>
-    <section id="kitchen-pane">
-      <h2>Kitchen</h2>
-      <catboat-doc id="kitchen" doc="kitchen"></catboat-doc>
+    <section id="menu-pane" class="column">
+      <h2>Menu</h2>
+      <catboat-doc id="menu" doc="menu" class="rows"></catboat-doc>
+      <p class="none">Add what you serve: its name, its price, and how many there are.</p>
+      <form id="add-dish">
+        <input id="dish-name" placeholder="Dish" aria-label="Dish" required />
+        <input
+          id="dish-price"
+          inputmode="numeric"
+          pattern="\d+"
+          placeholder="Pence"
+          aria-label="Its price in pence"
+          required
+        />
+        <input
+          id="dish-count"
+          inputmode="numeric"
+          pattern="\d+"
+          placeholder="How many"
+          aria-label="How many there are"
+          required
+        />
+        <button class="second">Add</button>
+      </form>
     </section>
     <p id="no" role="status"></p>
     <script type="module" src="./page.ts"></script>

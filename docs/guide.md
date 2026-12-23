@@ -435,7 +435,7 @@ makes its tables, so the store still opens on the catboat it ran on, where the d
 did, the log says which doc to rename, and its page is served without what is compute's (`s.page`'s `without`).
 `compute: false` turns it off, and what each member kept stays in the store. Either way an agent is told there is none
 (`assemblies.told`), a needs file is refused as it is written, and an assembly fails its trial where a web component of its
-imports a module that shows compute (`COMPUTE_MODULES` in `src/public-modules.ts`); what was live before stays. It runs on SQLite alone. A cell is a row (`catboat_cell`): its member, its name (a
+imports a module that shows compute (`COMPUTE_MODULES` in `src/public-modules.ts`); what was live before stays. It is the same on PostgreSQL, but for how it is kept (below). A cell is a row (`catboat_cell`): its member, its name (a
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and, for a value, when it was last written (a formula keeps no time: what it reads keeps it, and a page that
 says when shows the time of the cell it reads, as the harbour does for the weather it reads from another's). `cells`
@@ -575,6 +575,17 @@ runs on it; the answer is kept on the credential as it was asked, so one changed
 again. A 401 or a 403 is said as the credential refused; any other answer but yes, as saying nothing of it (an address
 that isn't there). A source whose service refused its credential is asked to run as the credential is changed, a post
 within its bounds; one that may have been done (a post never answered) isn't. One kept is changed with its value left out, which keeps the one given, for the same host.
+
+**On PostgreSQL** (`src/postgres-compute.ts`) the store holds the same tables, and the same code works them out. A formula
+reads one cell and then another, so each server keeps a copy of those tables in its memory, in SQLite, and works on
+that. A write that changes a cell brings the copy up to date, works its formulas out there, and writes what changed back
+in its own transaction, so a cell and all that reads it still change as one, whichever server wrote. Writes to a schema
+take turns, as they did, so two servers never work the same cells out at once. Each change is numbered
+(`catboat_compute_log`), and a server asks for those after the last it has. One server runs every member's sources
+(`catboat_compute_lead`): it says so every 20 seconds, and gives them up as it stops; where it has said nothing for a
+minute, another takes them up, and what it had still to set is refused. What a bag keeps is written beside each change
+of its `from` (`catboat_bag_due`), so it misses none that another server wrote, nor one written while no server ran the
+sources. A credential is sealed by the server before it is sent: neither its value nor `LINK_KEY` reaches PostgreSQL.
 
 **The cards.** `catboat/the-cell` is one cell's card, placed by any page: `<the-cell name="guests">` is the member's own,
 read and written through their `cells`, and one that isn't there yet is added from it; with `of="2"` it is member 2's, as
@@ -768,7 +779,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   the page once.
 - **Carried by files** (`examples/assemblies/carry.ts`): `blank:out` writes a file for each live name, and
   `places.json`, its names in their places; `blank:in` writes the folder in as one assembly, with those places, so its
-  styles and scripts stand in the same order there. A folder without `places.json` is written in by name. Carrying by
+  styles and scripts stand in the same order there. A folder without `places.json` is written in by name, and one
+  with a `postgres/` folder has the SQL there written in its place, where the store is PostgreSQL's. Carrying by
   files is for migration-free databases: any database that has approved a migration (including the supplied Lists, Japan
   and Northwind assemblies) is refused, because a folder of live names cannot reconstruct the order earlier migrations
   ran in.
@@ -917,13 +929,14 @@ database imports it from `catboat/route`. Northwind's page is the one to read.
 
 ## App layout & examples
 
-Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan`, `calendar` — see the
-[README](../README.md#examples) for commands and ports) follows the same layout:
+Every example in `examples/` (`lists`, `blank`, `cafe`, `northwind`, `japan`, `calendar` — how each is
+started is the [README](../README.md#examples)'s, and [examples/](../examples/README.md)'s) follows the same layout:
 
 - **Static app (`lists`, `cafe`, `northwind`, `japan`, `calendar`):** a `.tables.sql` migration run once via
   `forward()` for tables and indexes; a SQL file for `doc_` views and triggers remade at every start; `server.ts`
   wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and `main.ts` starting `Bun.serve`;
-  `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`) and `page.ts` importing
+  `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`, in Japan and
+  Calendar `../week-and-month.css`, and in Calendar and Northwind `../controls.css`) and `page.ts` importing
   each web component from `components/`. A component renders in shadow DOM, names its parts for `::part()`, and never
   writes directly — it dispatches `write` (fields to change, or `null` to delete) or `patch` (RFC 6902 ops) to the enclosing `<catboat-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by

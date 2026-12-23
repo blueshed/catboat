@@ -1,5 +1,6 @@
 // Date arithmetic and label formatting for the Calendar example (UTC calendar days, no timezone drift).
-export const DEFAULT_DAY = "2027-01-15";
+/** Today where the page is, as the store says a day: `2027-01-15`. */
+export const today = () => new Date().toLocaleDateString("sv");
 
 export const COLOURS: Record<string, string> = {
   "1": "Terracotta",
@@ -57,16 +58,23 @@ export function weekDays(rangeStart: string): string[] {
 const MONTH_FMT = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const DAY_FMT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
+const SHORT_FMT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
 export function rangeLabel(mode: string, anchor: string, rangeStart: string): string {
   if (mode === "month") return MONTH_FMT.format(parseDay(`${anchor.slice(0, 7)}-01`));
   if (mode === "week") {
     const days = weekDays(rangeStart);
-    return `${DAY_FMT.format(parseDay(days[0]!))} – ${DAY_FMT.format(parseDay(days[6]!))}`;
+    const from = SHORT_FMT.format(parseDay(days[0]!));
+    const to = SHORT_FMT.format(parseDay(days[6]!));
+    const sameMonth = days[0]!.slice(0, 7) === days[6]!.slice(0, 7);
+    return `${sameMonth ? parseInt(from) : from} – ${to} ${days[6]!.slice(0, 4)}`;
   }
-  return `Agenda from ${DAY_FMT.format(parseDay(anchor))}`;
+  return `From ${SHORT_FMT.format(parseDay(anchor))} ${anchor.slice(0, 4)}`;
 }
 
 export const shortDay = (day: string) => DAY_FMT.format(parseDay(day));
+
+export const dayAndTime = (iso: string) => `${shortDay(iso.slice(0, 10))}, ${iso.slice(11)}`;
 
 export const hourLabel = (hour: number) => `${pad(hour)}:00`;
 

@@ -1,121 +1,126 @@
-/* The café's own things, over examples.css. */
+/* The café's own things, over the look its columns share. */
 @import "../examples.css";
+@import "../columns.css";
 
-body {
-  --page: 62rem;
-  --nav: 23rem;
+/* The staff's page: orders and the kitchen, the order that is open, and the menu. Each role sees only its own, and
+   someone with both sees both. */
+body:has(> nav) {
+  --page: 80rem;
 }
-body[data-route="guest-order"] {
-  --page: 28rem;
-  grid-template-columns: 1fr;
+nav {
+  display: grid;
+  gap: 2rem;
 }
-h2 {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.65;
-  margin: 1.25rem 0 0.4rem;
-  text-wrap: balance;
-}
-section:first-child > h2 {
-  margin-top: 0;
-}
-
-/* Each role sees only its own sections; someone with both roles sees both. */
-body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"])) nav > section,
-body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #orders-pane,
-body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #order-pane,
-body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-front="1"])) #invite,
-body:not([data-route="guest-order"]):not(:has(a-member[data-me="1"][data-kitchen="1"])) #kitchen-pane {
+body:not(:has(a-member[data-me="1"])) > nav,
+body:not(:has(a-member[data-me="1"])) > #menu-pane,
+body:not(:has(a-member[data-me="1"][data-front="1"])) #orders-pane,
+body:not(:has(a-member[data-me="1"][data-front="1"])) #order-pane,
+body:not(:has(a-member[data-me="1"][data-front="1"])) #invite,
+body:not(:has(a-member[data-me="1"][data-kitchen="1"])) #kitchen-pane {
   display: none;
 }
-body:has(catboat-doc:state(lost)) #new-link {
-  visibility: hidden;
+@media (min-width: 42.01rem) {
+  body:has(> nav) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+  }
+  /* an order open: beside the orders, with the menu beneath it */
+  body:has(#order[doc]) {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+  body:has(#order[doc]) > nav {
+    grid-row: 2 / span 2;
+  }
+  body:has(#order[doc]) > #menu-pane {
+    grid-column: 2;
+  }
 }
-body:has(catboat-doc:state(out)) #new-link {
-  display: none;
+/* with the room, the menu has a column of its own, and so has the kitchen while no order is open */
+@media (min-width: 64rem) {
+  body:has(#order[doc]) {
+    grid-template-columns: 17rem minmax(0, 1fr) 21rem;
+  }
+  body:has(#order[doc]) > #menu-pane {
+    grid-column: 3;
+  }
+  body:has(a-member[data-me="1"][data-front="1"][data-kitchen="1"]):not(:has(#order[doc])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body:has(a-member[data-me="1"][data-front="1"][data-kitchen="1"]):not(:has(#order[doc])) > nav {
+    display: contents;
+  }
 }
 
-nav form {
+/* an order among the orders: how it stands under whose it is, and what it comes to at its end */
+an-order::part(row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.5rem;
+}
+an-order::part(total) {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+an-order::part(stands) {
+  grid-column: 1 / -1;
+}
+/* what the kitchen has put up is waiting for somebody to take it */
+an-order[data-status="up"]::part(stands),
+the-order[data-status="up"]::part(status),
+a-ticket[data-status="up"]::part(status) {
+  opacity: 1;
+  font-weight: 600;
+  color: light-dark(#0f6e56, #5dcaa5);
+}
+
+/* the open order: whose it is and what it comes to, how it stands, and what is done with it */
+#order > the-order {
+  order: -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  padding-block: 0 0.75rem;
+}
+the-order::part(total) {
+  font-variant-numeric: tabular-nums;
+}
+the-order::part(status) {
+  grid-column: 1 / -1;
+  color: var(--blue);
+  font-weight: 600;
+}
+the-order[data-status="void"]::part(status) {
+  color: light-dark(#b3261e, #ff8a80);
+}
+the-order[data-path]::part(actions) {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
-  margin-block-start: 0.5rem;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
 }
-nav form input[type="text"],
-nav form input:not([type]),
-nav form input[type="number"],
-#new-link {
-  font: inherit;
-  font-size: 0.95rem;
-  box-sizing: border-box;
-  min-block-size: var(--target);
-  padding: 0.35rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: none;
-  color: inherit;
-}
-#new-order {
-  flex: 1 1 9rem;
-  min-inline-size: 0;
-}
-#dish-name,
-#new-member {
-  flex: 1 0 100%;
-  min-inline-size: 0;
-}
-#dish-price,
-#dish-count {
-  flex: 1 1 4.5rem;
-  min-inline-size: 4rem;
-}
-#add-dish button,
-#invite button {
-  margin-inline-start: auto;
-}
-#new-link {
-  inline-size: 100%;
-  margin-block-start: 0.5rem;
-}
-nav form label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-block-size: var(--target);
-  padding-inline: 0.15rem;
-  font-size: 0.85rem;
-}
-/* a button: its words in a border; an order's and a ticket's next step is its main action, filled (page.css) */
-nav form button,
-the-order::part(action),
-the-order::part(link),
-the-order::part(qr),
-the-order::part(void),
-a-ticket::part(action) {
-  font: inherit;
-  font-size: 0.85rem;
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
-  min-block-size: var(--target);
-  padding: 0.25rem 0.65rem;
-  cursor: pointer;
-}
-nav form button,
-the-order::part(link),
 the-order::part(qr),
 the-order::part(void) {
-  color: inherit;
-  background: none;
-  border-color: var(--line);
+  min-inline-size: 0;
+}
+the-order::part(void) {
+  margin-inline-start: auto;
+}
+/* what is done next, an order's and a ticket's: in the blue (page.css) */
+the-order::part(action),
+a-ticket::part(action) {
+  flex: none;
+  min-block-size: 44px;
+  padding-inline: 1.25rem;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 the-order::part(action):focus-visible,
-the-order::part(link):focus-visible,
-the-order::part(qr):focus-visible,
-the-order::part(void):focus-visible,
-a-ticket::part(action):focus-visible,
-a-dish::part(price):focus-visible {
+a-ticket::part(action):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -137,306 +142,329 @@ the-order::part(qr-code) {
   border-radius: 0.5rem;
   overflow: hidden;
   border: 1px solid var(--line);
+  line-height: 0;
+}
+/* what an order with nothing on it yet is waiting for */
+#first {
+  display: none;
+  margin: 0;
+  padding: 0.6rem var(--in);
+  border-block-start: 1px solid var(--line);
+  opacity: 0.7;
+}
+#order:has(> the-order[data-status="open"]):not(:has(> an-order-line)) + #first {
+  display: block;
 }
 
-/* Menu dishes */
-@media (hover: hover) {
-  a-dish:hover {
-    background: var(--hover);
-  }
-}
-a-dish {
-  flex-wrap: wrap;
-  gap: 0.3rem;
-}
-a-dish::part(words) {
-  cursor: pointer;
-  flex: 1 1 6.5rem;
-  min-inline-size: 0;
-}
-a-dish::part(name) {
-  flex: 1 1 7rem;
-  min-inline-size: 4rem;
-}
-body:not(:has(the-order[data-status="open"], the-order[data-status="in"])) a-dish::part(words) {
-  cursor: default;
-}
-a-dish::part(price) {
-  font: inherit;
-  font-size: 0.85rem;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 0.25rem;
-  padding: 0.15rem 0.25rem;
-  min-block-size: var(--target);
-  opacity: 0.75;
-  cursor: pointer;
-}
-a-dish::part(count),
-a-dish::part(pence) {
-  font: inherit;
-  font-size: 0.95rem;
-  color: inherit;
-  background: none;
-  border: 1px solid var(--line);
-  border-radius: 0.35rem;
-  box-sizing: border-box;
-  inline-size: 3.8rem;
-  min-block-size: var(--target);
-  padding: 0.15rem 0.35rem;
-  text-align: right;
-}
-a-dish[data-count="0"]::part(words) {
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-a-dish::part(eighty-six) {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: light-dark(#b3261e, #ff8a80);
-  white-space: nowrap;
-}
-/* Orders list */
-an-order::part(status) {
-  font-weight: 400;
-  font-size: 0.8rem;
-  opacity: 0.75;
-}
-an-order::part(whose) {
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-
-/* The open order (staff and customer) */
-the-order {
-  order: -1;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
-  border-bottom: 1px solid var(--line);
+/* a dish on it: how many, and what they come to, each under the one above */
+#order > an-order-line {
+  border-block-start: 1px solid var(--line);
   border-radius: 0;
-  padding-bottom: 0.75rem;
 }
-the-order::part(head),
-the-order[data-path]::part(actions) {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem 0.6rem;
-  flex-wrap: wrap;
+an-order-line::part(words) {
+  flex: 1;
 }
-the-order::part(title),
-the-order::part(name) {
-  font-size: 1.15rem;
-  font-weight: 600;
-  flex: 1 1 5.5rem;
-  min-inline-size: 0;
+an-order-line::part(step) {
+  flex: none;
+  display: grid;
+  grid-template-columns: 2.25rem 2ch 2.25rem;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: clip;
 }
-the-order::part(status) {
-  font-size: 0.9rem;
-  font-weight: 600;
+an-order-line::part(less),
+an-order-line::part(more) {
+  min-block-size: 2.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--blue);
-  white-space: nowrap;
+  font: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
 }
-the-order[data-status="up"]::part(status) {
-  color: light-dark(#0f6e56, #5dcaa5);
-}
-the-order[data-status="void"]::part(status) {
-  color: light-dark(#b3261e, #ff8a80);
-}
-the-order::part(total) {
-  font-weight: 600;
-  white-space: nowrap;
-}
-the-order::part(void) {
-  margin-inline-start: auto;
-}
-
-/* Order lines */
-an-order-line {
-  flex-wrap: wrap;
-  gap: 0.25rem 0.4rem;
+an-order-line::part(less):focus-visible,
+an-order-line::part(more):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -4px;
+  border-radius: 999px;
 }
 an-order-line::part(qty) {
-  min-inline-size: 1.5rem;
+  font-weight: 600;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 an-order-line::part(subtotal) {
-  min-inline-size: 3.5rem;
-  text-align: right;
-  font-size: 0.9rem;
-  white-space: nowrap;
+  min-inline-size: 3.6rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
-catboat-doc[doc="order"] an-order-line::part(does),
-catboat-doc:not(:has(the-order[data-status="open"], the-order[data-status="in"])) an-order-line::part(does) {
-  display: none;
+/* fired, or the customer's to read: how many of each, before its name */
+#order:not(:has(> the-order[data-path]:is([data-status="open"], [data-status="in"]))) > an-order-line {
+  &::part(step) {
+    order: -1;
+    display: block;
+    border: 0;
+  }
+  &::part(qty)::after {
+    content: " ×";
+  }
+  &::part(less),
+  &::part(more),
+  &::part(drop) {
+    display: none;
+  }
 }
-/* Kitchen tickets */
-a-ticket {
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
+
+/* the kitchen: a ticket is a card, its dishes under it */
+#kitchen > a-ticket {
+  margin-block-start: 0.75rem;
+  padding: 0.6rem 0.6rem 0.4rem 0.9rem;
+  border-radius: 14px 14px 0 0;
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+}
+#kitchen > a-ticket:first-child {
+  margin-block-start: 0.25rem;
+}
+a-ticket::part(words) {
   font-weight: 600;
 }
-a-ticket::part(status) {
-  font-weight: 400;
-  font-size: 0.85rem;
-  opacity: 0.75;
-  white-space: nowrap;
+/* the blue is the open order's, while there is one */
+body:has(#order[doc]) a-ticket::part(action) {
+  background: Canvas;
+  color: var(--blue);
 }
-a-ticket::part(action) {
-  margin-inline-start: auto;
+#kitchen > a-ticket-line {
+  min-block-size: 0;
+  padding: 0.2rem 0.9rem;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
 }
-a-ticket-line {
-  align-items: baseline;
-  padding: 0.15rem 0.5rem 0.15rem 1.25rem;
+#kitchen > a-ticket-line:is(:last-child, :has(+ a-ticket)) {
+  padding-block-end: 0.8rem;
+  border-radius: 0 0 14px 14px;
 }
 a-ticket-line::part(qty) {
   flex: none;
+  min-inline-size: 2ch;
   font-weight: 600;
-  min-inline-size: 2rem;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Members */
-a-member::part(words),
-a-member::part(name) {
-  flex: 1 1 3.5rem;
+/* the menu: a dish's name, and under it its price and how many are left, each changed where it stands */
+#menu > a-dish {
+  display: grid;
+  grid-template-columns: minmax(3.4rem, auto) auto minmax(0, 1fr) auto auto;
+  gap: 0 0.5rem;
+  padding-block: 0.25rem 0.5rem;
 }
-
-/* Narrow viewports: the café's wider sidebar stacks sooner than lists'. */
-@media (pointer: coarse) {
-  /* a tick box is small: its words are the thing to tap */
-  nav form label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    min-block-size: var(--target);
-    padding-inline: 0.35rem;
-  }
-  nav form button,
-  the-order::part(action),
-  the-order::part(link),
-  the-order::part(void),
-  a-ticket::part(action) {
-    font-size: 0.95rem;
-    padding: 0.45rem 0.85rem;
-  }
-  a-dish::part(words) {
-    min-block-size: var(--target);
-  }
-  a-dish::part(count),
-  a-dish::part(pence) {
-    inline-size: 4.2rem;
-  }
+a-dish::part(words),
+a-dish::part(name) {
+  grid-column: 1 / span 3;
+  justify-self: start;
+  font-weight: 600;
 }
-
-/* Wide: the places at the left; at the right the open order, and the kitchen under it. */
-body:not([data-route="guest-order"]) > nav {
-  grid-row: 1 / span 2;
+a-dish::part(price),
+a-dish::part(pence),
+a-dish::part(count) {
+  box-sizing: border-box;
+  min-block-size: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
 }
-body:not([data-route="guest-order"]) > main,
-#kitchen-pane {
-  grid-column: 2;
-  min-inline-size: 0;
+a-dish::part(price) {
+  grid-area: 2 / 1;
+  text-align: start;
+  cursor: pointer;
 }
-/* Narrow (the shared width): one thing at a time. */
-@media (max-width: 42rem) {
-  body:not([data-route="guest-order"]) > nav {
-    grid-row: auto;
-  }
-  body:not([data-route="guest-order"]) > main,
-  #kitchen-pane {
-    grid-column: auto;
-  }
-  /* a dish keeps to one row: its name gives way, and its fields are no wider than their numbers */
-  a-dish {
-    flex-wrap: nowrap;
-  }
-  a-dish::part(words),
-  a-dish::part(name) {
-    flex: 1 1 0;
-    min-inline-size: 0;
-  }
-  a-dish::part(count),
-  a-dish::part(pence) {
-    inline-size: 3.4rem;
-  }
-  /* who only cooks sees the tickets first */
-  body:not(:has(a-member[data-me="1"][data-front="1"])) #kitchen-pane {
-    order: -1;
-  }
-  /* an order open: the order, and beneath it the menu, each dish a button to tap. The rest steps aside. */
-  body:has(main catboat-doc[doc]:not([doc=""])) > #kitchen-pane,
-  body:has(main catboat-doc[doc]:not([doc=""])) > nav > section:not(#menu-pane),
-  body:has(main catboat-doc[doc]:not([doc=""])) #add-dish {
+a-dish::part(pence) {
+  grid-area: 2 / 1;
+  inline-size: 4rem;
+}
+a-dish::part(count) {
+  grid-area: 2 / 2;
+  inline-size: 3.25rem;
+  text-align: center;
+}
+a-dish::part(pence),
+a-dish::part(count) {
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+}
+a-dish::part(left) {
+  grid-area: 2 / 3;
+  align-self: center;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+a-dish[data-count="0"]::part(left) {
+  opacity: 1;
+  font-weight: 600;
+  color: light-dark(#b3261e, #ff8a80);
+}
+a-dish::part(price):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+/* what is new to it: its name has a line, and its two figures share the next with the button */
+#add-dish #dish-name {
+  flex: 1 0 100%;
+}
+#add-dish :is(#dish-price, #dish-count) {
+  flex: 1 1 5rem;
+}
+/* While an order takes dishes, each dish is a button, the whole of it, that puts one on */
+body:has(the-order:is([data-status="open"], [data-status="in"])) {
+  #add-dish {
     display: none;
   }
-  body:not([data-route="guest-order"]):has(main catboat-doc[doc]:not([doc=""])) > nav {
-    display: block;
-  }
-  body:not([data-route="guest-order"]) > main:has(catboat-doc[doc]:not([doc=""])) {
-    order: -1;
-    min-block-size: 0;
-  }
-  body:has(main catboat-doc[doc]:not([doc=""])) #menu {
+  #menu {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
     gap: 0.5rem;
   }
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--line);
-    border-radius: 0.6rem;
-  }
-  /* a tile is its name, and beneath it its price (and that it's 86'd) */
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words),
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(price),
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(eighty-six) {
-    flex: none;
-    min-block-size: 0;
-    padding: 0;
-    margin: 0;
-    text-align: start;
-  }
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words) {
-    min-block-size: 1.8rem;
-  }
-  /* the whole tile is the button */
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish {
+  #menu > a-dish {
     position: relative;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-content: space-between;
+    gap: 0.35rem 0.25rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
   }
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(words)::after {
+  a-dish::part(words) {
+    grid-column: 1 / -1;
+    cursor: pointer;
+  }
+  a-dish::part(words)::after {
     content: "";
     position: absolute;
     inset: 0;
+    border-radius: 14px;
   }
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(count),
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(rename),
-  body:has(main catboat-doc[doc]:not([doc=""])) a-dish::part(drop) {
+  a-dish::part(count) {
+    inline-size: auto;
+    field-sizing: content;
+    border: 0;
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+  a-dish::part(rename),
+  a-dish::part(drop),
+  a-dish[data-count="0"]::part(count) {
     display: none;
   }
-  /* the order's next step (Ring in, Run, Take money) keeps to the foot of the screen, under the thumb, and the
-     line of words goes to the head, clear of it (todo 31) */
+  a-dish[data-count="0"]::part(words),
+  a-dish[data-count="0"]::part(price) {
+    opacity: 0.5;
+  }
+  @media (hover: hover) {
+    #menu > a-dish:hover {
+      background: var(--hover);
+    }
+  }
+  #menu > a-dish:active {
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+  }
+}
+
+/* who's in: somebody is invited with what they do here, so the café has its own place for it */
+the-members::part(invite-row) {
+  display: none;
+}
+#invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block-start: 0.75rem;
+}
+#invite #new-member {
+  flex: 1 0 100%;
+  padding: 0.45rem 0.65rem;
+  background: none;
+  font-size: 1rem;
+}
+#invite label {
+  accent-color: var(--blue);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 2.25rem;
+}
+#invite button {
+  min-block-size: 2.25rem;
+  margin-inline-start: auto;
+  padding-inline: 1.1rem;
+  border-radius: 999px;
+}
+
+/* the customer's own page: how their order stands, large */
+#order[doc="order"] > the-order {
+  grid-template-columns: 1fr;
+  margin-block-end: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+}
+#order[doc="order"] > the-order::part(title),
+#order[doc="order"] > the-order::part(total) {
+  font-size: 1rem;
+  font-weight: 400;
+}
+#order[doc="order"] > the-order::part(status) {
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+#order[doc="order"] > the-order::part(total) {
+  order: 1;
+}
+#order[doc="order"] > the-order + an-order-line {
+  border-block-start: 0;
+}
+
+@media (pointer: coarse) {
+  an-order-line::part(step) {
+    grid-template-columns: 44px 2ch 44px;
+  }
+  an-order-line::part(less),
+  an-order-line::part(more),
+  a-dish::part(price),
+  a-dish::part(pence),
+  a-dish::part(count) {
+    min-block-size: 44px;
+  }
+}
+/* A phone: one thing at a time. An order open has the page, and beneath it the menu while it takes dishes. */
+@media (max-width: 42rem) {
+  body:has(> nav) {
+    row-gap: 2rem;
+  }
+  #order-pane {
+    min-block-size: 0;
+  }
+  body:has(#order[doc]):not(:has(the-order:is([data-status="open"], [data-status="in"]))) > #menu-pane {
+    display: none;
+  }
+  /* what is done next keeps to the foot of the screen, under the thumb (todo 31) */
   body:has(the-order[data-path]:is([data-status="open"], [data-status="up"], [data-status="run"])) {
     padding-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px));
-  }
-  body:has(the-order[data-path]:is([data-status="open"], [data-status="up"], [data-status="run"])) #no {
-    top: calc(0.75rem + env(safe-area-inset-top, 0px));
-    bottom: auto;
   }
   the-order[data-path]::part(action) {
     position: fixed;
     z-index: 5;
-    inset-inline: 0.75rem;
+    inset-inline: 1rem;
     bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
     min-block-size: 3rem;
-    font-size: 1rem;
     /* nothing shows beneath it or beside it as the page passes under */
-    box-shadow: 0 0.75rem 0 0.75rem Canvas;
+    box-shadow: 0 0.75rem 0 1rem Canvas;
   }
 }

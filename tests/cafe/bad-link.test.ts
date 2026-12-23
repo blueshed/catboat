@@ -11,7 +11,7 @@ beforeAll(async () => {
   browser.link = "foo";
   enter(`http://localhost:${server.port}/order?link=not-a-valid-link`);
   const html = await Bun.file(new URL("../../examples/cafe/order.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<main>"), html.indexOf("<script"));
+  document.body.innerHTML = html.slice(html.indexOf("<main"), html.indexOf("<script"));
   await import("../../examples/cafe/order.ts");
 });
 afterAll(async () => {

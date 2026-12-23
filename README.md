@@ -60,34 +60,12 @@ assemblies, each a migration, web components and a description of the change for
   on each other"_). Each assembly it writes appears in the **Assemblies** menu at the top right — click
   **Preview** to preview against a copy of your data, then **Approve** to push it live to everyone.
 
-- **Without an MCP client (built-in demo scripts):**
-  Run these three scripts one by one (clicking **Approve** in the browser after each) to watch an empty
-  store grow into shared lists, grouped grocery aisles, and a multiplayer task-dependency board:
+- **Without one:** three scripts write an app in for you, a step at a time. Run each, and click **Approve** before the next:
+
   ```bash
-  bun run blank:lists <door>    # shared lists & items
-  bun run blank:aisles <door>   # group items into aisles
-  bun run blank:tasks <door>    # visual task-dependency wall (run & edit modes)
-  bun run blank:in <door> examples/assemblies/clock   # a Swiss railway clock at /clock, no SQL
-  bun run blank:in <door> examples/assemblies/desktop # a note desktop at /, exporting register()
-  bun run blank:in <door> examples/assemblies/words   # hot-appends "Count words" onto it without reloading
-  ```
-  Or, into a fresh blank page, a whole multi-route app in one assembly: Northwind's orders, customers,
-  products and suppliers, with its 830 orders and a page for each customer, or Japan's travel card decks,
-  day timeline and live map:
-  ```bash
-  bun run blank:northwind <door>
-  bun run blank:japan <door>
-  ```
-  Or any of eight patterns, each its own page beside the rest (`/chat`, `/inbox`…): chat, inbox, poll, board,
-  bookings, reminders, search, and a dungeon an agent is the master of:
-  ```bash
-  bun run blank:pattern chat <door>
-  bun run blank:dungeon <door>   # /dungeon: each person a hero, an agent its master
-  ```
-  A store's code, taken out to files, and written into another as one assembly:
-  ```bash
-  bun run blank:out <store> <folder>
-  bun run blank:in <door> <folder>
+  bun run blank:lists <door>    # shared lists
+  bun run blank:aisles <door>   # their items in aisles
+  bun run blank:tasks <door>    # and tasks whose steps wait on each other
   ```
 
 ---
@@ -111,8 +89,8 @@ assemblies, each a migration, web components and a description of the change for
   applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
-- **Each member's compute.** On SQLite, with `app(..., { compute: true })`, each member keeps cells beside the app's docs:
-  values, and formulas over other cells, kept up as they change and shared with other members if they choose. A
+- **Each member's compute.** With `app(..., { compute: true })`, each member keeps cells beside the app's docs: values,
+  and formulas over other cells, kept up as they change and shared with other members if they choose. A
   formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc, or what a
   service such as Claude answers to a question a cell holds), with a key the member gave at their own page, sent to its
   own host alone. A value whose source fails says so, wherever it is worked out into. A cell may hold code, whose
@@ -151,30 +129,19 @@ things, connection states, and the sandboxed preview frame.
 
 ## Examples
 
-Apps built in code, each a SQL file, a server and its page:
+Six, each showing something the others don't. Between them they are the two loops, people using an app and people changing
+it, with their agents in both.
 
-| Example                         | Command             | Port | What it demonstrates                                                                                                                                                     |
-| ------------------------------- | ------------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [lists](examples/lists)         | `bun run dev`       | 3430 | Shared lists, member invites, and file/image attachments                                                                                                                 |
-| [the café](examples/cafe)       | `bun run cafe`      | 3450 | Staff roles (front of house, kitchen), live guest order links, and public named file downloads (`brochure`); [one-click on Nibrun](https://nibrun.com/apps/catboat-cafe) |
-| [Northwind](examples/northwind) | `bun run northwind` | 3460 | A page of routes, a list and the thing opened beside it; each customer their own page                                                                                    |
-| [Japan](examples/japan)         | `bun run japan`     | 3470 | Travel card decks switching live between Deck, Timeline and Map views, with QR pocket links                                                                              |
-| [Calendar](examples/calendar)   | `bun run calendar`  | 3480 | Private/shared calendars, per-tab windows, multi-day spans, drag/resize, and keyset paging                                                                               |
+| Example                                        | What it shows                                                                                                                                                                             | Start it                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **[Lists](examples/lists)**                    | **People share something live.** What one writes the others see at once; with pictures, undo, and a link for each one's agent                                                             | `bun run dev`                                                   |
+| **[The café](examples/cafe)**                  | **Each sees their own part.** Front of house, the kitchen, and a customer who follows their order by its link, with no account ([try it on Nibrun](https://nibrun.com/apps/catboat-cafe)) | `bun run cafe`                                                  |
+| **[Northwind](examples/northwind)**            | **A whole business.** 830 orders and all they lead to; you see those taken by you, or by anyone below you, and a customer sees their own                                                  | `bun run northwind`                                             |
+| **[Blank](examples/blank)**                    | **An app grows while it is used.** An agent writes the next piece, you preview it on a copy of your data, and it is live when you approve it                                              | `bun run blank`                                                 |
+| **[The harbour](examples/assemblies/harbour)** | **It works things out from what is so now.** The wind at Cowes, who is aboard, and the most wind each will sail in make one answer: do we sail?                                           | in Blank: `bun run blank:in <door> examples/assemblies/harbour` |
+| **[The dungeon](examples/assemblies/dungeon)** | **People and an AI agent at one table.** Each person is a hero who sees as far as their light; the agent is the master, moves the monsters and tells the tale                             | in Blank: `bun run blank:dungeon <door>`                        |
 
-The five static examples share `examples/examples.css` (over `catboat/page.css`); copy it beside an example if you lift
-one out of the repo.
-
-Apps grown in [blank](examples/blank) (`bun run blank`, port 3433), an assembly at a time through its door, from
-[`examples/assemblies`](examples/assemblies):
-
-| Assembly                               | Command                               | What it demonstrates                                                                  |
-| -------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
-| [dungeon](examples/assemblies/dungeon) | `bun run blank:dungeon <door>`        | People and an AI agent at one table: each person a hero, the agent the dungeon master |
-| lists, aisles and tasks                | `bun run blank:lists <door>`…         | An empty app grown into lists, aisles, and a task wall whose steps wait on each other |
-| Northwind and Japan                    | `bun run blank:northwind <door>`…     | A whole multi-route app in one assembly                                               |
-| chat, inbox, poll, board, bookings…    | `bun run blank:pattern <name> <door>` | Common app patterns, each a page at its own path                                      |
-
-In local development, every example signs in as the first member at `/in/foo`.
+In local development you are the first member, at `/in/foo`. [More to look at](examples/README.md).
 
 ---
 

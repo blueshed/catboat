@@ -1,33 +1,28 @@
-/* polls: a choice's bar under its words, mine in blue */
-a-poll::part(votes),
-the-poll::part(votes),
-a-choice::part(votes) {
-  font-weight: 400;
-  opacity: 0.6;
-  font-size: 0.85rem;
-}
+/* polls: how many voted under the question; a choice's bar under its words, mine in blue */
 a-poll:not([data-mine="1"])::part(drop) {
   display: none;
 }
-the-poll {
+#poll the-poll {
   flex-direction: column;
-  align-items: start !important;
-}
-the-poll::part(words) {
-  margin: 0;
-  font-size: 1.25rem;
+  align-items: start;
+  gap: 0;
 }
 a-choice::part(toggle) {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.35rem;
+  padding-block: 0.4rem;
 }
 a-choice::part(bar) {
   display: block;
-  block-size: 0.35rem;
+  block-size: 0.4rem;
   border-radius: 0.2rem;
   background: color-mix(in srgb, currentColor 25%, transparent);
   transition: inline-size 0.3s;
+}
+a-choice::part(votes) {
+  min-inline-size: 2ch;
+  text-align: end;
 }
 a-choice[data-mine="1"]::part(text) {
   font-weight: 600;

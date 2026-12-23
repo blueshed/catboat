@@ -4,6 +4,7 @@ import { plain } from "catboat/seal";
 
 import customerPage from "./customer.html";
 import data from "./data.sql" with { type: "text" };
+import dates from "./dates.sql" with { type: "text" };
 import page from "./index.html";
 import words from "./northwind.md" with { type: "text" };
 import sql from "./northwind.sql" with { type: "text" };
@@ -29,6 +30,7 @@ export function northwind(
     db.run(`update member set name = (select first || ' ' || last from employee where reports_to is null)
       where id = 1 and name = 'Root'`);
   });
+  step("northwind dates", () => db.run(dates));
 
   const server = Bun.serve({
     port,

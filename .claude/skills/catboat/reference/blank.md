@@ -31,8 +31,8 @@ Bun.serve({ routes: { …, ...s.routes, ...tries }, websocket: s.websocket });
 
 Call `a.serve` before `Bun.serve`, because it adds to the websocket's handlers, and Bun takes them at the start.
 
-Blank serves compute (`app(db, a.sql, { …, compute: { yields: true } })`). It doesn't on PostgreSQL, nor for an app with
-a doc of its own that compute says too (`cells`), which starts without it and logs why. Where it has none, an agent is told
+Blank serves compute (`app(db, a.sql, { …, compute: { yields: true } })`), but not for an app with a doc of its own that
+compute says too (`cells`), which starts without it and logs why. Where it has none, an agent is told
 so in `read_instructions` (`assemblies.told`), and an assembly's `.needs.json`, or a web component of its that imports
 `catboat/the-cell` or another that shows compute, is refused. Each member's Compute, Credentials and Needs open from
 the avatar's panel, and their cells, credentials and needs are docs, at the page and its MCP endpoint. An assembly's
@@ -42,7 +42,8 @@ assemblies are kept as files that show it: `examples/assemblies/headcount/`, a t
 heard (a bag), who is aboard (a doc source over its `crew` doc) and the most wind each will sail in (shared cells).
 Each says its cells in a needs file (`harbour.needs.json`), which each member sets up in Needs at the avatar; the page
 says what isn't set up yet, opens Needs, and draws what the cells say. `blank(file, { compute: { timers, net } })`
-runs its sources on a test's clock and net (`tests/blank/harbour.test.ts`).
+runs its sources on a test's clock and net (`tests/blank/harbour.test.ts`). The harbour's SQL is said again for PostgreSQL
+in `harbour/postgres/`.
 
 ## Starting it, and its MCP endpoint
 
@@ -77,9 +78,9 @@ SKILL.md's steps are for an app in this repo. An assembly written through the MC
 
 | Name | What it is |
 | --- | --- |
-| `northwind.migration.sql` | its run-once migration, run when approved before views and triggers: its tables, indexes and seeded rows (`insert or ignore`), so a fix written again finds them there |
+| `northwind.migration.sql` | its run-once migration, run when approved before views and triggers: its tables, indexes and seeded rows (`insert or ignore`), and their dates moved to the last two years, so a fix written again finds them there |
 | `northwind.sql` | its views and triggers, run at every start: a view for each of its docs, their triggers, and the `instructions` doc (`doc_instructions`), what an agent at the MCP endpoint is told: whom it works for, and how Northwind is worked |
-| `northwind.css` | its styles, with `../examples.css` inlined via `exampleCss()` (blank already loads `catboat/page.css`) |
+| `northwind.css` | its styles, with `../examples.css` and `../controls.css` inlined via `exampleCss()` (blank already loads `catboat/page.css`) |
 | `an-order.js`, `fields.js`, `route.js` | its web components, and the scripts they import |
 | `home-page.js` | the page at `/`: its body, without `#no` or a script, rendered inside `<home-page>`, then the page's script run |
 | `customer-page.js` | the page at `/customer`, opened by a guest link in its address |
@@ -99,10 +100,12 @@ Write an assembly with a small script that reads the app's files and calls the M
   a web component that keeps its own time, sending nothing on the socket.
   So are the eight patterns (`examples/assemblies/chat/`, `inbox/`, `poll/`, `board/`, `bookings/`, `reminders/`,
   `search/`, `dungeon/`), each a page at its own path, so any of them stand beside the others: `patterns.ts` adds each one's
-  words (`<name>.md`) to the `instructions` doc, beside those there, and `bun run blank:pattern <name> <url>` writes it.
+  words (`<name>.md`) to the `instructions` doc, beside those there, and to all but the dungeon the look they share
+  (`examples/columns.css`), and `bun run blank:pattern <name> <url>` writes it.
   `bun run blank:out <database> <folder>` takes what is live in a database out to a folder, a file for each name;
-  `bun run blank:in <url> <folder> [says]` writes a folder's `.sql`, `.js` and `.css` in through an MCP endpoint, as
-  one assembly (`examples/assemblies/carry.ts`). So what an agent wrote into one database alone is kept, and goes into
+  `bun run blank:in <url> <folder> [says]` writes a folder's `.sql`, `.js`, `.css` and `.needs.json` in through an MCP
+  endpoint, as one assembly (`examples/assemblies/carry.ts`); a `.sql` in the folder's own `postgres/` goes in place of
+  the one by its name, where the endpoint is a PostgreSQL store's. So what an agent wrote into one database alone is kept, and goes into
   another. A database whose code was made with migrations (aisles, tasks) is refused: each ran once, on the tables as
   they stood.
 - Blank says a refusal itself, in `#no`, until a write goes through; and for a day the last assembly approved,
@@ -136,10 +139,8 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
 });
 ```
 
-- **What it has of Blank**: all but compute, which runs on SQLite alone: its page has no Compute, Credentials or Needs, and
-  a `.needs.json` is refused, as is a web component that imports what shows compute. Assemblies, background `trial_*`
-  schema trials (claimed by one replica at a time and swept if
-  orphaned), Preview iframe + MCP `trial` join, transactional approval + cross-replica `NOTIFY "*"`, versioned `/code/*`,
+- **What it has of Blank**: all of it. Compute (`compute: false` turns it off; one replica at a time runs the members'
+  sources), assemblies, background `trial_*` schema trials (claimed by one replica at a time and swept if orphaned), Preview iframe + MCP `trial` join, transactional approval + cross-replica `NOTIFY "*"`, versioned `/code/*`,
   revert, files (`Bun.s3` / GCS / folder), undo/redo, `AUTH`, and `TRAIL=1` all work on PostgreSQL. Live pages, guest
   `/code/p/:pass/*`, and agent `/file/:name?pass=*` passes are backed by `catboat_pass` and work across replicas without
   sticky sessions. So does a Preview: its page's WebSocket stays with the replica that made its copy, and
@@ -163,12 +164,12 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   1. Keep `BLANK=/data/blank.sqlite` set while taking a clean copy of `blank.sqlite` (and `files/` if moving to S3/R2).
   2. Run `bun run blank:to-postgres blank.sqlite ./pg-export [--files-from ./files] [--schema public]`, with
      `DATABASE_URL` set in its environment (an argument could be read by any program on the machine): it copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), `catboat_account`, `catboat_auth`,
-     `catboat_session`, `catboat_file`, `catboat_trail`, and all app tables + rows + FKs + indexes + sequences; uploads
-     files to `Bun.s3` when `S3_BUCKET` is set (or `--files-to <dir>`); and exports live `*.js`, `*.css`,
+     `catboat_session`, `catboat_file`, `catboat_trail`, each member's cells, sources and credentials (sealed as they are,
+     so `LINK_KEY` stays the same), and all app tables + rows + FKs + indexes + sequences; uploads
+     files to `Bun.s3` when `S3_BUCKET` is set (or `--files-to <dir>`); and exports live `*.js`, `*.css`, `*.needs.json`,
      `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`. An app's whole numbers become
      `bigint`, as wide as SQLite's; a NUL character, which PostgreSQL keeps in no text, is taken out; and a value its
-     column's type can't hold stops the move, which leaves nothing. What it changed or leaves behind, undo steps and compute (cells, credentials
-     and needs files) among it, it says in `warnings` and `MIGRATE.md`.
+     column's type can't hold stops the move, which leaves nothing. What it changed or leaves behind, undo steps among it, it says in `warnings` and `MIGRATE.md`.
   3. Unset `BLANK` (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`, and `S3_*`) so Blank boots on
      PostgreSQL with every existing member and agent link working immediately. A `LINK_KEY` said for the first time here
      seals them as it starts; one the links weren't sealed with stops the start.

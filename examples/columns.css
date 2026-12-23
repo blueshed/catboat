@@ -1,0 +1,268 @@
+/* The look of a page made of columns: a title, rows, a field or two to add one, and what is chiefly done in blue. Lists
+   and the café have it, and so have the patterns written into Blank (`assemblies/patterns.ts` puts it in each one's), so
+   any of them stand beside the others as one app. Words stand in one line down a column: a title's, a row's and a
+   field's are all `--in` from its edge. A page's own stylesheet says the rest. */
+.top,
+.column {
+  --in: 0.65rem;
+}
+nav {
+  --field: 6rem;
+}
+/* a page of one column, in the middle */
+main.column.one {
+  grid-column: 1 / -1;
+  inline-size: min(100%, 36rem);
+  justify-self: center;
+}
+/* with nothing open beside them, the rows have the page, and keep where they start */
+body:not(:has(main catboat-doc[doc]:not([doc=""]))) nav.column {
+  grid-column: 1 / -1;
+  inline-size: min(100%, 36rem);
+}
+:is(.top, .column) > h1 {
+  margin: 0 0 0.75rem;
+  padding-inline: var(--in);
+  font-size: 1.9rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+/* a column's name where it isn't the page's, and the head of what is open beside its list */
+.column > h2,
+.column ::part(head) {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.column > h2 {
+  padding-inline: var(--in);
+}
+/* what is said beside a row's words */
+.column ::part(aside) {
+  font-size: 0.85rem;
+  font-weight: 400;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+/* what is said where there is no row yet */
+.column > .none {
+  margin: 0;
+  padding-inline: var(--in);
+  opacity: 0.7;
+  text-wrap: pretty;
+}
+catboat-doc:is(:not(:empty), :state(out)) + .none {
+  display: none;
+}
+
+/* the rows, each tall enough for a thumb, and a line between one and the next */
+.column > catboat-doc {
+  gap: 0;
+}
+.column > catboat-doc > * {
+  min-block-size: 44px;
+  box-sizing: border-box;
+  padding: 0.4rem var(--in);
+}
+.column > .rows > * {
+  border-radius: 0;
+}
+.column > .rows > * + * {
+  border-block-start: 1px solid var(--line);
+}
+.column > catboat-doc ::part(drop) {
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  margin-inline-end: calc(-0.5 * var(--in));
+}
+/* a row that opens is a link from edge to edge */
+.column > .links > * {
+  padding: 0;
+  gap: 0.25rem;
+}
+.column > .links ::part(row) {
+  align-items: center;
+  margin: 0;
+  min-block-size: 44px;
+  box-sizing: border-box;
+  padding: 0.4rem var(--in);
+}
+.column > .links ::part(words) {
+  font-weight: 600;
+}
+.column > .links ::part(drop) {
+  margin-inline-end: 0;
+}
+
+/* a button that isn't the chief one: its words in a line. A question's own colours win (page.css), where it asks */
+:where(.column) ::part(pill) {
+  flex: none;
+  min-block-size: 32px;
+  min-inline-size: 4.25rem;
+  padding-inline: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.column ::part(pill):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  :where(.column) ::part(pill) {
+    min-block-size: 44px;
+  }
+}
+
+/* a question's answers are buttons of the same shape */
+:is(.top, .column) ::part(keep),
+:is(.top, .column) ::part(sure) {
+  min-block-size: 2.25rem;
+  padding-inline: 1.1rem;
+  border-radius: 999px;
+}
+
+/* what is ticked: a ring, filled in the blue once it is done */
+.column ::part(tick) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 1.35rem;
+  block-size: 1.35rem;
+  border: 1.5px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 50%;
+}
+.column :is([data-done="1"], :state(done))::part(tick) {
+  border-color: transparent;
+  background: var(--blue);
+}
+.column :is([data-done="1"], :state(done))::part(tick)::before {
+  content: "";
+  inline-size: 0.3rem;
+  block-size: 0.6rem;
+  margin-block-start: -0.15rem;
+  border: solid Canvas;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+/* a field or two, and a button */
+.column > form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+:is(body, [data-catboat-page]) .column > form input {
+  flex: 1 1 var(--field, 10rem);
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 0.45rem var(--in);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.column > form button {
+  min-block-size: 44px;
+  padding-inline: 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--blue);
+  color: Canvas;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* the blue is for what is chiefly done here: with a thing open, that is its own */
+.column > form button.second,
+body:has(main catboat-doc[doc]:not([doc=""])) nav form button {
+  border-color: var(--line);
+  background: none;
+  color: inherit;
+  font-weight: 400;
+}
+.column > form :is(input, button):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* on a phone what is written keeps to the foot of the screen, as page.css has it */
+@media (max-width: 42rem) {
+  .column > form {
+    padding-block: 0.5rem;
+  }
+  main.column > form {
+    margin-block-start: auto;
+  }
+}
+
+/* The head of a page of its own: its title, the way back to all of it, and at its end undo and who's in. What is grown in
+   Blank has Blank's own. */
+.top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+}
+.top > h1 {
+  flex: 1;
+  margin: 0;
+}
+.top > h1 > a {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 0.25rem;
+}
+.top > h1 > a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 4px;
+}
+body:has(> .top) {
+  --head: calc(3.75rem + env(safe-area-inset-top, 0px));
+  padding-block-start: calc(var(--head) - 44px - 0.5rem);
+  row-gap: 1rem;
+}
+/* a notice is said beneath it */
+body:has(> .top) #said {
+  top: var(--head);
+}
+/* On a phone with a thing open, the way back is in the title's place, and the two keep in sight as the thing is
+   scrolled */
+@media (max-width: 42rem) {
+  body:has(main catboat-doc[doc]:not([doc=""])) > .top {
+    grid-area: 1 / 1;
+    justify-self: end;
+    position: sticky;
+    inset-block-start: calc(var(--head) - 44px - 0.5rem);
+    z-index: 7;
+  }
+  body:has(main catboat-doc[doc]:not([doc=""])) > .top > h1 {
+    display: none;
+  }
+  .top ~ main {
+    grid-area: 1 / 1;
+  }
+  .top ~ main > .back {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 6;
+    min-block-size: 44px;
+    margin: calc(44px + 0.5rem - var(--head)) -1rem 0;
+    padding: calc(var(--head) - 44px - 0.5rem) 1rem 0.5rem;
+    background: Canvas;
+  }
+  body:has(> .top):has(main catboat-doc[doc]:not([doc=""])) #no {
+    top: var(--head);
+    bottom: auto;
+  }
+}

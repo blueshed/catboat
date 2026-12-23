@@ -1,5 +1,5 @@
 // The patterns the bench measures (`run.ts`): each the smallest catboat app of one kind of doc an app is likely to
-// have (docs/12/firebase.md ranks them), as an agent might write it, with its store for so many people, who has
+// have, as an agent might write it, with its store for so many people, who has
 // what open, and the writes a person makes. Not an example: nobody runs these but the bench.
 import type { Database } from "bun:sqlite";
 

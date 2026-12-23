@@ -146,7 +146,9 @@ begin
             '[]'::jsonb
           ),
           'version',
-          (select coalesce(max(version), 0) from catboat_assembly)
+          (select coalesce(max(version), 0) from catboat_assembly),
+          'approved',
+          (select approved from catboat_assembly where version is not null order by version desc limit 1)
         ),
         '3'::text
       from (select who::text as who from asks union select who::text as who from link) w

@@ -1,0 +1,46 @@
+/* the desktop, at /: the note across the page, its commands in a bar under it, and beside them what the last answered */
+body > home-page[data-catboat-page] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+home-page > textarea {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 12rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+home-page > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+home-page > div > button {
+  min-block-size: 44px;
+  padding-inline: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+home-page > textarea:focus-visible,
+home-page > div > button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+home-page > output {
+  font-size: 1.35rem;
+  font-weight: 700;
+}

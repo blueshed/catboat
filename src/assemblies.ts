@@ -50,7 +50,7 @@ import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
-import { clash, examples, needed, type Needs } from "./needs.ts";
+import { examples, heldNeeds, toSetUp } from "./needs.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
@@ -107,7 +107,10 @@ const WAS = `create table if not exists view_draft (id integer primary key, says
     code text not null default '', primary key (draft, name));
   create table if not exists view_live (name primary key, draft integer not null references view_draft);`;
 
-const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
+/** A web component's name, as its address says it. */
+export const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
+/** The app's version, as a web component's address says it: its number, and when it was approved (`src/code.ts`). */
+export const VERSION = /^\d+(-\d+)?$/;
 const TRY = new URL("./try.ts", import.meta.url).href;
 
 /** Run a trial (JS validation + SQL migrations/views/health, or a draft's scripts alone) in a separate stripped-env OS
@@ -274,40 +277,21 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   async function tested(on: Database, remake: Remake, assembly: Who): Promise<Outcome> {
     // what it needs of each member's compute is said as their own writes would be held to it, before anything is run; and
     // held to what the assemblies that stay live beside it need by the same names
-    const read = (code: string) => {
-      try {
-        return needed(code);
-      } catch {
-        return undefined; // live since before it was held to this: it is no reason to refuse another
-      }
-    };
-    const beside: { name: string; needs: Needs | undefined }[] = on
-      .query<{ name: string; code: string }, [Who]>(
-        `select l.name, c.code from catboat_assembly_live l
-         join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-         where l.name glob '*.needs.json' and json_valid(c.code)
-           and l.name not in (select name from catboat_assembly_code where assembly = ?)`,
-      )
-      .all(assembly)
-      .map(({ name, code }) => ({ name, needs: read(code) }));
-    for (const { name, code } of on
-      .query<{ name: string; code: string }, [Who]>(
-        `select name, code from catboat_assembly_code where assembly = ? and name glob '*.needs.json' and code <> ''`,
-      )
-      .all(assembly))
-      try {
-        const needs = needed(code);
-        for (const other of beside) {
-          const both = other.needs && clash(needs, other.needs);
-          if (both)
-            throw new Error(
-              `${both}: ${other.name} needs it to be something else, and a member's cells are named once for every app: name yours otherwise`,
-            );
-        }
-        beside.push({ name, needs });
-      } catch (e) {
-        return { words: `It fails on a copy of the store: ${name}: ${(e as Error).message}`, fails: 1 };
-      }
+    const files = (q: string) => on.query<{ name: string; code: string }, [Who]>(q).all(assembly);
+    try {
+      heldNeeds(
+        files(
+          `select name, code from catboat_assembly_code where assembly = ? and name glob '*.needs.json' and code <> ''`,
+        ),
+        files(
+          `select l.name, c.code from catboat_assembly_live l
+           join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+           where l.name glob '*.needs.json' and l.name not in (select name from catboat_assembly_code where assembly = ?)`,
+        ),
+      );
+    } catch (e) {
+      return { words: `It fails on a copy of the store: ${(e as Error).message}`, fails: 1 };
+    }
     const it = copy(on, remake);
     try {
       // valid SQL comment placeholder so `remake.parts()` passes `remade()` while allowing exact replacement in child
@@ -578,16 +562,16 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
           return { t: active.t, refuses: trialRefuses };
         }
       };
-      /** What the assembly needs of the member previewing it set up on their copy, as they would in Needs, so the page is
-       * seen working; one that can't be (a credential, or one refused) is left as it is, to be said there. */
+      /** What the assembly needs of the member previewing it set up on their copy; one that can't be (a credential, or one
+       * refused) is left as it is, to be said in Needs. */
       const setUp = (t: Catboat, on: Database, me: Who, assembly: Who) => {
-        for (const { key } of on
-          .query<{ key: string }, [Who, Who]>(
-            `select key from doc_needs where who = ? and doc = 'needs' and not fields ->> 'met' and not fields ->> 'optional'
-               and fields ->> 'what' <> 'credential'
-               and fields ->> 'file' in (select name from catboat_assembly_code where assembly = ?) order by sort`,
-          )
-          .all(me, assembly))
+        const files = on
+          .query<{ name: string }, [Who]>(`select name from catboat_assembly_code where assembly = ?`)
+          .all(assembly);
+        for (const key of toSetUp(
+          t.read(me, "needs"),
+          files.map((f) => f.name),
+        ))
           try {
             t.write(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } });
           } catch {
@@ -724,8 +708,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         });
 
       const liveModule = (versionStr: string, name: string) => {
-        if (!JS_NAME.test(name) || !/^\d+$/.test(versionStr)) return new Response("not found", { status: 404 });
-        const version = Number(versionStr);
+        if (!JS_NAME.test(name) || !VERSION.test(versionStr)) return new Response("not found", { status: 404 });
+        const version = Number.parseInt(versionStr, 10);
         // Reject future/nonexistent app versions so unapproved versions are never cached (review 056, finding 1)
         const maxVersion = cur()
           .query<{ v: number }, []>(
@@ -860,7 +844,9 @@ What is said above of compute isn't so in this app: there are no \`cells\`, \`cr
 Credentials or Needs at the page, and no web component imports \`catboat/the-cell\` or the others that show them; a
 \`.needs.json\` is refused. Keep what a member sets in a table of the app's, and what is worked out from it in a view.`;
 
-/** What an agent is told by an app that has compute, or has none: given to `app` as its `mcp`, which says which. */
-assemblies.told = (compute: boolean): Instructions =>
+/** What an agent is told (`words`) by an app that has compute, or has none. */
+export const told = (words: Exclude<Instructions, string>, compute: boolean): Instructions =>
   compute ? words : { ...words, instructions: `${words.instructions}\n\n${NO_COMPUTE}` };
+/** Given to `app` as its `mcp`, which says whether it has compute. */
+assemblies.told = (compute: boolean) => told(words, compute);
 export { preflightRetainedUpgrade };

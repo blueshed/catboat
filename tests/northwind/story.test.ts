@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 
+import dates from "../../examples/northwind/dates.sql" with { type: "text" };
 import { northwind } from "../../examples/northwind/server.ts";
 
 const stops: (() => unknown)[] = [];
@@ -52,6 +53,62 @@ test("a store is given Northwind's rows once, and its first member is the VP", a
     9, 91, 77, 830, 2155,
   ]);
   expect(read(1, "members")[0]!.fields).toMatchObject({ name: "Andrew Fuller", employee: 2, boss: 1, me: 1 });
+});
+
+test("a new store's orders are the last two years': the newest a week or so ago, two of them late; moved once", () => {
+  const { db } = start();
+  const all = () => db.query("select id, ordered, required, shipped from orders order by id").all();
+  const { newest, days, late } = db
+    .query<{ newest: number; days: number; late: number }, []>(
+      `select julianday('now', 'start of day') - julianday(max(ordered)) newest,
+         julianday(max(ordered)) - julianday(min(ordered)) days,
+         (select count(*) from orders where shipped is null and required < date('now')) late
+       from orders`,
+    )
+    .get()!;
+  expect(newest).toBeGreaterThanOrEqual(7);
+  expect(newest).toBeLessThan(14);
+  expect([days, late]).toEqual([(Date.parse("1998-05-06") - Date.parse("1996-07-04")) / 86_400_000, 2]);
+  // each on its own day of the week: the newest came on a Wednesday
+  expect(db.query("select strftime('%w', max(ordered)) day from orders").get()).toEqual({ day: "3" });
+  // the same again, as an assembly written twice asks it, moves none
+  const before = all();
+  db.run(dates);
+  expect(all()).toEqual(before);
+  // in a store from before, an order as it came is moved, and a day said since is left
+  db.run("update orders set ordered = '1998-05-06', required = '1998-06-03', shipped = '2026-12-11' where id = 11077");
+  db.run(dates);
+  expect(all()).toEqual([...before.slice(0, -1), { ...(before.at(-1) as object), shipped: "2026-12-11" }]);
+});
+
+test("employees: everyone below me, and each sees the very orders it is said they see", () => {
+  const { read, invite } = start();
+  const us = read(1, "employees");
+  expect(us.map((e) => [e.key, e.fields.deep, e.fields.me])).toEqual([
+    [2, 0, 1],
+    [1, 1, 0],
+    [3, 1, 0],
+    [4, 1, 0],
+    [5, 1, 0],
+    [6, 2, 0],
+    [7, 2, 0],
+    [9, 2, 0],
+    [8, 1, 0],
+  ]);
+  const all = read(1, "orders");
+  for (const e of us) {
+    const who = e.key === 2 ? 1 : invite(1, e.fields.name);
+    const theirs = read(who, "orders").map((o) => o.key);
+    expect(all.filter((o) => e.fields.sees.includes(o.fields.employee)).map((o) => o.key)).toEqual(theirs);
+    expect([e.fields.orders, e.fields.own]).toEqual([
+      theirs.length,
+      all.filter((o) => o.fields.employee === e.key).length,
+    ]);
+    // down the tree from them, whom they are at the top of
+    const down = read(who, "employees");
+    expect([down.length, down[0]!.key, down[0]!.fields.deep]).toEqual([e.fields.sees.length, e.key, 0]);
+  }
+  expect(read("customer/VINET", "employees")).toEqual([]);
 });
 
 test("the rule: you see the orders taken by you or by anyone below you", () => {
@@ -241,7 +298,7 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
   expect(products.filter((t) => t.kind === "a-category").length).toBe(8);
   expect(products.filter((t) => t.kind === "a-product").length).toBe(77);
   expect(products[0]!.fields.products.length).toBe(12);
-  expect(products[0]!.fields.mine).toBe(0);
+  expect(products.find((t) => t.key === 11)!.fields).toMatchObject({ stock: 22, reorder: 30, discontinued: 0 });
   expect(read(suyama, "product/11")[0]!.fields).toMatchObject({
     company: "Cooperativa de Quesos 'Las Cabras'",
     mine: 0,
@@ -348,9 +405,10 @@ test("who reports to whom is the VP's, and never to someone below them", () => {
 });
 
 test("sales are read, never written", () => {
-  const { read, write } = start();
+  const { read, write, db } = start();
   const [sum] = read(1, "sales");
-  expect(sum!.fields).toMatchObject({ month: "1998-05" });
+  const newest = db.query<{ month: string }, []>("select max(substr(ordered, 1, 7)) month from orders").get()!;
+  expect(sum!.fields).toMatchObject(newest);
   expect(() => write(1, "sales", "a-sum", sum!.key, { total: 0 })).toThrow("nothing changed");
 });
 

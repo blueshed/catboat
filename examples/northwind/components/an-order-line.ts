@@ -4,8 +4,8 @@ import { link, money } from "./fields.ts";
 
 const display = template(
   `<a part="words"></a><span part="price"></span>` +
-    `<label part="count">×<input part="qty" inputmode="numeric" aria-label="Quantity" /></label>` +
-    `<label part="count"><input part="discount" inputmode="numeric" aria-label="Discount, percent" />% off</label>` +
+    `<label part="count">×<input part="control writes qty" inputmode="numeric" aria-label="Quantity" /></label>` +
+    `<label part="count off"><input part="control writes discount" inputmode="numeric" aria-label="Discount, percent" />% off</label>` +
     `<span part="figure"></span>${drop("Take the line off")}`,
 );
 

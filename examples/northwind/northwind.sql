@@ -24,6 +24,15 @@ with recursive b (boss, employee) as (
 )
 select boss, employee from b;
 
+-- How far down the tree each of us is, and by whom: a path down it, to list everyone beneath whom they report to.
+create view tree (employee, deep, path) as
+with recursive t (employee, deep, path) as (
+  select id, 0, printf('%06d', id) from employee where reports_to is null
+  union all
+  select e.id, t.deep + 1, t.path || printf('/%06d', e.id) from t join employee e on e.reports_to = t.employee
+)
+select employee, deep, path from t;
+
 -- Prevent reporting cycles on direct table updates and multi-row inserts too (todo 154, review 057).
 create trigger employee_no_cycle before update of reports_to on employee when new.reports_to is not null begin
   select raise(abort, 'nobody reports to someone below them')
@@ -65,11 +74,18 @@ create view a_line (ord, product, name, price, qty, discount, subtotal) as
 select l.ord, l.product, p.name, l.price, l.qty, l.discount, (l.price * l.qty * (100 - l.discount) + 50) / 100
 from order_line l join product p on p.id = l.product;
 
--- An order's summary, shared by `orders`, `customer/<id>` and `sales`.
-create view an_order (id, customer, company, employee, taken_by, ordered, shipped, total) as
-select o.id, o.customer, c.name, o.employee, e.first || ' ' || e.last, o.ordered, o.shipped,
+-- An order's summary, shared by its row and `sales`.
+create view an_order (id, customer, company, employee, taken_by, ordered, required, shipped, total) as
+select o.id, o.customer, c.name, o.employee, e.first || ' ' || e.last, o.ordered, o.required, o.shipped,
   coalesce((select sum(subtotal) from a_line where ord = o.id), 0)
 from orders o left join customer c on c.id = o.customer left join employee e on e.id = o.employee;
+
+-- An order as a row: in `orders`, and among its customer's.
+create view an_order_row (id, customer, employee, fields) as
+select id, customer, employee,
+  json_object('customer', customer, 'company', company, 'employee', employee, 'by', taken_by, 'ordered', ordered,
+    'required', required, 'shipped', shipped, 'total', total)
+from an_order;
 
 -- Who reads each order: whoever sees whoever took it (and is one of us), and its customer.
 create view order_reader (who, ord, us) as
@@ -80,17 +96,15 @@ select 'customer/' || o.customer, o.id, 0 from orders o;
 -- A product as a row: in `products`, in its category, and in its supplier's doc.
 create view a_product (id, category, supplier, fields) as
 select id, category, supplier,
-  json_object('name', name, 'per_unit', per_unit, 'price', price, 'stock', stock, 'discontinued', discontinued)
+  json_object('name', name, 'per_unit', per_unit, 'price', price, 'stock', stock, 'reorder', reorder,
+    'discontinued', discontinued)
 from product;
 
 -- Each doc is a view of its own, named by its first word: `orders`, each `order/<id>`, ….
 create view doc_orders (who, doc, kind, key, fields) as
 -- orders: those I may see, newest first
 select * from (
-  select s.who, 'orders', 'an-order', o.id,
-    json_object('customer', o.customer, 'company', o.company, 'by', o.taken_by, 'ordered', o.ordered,
-      'shipped', o.shipped, 'total', o.total)
-  from sees s join an_order o on o.employee = s.employee order by o.id desc
+  select s.who, 'orders', 'an-order', o.id, o.fields from sees s join an_order_row o on o.employee = s.employee order by o.id desc
 );
 
 create view doc_order (who, doc, kind, key, fields) as
@@ -133,23 +147,17 @@ from customer c
 union all
 -- its orders: those I may see; the customer sees all of theirs
 select * from (
-  select s.who, 'customer/' || o.customer, 'an-order', o.id,
-    json_object('customer', o.customer, 'company', o.company, 'by', o.taken_by, 'ordered', o.ordered,
-      'shipped', o.shipped, 'total', o.total)
-  from sees s join an_order o on o.employee = s.employee order by o.id desc
+  select s.who, 'customer/' || o.customer, 'an-order', o.id, o.fields from sees s join an_order_row o on o.employee = s.employee order by o.id desc
 )
 union all
 select * from (
-  select 'customer/' || o.customer, 'customer', 'an-order', o.id,
-    json_object('customer', o.customer, 'company', o.company, 'by', o.taken_by, 'ordered', o.ordered,
-      'shipped', o.shipped, 'total', o.total)
-  from an_order o order by o.id desc
+  select 'customer/' || o.customer, 'customer', 'an-order', o.id, o.fields from an_order_row o order by o.id desc
 );
 
 create view doc_products (who, doc, kind, key, fields) as
 -- products: each category referencing its products, and each product as a row of its own (todo 250)
 select u.who, 'products', 'a-category', c.id,
-  json_object('name', c.name, 'description', c.description, 'mine', u.boss,
+  json_object('name', c.name, 'description', c.description,
     'products', json((select json_group_array(json_object('kind', 'a-product', 'key', p.id))
       from product p where p.category = c.id)))
 from us u join category c
@@ -184,6 +192,19 @@ from us u join supplier s
 union all
 select u.who, 'supplier/' || p.supplier, 'a-product', p.id, p.fields from us u join a_product p
 where p.supplier is not null;
+
+create view doc_employees (who, doc, kind, key, fields) as
+-- employees: each of us whose orders I see, down the tree from me: whose orders they see by the same rule, and how many
+select * from (
+  select s.who, 'employees', 'an-employee', e.id,
+    json_object('name', e.first || ' ' || e.last, 'title', e.title, 'me', e.id = u.employee,
+      'deep', t.deep - (select deep from tree where employee = u.employee),
+      'sees', json((select json_group_array(employee) from below where boss = e.id)),
+      'orders', (select count(*) from below b join orders o on o.employee = b.employee where b.boss = e.id),
+      'own', (select count(*) from orders where employee = e.id))
+  from sees s join us u on u.who = s.who join employee e on e.id = s.employee join tree t on t.employee = e.id
+  order by t.path
+);
 
 create view doc_employee (who, doc, kind, key, fields) as
 -- employee/<id>: read by them and those above them; who reports to whom is the VP's

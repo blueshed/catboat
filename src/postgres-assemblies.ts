@@ -17,7 +17,7 @@ import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
-import { runTrial, served } from "./assemblies.ts";
+import { JS_NAME, runTrial, served, told, VERSION } from "./assemblies.ts";
 import { literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
 import { twice as said } from "./attrs.ts";
 import { browserModules } from "./browser-modules.ts";
@@ -26,7 +26,9 @@ import type { Store } from "./files.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
+import { heldNeeds, toSetUp } from "./needs.ts";
 import { deepEqual } from "./patch.ts";
+import { attachComputePg, computeSqlPg, computeTablesPg, settlePg } from "./postgres-compute.ts";
 import { attachUndoPg, previews, undoOptionsOfPg } from "./postgres-extras.ts";
 import {
   checkIdent,
@@ -56,8 +58,16 @@ import { viewOf } from "./store.ts";
 import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 
-const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
-const BUILTIN_DOCS = new Set(["doc_assemblies", "doc_code", "doc_members", "doc_trail", "doc_undo"]);
+const BUILTIN_DOCS = new Set([
+  "doc_assemblies",
+  "doc_code",
+  "doc_members",
+  "doc_trail",
+  "doc_undo",
+  "doc_cells",
+  "doc_credentials",
+  "doc_needs",
+]);
 const PREVIEW_MINUTES = 24 * 60;
 const PREVIEW_EXPIRED = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.";
 
@@ -312,6 +322,19 @@ async function findTwicePg(tx: TransactionSQL, sql: SQL, schema: string, redact 
   return undefined;
 }
 
+/** A store made before an assembly said what it needs holds its code to names that can't say it: it is held to those that
+ * can. */
+async function namedAnew(tx: TransactionSQL) {
+  const was = "code name must be like lists.sql, an-item.js or lists.css";
+  const held = (await tx`
+    select 1 from pg_constraint where conrelid = 'catboat_assembly_code'::regclass and conname = ${was}
+  `) as unknown[];
+  if (held.length)
+    await tx.unsafe(`alter table catboat_assembly_code drop constraint "${was}",
+      add constraint "code name must be like a.sql, a.js, a.css or a.needs.json"
+        check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|needs\\.json)$')`);
+}
+
 async function applyLivePg(tx: TransactionSQL, assembly: Who) {
   const id = Number(assembly);
   await tx`
@@ -325,7 +348,15 @@ async function applyLivePg(tx: TransactionSQL, assembly: Who) {
   `;
 }
 
-async function remakeInSchema(tx: TransactionSQL, schema: string, appSql: string, liveSchema?: string) {
+/** The app as a trial or a Preview has it: its own SQL, how its links are sealed, and whether it has compute. */
+type App = { appSql: string; secret: string; compute: boolean };
+
+async function remakeInSchema(
+  tx: TransactionSQL,
+  schema: string,
+  { appSql, compute }: Pick<App, "appSql" | "compute">,
+  liveSchema?: string,
+) {
   await tx.unsafe(`set local search_path to ${qi(schema)}`);
   await dropPgViews(tx, schema);
   await tx.unsafe(membersViewsSql);
@@ -334,6 +365,7 @@ async function remakeInSchema(tx: TransactionSQL, schema: string, appSql: string
   if (live.trim()) await tx.unsafe(live);
   await tx.unsafe(assembliesViewsSql);
   await tx.unsafe(assembliesRulesSql);
+  if (compute) await tx.unsafe(await computeSqlPg(tx));
   await tx.unsafe(membersRulesSql);
   await checkShapesPg(tx, schema);
   const extras = new Set(
@@ -483,11 +515,13 @@ async function testAssemblyPg(
   sql: SQL,
   fromSchema: string,
   assembly: Who,
-  { appSql, secret, trialSql, timeoutMs }: { appSql: string; secret: string; trialSql?: SQL; timeoutMs: number },
+  { trialSql, timeoutMs, ...app }: App & { trialSql?: SQL; timeoutMs: number },
 ): Promise<Outcome> {
   const id = Number(assembly);
-  // 1. Validate JS web components (syntax, allowed imports, sibling exports, cycles) before cloning Postgres schema.
-  const scripts = await reading(
+  const { secret, compute } = app;
+  // 1. Read what it needs of each member's compute, and its web components (syntax, allowed imports, sibling exports,
+  // cycles), before cloning Postgres schema.
+  const { drafts, beside, scripts } = await reading(
     sql,
     fromSchema,
   )(async (tx) => {
@@ -505,8 +539,19 @@ async function testAssemblyPg(
       if (code) next.set(name, code);
       else next.delete(name);
     }
-    return { live: [...live], next: [...next] };
+    const needs = (files: { name: string; code: string }[]) => files.filter((f) => f.name.endsWith(".needs.json"));
+    const own = new Set(draftRows.map((r) => r.name));
+    return {
+      drafts: needs(draftRows.filter((r) => r.code)),
+      beside: needs(liveRows.filter((r) => !own.has(r.name))),
+      scripts: { live: [...live], next: [...next], compute },
+    };
   });
+  try {
+    heldNeeds(drafts, beside);
+  } catch (e) {
+    return { words: `It fails on a copy of the store: ${(e as Error).message}`, fails: 1 };
+  }
   const read = await runTrial(scripts, timeoutMs);
   if (read.fails) return read;
 
@@ -521,7 +566,7 @@ async function testAssemblyPg(
       trialSchema,
       timeoutMs,
       async (tx) => {
-        await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+        await remakeInSchema(tx, trialSchema, app, fromSchema);
         return {
           beforeCounts: await userTableCounts(tx, trialSchema),
           beforeViews: await docViewDefs(tx, trialSchema),
@@ -533,8 +578,9 @@ async function testAssemblyPg(
     await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
       await applyLivePg(tx, assembly);
       await runStepsPg(tx, assembly);
-      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      await remakeInSchema(tx, trialSchema, app, fromSchema);
       await checkGuardsPg(tx);
+      if (compute) await settlePg(tx, secret);
     });
 
     // Cold start after approval: remake views & triggers again and verify no duplicate rows.
@@ -543,7 +589,7 @@ async function testAssemblyPg(
       trialSchema,
       timeoutMs,
       async (tx) => {
-        await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+        await remakeInSchema(tx, trialSchema, app, fromSchema);
         const dup = await findTwicePg(tx, execSql, trialSchema, true);
         if (dup) throw new No(dup);
         return {
@@ -609,38 +655,51 @@ async function testAssemblyPg(
   }
 }
 
+/** Compute on a Preview's copy: its formulas are worked out as the app's are, and no source is run. */
+async function previewCompute(t: Catboat, store: PostgresDocStore, secret: string) {
+  const live = await reading(
+    store.sql,
+    store.schema,
+  )(
+    async (tx) =>
+      (await tx`
+        select l.name, c.code from catboat_assembly_live l
+        join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.needs.json'
+      `) as { name: string; code: string }[],
+  );
+  const copy = await attachComputePg(t, store, secret, live);
+  t.onStop(copy.close);
+}
+
 async function openAssemblyPreviewPg(
   sql: SQL,
   fromSchema: string,
   assembly: Who,
   {
-    appSql,
-    secret,
     trialSql,
     timeoutMs,
     relay,
-  }: {
-    appSql: string;
-    secret: string;
-    trialSql?: SQL;
-    timeoutMs: number;
-    relay: Parameters<typeof catboat>[3];
-  },
+    ...app
+  }: App & { trialSql?: SQL; timeoutMs: number; relay: Parameters<typeof catboat>[3] },
 ) {
+  const { secret, compute } = app;
   const trialSchema = makeTrialSchemaName("pv");
   try {
     const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
     await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
       await tx.unsafe(membersViewsSql);
       await tx.unsafe(assembliesViewsSql);
+      if (compute) await computeTablesPg(tx);
       await applyLivePg(tx, assembly);
       await runStepsPg(tx, assembly);
-      await remakeInSchema(tx, trialSchema, appSql, fromSchema);
+      await remakeInSchema(tx, trialSchema, app, fromSchema);
       await checkGuardsPg(tx);
+      if (compute) await settlePg(tx, secret);
     });
     // it listens: an agent that joins it may write by another server
     const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, timeoutMs });
     const t = catboat(store, secret, undefined, relay);
+    if (compute) await previewCompute(t, store, secret);
     return {
       schema: trialSchema,
       store,
@@ -704,6 +763,7 @@ export function postgresAssemblies(
   const composed = async (tx: TransactionSQL) => {
     await tx.unsafe(assembliesTablesSql);
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
+    await namedAnew(tx);
     const live = await liveSqlPg(tx, schema);
     return [appSql, live, assembliesViewsSql, assembliesRulesSql].filter((part) => part.trim()).join("\n;\n");
   };
@@ -715,7 +775,9 @@ export function postgresAssemblies(
     sql: composed,
     words: pgWords,
 
-    serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake) {
+    /** `compute` is whether the app has it: a trial, a Preview and what an approval changes of the cells are given it. */
+    serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake, compute = false) {
+      const app: App = { appSql, secret, compute };
       const readPg = reading(sql, store.schema);
 
       const maxVersion = () =>
@@ -827,8 +889,7 @@ export function postgresAssemblies(
             });
             if (!next || stopped || s.unavailable()) break;
             const { words, fails } = await testAssemblyPg(sql, store.schema, next.id, {
-              appSql,
-              secret,
+              ...app,
               trialSql,
               timeoutMs: timeout,
             });
@@ -895,6 +956,8 @@ export function postgresAssemblies(
               throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
             });
           await checkGuardsPg(tx);
+          // what its migrations changed of the cells is worked out in the same transaction, as a write's is
+          if (compute) await settlePg(tx, secret);
           await tx`update catboat_assembly set tested = null, fails = null, trying_until = null where approved is null`;
           await tx`select set_config('catboat.ddl', '1', true)`;
           return;
@@ -1047,11 +1110,12 @@ export function postgresAssemblies(
           listen: false,
           timeoutMs: timeout,
           joins: true,
-        }).then((on) => {
-          const app = catboat(on, secret);
+        }).then(async (on) => {
+          const t = catboat(on, secret);
+          if (compute) await previewCompute(t, on, secret);
           const undo = undoOptionsOfPg(s);
-          if (undo) attachUndoPg(app, on, undo);
-          return app;
+          if (undo) attachUndoPg(t, on, undo);
+          return t;
         });
         joined.set(id, { t, until });
         // one that couldn't be opened is asked for again the next time
@@ -1074,6 +1138,27 @@ export function postgresAssemblies(
         )
           return undefined;
         return { t: await appOn(kept), refuses: trialRefuses };
+      };
+
+      /** What the assembly needs of the member previewing it set up on their copy; one that can't be (a credential, or one
+       * refused) is left as it is, to be said in Needs. */
+      const setUp = async (t: Catboat, me: Who, assembly: Who) => {
+        const files = await readPg(
+          async (tx) =>
+            (await tx`select name from catboat_assembly_code where assembly = ${Number(assembly)}`) as {
+              name: string;
+            }[],
+        );
+        const things = await t.readAsync(me, "needs");
+        for (const key of toSetUp(
+          things,
+          files.map((f) => f.name),
+        ))
+          try {
+            await t.writeAsync(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } });
+          } catch {
+            // refused in the member's own terms, as it would be in Needs: the copy shows the rest
+          }
       };
 
       class PreviewExpired extends No {}
@@ -1105,8 +1190,7 @@ export function postgresAssemblies(
         letGo(ws);
         const version = await maxVersion();
         const making = openAssemblyPreviewPg(sql, store.schema, assembly, {
-          appSql,
-          secret,
+          ...app,
           trialSql,
           timeoutMs: timeout,
           relay: ({ who, ...thing }) => {
@@ -1129,6 +1213,7 @@ export function postgresAssemblies(
           expiresAt: Date.now() + previewMinutes * 60_000,
         };
         try {
+          if (compute) await setUp(preview.t, me, assembly);
           await store.mutate(
             async (tx) => {
               await tx`delete from catboat_preview where until < ${Date.now()}`;
@@ -1248,8 +1333,8 @@ export function postgresAssemblies(
         });
 
       const liveModule = async (versionStr: string, name: string) => {
-        if (!JS_NAME.test(name) || !/^\d+$/.test(versionStr)) return new Response("not found", { status: 404 });
-        const version = Number(versionStr);
+        if (!JS_NAME.test(name) || !VERSION.test(versionStr)) return new Response("not found", { status: 404 });
+        const version = Number.parseInt(versionStr, 10);
         return readPg(async (tx) => {
           const [maxRow] = (await tx`
             select coalesce(max(version), 0)::int as v from catboat_assembly where approved is not null
@@ -1326,6 +1411,8 @@ export function postgresAssemblies(
 }
 
 postgresAssemblies.words = pgWords;
+/** Given to `postgresApp` as its `mcp`, which says whether it has compute. */
+postgresAssemblies.told = (compute: boolean) => told(pgWords, compute);
 
 /** Seed or retrieve member 1's `Writer` agent link in Postgres (sealed in Bun; `LINK_KEY` never leaves Bun). */
 async function seedWriterPg(store: PostgresDocStore, secret: string, token?: string): Promise<string> {
@@ -1371,7 +1458,8 @@ export type BlankPostgresOptions = Omit<PostgresAppOptions, "mcp" | "preview" | 
 
 /** Full Blank server backed by PostgreSQL (`Bun.SQL`): serves `/`, `/:page`, `/_catboat/*`, `/code/*`, `/file/:name`,
  * `/mcp/:token`, background assembly trials, Preview frames + MCP `trial` join, undo/redo, optional audit trail,
- * and cross-replica `LISTEN`/`NOTIFY` approval. */
+ * and cross-replica `LISTEN`/`NOTIFY` approval. Compute is on unless `compute` is `false`, but for an app with a doc of
+ * its own that compute says too, which starts without it. */
 export async function blankPostgres(
   sql: SQL,
   page: Parameters<Catboat["page"]>[1],
@@ -1389,6 +1477,7 @@ export async function blankPostgres(
     timeout,
     previewMinutes,
     trialSql,
+    compute: asked = { yields: true },
     ...appOpts
   }: BlankPostgresOptions,
 ) {
@@ -1401,13 +1490,14 @@ export async function blankPostgres(
     trail: trail === true ? { keep: { rows: 1000, days: 90 } } : trail,
     undo,
     files: blobStore ? { store: blobStore, max } : undefined,
-    mcp: a.words,
+    mcp: postgresAssemblies.told,
+    compute: asked,
     preview: a.preview,
   });
-  const tries = a.serve(started.s, started.store, started.remake);
+  const tries = a.serve(started.s, started.store, started.remake, started.compute);
   const writer = await seedWriterPg(started.store, secret, token);
-  // compute runs on SQLite alone: what the page has for it is left out
-  const without = "[data-compute]";
+  // where compute is off, what the page has for it is left out
+  const without = started.compute ? "" : "[data-compute]";
   const pages = started.s.page("/:page", page, { fresh, guest: true, without });
   type Serve = (req: BunRequest<"/:page">, at: Server<unknown>) => Response | Promise<Response>;
   const named = pages["/:page"] as Serve;

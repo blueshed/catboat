@@ -11,7 +11,9 @@ body:has(#undo > the-undo),
 body:has(#assemblies-btn:not([hidden])),
 body:has(#trail-btn:not([hidden])),
 body:not(:has(the-members:not(#shell-members))):has(#members > a-member) {
-  padding-block-start: calc(3.75rem + env(safe-area-inset-top, 0px));
+  /* said for a page whose own bar stays in sight: it stays beneath the strip */
+  --strip: calc(3.75rem + env(safe-area-inset-top, 0px));
+  padding-block-start: var(--strip);
 }
 /* the assemblies waiting, and who's in: small, at the top right, over that strip */
 .shell {

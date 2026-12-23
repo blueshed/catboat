@@ -25,8 +25,8 @@ create table if not exists catboat_assembly (
 
 create table if not exists catboat_assembly_code (
   assembly integer not null references catboat_assembly(id) on delete cascade,
-  name text constraint "code name must be like lists.sql, an-item.js or lists.css" check (
-    name is not null and name ~ '^[a-z][a-z0-9.-]*\.(css|js|sql)$'
+  name text constraint "code name must be like a.sql, a.js, a.css or a.needs.json" check (
+    name is not null and name ~ '^[a-z][a-z0-9.-]*\.(css|js|sql|needs\.json)$'
   ),
   code text not null default '',
   -- where the name stood before the assembly was approved, so reverting puts it there again; in a revert,

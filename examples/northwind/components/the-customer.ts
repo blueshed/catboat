@@ -4,8 +4,8 @@ import { field, Fields } from "./fields.ts";
 
 const display = template(
   `<h1 part="title"></h1><p part="links"><span part="code"></span>` +
-    `<button part="copy">Copy their link</button></p>` +
-    `<div part="fields">${field("name", "Company")}${field("contact", "Contact")}${field("title", "Their title")}` +
+    `<button part="control copy">Copy their link</button></p>` +
+    `<div part="fields">${field("name", "Company")}${field("contact", "Contact")}${field("title", "Title")}` +
     `${field("address", "Address")}${field("city", "City")}${field("postal", "Postcode")}` +
     `${field("country", "Country")}${field("phone", "Phone")}</div>`,
 );

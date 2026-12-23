@@ -190,7 +190,7 @@ The [sign-in plan](sign-in.md#for-an-organisation-or-council) says each.
 
 `read_instructions` takes a `name` for references the server gives (`door(s, { said, named })`), which blank uses for
 `modelling`, `query`, `writes`, `elements`, `page` and `patterns` while keeping `src/assemblies.md` in its first
-answer. An app's own `instructions` doc stays inline, every row of it, as before: Northwind's is the largest at 5.5 KB,
+answer. An app's own `instructions` doc stays inline, every row of it, as before: Northwind's is the largest at 6 KB,
 leaving more than 20 KB of headroom in a 40 KB budget.
 
 When an app grown across many assemblies has words of its own that no longer fit in one `read_instructions` answer, each
@@ -301,17 +301,6 @@ its numbers (one that names it reads its code). Reading cells, it would be hande
 again as they change.
 
 **When:** someone wants to draw what a formula can't work out.
-
-## V. Compute on PostgreSQL
-
-Compute works a write's formulas out inside the write, in JavaScript called between SQLite's statements, and one server
-runs each member's sources. On PostgreSQL a write is a transaction awaited over a connection, and several servers share
-the store: formulas would be worked out in that transaction, and each source run by one server at a time, as one tries a
-draft (`trying_until`). So `catboat/postgres` has none, and says so: Blank's page leaves its parts out, a
-`.needs.json` is refused, and so is a web component that imports what shows compute, an agent is told in
-`read_instructions`, and a move from SQLite says what it leaves behind.
-
-**When:** an app that needs more than one server also wants what its members work out.
 
 ## W. A doc asked for with words of its own (26)
 

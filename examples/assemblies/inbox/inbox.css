@@ -1,46 +1,29 @@
-/* an inbox: one column, the newest letter first; an unread one in bold */
-main.inbox {
-  grid-column: 1 / -1;
-}
-main.inbox #inbox {
+/* an inbox: how many are unread under its title, then the newest letter first; an unread one in bold */
+.inbox #inbox {
   flex-direction: column-reverse;
 }
-main.inbox the-inbox {
+.inbox h1 {
+  margin-block-end: 0;
+}
+.inbox #inbox > the-inbox {
   order: 1;
-}
-the-inbox::part(words) {
-  margin: 0;
-  font-size: 1.25rem;
-}
-#send {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block-start: 1rem;
-}
-#send input {
-  font: inherit;
-  flex: 1 1 10rem;
-  min-block-size: var(--target);
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: none;
-  color: inherit;
-}
-#send button {
-  font: inherit;
-  min-block-size: var(--target);
-  padding-inline: 1rem;
+  min-block-size: 0;
+  padding-block: 0 0.75rem;
 }
 a-letter::part(toggle) {
   display: flex;
   flex-direction: column;
-}
-a-letter::part(from) {
-  font-size: 0.8rem;
-  opacity: 0.6;
+  padding-block: 0.25rem;
 }
 a-letter:not([data-read="1"])::part(text) {
   font-weight: 600;
+}
+/* who to is a name, and what is written has the rest */
+#send #to {
+  flex: 0 1 10rem;
+}
+@media (max-width: 42rem) {
+  #send #to {
+    flex: 1 0 100%;
+  }
 }

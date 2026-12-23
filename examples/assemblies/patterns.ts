@@ -1,7 +1,8 @@
-// The patterns, each grown in blank as an assembly of its own, from its folder beside this (`chat/`, `inbox/`…): chat, an inbox,
-// a poll, a leaderboard, bookings, reminders and search (docs/12/firebase.md ranks them; tests/bench/patterns.ts
-// measures their SQL), and a dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them, or all, stand in one blank; each
-// adds its words to what an agent is told (`instructions.sql`), beside those already there, as tasks does beside lists.
+// The patterns, each grown in blank as an assembly of its own, from its folder beside this (`chat/`, `inbox/`…): chat,
+// an inbox, a poll, a leaderboard, bookings, reminders and search (tests/bench/patterns.ts measures their SQL), and a
+// dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them,
+// or all, stand in one blank; each adds its words to what an agent is told (`instructions.sql`), beside those already there, as tasks does beside lists.
+// All but the dungeon share one look, `columns.css`, which goes in with each.
 import { mergeInstructions } from "./as-code.ts";
 import { read } from "./carry.ts";
 
@@ -27,9 +28,11 @@ const folder = (name: Pattern) => new URL(name, import.meta.url).pathname;
 /** The pattern's assembly, beside what an agent is told now (`said`, the `instructions.sql` that is everyone's). */
 export async function assembly(name: Pattern, said = "") {
   const md = (await Bun.file(`${folder(name)}/${name}.md`).text()).trim();
+  const css = new URL("../columns.css", import.meta.url);
+  const look = name === "dungeon" ? {} : { "columns.css": await Bun.file(css).text() };
   return {
     says: SAYS[name],
-    code: { ...(await read(folder(name))), "instructions.sql": mergeInstructions(said, name, md) },
+    code: { ...look, ...(await read(folder(name))), "instructions.sql": mergeInstructions(said, name, md) },
   };
 }
 

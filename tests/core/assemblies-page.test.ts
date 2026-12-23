@@ -23,6 +23,7 @@ const planned = (...names: string[]) => {
   plan.push(...names.filter((n) => !plan.includes(n)));
   const it = scripts.querySelector("a-plan") ?? scripts.appendChild(document.createElement("a-plan"));
   it.setAttribute("data-version", "1");
+  it.setAttribute("data-approved", "2026-12-23T15:40:09Z");
   it.setAttribute("data-scripts", JSON.stringify(plan.map((n) => [n, 1])));
 };
 const put = (name: string, code: string) => {
@@ -317,7 +318,7 @@ define("an-entry", class extends F.Fields { constructor() { super(template("<b p
   await ready();
   expect([(globalThis as { __guestLoaded?: boolean }).__guestLoaded, lastModPath]).toEqual([
     true,
-    "/code/p/live-code-pass/v/1/guest-mod.js",
+    "/code/p/live-code-pass/v/1-20261223154009/guest-mod.js",
   ]);
   // a subsequent guest module reuses the already-stored codePass immediately
   modules.set("guest-mod2.js", `globalThis.__guestLoaded2 = true;`);

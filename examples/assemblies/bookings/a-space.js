@@ -1,5 +1,5 @@
 import { define, template, Thing } from "catboat/thing";
-const display = template(`<a part="open row"><span part="words"></span><span part="bookings"></span></a>`);
+const display = template(`<a part="open row"><span part="words"></span><span part="bookings aside"></span></a>`);
 /** A space in the column: its name, and how many bookings it has. */
 define(
   "a-space",

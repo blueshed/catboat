@@ -23,7 +23,7 @@ export type Task = {
   seal?: string;
 };
 /** The web components a draft would leave live, and those live now, where its SQL is tried elsewhere (`catboat/postgres`). */
-export type Scripts = { live: [string, string][]; next: [string, string][] };
+export type Scripts = { live: [string, string][]; next: [string, string][]; compute: boolean };
 export type Outcome = { words: string; fails: 0 | 1 };
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
@@ -441,7 +441,7 @@ export async function runTrialStdin(exit?: (code: number) => void) {
   const meta = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headerLen))) as Omit<Task, "bytes"> | Scripts;
   let outcome: Outcome;
   if ("live" in meta) {
-    const broken = await newFault(new Map(meta.live), new Map(meta.next), false);
+    const broken = await newFault(new Map(meta.live), new Map(meta.next), meta.compute);
     outcome = broken ? { words: `It fails on a copy of the store: ${broken}`, fails: 1 } : { words: "", fails: 0 };
   } else outcome = await runTrialInMemory({ ...meta, bytes: buf.subarray(4 + headerLen) });
   process.stdout.write(JSON.stringify(outcome));

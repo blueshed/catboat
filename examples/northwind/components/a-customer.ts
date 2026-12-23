@@ -3,7 +3,7 @@ import { define, template, Thing } from "catboat/thing";
 import { to } from "./fields.ts";
 
 const display = template(
-  `<a part="open"><span part="words"></span><small part="whose"></small><small part="state"></small></a>`,
+  `<a part="open"><span part="words"></span><span part="whose"></span><span part="state"></span></a>`,
 );
 
 /** A customer among the others: their name, who to ask for, where they are, and their code. */

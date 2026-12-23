@@ -1,40 +1,48 @@
 /* bookings: each its hours and who; a clash in red; only mine can be taken away */
-a-space::part(bookings),
-a-booking::part(by) {
-  font-weight: 400;
-  opacity: 0.6;
-  font-size: 0.85rem;
+#here > a-booking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0 0.5rem;
 }
 a-booking::part(when) {
-  flex: 1;
   font-variant-numeric: tabular-nums;
+}
+a-booking::part(by) {
+  grid-area: 2 / 1;
+}
+a-booking::part(clash) {
+  grid-area: 1 / 2 / span 2;
+}
+a-booking::part(drop) {
+  grid-area: 1 / 3 / span 2;
 }
 a-booking:not([data-clash="1"])::part(clash) {
   display: none;
 }
 a-booking::part(clash) {
   font-size: 0.8rem;
-  padding: 0 0.4rem;
-  border-radius: 0.5rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
   color: light-dark(#b3261e, #ff8a80);
   border: 1px solid currentColor;
 }
 a-booking:not([data-mine="1"])::part(drop) {
   visibility: hidden;
 }
-the-space::part(words) {
-  margin: 0;
-  font-size: 1.25rem;
-}
+/* from and to, each under its name, its words in line with the field's; and Book at the end */
 #book {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-block-start: 0.75rem;
+  align-items: end;
+  justify-content: end;
 }
-#book input,
-#book button {
-  font: inherit;
-  min-block-size: var(--target);
+#book label {
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  text-indent: var(--in);
+}
+#book input {
+  font-size: 1rem;
+  text-indent: 0;
 }

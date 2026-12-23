@@ -258,7 +258,7 @@ when new.doc glob 'window/?*' and new.kind = 'the-window'
   insert into tab_window (id, owner, mode, anchor, calendar, q, cursor_starts, cursor_id, page_size, seen)
     select substr(new.doc, instr(new.doc, '/') + 1), a.member,
       coalesce(nullif(new.fields ->> 'mode', ''), 'month'),
-      coalesce(nullif(new.fields ->> 'anchor', ''), '2027-01-15'),
+      coalesce(nullif(new.fields ->> 'anchor', ''), date('now')),
       cast(nullif(new.fields ->> 'calendar', '') as integer),
       coalesce(new.fields ->> 'q', ''),
       coalesce(new.fields ->> 'cursor_starts', ''),
@@ -266,7 +266,8 @@ when new.doc glob 'window/?*' and new.kind = 'the-window'
       coalesce(cast(new.fields ->> 'page_size' as integer), 25),
       strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
     from asks a where a.who = new.who
-    on conflict (id) do nothing;
+    -- a page loaded again asks for the window it has: that is kept as it was left, and seen now
+    on conflict (id) do update set seen = excluded.seen;
 end;
 
 create trigger edit_window instead of update on doc_window

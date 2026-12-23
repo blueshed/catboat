@@ -9,7 +9,7 @@ const opts = Object.entries(COLOURS)
 const display = template(
   `<span part="swatch"></span>` +
     `<input part="name" aria-label="Calendar name" />` +
-    `<select part="colour" aria-label="Calendar colour">${opts}</select>` +
+    `<select part="control writes chooses colour" aria-label="Calendar colour">${opts}</select>` +
     `<span part="meta"></span>` +
     `${drop("Delete calendar")}${asks("Delete {name} and all its events?", "Delete")}`,
 );
@@ -34,10 +34,10 @@ export class ACalendar extends Thing {
     const shares = Number(this.field("shared_count") ?? 0);
     const role = mine
       ? shares
-        ? `Owner · ${shares} shared`
+        ? `Shared with ${shares}`
         : "Private"
       : `${this.field("owner_name") ?? ""} · ${this.yes("can_edit") ? "can edit" : "view only"}`;
-    this.$("meta").textContent = `${role} · ${count} ${count === 1 ? "event" : "events"}`;
+    this.$("meta").textContent = `${role} · ${count.toLocaleString("en-GB")} ${count === 1 ? "event" : "events"}`;
   }
 }
 define("a-calendar", ACalendar);

@@ -16,7 +16,7 @@ import {
 } from "./catboat.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import { disposition, type FilesOptions, ifNoneMatch, openKept, type Store, wait } from "./files.ts";
-import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
+import { deepEqual, diffPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import {
   isPassing,
   isPgAppRefusal,
@@ -35,7 +35,7 @@ import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 import { kept, type TrailOptions } from "./trail.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };
-import { checkMax, comesFirst, namedBy, setBeside, type UndoOptions, withThese } from "./undo.ts";
+import { between, checkMax, comesFirst, namedBy, saidOf, setBeside, type UndoOptions, withThese } from "./undo.ts";
 
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 const rawFileKey = (name: string) => name.slice(5);
@@ -45,7 +45,8 @@ const HOUR = 60 * 60_000;
 
 export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
 
-const evalAppSql = async (sql: PgAppSql, tx: TransactionSQL) => (typeof sql === "function" ? await sql(tx) : sql);
+export const evalAppSql = async (sql: PgAppSql, tx: TransactionSQL) =>
+  typeof sql === "function" ? await sql(tx) : sql;
 
 // ============================================================================
 // Postgres Files (`catboat_file`, `catboat_sweeping`, `/file/:name`, MCP paths)
@@ -766,7 +767,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
         if (after) await settlePg(tx, who, curEntry, cur.fields, after.fields, namedBy(again));
       } else if ((curEntry.op === "add" && isUndo) || (curEntry.op === "remove" && !isUndo)) {
         const cur = (await readRowPg(tx, store.schema, targetView, me, curEntry.doc, curEntry.kind, curEntry.key))!;
-        if (!deepEqual(parseFields(cur.fields), parseFields(curEntry.undo_data)))
+        if (!deepEqual(saidOf(curEntry.doc, cur.fields), saidOf(curEntry.doc, curEntry.undo_data)))
           throw new SpentError("it changed since you read it");
         await runTarget({ doc: curEntry.doc, kind: curEntry.kind, key: curEntry.key, fields: null });
         await spendRemovedPg(tx, store.schema, targetView, who, curEntry.doc, curEntry.kind, curEntry.key);
@@ -944,9 +945,9 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       const beforeObj = named(before.fields);
       const afterObj = named(after.fields);
       await settlePg(tx, who, { ...w, key: w.key! }, before.fields, after.fields, named);
-      const undoOps = guardedPatch(afterObj, beforeObj);
+      const undoOps = between(w.doc, afterObj, beforeObj);
       if (!undoOps.length) return;
-      const redoOps = guardedPatch(beforeObj, afterObj);
+      const redoOps = between(w.doc, beforeObj, afterObj);
       await push("edit", both(w.key!)[0], JSON.stringify(undoOps), JSON.stringify(redoOps));
     };
   };

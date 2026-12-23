@@ -253,14 +253,14 @@ export function namedBy(w: Write) {
 
 /** What takes a thing from one state to another, refused where it has changed since. The value a cell's formula gave it is
  * no one's change: what the formula reads may have changed it. */
-function between(doc: string, from: Record<string, unknown>, to: Record<string, unknown>) {
+export function between(doc: string, from: Record<string, unknown>, to: Record<string, unknown>) {
   const ops = guardedPatch(from, to);
   return doc === "cells" && from.formula != null ? ops.filter((op) => op.op !== "test" || op.path !== "/json") : ops;
 }
 
 /** What of a thing its writer says, to tell whether it is still as they left it: a cell's formula, or its value, its type
  * and who may read it, and not when it was set nor what its formula gives, which change with no one changing it. */
-function saidOf(doc: string, raw: string | null) {
+export function saidOf(doc: string, raw: string | null) {
   const fields = parseFields(raw);
   if (doc !== "cells") return fields;
   const { json, formula, type, shared } = fields;

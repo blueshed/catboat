@@ -118,12 +118,15 @@ test("inbox pattern UI renders letters, toggles read state, and sends a reply", 
   s.write(sam, { doc: "inbox", kind: "a-letter", fields: { to: "Peter", text: "Keys are on the hook" } });
   mountPage("inbox-page");
   await until(() => document.querySelector("a-letter"), "incoming letter rendered");
-  expect(part(document.querySelector("the-inbox"), "words").textContent).toBe("1 unread");
+  expect(part(document.querySelector("the-inbox"), "unread").textContent).toBe("1 unread");
   const letter = document.querySelector("a-letter")!;
   expect([part(letter, "from").textContent, part(letter, "text").textContent]).toEqual(["Sam", "Keys are on the hook"]);
 
   part(letter, "toggle").click();
-  await until(() => part(document.querySelector("the-inbox"), "words").textContent === "Nothing unread", "marked read");
+  await until(
+    () => part(document.querySelector("the-inbox"), "unread").textContent === "Nothing unread",
+    "marked read",
+  );
 
   const to = document.getElementById("to") as HTMLInputElement;
   const text = document.getElementById("text") as HTMLInputElement;
@@ -176,7 +179,7 @@ test("board pattern UI updates personal score and renders leaderboard places", a
 
   part(mine, "more").click();
   await until(() => document.querySelector("#board > a-player"), "player ranked on board");
-  expect(part(mine, "place").textContent).toBe("You are 1, the top");
+  expect(part(mine, "place").textContent).toBe("You're number 1, the top");
   const player = document.querySelector("#board > a-player")!;
   expect([
     part(player, "place").textContent,
@@ -230,10 +233,10 @@ test("search pattern UI adds notes and filters results live via the-search", asy
   const noteInput = document.getElementById("new-note") as HTMLInputElement;
   noteInput.value = "Sourdough starter";
   document.getElementById("add-note")!.dispatchEvent(new Event("submit", { cancelable: true }));
-  await until(() => part(search, "notes").textContent === "of 1 note", "first note counted");
+  await until(() => part(search, "notes").textContent === "1 note in all", "first note counted");
   noteInput.value = "Bicycle pump";
   document.getElementById("add-note")!.dispatchEvent(new Event("submit", { cancelable: true }));
-  await until(() => part(search, "notes").textContent === "of 2 notes", "second note counted");
+  await until(() => part(search, "notes").textContent === "2 notes in all", "second note counted");
   expect(document.querySelectorAll("#search > a-note")).toHaveLength(0);
 
   const query = part<HTMLInputElement>(search, "name");
@@ -259,9 +262,10 @@ test("generated Blank assemblies (lists, northwind, japan) resolve all fallback-
     ["northwind", await northwindWritten()],
     ["japan", await japanWritten()],
   ] as const) {
-    for (const [file, code] of Object.entries(written.code)) {
-      if (!file.endsWith(".css")) continue;
-      const defs = cssDefs(code);
+    const styles = Object.entries(written.code).filter(([file]) => file.endsWith(".css"));
+    // an assembly's stylesheets are on the page together: what one says, another may use
+    const defs = cssDefs(styles.map(([, code]) => code).join("\n"));
+    for (const [file, code] of styles) {
       for (const v of bareRefs(code)) if (!base.has(v) && !defs.has(v)) missing.push(`${name}/${file}: ${v}`);
     }
   }

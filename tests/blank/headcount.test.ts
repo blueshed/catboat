@@ -1,7 +1,7 @@
 // The headcount, written into the blank page through the door from its files (`examples/assemblies/headcount/`),
 // approved, and opened at /headcount in happy-dom against the real server: set up from Needs, as its needs file says;
-// what the member brings, everyone's together worked out by the member's own formula, and kept up again once its
-// socket is back.
+// what the member brings, who else brings how many, everyone's together worked out by the member's own formula, and
+// kept up again once its socket is back.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,11 +20,15 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const card = <T extends HTMLElement>(part: string) =>
   document.querySelector("the-cell")!.shadowRoot!.querySelector<T>(part)!;
 const total = () => card("output")?.textContent;
-/** Said as a person says it: the value, then the form's change, as leaving the field or Enter gives it. */
+/** Said as a person says it: the value, then its change and the form's submit, as Enter gives them. */
 function say(value: string) {
   $<HTMLInputElement>("guests").value = value;
   $("guests").dispatchEvent(new Event("change", { bubbles: true }));
+  $("bring").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
+/** Each other member's row, and each one's share of the whole, by its colour and how many. */
+const others = () => [...document.querySelectorAll("#others li")].map((li) => li.textContent);
+const shares = () => [...document.querySelectorAll<HTMLElement>("#shares span")].map((s) => s.style.flexGrow);
 /** The total's card turned over, and its formula written. */
 function work(formula: string) {
   if (card("#edit").closest("li") === null) card('[aria-label="Edit total"]').click();
@@ -54,7 +58,7 @@ afterAll(async () => {
 
 test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {
   await until(() => $("unset")?.hidden === false, "not set up");
-  expect([$("total").hidden, $("set-up").hidden]).toEqual([true, false]);
+  expect([$("total").hidden, $("who").hidden, $("set-up").hidden]).toEqual([true, true, false]);
   $("set-up").click();
   const needs = $("needs").shadowRoot!;
   expect(needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.open).toBe(true);
@@ -64,11 +68,47 @@ test("not set up yet, it says so, and Set it up opens Needs, where it is set up 
   needs.querySelector<HTMLDialogElement>(`[part~="panel"]`)!.close();
 });
 
+test("one more and one fewer, each written, and none below none", async () => {
+  $("fewer").click();
+  $("more").click();
+  $("more").click();
+  $("more").click();
+  expect($<HTMLInputElement>("guests").value).toBe("3");
+  $("fewer").click();
+  await until(() => $("sum").textContent === "2" && total() === "2", "two");
+  expect([$<HTMLInputElement>("guests").value, $("why").textContent, shares()]).toEqual(["2", "", ["2"]]);
+  $<HTMLInputElement>("guests").value = "";
+  $("guests").dispatchEvent(new Event("change", { bubbles: true }));
+  await Bun.sleep(20);
+  expect($("sum").textContent).toBe("2");
+});
+
+test("who else brings how many, in their colour, and nothing of who hasn't said", async () => {
+  db.run("insert into member (id, name, inviter) values (2, 'Ben', 1), (3, 'Cy', 1)");
+  for (const who of [2, 3])
+    s.write(who, {
+      doc: "cells",
+      kind: "a-cell",
+      key: null,
+      fields: { name: "guests", json: who === 2 ? "4" : null, shared: ["*"] },
+    });
+  await until(() => $("sum").textContent === "6" && others().length === 2, "theirs too");
+  expect([others(), shares()]).toEqual([
+    ["Ben4", "Cy…"],
+    ["2", "4"],
+  ]);
+  expect(document.querySelector<HTMLElement>("#others li")!.dataset.colour).toBe("2");
+  s.write(2, { doc: "cells", kind: "a-cell", key: "guests", fields: { json: "0" } });
+  await until(() => $("sum").textContent === "2" && shares().length === 1, "none of Ben's");
+});
+
 test("what I bring is everyone's together, by a formula of my own", async () => {
   say("3");
   await until(() => total() === "3", "the total follows");
   work("{~/guests} + 10");
   await until(() => total() === "13", "my formula");
+  // written once, so not told that nothing changed
+  expect($("why").textContent).toBe("");
   expect(card("#edit").closest("li")).toBeNull();
 });
 
@@ -76,8 +116,9 @@ test("a formula that can't be worked out says why, and the total stays", async (
   work("process.env");
   await until(() => card(".late").textContent === "Not up to date: process is not defined", "why");
   expect(total()).toBe("13");
+  expect([$("sum").textContent, $("late").textContent]).toEqual(["13", "Not up to date: process is not defined"]);
   work("Object.values({/*/guests}).reduce((a, n) => a + n, 0)");
-  await until(() => total() === "3" && card(".late").hidden, "everyone's again");
+  await until(() => total() === "3" && card(".late").hidden && $("late").hidden, "everyone's again");
 });
 
 test("the socket lost and back, after a try that found no server, the page is heard again", async () => {

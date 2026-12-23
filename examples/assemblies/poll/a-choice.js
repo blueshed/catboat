@@ -1,6 +1,6 @@
 import { define, template, Thing } from "catboat/thing";
 const display = template(
-  `<button part="toggle"><span part="text"></span><span part="bar"></span></button><span part="votes"></span>`,
+  `<button part="toggle"><span part="text"></span><span part="bar"></span></button><span part="votes aside"></span>`,
 );
 /** A choice: its words, a bar as long as its share of the votes, and how many; a tap makes it my vote, or none. */
 define(

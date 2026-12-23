@@ -43,7 +43,7 @@ create table if not exists tab_window (
   mode text not null default 'month' constraint "mode is month, week or agenda" check (
     mode is not null and mode in ('month', 'week', 'agenda')
   ),
-  anchor text not null default '2027-01-15' constraint "anchor must be a real YYYY-MM-DD" check (
+  anchor text not null default (date('now')) constraint "anchor must be a real YYYY-MM-DD" check (
     anchor is not null and length(anchor) = 10
     and coalesce(strftime('%Y-%m-%d', anchor) = anchor, 0) = 1
   ),

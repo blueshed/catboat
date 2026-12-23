@@ -1,12 +1,11 @@
 import { define, drop, template, Thing } from "catboat/thing";
 
-import { money } from "./money.ts";
+import { money } from "./said.ts";
 
 const display = template(
   `<span part="words"></span>` +
-    `<button part="does less" aria-label="One fewer">−</button>` +
-    `<span part="qty"></span>` +
-    `<button part="does more" aria-label="One more">+</button>` +
+    `<span part="step"><button part="less" aria-label="One fewer">−</button><span part="qty"></span>` +
+    `<button part="more" aria-label="One more">+</button></span>` +
     `<span part="subtotal"></span>${drop("Void line")}`,
 );
 

@@ -73,10 +73,13 @@ select id::text, name from member where agent <> 0
 union all
 select 'agent/' || id::text, label from catboat_link where label is not null;
 
+-- A member's doc sources read as `compute/<id>`, an agent of theirs, where the store holds compute's cells.
 create or replace view asks (who, member, agent) as
 select id::text, id, agent from member
 union all
-select 'agent/' || id::text, member, 1 from catboat_link where label is not null;
+select 'agent/' || id::text, member, 1 from catboat_link where label is not null
+union all
+select 'compute/' || id::text, id, 1 from member where agent = 0 and to_regclass('catboat_cell') is not null;
 
 create or replace view catboat_member_colour (member, colour) as
 select id, ((id - 1) % 6) + 1 from member;

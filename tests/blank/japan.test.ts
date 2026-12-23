@@ -46,6 +46,9 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   expect(Object.keys(code)).toEqual(
     expect.arrayContaining(["japan.migration.sql", "japan.sql", "home-page.js", "deck-page.js", "japan.css"]),
   );
+  // its styles come whole, with those it shares with the other examples and with Calendar
+  expect(code["japan.css"]).not.toContain("@import");
+  expect(code["japan.css"]).toContain("::part(week-head)");
   expect(await tried(await write(door))).toMatchObject({
     says,
     tested: expect.stringContaining(

@@ -1,14 +1,14 @@
-import { asks, define, drop, template, text, Thing } from "catboat/thing";
+import { asks, define, template, text, Thing } from "catboat/thing";
 
 const display = template(
   `<form part="form">` +
-    `<label part="field"><span>Title</span><input part="title" name="title" required /></label>` +
-    `<label part="field"><span>Calendar</span><select part="calendar" name="calendar"></select></label>` +
-    `<div part="row"><label part="field"><span>Starts</span><input part="starts" name="starts" type="datetime-local" required /></label>` +
-    `<label part="field"><span>Ends</span><input part="ends" name="ends" type="datetime-local" required /></label></div>` +
-    `<label part="field"><span>Location</span><input part="location" name="location" /></label>` +
-    `<label part="field"><span>Notes</span><textarea part="notes" name="notes" rows="3"></textarea></label>` +
-    `<div part="actions"><button part="action" type="submit">Save event</button>${drop("Delete event")}</div>` +
+    `<label part="field"><span>Title</span><input part="control writes title" name="title" required /></label>` +
+    `<label part="field"><span>Calendar</span><select part="control writes chooses calendar" name="calendar"></select></label>` +
+    `<div part="row"><label part="field"><span>Starts</span><input part="control writes starts" name="starts" type="datetime-local" required /></label>` +
+    `<label part="field"><span>Ends</span><input part="control writes ends" name="ends" type="datetime-local" required /></label></div>` +
+    `<label part="field"><span>Location</span><input part="control writes location" name="location" /></label>` +
+    `<label part="field"><span>Notes</span><textarea part="control writes notes" name="notes" rows="3"></textarea></label>` +
+    `<div part="actions"><button part="control drop" type="button">Delete</button><button part="control primary action" type="submit">Save</button></div>` +
     `</form>${asks("Delete this event?", "Delete")}`,
 );
 

@@ -1,5 +1,5 @@
 import { define, template, Thing } from "catboat/thing";
-const display = template(`<h2 part="words"></h2>`);
+const display = template(`<span part="unread aside"></span>`);
 /** The inbox's head: how many letters are unread. */
 define(
   "the-inbox",
@@ -9,7 +9,7 @@ define(
     }
     render() {
       const n = this.number("unread") ?? 0;
-      this.$("words").textContent = n ? `${n} unread` : "Nothing unread";
+      this.$("unread").textContent = n ? `${n} unread` : "Nothing unread";
     }
   },
 );

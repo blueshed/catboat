@@ -140,9 +140,9 @@ When a Railway SQLite Blank app outgrows one replica or one volume:
    set while migrating so the running app stays on SQLite until you switch over.
 2. Take a clean copy of `/data/blank.sqlite` (and `/data/files` if moving uploads to S3/R2) and run:
    `bun run blank:to-postgres blank.sqlite ./pg-export --files-from ./files`, with `DATABASE_URL` set in its environment.
-   This copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), auth/file/trail tables, and every
-   app table + row + FK + named check + index + sequence into PostgreSQL, copies kept files to `Bun.s3`, and exports live
-   `*.js`, `*.css`, `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`.
+   This copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), auth/file/trail tables, each member's cells, sources
+   and credentials, and every app table + row + FK + named check + index + sequence into PostgreSQL, copies kept files to `Bun.s3`, and exports live
+   `*.js`, `*.css`, `*.needs.json`, `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`.
 3. Remove `BLANK` from the Railway service's variables (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`,
    and `S3_*`). Blank restarts on PostgreSQL with every existing member and agent link working immediately.
 4. Translate `./pg-export/sqlite-sql/*.sql` to PostgreSQL in `./pg-export/*.sql`, run

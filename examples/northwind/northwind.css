@@ -1,23 +1,43 @@
-/* Northwind's own things, over examples.css. */
+/* Northwind's own look, over the bar and the controls it shares with Calendar: a list, and the thing opened from it. Colour
+   is kept for what is to be done: an order late or waiting, a product low or out. */
 @import "../examples.css";
+@import "../controls.css";
 
+:root {
+  --late: light-dark(#b3261e, #ff9b93);
+  --waits: light-dark(#85500a, #f3b95f);
+  --quiet: color-mix(in srgb, currentColor 65%, transparent);
+}
 body {
-  --page: 84rem;
-  --nav: 10rem;
+  --page: 80rem;
+}
+/* a compass needle, its north blue */
+.brand::before {
+  content: "";
+  inline-size: 0.75rem;
+  block-size: 1.3rem;
+  background: linear-gradient(var(--blue) 50%, light-dark(#c3cad6, #59616f) 50%);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  rotate: 20deg;
+}
+/* the products and suppliers are the VP's and a manager's to add to; and nothing is new while looking as another, whose
+   it wouldn't be */
+body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) #new:is([data-adds="product"], [data-adds="supplier"]),
+body[data-as] #new,
+body:has(catboat-doc:is(:state(out), :state(lost))) #new {
+  visibility: hidden;
 }
 
-/* Two documents, each live: a list, and the thing opened from it beside it (an order beside the orders). A
-   list alone keeps to a reading width; a thing alone (an employee) has the place to itself. */
+/* A list alone has the page; with a thing open, that is beside it, and stays in sight while the list is read */
 main {
+  container-type: normal;
   display: grid;
-  gap: 2rem;
+  gap: 1.5rem;
   align-items: start;
+  min-block-size: 0;
 }
 main:has(#list[doc]):has(#here[doc]) {
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-}
-#lists {
-  max-inline-size: 48rem;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 }
 #lists,
 #open {
@@ -28,114 +48,408 @@ main:has(#list[doc]):has(#here[doc]) {
 .back:not([href]) {
   display: none;
 }
-/* the thing open stays in sight while its list is read: it scrolls by itself */
-main:has(#list[doc]) #open {
+#open {
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+main:has(#list[doc]) > #open {
   position: sticky;
-  top: 1.5rem;
-  max-block-size: calc(100dvh - 3rem);
+  inset-block-start: var(--bar);
+  max-block-size: calc(100dvh - var(--bar) - 1rem);
   overflow: auto;
   overscroll-behavior: contain;
 }
+main:not(:has(#list[doc])) > #open {
+  max-inline-size: 48rem;
+}
 
-/* The way to each list, beside the place; the one open is marked. */
-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+/* A list's head: whose it is, the rule that says so, words to look for, and how its orders stand */
+#head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 16rem) auto;
+  align-items: center;
+  gap: 0 var(--gap);
   position: sticky;
-  top: 1.5rem;
+  inset-block-start: var(--bar);
+  z-index: 2;
+  padding-block-end: 0.75rem;
+  background: Canvas;
 }
-nav .brand {
-  font-weight: 700;
-  margin: 0 0 0.75rem;
+#head > h1 {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--title);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
-nav the-members {
-  margin-block-start: 0.75rem;
+#head > p {
+  grid-area: 2 / 1;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--quiet);
+  anchor-name: --rule;
 }
-
-/* What a list lets you add goes with it, and only for whoever may; an order's lines, with the order. */
-main form {
-  display: none;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-block: 0 1rem;
+#head > :is(input, .group) {
+  grid-row: 1 / 3;
 }
-#lists:has(> #list[doc="orders"]) #take-order,
-#lists:has(> #list[doc="customers"]) #add-customer,
-#lists:has(> #list[doc="suppliers"]) #add-supplier,
-#open:has(> #here > the-order[data-open="1"]) #add-line {
-  display: flex;
+#head > input {
+  justify-self: end;
+  inline-size: 100%;
+  max-inline-size: 24rem;
 }
-body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses {
-  display: none !important;
+body:not([data-route="orders"], [data-route="order"]) #head > input {
+  grid-column: 2 / 4;
 }
-#add-line {
-  margin-block: 1rem 0;
-}
-/* the products an order's lines are chosen from are open beside it, never shown */
-#catalogue,
-an-order-line:not([data-open="1"])::part(drop) {
-  display: none;
-}
-main form input,
-main form button,
-catboat-doc ::part(input),
-catboat-doc ::part(choice),
-catboat-doc ::part(add),
-catboat-doc ::part(qty),
-catboat-doc ::part(discount),
-catboat-doc ::part(ship),
-catboat-doc ::part(copy),
-catboat-doc ::part(invite) {
+main #seen {
+  block-size: auto;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0 1.4rem 0 0;
+  border: 0;
+  background: var(--arrow);
+  background-position: right 0.1rem center;
+  background-size: 0.95rem;
   font: inherit;
-  font-size: 0.95rem;
-  box-sizing: border-box;
-  min-block-size: var(--target);
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+  anchor-name: --seen;
+}
+main #seen:focus-visible {
+  outline-offset: 0;
+}
+main #seen:disabled {
+  padding: 0;
   background: none;
   color: inherit;
+  cursor: default;
 }
-/* a choice's chevron is drawn, in the words' colour, with room after it: the browser's own sits on the edge */
-catboat-doc ::part(choice) {
-  appearance: none;
-  padding-inline-end: 1.9rem;
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:
-    right 1rem center,
-    right 0.7rem center;
-  background-size: 0.3rem 0.3rem;
-  background-repeat: no-repeat;
+#stands b {
+  margin-inline-start: 0.2rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--waits);
 }
-main form input {
-  flex: 1 1 8rem;
+#stands [data-any] b {
+  padding: 0.1rem 0.4rem;
+  border-radius: 1rem;
+  background: var(--late);
+  color: Canvas;
+}
+/* whose a list is, and how it stands, are for orders and sales: the rest all of us see alike */
+body:not([data-route="orders"], [data-route="order"]) #stands,
+body[data-route="sales"] #q,
+body:not([data-route="orders"], [data-route="order"], [data-route="sales"]) :is(#seen, #rule),
+body:is([data-route="orders"], [data-route="order"], [data-route="sales"]) #title {
+  display: none;
+}
+#none {
+  margin: 2rem 0;
+  text-align: center;
+  color: var(--quiet);
+}
+
+/* Whose to look as: the tree of us, each beneath whom they report to */
+#us {
+  box-sizing: border-box;
+  inline-size: 24rem;
+  max-inline-size: calc(100vw - 2rem);
+  padding: 0.75rem;
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: CanvasText;
+  box-shadow: 0 0.5rem 1.75rem rgb(0 0 0 / 0.16);
+}
+#us:popover-open {
+  inset: calc(var(--bar) + 2.5rem) auto auto 1rem;
+  margin: 0;
+}
+/* beneath the title, and the rule where that is said */
+@supports (inset-block-start: anchor(--rule end)) {
+  #us:popover-open {
+    inset-block-start: calc(anchor(--rule end, anchor(--seen end)) + var(--clear, 0.4rem));
+    inset-inline-start: anchor(--seen start);
+  }
+}
+#us > p {
+  margin: 0 0.6rem 0.6rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--quiet);
+}
+#team,
+#team > an-employee {
+  display: block;
+  padding: 0;
+}
+an-employee::part(look) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 0.75rem;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--control);
+  margin: 0;
+  /* as far in as they are down the tree, and a line beside them for each they are beneath */
+  --step: 1.4rem;
+  padding: 0.35rem 0.6rem 0.35rem calc(0.6rem + var(--deep, 0) * var(--step));
+  border: 0;
+  border-radius: 0.5rem;
+  background: repeating-linear-gradient(to right, var(--line) 0 2px, transparent 2px var(--step)) no-repeat 0.6rem 0 /
+    calc(var(--deep, 0) * var(--step)) 100%;
+  color: inherit;
+  font: var(--letters);
+  text-align: start;
+  cursor: pointer;
+}
+an-employee::part(whose) {
+  grid-area: 2 / 1;
+  margin-block-start: 0.1rem;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+an-employee[chosen]::part(look) {
+  background-color: var(--open-row);
+}
+an-employee::part(look):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  an-employee:not([chosen])::part(look):hover {
+    background-color: var(--hover);
+  }
+}
+/* looking as another, it is said wherever the page is, with the way back; the page's end is clear of it */
+body[data-as] main {
+  padding-block-end: calc(var(--control) + 1.5rem);
+}
+#as:not([hidden]) {
+  position: fixed;
+  inset-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+  inset-inline-start: 50%;
+  translate: -50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.3rem 0.3rem 0.3rem 1rem;
+  border-radius: 2rem;
+  background: CanvasText;
+  color: Canvas;
+  font: var(--letters);
+  white-space: nowrap;
+  box-shadow: 0 0.35rem 1.25rem rgb(0 0 0 / 0.25);
+}
+main #as > button {
+  border: 0;
+  border-radius: 2rem;
+  background: Canvas;
+  color: CanvasText;
+  cursor: pointer;
+}
+
+/* A row: what it is, what is said of it, what it comes to, and how it stands */
+catboat-doc:is(#list, #here) {
+  gap: 0;
+}
+:is(#list, #here, a-category) > * {
+  padding: 0;
+  border-radius: 0;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum) {
+  border-block-start: 1px solid var(--line);
+}
+:is(#list, #here, a-category) > [hidden] {
+  display: none;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(open) {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr) 6.5rem 9rem;
+  grid-template-areas: "words whose figure state";
+  align-items: center;
+  column-gap: 1rem;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding-inline: 0.6rem;
+  color: inherit;
+  font-size: 0.9rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(open):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  :is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(open):hover {
+    background: var(--hover);
+  }
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(words) {
+  grid-area: words;
+  font-weight: 600;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(whose) {
+  grid-area: whose;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(figure) {
+  grid-area: figure;
+}
+:is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(state) {
+  grid-area: state;
+  justify-self: end;
+}
+catboat-doc ::part(whose) {
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+catboat-doc ::part(figure) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+catboat-doc ::part(state) {
+  font-size: 0.8rem;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+catboat-doc ::part(late),
+catboat-doc ::part(waits) {
+  padding: 0.15rem 0.6rem;
+  border-radius: 1rem;
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+catboat-doc ::part(late) {
+  color: var(--late);
+}
+catboat-doc ::part(waits) {
+  color: var(--waits);
+}
+/* an order's number, who took it and when are each a column of their own */
+#list > an-order::part(open) {
+  grid-template-columns: 3.5rem minmax(0, 3fr) minmax(8.75rem, 2fr) 5rem 5.5rem 8.5rem;
+  grid-template-areas: "number words who when figure state";
+}
+#list > an-order::part(whose) {
+  display: contents;
+}
+#list > an-order::part(number) {
+  grid-area: number;
+  font-variant-numeric: tabular-nums;
+}
+#list > an-order::part(who) {
+  grid-area: who;
+}
+#list > an-order::part(when) {
+  grid-area: when;
+}
+#here > an-order::part(who)::before,
+#here > an-order::part(when)::before {
+  content: " · ";
+}
+/* a customer's own orders are told by their number: whose they are goes without saying */
+#here > an-order::part(words) {
+  display: none;
+}
+#here > an-order::part(open) {
+  grid-template-columns: minmax(0, 1fr) auto 9rem;
+  grid-template-areas: "whose figure state";
+}
+a-sum::part(open) {
+  grid-template-columns: 6rem minmax(0, 1fr) 6rem 8rem;
+  grid-template-areas: "when words whose figure";
+}
+a-sum::part(when) {
+  grid-area: when;
+}
+
+/* A category, under its name, holds its products */
+#list > a-category {
+  display: block;
+  margin-block-end: 1.75rem;
+}
+a-category::part(whose) {
+  margin: 0 0 0.5rem;
+}
+
+/* A thing opened: its name and how it stands, whose it is, its fields, two or three to a line; and an order's lines
+   between those and what it comes to */
+#open {
+  display: flex;
+  flex-direction: column;
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+#open > #here,
+#here > the-order {
+  display: contents;
+}
+#open > *,
+#here > * {
+  flex: none;
+}
+#here > :is(the-customer, the-product, the-supplier, the-employee) {
+  display: block;
+}
+catboat-doc ::part(head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+catboat-doc ::part(title) {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+a-category::part(title) {
+  font-size: 1.05rem;
+}
+catboat-doc ::part(links) {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+}
+the-order::part(links),
+the-customer::part(links) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 1rem;
+}
+catboat-doc ::part(link) {
+  color: var(--blue);
+}
+the-order::part(customer) {
+  flex-basis: 100%;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+catboat-doc ::part(fields) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+catboat-doc ::part(field) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
   min-inline-size: 0;
 }
-main form input[name="code"],
-main form input[name="qty"] {
-  flex: 0 1 5.5rem;
+catboat-doc ::part(label) {
+  font-size: 0.8rem;
 }
-main form button,
-catboat-doc ::part(ship),
-catboat-doc ::part(copy),
-catboat-doc ::part(invite) {
-  cursor: pointer;
-  background: color-mix(in srgb, var(--blue) 12%, transparent);
-  border-color: color-mix(in srgb, var(--blue) 40%, transparent);
-}
-catboat-doc ::part(input):focus-visible,
-catboat-doc ::part(choice):focus-visible,
-catboat-doc ::part(add):focus-visible,
-catboat-doc ::part(qty):focus-visible,
-catboat-doc ::part(discount):focus-visible,
-catboat-doc ::part(ship):focus-visible,
-catboat-doc ::part(copy):focus-visible,
-catboat-doc ::part(invite):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 1px;
+catboat-doc ::part(input),
+the-order::part(choice),
+the-product::part(choice) {
+  inline-size: 100%;
 }
 /* a field that isn't mine to change looks like the words it is */
 catboat-doc ::part(input):read-only,
@@ -144,303 +458,574 @@ catboat-doc ::part(qty):read-only,
 catboat-doc ::part(discount):read-only {
   border-color: transparent;
   padding-inline: 0;
+  background: none;
+  color: inherit;
   opacity: 1;
-  color: inherit;
-  appearance: none;
-  background-image: none;
 }
-
-/* A row among others: what it is, and under it what's said of it; beside them what it comes to, and how it
-   stands. */
-catboat-doc ::part(open) {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 8rem;
-  grid-template-areas: "words figure state" "whose figure state";
-  align-items: baseline;
-  column-gap: 1rem;
-  min-inline-size: 0;
-  color: inherit;
-  text-decoration: none;
-  border-radius: 0.25rem;
-}
-catboat-doc ::part(words) {
-  grid-area: words;
-}
-catboat-doc ::part(whose) {
-  grid-area: whose;
-}
-catboat-doc ::part(figure) {
-  grid-area: figure;
-}
-catboat-doc ::part(state) {
-  grid-area: state;
-  text-align: end;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  :is(#list, #here) > :not(the-order, the-customer, the-product, the-supplier, the-employee, a-category):hover,
-  a-category > a-product:hover {
-    background: color-mix(in srgb, currentColor 5%, transparent);
-  }
-}
-catboat-doc ::part(whose),
-catboat-doc ::part(state) {
-  opacity: 0.65;
-  font-size: 0.85rem;
-}
-catboat-doc ::part(figure),
-catboat-doc ::part(price) {
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-:is(#list, #here) > * {
-  border-block-end: 1px solid var(--line);
-  border-radius: 0;
-  padding-inline: 0.25rem;
-}
-/* a customer's own orders are told by their number: whose they are goes without saying */
-body[data-route="customer"] an-order::part(words) {
-  display: none;
-}
-body[data-route="customer"] an-order::part(open) {
-  grid-template-areas: "whose figure state";
-}
-
-/* A thing opened: its name, the ways to what it's linked to, and its fields, two to a line where there's room. */
-#here > the-order,
-#here > the-customer,
-#here > the-product,
-#here > the-supplier,
-#here > the-employee {
-  display: block;
-  border: 0;
-  padding: 0 0 0.5rem;
-}
-catboat-doc ::part(title) {
-  font-size: 1.6rem;
-  line-height: 1.2;
-  margin: 0 0 0.35rem;
-  text-wrap: balance;
-}
-catboat-doc ::part(links) {
-  margin: 0 0 1rem;
-  opacity: 0.85;
-}
-/* a date, a phone number: one word each, never broken at a hyphen or a space */
-an-order::part(when),
-the-employee::part(bit) {
-  white-space: nowrap;
-}
-/* a customer's code, and the button that copies their link, apart */
-the-customer::part(links) {
-  display: flex;
-  flex-wrap: wrap;
+/* a tick, and beside it what it says, on the line of the fields it is among */
+catboat-doc ::part(tick) {
+  flex-direction: row;
   align-items: center;
-  gap: 0.75rem;
+  align-self: end;
+  gap: 0.5rem;
+  min-block-size: var(--control);
+  font-size: 0.9rem;
 }
-catboat-doc ::part(link) {
-  color: var(--blue);
-}
-catboat-doc ::part(fields) {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  gap: 0.6rem 1.25rem;
-  margin-block-end: 1rem;
-}
-catboat-doc ::part(field) {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-catboat-doc ::part(label),
-catboat-doc ::part(heading) {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.6;
-  font-weight: 400;
+catboat-doc ::part(check) {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
   margin: 0;
+  accent-color: var(--blue);
 }
 catboat-doc ::part(heading) {
-  margin: 1.25rem 0 0.25rem;
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.05rem;
 }
 /* a heading over nothing isn't drawn: nobody reports to them, they supply nothing yet */
 #here:not(:has(> a-report)) > the-employee::part(heading),
 #here:not(:has(> a-product)) > the-supplier::part(heading) {
   display: none;
 }
-catboat-doc ::part(foot) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin: 0;
-}
-catboat-doc ::part(check) {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  margin: 0.3rem 0 0;
-  accent-color: var(--blue);
-}
 catboat-doc ::part(notes) {
   max-inline-size: 40rem;
-  opacity: 0.85;
+  font-size: 0.9rem;
 }
-the-order + an-order-line,
-the-supplier + a-product,
-the-employee + a-report,
-the-customer + an-order {
-  border-block-start: 1px solid var(--line);
+the-employee::part(bit),
+an-order::part(when) {
+  white-space: nowrap;
 }
-the-order::part(figure) {
-  font-size: 1.2rem;
-  font-weight: 700;
-  margin-inline-start: auto;
+catboat-doc ::part(copy),
+catboat-doc ::part(invite) {
+  cursor: pointer;
 }
 
-/* An order's line: the product, its price, how many and any discount, and what it comes to. */
+/* An order's lines: the product, its price, how many and any discount, and what it comes to */
+#here > an-order-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem 5.5rem 5rem var(--target);
+  align-items: center;
+  gap: 0 0.6rem;
+  min-block-size: 3rem;
+  padding-block: 0.25rem;
+  border-block-start: 1px solid var(--line);
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
 an-order-line::part(words) {
-  flex: 1;
   text-decoration: none;
+  font-weight: 600;
+}
+an-order-line::part(price) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 an-order-line::part(count) {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.2rem;
-  opacity: 0.85;
-  font-size: 0.9rem;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  white-space: nowrap;
 }
 an-order-line::part(qty),
 an-order-line::part(discount) {
   inline-size: 3.2rem;
+  padding-inline: 0.5rem;
   text-align: end;
 }
-an-order-line::part(figure) {
-  min-inline-size: 5.5rem;
-  margin-inline-start: 0;
+an-order-line::part(qty):read-only,
+an-order-line::part(discount):read-only {
+  inline-size: 1.8rem;
 }
-
-/* A category holds its products, under its name. */
-#list > a-category {
-  display: block;
-  border: 0;
-  padding: 0;
-  margin-block-end: 1.5rem;
+an-order-line:not([data-discount]:not([data-discount="0"])):not([data-open="1"])::part(off) {
+  visibility: hidden;
 }
-a-category::part(title) {
-  font-size: 1.15rem;
+#add-line {
+  display: none;
+  gap: var(--gap);
   margin: 0;
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--line);
 }
-a-category::part(whose) {
-  margin: 0 0 0.5rem;
+#open:has(the-order[data-open="1"]) #add-line {
+  display: flex;
 }
-a-category > a-product {
+#add-line > input:first-child {
+  flex: 1;
+  min-inline-size: 0;
+}
+#add-line > input[name="qty"] {
+  inline-size: 4.5rem;
+}
+#add-line > button {
+  cursor: pointer;
+}
+/* an order shipped is what is wanted, not a loss */
+the-order::part(sure) {
+  background: var(--blue);
+}
+the-order::part(foot) {
+  order: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  gap: 1rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+the-order::part(sums) {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+the-order::part(figure),
+the-order::part(carriage),
+the-order::part(pays) {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+the-order::part(due) {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+the-order::part(ship) {
+  white-space: nowrap;
+}
+
+/* Why what was asked for wasn't done, where it was asked for */
+/* Sales */
+the-sales,
+#figures {
+  display: none;
+}
+body[data-route="sales"] the-sales {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem;
+}
+the-sales > * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 1rem 1.15rem;
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+the-sales h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+the-sales h2 + p {
+  margin: 0.1rem 0 1rem;
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+.tiles {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+}
+.tiles > div {
+  padding: 0.85rem 1.15rem;
+}
+.tiles > div + div {
+  border-inline-start: var(--edge);
+}
+.tiles dt {
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+.tiles dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.by-month {
+  display: flex;
+  flex-direction: column;
+}
+.plot {
+  position: relative;
+  flex: 1;
+  min-block-size: 15rem;
+  margin: 1.5rem 0 2.25rem;
+}
+.marks > span {
+  position: absolute;
+  inset: auto 0 var(--at, 0);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  block-size: 0;
+  font-size: 0.75rem;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+.marks > span::after {
+  content: "";
+  flex: 1;
   border-block-end: 1px solid var(--line);
+}
+.months {
+  position: absolute;
+  inset: 0 0 0 3rem;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+main .months > button {
+  position: relative;
+  block-size: 100%;
+  padding: 0;
+  border: 0;
   border-radius: 0;
+  background: none;
+  cursor: pointer;
 }
-a-category::part(add) {
-  margin-block-start: 0.5rem;
-  inline-size: 100%;
+.months i {
+  position: absolute;
+  inset: auto 0 0;
+  block-size: var(--at, 0);
+  inline-size: calc(100% - 4px);
+  max-inline-size: 24px;
+  margin-inline: auto;
+  border-radius: 4px 4px 0 0;
+  background: var(--blue);
 }
-
-/* Sales: month, who, how many, how much, in columns. */
-a-sum::part(open) {
-  grid-template-columns: 5rem minmax(0, 1fr) 6rem 7rem;
-  grid-template-areas: "state words whose figure";
+/* one looked at, the rest stand back */
+the-sales[narrowed] .months > [aria-pressed="false"] > i {
+  background: color-mix(in srgb, var(--blue) 35%, var(--surface));
 }
-a-sum::part(state) {
+/* the month we are in isn't over */
+main .months > [data-now] > i {
+  border: 1.5px solid var(--blue);
+  border-block-end: 0;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--blue) 15%, var(--surface));
+}
+main .months > button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+.months small {
+  position: absolute;
+  inset: calc(100% + 0.4rem) auto auto 50%;
+  translate: -50%;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--quiet);
+}
+.tip {
+  position: absolute;
+  inset: auto auto calc(var(--at, 0) + 0.4rem) 50%;
+  translate: -50%;
+  z-index: 1;
+  display: none;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.5rem;
+  background: CanvasText;
+  color: Canvas;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
   text-align: start;
+  white-space: nowrap;
+  pointer-events: none;
 }
-
-/* A customer's own page: their company and their orders, nothing else. */
-body:has(> main > #here[guest]) {
-  --page: 46rem;
+.tip > b {
+  display: block;
+  font-size: 0.9rem;
 }
-
-/* Narrow: the way to each list is a strip across the head of the page, and the place under it. */
-@media (max-width: 42rem) {
-  /* the name and who I am across the top, then every way to go, seen at once: two even rows of three */
-  body > nav,
-  body > [data-catboat-page] > nav {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: center;
-    position: static;
-    gap: 0.15rem;
-    margin-block-end: 0.5rem;
+.months > :nth-child(-n + 3) > .tip {
+  inset-inline-start: 0;
+  translate: none;
+}
+.months > :nth-last-child(-n + 4) > .tip {
+  inset-inline: auto 0;
+  translate: none;
+}
+.months > button:focus-visible > .tip {
+  display: block;
+}
+@media (hover: hover) {
+  .months:hover > button > .tip {
+    display: none;
   }
-  nav .brand {
-    grid-area: 1 / 1 / 2 / 3;
-    margin: 0;
-  }
-  nav the-members {
-    grid-area: 1 / 3;
-    justify-self: end;
-    margin: 0;
-  }
-  nav > a {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    white-space: nowrap;
-  }
-  main {
+  .months > button:hover > .tip {
     display: block;
-    min-block-size: 0;
+  }
+  .months > button:hover > i {
+    background: color-mix(in srgb, var(--blue) 80%, CanvasText);
+  }
+}
+.people > a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+  padding: 0.35rem 0.4rem;
+  margin-inline: -0.4rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+.people b {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+.people i {
+  align-self: center;
+  inline-size: var(--at, 0);
+  block-size: 0.4rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+.people small {
+  justify-self: end;
+  font-size: 0.75rem;
+  color: var(--quiet);
+}
+.people > a:focus-visible {
+  outline: 2px solid var(--blue);
+}
+@media (hover: hover) {
+  .people > a:hover {
+    background: var(--hover);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .months i {
+    transition: block-size 0.35s ease-out;
+  }
+}
+main #figures {
+  margin-block: 1rem 0.5rem;
+  background: var(--arrow) var(--surface);
+  padding-inline-end: 1.75rem;
+  cursor: pointer;
+}
+body[data-route="sales"] #figures {
+  display: block;
+}
+body[data-route="sales"] #figures[aria-expanded="false"] + #list {
+  display: none;
+}
+
+/* A customer's own page: their company and their orders, nothing else */
+body:has(> main > #here[guest]) {
+  --page: 48rem;
+}
+#here[guest] {
+  display: flex;
+  container-type: inline-size;
+}
+
+@media (max-width: 60rem) {
+  body[data-route="sales"] the-sales {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
-/* Where two don't fit, one at a time: with a thing open, its list steps aside, and the way back to it is at its
-   head. */
+/* Where two don't fit, one at a time: with a thing open its list steps aside, and the way back is at its head */
 @media (max-width: 64rem) {
   main:has(#list[doc]):has(#here[doc]) {
     grid-template-columns: minmax(0, 1fr);
   }
-  main:has(#here[doc]) #lists {
+  main:has(#here[doc]) > #lists {
     display: none;
   }
-  main:has(#list[doc]) #open {
+  main:has(#list[doc]) > #open {
     position: static;
     max-block-size: none;
     overflow: visible;
   }
   .back[href] {
-    display: flex;
+    display: inline-flex;
+    align-self: flex-start;
+    margin: -0.35rem 0 0.35rem;
+    font: var(--letters);
   }
 }
 
-/* A row, and an order's line, drawn by the width its column has, not the screen's: a list beside an order is
-   as narrow as a phone. */
-@container (max-width: 34rem) {
-  catboat-doc ::part(open) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "words figure" "whose state";
+/* A phone: beneath the name of the list, the words to look for and how its orders stand */
+@media (max-width: 45rem) {
+  nav:not(:has(.tabs)) {
+    block-size: calc(var(--control) + 1rem);
   }
-  body[data-route="customer"] an-order::part(open) {
+  #as:not([hidden]) {
+    inset-block-end: calc(var(--tabs) + 0.6rem);
+  }
+  /* clear of the buttons beside the title, too */
+  #us {
+    --clear: 0.55rem;
+  }
+  #head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.5rem;
+    padding-block: 0.6rem;
+    box-shadow: var(--cover);
+  }
+  #head > h1 {
+    grid-area: 1 / 1 / 2 / 3;
+    display: flex;
+    align-items: center;
+    block-size: var(--control);
+    padding-inline-end: var(--end);
+  }
+  main #seen {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #head > p {
+    display: none;
+  }
+  #head > input {
+    grid-area: 2 / 1;
+  }
+  #head > .group {
+    grid-area: 2 / 2;
+  }
+  body:not([data-route="orders"]) #head > input {
+    grid-column: 1 / 3;
+  }
+  main #stands > button {
+    padding-inline: 0.6rem;
+  }
+  #open {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .back[href] {
+    position: sticky;
+    inset-block-start: var(--bar);
+    z-index: 2;
+    align-self: stretch;
+    box-sizing: border-box;
+    block-size: calc(var(--control) + 1.2rem);
+    margin: 0 0 0.35rem;
+    background: Canvas;
+    box-shadow: var(--cover);
+    font-size: 0.95rem;
+  }
+  /* a page with no list has its own head to keep clear */
+  main:not(:has(#list[doc])) > #open {
+    padding-block-start: calc(var(--control) + 1.2rem);
+  }
+  .tiles {
+    grid-template-columns: 1.35fr 0.9fr 1.2fr;
+  }
+  .tiles > div {
+    padding: 0.7rem 0.4rem 0.7rem 0.75rem;
+  }
+  .tiles dt {
+    font-size: 0.75rem;
+  }
+  .tiles dd {
+    font-size: 1.15rem;
+  }
+}
+
+/* A row, and an order's line, drawn by the width its column has, not the screen's: a list beside an order is as narrow
+   as a phone */
+@container (max-width: 50rem) {
+  :is(an-order, a-customer, a-product, a-supplier, a-report, a-sum)::part(open) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "words words figure" "whose state state";
+    gap: 0.2rem 0.75rem;
+    padding-block: 0.6rem;
+  }
+  #list > an-order::part(open) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "words words figure" "whose state state";
+  }
+  #list > an-order::part(whose) {
+    display: block;
+  }
+  #list > an-order::part(who)::before,
+  #list > an-order::part(when)::before {
+    content: " · ";
+  }
+  #here > an-order::part(open) {
     grid-template-areas: "whose figure" "whose state";
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  :is(a-customer, a-supplier)::part(open) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "words state" "whose state";
   }
   a-sum::part(open) {
-    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
-    grid-template-areas: "state words figure" "state whose figure";
+    grid-template-columns: 5rem minmax(0, 1fr) auto;
+    grid-template-areas: "when words figure" "when whose figure";
   }
-  catboat-doc ::part(title) {
-    font-size: 1.35rem;
-  }
-  an-order-line {
-    flex-wrap: wrap;
-    row-gap: 0.15rem;
+}
+/* an order's line, where the page is as narrow as a phone */
+@container (max-width: 30rem) {
+  #here > an-order-line {
+    grid-template-columns: auto auto auto minmax(4.5rem, 1fr);
+    gap: 0.35rem 0.6rem;
+    padding-block: 0.6rem;
   }
   /* the product and its ×, then what it costs, how many, and what it comes to */
   an-order-line::part(words) {
-    flex: 1 0 calc(100% - var(--target) - 0.5rem);
-    order: -2;
+    grid-area: 1 / 1 / 2 / 5;
+    padding-inline-end: 2rem;
   }
   an-order-line::part(drop) {
-    order: -1;
+    grid-area: 1 / 4;
+    justify-self: end;
   }
-  an-order-line::part(figure) {
-    margin-inline-start: auto;
-    min-inline-size: 0;
+}
+/* narrower still, a row has room for who took it and how it stands */
+@container (max-width: 24rem) {
+  #list > an-order::part(when) {
+    display: none;
+  }
+}
+/* the head of a list with less room: the rule goes beneath it all; and beside an order, its name, then the rest */
+@container (max-width: 50rem) {
+  #head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #head > p {
+    grid-column: 1 / 4;
+    margin-block-start: 0.35rem;
+  }
+  #head > :is(input, .group) {
+    grid-row: 1;
+  }
+}
+@container (max-width: 36rem) {
+  #head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #head > :is(h1, p) {
+    grid-column: 1 / 3;
+    margin-block-start: 0;
+  }
+  #head > input {
+    max-inline-size: none;
+  }
+  #head > :is(input, .group) {
+    grid-row: 3;
+    margin-block-start: 0.6rem;
+  }
+  body:not([data-route="orders"], [data-route="order"]) #head > input {
+    grid-column: 1 / 3;
+  }
+}
+@media (max-width: 45rem) {
+  #head > :is(input, .group) {
+    grid-row: 2;
+    margin-block-start: 0;
   }
 }
