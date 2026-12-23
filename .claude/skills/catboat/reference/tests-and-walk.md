@@ -22,6 +22,8 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 
 - Assert what each who reads (`select … from docs where who = ? and doc = ?`) and each refusal's words, an
   agent's who (`agent/<id>`) included.
+- `s.write` answers what each reader was told. A thing that was there already says only the fields that changed, so assert
+  on those, or read the doc (`s.read(who, doc)`) for the whole of it.
 - Stop each server afterwards: `server.stop(true)`.
 
 ## The page, in happy-dom

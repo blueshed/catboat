@@ -48,7 +48,7 @@ const Socket = WebSocket;
 const write = (kind: string, id: number, body: object) =>
   s
     .write(1, { doc: "shop", kind, key: id, fields: body })
-    .map(({ kind, key: id, fields: body, held }) => ({ kind, key: id, fields: body, held }));
+    .map(({ who: _, doc: __, rev: ___, after: ____, ...told }) => told);
 
 test("the view says things inside things, as a document does", () => {
   expect(s.open(1, "shop")).toEqual([
@@ -71,19 +71,20 @@ test("the view says things inside things, as a document does", () => {
 test("a thing inside another is told by itself; what holds it, only when what it holds changes", () => {
   // milk's words: milk alone, though the aisle holds it
   expect(write("an-item", 1, { text: "oat milk" })).toEqual([
-    { kind: "an-item", key: 1, fields: { text: "oat milk" }, held: 1 },
+    { kind: "an-item", key: 1, fields: { text: "oat milk" }, some: 1, held: 1 },
   ]);
-  // the aisle renamed: the aisle, with what it holds, and none of it again
-  expect(write("an-aisle", 1, { name: "chilled" }).map((t) => [t.kind, t.key, t.held])).toEqual([
-    ["an-aisle", 1, undefined],
+  // the aisle renamed: its name, and nothing of what it holds
+  expect(write("an-aisle", 1, { name: "chilled" })).toEqual([
+    { kind: "an-aisle", key: 1, fields: { name: "chilled" }, some: 1 },
   ]);
   // bread put in the bakery: the bakery told what it holds now, and bread never told gone (it moved)
   expect(write("an-item", 3, { aisle: 2 })).toEqual([
     {
       kind: "an-aisle",
       key: 2,
-      fields: { name: "bakery", items: [{ kind: "an-item", key: 3, fields: { text: "bread" } }] },
-      held: undefined,
+      fields: { items: [{ kind: "an-item", key: 3, fields: { text: "bread" } }] },
+      some: 1,
+      holds: 1,
     },
   ]);
   // cheese moved to the bakery: both aisles; cheese is no news of its own
@@ -126,15 +127,25 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   // what was open is asked again, as a start would: the shelf is new at the top
   s.close(1, ["shop"]);
   s.open(1, "shop");
-  expect(write("an-item", 3, { text: "rye" })).toEqual([{ kind: "an-item", key: 3, fields: { text: "rye" }, held: 1 }]);
+  expect(write("an-item", 3, { text: "rye" })).toEqual([
+    { kind: "an-item", key: 3, fields: { text: "rye" }, some: 1, held: 1 },
+  ]);
   // the bakery renamed: the bakery, held, and nothing above it
   expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
-  // the bakery and the rye in it changed together: the bakery, held, with the rye in it, and the rye not again
+  // the bakery and the rye in it changed together: each by what changed of it, once
   // (todo 129)
   db.run(`update item set text = 'spelt' where id = 3`);
   const told = write("an-aisle", 2, { name: "loaves" });
-  expect(told.map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
-  expect(told[0]!.fields).toMatchObject({ items: [{ key: 2 }, { key: 3, fields: { text: "spelt" } }] });
+  expect(told).toEqual([
+    { kind: "an-aisle", key: 2, fields: { name: "loaves" }, some: 1, held: 1 },
+    { kind: "an-item", key: 3, fields: { text: "spelt" }, some: 1, held: 1 },
+  ]);
+  // and where what the bakery holds changes too, the rye is told in it, and not again
+  db.run(`update item set text = 'oat', aisle = 2 where id = 3; insert into item values (6, 'bun', 2)`);
+  const held = write("an-aisle", 2, { name: "buns" });
+  expect(held.map((t) => [t.kind, t.key, t.holds])).toEqual([["an-aisle", 2, 1]]);
+  expect(held[0]!.fields).toMatchObject({ items: [{ key: 2 }, { key: 3, fields: { text: "oat" } }, { key: 6 }] });
+  db.run(`delete from item where id = 6`);
   db.run(`update item set text = 'rye' where id = 3`);
   write("an-aisle", 2, { name: "bread" });
 });

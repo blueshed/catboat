@@ -14,6 +14,7 @@ type Said = {
   kind?: string;
   key?: number;
   fields?: Record<string, any> | null;
+  some?: number;
   no?: string;
   things?: Said[];
   after?: [string, number] | null;
@@ -207,6 +208,8 @@ test("the trust network is a document: inviting, links, and removing", async () 
     key: id,
     fields: body && { present: null, ...body, agent: null, colour: ((id - 1) % 6) + 1 },
   });
+  /** One told by what changed of it. */
+  const some = (id: number, fields: object) => ({ doc: "members", kind: "a-member", key: id, fields, some: 1 });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
   // a member is one thing: who they are, and their link where it's mine to see
   expect(await root.say({ open: "members" })).toEqual(
@@ -236,9 +239,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   // Sam comes in by it and sees her own link, not Peter's; Peter hears she is here; a second tab stays silent,
   // closing one keeps her here, closing both says she left
   let sam = await page(sams.fields!.path.slice(4));
-  expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: 1 }),
-  ]);
+  expect(await root.next()).toEqual([some(2, { present: 1 })]);
   const sam2 = await page(sams.fields!.path.slice(4));
   await root.quiet();
   sam2.close();
@@ -246,14 +247,10 @@ test("the trust network is a document: inviting, links, and removing", async () 
   await root.quiet();
   sam.close();
   await sam.closed;
-  expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: null }),
-  ]);
+  expect(await root.next()).toEqual([some(2, { present: null })]);
   // Sam comes back; she invites Luke and sees his; Peter doesn't
   sam = await page(sams.fields!.path.slice(4));
-  expect(await root.next()).toEqual([
-    member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: sams.fields!.path, present: 1 }),
-  ]);
+  expect(await root.next()).toEqual([some(2, { present: 1 })]);
   expect(await sam.says({ open: "members" }, 2)).toEqual([
     member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null, present: 1 }),
     member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path, present: 1 }),
@@ -287,7 +284,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   const other = await page(sams.fields!.path.slice(4));
   await other.says({ open: "members" }, 3); // the same doc, as the same person: it would hear the same
   const mine = await sam.say(member(2, { replace: 1 }));
-  expect(mine.fields).toEqual({ ...sams.fields!, me: 1, yours: 0, path: link, present: 1 });
+  expect(mine.fields).toEqual({ path: link });
   expect(mine.fields!.path).not.toBe(sams.fields!.path);
   expect(await other.closed).toBe(4401);
   expect(other.heard.length).toBe(3); // and was told nothing of it
@@ -303,7 +300,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   expect(await root.says(member(2, null), 3)).toEqual(
     expect.arrayContaining([
       member(2, null),
-      member(3, { name: "Luke", by: "Peter", me: 0, yours: 1, path: replaced.fields!.path }),
+      some(3, { by: "Peter", path: replaced.fields!.path }),
       { doc: "lists", kind: "a-list", key: 1, fields: his("Sam's") },
     ]),
   );
@@ -351,9 +348,9 @@ test("a write goes through the document, and those who can read it hear it", asy
     ]),
   );
 
-  // a change says only what changed, and both hear the whole of it
+  // a change says only what changed, and both hear that alone
   // (its id as a page sends it, from an attribute)
-  const done = { ...milk, fields: { text: "milk", done: 1, file: null } };
+  const done = { ...milk, fields: { done: 1 }, some: 1 };
   expect(await sam.say({ doc, kind: "an-item", key: String(milk.key), fields: { done: 1 } })).toEqual(done);
   expect(await peter.next()).toEqual([done]);
 
@@ -390,14 +387,14 @@ test("a write goes through the document, and those who can read it hear it", asy
   await peter.says({ ...list, fields: { name: "Food" } }, 2);
   expect(await sam.next(2)).toEqual(
     expect.arrayContaining([
-      { ...among, fields: hers("Food") },
-      { ...list, fields: hers("Food") },
+      { ...among, fields: { name: "Food" }, some: 1 },
+      { ...list, fields: { name: "Food" }, some: 1 },
     ]),
   );
 
   // a list reset is anyone's it's shared with, as a tick is, and both hear it; with nothing ticked, nothing changed;
   // and a reset doesn't carry a name past its maker
-  const unticked = { ...milk, fields: { text: "milk", done: 0, file: null } };
+  const unticked = { ...milk, fields: { done: 0 }, some: 1 };
   expect(await sam.say({ ...list, fields: { reset: 1 } })).toEqual(unticked);
   expect(await peter.next()).toEqual([unticked]);
   expect(await sam.say({ ...list, fields: { reset: 1 } })).toEqual({ doc, no: "nothing changed" });
@@ -409,10 +406,10 @@ test("a write goes through the document, and those who can read it hear it", asy
   // a write with a mark of the page's own is answered with it, to the writer alone: done once what changed is
   // heard, or refused; a mark that isn't a number is no mark
   expect(await peter.says({ ...milk, fields: { done: 1 }, mark: 7 }, 2)).toEqual([
-    { ...milk, fields: { text: "milk", done: 1, file: null } },
+    { ...milk, fields: { done: 1 }, some: 1 },
     { doc, done: 7 },
   ]);
-  expect(await sam.next()).toEqual([{ ...milk, fields: { text: "milk", done: 1, file: null } }]);
+  expect(await sam.next()).toEqual([{ ...milk, fields: { done: 1 }, some: 1 }]);
   expect(await peter.say({ ...list, fields: { name: " " }, mark: 8 })).toEqual({
     doc,
     no: "a list needs a name",
@@ -508,13 +505,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   // its name is changed as any name is; a change to its path replaces it: the old has gone, a new one has come
   expect(
     (await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { name: "claude code" } })).fields,
-  ).toEqual({
-    name: "claude code",
-    colour: 1,
-    path: link.fields!.path,
-    until: null,
-    ended: null,
-  });
+  ).toEqual({ name: "claude code" });
   await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { name: "claude" } });
   for (const [name, words] of [
     [" claude ", "nothing changed"],
@@ -583,7 +574,7 @@ test("an agent comes through the door by a link of its member's own", async () =
     expect.arrayContaining([{ kind: "an-item", key: milk.key, fields: milk.fields }]),
   );
 
-  // its write is heard on a page, and answered with what changed
+  // its write is heard on a page by what changed, and answered with the thing it changed, whole: an agent keeps no page
   const [bread] = await claude.call("add_thing", { doc, kind: "an-item", fields: { text: "bread" } });
   expect(bread).toEqual({ kind: "an-item", key: expect.any(Number), fields: { text: "bread", done: 0, file: null } });
   expect(await peter.next()).toEqual([{ doc, ...bread }]);
@@ -595,7 +586,7 @@ test("an agent comes through the door by a link of its member's own", async () =
     { ...bread, fields: null },
   ]);
   expect(await peter.next(2)).toEqual([
-    { doc, ...ticked },
+    { doc, ...bread, fields: { done: 1 }, some: 1 },
     { doc, ...bread, fields: null },
   ]);
 
@@ -673,10 +664,8 @@ test("an agent comes through the door by a link of its member's own", async () =
 
   // the link taken away, the door is shut; a new link after it never reuses its id (todo 245)
   const deletedId = link.key;
-  expect(await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: null })).toEqual({
-    ...link,
-    fields: null,
-  });
+  const gone = { doc: "members", kind: "a-link", key: link.key, fields: null };
+  expect(await peter.say(gone)).toEqual(gone);
   expect(await visit(link.fields!.path, "POST")).toBe(404);
   const nextLink = await peter.say({ doc: "members", kind: "a-link", fields: { name: "fresh" } });
   expect(nextLink.key).toBeGreaterThan(deletedId!);
@@ -876,13 +865,13 @@ test("a link made for an agent may have an end", async () => {
   expect((await edit({ until: "2999-01-01T00:00:00Z" })).fields).toMatchObject({ ended: null });
   expect(await greets(link.fields!.path)).toBe("catboat");
   expect(await edit({ until: "2999-01-01" })).toEqual(no("until is a moment, as 2027-01-31T00:00:00Z"));
-  // replaced in place, it keeps its key and end; with none, it doesn't end
+  // replaced in place, it keeps its key, and its end isn't told, for it is as it was; with none, it doesn't end
   const anew = await peter.say({ doc: "members", kind: "a-link", key: link.key, fields: { replace: 1 } });
-  expect([anew.key, anew.fields!.until]).toEqual([link.key, "2999-01-01T00:00:00Z"]);
+  expect([anew.key, Object.keys(anew.fields!)]).toEqual([link.key, ["path"]]);
   expect(anew.fields!.path).not.toBe(link.fields!.path);
-  expect(
-    (await peter.say({ doc: "members", kind: "a-link", key: anew.key, fields: { until: null } })).fields,
-  ).toMatchObject({ until: null, ended: null });
+  expect((await peter.say({ doc: "members", kind: "a-link", key: anew.key, fields: { until: null } })).fields).toEqual({
+    until: null,
+  });
   expect(await greets(anew.fields!.path)).toBe("catboat");
   // and says which version it is, as package.json does (review 024)
   expect((await agent(anew.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
@@ -1334,7 +1323,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(now).not.toBe(pRevs.lists);
   // stale rev: the doc's top, whole, in one, with its rev, for the page to put right where it stands
   const stale = await page("foo");
-  expect(await stale.says({ open: "lists", rev: "stale" }, 3)).toEqual([made, second, third]);
+  expect(await stale.says({ open: "lists", rev: "~stale" }, 3)).toEqual([made, second, third]);
   expect(stale.revs.get("lists")).toBe(now);
   // asked with the rev a change ended with, as a page whose socket came back is, it is told nothing
   const back = await page("foo");
@@ -1462,7 +1451,7 @@ test("three lists open are asked of their own view together, and a name no view 
     await peter.say({ open: `list/${id}` });
   }
   for (const nowhere of ["nowhere/1", "nowhere/2", "nowhere/3"]) peter.send({ open: nowhere });
-  const done = { ...milk, fields: { text: "milk", done: 1, file: null } };
+  const done = { ...milk, fields: { done: 1 }, some: 1 };
   expect(await peter.say({ doc, kind: "an-item", key: milk.key, fields: { done: 1 } })).toEqual(done);
   await peter.quiet();
 });
@@ -2165,7 +2154,7 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
     on.run(`delete from child_t`);
     s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
-    expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)?.fields).toEqual({ name: "A" });
+    expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)).toMatchObject({ some: 1, holds: 1 });
     ws.close();
   } finally {
     await srv.stop(true);

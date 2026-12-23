@@ -7,7 +7,22 @@ import { Database } from "bun:sqlite";
 import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
 
 import { attrs, element, type Fields, split } from "./attrs.ts";
-import { delta, hash, hasRef, keep, type Kept, pair, rev, type Said, type Thing, tops } from "./delta.ts";
+import {
+  amended,
+  delta,
+  hash,
+  hashed,
+  hasRef,
+  keep,
+  type Kept,
+  misreads,
+  pair,
+  rev,
+  type Said,
+  type Says,
+  type Thing,
+  tops,
+} from "./delta.ts";
 import { seals } from "./seal.ts";
 import { FencedError } from "./snapshot.ts";
 import {
@@ -85,9 +100,11 @@ type Told = Said & { who: Who; doc: string };
 type Row = { kind: string; key: string | number; fields: string | null; sort?: unknown };
 /** What is kept of one part of an open doc: its text, hashed; each thing in it by name (`pair`), hashed (`hash`), in
  * the order it says them; and their sum. */
-type Had = { text: bigint; kept: Map<string, bigint>; sum: bigint; places?: Map<string, unknown> };
+type Had = { text: bigint; kept: Map<string, Known>; sum: bigint; places?: Map<string, unknown> };
+/** What is kept of a thing: its hash, and what it says, field by field (`hashed`), once a doc that says it is open. */
+type Known = { hash: bigint; says: Says | undefined };
 /** A part as it was asked: what is kept of it, and its things, read once from its text however many have it. */
-type Got = { part: Had; things: Map<string, [bigint, Row]>; rows: Row[] };
+type Got = { part: Had; things: Map<string, [Known, Row]>; rows: Row[]; known?: true };
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
 export type Catboat = ReturnType<typeof catboat>;
@@ -322,7 +339,7 @@ export function catboat(
   function got(text: string, seen: Map<bigint, Got>, h = BigInt(Bun.hash(text))) {
     const was = seen.get(h);
     if (was) return was;
-    const things = new Map<string, [bigint, Row]>();
+    const things = new Map<string, [Known, Row]>();
     const rows: Row[] = [];
     let sum = 0n;
     let places: Map<string, unknown> | undefined;
@@ -333,7 +350,7 @@ export function catboat(
       const n = pair(kind, key);
       if (things.has(n)) continue;
       const k = hash(n, fields, row.sort);
-      things.set(n, [k, row]);
+      things.set(n, [{ hash: k, says: undefined }, row]);
       sum += k;
       if (said.length > 3) (places ??= new Map()).set(n, row.sort);
     }
@@ -341,6 +358,17 @@ export function catboat(
     const g = { part: { text: h, kept, sum, ...(places && { places }) }, things, rows };
     seen.set(h, g);
     return g;
+  }
+  /** What each thing of a part says is kept, for what is told of it next: as it was (`was`), where it reads the same. Only
+   * asked of a doc where nothing holds another, so each field is its thing's own. */
+  function remember(g: Got, was?: Had) {
+    if (g.known) return;
+    g.known = true;
+    for (const [n, [k, { fields: text }]] of g.things) {
+      const w = was?.kept.get(n);
+      const fields = w?.hash === k.hash || text == null ? null : (JSON.parse(text) as Fields);
+      k.says = w?.hash === k.hash ? w.says : hashed(fields, fields);
+    }
   }
   /** Build one whole doc from part JSON texts (shared by sync SQLite and async backends). */
   function buildWhole(n: number, isSorted: boolean, texts: Map<number, string> | undefined, seen: Map<bigint, Got>) {
@@ -399,6 +427,8 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
+  /** A page left open from before what is told of a thing was some of its fields: it would take them for all. */
+  const BEFORE = [4401, "This page is from before an update: load it again."] as const;
   /** A page closed because the store couldn't be asked just then, who it is or what it wants: it comes back, as from any
    * socket lost. */
   const UNCHECKED = [1011, "The store couldn't be asked: come back."] as const;
@@ -531,8 +561,8 @@ export function catboat(
    * after the thing shown before it (none: first), or last, as the page puts it; and, where the view says each thing's
    * place, one whose place changed (`places`, then and now) is moved so, after the thing before it. */
   function plain(
-    was: Map<string, bigint>,
-    now: Map<string, [bigint, Row]>,
+    was: Map<string, Known>,
+    now: Map<string, [Known, Row]>,
     order: () => string[],
     places?: readonly [Map<string, unknown>, Map<string, unknown>],
   ) {
@@ -554,9 +584,13 @@ export function catboat(
     };
     // in the doc's order, so each is put after one already where it stands
     for (const n of places ? order().filter((m) => now.has(m)) : now.keys()) {
-      const [h, { kind, key, fields }] = now.get(n)!;
-      if (was.get(n) === h) continue;
-      const t: Said = { kind, key, fields: fields == null ? null : (JSON.parse(fields) as Fields) };
+      const [k, { kind, key, fields }] = now.get(n)!;
+      if (was.get(n)?.hash === k.hash) continue;
+      const t = amended(
+        { kind, key, fields: fields == null ? null : (JSON.parse(fields) as Fields) },
+        was.get(n)?.says,
+        k.says,
+      );
       if (!element(kind)) {
         // a kind not drawn has no place among those shown
       } else if (!was.has(n)) {
@@ -735,7 +769,8 @@ export function catboat(
       for (const i of dirty) {
         const text = texts?.get(i) ?? "[]";
         const h = BigInt(Bun.hash(text));
-        if (h !== o.parts[i]!.text) now.set(i, got(text, seen, h));
+        if (h === o.parts[i]!.text) continue;
+        now.set(i, got(text, seen, h));
       }
       const moved = [...now.keys()];
       if (!moved.length) continue;
@@ -743,6 +778,7 @@ export function catboat(
         wholly.push(o);
         continue;
       }
+      for (const [i, g] of now) remember(g, o.parts[i]);
       const next = o.parts.map((p, i) => now.get(i)?.part ?? p);
       const both = `${o.parts.map((p) => p.text).join(",")} ${next.map((p) => p.text).join(",")}`;
       if (!worked.has(both)) {
@@ -769,14 +805,20 @@ export function catboat(
       const now = buildWhole(partCount, isSorted, all.get(at(o.who, o.doc)) ?? new Map(), seen);
       const top = tops(now.things, o.doc);
       if (o.kept || top.nested || now.mayHold) {
-        const before = o.kept ?? { top: o.parts.flatMap((p) => [...p.kept.keys()]), is: {} };
+        const said = o.parts.flatMap((p) => [...p.kept]);
+        const before = o.kept ?? {
+          top: said.map(([n]) => n),
+          is: Object.fromEntries(said.map(([n, k]) => [n, k.says])),
+        };
         const p = places(isSorted, o.parts, now.parts);
         const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)), o.doc);
         o.kept = kept.top || now.mayHold ? kept : undefined;
+        if (!o.kept) for (const g of now.gots) remember(g);
         emit(o, news, now.parts);
         continue;
       }
-      const is = new Map<string, [bigint, Row]>();
+      now.gots.forEach((g, i) => remember(g, o.parts[i]));
+      const is = new Map<string, [Known, Row]>();
       for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
       const was = new Map(o.parts.flatMap((p) => [...p.kept]));
       emit(
@@ -1090,6 +1132,8 @@ export function catboat(
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && still() ? fill.now : whole(me, doc);
     const top = tops(now.things, doc);
+    const kept = top.nested || now.mayHold ? keep(top) : undefined;
+    if (!kept) now.gots.forEach((g, i) => remember(g, was?.parts[i]));
     const n = (was?.n ?? 0) + 1;
     opened.set(at(me, doc), {
       who: me,
@@ -1097,7 +1141,7 @@ export function catboat(
       view: viewOf(doc),
       parts: now.parts,
       rev: now.rev,
-      kept: top.nested || now.mayHold ? keep(top) : undefined,
+      kept,
       gen,
       n,
     });
@@ -1134,6 +1178,8 @@ export function catboat(
     if (ws && !pages.has(ws)) return;
     const top = tops(now.things, doc);
     const again = opened.get(at(me, doc));
+    const kept = top.nested || now.mayHold ? keep(top) : undefined;
+    if (!kept) now.gots.forEach((g, i) => remember(g, again?.parts[i]));
     const n = (again?.n ?? 0) + 1;
     opened.set(at(me, doc), {
       who: me,
@@ -1141,7 +1187,7 @@ export function catboat(
       view: viewOf(doc),
       parts: now.parts,
       rev: now.rev,
-      kept: top.nested || now.mayHold ? keep(top) : undefined,
+      kept,
       gen: g,
       n,
     });
@@ -1443,6 +1489,7 @@ export function catboat(
   const finishOpen = (ws: Socket, me: Who, doc: string, revSeen: unknown, joined: { top: Thing[]; rev: string }) => {
     ws.data.docs.push(doc);
     ws.subscribe(at(me, doc));
+    if (misreads(revSeen)) return void ws.close(...BEFORE);
     if (revSeen !== joined.rev) ws.send(JSON.stringify({ doc, rev: joined.rev, things: joined.top }));
   };
   /** A doc that can't be read is told so at its page, which would wait for it. */

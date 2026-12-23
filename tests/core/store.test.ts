@@ -148,7 +148,7 @@ async function contractSuite(
       expect(await store.who(ROOT, true)).toBeNull();
       expect(await store.who("missing", false)).toBeNull();
       expect(await store.list(1)).toEqual(["members", "notes", "readonly"]);
-      expect(await store.read(1, "missing")).toEqual({ things: [], rev: "0" });
+      expect(await store.read(1, "missing")).toEqual({ things: [], rev: "~0" });
 
       const events: string[][] = [];
       const stop = store.watch((t) => events.push(t));

@@ -8,13 +8,13 @@
 catboat is two loops. The runtime loop, twelve phases, is how a write reaches every page that has its doc open.
 The building loop, six, is how an app is grown from blank, an assembly at a time, while it runs. The runtime loop
 starts at the subscribe, which the publish answers, and turns on the query; the building loop
-starts at blank, and turns on the approval. In each, a phase takes what the phase before it gives, and gives what
-the phase after it takes. This page says what each takes and gives, in the words below. How each is built is
+starts at blank, and turns on the approval. Each phase names all it takes, and which phase gives it
+where that isn't the one before. This page says what each takes and gives, in the words below. How each is built is
 [the guide](guide.md); what an app writes is [the skill](../.claude/skills/catboat/SKILL.md).
 
 ## The rule
 
-- A phase takes only what the phase before it gives.
+- A phase takes only what its row says it takes: what the phase before it gives, or a phase it names.
 - A phase may be made quicker, made right where it was wrong, or let take more than it did.
   What it gives stays what it gave, or more: never less, never different.
 - Nothing done to a phase asks an earlier phase, or the app, for anything it doesn't already give.
@@ -99,20 +99,20 @@ In prose, a query _returns_, the server _sends_ or _publishes_, and the database
 
 ![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
 
-| #   | Phase                    | `phase`           | Takes                                                                                    | Gives                                                                                                                                                                               |
-| --- | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                            | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                                |
-| 2   | The query                | `query`           | a who and a doc                                                                          | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                            |
-| 3   | Its JSON                 | `json`            | the query's answer                                                                       | the doc's top-level things, each parent holding its children in its fields                                                                                                          |
-| 4   | The DOM                  | `dom`             | the JSON                                                                                 | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, its children nested, in order                                                          |
-| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                            | what a person sees and uses, rendered in its own shadow root, styled by its parts                                                                                                   |
-| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                  | a `write` event: some of its fields, an RFC 6902 `patch`, or `null`; the doc's element makes it a message by the thing's kind and key                                               |
-| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and `fields` (`null` on removal) or `patch` | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the database has that table); and back, whatever is published to the page |
-| 8   | The query, again         | `query-again`     | the message, and its who                                                                 | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                       |
-| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open, and what each was last sent  | for each doc: the things new, changed and gone                                                                                                                                      |
-| 10  | The publish              | `publish`         | the delta                                                                                | to each page subscribed to the doc: a message for each thing, all its fields, or `null` when it has gone                                                                            |
-| 11  | The DOM change           | `dom-change`      | those messages                                                                           | the same elements, changed in place: added, their `data-*` attributes and children set, or removed                                                                                  |
-| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                             | rendered again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
+| #   | Phase                    | `phase`           | Takes                                                                                            | Gives                                                                                                                                                                               |
+| --- | ------------------------ | ----------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                                    | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                                |
+| 2   | The query                | `query`           | a who and a doc                                                                                  | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                            |
+| 3   | Its JSON                 | `json`            | the query's answer                                                                               | the doc's top-level things, each parent holding its children in its fields                                                                                                          |
+| 4   | The DOM                  | `dom`             | the JSON                                                                                         | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, its children nested, in order                                                          |
+| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                                    | what a person sees and uses, rendered in its own shadow root, styled by its parts                                                                                                   |
+| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                          | a `write` event: some of its fields, an RFC 6902 `patch`, or `null`; the doc's element makes it a message by the thing's kind and key                                               |
+| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and `fields` (`null` on removal) or `patch`         | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the database has that table); and back, whatever is published to the page |
+| 8   | The triggers             | `triggers`        | the message, and its who                                                                         | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                       |
+| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open (1), and what each was last sent (10) | for each doc: each thing new, with all its fields; of each changed, the fields that changed; and each gone                                                                          |
+| 10  | The publish              | `publish`         | the delta                                                                                        | to each page subscribed to the doc: a message for each thing: all its fields where it is new, those that changed where it isn't, or `null` when it has gone                         |
+| 11  | The DOM change           | `dom-change`      | those messages                                                                                   | the same elements, changed in place: added, those of their `data-*` attributes and children that changed set, or removed                                                            |
+| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                                     | rendered again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
 
 ### 1. The subscribe
 
@@ -177,7 +177,9 @@ its sign-in link by default, or from a [provider](guide.md#a-link-is-who-you-are
 address. Catboat checks on opening, at every message and before each publish, including a delayed one (synchronously on SQLite; asynchronously and batched when auth tables change on Postgres). A page shut out is closed (`4401`) before it hears the delta, and one whose session ends by
 signing out is closed with nobody writing. Only the page whose own write replaced its own sign-in link follows the new sign-in link.
 A close says nothing about whether a write was kept. A page told `4401` gives the reason and tries no more.
-A page that loses its connection tries again and subscribes to its docs again (1).
+A page that loses its connection tries again and subscribes to its docs again (1). One left open from before a release that
+changed what is published would misread it: it is known by its `rev`, which such a release writes otherwise, and is told `4401`,
+to load the page again.
 
 A guest page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) carrying a guest link in its address (`?link=…`) is let in by that guest link first, and
 by the browser's cookie when its address has none; the guest link is sent nowhere (`no-referrer`). Where the database holds a
@@ -185,9 +187,9 @@ by the browser's cookie when its address has none; the guest link is sent nowher
 their first open websocket, removed on their last close, and cleared for this process at each start, then published to every open doc
 whose query reads it (as `members` does).
 
-### 8. The query, again
+### 8. The triggers
 
-A write goes back through the same doc's query, as an insert, update or delete on its view. Its triggers say what
+A write goes back to the same doc's view, as an insert, update or delete on it. Its triggers say what
 the write means beneath it, and refuse in the app's words; a rule a row must keep is on its table, and refuses by
 its name. An edit sends either `fields` (merged into the thing's fields: those sent replace theirs, and one sent as `null` is taken
 away) or an RFC 6902 JSON Patch `patch` array (`add`, `remove`, `replace`, `move`, `copy`, `test`), applied atomically
@@ -201,16 +203,24 @@ it was shown) and refuses a stale write in words.
 ### 9. The delta
 
 The delta is what is needed to put a doc someone has open back in sync with its query. After a write, each doc someone has open that the write
-could have changed is asked again by its query, and its JSON compared with what was last sent. Which docs a write
+could have changed is asked again by its query (2, 3), and its JSON compared with what was last sent. Which docs a write
 could have changed is known from the queries and their JSON alone: a query is cut at its top-level `union all` into
 parts, and only the parts that read a table the write changed are asked, once for every doc of the query that is
-open, each thing kept as a hash. A part that may read the clock is asked again each minute while a doc of it is
+open. What was last sent is kept as a hash of each field of each thing, and of what each thing holds: so of a thing that
+changed, the delta is the fields whose values changed. Which fields a kind of thing has is its query's to say (2), so only an
+assembly changes that, and a delta carries new values alone. One with no value now is `null`, as a write says it (6); and so is
+one the thing had from one part of its query, where a write moved it to another that doesn't say it. A thing's children are its
+element's children, with nothing to say which field each is from: so where what a thing holds changed (one came, went, or
+stands elsewhere in it), the delta is every field that holds any, each child whole. A child that changed itself is told by
+itself. A part that may read the clock is asked again each minute while a doc of it is
 open, and every part after a write by another connection to the database.
 
 ### 10. The publish
 
-A doc's delta is published to the doc, the topic each page that subscribed to it (1) is on, and to no other: a
-thing whole, or gone. The topic is the doc and its who, because the query answers each who as
+A doc's delta is published to the doc, the topic each page that subscribed to it (1) is on, and to no other: for a thing new
+to the doc's top, all its fields; for one that changed, the fields that did, said to be only some of them (`some`), and whether
+what it holds is among them (`holds`); for one gone, `null`. What didn't change is not sent: a long description beside a price is sent
+when the page opens, and not with each price. The topic is the doc and its who, because the query answers each who as
 they may see it. A child nested inside a parent is published where it stands. A new top-level thing says where it stands
 among the others, as its query orders them (2): after the thing before it, or first (`after`), and nothing where
 it is last; and, where the query gives each thing's sort order (2), so does a thing whose sort order changed. The last
@@ -220,8 +230,10 @@ is asked of the app.
 ### 11. The DOM change
 
 A message changes the elements of its thing wherever they stand in the doc: a new thing is added, a changed one
-has its `data-*` attributes and children set as the mapping (4) says, and one gone is removed. A `data-*` attribute that says what
-it said is not touched; a `data-*` attribute no longer in the thing's fields is taken away, and every non-`data-*` attribute (the page's classes, `style`, `hidden`, `key`, or the
+has the `data-*` attributes of the fields it is sent set as the mapping (4) says, and its children where they are sent, and one
+gone is removed. A field sent as `null` takes its `data-*` attribute away. Every other `data-*` attribute stays as it is, and one
+sent as it is already is not touched. A page sent a change to a thing it doesn't have is out of step, and asks for the doc again,
+whole (1). Every non-`data-*` attribute (the page's classes, `style`, `hidden`, `key`, or the
 element's own) is left untouched. A new top-level thing is put where the publish says it stands, and
 last where it says nothing; one already there that it says stands elsewhere now is moved there. A doc sent whole is put right by key, in place: each thing kept where it can be and
 rendered, in the order it says, and one no longer there removed. Nothing is emptied, so what someone is typing, a
@@ -356,7 +368,7 @@ These take part in the loops at the phases named, and give no phase anything it 
   views, triggers and indexes use the reserved `catboat_` prefix; shared objects (`member`, `asks`, `member_links`,
   `link`, `members`, `approvers`, `auditors`, `trail`) stay unprefixed.
 - **The door** (`door`): the MCP endpoint. Over HTTP, not the websocket, an agent reads a doc's JSON (runtime 2, 3), writes the same
-  message straight to the query, again (runtime 8), and is answered with what was published (runtime 10). It
+  message straight to the triggers (runtime 8), and is answered with each thing that changed, whole: it has no page to put a part of one on. It
   writes an assembly (building 2), and never approves one (building 5).
 - **Files** (`files`): one name form, `file:<sha256>.<ext>` (its content's hash), is used in doc fields, `catboat_file`,
   `/file/<name>` routes and the MCP endpoint; `PUT` answers `201` with the name and a `Location: /file/<name>` header, while

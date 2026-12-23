@@ -1,37 +1,86 @@
 // The delta (docs/spec.md, runtime 9): what is to be told of a doc someone has open, from what they were last told
 // of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by its kind and key,
 // wherever it stands; nothing here asks the store, or knows who is told.
-import { element, every, isThing, type Split, split } from "./attrs.ts";
+import { element, every, type Fields, isThing, split } from "./attrs.ts";
 
 export type Thing = { kind: string; key: string | number; fields: Record<string, unknown> | null };
-/** A thing told: gone (`fields` null), whole, or held inside another and told where it stands (`held`). One new at
+/** A thing told: gone (`fields` null), whole, or by `some` of its fields, those that changed (one it no longer has, null),
+ * and among them all that it holds, where that changed (`holds`); and, held inside another, where it stands (`held`). One new at
  * the doc's top says where: `after` the thing before it (null: first). The last of a delta says the doc's `rev`. */
-export type Said = Thing & { held?: 1; after?: [string, string | number] | null; rev?: string };
+export type Said = Thing & {
+  some?: 1;
+  holds?: 1;
+  held?: 1;
+  after?: [string, string | number] | null;
+  rev?: string;
+};
 
 /** Two names as one, whatever is in them. */
 export const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
 export const name = (t: { kind: string; key: unknown }) => pair(t.kind, t.key);
 /** Words, hashed: what is kept of a thing in place of its text. */
-const digest = (words: string) => Bun.hash(words).toString(36);
+const digest = (words: string) => Number(Bun.hash(words));
 /** A thing as its doc's view says it (its kind and key as a name, `pair`; its fields as JSON text; and its place,
  * where the view says one: `sort`), hashed. */
 export const hash = (name: string, fields: string | null, sort?: unknown) =>
   BigInt(Bun.hash(`${name}\u0000${fields}${sort === undefined ? "" : `\u0000${JSON.stringify(sort)}`}`));
-/** A doc's rev: its things' hashes, summed (`hash`), so a thing changed changes it, wherever it stands. */
-export const rev = (sum: bigint) => BigInt.asUintN(64, sum).toString(36);
+/** A doc's rev: its things' hashes, summed (`hash`), so a thing changed changes it, wherever it stands. It begins as no
+ * rev did before a thing was told by some of its fields, so a page from then is known by its own (`misreads`). */
+export const rev = (sum: bigint) => `~${BigInt.asUintN(64, sum).toString(36)}`;
+/** Whether a page that asks with this rev is from before then, and would take some of a thing's fields for all. */
+export const misreads = (rev: unknown) => typeof rev === "string" && rev !== "" && !rev.startsWith("~");
+
+/** What a thing says, kept short: each of its fields, in order, and a hash of its value; and which of them hold things,
+ * hashed by which they hold and not by what those say. */
+export type Says = { names: string[]; hashes: number[]; holds?: string[] };
+
+/** What a thing says, hashed (`Says`); nothing, where it has no fields. */
+export function hashed(fields: Fields | null, own: Fields | null = split(fields).own): Says | undefined {
+  if (!fields) return;
+  const names = Object.keys(fields);
+  if (own === fields) return { names, hashes: names.map((n) => digest(JSON.stringify(fields[n]))) };
+  const holds = names.filter((n) => !Object.hasOwn(own!, n));
+  const value = (n: string) => (holds.includes(n) ? ["holds", ...[fields[n] as Thing].flat().map(name)] : fields[n]);
+  return { names, hashes: names.map((n) => digest(JSON.stringify(value(n)))), holds };
+}
+
+/** Whether a thing says what it did. */
+const same = (a: Says | undefined, b: Says | undefined) =>
+  a === b ||
+  (!!a &&
+    a.names.length === b?.names.length &&
+    a.names.every((n, i) => n === b.names[i] && a.hashes[i] === b.hashes[i]));
+
+/** A thing that says other than it did, told by the fields that changed. */
+export function amended(t: Thing, was: Says | undefined, is: Says | undefined): Said {
+  // it wasn't there, or said nothing: whole
+  if (!was || !is || !t.fields) return t;
+  const differ = [...new Set([...was.names, ...is.names])].filter(
+    (n) => was.hashes[was.names.indexOf(n)] !== is.hashes[is.names.indexOf(n)],
+  );
+  // its things are its element's children, whichever field each is in: one of those fields changed, all are told
+  const moved = differ.some((n) => was.holds?.includes(n) || is.holds?.includes(n));
+  // two fields may be one attribute (`Name`, `name`), and which is it depends on both
+  const names = new Set(differ.map((n) => n.toLowerCase()));
+  const fields: Record<string, unknown> = {};
+  for (const n of differ) if (!Object.hasOwn(t.fields, n)) fields[n] = null;
+  for (const [n, v] of Object.entries(t.fields))
+    if (is.holds?.includes(n) ? moved : names.has(n.toLowerCase())) fields[n] = v;
+  return { kind: t.kind, key: t.key, fields, some: 1, ...(moved && { holds: 1 as const }) };
+}
 
 /** What someone was told of a doc, kept in place of its text: every thing it says, at any depth, by its kind
- * and key, with what is its own and which it holds hashed; and, where it holds any, which are at its top (where it holds none,
- * every thing is). A thing that changes is known by its hash as by its text; nothing more is kept of it, however
+ * and key, with what it says hashed (`hashed`); and, where any holds another, which are at its top (where none
+ * does, every thing is). A field that changes is known by its hash as by its text; nothing more is kept of it, however
  * much it says (an assembly's code, todo 78). Its rev is kept beside it (`catboat`'s `heard`). */
-export type Kept = { top?: string[]; is: Record<string, string> };
+export type Kept = { top?: string[]; is: Record<string, Says | undefined> };
 
 /** What is kept of a doc whose top is this (`tops`). */
 export function keep(top: ReturnType<typeof tops>): Kept {
   if (top.nested) return { top: top.map(name), is: flat(top) };
-  // where nothing is held, a thing at the top is all there is: its fields say it whole. Said twice, the first is it
-  const is: Record<string, string> = {};
-  for (const t of top) is[name(t)] ??= digest(JSON.stringify(t.fields));
+  // where nothing is held, a thing at the top is all there is. Said twice, the first is it
+  const is: Kept["is"] = {};
+  for (const t of top) is[name(t)] ??= hashed(t.fields);
   return { is };
 }
 
@@ -192,15 +241,11 @@ function holding(things: string, rows: number) {
   return false;
 }
 
-/** A thing, hashed: its fields, or, where it holds others, what is its own and which it holds. */
-const own = (t: Thing, { own, inside }: Split) =>
-  digest(JSON.stringify(inside.length ? [own, inside.map(name)] : t.fields));
-
-/** Every thing a doc says, at any depth, once each, hashed (`own`). Said twice, the first is it (the query's
+/** Every thing a doc says, at any depth, once each, hashed (`hashed`). Said twice, the first is it (the query's
  * fault, which an assembly tried on a copy says: `catboat/assemblies`). */
 function flat(things: Thing[]) {
-  const into: Record<string, string> = {};
-  for (const [t, s] of every(things)) into[name(t)] ??= own(t, s);
+  const into: Kept["is"] = {};
+  for (const [t, { own }] of every(things)) into[name(t)] ??= hashed(t.fields, own);
   return into;
 }
 
@@ -216,29 +261,33 @@ export function delta(
   const after = tops(now, doc);
   const kept = keep(after);
   const names = after.map(name);
-  // a thing is told by its kind and key, wherever it stands: when what is its own changes, or what it holds. One the doc
-  // holds at its top is told whole, and new there is put there; one held inside another is told whole too, to
+  // a thing is told by its kind and key, wherever it stands: when what is its own changes, or what it holds, and by what
+  // did (`amended`). One new at the doc's top is told whole, and put there; one held inside another is told to
   // every place it stands (`held`), and new, it comes with what holds it
   const had = new Set(before.top ?? Object.keys(before.is));
   const top = new Set(had);
   const [was, is] = [before.is, kept.is];
-  const put = after.filter((t, n) => !top.delete(names[n]!) || was[names[n]!] !== is[names[n]!] || moved?.(names[n]!));
-  // one inside a holder that is told whole is told with it; one inside a holder that isn't, by itself
-  const inside: Thing[] = [];
+  const put = after.filter(
+    (t, n) => !top.delete(names[n]!) || !same(was[names[n]!], is[names[n]!]) || moved?.(names[n]!),
+  );
+  const tell = (t: Thing) => amended(t, was[name(t)], is[name(t)]);
+  const news = new Map(put.map((t) => [t, had.has(name(t)) ? tell(t) : (t as Said)]));
+  // one inside a holder that is told with what it holds is told with it; one inside a holder that isn't, by itself
+  const whole = (t: Said) => !t.some || !!t.holds;
+  const inside: Said[] = [];
   if (after.nested) {
     const seen = new Set(names);
-    const told = new Set(put.map(name));
-    const within = (list: Thing[], whole: boolean) => {
+    const within = (list: Thing[], come: boolean) => {
       for (const t of list) {
         const n = name(t);
         // one told by itself is told with what it holds (todo 129)
-        const alone = !whole && !seen.has(n) && Object.hasOwn(was, n) && was[n] !== is[n];
-        if (alone) inside.push(t);
-        if (!whole) seen.add(n);
-        within(split(t.fields).inside, whole || alone);
+        const alone = !come && !seen.has(n) && Object.hasOwn(was, n) && !same(was[n], is[n]) && tell(t);
+        if (alone) inside.push(alone);
+        if (!come) seen.add(n);
+        within(split(t.fields).inside, come || (alone && whole(alone)));
       }
     };
-    for (const t of after) within(split(t.fields).inside, told.has(name(t)));
+    for (const t of after) within(split(t.fields).inside, news.has(t) && whole(news.get(t)!));
   }
   // gone from the top and held nowhere is gone; gone from the top into a holder is told only in its holder, and
   // the page moves it there (`catboat-doc`)
@@ -268,7 +317,7 @@ export function delta(
   };
   const said: Said[] = [
     ...gone,
-    ...put.map((t) => ({ ...t, ...(!had.has(name(t)) ? where(t) : moved?.(name(t)) ? there(t) : {}) })),
+    ...put.map((t) => ({ ...news.get(t)!, ...(!had.has(name(t)) ? where(t) : moved?.(name(t)) ? there(t) : {}) })),
     ...inside.map((t) => ({ ...t, held: 1 as const })),
   ];
   // the last of it says the doc's rev as it is now: a page whose socket comes back asks with it

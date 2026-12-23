@@ -34,8 +34,16 @@ quick is the `catboat` skill's (`reference/query.md`, Speed).
 { "doc": "list/1", "kind": "an-item", "key": 2, "fields": { "text": "bread", "done": 1 } }
 ```
 
-From a page: no `key` adds, no `fields` deletes, some of its fields change it. To a page: all its
-fields, or `"fields": null` when it has gone. A message from a page loaded before the library said `key` and
+From a page: no `key` adds, no `fields` deletes, some of its fields change it. To a page, the same: a thing new to
+the doc with all its fields, one that changed with those whose values changed (`"some": 1`; one with no value now is
+`null`), and one that has gone with `"fields": null`. Which fields a kind has is its view's to say, so only an assembly
+changes that. Where what a thing holds changed, every field of its that holds things is told, each thing in it whole
+(`"holds": 1`): on the page they are its element's children, and don't say which field each is in. `s.write()` answers
+what was told so. An agent has no page to put some of a thing's fields on, so the MCP endpoint answers it the thing whole.
+
+A page told some of a thing it hasn't (it is out of step) asks for the doc again, whole. A page left open from a release
+that told a thing whole each time would take some of its fields for all: it is known by its `rev`, which didn't begin
+with `~`, and is closed (4401) and says to load it again. A message from a page loaded before the library said `key` and
 `fields` (one with `id` or `body`) is refused, and the page told to load again: by those words an edit would
 be an add. A write that is refused, or changes nothing, is
 answered to its writer alone: `{ "doc": "list/1", "no": "only its maker names a list" }`. A page's write
@@ -64,9 +72,10 @@ plain `union`, `intersect` or `except`, or ends with `order by` or `limit`), and
 (`explain`) says which tables it reads; a temp trigger on each table notes the write. Each part that reads one is
 asked as one text a doc (`json_group_array`), for every open doc of the view together (joined to the temp table
 `asking`, or so and by who first) or each alone, whichever has been seen to cost a doc least for those parts. A part whose text hashes as it did is passed
-over unread; in one that doesn't, each thing whose hash isn't as it was is told. What is kept of an open doc is a
-hash for each thing, in the process; its `rev` is those added, modulo 2^64. A doc where a thing holds another is
-kept the same way, each thing at any depth by its hash, and beside them which are at its top (`src/delta.ts`). The app says nothing of it. When the database's shape changes, or another connection
+over unread; in one that doesn't, each thing whose hash isn't as it was is told, by its fields whose hashes aren't. What is kept of an open doc is a
+hash for each thing and one for each of its fields, in the process; its `rev` is
+the things' hashes added, modulo 2^64, after a `~`. A doc where a thing holds another is
+kept by its fields' hashes, each thing at any depth, for each person, and beside them which are at its top (`src/delta.ts`). The app says nothing of it. When the database's shape changes, or another connection
 has written to it (`pragma data_version`, also looked at each second while a doc is open), every part is asked; a
 part whose plan calls a date function or `current_time` and the like is asked again each minute while open.
 
@@ -84,7 +93,7 @@ references are dropped, while rows cut by either limit stand at the top level an
 render inside the parent's `<slot>`. Legacy inline
 `{ kind, key, fields }` children remain accepted and must match their row. Moving a child between a
 parent and the doc's top level moves the existing DOM element in place, and editing a nested child sends
-only that thing (`held: 1`) without re-sending its parent. A new top-level thing says what it comes `after`
+only what changed of it (`held: 1`), and nothing of its parent. A new top-level thing says what it comes `after`
 there (`null`: first), as the doc's JSON orders them, unless it is last. Keep non-thing JSON objects
 and arrays small (read-only lookup lists or metadata): they are serialized whole into a single HTML
 attribute and re-parsed on render, whereas a list that grows or is written one item at a time belongs
@@ -750,7 +759,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   fetches/tiles/fonts are blocked, `localStorage` throws, a worker starts only from a Blob, and the frame's address is
   `about:srcdoc`). Where a frame may navigate is said by the page holding it, so the frame is inside a document of
   catboat's own that says nowhere (`frame-src 'none'`) and passes messages between it and the app's page, which needs no
-  policy and may hold other sites' frames (`confined` in `src/an-assembly.ts`; what it can still reach is
+  policy and may hold other sites' frames. A draft that tries to leave, or that loads its page again, closes Preview; a
+  link to a place in the page doesn't (`confined` in `src/an-assembly.ts`; what it can still reach is
   [deferred](deferred.md), P). Styles change where they stand;
   appended modules hot-load against the pinned version without reloading, while replaced or removed modules reload
   the page once.
@@ -834,7 +844,7 @@ t.serve(s); // records writes on s, and starts the retention sweep if `keep` is 
 `applyPatch`, `diffPatch`, `guardedPatch`, `PatchError`, `parsePointer`, `escapePointer`, `deepEqual`) shared by
 `catboat/store`, `catboat/mcp`, `catboat/trail`, and browser elements. An edit sends either `fields` or `patch` (never
 both) via `this.patch(ops)`, `<catboat-doc>.patch(kind, key, ops)`, WebSocket `/live`, `DocStore.write()`, or MCP
-`edit_thing`; see [spec.md](spec.md#8-the-query-again) for stored-row semantics, refusals, and caps.
+`edit_thing`; see [spec.md](spec.md#8-the-triggers) for stored-row semantics, refusals, and caps.
 
 ## Undo and redo
 

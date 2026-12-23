@@ -9,6 +9,9 @@ type Said = {
   kind: string;
   key: string | number;
   fields: Fields | null;
+  /** Its fields are only those that changed; and among them is all that it holds, where that did. */
+  some?: 1;
+  holds?: 1;
   /** The doc's top, whole: a page that had it, told it is other than it was, puts it right where it stands. */
   things?: Held[];
   /** What the doc is now, said with the last of a change: kept, and asked with when its socket comes back. */
@@ -259,7 +262,7 @@ export class CatboatDoc extends HTMLElement {
   href(file: string) {
     return `/file/${file}?doc=${encodeURIComponent(this.doc)}${this.#link && "&"}${this.#link}`;
   }
-  hear({ kind, key, fields, things, rev, no, held: within, after }: Said) {
+  hear({ kind, key, fields, some, holds, things, rev, no, held: within, after }: Said) {
     if (no) return void this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
     if (this.#waiting && !things) return;
     if (rev) this.setAttribute("rev", rev);
@@ -277,11 +280,21 @@ export class CatboatDoc extends HTMLElement {
       this.dispatchEvent(new Event("changed"));
       return void this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
     }
+    // what changed, of a thing that isn't here to change: this page is out of step
+    if (some && !within && !top) return void this.#again();
     if (!within && !top) all.push(this.#put(made(kind, key), after));
     // one already here, told where it goes now (its place changed), is moved there
     else if (top && after !== undefined) this.#put(top, after);
-    for (const el of all) draw(el, key, fields);
+    for (const el of all) draw(el, key, fields, some, holds);
     this.dispatchEvent(new Event("changed"));
+  }
+  /** Ask for the doc again, whole: a rev that is no doc's says so. */
+  async #again() {
+    if (this.getAttribute("rev") === "") return;
+    this.setAttribute("rev", "");
+    send(await connect(), { close: this.#open });
+    this.#open = "";
+    void this.open();
   }
   /** Its top, told whole: each thing kept where it is if it can be, and drawn; one no longer there is gone, and
    * the page is told so, as when it is told one has gone. */
@@ -322,14 +335,18 @@ const made = (kind: string, key: string | number) => {
 };
 
 /** Draw a thing on its element: its own fields as `data-*` attributes, and what it holds as its children, as many
- * and in the order it says, each drawn so in turn. Every non-`data-*` attribute (`class`, `id`, `hidden`, `aria-*`,
- * etc.) and any child without `key` is left as it is (todo 249). */
-function draw(el: Element, key: string | number, fields: Fields) {
+ * and in the order it says, each drawn so in turn; or, told only `some` of its fields, those, and its children where they
+ * are among them (`holds`). Every non-`data-*` attribute (`class`, `id`, `hidden`, `aria-*`, etc.) and any child
+ * without `key` is left as it is (todo 249). */
+function draw(el: Element, key: string | number, fields: Fields, some?: 1, holds?: 1) {
   const { own, inside } = split(fields);
   const next = new Map(attrs(key, own));
-  for (const name of el.getAttributeNames()) if (name.startsWith("data-") && !next.has(name)) el.removeAttribute(name);
+  const told = some
+    ? Object.keys(fields).map((name) => `data-${name.toLowerCase()}`)
+    : el.getAttributeNames().filter((name) => name.startsWith("data-"));
+  for (const name of told) if (!next.has(name)) el.removeAttribute(name);
   for (const [name, value] of next) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-  hold(el, inside);
+  if (!some || holds) hold(el, inside);
 }
 
 /** Each doc's things by kind and key, at any depth: made from what it holds at the first asking, and kept as the

@@ -10,7 +10,7 @@ type Role = "app" | "ls" | "human" | "side";
 const ROLE: Record<string, Role> = {
   query: "app",
   component: "app",
-  "query-again": "app",
+  triggers: "app",
   "component-again": "app",
   assembly: "app",
   approve: "human",
@@ -25,9 +25,9 @@ const TRANSFORM: Record<string, [string, string]> = {
   component: ["Thing shadow DOM + ::part()", "data-* & <slot> → UI"],
   write: ["write event / <form> submit", "→ { doc, kind, key, fields, mark }"],
   socket: ["/live auth & catboat_present", "topic sub · routes msgs"],
-  "query-again": ["DocStore tx + INSTEAD OF", "triggers & CHECK → touched"],
-  delta: ["touched tables → re-query parts", "→ per-(who, doc) hash diff"],
-  publish: ["per-(who, doc) topic fan-out", "→ thing JSON / null + rev"],
+  triggers: ["DocStore tx + INSTEAD OF", "triggers & CHECK → touched"],
+  delta: ["touched tables → re-query parts", "→ per-(who, doc) hash of each field"],
+  publish: ["per-(who, doc) topic fan-out", "→ changed fields / null + rev"],
   "dom-change": ["in-place DOM patch by key", "& after · keeps focus/scroll"],
   "component-again": ["shared MutationObserver batch", "→ render(), leaves active input"],
   stands: ["live DB tables + doc_code", "a-plan · /code/v/<v> ES modules"],
@@ -189,7 +189,7 @@ export function draw(spec: string, todos: string) {
     "writes via 8 (same SQL rules)",
     "no browser, links, or approve",
   ]);
-  phaseBox("query-again", COL[2], ySvB);
+  phaseBox("triggers", COL[2], ySvB);
   phaseBox("delta", COL[3], ySvB);
   callout(COL[4], ySvB, "Clock & other writers", [
     "1 min tick (clock views)",

@@ -141,7 +141,7 @@ test("a view remade smaller, or taken away, while many docs of it are behind: ea
   db.run(`drop view doc_two`);
   s.write(1, { doc: "list", kind: "an-item", key: 1, fields: { text: "rice milk" } });
   while (s.behind()) await Bun.sleep(0);
-  expect(s.heard().filter((h) => h.doc === "two" && h.rev === "0").length).toBe(40);
+  expect(s.heard().filter((h) => h.doc === "two" && h.rev === "~0").length).toBe(40);
 });
 
 test("a doc opened again on another page, while its first page is behind: the first is told first", () => {

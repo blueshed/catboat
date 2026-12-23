@@ -128,6 +128,8 @@ each branch must be quick for one `who` alone, and is never cut by `limit`, whic
 - Type the columns that hold keys `integer`, and index what the view joins by (Northwind's `orders_employee`).
 - Make what the view reads twice a view of its own, not a `with`. A view is read for one who alone; a `with`
   used twice is built whole.
+- A change sends only the fields whose values changed: long words beside a changing number are sent once. A list that
+  isn't things is one field, sent whole; a thing whose children come or go sends each of them whole.
 - An assembly's `tested` reports what a write to each of its tables costs, on the test copy.
 
 In catboat's repository, `bun run bench` says what a write costs.

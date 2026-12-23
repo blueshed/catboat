@@ -1,6 +1,6 @@
 # Store contract and progression
 
-One async boundary at runtime phase 8 (`query-again`) keeps the phases above it (`delta`, `publish`, `dom-change`, `component-again`), the building loop's UI/MCP layer, and web components unchanged across three Bun built-in backends.
+One async boundary at runtime phase 8 (`triggers`) keeps the phases above it (`delta`, `publish`, `dom-change`, `component-again`), the building loop's UI/MCP layer, and web components unchanged across three Bun built-in backends.
 
 > **Spec note:** `docs/spec.md` defines `database` as an app's SQLite file or its Postgres database (`catboat/postgres`), and names the async boundary `DocStore` (`catboat/store`) to stay distinct from `database` and `catboat/files`'s blob `Store`.
 
@@ -12,8 +12,8 @@ One async boundary at runtime phase 8 (`query-again`) keeps the phases above it 
   -> HTMLRewriter     <kind key="..." data-*="..."> inside <catboat-doc> (no server DOM)
   -> Thing component  data-* attrs, named parts, ::part() CSS
   -> write event      { doc, kind, key, fields | null, mark } over WebSocket / MCP door
-  -> store.write()    [ async durable commit boundary: runtime phase 8 (query-again) ]
-  -> delta            (prevHashes, nextThings) -> added / changed / removed + rev (phase 9)
+  -> store.write()    [ async durable commit boundary: runtime phase 8 (triggers) ]
+  -> delta            (prevHashes, nextThings) -> added / changed fields / removed + rev (phase 9)
   -> store.watch()    in-process (SQLite/GCS) | Bun.SQL LISTEN/NOTIFY (Postgres)
   -> publish          send committed changes to subscribed sockets (phase 10)
   -> DOM patch        update data-* and children by key in place; keep focus & drafts

@@ -1025,8 +1025,8 @@ test.if(!!PG_URL)(
         expect(await s.whoAsync("guest-token-42")).toBeNull();
         expect(await s.hasAssembliesForAsync(1)).toBe(true);
         expect(await s.hasViewAsync("nonexistent")).toBe(false);
-        expect(await store.read(1, "nonexistent")).toEqual({ things: [], rev: "0" });
-        expect(await store.read(1, "BAD!")).toEqual({ things: [], rev: "0" });
+        expect(await store.read(1, "nonexistent")).toEqual({ things: [], rev: "~0" });
+        expect(await store.read(1, "BAD!")).toEqual({ things: [], rev: "~0" });
         expect(await store.who("r2", false)).toBe(1);
         expect(await store.list(1)).toContain("members");
 
@@ -1053,7 +1053,7 @@ test.if(!!PG_URL)(
         expect(await s.holdsAsync(1, "intbox/1", "file:xyz")).toBe(true);
         expect(await s.calledAsync(1, "intbox/1", "file:xyz")).toBe("intfile.txt");
         // Non-integer who/key on int-typed view cleanly returns empty / false / null / no-op.
-        expect(await store.read("not-an-int", "intbox/1")).toEqual({ things: [], rev: "0" });
+        expect(await store.read("not-an-int", "intbox/1")).toEqual({ things: [], rev: "~0" });
         expect(await s.holdsAsync("not-an-int", "intbox/1", "file:xyz")).toBe(false);
         expect(await s.calledAsync("not-an-int", "intbox/1", "file:xyz")).toBeNull();
         expect(await store.write("not-an-int", { doc: "intbox/1", kind: "an-int", fields: { val: "x" } })).toEqual({

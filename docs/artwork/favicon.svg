@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" role="img" aria-label="catboat">
+  <title>catboat</title>
+  <style>
+    path { fill: #3e5b84; }
+    @media (prefers-color-scheme: dark) {
+      path { fill: #94add1; }
+    }
+  </style>
+  <path d="M13 1v11H4C4 7 7 3 13 1zM1 14h18c-1 3-4 5-9 5s-8-2-9-5z" />
+</svg>

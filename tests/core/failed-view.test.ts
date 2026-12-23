@@ -117,7 +117,7 @@ test("a write kept is answered done, and the page of another view is told, thoug
   expect(failed("doc_shout")).toBe(2);
   // the next write asks it again, and it is told what it missed
   const told = [await writer(say('{"y":2}')), await writer()];
-  expect(told.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { y: 2 }]);
+  expect(told.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { x: null, y: 2 }]);
   expect(failed("doc_shout")).toBe(2);
 });
 
@@ -165,7 +165,7 @@ test("a view mended by a write while a turn waits is asked by that turn: none is
   }
   expect(failed("doc_shout")).toBe(1);
   const heard = [await p2(), await p2()];
-  expect(heard.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { z: 3 }]);
+  expect(heard.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { x: null, z: 3 }]);
   expect(s.read(40, "shout")[0]!.fields).toEqual({ z: 3 });
 });
 
@@ -196,8 +196,8 @@ test("what the store doesn't keep isn't told: the docs are put back, behind, and
   expect(told.map((m) => [m.doc, m.fields]).sort()).toEqual([
     ["note", { text: '{"a":1}' }],
     ["note", { text: '{"a":1}' }],
-    ["shout", { a: 1 }],
-    ["shout", { a: 1 }],
+    ["shout", { x: null, a: 1 }],
+    ["shout", { x: null, a: 1 }],
   ]);
   expect(s.behind()).toBe(0);
   expect(revs("note")).toEqual(before.note.map((r) => ({ ...r, rev: told[0]!.rev })));

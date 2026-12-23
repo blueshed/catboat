@@ -59,9 +59,9 @@ define("a-sum", ASum);
   `string | null`), a truth as `this.yes("open")` (it says `1`: `"0"` is text, and true), and a number as
   `this.number("qty")` (`null` where it says nothing).
 - Its identity stays on the `key` attribute (`this.getAttribute("key")`).
-- A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. Each update removes any stale
-  `data-*` attribute no longer in the thing's fields and leaves every non-`data-*` attribute (classes, `style`,
-  `hidden`, `key`) untouched.
+- A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. A change sets the
+  attributes of the fields that changed; a doc told whole takes away any `data-*` attribute that isn't a field, so keep
+  an element's own state in `:state()` or a part. No other attribute (`class`, `hidden`) is touched.
 - A CSS `[data-*]` selector (like `an-item[data-priority="high"]::part(priority)`) only matches if the server emits
   that field or the component itself sets `this.dataset.*`; if a state rule never fires, check that the attribute is
   actually written on the host element.

@@ -6,6 +6,26 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Breaking: a thing that changed is told by the fields that changed (`docs/spec.md`, runtime 9 to 11; `src/delta.ts`,
+  `src/catboat.ts`, `src/catboat-doc.ts`, `src/mcp.ts`, docs, skills, tests):** it was told whole, so a page was sent a long
+  description again each time a number beside it changed. Now only the fields whose values changed are sent, and only
+  their attributes are set. The server keeps a hash for each field of what someone has open, in place of one for the thing.
+  - **What it saves, and costs:** a word changed beside 4,000 letters is sent in 97, where it was 4,115. With 1,000 people each
+    holding 100 things open, a write is up to 6% more work, or 17% where things hold things, and what is kept of them is
+    32 MB, where it was 17. Opening a doc the first time is up to 38% more work: for 100 things, about 0.1 ms.
+  - **What it supports:** every database 0.4 opens, with nothing to bring forward and no change to an app's SQL, web
+    components, styles or approved assemblies. A page left open over the update would take some of a thing's fields for
+    all, so it is closed and says to load it again; where the app signs people in with another's account, it goes to
+    `/sign-in`. An agent sees no change: it is answered with the thing whole.
+  - **What an app must change:** a test that spells out what `s.write()` answers, or what a socket hears, for a thing
+    already there: it says `some: 1` and the changed fields. A client of an app's own on `/live` puts those beside the
+    fields it has, and, where `holds: 1`, takes the children told for all of them. A web component that counted on each
+    change to clear a `data-*` attribute it had set on itself clears it.
+  - **The spec says what its phases do.** Phase 8, "The query, again", asks no query: it is where the triggers run, so it is
+    "The triggers" (`triggers` in a todo's `phase`). The rule said that a phase takes only what the one before it gives,
+    and four of them take from others: a phase takes what its row says.
+- **The favicon is a sailboat (`docs/artwork/favicon.svg`, the examples' pages, `docs/movie/index.html`):** the cat in its
+  boat has too much in it to be read at the 16 pixels of a tab. It stays the icon mark (`catboat-icon.svg`).
 - **Every todo is closed (todos 164, 255, 321, 426–435, fixed; `docs/archive/todo-closed.jsonl` says how each was):**
   - **Undo keeps 50 steps for a member and their agents together (426, 429, 430; `src/undo.ts`, `src/undo.rules.sql`,
     `src/postgres-extras.ts`).** Each kept 50 of its own, and as an agent's steps went to its member the store kept more

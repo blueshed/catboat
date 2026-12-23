@@ -90,7 +90,7 @@ export interface SyncAuthStore extends AuthStore {
   checkInvite(rawToken: string): boolean;
 }
 
-/** Database-neutral async boundary at runtime phase 8 (`query-again`). */
+/** Database-neutral async boundary at runtime phase 8 (`triggers`). */
 export interface DocStore {
   /** Account, invitation, and session persistence for `catboat/sign-in`. */
   readonly auth: AuthStore;

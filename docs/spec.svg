@@ -110,7 +110,7 @@ svg>text.t{fill:#1F1F1E}
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>
 <text class="xf" x="936" y="401">per-(who, doc) topic fan-out</text>
-<text class="xf" x="936" y="416">→ thing JSON / null + rev</text>
+<text class="xf" x="936" y="416">→ changed fields / null + rev</text>
 <text class="slug" x="936" y="443">publish</text>
 </g>
 <g class="note"><rect x="1088" y="358" width="208" height="108" rx="9"/>
@@ -132,15 +132,15 @@ svg>text.t{fill:#1F1F1E}
 <text class="xf" x="424" y="583">no browser, links, or approve</text>
 </g>
 <g class="app"><rect x="576" y="506" width="208" height="108" rx="9"/>
-<text class="h" x="680" y="527">8 · The query, again</text>
+<text class="h" x="680" y="527">8 · The triggers</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<text class="slug" x="680" y="591">query-again</text>
+<text class="slug" x="680" y="591">triggers</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
 <text class="xf" x="936" y="549">touched tables → re-query parts</text>
-<text class="xf" x="936" y="564">→ per-(who, doc) hash diff</text>
+<text class="xf" x="936" y="564">→ per-(who, doc) hash of each field</text>
 <text class="slug" x="936" y="591">delta</text>
 </g>
 <g class="note"><rect x="1088" y="506" width="208" height="108" rx="9"/>

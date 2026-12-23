@@ -4,7 +4,7 @@ import type { BunRequest } from "bun";
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
 import { type Catboat, orUnavailable, unavailableResponse, Unchanged, type Who, type Write } from "./catboat.ts";
-import type { Thing } from "./delta.ts";
+import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
 import type { PatchOp } from "./patch.ts";
@@ -292,16 +292,22 @@ export function mcp(
     const things = await target.openAsync(me, a.doc);
     try {
       if (target !== s && String(await s.whoAsync(link, true)) !== String(me)) throw new RevokedError();
-      return (
+      const told = (
         await target.writeAsync(
           me,
           msg,
           undefined,
           target === s ? async (tx) => String(await s.whoAsync(link, true, tx)) === String(me) : undefined,
         )
-      )
-        .filter((t) => String(t.who) === String(me) && t.doc === a.doc)
-        .map(({ kind, key, fields }) => ({ kind, key, fields }));
+      ).filter((t) => String(t.who) === String(me) && t.doc === a.doc);
+      // a page puts some of a thing's fields where it has the rest; an agent has none, so it is answered the thing whole
+      const now = told.some((t) => t.some) ? every(await target.readAsync(me, a.doc)) : [];
+      const whole = new Map(now.map(([t]) => [pair(t.kind, t.key), t.fields]));
+      return told.map(({ kind, key, fields, some }) => ({
+        kind,
+        key,
+        fields: some ? (whole.get(pair(kind, key)) ?? null) : fields,
+      }));
     } catch (e) {
       // a write that did nothing: which nothing is said from what the doc holds for them, so an agent
       // (who can't see a page) knows what to do next

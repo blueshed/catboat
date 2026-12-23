@@ -192,7 +192,8 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
       doc: "list/1",
       kind: "an-item",
       key: 4,
-      fields: { text: "Tea", priority: "High" },
+      fields: { priority: "High" },
+      some: 1,
       after: null,
     });
     await boWs.next(1);
@@ -219,14 +220,16 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
       doc: "list/1",
       kind: "an-item",
       key: 2,
-      fields: { text: "Milk", priority: "High" },
+      fields: { priority: "High" },
+      some: 1,
       after: null,
     });
     expect(boMilk).toMatchObject({
       doc: "list/1",
       kind: "an-item",
       key: 2,
-      fields: { text: "Milk", priority: "High" },
+      fields: { priority: "High" },
+      some: 1,
       after: null,
     });
 
@@ -240,14 +243,16 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
     expect(annTeaBack[0]).toMatchObject({
       kind: "an-item",
       key: 4,
-      fields: { text: "Tea", priority: "Normal" },
+      fields: { priority: "Normal" },
+      some: 1,
       after: ["an-item", 3],
     });
     expect(boUndoMsgs[0]).toMatchObject({
       doc: "list/1",
       kind: "an-item",
       key: 4,
-      fields: { text: "Tea", priority: "Normal" },
+      fields: { priority: "Normal" },
+      some: 1,
       after: ["an-item", 3],
     });
     expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Coffee", "Bread", "Tea"]);
@@ -262,14 +267,16 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
     expect(annTeaAgain[0]).toMatchObject({
       kind: "an-item",
       key: 4,
-      fields: { text: "Tea", priority: "High" },
+      fields: { priority: "High" },
+      some: 1,
       after: ["an-item", 2],
     });
     expect(boRedoMsgs[0]).toMatchObject({
       doc: "list/1",
       kind: "an-item",
       key: 4,
-      fields: { text: "Tea", priority: "High" },
+      fields: { priority: "High" },
+      some: 1,
       after: ["an-item", 2],
     });
     expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);

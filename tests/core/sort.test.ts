@@ -44,16 +44,16 @@ test("opened, a doc's things come in their places, whichever part says them", ()
 
 test("a thing whose place changes is told after the thing it now follows, and the doc's order is its places", () => {
   // eggs to the front: told first of all (after none)
-  expect(write(3, { place: 0 })).toEqual([{ key: 3, fields: { text: "eggs" }, after: null }]);
+  expect(write(3, { place: 0 })).toEqual([{ key: 3, fields: {}, after: null }]);
   expect(keys()).toEqual([3, 1, 2]);
   // milk between eggs and bread, and its words changed with it: after eggs
   expect(write(1, { place: 0.5, text: "oat milk" })).toEqual([
     { key: 1, fields: { text: "oat milk" }, after: ["an-item", 3] },
   ]);
   // bread's words, its place kept: told without a place
-  expect(write(2, { text: "rye" })).toEqual([{ key: 2, fields: { text: "rye", done: 1 }, after: undefined }]);
+  expect(write(2, { text: "rye" })).toEqual([{ key: 2, fields: { text: "rye" }, after: undefined }]);
   // bread done no more: it moves from one part to the other, its place kept, so it isn't moved on the page
-  expect(write(2, { done: 0 })).toEqual([{ key: 2, fields: { text: "rye" }, after: undefined }]);
+  expect(write(2, { done: 0 })).toEqual([{ key: 2, fields: { done: null }, after: undefined }]);
 });
 
 test("a new thing in the middle is told after the one before it", () => {
