@@ -24,6 +24,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - **The spec says what its phases do.** Phase 8, "The query, again", asks no query: it is where the triggers run, so it is
     "The triggers" (`triggers` in a todo's `phase`). The rule said that a phase takes only what the one before it gives,
     and four of them take from others: a phase takes what its row says.
+- **What is kept of a doc as it is opened is said once, for both stores (`src/catboat.ts`, `tests/core/store.test.ts`):** it was
+  written twice, and PostgreSQL's was tested only where there is one.
 - **The favicon is a sailboat (`docs/artwork/favicon.svg`, the examples' pages, `docs/movie/index.html`):** the cat in its
   boat has too much in it to be read at the 16 pixels of a tab. It stays the icon mark (`catboat-icon.svg`).
 - **Every todo is closed (todos 164, 255, 321, 426–435, fixed; `docs/archive/todo-closed.jsonl` says how each was):**

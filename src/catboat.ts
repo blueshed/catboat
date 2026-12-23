@@ -1110,7 +1110,19 @@ export function catboat(
       .get(...both(me), doc, value)!.name;
   };
 
-  /** Open a doc for someone: its top now, and its rev; what is kept of it is kept (`Open`). */
+  /** Keep what was read of a doc for someone who opens it (`Open`), and answer its top and its rev. */
+  function joined(me: Who, doc: string, now: ReturnType<typeof whole>, gen: number) {
+    const was = opened.get(at(me, doc));
+    const top = tops(now.things, doc);
+    const kept = top.nested || now.mayHold ? keep(top) : undefined;
+    if (!kept) now.gots.forEach((g, i) => remember(g, was?.parts[i]));
+    const n = (was?.n ?? 0) + 1;
+    opened.set(at(me, doc), { who: me, doc, view: viewOf(doc), parts: now.parts, rev: now.rev, kept, gen, n });
+    ticks();
+    return { top, rev: now.rev };
+  }
+
+  /** Open a doc for someone: its top now, and its rev; what is kept of it is kept. */
   function join(as: Who, doc: string, ws?: Socket) {
     // one who, whether said as a number or as its words: kept as the view says it (todo 165)
     const me = both(as)[0];
@@ -1131,22 +1143,7 @@ export function catboat(
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
     const now = fill?.gen === gen && still() ? fill.now : whole(me, doc);
-    const top = tops(now.things, doc);
-    const kept = top.nested || now.mayHold ? keep(top) : undefined;
-    if (!kept) now.gots.forEach((g, i) => remember(g, was?.parts[i]));
-    const n = (was?.n ?? 0) + 1;
-    opened.set(at(me, doc), {
-      who: me,
-      doc,
-      view: viewOf(doc),
-      parts: now.parts,
-      rev: now.rev,
-      kept,
-      gen,
-      n,
-    });
-    ticks();
-    return { top, rev: now.rev };
+    return joined(me, doc, now, gen);
   }
 
   /** Async open a doc for someone (used on Postgres / async `DocStore`, and delegates to `join()` on SQLite). */
@@ -1176,23 +1173,7 @@ export function catboat(
       now = await wholeAsync(me, doc);
     }
     if (ws && !pages.has(ws)) return;
-    const top = tops(now.things, doc);
-    const again = opened.get(at(me, doc));
-    const kept = top.nested || now.mayHold ? keep(top) : undefined;
-    if (!kept) now.gots.forEach((g, i) => remember(g, again?.parts[i]));
-    const n = (again?.n ?? 0) + 1;
-    opened.set(at(me, doc), {
-      who: me,
-      doc,
-      view: viewOf(doc),
-      parts: now.parts,
-      rev: now.rev,
-      kept,
-      gen: g,
-      n,
-    });
-    ticks();
-    return { top, rev: now.rev };
+    return joined(me, doc, now, g);
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */

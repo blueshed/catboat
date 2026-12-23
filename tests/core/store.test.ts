@@ -988,6 +988,24 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(JSON.stringify(afterRace)).toContain("raced-mid-open");
     s.close(1, ["notes"]);
 
+    // A doc whose things hold none, opened so: what changes in it is told by the fields that changed.
+    await s.openAsync(1, "members");
+    const named = (name: string) => s.writeAsync(1, { doc: "members", kind: "a-member", key: 1, fields: { name } });
+    const { name } = (await s.readAsync(1, "members")).find((t) => t.kind === "a-member")!.fields as { name: string };
+    expect(await named("Rosa")).toEqual([
+      {
+        doc: "members",
+        who: 1,
+        kind: "a-member",
+        key: 1,
+        some: 1,
+        fields: { name: "Rosa" },
+        rev: expect.stringMatching(/^~/),
+      },
+    ]);
+    await named(name);
+    s.close(1, ["members"]);
+
     // Own link replacement: invite Bob, connect as Bob, replace Bob's link from Bob's own socket -> stays open, though
     // what changed elsewhere is told after the write is kept and before it is told itself.
     await local.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
