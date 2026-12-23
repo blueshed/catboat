@@ -51,6 +51,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - **Measured, and left as they are (164, 255, 321).** OpenStreetMap's tiles come to Japan's shared deck in WebKit and
     Chrome. SQLite on Linux doesn't say which tables a view reads but by its bytecode. A compiled Blank and a compressed
     snapshot are deferred, with their numbers (`docs/deferred.md`, Y).
+- **Undo and Redo go all the way, over more than one thing (`src/undo.ts`, `src/postgres-extras.ts`,
+  `tests/core/postgres-undo.test.ts`):** two things added and undone were redone one short, "nothing to redo", and two
+  taken away and brought back were undone one short: a step was thrown away where its thing was only gone until the next
+  step brought it back. It is kept now. And where the store gave a thing brought back the id another one had, that one's
+  steps were taken for its, and refused. On both stores.
+- **A `<catboat-doc hidden>` is hidden (`src/page.css`):** the stylesheet's `display` won over the attribute.
 - **A link within the page no longer closes Preview in Safari (`src/an-assembly.ts`, `src/frame.ts`,
   `tests/browser/smoke.ts`):** WebKit fires a frame's `load` again for a move within its page (`#/list/1`), which Preview
   took for the draft leaving. It goes by what says so now: the policy that stopped an address, or the page itself as it is

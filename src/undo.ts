@@ -136,6 +136,19 @@ function handOver(on: Database, member: string, agents: string[], only?: Pick<Wr
   );
 }
 
+/** Whether a step's row, no longer there, comes back by its writer's own steps: by the add before it, undone, or the remove
+ * after it, not undone. */
+function comesBack(on: Database, step: Pick<Entry, "id" | "who" | "doc" | "kind" | "key">) {
+  return Boolean(
+    on
+      .query(
+        `select 1 from catboat_undo where who in (select value from json_each(?1)) and doc = ?2 and kind = ?3 and key in (?4, ?5)
+         and ((op = 'add' and undone = 1 and id <= ?6) or (op = 'remove' and undone = 0 and id > ?6))`,
+      )
+      .get(among(kin(on, step.who).all), step.doc, step.kind, ...both(step.key), step.id),
+  );
+}
+
 /** Spend the steps in `doc` that need a row no longer there, as each member reads it: the removed one, and any a
  * cascade took. A doc whose rows are each member's own, as cells are, keeps another's of the same key. A member's and
  * their agents' steps on the removed row itself are kept, for when it is added again: another agent's are the member's
@@ -151,22 +164,32 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
   );
   const rows = on
     .query<
-      { id: number; who: string; kind: string; key: string | number },
+      { id: number; who: string; doc: string; kind: string; key: string | number },
       [string, string, string, string | number, string]
     >(
-      `select id, who, kind, key from catboat_undo
+      `select id, who, doc, kind, key from catboat_undo
        where doc = ? and op <> 'remove' and not (who in (select value from json_each(?)) and kind = ? and key in (?, ?))`,
     )
     .all(doc, among(all), kind, ...keys);
   for (const r of rows) {
-    if (!readRow(on, view, r.who, doc, r.kind, r.key)) on.run(`delete from catboat_undo where id = ?`, [r.id]);
+    if (!readRow(on, view, r.who, doc, r.kind, r.key) && !comesBack(on, r))
+      on.run(`delete from catboat_undo where id = ?`, [r.id]);
   }
 }
 
 /** A thing made again by another key is followed by the steps on it: those up to its remove, back to the thing before of
- * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key. */
+ * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key.
+ * A key the store gives again may be one that another thing, gone, had: its steps wait under a key no row has until it
+ * comes back, or they would be taken for this one's. */
 function follow(on: Database, whos: string[], step: Entry, key: string | number) {
   const its = `who in (select value from json_each(?1)) and doc = ?2 and kind = ?3 and key in (?4, ?5)`;
+  on.run(`update catboat_undo set key = ?6 where ${its}`, [
+    among(whos),
+    step.doc,
+    step.kind,
+    ...both(key),
+    crypto.randomUUID(),
+  ]);
   on.run(
     `update catboat_undo set key = ?7 where ${its} and ${
       step.op === "remove"

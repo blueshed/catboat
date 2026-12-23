@@ -585,6 +585,25 @@ async function kinPg(tx: TransactionSQL, who: string) {
   return { member, all: [member, ...links.map((l) => l.who)] };
 }
 
+/** Whether a step's row, no longer there, comes back by its writer's own steps, as `comesBack` on SQLite (`undo.ts`). */
+async function comesBackPg(
+  tx: TransactionSQL,
+  doc: string,
+  step: { id: number; who: string; kind: string },
+  key: string | number,
+) {
+  const [k1, k2] = jsonKeysOf(key);
+  const { all } = await kinPg(tx, step.who);
+  const found = (await tx`
+    select 1 from catboat_undo
+    where who = any(${all}::text[]) and doc = ${doc} and kind = ${step.kind}
+      and key in (${k1}::text::jsonb, ${k2}::text::jsonb)
+      and ((op = 'add' and undone = 1 and id <= ${step.id}) or (op = 'remove' and undone = 0 and id > ${step.id}))
+    limit 1
+  `) as unknown[];
+  return found.length > 0;
+}
+
 /** Spend the steps in `doc` that need a row no longer there, as `spendRemoved` does on SQLite (`undo.ts`), which says why
  * another agent's on the removed row are their member's from here. */
 async function spendRemovedPg(
@@ -612,7 +631,7 @@ async function spendRemovedPg(
   `) as { id: number; who: string; kind: string; key_json: string }[];
   for (const r of rows) {
     const k = JSON.parse(r.key_json) as string | number;
-    if (!(await readRowPg(tx, schema, view, r.who, doc, r.kind, k)))
+    if (!(await readRowPg(tx, schema, view, r.who, doc, r.kind, k)) && !(await comesBackPg(tx, doc, r, k)))
       await tx`delete from catboat_undo where id = ${r.id}`;
   }
 }
@@ -760,6 +779,13 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
             const { all } = await kinPg(tx, who);
             const [oldK1, oldK2] = jsonKeysOf(curEntry.key);
             const newKeyJson = JSON.stringify(both(createdKey)[0]);
+            const [newK1, newK2] = jsonKeysOf(createdKey);
+            // another thing, gone, may have had that key: its steps wait under one no row has, as `follow` says (`undo.ts`)
+            await tx`
+              update catboat_undo set key = ${JSON.stringify(crypto.randomUUID())}::text::jsonb
+              where who = any(${all}::text[]) and doc = ${curEntry.doc} and kind = ${curEntry.kind}
+                and key in (${newK1}::text::jsonb, ${newK2}::text::jsonb)
+            `;
             // back to the thing before of that key, if there was one: a remove undone since took nothing away
             if (curEntry.op === "remove") {
               await tx`
