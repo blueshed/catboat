@@ -159,15 +159,11 @@ input, select, textarea {
   background: none;
   color: inherit;
 }
-/* the select drawn as the fields are, not by the platform, with a chevron of its own */
+/* the select drawn as the fields are, not by the platform, with the page's chevron */
 select {
   appearance: none;
   padding-inline-end: 2rem;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 1.15rem) 50%, calc(100% - 0.8rem) 50%;
-  background-size: 0.35rem 0.35rem;
-  background-repeat: no-repeat;
+  background: var(--chevron);
 }
 input:focus-visible, select:focus-visible, button:focus-visible {
   outline: 2px solid var(--blue);

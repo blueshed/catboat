@@ -129,6 +129,43 @@ test("on the page, a thing told where it goes now is moved there", () => {
   expect(order()).toEqual(["1", "2", "3"]);
 });
 
+test("a thing someone is in is never taken out of the page to be moved: the others are moved past it (todo 447)", () => {
+  const things = (...keys: number[]) => keys.map((key) => ({ kind: "an-item", key, fields: { text: String(key) } }));
+  const doc = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
+  const order = () => [...doc.children].map((el) => el.getAttribute("key"));
+  doc.hear({ things: things(1, 2, 3, 4) } as never);
+  const its = doc.querySelector<HTMLElement>('[key="2"]')!;
+  its.innerHTML = "<input>";
+  its.querySelector("input")!.focus();
+  const seen = new MutationObserver(() => {});
+  seen.observe(doc, { childList: true });
+  const moved = () =>
+    seen.takeRecords().flatMap((r) => [...r.removedNodes].map((el) => (el as Element).getAttribute("key")));
+  // told where it goes: later, first, and where it is
+  doc.hear({ kind: "an-item", key: 2, fields: { text: "2" }, after: ["an-item", 4] } as never);
+  expect([order(), moved()]).toEqual([
+    ["1", "3", "4", "2"],
+    ["3", "4"],
+  ]);
+  doc.hear({ kind: "an-item", key: 2, fields: { text: "2" }, after: null } as never);
+  expect([order(), moved()]).toEqual([
+    ["2", "1", "3", "4"],
+    ["4", "3", "1"],
+  ]);
+  doc.hear({ kind: "an-item", key: 2, fields: { text: "2" }, after: null } as never);
+  expect([order(), moved()]).toEqual([["2", "1", "3", "4"], []]);
+  // and where the doc is told whole, in another order
+  doc.hear({ things: things(4, 3, 2, 1) } as never);
+  expect([order(), moved().includes("2")]).toEqual([["4", "3", "2", "1"], false]);
+  expect(document.activeElement).toBe(its.querySelector("input"));
+  // with nobody in it, it is moved itself
+  its.querySelector("input")!.blur();
+  doc.hear({ kind: "an-item", key: 2, fields: { text: "2" }, after: null } as never);
+  expect([order(), moved()]).toEqual([["2", "4", "3", "1"], ["2"]]);
+  seen.disconnect();
+  doc.remove();
+});
+
 test("a thing taken away is let go: the doc keeps no hold on it, nor on what it held (review 025)", async () => {
   const gone: WeakRef<Element>[] = [];
   for (let key = 100; key < 400; key++) {

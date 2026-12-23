@@ -10,6 +10,10 @@
   --line: color-mix(in srgb, currentColor 15%, transparent);
   --blue: light-dark(#1d5fd1, #7fb0ff);
   --target: 1.6rem;
+  /* the arrow of a choice, in the letters' own colour, near the end of its box */
+  --chevron:
+    linear-gradient(45deg, transparent 50%, currentColor 50%) calc(100% - 1.15rem) 50% / 0.35rem 0.35rem no-repeat,
+    linear-gradient(135deg, currentColor 50%, transparent 50%) calc(100% - 0.8rem) 50% / 0.35rem 0.35rem no-repeat;
   /* the row of the thing open beside its list (catboat/route) */
   --open-row: color-mix(in srgb, var(--blue) 11%, transparent);
 }
@@ -619,7 +623,9 @@ an-assembly::part(trying-words) {
     flex-basis: 100%;
   }
 }
-/* Agent, in the bar: a button as Preview is, and the way in to its panel */
+/* Agent, in the bar: a button as Preview is, and the way in to its panel; and which page is shown, where it draws more
+   than one */
+an-assembly::part(at),
 an-assembly::part(agent-toggle) {
   min-block-size: var(--target);
   padding: 0.15rem 0.8rem;
@@ -629,6 +635,20 @@ an-assembly::part(agent-toggle) {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+an-assembly::part(at) {
+  appearance: none;
+  max-inline-size: 100%;
+  padding-inline-end: 2rem;
+  background: var(--chevron);
+}
+/* an iPhone zooms in on what is chosen in smaller letters */
+@media (pointer: coarse) {
+  an-assembly::part(at) {
+    font-size: 1rem;
+  }
+}
+an-assembly::part(agent-toggle) {
   anchor-name: --agent;
 }
 /* the trial ID for an agent: a panel over the page, by its button where the browser can say so, else at the top

@@ -132,7 +132,7 @@ export class JapanCalendar extends HTMLElement {
     this.dispatchEvent(new CustomEvent("plan-change", { detail: { key: e.key, fields: to }, bubbles: true }));
     this.#dragging.say(
       to.mins === undefined
-        ? `Moved ${e.name} to ${dayLabel(to.day ?? e.day)} ${to.start ?? e.start}`
+        ? `Moved ${e.name} to ${dayLabel(to.day ?? e.day)} ${to.start ?? e.start}`.trim()
         : `Resized ${e.name} to ${duration(to.mins)}`,
     );
   }

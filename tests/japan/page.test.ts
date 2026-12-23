@@ -403,6 +403,7 @@ test("a stop goes where it is taken: as the page scrolls, by one finger, with or
     pointer(document, "pointerup", 150, 401);
     await until(() => its("day") === "2026-11-17", "a day before");
     expect(its("start")).toBe(start);
+    expect(part(cal, "live").textContent).toBe(`Moved ${its("name")} to Tue 17 Nov${start ? ` ${start}` : ""}`);
     await drawn();
   }
 
@@ -430,6 +431,15 @@ test("a stop goes where it is taken: as the page scrolls, by one finger, with or
   const held = card();
   pointer(held, "pointerdown", 150, 400);
   expect([heard(cal, "touchmove"), heard(held, "contextmenu")]).toEqual([true, true]);
+
+  // let go and taken again within a frame, it is looked at once a frame still
+  const asks = spyOn(globalThis, "requestAnimationFrame");
+  const takesBack = spyOn(globalThis, "cancelAnimationFrame");
+  pointer(document, "pointercancel", 150, 400);
+  pointer(card(), "pointerdown", 150, 400);
+  expect([asks.mock.calls.length, takesBack.mock.calls.length]).toEqual([1, 1]);
+  asks.mockRestore();
+  takesBack.mockRestore();
 
   // near an edge, what is past it is brought into sight, a little at each frame
   const across = spyOn(part(cal, "week"), "scrollBy");

@@ -226,7 +226,10 @@ test("bookings: from one time to another, a clash said and not refused, and only
 
 test("Stage 9 (todo 290): adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
   const { Database } = await import("bun:sqlite");
-  const { mergeInstructions } = await import("../../examples/assemblies/as-code.ts");
+  const { mergeInstructions, words } = await import("../../examples/assemblies/as-code.ts");
+  // what is said on either store is read back
+  for (const object of ["json_object", "jsonb_build_object"] as const)
+    expect(words(mergeInstructions("", "chat", "Chat's words", object))).toEqual([["chat", "Chat's words"]]);
   const restricted = `
     -- restricted instructions
     create view doc_instructions (who, doc, kind, key, fields) as

@@ -684,6 +684,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
 
   let failAsk = false;
   let failCheck = false;
+  let isInElsewhere = true;
   let failRead = false;
   let failPresent = false;
   let failSnapshot = false;
@@ -763,6 +764,8 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         inv.whole || inv.tables.some((t) => ["catboat_link", "catboat_session", "member"].includes(t)),
       who: async (kept, agent) => {
         if (failCheck) throw new Error("check boom");
+        // another way in of member 1's, as a second sign-in is
+        if (unseal(kept) === "elsewhere") return isInElsewhere ? 1 : null;
         return (
           db
             .query<{ who: string | number }, [string, number]>(
@@ -988,10 +991,11 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     s.close(1, ["notes"]);
 
     // What a page has, put together from what it is sent, whatever is being told as it opens (review 096, finding 1).
-    const tab = async () => {
+    const tab = async (link = ROOT) => {
       const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
-        headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
+        headers: { cookie: `link=${link}`, origin: wsOrigin },
       } as any);
+      const shut = new Promise<number>((r) => (ws.onclose = (e) => r(e.code)));
       const has = new Map<string, object>();
       ws.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
@@ -1005,7 +1009,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         }
       };
       await new Promise<void>((r) => (ws.onopen = () => r()));
-      return { has, open: () => ws.send(JSON.stringify({ open: "members" })), gone: () => ws.close() };
+      return { has, shut, open: () => ws.send(JSON.stringify({ open: "members" })), gone: () => ws.close() };
     };
     const kept = async () => new Map((await s.readAsync(1, "members")).map((t) => [`${t.kind} ${t.key}`, t.fields]));
     const says = async (page: { has: Map<string, unknown> }, name: string) => {
@@ -1022,6 +1026,20 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     second.open();
     await says(second, "Unheard");
     await says(first, "Unheard");
+    // a page of theirs signed out since, which nothing has told this server of, is shut and not told, as the others
+    // are, when one more opens (review 097, finding 1)
+    const gone = await tab("elsewhere");
+    gone.open();
+    await says(gone, "Unheard");
+    isInElsewhere = false;
+    called("Since");
+    const third = await tab();
+    third.open();
+    await says(third, "Since");
+    await says(first, "Since");
+    expect(await gone.shut).toBe(4401);
+    expect(JSON.stringify([...gone.has])).not.toContain("Since");
+    third.gone();
     // one change is being told, asked before the next was written, as both pages go and one comes back
     let asked = () => {};
     let answer = () => {};

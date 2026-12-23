@@ -37,11 +37,41 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Mend review 097 (`feedback/097-ecc1bc5.md`; each finding by its number):**
+  - **A page signed out elsewhere is told nothing more on PostgreSQL (1; `src/catboat.ts`, `tests/core/store.test.ts`).** As
+    another page of the same member opened a doc, one whose session had ended was sent what had changed, before the server
+    heard that it had. Who may be told is asked before anything is.
+  - **A server that takes up the members' sources knows of all that was committed (2; `src/postgres-compute.ts`,
+    `tests/core/postgres-compute.test.ts`).** It could run them without what it hadn't yet been told of. One that is told another
+    has them stops at once, and one stopped as it takes them up begins none.
+  - **A field saved some other way than by its form's own Save says what the doc does from then on (3; `src/thing.ts`,
+    `tests/core/thing.test.ts`)**, and spaces about it make it no different. A `<button>` with no `type` submits its form, by HTML,
+    so it is a Save as it was; and the last submit is kept only as long as its element.
+  - **An event let go and taken again at once is looked at once a frame (4; `examples/week-and-month.ts`)**, and Japan says
+    where a stop with no time went without a space at the end.
+  - **An empty value is refused in the app's own words, in Japan (4) and in Northwind (`japan.sql`, `northwind.sql`).** Ten fields
+    answered only that it couldn't be written: a stop's kind, minutes, option and visited; freight, a discount, a price, stock
+    and whether a product is discontinued.
+  - **The small ones (5).** `blank:in` asks once which store it writes to. A pattern added again on PostgreSQL finds its own
+    words in `instructions.sql`. A PostgreSQL trigger or column called `begin` isn't taken for SQLite's. The three ranges of
+    addresses kept for documentation aren't public. A bag keeps that there is nothing there once.
+  - **Preview offers each page a draft draws, where there are more than one (5; `src/an-assembly.ts`, `src/page.css`,
+    `src/assemblies.md`).** It drew the first. Approve goes to the one shown.
+  - PostgreSQL's note in the guide (5) stays as it is: 0.4.5 has no PostgreSQL to come from.
+- **Preview again works in Chrome (`src/an-assembly.ts`, `tests/browser/smoke.ts`).** Pressed once another assembly was approved,
+  Preview closed and said the draft had navigated away: a frame emptied, then filled, says twice in Chrome that it has
+  loaded. Each is drawn in a frame of its own.
+- **An error met as compute looks at its members' sources is logged, and doesn't end the server (`src/compute.ts`,
+  `src/snapshot.ts`, `tests/core/compute.test.ts`).** It is looked at after each write, in a timer, whose error nobody could
+  catch. A store closed by then, as a test closes its own, is asked no more.
+- **Each test file has a temporary folder of its own (`tests/tmpdir.ts`, `bunfig.toml`)**, taken away after it. Stores named by
+  the process's number were left behind, and a run given the same number again opened one, and failed.
+- **A thing someone is writing in keeps the keyboard as another's write moves it (todo 447; `src/catboat-doc.ts`,
+  `tests/core/sort.test.ts`, `tests/browser/smoke.ts`).** It stays in the page, and the others are moved past it.
 - **`docs/` holds what is so now, and `docs/archive/` what is finished.** The history before 0.1.0, the store contract (its three
   stores are built), the benchmark of an agent at the door and the built half of the sign-in plan are archived. So are two
   notes not kept here before, a comparison with other builds of the spec and what using compute was like: what they left
-  to do is deferred, Z and AA, but for a fault, todo 447: a field loses the keyboard when another's write moves its thing. The
-  points left about the café are kept as [cafe-points.md](docs/archive/cafe-points.md).
+  to do is deferred, Z and AA, but for todo 447, mended above. The points left about the café are kept as [cafe-points.md](docs/archive/cafe-points.md).
 - **Japan's stops are dragged to another day or hour, and made longer by their foot (`japan.sql`, `japan-calendar.ts`,
   `examples/week-and-month.ts`, `tests/japan/`).** `doc_calendar` takes a planned stop's `day`, `start` and `mins`; a stop whose day
   isn't changed goes on following its deck's. A mouse takes a stop at once, and a finger once it is held; the arrow keys on
@@ -58,7 +88,7 @@ What changed, and may need something of you:
   keeps to its box there, and begins where the other fields do.
 - **The browser suite is a phone touched by a finger, in Chrome (`tests/browser/smoke.ts`):** in each app the bar's words are in
   the middle and no field is under 16px, and an event is held and dragged in Japan and Calendar.
-- **Mend review 096 (`feedback/096-6a963cc.md`; each finding by its number):**
+- **Mend review 096 (`feedback/archive/096-6a963cc.md`; each finding by its number):**
   - **A page opened on PostgreSQL as a change is being told has the last of it (1; `src/catboat.ts`,
     `tests/core/store.test.ts`).** It could be given the new doc, then the older change, and stay so. What is told is told in
     turn, to who has it open as it is told.

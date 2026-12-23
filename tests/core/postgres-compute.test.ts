@@ -736,6 +736,11 @@ pgTest("a bag keeps each value its from was, whichever server wrote it, and whil
   expect((JSON.parse((await due())!) as unknown[]).length).toBe(1);
   await b.edit(1, "sources/spare", { json: bag("~/twice", "~/seen") });
   expect(await due()).toBeUndefined();
+  // one that reads what another hasn't shared is due that there is nothing there once, however often that changes
+  await b.edit(1, "sources/spare", { json: bag("/2/hold", "~/seen") });
+  await b.add(2, { name: "hold/fish", json: "1" });
+  for (const n of ["2", "3"]) await b.edit(2, "hold/fish", { json: n });
+  expect((JSON.parse((await due())!) as unknown[]).length).toBe(1);
 });
 
 pgTest("one server runs the members' sources, and the other takes them up as it stops", async () => {
@@ -858,6 +863,77 @@ pgTest("a change the app's own SQL made that couldn't be worked out is worked ou
     await s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "m", json: "1", shared: [] } }),
   ).toBeDefined();
   expect((await cells(1)).f).toBe(5);
+});
+
+pgTest(
+  "a server that takes up the sources has all that was committed, heard of or not (review 097, finding 2)",
+  async () => {
+    const asked: number[] = [];
+    const clocks = [ticking(), ticking()];
+    const { a, b, schema } = await two((n) => ({
+      timers: clocks[n]!.timers,
+      net: { lookup: at, fetch: () => (asked.push(n), Promise.resolve(Response.json(1))) },
+    }));
+    // written, and no server told of it
+    const unheard = (text: string) =>
+      sql.begin(async (tx) => {
+        await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
+        await tx.unsafe(text);
+      });
+    const rate = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" });
+    await unheard(`insert into catboat_cell (member, path, value) values (1, 'sources/rate', '${rate}')`);
+    await unheard(`update catboat_compute_lead set until = 0`);
+    clocks[1]!.tick(20_000);
+    await until(() => asked.length, "the second runs what it hadn't heard of");
+    expect(asked).toEqual([1]);
+    // the first, told at its next turn that another has them, takes them again as soon as they are let go
+    clocks[0]!.tick(20_000);
+    await Bun.sleep(30);
+    const lead = async () =>
+      ((await sql.unsafe(`select instance from "${schema}".catboat_compute_lead`)) as { instance: string }[])[0]
+        ?.instance;
+    expect(await lead()).toBe(b.store.instance);
+    await a.store.mutate((tx) => tx`update catboat_compute_lead set until = 0`);
+    await until(async () => (await lead()) === a.store.instance, "the first has them again");
+  },
+);
+
+pgTest("a server stopped as it takes up the sources begins none", async () => {
+  const asked: number[] = [];
+  const clocks = [ticking(), ticking()];
+  const { b, schema } = await two((n) => ({
+    timers: clocks[n]!.timers,
+    net: { lookup: at, fetch: () => (asked.push(n), Promise.resolve(Response.json(1))) },
+  }));
+  const rate = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" });
+  await sql.begin(async (tx) => {
+    await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
+    await tx.unsafe(`insert into catboat_cell (member, path, value) values (1, 'sources/rate', '${rate}')`);
+    await tx.unsafe(`update catboat_compute_lead set until = 0`);
+  });
+  // what it would catch up with is kept from it, until it has been told to stop
+  const [held, freed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const kept = sql.begin(async (tx) => {
+    await tx.unsafe(`lock table "${schema}".catboat_compute_log in access exclusive mode`);
+    held.resolve();
+    await freed.promise;
+  });
+  await held.promise;
+  clocks[1]!.tick(20_000);
+  await until(
+    async () =>
+      (
+        (await sql.unsafe(
+          `select 1 from "${schema}".catboat_compute_lead where instance = '${b.store.instance}'`,
+        )) as unknown[]
+      ).length,
+    "the second has them",
+  );
+  const stopping = b.stop();
+  freed.resolve();
+  await Promise.all([kept, stopping]);
+  await Bun.sleep(50);
+  expect(asked).toEqual([]);
 });
 
 pgTest("a server whose turn at the sources has passed sets nothing, and asks nothing", async () => {

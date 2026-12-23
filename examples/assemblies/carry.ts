@@ -140,12 +140,13 @@ async function words(door: string, folder: string, code: Record<string, string>)
   const files = (await readdir(folder)).filter((name) => name.endsWith(".md")).sort();
   if (!files.length) return {};
   let said = code["instructions.sql"] ?? (await told(door));
+  const object = (await onPostgres(door)) ? "jsonb_build_object" : "json_object";
   for (const file of files)
     said = mergeInstructions(
       said,
       file.slice(0, -".md".length),
       (await Bun.file(join(folder, file)).text()).trim(),
-      (await onPostgres(door)) ? "jsonb_build_object" : "json_object",
+      object,
     );
   return { "instructions.sql": said };
 }

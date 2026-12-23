@@ -71,9 +71,18 @@ test("calendar moves and resizes planned stops live across deck and decks, prese
   // Validation refusals hold via `calendar` too
   expect(() => write(1, "calendar", "a-plan", id, { day: "tomorrow" })).toThrow("a day is YYYY-MM-DD");
   expect(() => write(1, "calendar", "a-plan", id, { start: "25:00" })).toThrow("a time is HH:MM");
-  expect(() => write(1, "calendar", "a-plan", id, { mins: 2 })).toThrow(
-    "duration is a whole number of minutes, at least 5",
-  );
+  for (const mins of [2, null])
+    expect(() => write(1, "calendar", "a-plan", id, { mins })).toThrow(
+      "duration is a whole number of minutes, at least 5",
+    );
+  const card = read(1, "deck/1").find((t) => t.kind === "a-card")!.key as number;
+  for (const [field, says] of [
+    ["mode", "mode is see, bike, walk, ferry, train, eat or stay"],
+    ["mins", "duration is a whole number of minutes, at least 5"],
+    ["opt", "option is 0 or 1"],
+    ["done", "visited is 0 or 1"],
+  ] as const)
+    expect(() => write(1, "deck/1", "a-card", card, { [field]: null })).toThrow(says);
 
   // Resizing a card with an inherited (null) card.day keeps card.day null and treats identical writes as no-op
   write(1, "deck/1", "a-card", null, { name: "Inherited Day Stop", start: "10:00", mins: 60 });

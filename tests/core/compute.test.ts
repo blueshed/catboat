@@ -1604,6 +1604,46 @@ test("a store whose lease another instance holds is read no more: its compute st
   marked.stop();
 });
 
+test("a store closed as a write is heard is asked no more, and what else fails there is said and tried again", async () => {
+  const { s } = start();
+  const at = { fails: "", asked: 0, told: (_: string[]) => {} };
+  const on = Object.create(s, {
+    db: {
+      get: () => {
+        at.asked++;
+        if (at.fails) throw new RangeError(at.fails);
+        return s.db;
+      },
+    },
+    store: {
+      value: { ...s.store, watch: (hear: (tables: string[]) => void) => ((at.told = hear), () => undefined) },
+    },
+  }) as typeof s;
+  const run = compute(on);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    // each fails in a timer, whose error nobody could catch: it would end the server
+    at.told([]);
+    at.fails = "disk I/O error";
+    await Bun.sleep(5);
+    expect(logged.mock.calls.map(([said]) => said)).toEqual([
+      "looking at the members' sources failed, to be tried again after the next write:",
+    ]);
+    at.fails = "";
+    at.told([]);
+    at.fails = "Cannot use a closed database";
+    await Bun.sleep(5);
+    expect(logged).toHaveBeenCalledTimes(1);
+    const asked = at.asked;
+    at.told([]);
+    await Bun.sleep(5);
+    expect(at.asked).toBe(asked);
+  } finally {
+    logged.mockRestore();
+    run.stop();
+  }
+});
+
 test("a fenced store's compute stops as it next writes or fetches, idle or not: its waits end, and nothing is left unhandled", async () => {
   // the app's own compute waits on a clock that never comes, and a net that never answers
   const never: Net = {

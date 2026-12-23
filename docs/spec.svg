@@ -81,8 +81,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="175">11 · The DOM change</text>
 <text class="xf" x="936" y="197">in-place DOM patch by key</text>
 <text class="xf" x="936" y="212">&amp; after · keeps focus/scroll</text>
-<rect class="todo-bg" x="902.8" y="230" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="936" y="239">todo 447</text>
+<text class="slug" x="936" y="239">dom-change</text>
 </g>
 <g class="app"><rect x="1088" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="1192" y="175">12 · The web component, again</text>

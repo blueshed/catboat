@@ -218,11 +218,12 @@ export abstract class Thing extends HTMLElement {
 
   /** Show a value in a field, unless someone is in it or its own write is in flight: what they are typing stays until
    * they leave it, and what they wrote stays until the write settles. In a form with a Save (a submit button) what they
-   * wrote stays when they leave it too, until the form is saved, or reset. */
+   * wrote stays when they leave it too, until the doc says the same, or the form is saved, or reset. */
   protected fillIn(field: Field, value: string) {
     if (this.root.activeElement === field || this.#pending.has(field)) return;
     const given = this.#given.get(field);
-    if (given !== undefined && field.value !== given && field.form?.querySelector(SAVES)) return;
+    const isKept = field.value.trim() === value.trim();
+    if (given !== undefined && field.value !== given && !isKept && field.form?.querySelector(SAVES)) return;
     field.value = value;
     this.#given.set(field, field.value);
   }

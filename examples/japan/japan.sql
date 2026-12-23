@@ -169,7 +169,7 @@ when new.kind = 'a-card'
     coalesce(nullif(trim(coalesce(new.fields ->> 'mode', '')), ''), 'see'),
     nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
     nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
-    iif(json_type(new.fields, '$.mins') is null, 60, new.fields ->> 'mins'),
+    coalesce(new.fields ->> 'mins', 60),
     new.fields ->> 'lat',
     new.fields ->> 'lng',
     nullif(trim(coalesce(new.fields ->> 'area', '')), ''),
@@ -178,19 +178,20 @@ when new.kind = 'a-card'
     nullif(trim(coalesce(new.fields ->> 'credit', '')), ''),
     nullif(trim(coalesce(new.fields ->> 'url', '')), ''),
     nullif(trim(coalesce(new.fields ->> 'file', '')), ''),
-    iif(json_type(new.fields, '$.opt') is null, 0, new.fields ->> 'opt'),
-    iif(json_type(new.fields, '$.done') is null, 0, new.fields ->> 'done')
+    coalesce(new.fields ->> 'opt', 0),
+    coalesce(new.fields ->> 'done', 0)
   from deck_reader r where r.who = new.who and r.doc = new.doc and r.edit = 1;
 end;
 
+-- What a card must have, said to be nothing, is written as '', which the table's own words refuse.
 create trigger edit_card instead of update on doc_deck
 when old.kind = 'a-card' and old.fields ->> 'edit' = 1 begin
   update card set
     name = trim(new.fields ->> 'name'),
-    mode = new.fields ->> 'mode',
+    mode = coalesce(new.fields ->> 'mode', ''),
     day = nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
     start = nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
-    mins = new.fields ->> 'mins',
+    mins = coalesce(new.fields ->> 'mins', ''),
     lat = new.fields ->> 'lat',
     lng = new.fields ->> 'lng',
     area = nullif(trim(coalesce(new.fields ->> 'area', '')), ''),
@@ -199,8 +200,8 @@ when old.kind = 'a-card' and old.fields ->> 'edit' = 1 begin
     credit = nullif(trim(coalesce(new.fields ->> 'credit', '')), ''),
     url = nullif(trim(coalesce(new.fields ->> 'url', '')), ''),
     file = nullif(trim(coalesce(new.fields ->> 'file', '')), ''),
-    opt = new.fields ->> 'opt',
-    done = new.fields ->> 'done'
+    opt = coalesce(new.fields ->> 'opt', ''),
+    done = coalesce(new.fields ->> 'done', '')
   where id = old.key and (
     name is not trim(new.fields ->> 'name')
     or mode is not new.fields ->> 'mode'
@@ -234,7 +235,7 @@ create trigger edit_plan instead of update on doc_calendar begin
       nullif(trim(coalesce(new.fields ->> 'day', '')), '')
     ),
     start = nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
-    mins = new.fields ->> 'mins'
+    mins = coalesce(new.fields ->> 'mins', '')
   where id = old.key and (
     nullif(trim(coalesce(new.fields ->> 'day', '')), '') is not old.fields ->> 'day'
     or nullif(trim(coalesce(new.fields ->> 'start', '')), '') is not old.fields ->> 'start'

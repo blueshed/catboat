@@ -1,5 +1,6 @@
 [test]
 root = "tests"
+preload = ["./tests/tmpdir.ts"]
 coverageSkipTestFiles = true
 # every line and function of what runs, the page's side too (happy-dom): `bun run verify` holds it
 coverageThreshold = { lines = 1.0, functions = 1.0 }

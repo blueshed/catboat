@@ -370,3 +370,12 @@ whether the marks help anyone isn't known ([what was found](archive/usage-comput
 
 **When:** someone has watched Claude build a thing they want, and what it got wrong about them can be set beside what the
 page said.
+
+## BB. A thing kept as it goes from one holder to another
+
+A thing whose place changes in what holds it stays in the page, with whoever is writing in it. One that goes from one
+holder to another (a card to another list) is taken away from the first and made in the second, since a thing may stand in
+several at once: what was being typed in it, and not yet saved, goes with the first. Each holder is told by itself, and the
+last thing told of a write carries the doc's `rev`, so what is taken away could be kept until then, and moved.
+
+**When:** an app moves cards between lists while others write in them.

@@ -181,6 +181,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     `create function f() returns void language plpgsql as $$ declare temp int; begin select id into temp from item; end $$`,
     `insert into temp select id from item`,
     body(`raise exception 'create a list first'`),
+    `create trigger begin before insert or update of "begin" on item for each row execute function f()`,
   ])
     expect(ownPg(code, ["other"])).toBe(code);
 });

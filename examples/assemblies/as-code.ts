@@ -291,9 +291,9 @@ export function instructions(words: [string, string][]) {
   ].join("\n");
 }
 
-/** The words an `instructions` doc of `instructions()`'s says, by name, in order. */
+/** The words an `instructions` doc of `instructions()`'s says, by name, in order, on either store. */
 export const words = (sql = ""): [string, string][] =>
-  [...sql.matchAll(/'a-word', '([^']*)', json_object\('text', '((?:[^']|'')*)'\)/g)].map((m) => [
+  [...sql.matchAll(/'a-word', '([^']*)', (?:json|jsonb_build)_object\('text', '((?:[^']|'')*)'\)/g)].map((m) => [
     m[1]!,
     m[2]!.replaceAll("''", "'"),
   ]);

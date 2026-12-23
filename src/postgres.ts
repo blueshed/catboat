@@ -302,8 +302,9 @@ const PG_STAYS = /\bcreate\s+(?:local\s+|global\s+)?temp(?:orary)?\s+(?!table\b[
 const PG_INTO_TEMP =
   /(?<!\b(?:insert|merge)\s+)\binto\s+(?:local\s+|global\s+)?temp(?:orary)?\s+(?!(?:from|where|group|having|order|limit|offset|fetch|union|intersect|except|window|for|using)\b)["a-z_\u0080-\uffff]/;
 
-/** A trigger as SQLite has it, its writes in it. */
-const SQLITE_TRIGGER = /\bcreate\s+(?:temp(?:orary)?\s+)?trigger\b[^;]*\bbegin\b/;
+/** A trigger as SQLite has it, its writes in it, and no function it runs. */
+const SQLITE_TRIGGER =
+  /\bcreate\s+(?:temp(?:orary)?\s+)?trigger\b(?![^;]*\bexecute\s+(?:function|procedure)\b)[^;]*\bbegin\b/;
 
 /** A setting a function is given for as long as it runs: `create function … set statement_timeout = 0`. */
 const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure|routine)\b[^;]*?\bset\b/;

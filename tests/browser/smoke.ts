@@ -450,6 +450,93 @@ async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[],
   }
 }
 
+/** A draft that draws two pages is previewed on each, and again once another assembly is approved: Preview is drawn over, and
+ * stays open. Chrome says a frame emptied, then filled, has loaded twice, as it does where a draft goes elsewhere (review
+ * 097, finding 5). Approved, a note moved in its doc by another keeps the keys of whoever is writing in it (todo 447). */
+async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
+  const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-again`) });
+  const write = (doc: string, kind: string, key: number | null, fields: Record<string, unknown>) =>
+    srv.s.write(1, key == null ? { doc, kind, fields } : { doc, kind, key, fields });
+  const page = (tag: string, holds: string) =>
+    `import { define } from "catboat/thing"; define("${tag}", class extends HTMLElement {
+      connectedCallback() { this.setAttribute("data-catboat-page", ""); if (!this.firstChild) this.innerHTML = '${holds}'; } });`;
+  try {
+    write("assemblies", "an-assembly", null, {
+      says: "Notes, in an order, and a page about them.",
+      code: {
+        "note.migration.sql": `create table note (id integer primary key, text text not null, at integer not null);
+          insert into note (text, at) values ('one', 1), ('two', 2), ('three', 3);`,
+        "notes.sql": `create view doc_notes (who, doc, kind, key, fields, sort) as
+            select a.who, 'notes', 'a-note', n.id, json_object('text', n.text), n.at from asks a, note n;
+          create trigger edit_note instead of update on doc_notes begin
+            update note set at = new.fields ->> 'at' where id = old.key; end;`,
+        "a-note.js": `import { define, template, Thing } from "catboat/thing"; const display = template('<input part="text">');
+          define("a-note", class extends Thing { constructor() { super(display); }
+            render() { this.fillIn(this.$("text"), this.field("text") ?? ""); } });`,
+        "home-page.js": page("home-page", '<main><h1>Notes</h1><catboat-doc doc="notes"></catboat-doc></main>'),
+        "about-page.js": page("about-page", "<main><h1>About</h1></main>"),
+      },
+    });
+    write("assemblies", "an-assembly", null, { says: "A colour.", code: { "look.css": "h1 { color: teal; }" } });
+    await waitFor(
+      async () =>
+        srv.db.query<{ n: number }, []>(`select count(tested) n from catboat_assembly`).get()!.n === 2 || null,
+      "both drafts tested",
+    );
+    await view.navigate(`http://localhost:${srv.server.port}/in/foo`);
+    await view.resize(1280, 800);
+    const own = `document.querySelector('an-assembly[key="1"]').shadowRoot`;
+    const press = (part: string) => view.evaluate(`${own}.querySelector('[part~="${part}"]').click()`);
+    const says = (words: string) =>
+      waitFor(async () => {
+        const said = String(await view.evaluate(`${own}.querySelector('[part~="ran"]').textContent`));
+        assert(said.startsWith(words), `it says "${said}"`);
+        return true;
+      }, `Preview says "${words}"`);
+    await waitFor(
+      () =>
+        view.evaluate(
+          `Boolean(document.querySelector("catboat-doc:state(in)") && document.querySelector('an-assembly[key="1"]')?.shadowRoot)`,
+        ),
+      "the drafts listed",
+    );
+    await view.evaluate(`document.getElementById("assemblies-btn").click()`);
+    await press("try");
+    await says("It runs on the page.");
+    await view.evaluate(`(() => {
+      const at = ${own}.querySelector('[part~="at"]');
+      at.value = "/about";
+      at.dispatchEvent(new Event("change"));
+    })()`);
+    await says("It runs on the page at /about.");
+    write("assemblies", "an-assembly", 2, { approve: { draft: 1, version: 0 } });
+    await says("Another assembly has been approved");
+    await press("again");
+    await says("It runs on the page at /about.");
+
+    // approved where it was seen, it goes to that page
+    await waitFor(
+      () => view.evaluate(`!${own}.querySelector('[part="trying"] [part~="approve"]').disabled`),
+      "Approve, once it is seen",
+    );
+    await view.evaluate(`${own}.querySelector('[part="trying"] [part~="approve"]').click()`);
+    await waitFor(() => view.evaluate(`location.pathname === "/about"`), "the page approved is gone to");
+    await view.navigate(`http://localhost:${srv.server.port}/`);
+    const order = () =>
+      view.evaluate<string>(`[...document.querySelectorAll("a-note")].map((el) => el.dataset.text).join()`);
+    await waitFor(async () => (await order()) === "one,two,three" || null, "the notes in their order");
+    await view.evaluate(`void document.querySelector("a-note").shadowRoot.querySelector("input").focus()`);
+    write("notes", "a-note", 1, { at: 9 });
+    await waitFor(async () => (await order()) === "two,three,one" || null, "the first note moved to the end");
+    const writing = await view.evaluate<string>(`document.activeElement.dataset?.text ?? "nothing"`);
+    assert(writing === "one", `a note moved while it is written in keeps the keys, but ${writing} has them`);
+    console.log("  ✓ blank preview drawn again, on each page it draws, and a note moved while it is written in");
+  } finally {
+    await srv.server.stop(true);
+    srv.db.close();
+  }
+}
+
 /** A field of a thing's form written in, and its Save pressed, by a pointer and keys: what was typed is what is kept
  * (review 096, finding 2). A script's `click()` moves nobody out of the field, so it doesn't see one emptied as it is left. */
 async function savesWhatIsTyped(view: Bun.WebView, thing: string, field: string, name: string, save: string) {
@@ -648,6 +735,7 @@ async function main() {
 
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
     await testPreviewGoesNowhere(view, dir);
+    await testPreviewAgainAndMoved(view, dir);
     const postgres = process.env.POSTGRES_URL?.trim();
     if (postgres) await testPreviewOnPostgres(view, consoleErrors, dir, postgres);
     else console.log("  - blank preview on PostgreSQL not tried: no POSTGRES_URL");
@@ -1153,7 +1241,7 @@ async function main() {
     );
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All ${postgres ? 9 : 8} Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All ${postgres ? 10 : 9} Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();

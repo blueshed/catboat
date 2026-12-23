@@ -372,6 +372,16 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   part(saved, "cancel").click();
   await until(() => notes.value === "in the hall", "the form says what the doc does");
   expect(says()).toEqual(["Retro", "b", "in the hall"]);
+
+  // saved some other way (its handler waited for something first), the doc says what the field does, but for the spaces
+  // about it: it says what the doc does from then on (review 097, finding 3)
+  await writes(title, " Room B ");
+  doc({ title: "Room B" });
+  await drawn();
+  expect(title.value).toBe("Room B");
+  doc({ title: "Room C" });
+  await drawn();
+  expect(title.value).toBe("Room C");
   saved.remove();
 });
 

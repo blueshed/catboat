@@ -24,7 +24,7 @@ import {
   tops,
 } from "./delta.ts";
 import { seals } from "./seal.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError, isStoreGone } from "./snapshot.ts";
 import {
   ANYONE,
   type Around,
@@ -667,7 +667,7 @@ export function catboat(
     try {
       f();
     } catch (e) {
-      if (e instanceof FencedError || /closed database|database has closed/i.test(String(e))) return false;
+      if (isStoreGone(e)) return false;
       console.error("what changed couldn't be told:", (e as Error).message);
       owed = true;
     }
@@ -1183,6 +1183,8 @@ export function catboat(
       if (!here()) return;
       const now = await wholeAsync(me, doc);
       const isSorted = !!(await partsAsync(viewOf(doc)))[0]?.sort;
+      // the page told of it here is one that may still come in, as wherever one is told (review 097, finding 1)
+      if (opened.has(at(me, doc))) await checkPagesAsync();
       if (!here()) return;
       const was = opened.get(at(me, doc));
       if (was)

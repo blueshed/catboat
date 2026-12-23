@@ -315,9 +315,7 @@ export class CatboatDoc extends HTMLElement {
   #put(el: Element, after: Said["after"]) {
     const before = after && found(this, ...after).find((t) => t.parentElement === this);
     const first = after === null && this.querySelector(":scope > [key]");
-    if (before) before.after(el);
-    else if (first) first === el || first.before(el);
-    else this.append(el);
+    if (first !== el) place(el, this, before || (first ? first.previousElementSibling : this.lastElementChild));
     noted(this, [el]);
     return el;
   }
@@ -399,6 +397,18 @@ function found(doc: Element, kind: string, key: string | number) {
 const keyed = (el: Element | null) => [...(el?.children ?? [])].filter((c) => c.hasAttribute("key"));
 const id = (kind: string, key: string | number) => `${kind} ${key}`;
 
+/** Stand a thing in an element after another there, or first. Where someone is in it (writing in a field, or at a dialog), and
+ * it only changes places, the others are moved past it: one taken out of the page and put back loses the keyboard. */
+function place(el: Element, within: Element, after: Element | null) {
+  if (after === el || (el.parentElement === within && el.previousElementSibling === after)) return;
+  const at = (within.getRootNode() as Document | ShadowRoot).activeElement;
+  if (el.parentElement !== within || !el.contains(at)) return after ? after.after(el) : within.prepend(el);
+  const isLater = after && el.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING;
+  while (el.previousElementSibling !== after)
+    if (isLater) el.before(el.nextElementSibling!);
+    else el.after(el.previousElementSibling!);
+}
+
 /** Put in an element the things it holds (a doc, its top), as many and in the order they're said, each drawn. */
 function hold(el: Element, things: Held[]) {
   const was = keyed(el);
@@ -430,11 +440,7 @@ function hold(el: Element, things: Held[]) {
       forget(el.closest("catboat-doc"), c);
       c.remove();
     }
-  kids.forEach(
-    (kid, n) =>
-      (kid.parentElement !== el || kid.previousElementSibling !== (kids[n - 1] ?? null)) &&
-      (n ? kids[n - 1]!.after(kid) : el.prepend(kid)),
-  );
+  kids.forEach((kid, n) => place(kid, el, kids[n - 1] ?? null));
   // each drawn once it stands in the page, so it knows its doc as it draws (its file's address)
   things.forEach((t, n) => draw(kids[n]!, t.key, t.fields ?? {}));
 }

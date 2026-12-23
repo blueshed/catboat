@@ -61,6 +61,11 @@ export class FencedError extends Error {
   }
 }
 
+/** Whether an error says the store is no longer there for what asked: another instance has it, or it was closed (its server
+ * stopped). A timer's error is nobody's to catch and would end the process, so one that meets this asks no more (todo 244). */
+export const isStoreGone = (e: unknown) =>
+  e instanceof FencedError || /closed database|database has closed/i.test(String(e));
+
 /** Error signalling a mutation was durably aborted via a barrier snapshot (safe to report rollback). */
 export class AbortedError extends Error {
   constructor(message = "snapshot commit aborted before acceptance") {

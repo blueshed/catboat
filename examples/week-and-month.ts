@@ -40,6 +40,7 @@ export class Dragging {
   #it?: Dragged & { x: number; y: number; atX: number; atY: number; from: DOMRect; held: boolean; moved: boolean };
   #ended?: AbortController;
   #holding?: ReturnType<typeof setTimeout>;
+  #frame = 0;
   #quiet?: ReturnType<typeof setTimeout>;
   #late = false;
   #justPut = false;
@@ -99,6 +100,7 @@ export class Dragging {
     const page = this.#root.ownerDocument;
     this.#ended = new AbortController();
     const { signal } = this.#ended;
+    signal.addEventListener("abort", () => cancelAnimationFrame(this.#frame));
     const on = <K extends keyof DocumentEventMap>(type: K, then: (e: DocumentEventMap[K]) => void) =>
       page.addEventListener(type, then, { signal, capture: true });
     const its = (then: (e: PointerEvent) => void) => (m: PointerEvent) => m.pointerId === e.pointerId && then(m);
@@ -182,7 +184,7 @@ export class Dragging {
       if (it.by !== "foot") week.scrollBy({ left: step(it.x, box.left, box.right) });
       if (it.by !== "end") window.scrollBy({ top: step(it.y, 0, window.innerHeight) });
     }
-    requestAnimationFrame(this.#scroll);
+    this.#frame = requestAnimationFrame(this.#scroll);
   };
 
   #end(put: boolean) {

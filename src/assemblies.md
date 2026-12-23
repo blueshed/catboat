@@ -129,7 +129,7 @@ be, in a CSP-locked opaque-origin frame (`connect-src 'none'`, `form-action 'non
 external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, a worker starts only from a
 Blob (`worker-src blob:`; how one is written is in `elements`), and a custom page shell is
 previewed in blank's shell), on a copy of the database of their own. Where you add a page at a path of its own
-(`chat-page.js`, at `/chat`), that is the page Preview shows; say its path too, as no other page leads to it unless you
+(`chat-page.js`, at `/chat`), that is the page Preview shows, or with more than one, each as it is chosen; say its path too, as no other page leads to it unless you
 write the link. What is live is the last of each name approved, so a later
 assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 

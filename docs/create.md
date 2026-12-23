@@ -189,7 +189,7 @@ Google's Cloud Run Button wizard (whose project picker cannot create a new proje
   `https://<service-url>/in/<ROOT_TOKEN>` in the local browser without printing the token to stdout or agent logs.
 - Re-running `./gcp/deploy.sh` against the same project rolls out a new revision with cooperative `K_REVISION` lease
   handoff (~10 s on the predecessor's renewal tick) so the GCS store, assemblies, and uploaded files survive unchanged
-  and open browser tabs reconnect automatically.
+  and open browser tabs reconnect: one open since an earlier version is asked to load the page again.
 - `app.json` remains in the repo for visitors who already have a GCP project with billing linked and prefer Cloud Shell.
 
 ## Checklist before sharing

@@ -205,7 +205,10 @@ function computeCopy(secret: string) {
       .all(JSON.stringify(marks));
     for (const { member, source, from, due } of bags) {
       const value = lookup(db, member, "", from);
-      const all: Due = [...(JSON.parse(due ?? "[]") as Due), value === undefined ? [last + 1] : [last + 1, value]];
+      const had = JSON.parse(due ?? "[]") as Due;
+      // nothing there still, as of one another member hasn't shared: kept once, however often it changes
+      if (value === undefined && had.at(-1)?.length === 1) continue;
+      const all: Due = [...had, value === undefined ? [last + 1] : [last + 1, value]];
       // one that can't run keeps none of them: no more is held for it than a cell may hold
       let text = JSON.stringify(all);
       while (all.length > 1 && text.length > MAX_VALUE) {
@@ -364,7 +367,8 @@ function liveCopy(store: PostgresDocStore, secret: string) {
     settled,
     /** Resolves once the copy has all that was committed and heard before it was asked. */
     upToDate: () => inTurn(() => Promise.resolve()),
-    start: () => inTurn(catchUp),
+    /** Resolves once it has all that was committed, heard of or not. */
+    caughtUp: () => inTurn(catchUp),
     hear: (hear: (tables: string[]) => void) => (hearing.add(hear), () => void hearing.delete(hear)),
     close: () => {
       unwatch();
@@ -387,7 +391,7 @@ export async function attachComputePg(
   shows?: { name: string; code: string }[],
 ) {
   const copy = liveCopy(store, secret);
-  await copy.start();
+  await copy.caughtUp();
   if (shows) {
     copy.db.run(`create table catboat_assembly_live (name text primary key, assembly integer);
       create table catboat_assembly_code (assembly integer, name text, code text)`);
@@ -505,14 +509,17 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
         `) as unknown[],
     );
     if (stopped) return;
-    if (got.length) {
-      until = asked + LEAD_MS;
-      if (!running || running.stopped) {
-        await copy.upToDate();
-        told.clear();
-        running = runSources(ground, options);
-      }
-    } else running?.stop();
+    if (!got.length) {
+      until = 0;
+      return running?.stop();
+    }
+    until = asked + LEAD_MS;
+    if (running && !running.stopped) return;
+    await copy.caughtUp();
+    // stopped as it caught up, it begins none: its copy closes next
+    if (stopped) return;
+    told.clear();
+    running = runSources(ground, options);
   };
   let taking: Promise<void> | undefined;
   const take = () =>

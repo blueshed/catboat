@@ -307,7 +307,7 @@ when old.doc like 'order/%' and old.kind = 'the-order' begin
   select raise(abort, 'say who ships it first')
     where new.fields ->> 'shipped' is not null and new.fields ->> 'ship_via' is null;
   update orders set ship_via = new.fields ->> 'ship_via', required = new.fields ->> 'required',
-      freight = new.fields ->> 'freight', shipped = iif(new.fields ->> 'shipped' is null, null, date('now'))
+      freight = coalesce(new.fields ->> 'freight', ''), shipped = iif(new.fields ->> 'shipped' is null, null, date('now'))
     where id = old.key and (ship_via is not new.fields ->> 'ship_via' or required is not new.fields ->> 'required'
       or freight is not new.fields ->> 'freight' or new.fields ->> 'shipped' is not null);
 end;
@@ -344,7 +344,7 @@ create trigger change_line instead of update on doc_order
 when old.doc like 'order/%' and old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.fields ->> 'open';
-  update order_line set qty = new.fields ->> 'qty', discount = new.fields ->> 'discount'
+  update order_line set qty = new.fields ->> 'qty', discount = coalesce(new.fields ->> 'discount', '')
     where ord = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and product = old.key
       and (qty is not new.fields ->> 'qty' or discount is not new.fields ->> 'discount');
 end;
@@ -396,8 +396,9 @@ when old.doc like 'product/%' and old.kind = 'the-product' begin
   select raise(abort, 'only the VP and a manager change a product') where not old.fields ->> 'mine';
   select raise(abort, 'no such supplier') where new.fields ->> 'supplier' is not null
     and not exists (select 1 from supplier where id = new.fields ->> 'supplier');
-  update product set price = new.fields ->> 'price', stock = new.fields ->> 'stock',
-      discontinued = new.fields ->> 'discontinued', supplier = new.fields ->> 'supplier'
+  -- what it must have, said to be nothing, is written as '', which the table's own words refuse
+  update product set price = coalesce(new.fields ->> 'price', ''), stock = coalesce(new.fields ->> 'stock', ''),
+      discontinued = coalesce(new.fields ->> 'discontinued', ''), supplier = new.fields ->> 'supplier'
     where id = old.key and (price is not new.fields ->> 'price' or stock is not new.fields ->> 'stock'
       or discontinued is not new.fields ->> 'discontinued' or supplier is not new.fields ->> 'supplier');
 end;

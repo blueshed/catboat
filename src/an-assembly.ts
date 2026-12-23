@@ -26,6 +26,7 @@ const display = template(
     `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
+    `<select part="at" aria-label="The page shown" hidden></select>` +
     `<button part="again" type="button" hidden>Preview again</button>` +
     `<button part="agent-toggle" type="button" hidden>Agent</button>` +
     `<div part="agent" popover="auto">Give your agent this trial ID while Preview is open. ` +
@@ -172,7 +173,9 @@ let drawSeq = 0;
  * app version shown live; × takes away one of mine; and beneath, the names of its code, which open it. */
 export class AnAssembly extends Thing {
   readonly #dialog = this.$<HTMLDialogElement>("trying");
-  readonly #frame = this.$<HTMLIFrameElement>("page");
+  /** The frame the page is drawn in: a new one each time, so what the one before it still loads is never taken for this
+   * one's, as it would be in Chrome. */
+  #frame = this.$<HTMLIFrameElement>("page");
   /** Approve in the row, and in the frame's bar. */
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
@@ -180,12 +183,10 @@ export class AnAssembly extends Thing {
   /** The draft, app version, per-draw channel nonce, and server expiry timestamp for the currently mounted preview
    * frame (review 056, finding 7; todo 301; review 065 finding 6). */
   #shown?: { draft: number; version: number; draw: string; expiresAt?: number; booted?: boolean };
-  /** The pages it draws, by their paths. */
-  #pages: string[] = [];
+  /** The page Preview draws, by its path, of those it draws: this one if it is among them, till another is chosen. */
+  readonly #at = this.$<HTMLSelectElement>("at");
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
-  /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
-  #drawnLoad = false;
   /** Startup timer waiting for the preview frame to boot, then to report `ran` (todos 315, 320). */
   #startTimer?: ReturnType<typeof setTimeout>;
 
@@ -209,7 +210,8 @@ export class AnAssembly extends Thing {
       });
     });
     this.$("try").addEventListener("click", () => this.show());
-    this.$("again").addEventListener("click", () => this.again());
+    this.$("again").addEventListener("click", () => this.draw());
+    this.#at.addEventListener("change", () => this.draw());
     // the trial ID for an agent is a panel over the page, opened by its own button, as who's in is (`the-members`)
     this.$<HTMLButtonElement>("agent-toggle").popoverTargetElement = this.$("agent");
     // the ID is words to read and select, with a button named for what it does at their end: a click on either
@@ -225,26 +227,13 @@ export class AnAssembly extends Thing {
     });
     // opened or closed, the panel says nothing of the last copy
     this.$("agent").addEventListener("toggle", () => (this.$("copied").textContent = ""));
-    // Any load after the initial srcdoc load means the draft tried to navigate its frame (`confined`): tear down (review 060)
-    this.#frame.addEventListener("load", () => {
-      if (!this.#shown) return;
-      if (!this.#drawnLoad) {
-        this.#drawnLoad = true;
-        return;
-      }
-      this.#clearFrame();
-      this.#approves[1]!.disabled = true;
-      this.$("ran").textContent = "Preview closed: the draft navigated away.";
-      this.$("ran").setAttribute("part", "ran fails");
-      this.$("again").hidden = false;
-    });
     // said after it closes: opened again since, it stays as it is
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
   }
   protected override changed(name: string, was: string | null, now: string | null) {
     if (!this.#dialog.open) return;
     // written again while open: shut the old copy and either wait for the new store trial or draw anew (todo 258, review 041)
-    if (name === "draft" && was != null && was !== now) return void this.again();
+    if (name === "draft" && was != null && was !== now) return void this.draw();
     // another approved while open: what the frame shows is an app that is no longer
     if (name === "version" && this.#shown && this.#shown.version !== this.#now()) return void this.#gone();
     // store trial finished while preview was waiting: draw the frame (or show its failure) now (todo 258)
@@ -261,7 +250,7 @@ export class AnAssembly extends Thing {
       // malformed JSON leaves empty code and replaces maps
     }
     const names = Object.keys(code);
-    this.#pages = pagesIn(code);
+    this.#offers(pagesIn(code));
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
     // each said where there is something to say, and taking no line where there isn't
@@ -287,9 +276,19 @@ export class AnAssembly extends Thing {
     // whoever approves has one button to Preview, not two
     this.$("try").hidden = held && this.yes("approves");
   }
-  /** The page Preview draws, by its path: this one, or, where it draws pages and this isn't one, the first of them. */
+  /** The pages it draws, offered in Preview where there are more than one. */
+  #offers(pages: string[]) {
+    const at = this.#at;
+    const chosen = at.hidden ? "" : at.value;
+    at.hidden = pages.length < 2;
+    if (pages.join() === Array.from(at.options, (o) => o.value).join()) return;
+    const shown = [chosen, location.pathname].find((page) => pages.includes(page));
+    at.replaceChildren(...pages.map((page) => Object.assign(document.createElement("option"), { textContent: page })));
+    at.value = shown ?? pages[0] ?? "";
+  }
+  /** The page Preview draws, by its path: the one chosen, or, where it draws none, this one. */
   #page() {
-    return this.#pages.includes(location.pathname) ? location.pathname : (this.#pages[0] ?? location.pathname);
+    return this.#at.value || location.pathname;
   }
   /** This assembly's numeric key. */
   #key() {
@@ -431,16 +430,31 @@ export class AnAssembly extends Thing {
     this.#startTimer = undefined;
   }
 
-  /** Release any currently drawn preview copy, invalidate its draw channel, and clear the iframe. */
-  #clearFrame() {
+  /** Release any currently drawn preview copy, invalidate its draw channel, and take its frame away for an empty one, or
+   * for one that draws `page`. */
+  #refill(page?: string) {
     this.#stopStart();
     this.#trial("");
     this.#shown = undefined;
-    this.#drawnLoad = false;
-    if (this.#frame.srcdoc) {
-      void this.#from?.say({ try: this.#key(), shut: 1 });
-      this.#frame.srcdoc = "";
+    if (this.#frame.srcdoc) void this.#from?.say({ try: this.#key(), shut: 1 });
+    else if (page === undefined) return;
+    const frame = this.#frame.cloneNode() as HTMLIFrameElement;
+    frame.removeAttribute("srcdoc");
+    if (page !== undefined) {
+      frame.srcdoc = page;
+      // any load after its first means the draft tried to navigate its frame (`confined`): tear down (review 060, finding 3)
+      frame.addEventListener("load", () => frame.addEventListener("load", () => this.#navigated()), { once: true });
     }
+    this.#frame.replaceWith(frame);
+    this.#frame = frame;
+  }
+  #navigated() {
+    if (!this.#shown) return;
+    this.#refill();
+    this.#approves[1]!.disabled = true;
+    this.$("ran").textContent = "Preview closed: the draft navigated away.";
+    this.$("ran").setAttribute("part", "ran fails");
+    this.$("again").hidden = false;
   }
 
   /** Open the page with this assembly, in its frame. */
@@ -459,7 +473,7 @@ export class AnAssembly extends Thing {
     this.$("again").hidden = true;
     const tested = this.field("tested");
     if (tested == null) {
-      this.#clearFrame();
+      this.#refill();
       this.#waiting = true;
       this.#approves[1]!.disabled = true;
       this.$("ran").textContent = "Testing on a copy of the store…";
@@ -467,14 +481,13 @@ export class AnAssembly extends Thing {
       return;
     }
     if (this.yes("fails")) {
-      this.#clearFrame();
+      this.#refill();
       this.#waiting = false;
       this.#approves[1]!.disabled = true;
       this.$("ran").textContent = tested;
       this.$("ran").setAttribute("part", "ran fails");
       return;
     }
-    this.#stopStart();
     this.#waiting = false;
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
@@ -493,9 +506,7 @@ export class AnAssembly extends Thing {
       `connect-src 'none'`,
       `form-action 'none'`,
     ].join("; ");
-    this.#drawnLoad = false;
-    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
-    this.#frame.srcdoc = confined(
+    const page = confined(
       `<!doctype html><html lang="en" data-page="${encodeURI(this.#page())}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
         `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
         `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
@@ -504,9 +515,11 @@ export class AnAssembly extends Thing {
         `<p id="no" role="status"></p>` +
         `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`,
     );
+    this.#refill(page);
+    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
     this.#approves[1]!.disabled = true;
     this.#startTimer = setTimeout(() => {
-      this.#clearFrame();
+      this.#refill();
       this.#approves[1]!.disabled = true;
       this.$("ran").textContent =
         "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.";
@@ -536,17 +549,13 @@ export class AnAssembly extends Thing {
     this.$("ran").setAttribute("part", "ran fails");
     this.$("again").hidden = false;
   }
-  again() {
-    this.#clearFrame();
-    this.draw();
-  }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
   hide() {
     this.#waiting = false;
     removeEventListener("message", this.#heard);
     removeEventListener("try", this.#told);
     removeEventListener("blur", this.#away);
-    this.#clearFrame();
+    this.#refill();
     if (this.#dialog.open) this.#dialog.close();
   }
 }

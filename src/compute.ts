@@ -17,7 +17,7 @@ import { credentials, credentialTables, given, MAX_VALUE, NET, type Net, REFUSED
 import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError, isStoreGone } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { statements, uncommented } from "./sql.ts";
 import type { SqliteDocStore } from "./store.ts";
@@ -787,8 +787,8 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
       try {
         for (const hear of [...hearing]) hear(depth);
       } catch (e) {
-        if (!(e instanceof FencedError)) throw e;
-        stop();
+        if (isStoreGone(e)) return stop();
+        console.error("looking at the members' sources failed, to be tried again after the next write:", e);
       }
     });
   });

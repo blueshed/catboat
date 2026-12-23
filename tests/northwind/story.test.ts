@@ -188,8 +188,12 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   write(suyama, doc, "an-order-line", null, { product: 11 });
   write(suyama, doc, "an-order-line", null, { product: 72 });
   expect(() => write(suyama, doc, "an-order-line", 11, { qty: 0 })).toThrow("quantity must be at least one");
-  expect(() => write(suyama, doc, "an-order-line", 11, { discount: 101 })).toThrow(
-    "a discount is a whole percent, 0 to 100",
+  for (const discount of [101, null])
+    expect(() => write(suyama, doc, "an-order-line", 11, { discount })).toThrow(
+      "a discount is a whole percent, 0 to 100",
+    );
+  expect(() => write(suyama, doc, "the-order", Number(doc.split("/")[1]), { freight: null })).toThrow(
+    "freight is a whole number of cents",
   );
   write(suyama, doc, "an-order-line", 11, { discount: 10 });
   write(suyama, doc, "an-order-line", 72, null);
@@ -325,6 +329,13 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
     "only the VP and a manager change a product",
   );
   expect(() => write(buchanan, "product/11", "the-product", 11, { price: -1 })).toThrow("a price can't be negative");
+  // what it must have, said to be nothing, is refused in words that say what it is
+  for (const [field, says] of [
+    ["price", "a price is a whole number of cents"],
+    ["stock", "stock is a whole number"],
+    ["discontinued", "discontinued is 0 or 1"],
+  ] as const)
+    expect(() => write(buchanan, "product/11", "the-product", 11, { [field]: null })).toThrow(says);
   write(buchanan, "product/11", "the-product", 11, { price: 2250, stock: 30, discontinued: 1 });
   expect(read(suyama, "product/11")[0]!.fields).toMatchObject({ price: 2250, stock: 30, discontinued: 1 });
   // its supplier is set by whoever keeps it, from those there are (todo 69); who only reads isn't offered them
