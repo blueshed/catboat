@@ -37,9 +37,9 @@ const display = template(
     `<div part="tiles"></div>` +
     `<svg part="route" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline part="line" fill="none" /></svg>` +
     `<div part="pins"></div>` +
-    `<div part="controls"><button part="zoom-in" aria-label="Zoom in">+</button>` +
-    `<button part="zoom-out" aria-label="Zoom out">−</button>` +
-    `<button part="fit" aria-label="Fit route">Fit</button></div>` +
+    `<div part="controls"><button part="control zoom-in" aria-label="Zoom in">+</button>` +
+    `<button part="control zoom-out" aria-label="Zoom out">−</button>` +
+    `<button part="control fit" aria-label="Fit route">Fit</button></div>` +
     `<p part="empty" hidden>Add latitude &amp; longitude to cards to see them on the map.</p>` +
     `</div>` +
     `<div part="caption"><span part="picked">Click any pin to inspect a stop.</span>` +
@@ -238,7 +238,7 @@ export function wireDeckView(open: HTMLElement, here: HTMLElement, map: JapanMap
     btn.addEventListener("click", () => {
       open.dataset.view = btn.dataset.view!;
       for (const other of open.querySelectorAll<HTMLButtonElement>(".views button"))
-        other.setAttribute("aria-selected", String(other === btn));
+        other.setAttribute("aria-pressed", String(other === btn));
     });
   const highlight = (key: string) => {
     for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);

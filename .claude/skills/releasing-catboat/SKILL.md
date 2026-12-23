@@ -1,6 +1,9 @@
 ---
 name: releasing-catboat
-description: Releases a catboat version and carries it out: the version and its tag in this repo, the blank template (blueshed/blank) moved to it, and the public preset check for Nibrun's catboat-cafe when cafe or src changed. Each step is on Peter's word. Use when asked to release, make a version, bump blank, or recommend a new catboat-cafe pin.
+description: >-
+  Releases a catboat version and carries it out: the version and its tag in this repo, the blank template (blueshed/blank)
+  moved to it, and the public preset check for Nibrun's catboat-cafe when cafe or src changed. Each step is on Peter's
+  word. Use when asked to release, make a version, bump blank, or recommend a new catboat-cafe pin.
 ---
 
 # Releasing catboat
@@ -39,6 +42,9 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
   pattern's (`dungeon-page`) says which part is its own.
 - `git status` holds only your own changes. Others work in this tree: add files by name, and give `bun fmt` its
   files by name.
+- Whether the last version still opens a store this one has opened: start the last tag on a copy of a store, then this
+  version, then the last tag again. Where it doesn't, the way back is a copy made before, and the CHANGELOG, the guide
+  (A store is brought forward) and the template's README, `railway.md`, `google.md` and `NIBRUN.md` say so.
 - A Railway service tracking `blueshed/blank` `main` with no commit pinned deploys on the push itself — copy any store
   with assemblies before pushing a version that changes the store's shape (review 063, finding 5).
 - A patch (`0.3.1` → `0.3.2`) unless Peter says otherwise.
@@ -82,6 +88,9 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
   update its binary URL and the matching SHA-256 from Bun's release together.
 - If the Bun version changes, update the `npx` commands under “Railway without an account” in blank’s README
   to match its `packageManager` and try them in a fresh directory.
+- `main.ts`: the two lines docs/create.md gives, and no start of its own.
+- `google.md`, `railway.md` and `NIBRUN.md`: what they say of updating, of compute (on; a host that sleeps stops its
+  timed sources; `LINK_KEY` seals the credentials people give it as well as their links) and of settings, still so.
 - `.env.example`: each setting docs/create.md lists for it, said as this repo's `.env.example` says it.
 - Walk it as a visitor, before it is pushed: a copy of its tracked files in a fresh folder in the scratchpad,
   `bun install --frozen-lockfile`, and docs/create.md's checklist: catboat at `<n>` and no `@happy-dom` in

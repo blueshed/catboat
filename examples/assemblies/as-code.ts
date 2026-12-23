@@ -8,12 +8,12 @@ import { past } from "../../src/sql.ts";
 /** Leading ES module import statements (including multi-line named/default/namespace imports) to hoist above `page()`. */
 const IMPORT = /^[ \t]*import(?:\s+[\s\S]*?\s+from\s*|\s*)["'][^"']+["'];?[ \t]*(?:\/\/[^\n]*)?$/gm;
 
-/** A script as an assembly keeps it: its types gone, and what it imports of its own (`./components/a-list.ts`)
- * named as it is kept (`./a-list.js`). */
+/** A script as an assembly keeps it: its types gone, and what it imports of its own (`./components/a-list.ts`, or
+ * `../../week-and-month.ts`, which another example shares) named as it is kept (`./a-list.js`). */
 export const module = (ts: string) =>
   new Bun.Transpiler({ loader: "ts" })
     .transformSync(ts)
-    .replace(/(["'])\.\/(?:components\/)?([a-z-]+)\.ts\1/g, `"./$2.js"`)
+    .replace(/(["'])\.{1,2}\/(?:(?:\.\.|components)\/)*([a-z-]+)\.ts\1/g, `"./$2.js"`)
     .trim();
 
 /** A page's web component: the html it holds, drawn inside itself (which carries `display: contents`, so the page's
@@ -68,7 +68,7 @@ function trimSql(sql: string): string {
 }
 
 const GENERATED =
-  /^select\s+(?:([a-z_]\w*)\.)?who\s*,\s*'instructions'\s*,\s*'a-word'\s*,\s*'((?:[^']|'')*)'\s*,\s*json_object\s*\(\s*'text'\s*,\s*'(?:[^']|'')*'\s*\)\s+from\s+asks(?:\s+(?:as\s+)?([a-z_]\w*))?$/i;
+  /^select\s+(?:([a-z_]\w*)\.)?who\s*,\s*'instructions'\s*,\s*'a-word'\s*,\s*'((?:[^']|'')*)'\s*,\s*(?:json_object|jsonb_build_object)\s*\(\s*'text'\s*,\s*'(?:[^']|'')*'\s*\)\s+from\s+asks(?:\s+(?:as\s+)?([a-z_]\w*))?$/i;
 const SELECT_END = new Set(["from", "where", "union", "except", "intersect", "order", "limit", "group", "having"]);
 
 /** Extract a static string-literal 4th (`key`) column from a `SELECT` branch, handling comments, parenthesized
@@ -243,8 +243,8 @@ function instructionBranches(sql: string): { generated: boolean; key: string | n
 
 /** Merge a single `(name, text)` instruction branch into an existing `instructions.sql`, replacing only an unconditional
  * generated branch for `name` and refusing to overwrite custom/restricted branches with the same key (todo 290,
- * review 057). */
-export function mergeInstructions(existingSql: string, name: string, text: string) {
+ * review 057). `object` is what makes a thing's fields in the store's SQL: PostgreSQL's is `jsonb_build_object`. */
+export function mergeInstructions(existingSql: string, name: string, text: string, object = "json_object") {
   const kept: string[] = [];
   for (const b of instructionBranches(existingSql)) {
     if (b.key === name) {
@@ -256,12 +256,25 @@ export function mergeInstructions(existingSql: string, name: string, text: strin
     }
     kept.push(b.branch);
   }
-  const added = `select a.who, 'instructions', 'a-word', ${quote(name)}, json_object('text', ${quote(text)}) from asks a`;
+  const added = `select a.who, 'instructions', 'a-word', ${quote(name)}, ${object}('text', ${quote(text)}) from asks a`;
   return [
     "-- instructions: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
     "create view doc_instructions (who, doc, kind, key, fields) as",
     [...kept, added].join("\nunion all\n") + ";",
   ].join("\n");
+}
+
+/** An example's SQL, and apart from it the view of what an agent is told, with `md`, the app's words for everyone, after
+ * those of whom it works for: in a file of their own, where another assembly's words are put beside them. */
+export function apart(sql: string, name: string, md: string) {
+  const from = sql.indexOf("create view doc_instructions");
+  let to = from;
+  // to its end, past what is quoted or a comment
+  while (sql[to] !== ";") to = Math.max(past(sql, to), to + 1);
+  return {
+    sql: sql.slice(0, from) + sql.slice(to + 1),
+    instructions: mergeInstructions(sql.slice(from, to + 1), name, md.trim()),
+  };
 }
 
 /** The `instructions` doc, as SQL says it: each name's words, in order, to whoever asks. */

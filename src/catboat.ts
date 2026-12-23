@@ -700,18 +700,19 @@ export function catboat(
       }
     });
   }
-  /** What some open docs are now, and a way to put them back so (their gen, parts, rev and what is kept). */
+  /** What some open docs are now, and a way to put them back so (their gen, parts, rev and what is kept). How many pages
+   * have each open isn't put back: one may have gone since. */
   const asNow = (docs: Open[]) => {
-    const was = docs.map((o) => ({ ...o }));
+    const was = docs.map(({ gen, parts, rev, kept }) => ({ gen, parts, rev, kept }));
     return () => docs.forEach((o, i) => Object.assign(o, was[i]));
   };
   /** Some docs asked again, and what is told of them published. If that fails (the store doesn't keep what was
    * asked, or a publish throws), each is put back as it was, behind, and owed: what a page was told twice, it puts
    * where it stands (review 050, finding 2). */
-  function deliver(late: Open[]) {
+  function deliver(late: Open[], asked = again) {
     const back = asNow(late);
     try {
-      return publish(again(late));
+      return publish(asked(late));
     } catch (e) {
       back();
       throw e;
@@ -742,6 +743,14 @@ export function catboat(
       }
       return told;
     })();
+  /** Where an open doc is kept as it now reads, and what is told of that is gathered, its new rev on the last. */
+  const emitTo = (told: Told[]) => (o: Open, news: Said[], parts: Had[]) => {
+    o.parts = parts;
+    const now = revOf(parts);
+    if (now === o.rev) return;
+    o.rev = now;
+    news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
+  };
   const applyDirty = (
     docs: Open[],
     partCount: number,
@@ -751,13 +760,7 @@ export function catboat(
     told: Told[],
   ) => {
     const { seen, worked } = reading;
-    const emit = (o: Open, news: Said[], parts: Had[]) => {
-      o.parts = parts;
-      const now = revOf(parts);
-      if (now === o.rev) return;
-      o.rev = now;
-      news.forEach((t, n) => told.push({ who: o.who, doc: o.doc, ...t, ...(n === news.length - 1 && { rev: now }) }));
-    };
+    const emit = emitTo(told);
     const wholly: Open[] = [];
     for (const o of docs) {
       if (o.parts.length !== partCount) {
@@ -793,6 +796,27 @@ export function catboat(
     }
     return { wholly, emit };
   };
+  /** What is told of an open doc read whole again, by what is kept of it, which is made what it is now. */
+  const news = (o: Open, now: ReturnType<typeof whole>, isSorted: boolean): Said[] => {
+    const top = tops(now.things, o.doc);
+    if (o.kept || top.nested || now.mayHold) {
+      const said = o.parts.flatMap((p) => [...p.kept]);
+      const before = o.kept ?? {
+        top: said.map(([n]) => n),
+        is: Object.fromEntries(said.map(([n, k]) => [n, k.says])),
+      };
+      const p = places(isSorted, o.parts, now.parts);
+      const [told, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)), o.doc);
+      o.kept = kept.top || now.mayHold ? kept : undefined;
+      if (!o.kept) for (const g of now.gots) remember(g);
+      return told;
+    }
+    now.gots.forEach((g, i) => remember(g, o.parts[i]));
+    const is = new Map<string, [Known, Row]>();
+    for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
+    const was = new Map(o.parts.flatMap((p) => [...p.kept]));
+    return plain(was, is, () => placed(isSorted, now.parts), places(isSorted, o.parts, now.parts));
+  };
   const applyWholly = (
     wholly: Open[],
     partCount: number,
@@ -803,29 +827,7 @@ export function catboat(
     const { seen } = reading;
     for (const o of wholly) {
       const now = buildWhole(partCount, isSorted, all.get(at(o.who, o.doc)) ?? new Map(), seen);
-      const top = tops(now.things, o.doc);
-      if (o.kept || top.nested || now.mayHold) {
-        const said = o.parts.flatMap((p) => [...p.kept]);
-        const before = o.kept ?? {
-          top: said.map(([n]) => n),
-          is: Object.fromEntries(said.map(([n, k]) => [n, k.says])),
-        };
-        const p = places(isSorted, o.parts, now.parts);
-        const [news, kept] = delta(before, now.things, now.rev, p && ((n) => p[0].get(n) !== p[1].get(n)), o.doc);
-        o.kept = kept.top || now.mayHold ? kept : undefined;
-        if (!o.kept) for (const g of now.gots) remember(g);
-        emit(o, news, now.parts);
-        continue;
-      }
-      now.gots.forEach((g, i) => remember(g, o.parts[i]));
-      const is = new Map<string, [Known, Row]>();
-      for (const g of now.gots) for (const [n, t] of g.things) if (!is.has(n)) is.set(n, t);
-      const was = new Map(o.parts.flatMap((p) => [...p.kept]));
-      emit(
-        o,
-        plain(was, is, () => placed(isSorted, now.parts), places(isSorted, o.parts, now.parts)),
-        now.parts,
-      );
+      emit(o, news(o, now, isSorted), now.parts);
     }
   };
   /** One view's docs, asked again inside `again`'s transaction so one that fails takes back what it kept of them. */
@@ -873,7 +875,12 @@ export function catboat(
     if (!late.length) return [];
     const back = asNow(late);
     try {
-      return publish(await againAsync(late));
+      const told = await againAsync(late);
+      // one closed as this was asked, and opened again, has been sent whole since: this is of what it was
+      const still = new Set(
+        late.map((o) => [at(o.who, o.doc), o] as const).flatMap(([k, o]) => (opened.get(k) === o ? k : [])),
+      );
+      return publish(told.filter((t) => still.has(at(t.who, t.doc))));
     } catch (e) {
       back();
       throw e;
@@ -985,6 +992,15 @@ export function catboat(
     }
   }
   let tellTail: Promise<unknown> = Promise.resolve();
+  /** How many turns are taken, or waited for. */
+  let turns = 0;
+  /** On an async store, what is told is worked out in turn: nothing else is asked or told of an open doc meanwhile. */
+  function inTurn<T>(f: () => Promise<T>): Promise<T> {
+    turns++;
+    const next = tellTail.then(f).finally(() => turns--);
+    tellTail = next.catch(() => {});
+    return next;
+  }
   let coalesced: Invalidation | undefined;
   let tellPending = false;
   function mergeInv(a: Invalidation, b: Invalidation): Invalidation {
@@ -995,16 +1011,11 @@ export function catboat(
       tables: a.whole || b.whole ? [] : [...new Set([...a.tables, ...b.tables])],
     };
   }
-  function tellAsync(opts: { writer?: Who; inv?: Invalidation; late?: Open[] } = {}): Promise<Told[]> {
+  function tellAsync(opts: { writer?: Who; inv: Invalidation }): Promise<Told[]> {
     const run = async () => {
       if (isUnavailable()) return [];
-      if (opts.late) {
-        await checkPagesAsync();
-        return deliverAsync(opts.late.filter((o) => opened.get(at(o.who, o.doc)) === o));
-      }
-      const inv = opts.inv ?? { whole: true, blind: false, tables: [] };
-      await checkPagesAsync(inv);
-      await markAsync(inv);
+      await checkPagesAsync(opts.inv);
+      await markAsync(opts.inv);
       const all = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
       const mine = all.filter((o) => opts.writer != null && String(o.who) === String(opts.writer));
       const others = all.filter((o) => !mine.includes(o));
@@ -1012,10 +1023,8 @@ export function catboat(
       told.push(...(await deliverAsync(others)));
       return told;
     };
-    const next = tellTail.then(run, run);
-    tellTail = next.catch((e: unknown) => {
-      console.error("what changed couldn't be told:", (e as Error).message);
-    });
+    const next = inTurn(run);
+    next.catch((e: unknown) => console.error("what changed couldn't be told:", (e as Error).message));
     return next;
   }
   function queueTell(inv: Invalidation) {
@@ -1146,34 +1155,44 @@ export function catboat(
     return joined(me, doc, now, gen);
   }
 
-  /** Async open a doc for someone (used on Postgres / async `DocStore`, and delegates to `join()` on SQLite). */
-  async function joinAsync(as: Who, doc: string, ws?: Socket) {
-    if (!pg) return join(as, doc, ws);
+  /** Open a doc for someone, on an async store or not. `then` is given its top and its rev as they are kept, before
+   * anything more can be told of it: a page hears of it from there. */
+  async function joinAsync(as: Who, doc: string, ws?: Socket, then?: (now: ReturnType<typeof joined>) => void) {
+    const opens = (now: ReturnType<typeof joined>) => {
+      then?.(now);
+      return now;
+    };
+    const here = () => !ws || pages.has(ws);
+    if (!pg) {
+      const now = join(as, doc, ws);
+      return now && opens(now);
+    }
     const me = both(as)[0];
-    if (ws && !pages.has(ws)) return;
-    // Flush any queued invalidation or lagging open entry before overwriting `opened` (reviews 025, 039).
-    if (coalesced) {
-      const next = coalesced;
-      coalesced = undefined;
-      await tellAsync({ inv: next });
-    }
-    if (ws && !pages.has(ws)) return;
-    const was = opened.get(at(me, doc));
-    if (was && behind(was)) {
-      await tellAsync({ late: [was] });
-      if (ws && !pages.has(ws)) return;
-    }
+    if (!here()) return;
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
-    let g = gen;
-    let now = fill?.gen === g ? fill.now : await wholeAsync(me, doc);
-    for (let tries = 0; tries < 4 && gen !== g; tries++) {
-      if (ws && !pages.has(ws)) return;
-      g = gen;
-      now = await wholeAsync(me, doc);
-    }
-    if (ws && !pages.has(ws)) return;
-    return joined(me, doc, now, g);
+    const g = gen;
+    const now = fill?.gen === g ? fill.now : await wholeAsync(me, doc);
+    if (!here()) return;
+    const was = opened.get(at(me, doc));
+    if (gen === g && !(was && (turns || was.rev !== now.rev))) return opens(joined(me, doc, now, g));
+    // something changed as it was read, or another page of theirs has it open and has been told of it as it was, or is
+    // being told: it is read in turn, and that page is told what it has now. Read and kept out of turn, one of the two
+    // would be left as it was (review 096, finding 1)
+    return inTurn(async () => {
+      if (!here()) return;
+      const now = await wholeAsync(me, doc);
+      const isSorted = !!(await partsAsync(viewOf(doc)))[0]?.sort;
+      if (!here()) return;
+      const was = opened.get(at(me, doc));
+      if (was)
+        deliver([was], () => {
+          const told: Told[] = [];
+          emitTo(told)(was, news(was, now, isSorted), now.parts);
+          return told;
+        });
+      return opens(joined(me, doc, now, gen));
+    });
   }
 
   /** Open a doc: what's in it now, and from here on its changes are told. */
@@ -1491,14 +1510,13 @@ export function catboat(
     if (typeof m.open === "string") {
       if (ws.data.docs.length >= OPEN)
         return void ws.send(JSON.stringify({ doc: m.open, no: "too many docs are open on this page" }));
-      let joined: Awaited<ReturnType<typeof joinAsync>>;
+      const doc = m.open;
       try {
-        joined = await joinAsync(me, m.open, ws);
+        await joinAsync(me, doc, ws, (now) => finishOpen(ws, me, doc, m.rev, now));
       } catch (e) {
         if (pg!.passing(e)) throw e;
-        return unread(ws, m.open, e);
+        unread(ws, doc, e);
       }
-      if (joined && pages.has(ws)) finishOpen(ws, me, m.open, m.rev, joined);
       return;
     }
     const mark = typeof m.mark === "number" ? m.mark : undefined;

@@ -56,6 +56,11 @@ afterAll(async () => {
   for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
+test("an agent is told of it, in the words beside its files (review 096, finding 24)", () => {
+  const told = s.read(1, "instructions").map((t) => [t.key, String(t.fields!.text).slice(0, 27)]);
+  expect(told).toEqual([["headcount", "A headcount, at /headcount,"]]);
+});
+
 test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {
   await until(() => $("unset")?.hidden === false, "not set up");
   expect([$("total").hidden, $("who").hidden, $("set-up").hidden]).toEqual([true, true, false]);

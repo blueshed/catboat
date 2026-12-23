@@ -15,7 +15,6 @@ import {
   resizeEventEndDay,
   shiftEvent,
   shiftEventByDays,
-  snap15,
   toMinutes,
 } from "../../examples/calendar/components/format.ts";
 import { calendar } from "../../examples/calendar/server.ts";
@@ -202,7 +201,6 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   expect(hourLabel(9)).toBe("09:00");
   expect(toMinutes("2027-01-15T09:30")).toBe(570);
   expect(fromMinutes("2027-01-15", 1500)).toBe("2027-01-15T23:59");
-  expect(snap15(578)).toBe(585);
   expect(shiftEvent("2027-01-15T09:00", "2027-01-15T10:30", "2027-01-16")).toEqual({
     starts: "2027-01-16T09:00",
     ends: "2027-01-16T10:30",
@@ -362,6 +360,9 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   pointer(document, "pointermove", 311, 111); // under 4px threshold
   pointer(document, "pointermove", 120, 120); // over Jan 29 (-2 days)
   pointer(document, "pointerup", 120, 120);
+  // it is where it was put, until its doc says so
+  expect(chip2.style.translate).toBe("-190px 10px");
+  expect(chip2.isConnected).toBe(true);
   // Suppressed click right after drag does not navigate.
   const linkAfterDrag = chip2.querySelector<HTMLAnchorElement>(`[part="pill-link"]`)!;
   const clickAfterDrag = new MouseEvent("click", { bubbles: true, cancelable: true });

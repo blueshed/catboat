@@ -23,8 +23,7 @@ body {
 /* the products and suppliers are the VP's and a manager's to add to; and nothing is new while looking as another, whose
    it wouldn't be */
 body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) #new:is([data-adds="product"], [data-adds="supplier"]),
-body[data-as] #new,
-body:has(catboat-doc:is(:state(out), :state(lost))) #new {
+body[data-as] #new {
   visibility: hidden;
 }
 
@@ -904,18 +903,6 @@ body:has(> main > #here[guest]) {
     padding: 0;
     border: 0;
     border-radius: 0;
-  }
-  .back[href] {
-    position: sticky;
-    inset-block-start: var(--bar);
-    z-index: 2;
-    align-self: stretch;
-    box-sizing: border-box;
-    block-size: calc(var(--control) + 1.2rem);
-    margin: 0 0 0.35rem;
-    background: Canvas;
-    box-shadow: var(--cover);
-    font-size: 0.95rem;
   }
   /* a page with no list has its own head to keep clear */
   main:not(:has(#list[doc])) > #open {

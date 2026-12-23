@@ -1,8 +1,9 @@
 // Month grid and timed Week grid rendered directly from `#win`'s `<the-window>` and `<an-event>` elements (hidden in
-// Agenda mode): multi-day spanning bars, calendar colours, drag-to-move (long-press on touch so scrolling stays smooth,
-// Escape to cancel), sibling resize handles (valid HTML), overlap packing, and click-slot quick create.
+// Agenda mode): multi-day spanning bars, calendar colours, events dragged and stretched (`../../week-and-month.ts`), by
+// handles beside each link (valid HTML), overlap packing, and click-slot quick create.
 import { define, template } from "catboat/thing";
 
+import { type Dragged, Dragging, keepFocus, quarter } from "../../week-and-month.ts";
 import {
   addDays,
   diffDays,
@@ -17,7 +18,6 @@ import {
   shiftEvent,
   shiftEventByDays,
   shortDay,
-  snap15,
   today,
   toMinutes,
   weekDays,
@@ -28,28 +28,6 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PX_PER_HOUR = 84;
 const MIN_HOUR = 7;
 const MAX_HOUR = 22;
-const TOUCH_HOLD_MS = 300;
-
-type Gesture = {
-  kind: "move" | "resize" | "resize-end";
-  mode: "month" | "week" | "allday";
-  el: HTMLElement;
-  key: string;
-  title: string;
-  starts: string;
-  ends: string;
-  startX: number;
-  startY: number;
-  startHour: number;
-  grabbedDay: string;
-  origStartMins: number;
-  origEndMins: number;
-  armed: boolean;
-  moved: boolean;
-  targetDay: string;
-  nextStarts: string;
-  nextEnds: string;
-};
 
 const display = template(
   // an event too narrow for its time says its name alone: where it stands says when
@@ -62,7 +40,7 @@ const display = template(
 /** Draws interactive Month and Week grids straight from live `<catboat-doc>` DOM elements. */
 export class CalendarGrid extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
-  readonly #live: HTMLElement;
+  readonly #dragging = new Dragging(this.#root, () => this.draw());
   readonly #days: HTMLElement;
   /** The day the week was last opened at. */
   #opened = "";
@@ -71,23 +49,10 @@ export class CalendarGrid extends HTMLElement {
   readonly #body: HTMLElement;
   #observer?: MutationObserver;
   #target?: Element;
-  #gesture?: Gesture;
-  #listening?: Document;
-  #dirty = false;
-  #suppressClick = false;
-  #clearLive?: ReturnType<typeof setTimeout>;
-  #pressTimer?: ReturnType<typeof setTimeout>;
-  #onMove = (e: PointerEvent) => this.#handleMove(e);
-  #onUp = (e: PointerEvent) => this.#handleUp(e);
-  #onCancel = () => this.#finishGesture(false);
-  #onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") this.#finishGesture(false);
-  };
 
   constructor() {
     super();
     this.#root.append(display.content.cloneNode(true));
-    this.#live = this.#root.querySelector(`[part="live"]`)!;
     this.#days = this.#root.querySelector(`[part="days"]`)!;
     this.#head = this.#root.querySelector(`[part="head"]`)!;
     this.#allday = this.#root.querySelector(`[part="allday"]`)!;
@@ -106,164 +71,45 @@ export class CalendarGrid extends HTMLElement {
   }
   disconnectedCallback() {
     this.#observer?.disconnect();
-    this.#detachPointer();
-    clearTimeout(this.#clearLive);
-    clearTimeout(this.#pressTimer);
+    this.#dragging.stop();
   }
-  #detachPointer() {
-    clearTimeout(this.#pressTimer);
-    this.#pressTimer = undefined;
-    if (!this.#listening) return;
-    this.#listening.removeEventListener("pointermove", this.#onMove);
-    this.#listening.removeEventListener("pointerup", this.#onUp);
-    this.#listening.removeEventListener("pointercancel", this.#onCancel);
-    this.#listening.removeEventListener("keydown", this.#onKey);
-    this.#listening = undefined;
-  }
-  #announce(words: string) {
-    this.#live.textContent = words;
-    clearTimeout(this.#clearLive);
-    this.#clearLive = setTimeout(() => {
-      this.#live.textContent = "";
-    }, 1000);
-  }
-  #emitChange(key: string, title: string, starts: string, ends: string, action: Gesture["kind"]) {
+  #emitChange(key: string, title: string, starts: string, ends: string, by: Dragged["by"]) {
     this.dispatchEvent(new CustomEvent("event-change", { detail: { key, title, starts, ends }, bubbles: true }));
-    this.#announce(
-      action === "move"
-        ? `Moved ${title} to ${shortDay(starts.slice(0, 10))} ${starts.slice(11)}`
-        : action === "resize-end"
+    this.#dragging.say(
+      by === "foot"
+        ? `Resized ${title} to ${starts.slice(11)}–${ends.slice(11)}`
+        : by === "end"
           ? `Extended ${title} through ${shortDay(ends.slice(0, 10))}`
-          : `Resized ${title} to ${starts.slice(11)}–${ends.slice(11)}`,
+          : `Moved ${title} to ${shortDay(starts.slice(0, 10))} ${starts.slice(11)}`,
     );
   }
-  #startGesture(e: PointerEvent, kind: Gesture["kind"], mode: Gesture["mode"], el: HTMLElement, startHour: number) {
-    if (e.button !== 0 || el.dataset.editable !== "1") return;
-    const isTouchMove = e.pointerType === "touch" && kind === "move";
-    if (!isTouchMove) e.preventDefault();
-    e.stopPropagation();
-    const starts = el.dataset.starts ?? "";
-    const ends = el.dataset.ends ?? starts;
-    const grabbedDay = this.#dayAt(e.clientX, e.clientY, starts.slice(0, 10));
-    const gesture: Gesture = {
-      kind,
-      mode,
-      el,
-      key: el.dataset.key ?? "",
-      title: el.dataset.title ?? "",
-      starts,
-      ends,
-      startX: e.clientX,
-      startY: e.clientY,
-      startHour,
-      grabbedDay,
-      origStartMins: toMinutes(starts),
-      origEndMins: Math.max(toMinutes(starts) + 15, toMinutes(ends)),
-      armed: !isTouchMove,
-      moved: false,
-      targetDay: grabbedDay,
-      nextStarts: starts,
-      nextEnds: ends,
-    };
-    this.#gesture = gesture;
-    if (isTouchMove) {
-      this.#pressTimer = setTimeout(() => {
-        if (this.#gesture !== gesture) return;
-        gesture.armed = true;
-        gesture.moved = true;
-        gesture.el.setAttribute("part", `${gesture.el.dataset.basePart} dragging`);
-      }, TOUCH_HOLD_MS);
-    }
-    const doc = this.ownerDocument;
-    this.#listening = doc;
-    doc.addEventListener("pointermove", this.#onMove);
-    doc.addEventListener("pointerup", this.#onUp);
-    doc.addEventListener("pointercancel", this.#onCancel);
-    doc.addEventListener("keydown", this.#onKey);
-  }
-  #dayAt(x: number, y: number, fallback: string): string {
-    for (const el of this.#root.querySelectorAll<HTMLElement>("[data-day]")) {
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return el.dataset.day!;
-    }
-    return fallback;
-  }
-  #setDropHighlight(day: string | null) {
-    for (const el of this.#root.querySelectorAll<HTMLElement>("[data-day]")) {
-      const isDrop = day !== null && el.dataset.day === day;
-      const base = el.dataset.basePart ?? "";
-      el.setAttribute("part", isDrop ? `${base} drop` : base);
-    }
-  }
-  #handleMove(e: PointerEvent) {
-    const g = this.#gesture;
-    if (!g) return;
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-    if (!g.armed) {
-      // On touch before long-press completes, moving lets the page scroll and cancels the pending drag.
-      if (Math.hypot(dx, dy) > 6) this.#finishGesture(false);
-      return;
-    }
-    if (!g.moved && Math.hypot(dx, dy) < 4) return;
-    g.moved = true;
-    g.el.setAttribute("part", `${g.el.dataset.basePart} dragging`);
-    if (g.kind === "resize") {
-      const next = resizeEventEnd(g.starts, snap15(g.origEndMins + (dy / PX_PER_HOUR) * 60));
-      g.nextStarts = next.starts;
-      g.nextEnds = next.ends;
-      const height = ((toMinutes(next.ends) - g.origStartMins) / 60) * PX_PER_HOUR;
-      g.el.style.height = `${Math.max(18, height)}px`;
-      const when = g.el.querySelector(`[part="ev-time"]`);
+  #drag(e: PointerEvent, by: Dragged["by"], el: HTMLElement, startHour = 0) {
+    if (el.dataset.editable !== "1") return;
+    const { key = "", title = "", starts = "", ends = "" } = el.dataset;
+    const day = this.#dragging.dayAt(e.clientX, e.clientY) ?? starts.slice(0, 10);
+    const when = el.querySelector(`[part="ev-time"]`);
+    const from = toMinutes(starts);
+    let next = { starts, ends };
+    const over = (to: string, down: number) => {
+      const mins = (down / PX_PER_HOUR) * 60;
+      if (by === "day") next = shiftEventByDays(starts, ends, diffDays(day, to));
+      if (by === "end") next = resizeEventEndDay(starts, ends, to);
+      if (by === "hour") {
+        next = shiftEvent(starts, ends, to, quarter(from, mins));
+        el.style.top = `${((toMinutes(next.starts) - startHour * 60) / 60) * PX_PER_HOUR}px`;
+      }
+      if (by === "foot") {
+        next = resizeEventEnd(starts, quarter(Math.max(from + 15, toMinutes(ends)), mins));
+        el.style.height = `${Math.max(19, ((toMinutes(next.ends) - from) / 60) * PX_PER_HOUR - 2)}px`;
+      }
       if (when) when.textContent = `${next.starts.slice(11)}–${next.ends.slice(11)}`;
-      return;
-    }
-    const day = this.#dayAt(e.clientX, e.clientY, g.targetDay);
-    g.targetDay = day;
-    this.#setDropHighlight(day);
-    if (g.kind === "resize-end") {
-      const next = resizeEventEndDay(g.starts, g.ends, day);
-      g.nextStarts = next.starts;
-      g.nextEnds = next.ends;
-      return;
-    }
-    if (g.mode === "month" || g.mode === "allday") {
-      const next = shiftEventByDays(g.starts, g.ends, diffDays(g.grabbedDay, day));
-      g.nextStarts = next.starts;
-      g.nextEnds = next.ends;
-      return;
-    }
-    const startMins = snap15(g.origStartMins + (dy / PX_PER_HOUR) * 60);
-    const next = shiftEvent(g.starts, g.ends, day, startMins);
-    g.nextStarts = next.starts;
-    g.nextEnds = next.ends;
-    g.el.style.top = `${((toMinutes(next.starts) - g.startHour * 60) / 60) * PX_PER_HOUR}px`;
-    const when = g.el.querySelector(`[part="ev-time"]`);
-    if (when) when.textContent = `${next.starts.slice(11)}–${next.ends.slice(11)}`;
-  }
-  #handleUp(e: PointerEvent) {
-    if (this.#gesture?.moved) this.#handleMove(e);
-    this.#finishGesture(true);
-  }
-  #finishGesture(commit: boolean) {
-    const g = this.#gesture;
-    if (!g) return;
-    this.#detachPointer();
-    this.#gesture = undefined;
-    this.#setDropHighlight(null);
-    g.el.setAttribute("part", g.el.dataset.basePart ?? "");
-    if (g.moved) {
-      this.#suppressClick = true;
-      setTimeout(() => {
-        this.#suppressClick = false;
-      }, 0);
-    }
-    const changed = g.moved && (g.nextStarts !== g.starts || g.nextEnds !== g.ends);
-    if (commit && changed) this.#emitChange(g.key, g.title, g.nextStarts, g.nextEnds, g.kind);
-    if (this.#dirty || g.moved) {
-      this.#dirty = false;
-      this.draw();
-    }
+    };
+    const put = () => {
+      if (next.starts === starts && next.ends === ends) return false;
+      this.#emitChange(key, title, next.starts, next.ends, by);
+      return true;
+    };
+    this.#dragging.start(e, { el, by, day, over, put });
   }
   #bindEventAttrs(el: HTMLElement, link: HTMLAnchorElement, ev: Element, basePart: string) {
     const key = ev.getAttribute("key") ?? "";
@@ -271,16 +117,12 @@ export class CalendarGrid extends HTMLElement {
     const editable = ev.getAttribute("data-can_edit") === "1";
     const fullPart = editable ? `${basePart} c${colour} editable` : `${basePart} c${colour}`;
     el.setAttribute("part", fullPart);
-    el.dataset.basePart = fullPart;
     el.dataset.key = key;
     el.dataset.title = ev.getAttribute("data-title") ?? "";
     el.dataset.starts = ev.getAttribute("data-starts") ?? "";
     el.dataset.ends = ev.getAttribute("data-ends") ?? el.dataset.starts;
     el.dataset.editable = editable ? "1" : "0";
     link.href = `#/event/${key}`;
-    link.addEventListener("click", (e) => {
-      if (this.#suppressClick) e.preventDefault();
-    });
   }
   #buildSpanBar(span: WeekSpan, mode: "month" | "allday") {
     const { el: ev, startCol, endCol, contLeft, contRight, lane } = span;
@@ -300,18 +142,18 @@ export class CalendarGrid extends HTMLElement {
     link.append(when, title);
     bar.title = title;
     bar.append(link);
-    bar.addEventListener("pointerdown", (e) => this.#startGesture(e, "move", mode, bar, 0));
+    bar.addEventListener("pointerdown", (e) => this.#drag(e, "day", bar));
     if (!contRight && bar.dataset.editable === "1") {
       const handle = document.createElement("button");
       handle.type = "button";
       handle.setAttribute("part", "resize-end");
       handle.setAttribute("aria-label", `Change ${title} end day (use left or right arrow keys)`);
-      handle.addEventListener("pointerdown", (e) => this.#startGesture(e, "resize-end", mode, bar, 0));
+      handle.addEventListener("pointerdown", (e) => this.#drag(e, "end", bar));
       handle.addEventListener("keydown", (e) => {
         if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
         e.preventDefault();
         const next = resizeEventEndDay(starts, ends, addDays(ends.slice(0, 10), e.key === "ArrowRight" ? 1 : -1));
-        if (next.ends !== ends) this.#emitChange(bar.dataset.key!, title, next.starts, next.ends, "resize-end");
+        if (next.ends !== ends) this.#emitChange(bar.dataset.key!, title, next.starts, next.ends, "end");
       });
       bar.append(handle);
     }
@@ -327,10 +169,9 @@ export class CalendarGrid extends HTMLElement {
     );
   }
   draw() {
-    if (this.#gesture?.armed) {
-      this.#dirty = true;
-      return;
-    }
+    if (!this.#dragging.waits()) keepFocus(this.#root, () => this.#drawn());
+  }
+  #drawn() {
     const win = this.#target?.querySelector("the-window");
     const mode = win?.getAttribute("data-mode") ?? "month";
     const anchor = win?.getAttribute("data-anchor") ?? today();
@@ -385,7 +226,6 @@ export class CalendarGrid extends HTMLElement {
             const cell = document.createElement("div");
             const base = inMonth ? "m-cell" : "m-cell out";
             cell.setAttribute("part", base);
-            cell.dataset.basePart = base;
             cell.dataset.day = day;
             cell.addEventListener("click", (e) => {
               if ((e.target as Element).closest(`[data-key]`)) return;
@@ -470,7 +310,6 @@ export class CalendarGrid extends HTMLElement {
         ...days.map((day) => {
           const cell = document.createElement("div");
           cell.setAttribute("part", "allday-day");
-          cell.dataset.basePart = "allday-day";
           cell.dataset.day = day;
           return cell;
         }),
@@ -498,7 +337,6 @@ export class CalendarGrid extends HTMLElement {
     const lanes = days.map((day) => {
       const lane = document.createElement("div");
       lane.setAttribute("part", "col");
-      lane.dataset.basePart = "col";
       lane.dataset.day = day;
       lane.addEventListener("click", (e) => {
         if ((e.target as Element).closest(`[data-key]`)) return;
@@ -529,19 +367,19 @@ export class CalendarGrid extends HTMLElement {
         text.textContent = title;
         link.append(when, text);
         block.append(link);
-        block.addEventListener("pointerdown", (e) => this.#startGesture(e, "move", "week", block, startHour));
+        block.addEventListener("pointerdown", (e) => this.#drag(e, "hour", block, startHour));
         if (block.dataset.editable === "1") {
           const handle = document.createElement("button");
           handle.type = "button";
           handle.setAttribute("part", "resize");
           handle.setAttribute("aria-label", `Resize ${title} duration (use arrow keys)`);
-          handle.addEventListener("pointerdown", (e) => this.#startGesture(e, "resize", "week", block, startHour));
+          handle.addEventListener("pointerdown", (e) => this.#drag(e, "foot", block, startHour));
           handle.addEventListener("keydown", (e) => {
             if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
             e.preventDefault();
             const delta = e.key === "ArrowDown" ? 15 : -15;
             const next = resizeEventEnd(starts, toMinutes(ends) + delta);
-            if (next.ends !== ends) this.#emitChange(block.dataset.key!, title, next.starts, next.ends, "resize");
+            if (next.ends !== ends) this.#emitChange(block.dataset.key!, title, next.starts, next.ends, "foot");
           });
           block.append(handle);
         }

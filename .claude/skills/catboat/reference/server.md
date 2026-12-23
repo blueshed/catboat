@@ -135,13 +135,15 @@ import { folder } from "catboat/files";
 import { postgresApp } from "catboat/postgres";
 
 const sql = new SQL(process.env.POSTGRES_URL ?? process.env.DATABASE_URL!);
+const schema = process.env.POSTGRES_SCHEMA || "public";
 await sql.begin(async (tx) => {
-  await tx.unsafe(tablesSql);                                 // run-once DDL / idempotent schema setup
+  await tx.unsafe(`create schema if not exists "${schema}"; set local search_path to "${schema}"`);
+  await tx.unsafe(tablesSql);                                 // run-once DDL / idempotent schema setup, in that schema
 });
 const { s, stop } = await postgresApp(sql, viewsSql, {
   root: ROOT,
   secret: process.env.LINK_KEY ?? "",
-  schema: process.env.POSTGRES_SCHEMA || "public",
+  schema,
   files: { store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files") },
   trail: process.env.TRAIL === "1" ? { keep: { rows: 1000, days: 90 } } : false,
   undo: true,
@@ -158,6 +160,8 @@ process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
 - **Version**: PostgreSQL 16 or later.
 - **Connection pool**: `LISTEN`/`NOTIFY` requires a direct Postgres connection or session-mode pooler (not transaction-mode
   PgBouncer). `postgresApp` keeps a dedicated listener connection alongside the query pool.
+- **Reads and writes of the server's own** wait for the database: `await s.readAsync(me, doc)` and
+  `await s.writeAsync(me, message)`. `s.read` and `s.write` are SQLite's, and throw here.
 - **SQL dialect**: write `tablesSql` and `viewsSql` in PostgreSQL syntax — see [PostgreSQL in CatBoat](postgres.md).
 - **Files across replicas**: set `S3_BUCKET` (plus `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
   `S3_SECRET_ACCESS_KEY`) so `Bun.s3` shares uploads across instances, or `GCS_BUCKET` for `gcsFileStore`.

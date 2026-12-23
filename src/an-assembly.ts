@@ -55,11 +55,19 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
   )
     .filter(([, them]) => them.length)
     .map(([does, them]) => `${does} ${them.join("; ")}.`)
+    .concat(pagesIn(code).map((at) => (at === "/" ? "" : `Its page is at ${at}.`)))
     .concat(needs(code), reaches(code))
     .filter(Boolean)
     .join(" ")
     .trim();
 }
+
+/** The paths of the pages some code draws: `chat-page.js` draws `/chat`, and `home-page.js` draws `/` (`page`, `src/code.ts`). */
+const pagesIn = (code: Record<string, string>) =>
+  Object.keys(code).flatMap((name) => {
+    const at = code[name] && /^([a-z][a-z0-9-]*)-page\.js$/.exec(name)?.[1];
+    return at ? (at === "home" ? "/" : `/${at}`) : [];
+  });
 
 /** What its SQL reaches past what each member is shown, in words, for whoever approves it to weigh: every member's cells,
  * shared or not; what each has changed, in every doc; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
@@ -172,6 +180,8 @@ export class AnAssembly extends Thing {
   /** The draft, app version, per-draw channel nonce, and server expiry timestamp for the currently mounted preview
    * frame (review 056, finding 7; todo 301; review 065 finding 6). */
   #shown?: { draft: number; version: number; draw: string; expiresAt?: number; booted?: boolean };
+  /** The pages it draws, by their paths. */
+  #pages: string[] = [];
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
   #waiting = false;
   /** Tracks whether the current drawn `srcdoc` has already fired its initial `load` event (review 060, finding 3). */
@@ -192,7 +202,11 @@ export class AnAssembly extends Thing {
     framed!.addEventListener("click", () => {
       if (!this.#shown) return;
       if (this.#shown.expiresAt != null && Date.now() >= this.#shown.expiresAt) return void this.#expired();
-      void this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } });
+      // approved where it was seen: a page at another path is gone to, as nothing on this one leads to it yet
+      const at = this.#page();
+      void this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } }).then((no) => {
+        if (!no && at !== location.pathname) location.assign(at);
+      });
     });
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.again());
@@ -247,6 +261,7 @@ export class AnAssembly extends Thing {
       // malformed JSON leaves empty code and replaces maps
     }
     const names = Object.keys(code);
+    this.#pages = pagesIn(code);
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
     // each said where there is something to say, and taking no line where there isn't
@@ -271,6 +286,10 @@ export class AnAssembly extends Thing {
       : "Make it live: every page has it at once";
     // whoever approves has one button to Preview, not two
     this.$("try").hidden = held && this.yes("approves");
+  }
+  /** The page Preview draws, by its path: this one, or, where it draws pages and this isn't one, the first of them. */
+  #page() {
+    return this.#pages.includes(location.pathname) ? location.pathname : (this.#pages[0] ?? location.pathname);
   }
   /** This assembly's numeric key. */
   #key() {
@@ -352,7 +371,9 @@ export class AnAssembly extends Thing {
       if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
       this.$("ran").textContent = [
-        fails ? `It fails: ${e.data.ran.join("; ")}` : "It runs on the page",
+        fails
+          ? `It fails: ${e.data.ran.join("; ")}`
+          : `It runs on the page${this.#page() === location.pathname ? "" : ` at ${this.#page()}`}`,
         ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}`] : []),
       ]
         .map((said) => `${said}.`)
@@ -475,7 +496,7 @@ export class AnAssembly extends Thing {
     this.#drawnLoad = false;
     this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
     this.#frame.srcdoc = confined(
-      `<!doctype html><html lang="en" data-page="${encodeURI(location.pathname)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
+      `<!doctype html><html lang="en" data-page="${encodeURI(this.#page())}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
         `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
         `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
         `<catboat-doc id="code" doc="code"></catboat-doc>` +
@@ -487,7 +508,8 @@ export class AnAssembly extends Thing {
     this.#startTimer = setTimeout(() => {
       this.#clearFrame();
       this.#approves[1]!.disabled = true;
-      this.$("ran").textContent = "Preview did not start.";
+      this.$("ran").textContent =
+        "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.";
       this.$("ran").setAttribute("part", "ran fails");
       this.$("again").hidden = false;
     }, START_MS);

@@ -2,8 +2,8 @@ import "./home-page.js";
 import { sent, text } from "catboat/thing";
 const $ = (id) => document.getElementById(id);
 // lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
-// list is, or the wall. A page at a path of its own (`/chat`) has neither, and is let be.
-const home = document.querySelector("home-page");
+// list is, or the wall. A page that isn't lists' (`/chat`, or another at `/`) has no column for them, and is let be.
+const home = document.querySelector("home-page:has(nav #lists)");
 if (home) beside(home);
 
 function beside(home) {

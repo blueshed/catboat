@@ -6,6 +6,106 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+### From 0.4.5
+
+Copy the store before you update. A Blank's store this version has opened isn't for 0.4.5 again: the way back is the copy
+(`docs/guide.md`, A database is brought forward). A store is brought forward as it starts, and a page left open asks to be
+loaded again.
+
+What is new:
+
+- **PostgreSQL** (`catboat/postgres`): an app or a Blank in a PostgreSQL database that several servers share, with
+  assemblies, Preview, undo, files, trail and compute as on SQLite; `bun run blank:to-postgres` moves a Blank there.
+- **Compute** (`catboat/compute`; `compute: true` in `app()`, on in Blank): each member's cells, formulas, sources and
+  credentials, on both stores; an assembly may say what it needs of them.
+- **Only what changed is sent**: a thing that changed is told by its changed fields.
+- **Blank's start is catboat's** (`catboat/blank/start`): SQLite, PostgreSQL, Google Cloud Storage or S3, as its settings say.
+- **Lists, the café, Northwind, Calendar, Japan, the headcount and the patterns** are each designed again, as one page.
+
+What changed, and may need something of you:
+
+- **Breaking:** a client of `/live` of your own, or a test that spells out what a socket hears or `s.write()` answers, takes
+  `some: 1` and the changed fields (below).
+- **Undo reaches what a member's agents did**, and the last 50 steps are kept for a member and their agents together, where
+  they were kept for each.
+- **An app with a doc of its own called `cells`, `credentials` or `needs`** starts without compute, and the log says which to
+  rename.
+- **`$`, `@`, `:` and `#` outside quotes are refused in an assembly's SQL.**
+- **Blank reads `DATABASE_URL` and `S3_BUCKET`** where it is started by `catboat/blank/start`, as `bun run blank` is: with `BLANK`
+  not said, a `DATABASE_URL` in its environment puts it on PostgreSQL.
+- **`fillIn` leaves a field alone that someone has written in**, until it is saved or its form is reset.
+
+### Each change
+
+- **Japan's stops are dragged to another day or hour, and made longer by their foot (`japan.sql`, `japan-calendar.ts`,
+  `examples/week-and-month.ts`, `tests/japan/`).** `doc_calendar` takes a planned stop's `day`, `start` and `mins`; a stop whose day
+  isn't changed goes on following its deck's. A mouse takes a stop at once, and a finger once it is held; the arrow keys on
+  its foot make it longer or shorter, and Esc lets go. It goes by a quarter of an hour. A stop with no time is moved to another day with none, and the week shown stays as it was.
+- **Calendar and Japan drag by the same code (`examples/week-and-month.ts`; `week-and-month.css`).** In Calendar a finger held on
+  an event didn't take it, the arrow keys worked once and lost the focus, and an event dragged as the page scrolled was put
+  down at the wrong time. On an iPhone, Safari heeds a touch refused by the element, and not by its shadow root. The hours
+  stay in sight on a phone as the days go sideways, and a month has six weeks when it needs them.
+- **Japan has the bar, buttons and boxes Calendar and Northwind share (`examples/controls.css`, `examples/japan/`,
+  `examples/assemblies/japan.ts`).** Its tabs are at a phone's foot. A deck and a stop are each added in a dialog that says why
+  one is refused, and a deck's day is chosen as a date.
+- **An iPhone doesn't zoom in on a field as it is written in (`src/panel.ts`, `src/page.css`, `examples/controls.css`).** It does
+  where the letters are under 16px, as they were in compute's forms, a link's end, Japan, Calendar and Northwind. A date
+  keeps to its box there, and begins where the other fields do.
+- **The browser suite is a phone touched by a finger, in Chrome (`tests/browser/smoke.ts`):** in each app the bar's words are in
+  the middle and no field is under 16px, and an event is held and dragged in Japan and Calendar.
+- **Mend review 096 (`feedback/096-6a963cc.md`; each finding by its number):**
+  - **A page opened on PostgreSQL as a change is being told has the last of it (1; `src/catboat.ts`,
+    `tests/core/store.test.ts`).** It could be given the new doc, then the older change, and stay so. What is told is told in
+    turn, to who has it open as it is told.
+  - **Save keeps what was typed, in Calendar and Japan (2; `src/thing.ts`, `the-event.ts`, `a-card.ts`,
+    `elements.md`).** `fillIn` put back what the doc said as a field was left, before the click on Save reached it. It leaves a
+    field that has been written in, until it is saved or its form is reset. Japan's card has Cancel.
+  - **PostgreSQL's reference asks whose the list is before it writes in it (3; `postgres.md`).** Its one worked write let a
+    member write in another's. A test runs the reference's own SQL.
+  - **Tasks is let be on a Blank whose first page isn't lists' (4; `examples/assemblies/tasks/tasks.js`):** the desktop's
+    has a `home-page` too. The desktop is said to want a Blank of its own (`examples/README.md`).
+  - **Preview opens the page a draft adds (5; `src/an-assembly.ts`, `docs/guide.md`, `src/assemblies.md`).** It drew the page
+    one was on. It says where the new one is (`Its page is at /chat.`), and Approve there goes to it. Its bar keeps the name and the
+    buttons on one line, and says what it did beneath: Close fell to a line of its own.
+  - **Blank's start is said once, in catboat (6; `examples/blank/start.ts`, `docs/create.md`, `blank.md`).** The template's
+    was a copy that had fallen behind, and with `DATABASE_URL` set it began an empty SQLite file. `create.md` says the trial's
+    role, Railway's reference variable, and that the move is run from a checkout of catboat.
+  - **The update is said to be one way (7)**, here, in the guide, and in the release's steps. Lists, the café, Northwind, Japan
+    and Calendar, which have no compute, were opened by 0.4.5, by this and by 0.4.5 again.
+  - **Unreleased begins with what someone on 0.4.5 needs (8)**, and says nothing of what went before it was released.
+  - **The README and the guide say PostgreSQL and Undo (9)**, name the harbour and the headcount, and say who reviews.
+  - **A credential given before there was a `LINK_KEY` is sealed by the first start that has one (10; `src/members.ts`,
+    `src/postgres.ts`)**, as links are. It stayed as it was given, and couldn't be opened.
+  - **`select … into temp` is refused in a draft on PostgreSQL (11; `src/postgres.ts`)**, as `create temp table` is.
+  - **PostgreSQL doesn't compile catboat's queries (12; `src/postgres.ts`).** Compiling took 13 of the 20 ms that ticking an
+    item took.
+  - **A notice is three lines at most, and a tap goes through it (13; `src/page.css`).** An assembly's whole description
+    covered a phone's page. Under a pointer it is whole, and stays. At a desk it is 40rem wide
+    at most.
+  - **An agent is told that a doc with nothing in it isn't listed (14; `src/door.md`).**
+  - **An empty `ROOT_TOKEN` is none (15; `src/app.ts`)**, so `.env.example` copied to `.env` starts.
+  - **The guide says how long a session lasts, and `route` by its options, as they are (16, 17; `docs/guide.md`,
+    `page-and-routes.md`).**
+  - **A pattern can be added to Northwind or Japan in Blank (18; `examples/assemblies/as-code.ts`):** what each tells agents is
+    in `instructions.sql`, which the next assembly adds to.
+  - **SQLite's SQL on PostgreSQL is refused as SQLite's (19; `src/postgres.ts`)**, and says where PostgreSQL's is taught.
+  - **Calendar's Today is today, and its agenda has the page to itself (20)**, as Calendar's design below says.
+  - **A stop in Japan with no day comes after those with one (21; `examples/japan/japan.sql`,
+    `tests/japan/order.test.ts`):** where a card stands is worked out in one view, `card_place`.
+  - **The server's reference makes its tables in `POSTGRES_SCHEMA`, and reads and writes with `await` (22; `server.md`).**
+  - **The docs whose names are catboat's are listed (23; `src/assemblies.md`)**, and `elements.md`'s example isn't one.
+  - **A folder's words for agents go in as the store is written (24; `examples/assemblies/carry.ts`)**: `jsonb_build_object` on
+    PostgreSQL.
+  - **A thing and one inside it that change places are both drawn (`src/catboat-doc.ts`, `tests/core/nested.test.ts`).** The page
+    stopped at an error.
+  - **A fetch is refused three more addresses that aren't public (`src/credentials.ts`):** 192.0.0.0/24, 198.18.0.0/15 and
+    168.63.129.16.
+  - **A Preview that can't start says to try another browser**, where it isn't let reach the app.
+  - **Nothing on a phone is cut off (`examples/japan/japan.css`, `examples/controls.css`, `examples/calendar/calendar.css`,
+    `tests/browser/smoke.ts`).** The right of Japan's card form was, and Northwind's Sales on a screen 320 wide; the browser
+    checks hold both forms to their width. At a desk, a time in Calendar's agenda that ends on another day keeps to one line.
+  - **What is archived links to where things are (`docs/archive/`, `feedback/archive/`):** 309 links led nowhere. The plan for
+    Bun 1.5 is finished, and there.
 - **Breaking: a thing that changed is told by the fields that changed (`docs/spec.md`, runtime 9 to 11; `src/delta.ts`,
   `src/catboat.ts`, `src/catboat-doc.ts`, `src/mcp.ts`, docs, skills, tests):** it was told whole, so a page was sent a long
   description again each time a number beside it changed. Now only the fields whose values changed are sent, and only
@@ -671,8 +771,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `catboat_cell` (its member, its name, a value or a formula, its type, who it is shared with, when it was set), and a
   member's are the `cells` doc, another member's shared ones `cells/<id>`, and their credentials the `credentials`
   doc, each with INSTEAD OF triggers that refuse in compute's own words. A page opens them as any doc, and an agent
-  reads and writes them with the door's own tools, so the `compute` tool, `catboat/the-compute` and the
-  `{ compute }` socket message are gone. Each cell a write changes is marked, and before the write is done every
+  reads and writes them with the door's own tools. Each cell a write changes is marked, and before the write is done every
   formula that reads it is worked out again (each formula's references kept as it is written,
   `catboat_cell_input`), so a cell and all that reads it, another member's included, change in one delta; formulas
   that read each other stop and say so, and a write that would work out more than 10,000 is refused. Preview's copy
@@ -685,93 +784,15 @@ What each version of catboat changes, newest first; how a line is written is [CL
   instance. A forward step drops the old `catboat_compute_snapshot` and `catboat_compute_change`. Of shinko, only
   `src/shinko/formula.ts` stays.
 - **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `todo.jsonl` 323, 324, 327, 328, 329, 331, 332, 338, 341; 325 open):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB. What both reviews found is in `todo.jsonl`, with what was asked for compute and not yet built.
-- **Compute is written down where each reader looks (`docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/mcp.ts`, `README.md`, the `catboat` and `modelling-catboat` skills):** the guide says how compute works: cells, a cell's media type and its way, sources, credentials, the socket, `catboat/the-compute`, the panels, the door and Preview. The spec's Words have a cell's type, its way and its card. The door teaches `set` and `def` with a type, as `application/json; shows=money; currency=EUR`, so an agent says how a cell shows rather than leaving it to be guessed, and its tool says so. The `catboat` skill's references say how the server serves compute, that a page reads cells as `src/assemblies.md` shows, what an agent may do with credentials, that blank serves it, and how a test drives it; modelling asks of each value whether it is a doc or a cell. The README says compute exists.
+- **Compute is written down where each reader looks (`docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/mcp.ts`, `README.md`, the `catboat` and `modelling-catboat` skills):** the guide says how compute works: cells, a cell's media type and its way, sources, credentials, the panels, the door and Preview. The spec's Words have a cell's type, its way and its card. The door teaches `set` and `def` with a type, as `application/json; shows=money; currency=EUR`, so an agent says how a cell shows rather than leaving it to be guessed, and its tool says so. The `catboat` skill's references say how the server serves compute, that a page reads cells as `src/assemblies.md` shows, what an agent may do with credentials, that blank serves it, and how a test drives it; modelling asks of each value whether it is a doc or a cell. The README says compute exists.
 - **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", in place of the Preview button beside it, and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
-- **Compute's sources, credentials, and compute at the door (`src/sources.ts`, `src/cron.ts`, `src/credentials.ts`, `src/compute.ts`, `src/the-compute.ts`, `src/mcp.ts`, `src/app.ts`, `src/members.ts`, `src/shows.ts`, `src/browser-modules.ts`, `tests/core/shows.test.ts`, `src/door.md`, `docs/spec.md`, `docs/deferred.md`, `src/the-credentials.ts`, `src/the-cells.ts`, `src/panel.ts`, `src/thing.ts`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/page.css`, `examples/blank/`, `tests/core/sources.test.ts`, `tests/core/cron.test.ts`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/the-compute.test.ts`, `tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`, `tests/blank/credentials.test.ts`, todo 322):**
-  one place in a member's compute is a cell: a value, or a formula over other cells. A formula reaches no clock,
-  network or host, so what it can't reach comes in by a source, an entry under the member's `~/sources` that the
-  server runs as them, into a cell of their own. `{ kind: "cron", every, into }` sets the time every so many
-  milliseconds (1000 to a day), not kept; `{ kind: "cron", at, into }` at each minute a five-field cron schedule
-  says, in UTC, kept; `{ kind: "bag", from, into, keep }` keeps a cell's last values (1 to 500), not kept;
-  `{ kind: "fetch", url, every or at, into, credential? }` sets what an address answers (JSON, or its text), every so
-  often or at a schedule, and keeps it, saying when it fetched beside it (`~/sources/<id>/fetched`): a server started
-  again reads what it kept and fetches once `every` has passed since, not at once, and an entry changed (not another
-  beside it) fetches at once; one that fails keeps what it had and says why until it works again; `{ kind: "doc", doc, into }`
-  sets a doc's things as the member reads them through its view, again after each write that changes how it reads,
-  not kept. `into` is one's own and not under `~/sources`, one source feeds a cell, a member has at most 20, and each
-  that can't run says why at its `error`. Every member with compute kept is opened when the server starts, so their
-  sources run with no page open; a change to `~/sources` runs them all again. A credential (an API key, a token) is
-  given at the member's own page (`credential`, `credentials`, `forget`, from `catboat/the-compute`), kept encrypted in
-  `catboat_compute_credential` as sign-in tokens are, and told only by its name, host and where it goes (a header or
-  a query parameter): never in a cell, to a page or through the door. A fetch that names one sends it to that host
-  alone, over https. A fetch reaches only a public address, follows no redirect, waits 10 s, takes at most 1 MB, and
-  says what went wrong by its host alone; a name looked up again by the fetch itself is todo 325.
-  `catboat/the-credentials` is one element for them that a page places and opens (`show()`), a panel over the page
-  giving and forgetting in dialogs of its own; blank opens it from the avatar's panel, a button among the page's own
-  links (`slot="mine"`, drawn as they are). Beside it, `catboat/the-cells` composes the member's compute, each cell a card kept up
-  as it changes: its front shows its name, its type and way, its formula, and what it is now, drawn the way it shows, or
-  why it is nothing; Edit, or Add a cell, turns the card to its back, where it is changed. There its type is chosen
-  before it is written (text, number, markdown, JSON, or a formula over other cells) and what is written is read as that
-  type alone, never guessed at: a postcode kept as text stays text, a number is refused unless it is written as one, and
-  markdown is kept with its media type, so no value changes kind as it is saved. The way it shows is chosen from those
-  its type offers and kept with it, in its media type (`application/json; shows=money; currency=EUR`), so the door and
-  every page show it alike; a way no reader is defined for shows as a tree. The readers are elements of their own
-  (`src/shows.ts`, served as `/shows.ts`): text, a number, money in a currency, markdown (escaped, links to https alone),
-  a tree of a value, and a line of a list of numbers. A card turned over keeps what is written on it as the cards
-  around it change, and turns back if its cell is removed elsewhere; the list is asked for again once the changes told
-  within a moment are in, so a page keeps within the hundred requests a second compute takes. On its back a cell is
-  shared with everyone or not, and removed once a dialog asks; blank opens it as Compute. The panel's own links stand side by side at its head, sharing its width, one more
-  beside them as it comes (`the-members::part(mine)`, `src/the-members.ts`, `src/page.css`). Each
-  opens by an icon of its own (`CREDENTIAL`, `FORMULA` in `catboat/thing`), and the panels share one look
-  (`src/panel.ts`): no taller than the window, their heading at the top and Add and Close in one row at the foot, the list
-  alone scrolling between, however long it grows. A kept credential is changed in its dialog, filled in with its name,
-  host and where it goes, its value left empty to keep the one given; changed to another host, its value is asked for
-  again, so it goes only where it was given for (`keep` and `check` take it so, `src/credentials.ts`).
-  At the door, an app that serves compute lists a `compute` tool: a verb (`get set def rm ls share unshare
-credentials`; watch goes on telling, and the door answers once) and its args, asked as the member the agent's link
-  works for, and taken by no Preview trial; `read_instructions` says how. The spec's Words gain compute, cell, formula,
-  source and credential, and deferred's addendum on side effects says what now comes in by fetch, and that what goes
-  out still goes by the outbox.
-  A credential is tried before a source runs on it: `check [credential, url]` fetches an address on its host with it,
-  through the same fences as a fetch, and says the status alone ("finnhub.io answered 401 Unauthorized"), never what
-  came back; answered otherwise than 2xx, it is said as a refusal is. A page tries one kept, by its name, or one only given, which is kept nowhere; the door tries one by its
-  name alone. The credentials panel has Try it in its dialog before Save, which asks for an empty field as Save
-  does, and beside each one kept.
-
-- **Compute from a page (`src/the-compute.ts`, `src/catboat-doc.ts`, `src/compute.ts`, `src/browser-modules.ts`, `src/shinko/`, `examples/blank/server.ts`, `examples/assemblies/headcount/`, `tests/core/the-compute*.test.ts`, `tests/blank/headcount.test.ts`):**
-  `catboat/the-compute`'s `await compute()` gives a web component the member as a shinko person, over the page's own
-  socket: it says `{ compute: "hello" }`, and the server answers who the page is (`{ compute: { hello } }`). One
-  person for the page, whichever socket it has: the socket lost fails what waits and each ask until it is back, and
-  tells each watch why; `compute()` asked meanwhile gives the same member once it is. Then it says hello on the new
-  socket, and each watch is set up again and told what it is now, so what showed it shows it again; one refused as it
-  is (more than compute takes in a second) is let go of, and says why. Shut out, `compute()` says so. The member is the window's, however many copies of `catboat/the-compute` it loads (a page bundled with its own, and `/_catboat/the-compute.js` an app's code imports), as `catboat/thing` shares its state, and a hello heard while it speaks is another's and changes nothing: before, a panel's copy saying hello made the other set its watches up again on the same socket, where their numbers were taken ("watch 2 is already in use"). `<catboat-doc>` hands `{ compute }` to the page as a `compute` event, and says each
-  change of how it stands (in, lost, out) as a `stands` event. Assemblies may import it; its shinko files are in
-  the browser bundle, the copy's imports given `.ts` so it bundles. A draft tried in Preview has a compute of its own,
-  on its trial's copy of the store (`computeIn`, made from the same state as the live app's, which opens each member
-  kept as it starts where the copy opens only who is asked for): the member's cells as they were, their sources
-  running there, a watch told as the copy changes, and what the page sets there gone with the copy, which ends its
-  sources; it never reaches the live member's (`src/assemblies.ts`, `tests/core/compute-preview.test.ts`). An agent
-  growing an app from blank is told how a page uses it (`src/assemblies.md`): `catboat/the-compute` in a web
-  component, what goes in a doc and what in a cell, and that Preview tries it on the copy. Blank serves compute, and `examples/assemblies/headcount` is a
-  page of it: what each member brings, shared with everyone, and a total each member writes as a formula; it
-  starts again once its socket is back, however many tries that found no server came first. The `catboat/*`
-  modules a page may import are one list (`src/public-modules.ts`): Preview's frame builds its import map from
-  it, where it was a copy that would have left a draft importing a new module unable to start, and a test holds
-  blank's `index.html` map, a static copy, to it.
-
-- **Compute: members' shared values and formulas on the page's socket (`src/compute.ts`, `src/shinko/`, `src/app.ts`, `src/members.ts`, `bunfig.toml`, `tests/core/compute.test.ts`, deferred J, 131):**
-  `app(db, sql, { compute: true })`, or `compute(s)`, hears `{ compute: { id, verb, args } }` on `/live` and answers
-  `{ compute: { id, ok | error } }`, a watch `{ compute: { watch, value } }`. The verbs are shinko's
-  (`get set def rm ls watch share unshare`), each member a shinko person named by their member id (`/2/headcount`), and a formula
-  shinko's language, which reads only the values it names. `src/shinko/` is a copy of blueshed/shinko's engine at
-  915f4fd, kept as shinko wrote it (its lint and coverage are shinko's). A member's peer is opened from the store
-  when their page or a message asks for it, so a member with no page open is shared with; each is kept in
-  `catboat_compute_snapshot` and `catboat_compute_change`, a change refused unless it follows the last saved. A
-  guest, an agent or a visitor who isn't a member is answered that compute is a member's. A message to a member
-  waits only for them to be opened from the store, not resumed, and starts their resume: resuming sends to those
-  they share with, so two members who share with each other, opened again after a restart, each waited on the
-  other, and neither answered.
-
+- **Compute, as it was first (`src/sources.ts`, `src/credentials.ts`, `src/cron.ts`, `src/shows.ts`, `src/the-cells.ts`,
+  `src/the-credentials.ts`, `src/panel.ts`, `src/public-modules.ts`, `examples/assemblies/headcount/`, deferred J, 131):**
+  formulas in shinko's language, sources (a clock, a schedule, a bag, a fetch, a doc), credentials sent to their own host
+  alone, and the Compute and Credentials panels, where each cell is a card with a type and a way of showing. Its messages
+  on the page's socket were of its own, and were replaced before any version by the rows and docs above.
+  - The `catboat/*` modules a page may import are one list (`src/public-modules.ts`), which Preview's frame and Blank's page
+    build their import maps from, and a test holds them to it.
 - **Mend what review 092 found in `catboat/postgres` (`src/postgres*.ts`, `src/assemblies.pg.rules.sql`,
   `src/undo.pg.rules.sql`, `src/seal.ts`, `src/members.ts`, `tests/core/postgres-mended.test.ts`):**
   - A draft given SQL just as its trial or Preview began could run it on the app's own connection where there was no
@@ -803,8 +824,7 @@ credentials`; watch goes on telling, and the door answers once) and its args, as
   alongside static `ownPg()` checks, per-trial advisory-lock cleanup, and orphan sweeping), transactional DDL approval
   with unique version numbers, versioned `/code/*` modules, files (with `Bun.s3` / R2 via `S3_BUCKET`), `AUTH`,
   `TRAIL=1`, and undo/redo — alongside `bun run blank:to-postgres` for migrating an existing SQLite Blank store,
-  PostgreSQL builder/MCP reference guidance, and a Postgres 17 CI gate. Interactive Preview remains process-local and
-  requires sticky routing across replicas (todo 434).
+  PostgreSQL builder/MCP reference guidance, and a Postgres 17 CI gate.
 
 - **Remove `docs/Cafe-release-check.md` and inline the preset check (`CLAUDE.md`, `.claude/skills/{releasing,reviewing}-catboat/SKILL.md`):**
   Removed the standalone `docs/Cafe-release-check.md` doc, kept the short `catboat-cafe` preset check inline in

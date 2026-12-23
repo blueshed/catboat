@@ -6,6 +6,7 @@ import { sent, text } from "catboat/thing";
 import "./components/a-calendar.ts";
 import "./components/a-share.ts";
 import "./components/an-event.ts";
+import type { CalendarGrid } from "./components/calendar-grid.ts";
 import "./components/calendar-grid.ts";
 import { today } from "./components/format.ts";
 import "./components/the-event.ts";
@@ -24,7 +25,7 @@ const calsDoc = $<HTMLElement & { add: (k: string, f: object, by?: Element) => P
 const evDoc = $("#ev");
 const eventDialog = $<HTMLDialogElement>("#new-event-dialog");
 const addEventForm = $<HTMLFormElement>("#add-event");
-const gridEl = $("#grid");
+const gridEl = $<CalendarGrid>("#grid");
 
 /** Each browser tab keeps its window id in `sessionStorage` so reloads keep the same window (Duplicate Tab copies
  * `sessionStorage`; `open_window` prunes `tab_window` rows untouched for 30 days). */
@@ -148,10 +149,11 @@ gridEl.addEventListener("slot-create", (e) => {
   openNewEvent(starts, ends);
 });
 
-gridEl.addEventListener("event-change", (e) => {
-  const { key, starts, ends } = (e as CustomEvent<{ key: string; starts: string; ends: string }>).detail;
-  void winDoc.write("an-event", key, { starts, ends }, gridEl);
-});
+// put down, an event stays there until its doc says where it is: refused, it is drawn where it was
+const put = async ({ key, starts, ends }: { key: string; starts: string; ends: string }) => {
+  if (await winDoc.write("an-event", key, { starts, ends }, gridEl)) gridEl.draw();
+};
+gridEl.addEventListener("event-change", (e) => void put((e as CustomEvent<Parameters<typeof put>[0]>).detail));
 
 addEventForm.addEventListener("submit", (e) => {
   e.preventDefault();

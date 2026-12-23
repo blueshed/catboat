@@ -4,11 +4,14 @@
 // what an agent wrote into one store alone is kept as files, and goes into another. Where each style and script
 // stands is kept beside them (`places.json`, its names in their places), and written in with them, so they stand in
 // the same order there; a folder without it is written in by name. SQL said again for PostgreSQL is in a folder beside
-// the rest (`postgres/`), and goes in its place where the store is one. Code made with steps isn't: each ran once, at its
+// the rest (`postgres/`), and goes in its place where the store is one. What an agent is told of it, in words
+// (`harbour.md`), goes in `instructions.sql`, beside what the store tells already. Code made with steps isn't: each ran once, at its
 // turn, on the tables as they stood then.
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
+
+import { callTool, mergeInstructions } from "./as-code.ts";
 
 /** What an assembly holds: a migration, a web component, a style, or what it needs of each member's compute. */
 const CODE = /\.(sql|js|css|needs\.json)$/;
@@ -114,16 +117,44 @@ async function call(door: string, name: string, args: object) {
   return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
 }
 
-/** What is said again for PostgreSQL, where the door is that of a store there: it alone has instructions for it. */
+/** Whether a door is that of a store on PostgreSQL: it alone has instructions for it. */
+const onPostgres = async (door: string) => !(await call(door, "read_instructions", { name: "postgres" })).isError;
+
+/** What is said again for PostgreSQL, where the store is one. */
 async function dialect(door: string, folder: string) {
   const said = await read(join(folder, "postgres")).catch(() => ({}));
-  return Object.keys(said).length && !(await call(door, "read_instructions", { name: "postgres" })).isError ? said : {};
+  return Object.keys(said).length && (await onPostgres(door)) ? said : {};
+}
+
+/** What a door's store tells an agent now, as SQL (its live `instructions.sql`): "" where it has none. */
+export async function told(door: string) {
+  const code = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
+    key: string;
+    fields: { code?: string };
+  }[];
+  return code.find((c) => c.key === "instructions.sql")?.fields.code ?? "";
+}
+
+/** A folder's own words for an agent (`harbour.md`), beside those of its `instructions.sql` or, with none, the store's. */
+async function words(door: string, folder: string, code: Record<string, string>) {
+  const files = (await readdir(folder)).filter((name) => name.endsWith(".md")).sort();
+  if (!files.length) return {};
+  let said = code["instructions.sql"] ?? (await told(door));
+  for (const file of files)
+    said = mergeInstructions(
+      said,
+      file.slice(0, -".md".length),
+      (await Bun.file(join(folder, file)).text()).trim(),
+      (await onPostgres(door)) ? "jsonb_build_object" : "json_object",
+    );
+  return { "instructions.sql": said };
 }
 
 /** Write a folder in through a door (`http://…/mcp/<link>`), as one assembly, its names in their places. Answers what
  * the door said. */
 export async function write(door: string, folder: string, says = `${folder}, from files`) {
-  const code = { ...(await read(folder)), ...(await dialect(door, folder)) };
+  const files = { ...(await read(folder)), ...(await dialect(door, folder)) };
+  const code = { ...files, ...(await words(door, folder, files)) };
   const fields = { says, code, places: await places(folder) };
   return (await call(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields })).content[0]!.text;
 }

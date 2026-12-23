@@ -436,6 +436,9 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
         `update "${name}" set token = encrypt(token) where token not like 'sealed.%'` +
           (name === "catboat_link" ? "" : ` and token in (select token from link)`),
       );
+  // and so is a credential given to compute before a secret was said
+  if (sealed && has(db, "catboat_compute_credential"))
+    db.run(`update catboat_compute_credential set value = encrypt(value) where value not like 'sealed.%'`);
 
   db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
   // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere and clears their account binding

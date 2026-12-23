@@ -298,6 +298,83 @@ test("a whole number is written; anything else, or the same, writes nothing", as
   expect(counted.cost).toBeNull();
 });
 
+test("a form with a Save keeps what is written as its fields are left, until it is saved or reset (review 096, finding 2)", async () => {
+  const { define, template, Thing } = await import("catboat/thing");
+  class Saved extends Thing {
+    constructor() {
+      super(
+        template(
+          `<form part="form"><input part="title" /><select part="kind"><option>a</option><option>b</option></select>` +
+            `<textarea part="notes"></textarea><button>Save</button><button type="reset" part="cancel">Cancel</button></form>`,
+        ),
+      );
+      this.$("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        void this.write(Object.fromEntries(FIELDS.map((f) => [f, this.$<HTMLInputElement>(f).value.trim()])));
+      });
+    }
+    render() {
+      for (const f of FIELDS) this.fillIn(this.$<HTMLInputElement>(f), this.field(f) ?? "");
+    }
+  }
+  const FIELDS = ["title", "kind", "notes"];
+  define("a-saved", Saved);
+  const saved = document.createElement("a-saved");
+  const doc = (fields: Record<string, string>) => {
+    for (const [name, value] of Object.entries(fields)) saved.setAttribute(`data-${name}`, value);
+  };
+  doc({ title: "Stand-up", kind: "a", notes: "" });
+  document.body.append(saved);
+  await drawn();
+  const [title, kind, notes] = FIELDS.map((f) => part<HTMLInputElement>(saved, f)) as [
+    HTMLInputElement,
+    HTMLInputElement,
+    HTMLInputElement,
+  ];
+  const says = () => [title.value, kind.value, notes.value];
+  const writes = async (field: HTMLInputElement, words: string) => {
+    field.focus();
+    field.value = words;
+    field.blur();
+    await drawn();
+  };
+  const answers: ((no: string) => void)[] = [];
+  const sent: unknown[] = [];
+  saved.addEventListener("write", (e) => {
+    sent.push((e as CustomEvent).detail);
+    Object.assign(e, { answered: new Promise<string>((r) => answers.push(r)) });
+  });
+  const save = () => part(saved, "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+  await writes(title, " Retro ");
+  await writes(kind, "b");
+  // another's change is shown where nobody has written, and what is written here is left
+  doc({ title: "Planning", notes: "in the hall" });
+  await drawn();
+  expect(says()).toEqual([" Retro ", "b", "in the hall"]);
+
+  // refused, it is there still, to be mended
+  save();
+  answers.pop()!("a title is needed");
+  await drawn();
+  expect(says()).toEqual([" Retro ", "b", "in the hall"]);
+
+  // saved, it says what the doc does, but for what has been written since
+  save();
+  expect(sent.at(-1)).toEqual({ title: "Retro", kind: "b", notes: "in the hall" });
+  await writes(notes, "upstairs");
+  doc({ title: "Retro", kind: "b" });
+  answers.pop()!("");
+  await until(() => title.value === "Retro", "the title is as the doc says it");
+  expect(says()).toEqual(["Retro", "b", "upstairs"]);
+
+  // reset, all of it is
+  part(saved, "cancel").click();
+  await until(() => notes.value === "in the hall", "the form says what the doc does");
+  expect(says()).toEqual(["Retro", "b", "in the hall"]);
+  saved.remove();
+});
+
 test("todo 177: an inline edit holds its value while the write is in flight, across blur, refusal and overlap", async () => {
   const { define, template, Thing } = await import("catboat/thing");
   class Nullable extends Thing {

@@ -7,7 +7,7 @@
   - `lat` and `lng` are decimal GPS coordinates — include them so the stop appears on the live Map view and adds to the deck's route `km`.
   - `opt` is `0` (in the day's plan, numbered `seq`, shown on Timeline and route line) or `1` (backup option, easily swapped in with `edit_thing`).
   - `photo` is an optional `https://` image URL (with `credit`), or upload a file via `file_path` and set `file`.
-- `calendar`: read-only chronological overview of all planned stops (`a-plan`, `opt = 0`) across every deck.
+- `calendar`: chronological overview of all planned stops (`a-plan`, `opt = 0`) across every deck; move a stop's `day`/`start` or resize its `mins` directly with `edit_thing` (and drag-to-move/resize on the page).
 - `members`: travel companions and agent links.
 
 ## Worked calls
@@ -18,3 +18,5 @@
   `edit_thing {"doc": "deck/1", "kind": "a-card", "key": 5, "fields": {"opt": 0}}`
 - Tick a stop visited:
   `edit_thing {"doc": "deck/1", "kind": "a-card", "key": 1, "fields": {"done": 1}}`
+- Reschedule or resize a planned stop on the calendar:
+  `edit_thing {"doc": "calendar", "kind": "a-plan", "key": 1, "fields": {"day": "2026-11-15", "start": "08:00", "mins": 120}}`

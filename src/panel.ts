@@ -146,8 +146,10 @@ label {
 label small {
   opacity: 0.75;
 }
+/* a field in a label is the size of any other, and no iPhone zooms in on it */
 input, select, textarea {
   font: inherit;
+  font-size: 1rem;
   inline-size: 100%;
   box-sizing: border-box;
   padding: 0.45rem 0.65rem;

@@ -328,8 +328,9 @@ function groups(address: string): number[] | undefined {
   return all.map((h) => parseInt(h, 16));
 }
 
-/** Whether an IPv4 address, as its four numbers, is out on the internet. */
-function isPublic4([a, b]: number[]): boolean {
+/** Whether an IPv4 address, as its four numbers, is out on the internet. 192.0.0.0/24 and 198.18.0.0/15 are for a
+ * network's own use, and 168.63.129.16 is the machine an Azure server runs on, to that server. */
+function isPublic4([a, b, c, d]: number[]): boolean {
   return !(
     a === 0 ||
     a === 10 ||
@@ -338,6 +339,9 @@ function isPublic4([a, b]: number[]): boolean {
     (a === 100 && b! >= 64 && b! < 128) ||
     (a === 169 && b === 254) ||
     (a === 172 && b! >= 16 && b! < 32) ||
-    (a === 192 && b === 168)
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 168 && b === 63 && c === 129 && d === 16)
   );
 }

@@ -41,5 +41,10 @@ export function minutesOf(hhmm: string | null): number | null {
   return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 }
 
+/** Format minutes since midnight as `"HH:MM"`; the next one is `"00:00"`. */
+export function hhmm(mins: number): string {
+  return `${String(Math.floor(mins / 60) % 24).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+}
+
 /** Route hash for a doc name. */
 export const to = (doc: string) => `#/${doc}`;

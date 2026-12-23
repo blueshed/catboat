@@ -28,7 +28,7 @@
   CPU or hanging the server or restarts (242). Open: frame egress policy
   (243), post-write query errors (244), reused agent `who` (245), `.pid` cleanup on signal (246), and release edges
   (247).
-- The [modelling skill](.claude/skills/modelling-catboat/SKILL.md) starts from people's stories, the map and the
+- The [modelling skill](../../.claude/skills/modelling-catboat/SKILL.md) starts from people's stories, the map and the
   Words, covers editable structure definitions and walking both write orders of concurrent edits (tested on PDB's
   1997 brief through Blank's door), and `read_skill` takes an optional `name` for references the server lists by `#`
   heading. Blank keeps `src/assemblies.md` in `read_skill`'s first answer and lists `modelling`, `query`, `writes`,
@@ -75,11 +75,11 @@
   README's backup with `cp` could miss the last writes, which SQLite's write-ahead file holds: the guide says how a
   store is backed up, stopped or while it runs (`vacuum into`), and restored. The guide says a doc opened is told its
   top whole, in one message. Review 039, findings 1 to 6.
-- [docs/sign-in.md](docs/sign-in.md) consolidated into one current plan (including optional `GOOGLE_HD`, `catboat/iap`,
+- [docs/sign-in.md](../sign-in.md) consolidated into one current plan (including optional `GOOGLE_HD`, `catboat/iap`,
   and organisation lock-down), the finished `docs/12/` research archive removed (preserved in git at `v0.3.14`),
-  `docs/presence.md` moved to [tests/bench/presence.md](tests/bench/presence.md) beside
-  [tests/bench/results.md](tests/bench/results.md), [docs/deferred.md](docs/deferred.md) synced with built work
-  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](todo.jsonl) references refreshed.
+  `docs/presence.md` moved to [tests/bench/presence.md](../../tests/bench/presence.md) beside
+  [tests/bench/results.md](../../tests/bench/results.md), [docs/deferred.md](../deferred.md) synced with built work
+  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](../../todo.jsonl) references refreshed.
 
 ## [0.3.14] - 2026-12-17
 
@@ -115,13 +115,13 @@
   whose default export makes a sign-in from the settings, and `app()` takes it, so every app it starts (`blank`
   too) does, with no code of the app's changed. Unset, or `links`, a person's link signs them in. A name that can't
   be loaded or makes no sign-in stops the start, and nothing falls back to links. It is todo 208's `AUTH`, built.
-- The bench is kept and is no step of a change. [CLAUDE.md](CLAUDE.md) no longer asks for a baseline and a repeat
+- The bench is kept and is no step of a change. [CLAUDE.md](../../CLAUDE.md) no longer asks for a baseline and a repeat
   run before a performance change, and the gate never ran it. `bun run bench` and `tests/bench/` are as they were.
 
 ## [0.3.13] - 2026-12-17
 
 - `bun run bench presence` counts checks as pages leave together and times delivery to the
-  pages that stay. The [bench](tests/bench/presence.md) keeps the comparison for changes to come.
+  pages that stay. The [bench](../../tests/bench/presence.md) keeps the comparison for changes to come.
 - A page replacing its own link stays in even when someone else leaves during the same write.
   Catboat finishes checking the other pages before checking the survivors again, so a group
   leaving together costs one more pass (review 035, finding 4, todo 202). Review 036 read that
@@ -130,7 +130,7 @@
 - `catboat()` can ask a provider who is using a browser, so changing how members sign in leaves the
   app's rules for reading and writing alone. Links remain the default and still open the door for agents.
   If the provider throws, the affected page closes. A write already kept still reaches the other
-  pages allowed to hear it. The [spec](docs/spec.md#7-the-websocket) covers both ways in (review 035,
+  pages allowed to hear it. The [spec](../spec.md#7-the-websocket) covers both ways in (review 035,
   findings 1 and 2, todos 203 and 204).
 - A page whose link has expired closes before it hears a delayed change or gets an answer to
   even a malformed message (review 035, finding 3, todo 205).
@@ -525,7 +525,7 @@ Review 024 mended, and blank moved onto it (Peter: "as part of our release we ne
 
 - blank is a Railway template, `blank` at [railway.com/deploy/blank-template](https://railway.com/deploy/blank-template),
   with blueshed's mark (Peter: "Use the CLI", "can we use the blueshed svg logo with it?", "Yes, publish it"), and
-  [docs/create.md](docs/create.md) says how it was made: from a project of its own, with the plain values and
+  [docs/create.md](../create.md) says how it was made: from a project of its own, with the plain values and
   descriptions set in Railway's editor, kept only once **Apply** is clicked. Walked from its Deploy button: it
   signs in with its own token, shows Claude's way in, and keeps its store across a redeploy (Peter: "So you are
   giving up", "are you throwing away your work or doing properly now?", "Yes, write them").
@@ -541,19 +541,19 @@ Review 024 mended, and blank moved onto it (Peter: "as part of our release we ne
 
 ## [0.1.0] - 2026-12-12
 
-The first version with a number: lightsail as the [README](README.md), [docs/spec.md](docs/spec.md) and
-[docs/guide.md](docs/guide.md) say it at this tag. What is deferred is [docs/deferred.md](docs/deferred.md); todo
+The first version with a number: lightsail as the [README](../../README.md), [docs/spec.md](../spec.md) and
+[docs/guide.md](../guide.md) say it at this tag. What is deferred is [docs/deferred.md](../deferred.md); todo
 12 (a write asks again every open doc whose view reads a table it changed) is open.
 
 - An app starts on blank with `bun create blueshed/blank my-app` (Peter: "so are we ready for version 0.1.0? And
   should we implement create.md first?", "Build it into 0.1.0"). The library gives blank as `lightsail/blank`,
   and the template repo is a `main.ts` that starts it with its store beside the app, and lightsail at this tag.
-  [docs/create.md](docs/create.md) says how it is made, and how a visitor tries it on Railway.
+  [docs/create.md](../create.md) says how it is made, and how a visitor tries it on Railway.
 - Blank, with nothing approved, shows the first member the command that gives Claude its door, and the door's words
   have Claude say what can be made there, and ask, before it writes (Peter: "I don't think lists is right - I think
   we need the link to claude and then claude explains what can be done?").
 - lightsail is MIT licensed, copyright blueshed.co.uk Ltd (Peter: "but I would like blueshed to own it", "legal name
   is blueshed.co.uk - a uk registered limited company", "Yes, add MIT"): `LICENSE`, and `license` and `author` in
   `package.json`.
-- The changelog until now is [docs/history.md](docs/history.md), and this one starts here (Peter: "I would
+- The changelog until now is [docs/history.md](../history.md), and this one starts here (Peter: "I would
   suggest moving the changelog to feedback and creating a new changelog from here on", "docs/history.md").

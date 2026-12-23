@@ -46,6 +46,50 @@ test("calendar lists planned stops across all decks chronologically, excluding o
   expect(cal.at(-1)!.fields!.day).toBe("2026-11-18");
 });
 
+test("calendar moves and resizes planned stops live across deck and decks, preserving inherited deck days", () => {
+  const first = read(1, "calendar")[0]!;
+  const id = Number(first.key);
+  const origDay = first.fields!.day as string;
+  const origStart = first.fields!.start as string;
+  const origMins = first.fields!.mins as number;
+
+  // Move to another day/start and resize duration via `calendar`
+  write(1, "calendar", "a-plan", id, { day: "2026-11-15", start: "08:15", mins: 120 });
+  const movedCard = read(1, "deck/1").find((t) => t.kind === "a-card" && Number(t.key) === id)!;
+  expect([movedCard.fields!.day, movedCard.fields!.start, movedCard.fields!.end, movedCard.fields!.mins]).toEqual([
+    "2026-11-15",
+    "08:15",
+    "10:15",
+    120,
+  ]);
+
+  // No-op throws nothing changed
+  expect(() => write(1, "calendar", "a-plan", id, { day: "2026-11-15", start: "08:15", mins: 120 })).toThrow(
+    "nothing changed",
+  );
+
+  // Validation refusals hold via `calendar` too
+  expect(() => write(1, "calendar", "a-plan", id, { day: "tomorrow" })).toThrow("a day is YYYY-MM-DD");
+  expect(() => write(1, "calendar", "a-plan", id, { start: "25:00" })).toThrow("a time is HH:MM");
+  expect(() => write(1, "calendar", "a-plan", id, { mins: 2 })).toThrow(
+    "duration is a whole number of minutes, at least 5",
+  );
+
+  // Resizing a card with an inherited (null) card.day keeps card.day null and treats identical writes as no-op
+  write(1, "deck/1", "a-card", null, { name: "Inherited Day Stop", start: "10:00", mins: 60 });
+  const inherited = read(1, "deck/1").find((t) => t.kind === "a-card" && t.fields!.name === "Inherited Day Stop")!;
+  const inheritedId = Number(inherited.key);
+  expect(() => write(1, "calendar", "a-plan", inheritedId, { mins: 60 })).toThrow("nothing changed");
+  write(1, "calendar", "a-plan", inheritedId, { mins: 75 });
+  expect(
+    db.query<{ day: string | null }, [number]>(`select day from card where id = ?`).get(inheritedId)!.day,
+  ).toBeNull();
+  write(1, "deck/1", "a-card", inheritedId, null);
+
+  // Restore original stop so later tests see seeded state
+  write(1, "calendar", "a-plan", id, { day: origDay, start: origStart, mins: origMins });
+});
+
 test("adding, editing, swapping options, ticking visited, and deleting cards and decks", () => {
   write(1, "decks", "a-deck", null, { name: "Day in Nara", place: "Nara", day: "2026-11-15", summary: "Deer park" });
   const nara = read(1, "decks").find((d) => d.fields!.name === "Day in Nara")!;
@@ -125,6 +169,7 @@ test("pocket link reads its deck read-only with no path, and writes change nothi
   expect(() => write(pocket, "deck", "a-card", null, { name: "Intruder" })).toThrow("nothing changed");
   expect(() => write(pocket, "deck", "a-card", 1, { done: 1 })).toThrow("nothing changed");
   expect(() => write(pocket, "deck", "a-card", 1, null)).toThrow("nothing changed");
+  expect(() => write(pocket, "calendar", "a-plan", 1, { mins: 120 })).toThrow("nothing changed");
 });
 
 test("member removal passes their decks to their inviter", () => {

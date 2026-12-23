@@ -12,9 +12,9 @@ _Revised 18 December 2026 against `@blueshed/delta` 1.4.0, addressing both the o
 
 | Part               | `blueshed/catboat`                                                                                                                                                          | `@blueshed/delta` 1.4.0 (`blueshed/dzql`)                                                                                                                                                                        |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source of truth    | SQL itself: tables, `doc_<name>` views and `INSTEAD OF` triggers ([spec.md](spec.md))                                                                                       | TypeScript `defineSchema`, `defineDoc`, `owns`, `defineCustomDoc` (including JS `accept` and `shape` callbacks)                                                                                                  |
+| Source of truth    | SQL itself: tables, `doc_<name>` views and `INSTEAD OF` triggers ([spec.md](../spec.md))                                                                                    | TypeScript `defineSchema`, `defineDoc`, `owns`, `defineCustomDoc` (including JS `accept` and `shape` callbacks)                                                                                                  |
 | SQLite store       | Self-contained: constraints, `doc_<name> (who, doc, kind, key, fields)` views, triggers, `link (token, who, agent)`                                                         | Plain tables in `ddl.ts` (temporal by default with `PRIMARY KEY (id, valid_from)`, no FKs or `CHECK`s); ~100 KB of TS (`write.ts`, `validate.ts`, `walk.ts`, `read.ts`) enforces rules and shapes docs           |
-| JSON file          | Not built; stores are local SQLite files on disk or a volume ([create.md](create.md))                                                                                       | `@blueshed/delta/json` runs SQLite in `:memory:`, loads a JSON file on start, and queues atomic file saves after commit (`file.ts`)                                                                              |
+| JSON file          | Not built; stores are local SQLite files on disk or a volume ([create.md](../create.md))                                                                                    | `@blueshed/delta/json` runs SQLite in `:memory:`, loads a JSON file on start, and queues atomic file saves after commit (`file.ts`)                                                                              |
 | Postgres           | Not a target                                                                                                                                                                | `@blueshed/delta/postgres` (with `Bun.SQL`, plus `@blueshed/delta/pglite`) compiles `defineSchema`, `defineDoc`, and `owns` via `packages/delta/src/compile/` (while still invoking JS shaping in `listener.ts`) |
 | Live evolution     | `blank` grows at runtime through assemblies tried on `db.serialize()` copies and approved in one transaction                                                                | Schema changes are code edits, migrations (`delta migrations make`), and redeploys                                                                                                                               |
 | Realtime & clients | Re-query touched `doc_` views, diff `(kind, key, fields)` hashes; `<catboat-doc>` Web Components and MCP door; incoming writes moving toward RFC 6902 JSON Patch (todo 294) | Structural RFC 6902 JSON Pointer ops (`/items/1/done`), undo ledger, temporal history; `railroad` and `dzql/rendering`                                                                                           |
@@ -69,7 +69,7 @@ Track A: @blueshed/delta — defineSchema + defineDoc + owns (SQL-compilable sub
    require collapsing both into one wire up front.
 4. **Optional `delta` features and connection pragmas.** `temporal: true` (`valid_from` /
    `valid_to`, `current_<table>`, `open_at`) and `ledger: true` (undo/redo) compile into additional
-   tables and SQL checks only when enabled, like `catboat/trail` ([trail.sql](../src/trail.sql)).
+   tables and SQL checks only when enabled, like `catboat/trail` ([trail.sql](../../src/trail.sql)).
    Because SQLite's `PRAGMA foreign_keys = ON` is a per-connection setting (not stored in the file),
    every `delta` and CatBoat connection enables it at open; external tools only enforce physical FKs
    when they enable it too, while `CHECK` constraints and triggers fire on every connection.
@@ -116,7 +116,7 @@ mismatch`). Instead, represent logical identity and current-row references (`val
       `COMMIT` (including undo/redo).
     - A CatBoat page write or MCP door write (`src/catboat.ts` / `src/door.ts`) is a batch of one:
       `catboat(db)` auto-detects `catboat_check` at startup (just as it already detects `present` at
-      [catboat.ts](../src/catboat.ts#L118)) and executes it inside the write transaction before
+      [catboat.ts](../../src/catboat.ts#L118)) and executes it inside the write transaction before
       `COMMIT` and before publishing deltas.
   - Document explicitly that arbitrary external SQL outside those entry points enforces per-row
     `CHECK`, `NOT NULL`, unique indexes, and (with `PRAGMA foreign_keys = ON`) deferred non-temporal
@@ -151,12 +151,12 @@ Postgres compiler) for one small supported schema first, expanding across the SQ
     contract.
   - **Doc-name mapping:** Define a deterministic mapping from Delta's colon-separated prefixes
     (including hyphens such as `case-ruled:`) to CatBoat's slash-addressed doc names and valid SQLite
-    `doc_<name>` view identifiers ([catboat.ts](../src/catboat.ts#L84)).
+    `doc_<name>` view identifiers ([catboat.ts](../../src/catboat.ts#L84)).
   - **Thing and nesting contract:** For each `defineDoc`, emit `doc_<name> (who, doc, kind, key,
-fields [, sort])` matching [the query](spec.md#2-the-query) and [Its JSON](spec.md#3-its-json):
+fields [, sort])` matching [the query](../spec.md#2-the-query) and [Its JSON](../spec.md#3-its-json):
     nested child collections are embedded as explicit `{ kind, key, fields }` values inside their
     holder's `fields`, **and** each nested thing is also emitted as its own row in the view so writes
-    address it by `(kind, key)` ([delta.ts](../src/delta.ts#L38)). Include deterministic ordering via
+    address it by `(kind, key)` ([delta.ts](../../src/delta.ts#L38)). Include deterministic ordering via
     `sort`.
   - **Ownership and permissions:** Compile `owns` paths and `shared` rules into SQL `WHERE` /
     `EXISTS` predicates on `who` in both the view and its write triggers.
@@ -182,7 +182,7 @@ fields [, sort])` matching [the query](spec.md#2-the-query) and [Its JSON](spec.
 
 1. The SQL-compilable subset passes `packages/delta/src/cases/` (`path`, `writes`, `owns`,
    `permissions`, `law`, `migrations`, `upgrades`, `cursor`, `isolation`).
-2. Starting `catboat(db)` ([catboat.ts](../src/catboat.ts)) and `door(s)` ([door.ts](../src/door.ts))
+2. Starting `catboat(db)` ([catboat.ts](../../src/catboat.ts)) and `door(s)` (door.ts)
    on the emitted SQLite file works with the documented boot sequence: signing in as two people and
    an agent, discovering permitted docs, rendering and editing/removing nested items by `(kind,
 key)`, and refusing unauthorised or invalid writes in plain words.
@@ -277,9 +277,9 @@ generation-conditional saves on `store.sqlite`:
 #### 3. Serialized commit, visibility, and deterministic recovery (Finding 2, Follow-up 3)
 
 CatBoat's `write()` currently commits, publishes, and returns synchronously
-([catboat.ts](../src/catboat.ts#L768-L819)), and persistent mutations also occur directly in
-[sign-in.ts](../src/sign-in.ts#L63-L79) (sessions, bindings, logout) and
-[files.ts](../src/files.ts#L293) (file records). Transient `catboat_present` and `Try` copies are
+([catboat.ts](../../src/catboat.ts#L768-L819)), and persistent mutations also occur directly in
+[sign-in.ts](../../src/sign-in.ts#L63-L79) (sessions, bindings, logout) and
+[files.ts](../../src/files.ts#L293) (file records). Transient `catboat_present` and `Try` copies are
 not persisted.
 
 For remote object persistence, wrap **all** persistent mutation paths (`write`, assembly approval,
@@ -360,14 +360,14 @@ Package the fenced GCS persistence mode as an easy Cloud Run deploy path for `bl
 - **Entry point:**
   - Ship an **"Open in Cloud Shell"** badge
     (`https://shell.cloud.google.com/cloudshell/open?git_repo=https://github.com/blueshed/blank&tutorial=deploy/google.md`)
-    alongside the existing Railway button ([create.md](create.md)).
+    alongside the existing Railway button ([create.md](../create.md)).
   - Clicking it clones the template into Cloud Shell and opens a one-step tutorial running
     `./deploy/google.sh`: enables `run.googleapis.com`, `storage.googleapis.com`, and
     `artifactregistry.googleapis.com`, creates the private bucket, mints the secrets, builds and
     deploys the service, and prints `/in/<ROOT_TOKEN>` and `/mcp/<WRITER_TOKEN>`.
   - Link auth works out of the box; Google OIDC (`catboat/google`) and Cloud IAP (`catboat/iap`)
-    remain separate planned work in [sign-in.md](sign-in.md) and are not supplied by this plan.
-- **Document the ladder:** Update [create.md](create.md) to compare local JSON / Cloud Run + GCS
+    remain separate planned work in [sign-in.md](../sign-in.md) and are not supplied by this plan.
+- **Document the ladder:** Update [create.md](../create.md) to compare local JSON / Cloud Run + GCS
   (requires GCP billing account), Railway + persistent volume (no-card free tier, direct local
   SQLite), and `@blueshed/delta/postgres` (multi-instance scale).
 
@@ -409,7 +409,7 @@ Package the fenced GCS persistence mode as an easy Cloud Run deploy path for `bl
 3. **JS `accept` / `shape` callbacks (Phase 2):** fail compilation outright unless replaced by
    SQL-expressible declarations, or support an opt-in "Delta-runtime-only" mode for callback docs.
 4. **Incoming wire alignment (Phase 3):** keep a batch-preserving `delta` JSON Pointer adapter over
-   compiled views alongside CatBoat's planned JSON Patch incoming writes ([todo 294](../todo.jsonl)),
+   compiled views alongside CatBoat's planned JSON Patch incoming writes ([todo 294](../../todo.jsonl)),
    or build both on one shared RFC 6902 write layer.
 
 ## Review addendum — 18 December 2026

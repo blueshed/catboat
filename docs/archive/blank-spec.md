@@ -1,6 +1,6 @@
 # Blank — what runs, and what a person approves
 
-Design proposal for Blank, based on CatBoat 0.3.15. The [building loop](spec.md#the-building-loop)
+Design proposal for Blank, based on CatBoat 0.3.15. The [building loop](../spec.md#the-building-loop)
 describes the current runtime. This proposal changes how it presents an assembly for approval and
 how a page starts. It leaves the choice of who approves with the app.
 
@@ -47,9 +47,9 @@ means what its author intended.
 | What does an open page do?                | It updates an existing style in place, appends a new style and reloads for changed JavaScript under a name already run. Disconnecting a script does not undo its effects.                            |
 | What happens to waiting proposals?        | Approval clears their trial results and discards trial stores. Blank then tries the waiting drafts again. The approval write checks the draft version and trial result. It carries no reviewed turn. |
 
-See [the two views](../src/assemblies.sql), [approval and take-back](../src/assemblies.rules.sql),
-[the store and its copies](../src/assemblies.ts), [the frame](../src/an-assembly.ts) and
-[the browser loader](../src/code.ts). The loader reads a [subset of module syntax](../src/script.ts).
+See [the two views](../../src/assemblies.sql), [approval and take-back](../../src/assemblies.rules.sql),
+[the store and its copies](../../src/assemblies.ts), [the frame](../../src/an-assembly.ts) and
+[the browser loader](../../src/code.ts). The loader reads a subset of module syntax (`src/script.ts`).
 The browser does not schedule these files as ordinary script tags.
 
 ## What order means in Blank

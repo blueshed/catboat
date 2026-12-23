@@ -3,8 +3,8 @@
 // dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them,
 // or all, stand in one blank; each adds its words to what an agent is told (`instructions.sql`), beside those already there, as tasks does beside lists.
 // All but the dungeon share one look, `columns.css`, which goes in with each.
-import { mergeInstructions } from "./as-code.ts";
-import { read } from "./carry.ts";
+import { callTool, mergeInstructions } from "./as-code.ts";
+import { read, told } from "./carry.ts";
 
 export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"] as const;
 export type Pattern = (typeof PATTERNS)[number];
@@ -39,14 +39,6 @@ export async function assembly(name: Pattern, said = "") {
 /** Write a pattern in, as an agent would, through the door of an agent's link. Answers what the door says. */
 export async function write(door: string, name: string) {
   if (!(PATTERNS as readonly string[]).includes(name)) throw new Error(`say one of ${PATTERNS.join(", ")}`);
-  const call = async (tool: string, args: object) => {
-    const res = await fetch(door, {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
-    });
-    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
-  };
-  const code = JSON.parse(await call("read_doc", { doc: "code" })) as { key: string; fields: { code?: string } }[];
-  const said = code.find((c) => c.key === "instructions.sql")?.fields.code;
-  return call("add_thing", { doc: "assemblies", kind: "an-assembly", fields: await assembly(name as Pattern, said) });
+  const fields = await assembly(name as Pattern, await told(door));
+  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields });
 }

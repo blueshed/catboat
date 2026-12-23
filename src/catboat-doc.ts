@@ -417,7 +417,8 @@ function hold(el: Element, things: Held[]) {
   const find = ({ kind, key }: Held) => {
     if (!at.has(id(kind, key)) && !top) {
       top = true;
-      index(keyed(el.closest("catboat-doc")));
+      // but one that holds this isn't to be held by it: where the two change places, it is told gone from the top
+      index(keyed(el.closest("catboat-doc")).filter((c) => !c.contains(el)));
     }
     return at.get(id(kind, key)) ?? made(kind, key);
   };

@@ -77,7 +77,7 @@ their last page goes.
 4. Keep `by` throughout. Only the page that replaced its own link may follow it. A provider's
    refusal stands. Clear the flags in `finally` so an error cannot suppress later updates.
 5. Work out the delta and publish it once the checks have settled. Preserve the writer's answer
-   after publication and the synchronous result of `s.write()` that [the door](../../src/door.ts) uses.
+   after publication and the synchronous result of `s.write()` that [the door](../../src/mcp.ts) uses.
 
 Where each departure causes another, several passes may still be needed. The counts above also
 exclude the work of `hasPage`, which scans pages to tell whether a person has another one open.

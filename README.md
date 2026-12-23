@@ -6,17 +6,18 @@
   </picture>
 </h1>
 
-**Realtime multiplayer apps on SQLite — built for small groups and their AI agents.**
+**Realtime multiplayer apps for small groups and their AI agents, grown while they are used — on SQLite or PostgreSQL.**
 
-CatBoat turns a single SQLite file, its store, into a live, multiplayer web app with invite-only auth, file
-uploads, and a built-in MCP server for AI agents. There is no build pipeline, no ORM, and zero runtime
-dependencies — just [Bun](https://bun.sh), SQLite, and standard Web Components.
+Start from a blank page, and an AI agent writes the app while you use it. Each change it writes, tables, rules and page
+together, is tried on a copy of your store, previewed there in a sandboxed frame, and live for everyone once a person
+clicks **Approve**. Or write the app yourself, in SQL and HTML/JS.
+
+What one person or agent writes, everyone who may see it sees at once. People come in by a link, and everyone, agents
+too, reads and writes by the same SQL rules. The store is one SQLite file, or a PostgreSQL database that several servers
+share. There is no build pipeline, no ORM, and zero runtime dependencies — just [Bun](https://bun.sh), SQL, and standard
+Web Components.
 
 It was named lightsail until 0.2.0.
-
-Write apps in SQL and HTML/JS, **or start from a blank page** and let an AI agent build and extend the
-app while you use it. Every schema and UI change is tested on an in-memory copy of your store,
-previewed in a sandboxed iframe, and shipped live only when a human clicks **Approve**.
 
 https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
 
@@ -72,32 +73,34 @@ assemblies, each a migration, web components and a description of the change for
 
 ## Why CatBoat?
 
-- **SQL is your entire backend.** Define a SQLite view for each doc, saying who can see what, and
+- **Apps grown live, an assembly at a time.** An agent writes a migration (its steps, its SQL views and triggers, and a
+  description of the change for agents), Web Components and their styles as one assembly, kept in the store
+  (`catboat/assemblies`). CatBoat tries it on a copy of your store, runs its page in an opaque-origin `<iframe>`, and
+  applies it in a single transaction when a person approves it — no rebuild or redeploy.
+- **SQL is your entire backend.** Define a view for each doc, saying who can see what, and
   `INSTEAD OF` triggers on it for who can change what. Reads, writes, permissions, validation messages, and
   realtime deltas all come from those views.
 - **Realtime by default, no frontend framework.** Pages arrive with their `<catboat-doc>` elements
   already filled on the server; standard Web Components render that data once in the browser and stay
-  synced over WebSockets.
+  synced over WebSockets, sent only the fields that changed.
+- **SQLite or PostgreSQL.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-database) while it
+  runs or stopped; or [a PostgreSQL database](docs/guide.md#postgresql) and several servers, with the same docs, assemblies,
+  Preview, undo and compute. A script moves a Blank from SQLite to PostgreSQL; its views and triggers are then written
+  again in PostgreSQL's SQL.
+- **Undo, for what your agents did too.** Each member steps back through their own last changes and those of the agents
+  whose links they made; the button says whose is next ([Undo and redo](docs/guide.md#undo-and-redo)).
 - **Invite-only link auth.** Add members by sending them a private link — no passwords, no OAuth, no
   sign-up forms. Optional at-rest link encryption via `LINK_KEY`.
 - **First-class AI agents (MCP).** Any app can expose a stateless MCP endpoint (`/mcp/<token>`) via `app(..., { mcp })`. Agents
   read and write through the exact same SQL rules as humans, but cannot see private links, invite
   members, or approve assemblies.
-- **Apps grown live, an assembly at a time.** With assemblies kept in the store (`catboat/assemblies`), an agent
-  writes a migration (its steps, its SQL views and triggers, and a description of the change for agents), Web
-  Components and their styles as one atomic assembly. CatBoat tries it on an in-memory copy of your store, runs the page in an opaque-origin `<iframe>`, and
-  applies it live in a single transaction when a person approves it — no rebuild or redeploy.
 - **Built-in file uploads.** Attach images and files stored in a local folder or any S3-compatible
   bucket (using Bun's native S3 client). Access is enforced by the same SQL view.
-- **Each member's compute.** With `app(..., { compute: true })`, each member keeps cells beside the app's docs: values,
-  and formulas over other cells, kept up as they change and shared with other members if they choose. A
-  formula reaches no clock or network; sources bring those in (the time, what an address answers, a doc, or what a
-  service such as Claude answers to a question a cell holds), with a key the member gave at their own page, sent to its
-  own host alone. A value whose source fails says so, wherever it is worked out into. A cell may hold code, whose
-  numbers are drawn from a sandbox, and an assembly may say which cells, sources and keys it needs of each member. Cells
-  are docs, so pages and agents read and write them as any other ([Compute](docs/guide.md#compute)).
-- **Zero runtime dependencies.** One Bun process and one SQLite file, [backed up](docs/guide.md#backing-up-a-database)
-  while it runs or stopped.
+- **Each member's compute.** Each member may keep cells of their own: values, and formulas over other cells, theirs and
+  those others share, worked out in the write that changes what they read. Sources bring in what a formula can't reach:
+  the time, a doc, what an address answers, or a service such as Claude, with a key the member gave at their own page
+  ([Compute](docs/guide.md#compute)). It is on in Blank: [the harbour](examples/assemblies/harbour) and
+  [the headcount](examples/assemblies/headcount) are two assemblies made of it.
 
 ---
 
@@ -105,7 +108,8 @@ assemblies, each a migration, web components and a description of the change for
 
 ![A browser page and an AI agent send the same JSON messages to CatBoat, which selects, inserts, updates and deletes through a doc's SQLite view, over the app's tables and triggers](docs/artwork/how-it-works.svg)
 
-Every doc's query is a view, named `doc_` and the first word of the doc's name, describing what each user sees:
+Every doc's query is a view, named `doc_` and the first word of the doc's name, describing what each user sees (this is
+SQLite's; [PostgreSQL's](.claude/skills/catboat/reference/postgres.md) is alike):
 
 ```sql
 create view doc_lists (who, doc, kind, key, fields) as
@@ -160,8 +164,10 @@ Set these environment variables in production (see [`.env.example`](.env.example
 - `NODE_ENV=production` — disables default dev tokens and suppresses login URLs in logs.
 - `ROOT_TOKEN` — required in production; the first member's private login link (`/in/<ROOT_TOKEN>`).
 - `WRITER_TOKEN` — for `blank`; sets the agent MCP endpoint (`/mcp/<WRITER_TOKEN>`).
+- `BLANK`, or `DATABASE_URL` with `POSTGRES_TRIAL_URL` — for `blank`; the SQLite file on a disk that is kept, or the
+  PostgreSQL database and the role its drafts are tried as.
 - `FILES` or `S3_BUCKET` — persistent folder or S3 bucket for uploaded files.
-- `LINK_KEY` _(optional)_ — encrypts stored links at rest in SQLite.
+- `LINK_KEY` _(optional)_ — encrypts stored links, and the keys members give compute, at rest.
 - `TRAIL=1` _(optional)_ — for `blank`; records every write in the audit trail (capped at 1,000 rows / 90 days) and shows the **Trail** popover to auditors.
 - `AUTH=catboat/google` _(optional)_ — Google OIDC sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, optional `GOOGLE_REDIRECT_URI` and `GOOGLE_HD`). For local development without external verification, use `AUTH=./examples/auth/dev.ts` against a copy of a store (never in production; starting with `AUTH` locks a store into account mode).
 - `GUEST_LINKS=0` / `PUBLIC_FILES=0` _(optional)_ — disable guest `?link=` pages/sockets/files and unauthenticated `who = 'anyone'` public file downloads independently.
@@ -170,10 +176,10 @@ Set these environment variables in production (see [`.env.example`](.env.example
 
 ## Who Builds It
 
-Peter directs catboat, and says when it is committed, released and deployed. Two AI agents write it: Claude
-(Claude Code) and Gemini, in turns. When one writes a change, the other reviews it, and neither reviews its own.
-The last review is in [feedback/](feedback/) and those before it in [feedback/archive/](feedback/archive/), each naming who wrote it and the commit it reviewed. The CHANGELOG says who
-mended what it found.
+Peter directs catboat, and says when it is committed, released and deployed. Claude (Claude Code) and Gemini write it, and
+they and Codex review it. The last review is in [feedback/](feedback/) and those before it in
+[feedback/archive/](feedback/archive/), each naming who wrote it and the commit it reviewed. The CHANGELOG says what was
+done about what each found.
 
 ## Documentation & Development
 
@@ -200,4 +206,4 @@ bun run verify
 > An AI can already build you a web app in five minutes — and leave you with a repo, a deploy pipeline, and a cloud
 > stack to babysit forever. Starting from `blank`, CatBoat gives AI a small, safe, live canvas where a group can grow
 > an app while using it, try every change on real data before approving it, let agents use the app under the same SQL
-> rules, and keep the entire thing — code and data — in one SQLite file they own.
+> rules, and keep the entire thing — code and data — in one store they own: a SQLite file, or a PostgreSQL database.

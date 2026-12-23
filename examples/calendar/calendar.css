@@ -50,36 +50,6 @@ main {
   min-block-size: 0;
 }
 
-/* A page's head: the days looked at, and at its end which calendars are shown, and the way back and on */
-.head,
-the-window::part(head) {
-  display: flex;
-  align-items: center;
-  gap: var(--gap);
-  box-sizing: content-box;
-  min-block-size: var(--control);
-  padding-block-end: 0.75rem;
-  background: Canvas;
-}
-the-window::part(head) {
-  position: sticky;
-  inset-block-start: var(--bar);
-  z-index: 2;
-}
-.head > h1,
-the-window::part(heading) {
-  flex: 1;
-  min-inline-size: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--title);
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-
 the-event::part(title),
 the-event::part(calendar),
 the-event::part(starts),
@@ -187,8 +157,7 @@ the-window::part(edit) {
 }
 the-window::part(choice):focus-visible,
 the-window::part(edit):focus-visible,
-calendar-grid::part(pill-link):focus-visible,
-calendar-grid::part(event-link):focus-visible {
+calendar-grid::part(pill-link):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
@@ -214,7 +183,7 @@ calendar-grid::part(event-link):focus-visible {
 }
 an-event::part(row) {
   display: grid;
-  grid-template-columns: 6rem 6.5rem 0.6rem minmax(0, 24rem) 7rem minmax(8rem, 1fr);
+  grid-template-columns: 6rem 8.5rem 0.6rem minmax(0, 24rem) 7rem minmax(8rem, 1fr);
   align-items: center;
   gap: 0 0.75rem;
   margin: 0;
@@ -264,9 +233,6 @@ the-window::part(cursor) {
 /* A month: each week a row of days, with the events that run through them laid over it */
 calendar-grid {
   display: block;
-}
-calendar-grid::part(weeks) {
-  min-inline-size: 40rem;
 }
 calendar-grid::part(week-row) {
   display: grid;
@@ -348,14 +314,6 @@ calendar-grid::part(allday-row) {
   min-inline-size: 40rem;
   border-block-end: 1px solid var(--line);
 }
-calendar-grid::part(corner),
-calendar-grid::part(allday-label),
-calendar-grid::part(rail) {
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 2;
-  background: var(--wash);
-}
 calendar-grid::part(allday-grid) {
   grid-column: 2 / -1;
   display: grid;
@@ -369,105 +327,13 @@ calendar-grid::part(allday-bars) {
 calendar-grid::part(col) {
   cursor: cell;
 }
-calendar-grid::part(event) {
-  padding: 0;
-}
 calendar-grid::part(ev-name) {
   overflow-wrap: break-word;
-}
-calendar-grid::part(event-link) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.08rem;
-  min-block-size: 0;
-  padding: 0.22rem 0.38rem;
-  color: inherit;
-  text-decoration: none;
-}
-calendar-grid::part(short-link) {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.3rem;
-  min-inline-size: 0;
-  padding: 0 0.35rem;
-}
-.hint {
-  margin-block: 0.75rem 0;
-  font-size: 0.8rem;
-  opacity: 0.65;
-}
-
-/* An event of one's own is dragged to another time, and its end stretched */
-calendar-grid::part(editable) {
-  cursor: grab;
-  touch-action: pan-x pan-y;
-  -webkit-user-select: none;
-  user-select: none;
-}
-calendar-grid::part(dragging) {
-  cursor: grabbing;
-  touch-action: none;
-  opacity: 0.85;
-  z-index: 4;
-  box-shadow: 0 6px 16px rgb(0 0 0 / 0.2);
-}
-calendar-grid::part(drop) {
-  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
-  outline: 2px dashed var(--blue);
-  outline-offset: -2px;
-}
-calendar-grid::part(resize),
-calendar-grid::part(resize-end) {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  background: none;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-calendar-grid::part(resize) {
-  inset-inline: 0;
-  inset-block-end: 0;
-  block-size: 8px;
-  cursor: ns-resize;
-}
-calendar-grid::part(resize-end) {
-  inset-block: 0;
-  inset-inline-end: 0;
-  inline-size: 12px;
-  cursor: ew-resize;
-}
-calendar-grid::part(resize):focus-visible,
-calendar-grid::part(resize-end):focus-visible {
-  background: color-mix(in srgb, var(--hue) 28%, transparent);
 }
 @media (hover: hover) {
   calendar-grid::part(m-cell):hover {
     background: var(--hover);
   }
-  calendar-grid::part(resize):hover,
-  calendar-grid::part(resize-end):hover {
-    background: color-mix(in srgb, var(--hue) 28%, transparent);
-  }
-}
-@media (pointer: coarse) {
-  calendar-grid::part(resize) {
-    block-size: 16px;
-  }
-  calendar-grid::part(resize-end) {
-    inline-size: 24px;
-  }
-}
-/* what is said to a screen reader alone, as an event moves */
-calendar-grid::part(live) {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* The calendars: every row, and both forms beneath, in the same four columns, so names, choices and buttons line up */
@@ -644,33 +510,13 @@ the-event::part(actions) {
   }
 }
 
-/* Beside the calendars themselves, signed out, or with the server lost, nothing new is asked for */
-body[data-route="calendars"] #new-event-btn,
-body:has(catboat-doc:is(:state(out), :state(lost))) #new-event-btn {
+/* Beside the calendars themselves, no event is asked for */
+body[data-route="calendars"] #new-event-btn {
   visibility: hidden;
-}
-
-@media (max-width: 60rem) {
-  calendar-grid::part(pill-time) {
-    display: none;
-  }
 }
 
 /* A phone: the days looked at beside what is always there, and beneath them the controls */
 @media (max-width: 45rem) {
-  .head,
-  the-window::part(head) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 0.5rem;
-    padding-block: 0.6rem;
-  }
-  .head > h1,
-  the-window::part(heading) {
-    grid-area: 1 / 1 / 2 / 3;
-    padding-inline-end: var(--end);
-    line-height: var(--control);
-  }
   /* as wide as the page is within its margins, beneath them both */
   the-window::part(panel):popover-open {
     position-area: none;
@@ -678,23 +524,11 @@ body:has(catboat-doc:is(:state(out), :state(lost))) #new-event-btn {
     inline-size: auto;
     margin: 0;
   }
-  /* the whole of a month, its names cut short; a week is moved along beside its hours */
-  calendar-grid::part(month-head),
-  calendar-grid::part(weeks) {
-    min-inline-size: 0;
-  }
-  calendar-grid::part(m-dow) {
-    padding-inline: 0;
-    font-size: 0.65rem;
-  }
   calendar-grid::part(week-bars) {
     grid-auto-rows: 1.15rem;
   }
   calendar-grid::part(m-pill) {
     margin-inline: 1px 2px;
-    border-inline-start-width: 2px;
-    border-radius: 0.2rem;
-    font-size: 0.6rem;
   }
   calendar-grid::part(pill-link) {
     padding: 0.1rem 0.15rem;
@@ -755,14 +589,15 @@ body:has(catboat-doc:is(:state(out), :state(lost))) #new-event-btn {
     grid-area: 2 / 1 / 3 / 4;
     margin-inline-start: 1.25rem;
   }
+  #add-calendar,
+  #add-share {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   :is(#add-calendar > input, #add-share > div) {
     grid-column: 1 / -1;
   }
-  :is(#add-calendar, #add-share) > select {
-    grid-column: 1;
-  }
   :is(#add-calendar, #add-share) > button {
-    grid-column: 2 / -1;
+    grid-column: auto;
   }
   #event-pane:not([hidden]) {
     inset-block-start: auto;

@@ -78,6 +78,9 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
       );
       await write1("assemblies", "an-assembly", key, { approve: { draft: 1, version } });
     }
+    // an agent is told of each, in the words beside its files
+    const words = (await s.readAsync(1, "instructions")).map((t) => t.key);
+    expect(words).toEqual(["harbour", "headcount"]);
     await write1("members", "a-member", 1, { name: "Peter" });
     await store.mutate(async (tx) => void (await tx`insert into member (name, inviter) values ('Ben', 1)`));
 

@@ -18,7 +18,7 @@ fields are `fields.ts`.
 
 Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts (with
 `[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes. Name each kind
-for what it means rather than how it looks (`a-need`, `a-song`, `a-happening`, not `a-point` or `a-box`), and keep
+for what it means rather than how it looks (`a-letter`, `a-song`, `a-happening`, not `a-point` or `a-box`), and keep
 visual classes, colours and widths out of a thing's fields. Write a short comment beside the class saying what it means
 and when to choose it; styling lives in the app's or assembly's stylesheet via `::part()` (`patterns`, `page`):
 
@@ -41,14 +41,13 @@ define("a-sum", ASum);
 - A `kind` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/` (`a-list`, not `list`): non-matching top-level things are
   silently dropped; held ones become JSON text in `data-<field>`.
 - Do not declare `observedAttributes`: one shared `MutationObserver` watches every connected `Thing` for any
-  `data-*` attribute change automatically.
+  `data-*` attribute change.
 - `render()` updates from `data-*` attributes, once per microtask batch: a line told its qty and subtotal renders
   once. Override `render()`, not `attributeChangedCallback`.
 - For transitions (which field, old and new value), override `changed(name, was, now)`, as `<a-member>` does.
 - Off the page, it doesn't render (not in a doc). It renders on connect; any subclass `connectedCallback` calls
   `super.connectedCallback()` first, as `<a-member>` does.
 - `this.$("words")` finds a part by name (`part="does drop"` matches `this.$("drop")`).
-- `render()` is a no-op unless overridden.
 - A row in a list is an `<a part="open">` to its own doc (`#/order/11074`). The router marks the open one.
 - Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` leaves
   the words alone where `doc` is null.
@@ -62,16 +61,16 @@ define("a-sum", ASum);
 - A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. A change sets the
   attributes of the fields that changed; a doc told whole takes away any `data-*` attribute that isn't a field, so keep
   an element's own state in `:state()` or a part. No other attribute (`class`, `hidden`) is touched.
-- A CSS `[data-*]` selector (like `an-item[data-priority="high"]::part(priority)`) only matches if the server emits
-  that field or the component itself sets `this.dataset.*`; if a state rule never fires, check that the attribute is
-  actually written on the host element.
+- A CSS `[data-*]` selector (like `an-item[data-priority="high"]::part(priority)`) matches only where the doc says that
+  field, or the element sets `this.dataset.*` itself.
 - An object or a list that isn't things is JSON text: `JSON.parse(this.field("shippers") ?? "[]")`.
 - A child thing (or growing list) is a child element, rendered by its own class, shown with `<slot>`.
 
 ## Fields written where they stand
 
-- `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone is typing in it.
-  When they leave the input, it shows what the doc says.
+- `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone types in it. Left, it
+  shows what the doc says; but in a form with a Save (a submit button) what they wrote stays until its `submit` writes it
+  (`this.write`, called there), or a `<button type="reset">` takes it back.
 - `this.setName(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
   number. Return writes; Escape puts it back. What isn't one writes nothing. Both are
   `this.edits({ field, name, read, shown })`: what the input says is `read` (`undefined` writes nothing, `null`

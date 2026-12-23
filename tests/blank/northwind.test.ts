@@ -11,6 +11,7 @@ import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/northwind.ts";
+import { write as pattern } from "../../examples/assemblies/patterns.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { approve, browser, enter, leave, part, sockets, until } from "../dom.ts";
 
@@ -133,4 +134,11 @@ test("an agent at the door is told whom it works for, then how Northwind is work
   // blank's assemblies.md stays after the app's words, with the six references listed by name
   expect(at("## The app itself")).toBeGreaterThan(at("## Doing things for your user"));
   expect(at("- `modelling`: Modelling a CatBoat app")).toBeGreaterThan(at("## The app itself"));
+});
+
+test("a pattern goes in beside it, and each says its own words to an agent (review 096, finding 18)", async () => {
+  const written = await tried(await pattern(door, "poll"));
+  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
+  const told = (written.code as Record<string, string>)["instructions.sql"];
+  for (const words of ["You work at Northwind", "'northwind'", "'poll'"]) expect(told).toContain(words);
 });

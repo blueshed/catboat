@@ -14,59 +14,111 @@
   <body data-route="decks">
     <nav>
       <p class="brand">Japan</p>
-      <a href="#/decks" data-to="decks deck">Decks</a>
-      <a href="#/calendar" data-to="calendar">Calendar</a>
+      <div class="tabs">
+        <a href="#/decks" data-to="decks deck">Decks</a>
+        <a href="#/calendar" data-to="calendar">Calendar</a>
+      </div>
+      <button id="new-deck" class="primary" type="button"><b aria-hidden="true">+</b> <span>New deck</span></button>
       <the-members as="avatar">
         <catboat-doc doc="members"></catboat-doc>
       </the-members>
     </nav>
     <main>
       <section id="lists">
-        <form id="add-deck">
-          <input name="name" required placeholder="New deck (e.g. Day in Nara)" aria-label="Deck name" />
-          <input name="place" placeholder="Place" aria-label="Place" />
-          <input name="day" type="date" aria-label="Day" />
-          <button type="submit">Add deck</button>
-        </form>
+        <div class="head"><h1>Decks</h1></div>
         <japan-calendar id="calendar" for="list"></japan-calendar>
+        <p class="hint">
+          Drag a stop to move it (on a phone, press and hold it first), or drag its foot to make it longer. Esc lets go.
+        </p>
         <catboat-doc id="list" doc="decks"></catboat-doc>
+        <dialog id="new-deck-dialog" closedby="any" aria-labelledby="new-deck-title">
+          <h2 id="new-deck-title">New deck</h2>
+          <form id="add-deck">
+            <label>
+              <span>Name</span>
+              <input name="name" required autofocus placeholder="Day in Nara" />
+            </label>
+            <div class="dialog-row">
+              <label>
+                <span>Place</span>
+                <input name="place" placeholder="Nara" />
+              </label>
+              <label>
+                <span>Day</span>
+                <input name="day" type="date" />
+              </label>
+            </div>
+            <p class="why" role="alert"></p>
+            <div class="dialog-actions">
+              <button type="button">Cancel</button>
+              <button class="primary" type="submit">Add deck</button>
+            </div>
+          </form>
+        </dialog>
       </section>
       <section id="open" data-view="deck">
+        <a class="back" href="#/decks">Decks</a>
         <div class="toolbar">
-          <a class="back" href="#/decks">Decks</a>
-          <div class="views" role="tablist" aria-label="Deck view">
-            <button type="button" role="tab" data-view="deck" aria-selected="true">Deck</button>
-            <button type="button" role="tab" data-view="timeline" aria-selected="false">Timeline</button>
-            <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+          <div class="group views" role="group" aria-label="Deck view">
+            <button type="button" data-view="deck" aria-pressed="true">Deck</button>
+            <button type="button" data-view="timeline" aria-pressed="false">Timeline</button>
+            <button type="button" data-view="map" aria-pressed="false">Map</button>
           </div>
+          <button id="new-stop" type="button">+ Add stop</button>
         </div>
         <japan-map id="map" for="here"></japan-map>
-        <div class="stage">
-          <div class="hours" aria-hidden="true">
-            <span>06:00</span><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span
-            ><span>18:00</span><span>20:00</span><span>22:00</span>
-          </div>
-          <catboat-doc id="here"></catboat-doc>
-        </div>
-        <form id="add-card">
-          <input name="name" required placeholder="Add a stop (e.g. Kiyomizu-dera)" aria-label="Stop name" />
-          <select name="mode" aria-label="Mode">
-            <option value="see">See</option>
-            <option value="bike">Bike</option>
-            <option value="walk">Walk</option>
-            <option value="ferry">Ferry</option>
-            <option value="train">Train</option>
-            <option value="eat">Eat</option>
-            <option value="stay">Stay</option>
-          </select>
-          <input name="start" type="time" aria-label="Start time" />
-          <input name="mins" type="number" min="1" placeholder="60m" aria-label="Minutes" />
-          <input name="area" placeholder="Area" aria-label="Area" />
-          <input name="lat" type="number" step="any" placeholder="Lat" aria-label="Latitude" />
-          <input name="lng" type="number" step="any" placeholder="Lng" aria-label="Longitude" />
-          <label class="opt-check"><input name="opt" type="checkbox" />Option</label>
-          <button type="submit">Add stop</button>
-        </form>
+        <catboat-doc id="here"></catboat-doc>
+        <dialog id="new-stop-dialog" closedby="any" aria-labelledby="new-stop-title">
+          <h2 id="new-stop-title">Add a stop</h2>
+          <form id="add-card">
+            <label>
+              <span>Name</span>
+              <input name="name" required autofocus placeholder="Kiyomizu-dera" />
+            </label>
+            <div class="dialog-row">
+              <label>
+                <span>Mode</span>
+                <select name="mode">
+                  <option value="see">See</option>
+                  <option value="bike">Bike</option>
+                  <option value="walk">Walk</option>
+                  <option value="ferry">Ferry</option>
+                  <option value="train">Train</option>
+                  <option value="eat">Eat</option>
+                  <option value="stay">Stay</option>
+                </select>
+              </label>
+              <label>
+                <span>Area</span>
+                <input name="area" placeholder="Higashiyama" />
+              </label>
+              <label>
+                <span>Starts</span>
+                <input name="start" type="time" />
+              </label>
+              <label>
+                <span>Minutes</span>
+                <input name="mins" type="number" min="5" placeholder="60" />
+              </label>
+              <label>
+                <span>Latitude</span>
+                <input name="lat" type="number" step="any" placeholder="34.9949" />
+              </label>
+              <label>
+                <span>Longitude</span>
+                <input name="lng" type="number" step="any" placeholder="135.7850" />
+              </label>
+            </div>
+            <label class="check"
+              ><input name="opt" type="checkbox" /> <span>An option, not yet in the plan</span></label
+            >
+            <p class="why" role="alert"></p>
+            <div class="dialog-actions">
+              <button type="button">Cancel</button>
+              <button class="primary" type="submit">Add stop</button>
+            </div>
+          </form>
+        </dialog>
       </section>
     </main>
     <p id="no" role="status"></p>

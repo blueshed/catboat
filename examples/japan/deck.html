@@ -13,20 +13,14 @@
       <section id="open" data-view="deck">
         <div class="toolbar">
           <p class="brand">Pocket Deck</p>
-          <div class="views" role="tablist" aria-label="Deck view">
-            <button type="button" role="tab" data-view="deck" aria-selected="true">Deck</button>
-            <button type="button" role="tab" data-view="timeline" aria-selected="false">Timeline</button>
-            <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+          <div class="group views" role="group" aria-label="Deck view">
+            <button type="button" data-view="deck" aria-pressed="true">Deck</button>
+            <button type="button" data-view="timeline" aria-pressed="false">Timeline</button>
+            <button type="button" data-view="map" aria-pressed="false">Map</button>
           </div>
         </div>
         <japan-map id="map" for="here"></japan-map>
-        <div class="stage">
-          <div class="hours" aria-hidden="true">
-            <span>06:00</span><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span
-            ><span>18:00</span><span>20:00</span><span>22:00</span>
-          </div>
-          <catboat-doc id="here" doc="deck"></catboat-doc>
-        </div>
+        <catboat-doc id="here" doc="deck"></catboat-doc>
       </section>
     </main>
     <p id="no" role="status"></p>

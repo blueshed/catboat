@@ -129,7 +129,7 @@
   `GUEST_LINKS=0` reading through the app's `link` view, and checked `here()` on dev `POST /sign-in`. Added
   `s.onStop()` / `s.drain()` awaited by `snapshotApp().stop()`, made file sweeps transactional locally with in-commit
   `neededIn()` checks (eliminating closed-DB stderr on shutdown), logged presence/trail-sweep/`recordSeen` failures,
-  offered Preview `again` after `"Preview is taking a while…"`, preserved `~~~` fences and stripped `![alt](url)`
+  offered Preview `again` after `"Preview is taking a while…"`, preserved `~~~` fences and stripped `!alt (`url`)`
   in `served()`, deduplicated café's `brochure` table while letting staff read `doc_brochure`, removed redundant
   `catboat_heard` in favor of `s.heard()`, unified `sqliteAuth()` onto `run()`, and synced `docs/sign-in.md`,
   `docs/plan-1.5.md`, `README.md`, and `patterns.md`.
@@ -207,7 +207,7 @@
   guarded by active draft and live `try` pass, `todo 319`). Added `{ booted: 1 }` from `src/frame.ts` so `AnAssembly`
   shows `"Preview is taking a while…"` without tearing down a slow booted frame, and aligned `tried`/`Try it` copy to
   `previewed`/`Preview it` (`todo 320`). Exported `served(reference, name)` in `src/assemblies.ts` to preserve code
-  blocks/spans, strip `## Contents` and its list of links, preserve `~~~` fences, strip `![alt](url)` to `alt`, handle
+  blocks/spans, strip `## Contents` and its list of links, preserve `~~~` fences, strip `!alt (`url`)` to `alt`, handle
   balanced parens in URLs, and throw on unclosed frontmatter or leftover chrome/links (`todo 257`).
 
 - **Bump to Bun `1.5.0` (`package.json`, `bun.lock`, `tests/browser/smoke.ts`, `tests/`):**

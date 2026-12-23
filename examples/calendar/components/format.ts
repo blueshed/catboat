@@ -90,9 +90,6 @@ export function fromMinutes(day: string, mins: number): string {
   return `${day}T${pad(Math.floor(clamped / 60))}:${pad(clamped % 60)}`;
 }
 
-/** Snap minutes to the nearest 15-minute slot. */
-export const snap15 = (mins: number) => Math.round(mins / 15) * 15;
-
 /** Move an event to `targetDay` (and optional `startMins`), preserving its duration within the day. */
 export function shiftEvent(starts: string, ends: string, targetDay: string, startMins = toMinutes(starts)) {
   const sameDay = starts.slice(0, 10) === ends.slice(0, 10);

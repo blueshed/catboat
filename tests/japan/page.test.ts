@@ -1,14 +1,17 @@
 // Japan staff page in happy-dom against the real server: Deck, Timeline and Map views over one `<catboat-doc>`,
 // map pins & zoom/fit controls, QR pocket dialog, inline card editing, photo uploads, and calendar route.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
+import { hhmm } from "../../examples/japan/components/format.ts";
 import type { JapanMap } from "../../examples/japan/components/japan-map.ts";
 import { japan } from "../../examples/japan/server.ts";
-import { browser, enter, leave, part, until } from "../dom.ts";
+import { quarter } from "../../examples/week-and-month.ts";
+import { browser, drawn, enter, leave, part, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-japan-page-${process.pid}`;
 const { db, server } = japan(":memory:", 0, "foo", undefined, folder(dir));
@@ -90,14 +93,20 @@ test("decks list, opening Kyoto, switching Deck / Timeline / Map views, map pins
 });
 
 test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a card, and deleting a deck", async () => {
-  // Add deck (empty name ignored first)
+  // Add deck in its dialog, which Cancel closes too (empty name ignored first)
   const deckForm = $<HTMLFormElement>("#add-deck");
+  const newDeck = $<HTMLDialogElement>("#new-deck-dialog");
+  $("#new-deck").click();
+  expect(newDeck.open).toBe(true);
+  deckForm.querySelector<HTMLButtonElement>("[type=button]")!.click();
+  expect(newDeck.open).toBe(false);
+  $("#new-deck").click();
   deckForm.dispatchEvent(new Event("submit", { cancelable: true }));
   $<HTMLInputElement>(`#add-deck input[name="name"]`).value = "Day in Uji";
   $<HTMLInputElement>(`#add-deck input[name="place"]`).value = "Uji";
   $<HTMLInputElement>(`#add-deck input[name="day"]`).value = "2026-11-15";
   deckForm.dispatchEvent(new Event("submit", { cancelable: true }));
-  await until(() => all("#list > a-deck").length === 4, "Uji deck added");
+  await until(() => all("#list > a-deck").length === 4 && !newDeck.open, "Uji deck added");
   const uji = all("#list > a-deck").find((d) => d.getAttribute("data-name") === "Day in Uji")!;
   const ujiKey = uji.getAttribute("key")!;
 
@@ -106,18 +115,26 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   // Empty deck shows map empty state
   expect(part($("#map"), "empty").hidden).toBe(false);
 
-  // Add a card (empty name ignored first)
+  // Add a card (empty name ignored first; why it is refused is said in its dialog, and gone when that closes)
   const cardForm = $<HTMLFormElement>("#add-card");
+  const newStop = $<HTMLDialogElement>("#new-stop-dialog");
+  const why = newStop.querySelector(".why")!;
+  $("#new-stop").click();
   cardForm.dispatchEvent(new Event("submit", { cancelable: true }));
   $<HTMLInputElement>(`#add-card input[name="name"]`).value = "Byodo-in";
   $<HTMLSelectElement>(`#add-card select[name="mode"]`).value = "see";
   $<HTMLInputElement>(`#add-card input[name="start"]`).value = "10:00";
   $<HTMLInputElement>(`#add-card input[name="mins"]`).value = "60";
   $<HTMLInputElement>(`#add-card input[name="area"]`).value = "Uji River";
-  $<HTMLInputElement>(`#add-card input[name="lat"]`).value = "34.8893";
+  $<HTMLInputElement>(`#add-card input[name="lat"]`).value = "99";
   $<HTMLInputElement>(`#add-card input[name="lng"]`).value = "135.8077";
   cardForm.dispatchEvent(new Event("submit", { cancelable: true }));
-  await until(() => $("#here > a-card"), "Byodo-in card added");
+  await until(() => why.textContent, "refused");
+  expect([why.textContent, newStop.open, $("#no").textContent]).toEqual(["latitude is between -90 and 90", true, ""]);
+  $<HTMLInputElement>(`#add-card input[name="lat"]`).value = "34.8893";
+  cardForm.dispatchEvent(new Event("submit", { cancelable: true }));
+  await until(() => $("#here > a-card") && !newStop.open, "Byodo-in card added");
+  expect(why.textContent).toBe("");
   const card = $("#here > a-card");
 
   // Tick visited and toggle option
@@ -132,11 +149,27 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   // Open inline editor, cancel, then edit and save
   part(card, "toggle-edit").click();
   expect(part(card, "editor").hidden).toBe(false);
-  part(card, "cancel").click();
-  expect(part(card, "editor").hidden).toBe(true);
-  part(card, "toggle-edit").click();
-  part<HTMLTextAreaElement>(card, "f-notes").value = "Phoenix Hall on the 10-yen coin.";
-  part<HTMLInputElement>(card, "f-photo").value = "https://example.com/byodoin.jpg";
+  const [notes, photo] = [part<HTMLTextAreaElement>(card, "f-notes"), part<HTMLInputElement>(card, "f-photo")];
+  // left without a Save, what was written goes, by Cancel or by Edit again
+  const name = part<HTMLInputElement>(card, "f-name");
+  const [was, wasNotes] = [name.value, notes.value];
+  for (const leaves of ["cancel", "toggle-edit"]) {
+    name.value = "Not this";
+    part(card, leaves).click();
+    expect(part(card, "editor").hidden).toBe(true);
+    await until(() => name.value === was && notes.value === wasNotes, "the card says what the doc does");
+    part(card, "toggle-edit").click();
+  }
+  // each field is left for the next, which draws the card again: what was written stays, and is saved
+  for (const [field, words] of [
+    [notes, "Phoenix Hall on the 10-yen coin."],
+    [photo, "https://example.com/byodoin.jpg"],
+  ] as const) {
+    field.focus();
+    field.value = words;
+    field.blur();
+    await drawn();
+  }
   part(card, "editor").dispatchEvent(new Event("submit", { cancelable: true }));
   await until(() => card.getAttribute("data-notes") === "Phoenix Hall on the 10-yen coin.", "notes saved");
   expect(part(card, "unphoto").hidden).toBe(false);
@@ -164,32 +197,279 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   await until(() => location.hash === "#/decks" && all("#list > a-deck").length === 3, "deck deleted");
 });
 
-test("calendar route renders a spatial Week time-grid and Month grid over all planned stops", async () => {
+const pointer = (el: EventTarget, type: string, x: number, y: number, button = 0, pointerType = "mouse", id = 1) => {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(ev, {
+    clientX: { value: x },
+    clientY: { value: y },
+    button: { value: button },
+    pointerType: { value: pointerType },
+    pointerId: { value: id },
+  });
+  el.dispatchEvent(ev);
+};
+const rect = (el: Element, left: number, top: number, width: number, height: number) => {
+  el.getBoundingClientRect = () => new DOMRect(left, top, width, height);
+};
+
+test("calendar route renders a spatial Week time-grid and Month grid with direct drag-to-move and resize", async () => {
+  // a quarter of an hour at a time, and as it was until it is moved by one: 10:35 to another day is 10:35 there
+  expect([quarter(635, 0), quarter(635, 7), quarter(635, 9), quarter(635, -20)]).toEqual([635, 635, 645, 615]);
+  expect([hhmm(90), hhmm(1440)]).toEqual(["01:30", "00:00"]);
+
   location.hash = "#/calendar";
   await until(() => all("#list > a-plan").length === 18, "all 18 planned stops in calendar");
   const first = all("#list > a-plan")[0]!;
+  const firstKey = first.getAttribute("key")!;
   expect(part(first, "day").textContent).toBe("Sat 14 Nov");
   expect(part(first, "words").textContent).toBe("Fushimi Inari at dawn");
   expect(part<HTMLAnchorElement>(first, "open").hash).toBe("#/deck/1");
 
   const cal = $("#calendar");
-  const events = [...cal.shadowRoot!.querySelectorAll<HTMLAnchorElement>(`[part~="event"]`)];
+  const events = [...cal.shadowRoot!.querySelectorAll<HTMLElement>(`[part~="event"]`)];
   expect(events.length).toBe(18);
-  expect(events[0]!.hash).toBe("#/deck/1");
+  expect(events[0]!.querySelector<HTMLAnchorElement>(`[part~="event-link"]`)!.hash).toBe("#/deck/1");
+  // Valid HTML: resize buttons are siblings of <a>, never nested inside <a>.
+  expect(cal.shadowRoot!.querySelector("a button")).toBeNull();
   expect(part(cal, "heading").textContent).toContain("Nov 2026");
+
+  const planRow = () => $(`#list > a-plan[key="${firstKey}"]`);
+  const weekCard = () => cal.shadowRoot!.querySelector<HTMLElement>(`[part~="event"][data-key="${firstKey}"]`)!;
+
+  // Non-primary click is ignored; Escape and pointercancel cancel active drag without writing, deferring mid-drag draws.
+  const satCol = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="col"][data-day="2026-11-14"]`)!;
+  const sunCol = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="col"][data-day="2026-11-15"]`)!;
+  rect(satCol, 100, 100, 100, 1260);
+  rect(sunCol, 200, 100, 100, 1260);
+  pointer(weekCard(), "pointerdown", 120, 142, 2);
+  expect(weekCard().getAttribute("part")).not.toContain("dragging");
+
+  const card1 = weekCard();
+  pointer(card1, "pointerdown", 120, 142);
+  pointer(document, "pointermove", 121, 143); // under 4px threshold
+  expect(card1.getAttribute("part")).not.toContain("dragging");
+  pointer(document, "pointermove", 220, 184); // into Sun +42px (+30m)
+  expect(card1.getAttribute("part")).toContain("dragging");
+  expect(sunCol.getAttribute("part")).toContain("drop");
+  // what comes as it is dragged is drawn once it is put down
+  $("#list").setAttribute("data-mid-drag", "1");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(card1.getAttribute("part")).toContain("dragging");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  $("#list").removeAttribute("data-mid-drag");
+  expect(planRow().getAttribute("data-day")).toBe("2026-11-14");
+  expect(planRow().getAttribute("data-start")).toBe("07:30");
+
+  // pointercancel cancels cleanly too
+  const cardCancel = weekCard();
+  pointer(cardCancel, "pointerdown", 120, 142);
+  pointer(document, "pointermove", 220, 184);
+  pointer(document, "pointercancel", 220, 184);
+  expect(planRow().getAttribute("data-day")).toBe("2026-11-14");
+
+  // Touch drag: quick swipe (>6px before 300ms) cancels without moving; holding >=300ms arms drag.
+  pointer(weekCard(), "pointerdown", 120, 142, 0, "touch");
+  pointer(document, "pointermove", 120, 160, 0, "touch");
+  pointer(document, "pointerup", 120, 160, 0, "touch");
+  expect(planRow().getAttribute("data-start")).toBe("07:30");
+  jest.useFakeTimers();
+  try {
+    const holdCard = weekCard();
+    pointer(holdCard, "pointerdown", 120, 142, 0, "touch");
+    jest.advanceTimersByTime(300);
+    expect(holdCard.getAttribute("part")).toContain("dragging");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  } finally {
+    jest.useRealTimers();
+  }
+
+  // Week drag-to-move: move Fushimi Inari from Sat 07:30 -> Sun 08:00 (+42px at 1.4px/min = +30m)
+  const sat2 = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="col"][data-day="2026-11-14"]`)!;
+  const sun2 = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="col"][data-day="2026-11-15"]`)!;
+  rect(sat2, 100, 100, 100, 1260);
+  rect(sun2, 200, 100, 100, 1260);
+  const dragCard = weekCard();
+  pointer(dragCard, "pointerdown", 120, 142);
+  pointer(document, "pointermove", 9999, 9999); // fallback to last day
+  pointer(document, "pointermove", 220, 184);
+  pointer(document, "pointerup", 220, 184);
+  // Click right after drag is suppressed so dropping doesn't navigate to the deck
+  const clickAfterDrag = new MouseEvent("click", { bubbles: true, cancelable: true });
+  dragCard.querySelector<HTMLAnchorElement>(`[part~="event-link"]`)!.dispatchEvent(clickAfterDrag);
+  expect(clickAfterDrag.defaultPrevented).toBe(true);
+  await until(
+    () => planRow().getAttribute("data-day") === "2026-11-15" && planRow().getAttribute("data-start") === "08:00",
+    "dragged in week grid",
+  );
+
+  // the week is where it was, though its first stop is a day on, until the trip is asked for
+  expect(part(cal, "heading").textContent).toBe("14 Nov – 20 Nov 2026");
+
+  // Week drag-to-resize: drag bottom handle down +42px (+30m: 90 -> 120)
+  const resizeHandle = weekCard().querySelector<HTMLButtonElement>(`[part="resize"]`)!;
+  pointer(resizeHandle, "pointerdown", 220, 260);
+  pointer(document, "pointermove", 220, 302);
+  pointer(document, "pointerup", 220, 302);
+  await until(() => planRow().getAttribute("data-mins") === "120", "resized by pointer");
+
+  // Keyboard resize on handle: ArrowDown (+15m -> 135), ArrowUp (-15m -> 120), other keys ignored, live clears
+  const kbHandle = weekCard().querySelector<HTMLButtonElement>(`[part="resize"]`)!;
+  kbHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  kbHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  await until(() => planRow().getAttribute("data-mins") === "135", "resized by ArrowDown");
+  const live = part(cal, "live");
+  jest.useFakeTimers();
+  try {
+    weekCard()
+      .querySelector<HTMLButtonElement>(`[part="resize"]`)!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(live.textContent).toContain("Resized Fushimi Inari at dawn");
+    jest.advanceTimersByTime(1000);
+    expect(live.textContent).toBe("");
+  } finally {
+    jest.useRealTimers();
+  }
+  await until(() => planRow().getAttribute("data-mins") === "120", "resized by ArrowUp");
 
   // Navigate weeks and jump back to trip
   part(cal, "next").click();
   part(cal, "prev").click();
   part(cal, "jump").click();
 
-  // Switch to Month view, navigate months, and click a day number to jump back to Week view
+  // Switch to Month view, drag pill back from Sun 15 -> Sat 14, navigate months, click day number to return to Week
   const tabs = [...cal.shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="tab"]`)];
   tabs[1]!.click();
   expect(part(cal, "month").hidden).toBe(false);
   expect(cal.shadowRoot!.querySelectorAll(`[part~="m-pill"]`).length).toBe(18);
+  const satCell = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="m-cell"][data-day="2026-11-14"]`)!;
+  const sunCell = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="m-cell"][data-day="2026-11-15"]`)!;
+  rect(satCell, 100, 100, 100, 80);
+  rect(sunCell, 200, 100, 100, 80);
+  const pill = cal.shadowRoot!.querySelector<HTMLAnchorElement>(`[part~="m-pill"][data-key="${firstKey}"]`)!;
+  pointer(pill, "pointerdown", 220, 120);
+  pointer(document, "pointermove", 120, 120);
+  pointer(document, "pointerup", 120, 120);
+  const pillClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+  pill.dispatchEvent(pillClick);
+  expect(pillClick.defaultPrevented).toBe(true);
+  await until(() => planRow().getAttribute("data-day") === "2026-11-14", "dragged in month grid");
+
   part(cal, "next").click();
   part(cal, "prev").click();
   cal.shadowRoot!.querySelector<HTMLButtonElement>(`[part~="m-num"]`)!.click();
   expect(part(cal, "week").hidden).toBe(false);
+});
+
+test("a stop goes where it is taken: as the page scrolls, by one finger, with or without a time, and back if refused", async () => {
+  const cal = $("#calendar");
+  const root = cal.shadowRoot!;
+  const list = $<CatboatDoc>("#list");
+  const key = all("#list > a-plan")
+    .find((el) => el.getAttribute("data-start") === "10:35")!
+    .getAttribute("key")!;
+  const its = (field: string) => $(`#list > a-plan[key="${key}"]`).getAttribute(`data-${field}`);
+  const card = () => root.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+  const time = (el: Element) => el.querySelector(`[part="ev-time"]`)!;
+  const day = (iso: string) => root.querySelector<HTMLElement>(`[data-day="${iso}"]`)!;
+  const tab = (mode: string) => root.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.click();
+  const heard = (el: Element, type: string) => !el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+  const placed = (top: number) => {
+    rect(day("2026-11-17"), 100, top, 100, 1260);
+    rect(day("2026-11-18"), 200, top, 100, 1260);
+  };
+  part(cal, "jump").click();
+
+  // the page has gone up by 84px, an hour, under a pointer that is where it was; and another finger takes nothing
+  placed(100);
+  pointer(card(), "pointerdown", 250, 400);
+  pointer(card(), "pointerdown", 250, 400, 0, "touch", 2);
+  pointer(document, "pointermove", 250, 700, 0, "touch", 2);
+  placed(16);
+  document.dispatchEvent(new Event("scroll"));
+  expect(time(card()).textContent).toBe("11:30");
+  pointer(document, "pointerup", 250, 400);
+  await until(() => its("start") === "11:30", "an hour on");
+  await drawn();
+
+  // taken to another day, one at 10:35 is at 10:35 there, and one with no time has none
+  for (const start of ["10:35", null]) {
+    await list.write("a-plan", key, { day: "2026-11-18", start: start ?? "" });
+    await until(() => its("start") === start && its("day") === "2026-11-18", "put back");
+    await drawn();
+    placed(100);
+    pointer(card(), "pointerdown", 250, 400);
+    pointer(document, "pointermove", 150, 401);
+    expect(card().style.translate).toBe("-100px");
+    pointer(document, "pointerup", 150, 401);
+    await until(() => its("day") === "2026-11-17", "a day before");
+    expect(its("start")).toBe(start);
+    await drawn();
+  }
+
+  // refused, it is drawn where it was, and the page says why
+  await list.write("a-plan", key, { start: "09:00" });
+  await until(() => its("start") === "09:00", "a time again");
+  await drawn();
+  const refuse = spyOn(list, "write").mockResolvedValue("not today");
+  placed(100);
+  const refused = card();
+  pointer(refused, "pointerdown", 150, 400);
+  pointer(document, "pointerup", 150, 484);
+  expect(refused.isConnected && time(refused).textContent).toBe("10:00");
+  await until(() => !refused.isConnected, "drawn again");
+  expect(time(card()).textContent).toBe("09:00");
+  refuse.mockRestore();
+
+  // a finger that holds a stop scrolls nothing and opens no menu; one that doesn't, does
+  // a touch is heard by the calendar itself: Safari asks nothing of its shadow root
+  expect([heard(cal, "touchmove"), heard(card(), "contextmenu"), heard(card(), "dragstart")]).toEqual([
+    false,
+    false,
+    true,
+  ]);
+  const held = card();
+  pointer(held, "pointerdown", 150, 400);
+  expect([heard(cal, "touchmove"), heard(held, "contextmenu")]).toEqual([true, true]);
+
+  // near an edge, what is past it is brought into sight, a little at each frame
+  const across = spyOn(part(cal, "week"), "scrollBy");
+  const down = spyOn(window, "scrollBy");
+  rect(part(cal, "week"), 0, 0, 1000, 1260);
+  pointer(document, "pointermove", 990, window.innerHeight - 10);
+  await until(() => across.mock.calls.length > 1, "scrolled");
+  expect(across).toHaveBeenLastCalledWith({ left: 8 });
+  expect(down).toHaveBeenLastCalledWith({ top: 8 });
+  pointer(document, "pointermove", 10, 10);
+  across.mockClear();
+  await until(() => across.mock.calls.length > 1, "scrolled back");
+  expect(across).toHaveBeenLastCalledWith({ left: -8 });
+  expect(down).toHaveBeenLastCalledWith({ top: -8 });
+  pointer(document, "pointercancel", 10, 10);
+  across.mockRestore();
+  down.mockRestore();
+
+  // stretched with the keys, its handle has the focus still
+  const handle = () => card().querySelector<HTMLElement>(`[part="resize"]`)!;
+  const mins = Number(its("mins"));
+  handle().focus();
+  for (const longer of [15, 30]) {
+    root.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await until(() => its("mins") === String(mins + longer), "longer");
+    await drawn();
+    expect(root.activeElement).toBe(handle());
+  }
+
+  // the week shows the hours there are stops in, and the month every day of it: the 30th begins a sixth week
+  const hours = () => [...root.querySelectorAll(`[part="hour"]`)].map((el) => el.textContent);
+  expect([hours()[0], hours().at(-1)]).toEqual(["07:00", "21:00"]);
+  await list.write("a-plan", key, { start: "05:10", mins: 60 });
+  await until(() => hours()[0] === "05:00", "earlier");
+  await list.write("a-plan", key, { start: "22:30", mins: 180 });
+  await until(() => hours().at(-1) === "23:00", "later");
+  tab("month");
+  expect(root.querySelectorAll(`[part~="m-cell"]`).length).toBe(42);
+  expect(day("2026-11-30").getAttribute("part")).toBe("m-cell");
+  expect(root.querySelectorAll(`[data-key="${key}"]`).length).toBe(1);
+  tab("week");
+  await list.write("a-plan", key, { day: "2026-11-18", start: "10:35", mins });
 });

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/japan.ts";
+import { write as pattern } from "../../examples/assemblies/patterns.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { approve, browser, enter, leave, sockets, until } from "../dom.ts";
 
@@ -46,6 +47,10 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   expect(Object.keys(code)).toEqual(
     expect.arrayContaining(["japan.migration.sql", "japan.sql", "home-page.js", "deck-page.js", "japan.css"]),
   );
+  // each script it imports comes with it, the dragging it shares with Calendar too
+  const imports = Object.values(code).flatMap((text) => [...text.matchAll(/(?:from|import) "\.\/([\w-]+\.js)"/g)]);
+  expect(imports.map(([, file]) => file!)).toContain("week-and-month.js");
+  for (const [, file] of imports) expect(Object.keys(code)).toContain(file!);
   // its styles come whole, with those it shares with the other examples and with Calendar
   expect(code["japan.css"]).not.toContain("@import");
   expect(code["japan.css"]).toContain("::part(week-head)");
@@ -63,4 +68,11 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   await until(() => $(`#here > the-deck[key="1"]`), "Kyoto deck opened");
   expect(reload).not.toHaveBeenCalled();
   reload.mockRestore();
+});
+
+test("a pattern goes in beside it, and each says its own words to an agent (review 096, finding 18)", async () => {
+  const written = await tried(await pattern(door, "poll"));
+  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
+  const told = (written.code as Record<string, string>)["instructions.sql"];
+  for (const words of ["You are co-planning", "'japan'", "'poll'"]) expect(told).toContain(words);
 });

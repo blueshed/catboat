@@ -55,6 +55,8 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
 - `lists.css`: styles, for every page: one page's own are said where its element is (`:root:has(customer-page) { … }`). A new sheet comes after those approved before it, by name within an assembly, or in the order its `places` gives
   (`["z.css", "a.css"]`, beside `code`); replaced, one keeps its place. An
   element's display is its shadow DOM, reached by `::part()`.
+- Some docs are catboat's own, and yours takes another name: `code`, `assemblies`, and, where the app keeps compute,
+  `cells`, `credentials` and `needs` (what a village needs is `doc_requests`, not `doc_needs`).
 - `harbour.needs.json`: what the assembly needs of each member's compute, as JSON: `{"cells": {…}, "credentials":
 {…}}`. A cell by its name, as `{"json": 18, "shared": ["*"]}` or `{"formula": "{./weather}?.current?.wind"}` (one
   that reads more than one is written as a function of them, as `((cost, rate) => cost * rate)({~/cost}, {~/rate})`),
@@ -126,7 +128,9 @@ Read `assemblies` again for it before you say it is done. A person sees it with 
 be, in a CSP-locked opaque-origin frame (`connect-src 'none'`, `form-action 'none'`; external fetches, tiles, and
 external fonts are blocked, `localStorage` throws, the frame's address is `about:srcdoc`, a worker starts only from a
 Blob (`worker-src blob:`; how one is written is in `elements`), and a custom page shell is
-previewed in blank's shell), on a copy of the database of their own. What is live is the last of each name approved, so a later
+previewed in blank's shell), on a copy of the database of their own. Where you add a page at a path of its own
+(`chat-page.js`, at `/chat`), that is the page Preview shows; say its path too, as no other page leads to it unless you
+write the link. What is live is the last of each name approved, so a later
 assembly holds only the names it adds or changes, and a name whose code is `""` takes that one away.
 
 - Written again, `edit_thing` of the an-assembly with `code` (merges changed files; `null` drops a file from the

@@ -1,5 +1,6 @@
 // Compute on PostgreSQL answers as on SQLite: one walk of members, their agents, formulas, credentials and sources, on
 // each store, held to the same answers. Without `POSTGRES_URL` it runs on SQLite alone.
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
@@ -112,7 +113,9 @@ async function lite(options: Options, db = database(":memory:"), first = true): 
     async (text) => db.query<Record<string, unknown>, []>(text).all(),
     async (more) => {
       for (const stop of stops.splice(0)) await stop();
-      return lite({ ...options, ...more }, db, false);
+      // a connection is told one secret: another needs another, on the same store
+      const next = more?.secret ? Database.deserialize(db.serialize()) : db;
+      return lite({ ...options, ...more }, next, false);
     },
   );
 }
@@ -460,6 +463,28 @@ onBoth("a doc source reads the doc as an agent of its member may, again when wha
   await until(async () => JSON.stringify((await cells(2)).who).includes("Alice"));
   expect(JSON.stringify((await cells(2)).who)).not.toMatch(/"alice"/);
 });
+
+onBoth(
+  "a credential given before a secret was said is sealed with it, and opens (review 096, finding 10)",
+  async (start) => {
+    const asked: Record<string, string>[] = [];
+    const net: Net = {
+      lookup: at,
+      fetch: (_, { headers }) => (asked.push(headers), Promise.resolve(Response.json(1))),
+    };
+    const first = await start({ net });
+    const given = { name: "mine", host: "finnhub.io", header: "X-Token", value: "test-not-a-real-key" };
+    expect(await first.credential(1, null, given)).toBe("");
+    const kept = async ({ rows }: Walk) =>
+      (await rows(`select value from catboat_compute_credential`))[0]!.value as string;
+    expect(await kept(first)).toBe("test-not-a-real-key");
+    const then = await first.again({ secret: "a secret said later" });
+    expect(await kept(then)).toStartWith("sealed.");
+    expect(await then.credential(1, "mine", { check: "https://finnhub.io/me" })).toBe("");
+    await until(() => asked.length > 0);
+    expect(asked[0]!["X-Token"]).toBe("test-not-a-real-key");
+  },
+);
 
 onBoth(
   "a credential is kept sealed, taken to its host unseen, checked, and changed by its member alone",

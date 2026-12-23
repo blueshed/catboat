@@ -1,4 +1,4 @@
-/* The bar and the controls Calendar and Northwind share, over examples.css: every control as tall as the next, with the
+/* The bar and the controls Calendar, Japan and Northwind share, over examples.css: every control as tall as the next, with the
    same edge and letters. A web component's take them by their parts: `control`, and with it `writes` (words are written in it),
    `chooses` (one of several is chosen in it) or `primary` (what is most often wanted). Buttons that belong together are
    one control, a `group`, and each of them `grouped`. */
@@ -109,6 +109,25 @@ main :is(input, select),
 main ::part(writes) {
   font-weight: 400;
 }
+/* a date keeps to its box: an iPhone draws one of its own, wider, unless it is told not to */
+main input:is([type="date"], [type="time"], [type="datetime-local"]),
+main ::part(writes) {
+  appearance: none;
+  min-inline-size: 0;
+}
+/* and is said from its start, as what is in the others is, not in its middle */
+main input::-webkit-date-and-time-value,
+main ::part(writes)::-webkit-date-and-time-value {
+  text-align: start;
+}
+/* letters an iPhone doesn't zoom the page in on, when they are written in */
+@media (pointer: coarse) {
+  main :is(input, select, textarea),
+  main ::part(writes),
+  main ::part(chooses) {
+    font-size: 1rem;
+  }
+}
 main :is(select, input[list]),
 main ::part(chooses) {
   appearance: none;
@@ -139,6 +158,10 @@ nav > .primary {
 }
 nav > .primary > b {
   font-size: 1.15em;
+}
+/* signed out, or with the server lost, nothing new is asked for */
+body:has(catboat-doc:is(:state(out), :state(lost))) nav > .primary {
+  visibility: hidden;
 }
 
 /* Buttons that belong together are one control, a line between each */
@@ -315,8 +338,22 @@ catboat-doc ::part(keep) {
   nav .tabs > :is(a, button) {
     flex: 1 1 auto;
     block-size: auto;
-    padding: 0 0.35rem;
-    font-size: 0.8rem;
+    padding: 0 min(0.35rem, 1.4vw);
+    font-size: min(0.8rem, 3.6vw);
+  }
+  /* the way back to a list is in what is opened from it, at the head */
+  .back[href] {
+    position: sticky;
+    inset-block-start: var(--bar);
+    z-index: 2;
+    display: flex;
+    align-self: stretch;
+    box-sizing: border-box;
+    block-size: calc(var(--control) + 1.2rem);
+    margin: 0 0 0.35rem;
+    background: Canvas;
+    box-shadow: var(--cover);
+    font-size: 0.95rem;
   }
   #no {
     inset-block-end: calc(var(--tabs) + 0.6rem);

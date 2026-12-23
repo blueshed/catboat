@@ -4,13 +4,13 @@ import { asks, define, template, Thing } from "catboat/thing";
 import { dayLabel, duration } from "./format.ts";
 
 const display = template(
-  `<div part="top"><input part="name" aria-label="Deck name" /><div part="actions">` +
-    `<button part="link">Pocket link</button><button part="qr">QR</button>` +
-    `<button part="does drop" aria-label="Delete deck" title="Delete deck">Delete</button></div></div>` +
-    `<div part="sub"><input part="place" placeholder="Place (e.g. Kyoto)" aria-label="Place" />` +
-    `<input part="day" placeholder="YYYY-MM-DD" aria-label="Day" />` +
+  `<div part="top"><input part="writes name" aria-label="Deck name" /><div part="actions">` +
+    `<button part="control link">Pocket link</button><button part="control qr">QR</button>` +
+    `<button part="control drop" aria-label="Delete deck" title="Delete deck">Delete</button></div></div>` +
+    `<div part="sub"><input part="writes place" placeholder="Place (e.g. Kyoto)" aria-label="Place" />` +
+    `<input part="writes day" type="date" aria-label="Day" />` +
     `<span part="stats"></span></div>` +
-    `<input part="summary" placeholder="Short description of this deck" aria-label="Summary" />` +
+    `<textarea part="writes summary" rows="1" placeholder="Short description of this deck" aria-label="Summary"></textarea>` +
     `${qrDialog("Scan on your phone for a live pocket copy — no sign-in needed.")}` +
     `${asks("Delete {name} and all its cards?", "Delete")}`,
 );
@@ -36,6 +36,8 @@ export class TheDeck extends Thing {
     this.nameOf(this.$("name"), editable, "name");
     this.nameOf(this.$("place"), editable, "place");
     this.nameOf(this.$("day"), editable, "day");
+    // who only reads it reads the day in words, beside its stops
+    this.$("day").hidden = !editable;
     this.nameOf(this.$("summary"), editable, "summary");
     this.$("link").hidden = !hasLink;
     this.$("qr").hidden = !hasLink;

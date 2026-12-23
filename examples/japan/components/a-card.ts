@@ -14,24 +14,24 @@ const display = template(
     `<span part="words"></span><a part="ext" target="_blank" rel="noopener" hidden>↗</a></div>` +
     `<div part="meta"><span part="area"></span><span part="geo"></span></div>` +
     `<p part="notes"></p>` +
-    `<div part="bar"><button part="swap"></button><button part="toggle-edit">Edit</button>` +
+    `<div part="bar"><button part="control swap"></button><button part="control toggle-edit">Edit</button>` +
     `<button part="does attach" aria-label="Attach photo" title="Attach photo">${icon(CLIP, "clip")}</button>` +
     `<input part="pick" type="file" accept="image/*" aria-label="Photo for this card" hidden />` +
     `${drop("Remove card", "Remove?")}</div>` +
     `<form part="editor" hidden>` +
-    `<label part="field">Name<input part="f-name" name="name" required /></label>` +
-    `<label part="field">Mode<select part="f-mode" name="mode">${MODE_OPTIONS}</select></label>` +
-    `<label part="field">Day<input part="f-day" name="day" type="date" /></label>` +
-    `<label part="field">Start<input part="f-start" name="start" type="time" /></label>` +
-    `<label part="field">Mins<input part="f-mins" name="mins" type="number" min="1" /></label>` +
-    `<label part="field">Area<input part="f-area" name="area" /></label>` +
-    `<label part="field">Lat<input part="f-lat" name="lat" type="number" step="any" /></label>` +
-    `<label part="field">Lng<input part="f-lng" name="lng" type="number" step="any" /></label>` +
-    `<label part="field wide">Notes<textarea part="f-notes" name="notes" rows="2"></textarea></label>` +
-    `<label part="field wide">Photo URL<input part="f-photo" name="photo" placeholder="https://…" /></label>` +
-    `<div part="editor-actions"><button type="submit" part="save">Save</button>` +
-    `<button type="button" part="unphoto" hidden>Clear photo</button>` +
-    `<button type="button" part="cancel">Done</button></div></form></div>`,
+    `<label part="field">Name<input part="control writes f-name" name="name" required /></label>` +
+    `<label part="field">Mode<select part="control chooses f-mode" name="mode">${MODE_OPTIONS}</select></label>` +
+    `<label part="field">Day<input part="control writes f-day" name="day" type="date" /></label>` +
+    `<label part="field">Start<input part="control writes f-start" name="start" type="time" /></label>` +
+    `<label part="field">Mins<input part="control writes f-mins" name="mins" type="number" min="5" /></label>` +
+    `<label part="field">Area<input part="control writes f-area" name="area" /></label>` +
+    `<label part="field">Lat<input part="control writes f-lat" name="lat" type="number" step="any" /></label>` +
+    `<label part="field">Lng<input part="control writes f-lng" name="lng" type="number" step="any" /></label>` +
+    `<label part="field wide">Notes<textarea part="control writes f-notes" name="notes" rows="2"></textarea></label>` +
+    `<label part="field wide">Photo URL<input part="control writes f-photo" name="photo" placeholder="https://…" /></label>` +
+    `<div part="editor-actions"><button type="submit" part="control primary save">Save</button>` +
+    `<button type="button" part="control unphoto" hidden>Clear photo</button>` +
+    `<button type="reset" part="control cancel">Cancel</button></div></form></div>`,
 );
 
 /** One travel stop card: renders as a photo card (Deck), a timed block (Timeline), or a pinned detail (Map). */
@@ -49,12 +49,11 @@ export class ACard extends Thing {
     const editor = this.$<HTMLFormElement>("editor");
     this.$("toggle-edit").addEventListener("click", (e) => {
       e.stopPropagation();
-      editor.hidden = !editor.hidden;
+      if (editor.hidden) editor.hidden = false;
+      else editor.reset();
     });
-    this.$("cancel").addEventListener("click", (e) => {
-      e.stopPropagation();
-      editor.hidden = true;
-    });
+    this.$("cancel").addEventListener("click", (e) => e.stopPropagation());
+    editor.addEventListener("reset", () => (editor.hidden = true));
     this.$("unphoto").addEventListener("click", (e) => {
       e.stopPropagation();
       void this.write({ file: null, photo: null, credit: null });
@@ -161,7 +160,7 @@ export class ACard extends Thing {
     this.$("unphoto").hidden = !src;
     if (!editable) this.$("editor").hidden = true;
 
-    // Keep editor inputs in sync without overwriting what someone is typing
+    // Keep editor inputs in sync without overwriting what someone has written and not saved
     this.fillIn(this.$("f-name"), this.field("name") ?? "");
     this.fillIn(this.$("f-mode"), modeKey);
     this.fillIn(this.$("f-day"), this.field("day") ?? "");

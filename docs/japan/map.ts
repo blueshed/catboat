@@ -117,14 +117,14 @@ doc(30, 365, {
   is: "Whole-trip schedule across all decks, by day & time",
   kinds: "a-plan",
   chips: [
-    ["member", "r"],
-    ["agent", "r"],
+    ["member", "w"],
+    ["agent", "w"],
   ],
   rules: [
     "• planned cards (opt=0) across every deck",
     "• ordered by day, start time, deck",
+    "• drag to move day/time or resize duration (15m snap)",
     "• clicking any stop opens its deck",
-    "• read-only overview",
   ],
 });
 

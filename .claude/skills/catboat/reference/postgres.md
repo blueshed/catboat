@@ -96,7 +96,11 @@ begin
   end if;
 
   if tg_op = 'INSERT' and new.kind = 'an-item' then
-    v_list := split_part(new.doc, '/', 2)::integer;
+    -- whose list it is, asked as the view asks it: an id said by a writer is only what they say
+    select l.id into v_list from list l where l.id = (new.fields ->> 'list')::integer and l.owner = v_member;
+    if v_list is null then
+      raise exception 'that list isn''t yours' using errcode = 'P0001';
+    end if;
     v_name := btrim(coalesce(new.fields ->> 'name', ''));
     if v_name = '' then
       raise exception 'an item needs a name' using errcode = 'P0001';
@@ -127,7 +131,7 @@ for each row execute function write_item_fn();
 - **Refusals**: raise user-facing refusals with `raise exception '…' using errcode = 'P0001';` (or `raise exception '% is discontinued', v_name using errcode = 'P0001';`). What is raised so (`P0001`) and the name you gave a `check` reach the page and the agent as they are; any other error, a `check` you didn't name among them, is told as "that couldn't be written".
 - **Nothing changed (`is distinct from`)**: PostgreSQL rejects SQLite's `is not` for nullable comparisons — use `is distinct from` in every `update … where` guard so no-op writes change zero rows and are refused cleanly.
 - **Explicit casts**: `new.fields ->> 'x'` returns `text` (`null` if missing). Cast numbers and booleans explicitly (`(new.fields ->> 'qty')::integer`, `(old.key #>> '{}')::integer` when `key` is `jsonb`, or `old.key::integer` when `key` is `integer`/`text`).
-- **Route IDs**: extract doc path segments with `split_part(new.doc, '/', 2)::integer` (never count prefix lengths by hand).
+- **Route IDs**: extract doc path segments with `split_part(new.doc, '/', 2)::integer` (never count prefix lengths by hand). It is what the writer said, so ask whose it is before you write by it, as `write_item_fn` does of `list`.
 - **Return value**: an `INSTEAD OF` trigger function must `return new` on `INSERT`/`UPDATE` and `return old` on `DELETE`; returning `null` aborts the row silently.
 - **Table-qualify subqueries**: name each column's table (`where l.ord = old.key`) so outer columns never shadow inner ones.
 

@@ -42,7 +42,9 @@ nothing else, in JavaScript, and say what the repository holds as its.
   who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which.
   `feedback/` keeps the last review, and any with something found that is neither yet; the rest are in `feedback/archive/`
   (flat). How to review is the `reviewing-catboat` skill
-  (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`.
+  (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`, and in
+  `docs/movie/` the films' page (`index.html`), words and posters: the films themselves (`*.mp4`) aren't in the
+  repository, so the page plays them only where they have been put beside it.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **What is written down is about the code, not the conversation.** Commit messages, the CHANGELOG, docs, todos
   and reviews say what changed and why. They don't quote Peter or anyone else, say whose word a change was made

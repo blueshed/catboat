@@ -594,6 +594,45 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   expect([part(row, "version").hidden, approveBtn.disabled, approveBtn.textContent]).toEqual([true, false, "Approve"]);
 });
 
+test("Preview draws the page an assembly adds, wherever it is opened from, and approved there, it is gone to (review 096, finding 5)", async () => {
+  document.body.innerHTML = `<catboat-doc><an-assembly key="8" data-says="Chat." data-draft="1" data-against="6" data-version="6"
+    data-tested="It runs." data-fails="0" data-approves="1"
+    data-code='{"chat.css":"p{}","chat-page.js":"1","old-page.js":""}'></an-assembly></catboat-doc>`;
+  const doc = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
+  doc.say = mock(async (_m: object) => true);
+  const row = document.querySelector("an-assembly")!;
+  await drawn();
+  expect(part(row, "account").textContent).toBe(
+    "Adds chat.css; chat-page.js. Takes away old-page.js. Its page is at /chat.",
+  );
+  const frame = part<HTMLIFrameElement>(row, "page");
+  const runs = () => {
+    const draw = /data-draw="([^"]+)"/.exec(shown(frame))![1];
+    dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { draw, ran: [] } }));
+    return [/data-page="([^"]+)"/.exec(shown(frame))![1], part(row, "ran").textContent];
+  };
+  const gone = spyOn(location, "assign").mockImplementation(() => {});
+  const approves = async () => {
+    part<HTMLButtonElement>(row, "trying").querySelector<HTMLButtonElement>('[part~="approve"]')!.click();
+    await drawn();
+    part(row, "close").click();
+    return [asked.splice(0), gone.mock.calls.splice(0)];
+  };
+  try {
+    part(row, "try").click();
+    expect(runs()).toEqual(["/chat", "It runs on the page at /chat."]);
+    expect(await approves()).toEqual([[approve(1, 6)], [["/chat"]]]);
+    // with this path's page among those it draws, it is this one
+    row.setAttribute("data-code", '{"chat-page.js":"1","home-page.js":"2"}');
+    await drawn();
+    part(row, "try").click();
+    expect(runs()).toEqual(["/", "It runs on the page."]);
+    expect(await approves()).toEqual([[approve(1, 6)], []]);
+  } finally {
+    gone.mockRestore();
+  }
+});
+
 test("an Approve held back until it is previewed says so, and a tap on it opens Preview, approving nothing", async () => {
   document.body.innerHTML = `<catboat-doc><an-assembly key="7" data-says="A fix." data-draft="1" data-against="5" data-version="6"
     data-tested="It runs." data-fails="0" data-code='{"a.css":"p{}"}'></an-assembly></catboat-doc>`;
@@ -622,6 +661,8 @@ test("an Approve held back until it is previewed says so, and a tap on it opens 
   expect([once, held, part(row, "try").hidden, listed.textContent]).toEqual([false, true, false, "Approve"]);
 });
 
+const didNotStart =
+  "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.";
 /** The page Preview shows, inside the document that holds it; "" when none is drawn. */
 const shown = (frame: HTMLIFrameElement) => frame.srcdoc && holder(frame).querySelector("iframe")!.srcdoc;
 const holder = (frame: HTMLIFrameElement) => new DOMParser().parseFromString(frame.srcdoc, "text/html");
@@ -924,10 +965,10 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       part(row, "ran").getAttribute("part"),
       part(row, "again").hidden,
       sent.mock.calls.at(-1),
-    ]).toEqual(["", true, "Preview did not start.", "ran fails", false, [{ try: 7, shut: 1 }]]);
+    ]).toEqual(["", true, didNotStart, "ran fails", false, [{ try: 7, shut: 1 }]]);
     // Late ran after timeout is ignored
     from(frame.contentWindow, { draw: draw1, ran: [] });
-    expect([framed.disabled, part(row, "ran").textContent]).toEqual([true, "Preview did not start."]);
+    expect([framed.disabled, part(row, "ran").textContent]).toEqual([true, didNotStart]);
 
     // Frame reports ran: [] -> cancels startup timeout, enables Approve, and records seen (todo 319)
     part(row, "again").click();

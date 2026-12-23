@@ -150,10 +150,20 @@ function observerFor(el: Thing) {
   return obs;
 }
 
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+/** A form's Save: a button that submits it. */
+const SAVES = `button:not([type]), [type="submit"]`;
+/** The fields of the form an event is of. */
+const fieldsOf = (e: Event) => [...(e.target as HTMLFormElement).querySelectorAll<Field>("input, select, textarea")];
+
 export abstract class Thing extends HTMLElement {
   protected readonly root = this.attachShadow({ mode: "open" });
   // inputs with a write in flight: keep what was submitted until the write settles (todo 177)
   #pending = new WeakMap<Element, number>();
+  // what each field was last given to show, as the field says it: one that says another has been written in since
+  #given = new WeakMap<Element, string>();
+  // the form being submitted, for as long as its `submit` is heard
+  #submit?: Event;
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
@@ -162,6 +172,9 @@ export abstract class Thing extends HTMLElement {
     this.root.append(display.content.cloneNode(true));
     // a field left shows what the doc says, which may have changed while someone was in it (`fillIn`)
     this.root.addEventListener("focusout", () => schedule(this));
+    this.root.addEventListener("submit", (e) => (this.#submit = e), { capture: true });
+    // the browser empties a form reset once this is heard: then it shows what the doc says
+    this.root.addEventListener("reset", (e) => setTimeout(() => this.#shows(fieldsOf(e))));
     // × takes it away: at once, asked first where its display has the question (`asks`), or tapped twice where
     // it says what it asks (`drop(label, sure)`)
     const drop = this.root.querySelector<HTMLElement>(`[part~="drop"]`);
@@ -204,9 +217,20 @@ export abstract class Thing extends HTMLElement {
   protected render() {}
 
   /** Show a value in a field, unless someone is in it or its own write is in flight: what they are typing stays until
-   * they leave it, and what they wrote stays until the write settles. */
-  protected fillIn(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
-    if (this.root.activeElement !== field && !this.#pending.has(field)) field.value = value;
+   * they leave it, and what they wrote stays until the write settles. In a form with a Save (a submit button) what they
+   * wrote stays when they leave it too, until the form is saved, or reset. */
+  protected fillIn(field: Field, value: string) {
+    if (this.root.activeElement === field || this.#pending.has(field)) return;
+    const given = this.#given.get(field);
+    if (given !== undefined && field.value !== given && field.form?.querySelector(SAVES)) return;
+    field.value = value;
+    this.#given.set(field, field.value);
+  }
+
+  /** Some of a form's fields show what the doc says, whatever was written in them. */
+  #shows(fields: Field[]) {
+    for (const field of fields) this.#given.delete(field);
+    schedule(this);
   }
 
   /** A field's raw string value (`data-<field>`), or null when absent. */
@@ -240,7 +264,15 @@ export abstract class Thing extends HTMLElement {
   protected write(fields: Record<string, unknown> | null) {
     const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
     this.dispatchEvent(asked);
-    return asked.answered ?? Promise.resolve("");
+    const answered = asked.answered ?? Promise.resolve("");
+    // a form saved: each field says what the doc does again, but one written in since
+    if (this.#submit?.eventPhase) {
+      const sent = fieldsOf(this.#submit).map((field) => [field, field.value] as const);
+      void answered.then(
+        (no) => no || this.#shows(sent.flatMap(([field, value]) => (field.value === value ? field : []))),
+      );
+    }
+    return answered;
   }
 
   /** Ask to apply RFC 6902 JSON Patch ops (including `test` preconditions) to this thing. */

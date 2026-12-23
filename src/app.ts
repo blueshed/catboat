@@ -24,7 +24,7 @@ import { undo as makeUndo, type UndoOptions } from "./undo.ts";
  * is `foo` unless ROOT_TOKEN says. */
 export const dev = process.env.NODE_ENV !== "production";
 /** The first member's link: ROOT_TOKEN, said anywhere but your own machine. */
-export const ROOT = process.env.ROOT_TOKEN ?? (dev ? "foo" : "");
+export const ROOT = process.env.ROOT_TOKEN?.trim() || (dev ? "foo" : "");
 /** What links are sealed with in the store, if it is said: LINK_KEY. Unsaid, they are kept as they are. */
 export const SECRET = process.env.LINK_KEY ?? "";
 

@@ -91,8 +91,6 @@ export function postgresFiles(
     throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
 
   const heldIn = async (tx: TransactionSQL) => {
-    // read now and then and over every doc, so not worth the second Postgres may take to compile it
-    await tx.unsafe(`set local jit = off`);
     const rows = (await tx.unsafe(
       `${valuesIn("docs d where d.fields is not null")}
        select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
@@ -657,9 +655,7 @@ async function spendRemovedPg(
     where u.who = 'agent/' || l.id and u.who <> ${who} and u.who = any(${all}::text[])
       and u.doc = ${doc} and u.kind = ${kind} and u.key in (${k1}::text::jsonb, ${k2}::text::jsonb)
   `;
-  // asked once for every thing with a step: a doc many share has many, and the store may be a network away. Compiling
-  // such a question takes longer than answering it
-  await tx`set local jit = off`;
+  // asked once for every thing with a step: a doc many share has many, and the store may be a network away
   const rows = (await tx.unsafe(
     `select u.id, u.who, u.kind, u.key::text as key_json
      from (select distinct who, kind, key from catboat_undo

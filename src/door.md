@@ -6,8 +6,9 @@ Your link is a member's: you see and may change what that member does, no more.
 
 - `read_instructions` ends with what this app says, and may list more, each with a name (`query`):
   `read_instructions` with `{"name": "query"}` reads that one. Read the one for what you're asked to do.
-- `list_docs` names the docs you can read. A doc you can't read isn't there for you:
-  `read_doc` of it answers `[]`, as an empty one does. A name that is no doc's is refused.
+- `list_docs` names the docs that hold something for you now. One with nothing in it isn't named, though you may read
+  it (`[]`) and add to it: `cells`, where the app keeps compute, before there is a cell. A doc you can't read isn't
+  there for you: `read_doc` of it answers `[]` too. A name that is no doc's is refused.
 - `read_doc` answers a doc's things. Each is a `kind`, a `key` and its `fields`:
   `{"kind": "an-item", "key": 2, "fields": {"text": "bread", "done": 0}}`.
 - A thing can hold others: a field that is a thing, or a list of them, as an aisle holds its items:

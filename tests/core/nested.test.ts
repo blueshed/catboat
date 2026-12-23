@@ -317,6 +317,25 @@ test("a thing at the top, now held, is moved into what holds it: the same elemen
   expect(gone).not.toHaveBeenCalled();
 });
 
+test("a thing and the one it holds change places in one write: each is there once, and nothing throws (review 096)", () => {
+  const doc = document.createElement("catboat-doc") as CatboatDoc;
+  document.body.append(doc);
+  const inner = { kind: "an-item", key: 1, fields: { text: "in" } };
+  doc.hear({ things: [{ kind: "an-aisle", key: 1, fields: { name: "out", items: [inner] } }] } as never);
+  // told what is new at the top, with what it holds now, before what has gone from there
+  doc.hear({
+    ...inner,
+    fields: { text: "in", aisle: { kind: "an-aisle", key: 1, fields: { name: "out" } } },
+    after: null,
+  } as never);
+  doc.hear({ kind: "an-aisle", key: 1, fields: null } as never);
+  expect(doc.innerHTML).toBe(`<an-item key="1" data-text="in"><an-aisle key="1" data-name="out"></an-aisle></an-item>`);
+  // each is still found, and drawn, where it stands
+  doc.hear({ kind: "an-aisle", key: 1, fields: { name: "still" }, some: 1, held: 1 } as never);
+  expect(doc.querySelector("an-item > an-aisle")!.getAttribute("data-name")).toBe("still");
+  doc.remove();
+});
+
 test("an element at the top with no key is no thing: never moved for one whose key is null (todo 128)", () => {
   const other = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   other.innerHTML = `<an-item>a heading</an-item>`;

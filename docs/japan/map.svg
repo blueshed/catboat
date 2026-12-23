@@ -59,14 +59,14 @@
 <text x="42" y="385" class="route" text-anchor="start">calendar</text>
 <text x="42" y="413" class="is" text-anchor="start">Whole-trip schedule across all decks, by day &amp; time</text>
 <text x="42" y="433" class="kinds" text-anchor="start">a-plan</text>
-<rect x="42" y="447" width="54.400000000000006" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
-<text x="69.2" y="460" class="chip" style="fill: #2e7d32" text-anchor="middle">member</text>
-<rect x="102.4" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
-<text x="126.4" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
+<rect x="42" y="447" width="54.400000000000006" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="69.2" y="460" class="chip" style="fill: #fff" text-anchor="middle">member</text>
+<rect x="102.4" y="447" width="48" height="18" rx="9" fill="#5f6670" stroke="#5f6670" stroke-width="1.5"/>
+<text x="126.4" y="460" class="chip" style="fill: #fff" text-anchor="middle">agent</text>
 <text x="42" y="487" class="rule" text-anchor="start">• planned cards (opt=0) across every deck</text>
 <text x="42" y="503" class="rule" text-anchor="start">• ordered by day, start time, deck</text>
-<text x="42" y="519" class="rule" text-anchor="start">• clicking any stop opens its deck</text>
-<text x="42" y="535" class="rule" text-anchor="start">• read-only overview</text>
+<text x="42" y="519" class="rule" text-anchor="start">• drag to move day/time or resize duration (15m snap)</text>
+<text x="42" y="535" class="rule" text-anchor="start">• clicking any stop opens its deck</text>
 <rect x="430" y="365" width="270" height="195" rx="8" class="box"/>
 <path d="M430 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
 <text x="442" y="385" class="route" text-anchor="start">members</text>

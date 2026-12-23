@@ -954,8 +954,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(await closed2b).toBe(1011);
     failRead = false;
 
-    // joinAsync pending-change catch-up: queued invalidation (`coalesced`) + lagging doc (`was && behind(was)`) flush
-    // before a second join overwrites the shared open entry (reviews 025, 039).
+    // A second page of theirs opens a doc that has changed since the first was told of it (reviews 025, 039).
     await s.openAsync(1, "notes");
     db.run(`insert into note (owner, text) values (1, 'queued-before-join')`);
     trigger(["note"]);
@@ -987,6 +986,78 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     hooksS.ask = origAskS;
     expect(JSON.stringify(afterRace)).toContain("raced-mid-open");
     s.close(1, ["notes"]);
+
+    // What a page has, put together from what it is sent, whatever is being told as it opens (review 096, finding 1).
+    const tab = async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
+        headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
+      } as any);
+      const has = new Map<string, object>();
+      ws.onmessage = (e) => {
+        const m = JSON.parse(String(e.data));
+        for (const t of m.things ?? [m]) {
+          if (t.fields === null) has.delete(`${t.kind} ${t.key}`);
+          else
+            has.set(`${t.kind} ${t.key}`, {
+              ...(t.some ? has.get(`${t.kind} ${t.key}`) : {}),
+              ...t.fields,
+            });
+        }
+      };
+      await new Promise<void>((r) => (ws.onopen = () => r()));
+      return { has, open: () => ws.send(JSON.stringify({ open: "members" })), gone: () => ws.close() };
+    };
+    const kept = async () => new Map((await s.readAsync(1, "members")).map((t) => [`${t.kind} ${t.key}`, t.fields]));
+    const says = async (page: { has: Map<string, unknown> }, name: string) => {
+      for (let n = 0; n < 200 && !JSON.stringify([...page.has]).includes(`"${name}"`); n++) await Bun.sleep(1);
+      expect(page.has).toEqual(await kept());
+    };
+    const called = (name: string) => db.run(`update member set name = ? where id = 1`, [name]);
+    const first = await tab();
+    first.open();
+    await says(first, "Root");
+    // written, and not yet told: the second page reads it as it opens, and the first is told it then
+    called("Unheard");
+    const second = await tab();
+    second.open();
+    await says(second, "Unheard");
+    await says(first, "Unheard");
+    // one change is being told, asked before the next was written, as both pages go and one comes back
+    let asked = () => {};
+    let answer = () => {};
+    const isAsked = new Promise<void>((r) => (asked = r));
+    const mayAnswer = new Promise<void>((r) => (answer = r));
+    hooksS.ask = async (...args) => {
+      const res = await origAskS(...args);
+      hooksS.ask = origAskS;
+      asked();
+      await mayAnswer;
+      return res;
+    };
+    called("Older");
+    trigger(["member"]);
+    await isAsked;
+    called("Newer");
+    first.gone();
+    second.gone();
+    while (s.heard().length) await Bun.sleep(1);
+    const back = await tab();
+    back.open();
+    await says(back, "Newer");
+    // and as one more page of theirs opens
+    const beside = await tab();
+    beside.open();
+    await Bun.sleep(5);
+    answer();
+    await says(beside, "Newer");
+    trigger(["member"]);
+    await s.changedAsync();
+    await says(back, "Newer");
+    await says(beside, "Newer");
+    called("Root");
+    back.gone();
+    beside.gone();
+    while (s.heard().length) await Bun.sleep(1);
 
     // A doc whose things hold none, opened so: what changes in it is told by the fields that changed.
     await s.openAsync(1, "members");

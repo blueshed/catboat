@@ -70,6 +70,7 @@
     "./the-cells": "./src/the-cells.ts",
     "./the-needs": "./src/the-needs.ts",
     "./page.css": "./src/page.css",
-    "./blank": "./examples/blank/server.ts"
+    "./blank": "./examples/blank/server.ts",
+    "./blank/start": "./examples/blank/start.ts"
   }
 }

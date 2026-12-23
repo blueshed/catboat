@@ -41,10 +41,19 @@ changes; each takes it when its owner applies it, and keeps its store on its vol
 
 ### Files in the template repo
 
-- `main.ts`: starts `blank()` with its store and files beside the app (`BLANK`, `FILES`, or `S3_BUCKET` via `Bun.s3`),
-  `blankPostgres()` on PostgreSQL when `POSTGRES_URL` or `DATABASE_URL` is set (unless `BLANK` pins a SQLite file), or
-  `blankSnapshot()` on Google Cloud Storage when `GCS_BUCKET` is set, and on your own machine says the first member's
-  link and the agent's door, as `examples/blank/main.ts` does.
+- `main.ts`: two lines, so that how Blank starts is said once, in catboat (`examples/blank/start.ts`), and a new setting
+  comes with a new version:
+
+  ```ts
+  import { start } from "catboat/blank/start";
+  await start(import.meta.dir);
+  ```
+
+  Its store and files are in that folder unless its settings say where: `BLANK` and `FILES`; PostgreSQL, when
+  `POSTGRES_URL` or `DATABASE_URL` is set (unless `BLANK` names a SQLite file); Google Cloud Storage, when `GCS_BUCKET`
+  is; and S3, for the files, when `S3_BUCKET` is. On your own machine it says the first member's link and the agent's
+  door.
+
 - `package.json`: `dev` (`bun --watch main.ts`) and `start` (`NODE_ENV=production bun main.ts`), its
   `version` and catboat at the same tag, and `@types/bun`.
 - `tsconfig.json`: this repo's, and catboat's declarations of `.sql` and `.md` imports
@@ -135,17 +144,22 @@ From Railway's pricing pages (December 2026):
 
 When a Railway SQLite Blank app outgrows one replica or one volume:
 
-1. Attach a Railway PostgreSQL service (which sets `DATABASE_URL`) and optionally an S3 / Cloudflare R2 bucket
-   (`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). Leave `BLANK=/data/blank.sqlite`
-   set while migrating so the running app stays on SQLite until you switch over.
-2. Take a clean copy of `/data/blank.sqlite` (and `/data/files` if moving uploads to S3/R2) and run:
+1. Add a PostgreSQL service to the project, and give Blank's service its address: a variable `DATABASE_URL` whose value
+   is the reference `${{Postgres.DATABASE_URL}}` (`Postgres` is that service's name). An S3 / Cloudflare R2 bucket is
+   optional (`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`). Leave
+   `BLANK=/data/blank.sqlite` set while migrating so the running app stays on SQLite until you switch over.
+2. Make the role a draft's SQL is tried as, which Blank needs before an assembly may hold SQL here, and say its address in
+   `POSTGRES_TRIAL_URL`: what it may and mayn't have is [the skill's](../.claude/skills/catboat/reference/blank.md#blank-on-postgresql)
+   (Trial isolation).
+3. Take a clean copy of `/data/blank.sqlite` (and `/data/files` if moving uploads to S3/R2) and, from a checkout of
+   catboat at the app's version (the template hasn't the script), run:
    `bun run blank:to-postgres blank.sqlite ./pg-export --files-from ./files`, with `DATABASE_URL` set in its environment.
    This copies `member`, `catboat_link` (preserving IDs and `LINK_KEY`-sealed tokens), auth/file/trail tables, each member's cells, sources
    and credentials, and every app table + row + FK + named check + index + sequence into PostgreSQL, copies kept files to `Bun.s3`, and exports live
    `*.js`, `*.css`, `*.needs.json`, `places.json`, original `sqlite-sql/*.sql`, and `MIGRATE.md` to `./pg-export`.
-3. Remove `BLANK` from the Railway service's variables (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`,
-   and `S3_*`). Blank restarts on PostgreSQL with every existing member and agent link working immediately.
-4. Translate `./pg-export/sqlite-sql/*.sql` to PostgreSQL in `./pg-export/*.sql`, run
+4. Remove `BLANK` from the Railway service's variables (keeping `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `DATABASE_URL`,
+   `POSTGRES_TRIAL_URL` and `S3_*`). Blank restarts on PostgreSQL with every existing member and agent link working immediately.
+5. Translate `./pg-export/sqlite-sql/*.sql` to PostgreSQL in `./pg-export/*.sql`, run, from the same checkout,
    `bun run blank:in <writer-door> ./pg-export "PostgreSQL views and triggers"`, verify in Preview against the migrated
    rows, and approve.
 

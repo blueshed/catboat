@@ -297,6 +297,14 @@ const PG_BODY_SHAPE =
 /** A temporary thing that outlives its transaction: the connection keeps it, for whoever's write comes next on it. */
 const PG_STAYS = /\bcreate\s+(?:local\s+|global\s+)?temp(?:orary)?\s+(?!table\b[^;]*\bon\s+commit\s+drop\b)/;
 
+/** The same, made by a query: `select … into temp seen from …`. In `plpgsql` a value may go into a variable named
+ * `temp`, and a row into a table of that name: neither has another name after it. */
+const PG_INTO_TEMP =
+  /(?<!\b(?:insert|merge)\s+)\binto\s+(?:local\s+|global\s+)?temp(?:orary)?\s+(?!(?:from|where|group|having|order|limit|offset|fetch|union|intersect|except|window|for|using)\b)["a-z_\u0080-\uffff]/;
+
+/** A trigger as SQLite has it, its writes in it. */
+const SQLITE_TRIGGER = /\bcreate\s+(?:temp(?:orary)?\s+)?trigger\b[^;]*\bbegin\b/;
+
 /** A setting a function is given for as long as it runs: `create function … set statement_timeout = 0`. */
 const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure|routine)\b[^;]*?\bset\b/;
 
@@ -309,6 +317,10 @@ const PG_BODY_UTILITY =
  * rights and a person's approval are what hold. */
 export function ownPg(code: string, schemas: string[] = []) {
   const { starts, outer, full, bodies } = pgOuter(code);
+  if (SQLITE_TRIGGER.test(outer))
+    throw new Error(
+      'this is SQLite\'s SQL, and this store is PostgreSQL: a trigger here runs a function (`create trigger … execute function …`). `read_instructions` with {"name": "postgres"} says how each is written',
+    );
   for (const w of starts) {
     if (PG_BARRED.has(w))
       throw new Error(`an assembly doesn't say \`${w}\`: its SQL is run on this store alone, all of it or none`);
@@ -327,7 +339,7 @@ export function ownPg(code: string, schemas: string[] = []) {
   for (const [re, msg] of PG_BARRED_BODY) {
     if (re.test(full)) throw new Error(msg);
   }
-  if (PG_STAYS.test(full))
+  if (PG_STAYS.test(full) || PG_INTO_TEMP.test(full))
     throw new Error(
       "an assembly makes nothing temporary but `create temp table … on commit drop`: another would stay, for the next write",
     );
@@ -374,15 +386,14 @@ export type PostgresDocStoreOptions = {
   joins?: boolean;
 };
 
-/** What a transaction in `schema` begins with. On a trial's copy (`timeoutMs`), a statement is given a time to end; and
- * Postgres knows nothing yet of how little a new schema holds, so it would compile a query over every doc there: a
- * second, for one that takes a millisecond. */
+/** What a transaction in `schema` begins with. Postgres isn't to compile a query (`jit`): what a doc's view asks is
+ * answered sooner than it is compiled, and in a new schema, which it can't yet tell is small, a query over every doc would
+ * take a second in place of a millisecond. On a trial's copy (`timeoutMs`), a statement is given a time to end. */
 export const settings = (schema: string, timeoutMs?: number) =>
   [
     `set local search_path to ${qi(schema)}`,
-    ...(timeoutMs == null
-      ? []
-      : [`set local statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`, "set local jit = off"]),
+    "set local jit = off",
+    ...(timeoutMs == null ? [] : [`set local statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`]),
   ].join("; ");
 
 /** Every value in the `fields` of some docs, however deep, as `tree (v)`. */
@@ -844,6 +855,19 @@ export async function postgresMembers(
         await tx.unsafe(`update ${qTable} set token = $1 where token = $2`, [seal(token), token]);
   };
 
+  /** A credential given to compute before a secret was said is sealed with it, as a link is. */
+  const keepCredentials = async (tx: TransactionSQL) => {
+    const [{ kept }] = (await tx`select to_regclass('catboat_compute_credential') is not null as kept`) as [
+      { kept: boolean },
+    ];
+    if (!kept || !sealed) return;
+    const said = (await tx`select distinct value from catboat_compute_credential where value not like 'sealed.%'`) as {
+      value: string;
+    }[];
+    for (const { value } of said)
+      await tx`update catboat_compute_credential set value = ${seal(value)} where value = ${value}`;
+  };
+
   const remakeViews = async (tx: TransactionSQL) => {
     await tx.unsafe(`set local search_path to ${qSchema}`);
     await dropPgViews(tx, schema);
@@ -896,6 +920,7 @@ export async function postgresMembers(
         and a.attname = 'token' and a.atttypid in ('text'::regtype, 'varchar'::regtype) and not a.attisdropped
     `) as { name: string }[];
     for (const { name } of others) await keepSealed(tx, name, `token in (select token from ${qSchema}.link)`);
+    await keepCredentials(tx);
   });
 
   return Object.assign(remakeViews, { schema, secret });

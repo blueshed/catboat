@@ -7,6 +7,13 @@ select token, who, agent from member_links
 union all
 select token, 'deck/' || id, 0 from deck;
 
+-- Each card in its place: by its day (the deck's, where it says none), then its time, those with none last.
+create view card_place (id, deck, opt, day, place) as
+select c.id, c.deck, c.opt, coalesce(c.day, d.day),
+  row_number() over (partition by c.deck, c.opt
+    order by coalesce(c.day, d.day, '9999-99-99'), coalesce(c.start, '99:99'), c.id)
+from card c join deck d on d.id = c.deck;
+
 -- Consecutive planned cards with coordinates, to compute each deck's route distance in km.
 create view deck_legs (deck, km) as
 select deck,
@@ -20,11 +27,11 @@ select deck,
     else 0 end
   ), 0), 1)
 from (
-  select deck, lat, lng,
-    lag(lat) over (partition by deck order by coalesce(day, ''), coalesce(start, '99:99'), id) prev_lat,
-    lag(lng) over (partition by deck order by coalesce(day, ''), coalesce(start, '99:99'), id) prev_lng
-  from card
-  where opt = 0 and lat is not null and lng is not null
+  select c.deck, lat, lng,
+    lag(lat) over (partition by c.deck order by p.place) prev_lat,
+    lag(lng) over (partition by c.deck order by p.place) prev_lng
+  from card c join card_place p on p.id = c.id
+  where c.opt = 0 and lat is not null and lng is not null
 )
 group by deck;
 
@@ -36,23 +43,22 @@ select d.id, d.name, d.place, d.day, d.summary,
   (select count(*) from card c where c.deck = d.id and c.opt = 0 and c.done = 1),
   coalesce((select sum(mins) from card c where c.deck = d.id and c.opt = 0), 0),
   coalesce((select km from deck_legs l where l.deck = d.id), 0),
-  (select photo from card c where c.deck = d.id and c.photo is not null order by c.opt, coalesce(c.day, ''), coalesce(c.start, '99:99'), c.id limit 1),
-  (select file from card c where c.deck = d.id and c.file is not null order by c.opt, coalesce(c.day, ''), coalesce(c.start, '99:99'), c.id limit 1),
+  (select c.photo from card c join card_place p on p.id = c.id where c.deck = d.id and c.photo is not null order by c.opt, p.place limit 1),
+  (select c.file from card c join card_place p on p.id = c.id where c.deck = d.id and c.file is not null order by c.opt, p.place limit 1),
   d.token
 from deck d;
 
 -- Each card with computed sequence number (among planned cards) and end time (`HH:MM`).
 create view card_view (id, deck, seq, name, mode, day, start, end, mins, lat, lng, area, notes, photo, credit, url, file, opt, done) as
 select c.id, c.deck,
-  case when c.opt = 0 then row_number() over (partition by c.deck, c.opt order by coalesce(c.day, ''), coalesce(c.start, '99:99'), c.id) else null end,
-  c.name, c.mode, coalesce(c.day, d.day), c.start,
+  iif(c.opt = 0, p.place, null), c.name, c.mode, p.day, c.start,
   case when c.start is not null then
     printf('%02d:%02d',
       ((cast(substr(c.start, 1, 2) as integer) * 60 + cast(substr(c.start, 4, 2) as integer) + c.mins) % 1440) / 60,
       ((cast(substr(c.start, 1, 2) as integer) * 60 + cast(substr(c.start, 4, 2) as integer) + c.mins) % 1440) % 60)
   else null end,
   c.mins, c.lat, c.lng, c.area, c.notes, c.photo, c.credit, c.url, c.file, c.opt, c.done
-from card c join deck d on d.id = c.deck;
+from card c join card_place p on p.id = c.id;
 
 -- Who reads each deck: every member/agent (`deck/<id>`, editable), and the pocket link (`deck`, read-only).
 create view deck_reader (who, doc, deck, edit, path_ok) as
@@ -217,4 +223,21 @@ end;
 create trigger drop_card instead of delete on doc_deck
 when old.kind = 'a-card' and old.fields ->> 'edit' = 1 begin
   delete from card where id = old.key;
+end;
+
+-- Writes to `calendar`: move a planned stop to another day/start time or resize its duration.
+create trigger edit_plan instead of update on doc_calendar begin
+  update card set
+    day = iif(
+      nullif(trim(coalesce(new.fields ->> 'day', '')), '') is old.fields ->> 'day',
+      day,
+      nullif(trim(coalesce(new.fields ->> 'day', '')), '')
+    ),
+    start = nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
+    mins = new.fields ->> 'mins'
+  where id = old.key and (
+    nullif(trim(coalesce(new.fields ->> 'day', '')), '') is not old.fields ->> 'day'
+    or nullif(trim(coalesce(new.fields ->> 'start', '')), '') is not old.fields ->> 'start'
+    or new.fields ->> 'mins' is not old.fields ->> 'mins'
+  );
 end;

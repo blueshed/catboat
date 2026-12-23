@@ -160,7 +160,8 @@ service to; catboat stores the session, and every check on it, whichever sign-in
   posted by a page of the site, ends this browser's session and closes its pages; another browser's stays. Replacing
   a member's own link ends all their sessions, which signs them out everywhere, and closes their pages at that
   write; the owner's is replaced by a new `ROOT_TOKEN`, at the start. A member removed takes their account and sessions, so whoever has their id next isn't signed in by them.
-  A session past its days (30) opens nothing, and its row goes at a later sign-in.
+  A session opens nothing once it is 8 hours old, or 30 minutes after it was last used, and its row goes at a later
+  sign-in; an app says otherwise with `app`'s `session` (`hours` or `days`, and `idleMinutes`).
 
 **Installing one** is a setting, with no code of the app's changed: `bun add` the package, or put a file in the app,
 and say it in `.env`, with whatever settings it reads for itself:
@@ -339,6 +340,11 @@ once isn't for 0.3.16 again, whether or not 0.4 started on it: its record of mig
 own again (and may stop on one), and leaves both tables, which 0.4 then refuses. If a 0.4 start stops, the way on is a
 later version or the copy, not the version before.
 
+A database with compute, as Blank's is unless told `compute: false`, isn't for 0.4.5 again once a later version has opened
+it, whether or not anyone has a cell: compute's tables are in it, and 0.4.5 stops at them (`"catboat_cell" uses the
+reserved catboat_ prefix`). So copy it before the update, as below; the way back is the copy. One without compute has
+nothing of it, and opens on either.
+
 ## Backing up a database
 
 `database` keeps a SQLite database in write-ahead mode: a write is kept in `<file>-wal` beside it until SQLite moves
@@ -355,6 +361,23 @@ bun -e 'new (require("bun:sqlite").Database)(process.argv[1]).run("vacuum into ?
 What the database doesn't hold goes beside it: files are in their folder (`FILES`) or bucket, and a database whose links
 are encrypted opens them only with the `LINK_KEY` they were encrypted with. To restore one, stop the server, put the
 copy where the database was and the files where they were, and start it with the same `LINK_KEY`.
+
+## PostgreSQL
+
+An app's database is one SQLite file, or a schema in PostgreSQL 16 or later (`catboat/postgres`, on Bun's own client),
+which several servers may share: what is written at one is told to the pages open at the others. The docs, members, links,
+files, trail, undo, compute, assemblies and Preview are the same there. What differs is the SQL, an app's and an
+assembly's: its views, functions and triggers are written as PostgreSQL has them.
+
+- An app in code starts with `postgresApp()`, and reads and writes with `await`:
+  [the server](../.claude/skills/catboat/reference/server.md#postgresql).
+- Blank starts there where `POSTGRES_URL` or `DATABASE_URL` is set, and tries a draft's SQL as a role that can reach
+  nothing of the app's: [Blank on PostgreSQL](../.claude/skills/catboat/reference/blank.md#blank-on-postgresql).
+- How SQLite's SQL is said in PostgreSQL's, which an agent at Blank's door there is told too:
+  [PostgreSQL in CatBoat](../.claude/skills/catboat/reference/postgres.md).
+- A Blank already on SQLite is moved, with its members, links, files and cells, by `bun run blank:to-postgres`, and its
+  views and triggers are then written again in PostgreSQL's SQL:
+  [Growing onto Railway PostgreSQL](create.md#growing-onto-railway-postgresql-and-s3--r2).
 
 ## Files
 
@@ -737,7 +760,8 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   page: what the assembly runs there can't reach the page, its link or its socket. The frame's socket is the page holding
   it (`src/frame.ts`): what it sends goes on the page's socket marked as the assembly's, and the server answers from a
   copy of the database of that page's own, with the assembly applied, made again when it is written again and let go
-  when the frame closes or the page goes. What is written in the frame is stored only in the copy; members are read
+  when the frame closes or the page goes. The page drawn is the one it is opened from; or, where the assembly draws
+  pages (`chat-page.js` draws `/chat`) and that isn't one, the first of those, which approving it there goes to. What is written in the frame is stored only in the copy; members are read
   there, as the page will have them, and not written; the assemblies are not in it. It reads a file by a pass of its
   own, through the copy's docs, and keeps none. Any member may preview any assembly (a guest by an app's own link may
   not), and the frame reports whether the page runs, or what failed, and the order its scripts ran in (`order` in
@@ -805,7 +829,7 @@ sequenceDiagram
   Fr->>S: Relay over postMessage -> WS { open, try: assemblyId }
   S->>Mem: Serve per-user copy (members read, not written; no assemblies)
   S-->>Fr: Each doc whole { things } + { opened: 1 }
-  Fr->>Hu: Report "It runs on the page." (or runtime errors)
+  Fr->>Hu: Report "It runs on the page." (or "… at /chat", or runtime errors)
 
   Hu->>S: Click "Approve" -> { approve: { draft, version } }
   Note over S,Live: Refused if agent, stale draft or version, untried on a version moved past or edited draft, pending/failed test, or combined with edit
@@ -922,7 +946,7 @@ told whom it works for and what they may do, not what someone might. A server ma
 
 ## Routes
 
-A route is `#/` and a doc's name, and `route(places, home, beside)` (`catboat/route`) opens it in the
+A route is `#/` and a doc's name, and `route({ places, home, beside })` (`catboat/route`) opens it in the
 page's place for it: a list in `list`, a thing's own in `here` with its list beside it in `list`, its row
 marked. There is no table of routes: the doc's kinds choose the elements that render it. A script stored in the
 database imports it from `catboat/route`. Northwind's page is the one to read.
@@ -935,9 +959,9 @@ started is the [README](../README.md#examples)'s, and [examples/](../examples/RE
 - **Static app (`lists`, `cafe`, `northwind`, `japan`, `calendar`):** a `.tables.sql` migration run once via
   `forward()` for tables and indexes; a SQL file for `doc_` views and triggers remade at every start; `server.ts`
   wiring `app`, `members`, `catboat`, and `mcp` (plus `files` where used) and `main.ts` starting `Bun.serve`;
-  `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`, in Japan and
-  Calendar `../week-and-month.css`, and in Calendar and Northwind `../controls.css`) and `page.ts` importing
-  each web component from `components/`. A component renders in shadow DOM, names its parts for `::part()`, and never
+  `index.html` linking a stylesheet (which imports `../examples.css`, over `catboat/page.css`, in Japan, Calendar
+  and Northwind `../controls.css`, and in Japan and Calendar `../week-and-month.css`) and `page.ts` importing
+  each web component from `components/` (Japan's and Calendar's drag by `../week-and-month.ts`). A component renders in shadow DOM, names its parts for `::part()`, and never
   writes directly — it dispatches `write` (fields to change, or `null` to delete) or `patch` (RFC 6902 ops) to the enclosing `<catboat-doc>`.
 - **Blank app (`examples/blank/`):** starts with only `members` and `assemblies`, and grows by
   assemblies written through the MCP endpoint, ours in `examples/assemblies/` (including apps of two pages, each a web

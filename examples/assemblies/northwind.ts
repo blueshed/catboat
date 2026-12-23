@@ -1,9 +1,9 @@
-// Northwind, as one assembly: from Northwind's own files, its migration (tables and seeded rows), views and triggers
-// (with what an agent is told, its `instructions` doc), its web components (a page of routes, `home-page.js`, and a
+// Northwind, as one assembly: from Northwind's own files, its migration (tables and seeded rows), views and triggers,
+// what an agent is told (its `instructions` doc, in `instructions.sql`), its web components (a page of routes, `home-page.js`, and a
 // customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat, and from
 // each other, as `./fields.js`): a web component's script is a module, run once what it imports from has run.
 // `write(door)` writes it through an agent's link, as an agent would.
-import { callTool, exampleCss, module, page } from "./as-code.ts";
+import { apart, callTool, exampleCss, module, page } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.meta.url)).text();
 
@@ -17,6 +17,7 @@ const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<
  *  look or a script, the migration finds its tables and rows there, and leaves them as they are. */
 export async function written() {
   const [tables, sql] = await Promise.all([from("northwind.tables.sql"), from("northwind.sql")]);
+  const { sql: own, instructions } = apart(sql, "northwind", await from("northwind.md"));
   const code: Record<string, string> = {
     "northwind.migration.sql": [
       tables,
@@ -26,14 +27,8 @@ export async function written() {
       `update member set name = (select first || ' ' || last from employee where reports_to is null)
         where id = 1 and name = 'Root';`,
     ].join("\n"),
-    // its words for everyone are its instructions doc's too, after those of whom an agent works for
-    "northwind.sql": sql.replace(
-      "from us u where u.top;",
-      `from us u where u.top
-union all
-select a.who, 'instructions', 'a-word', 4, json_object('text', '${(await from("northwind.md")).trim().replaceAll("'", "''")}')
-from asks a;`,
-    ),
+    "northwind.sql": own,
+    "instructions.sql": instructions,
     "home-page.js": page("home-page", body(await from("index.html")), await js("page.ts")),
     "customer-page.js": page("customer-page", body(await from("customer.html")), await js("customer.ts")),
     "northwind.css": await exampleCss(await from("northwind.css")),

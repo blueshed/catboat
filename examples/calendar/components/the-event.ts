@@ -44,13 +44,15 @@ export class TheEvent extends Thing {
     const sig = items.map((c) => `${c.id}:${c.name}:${c.canEdit}`).join("|");
     if (select.dataset.sig !== sig) {
       select.dataset.sig = sig;
+      const was = select.value;
       select.replaceChildren(
         ...items
           .filter((c) => c.canEdit || c.id === current)
           .map((c) => Object.assign(document.createElement("option"), { value: c.id, textContent: c.name })),
       );
+      select.value = was;
     }
-    select.value = current;
+    this.fillIn(select, current);
   }
   render() {
     const editable = this.yes("can_edit");

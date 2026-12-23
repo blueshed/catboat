@@ -1,174 +1,64 @@
-/* Japan: live travel card decks, day timeline and interactive map over one <catboat-doc>, over examples.css. */
+/* Japan: travel decks as cards, a day's timeline and a map, and the trip's calendar, over examples.css. Its bar and its
+   controls are those Calendar and Northwind have (controls.css), its week and month those Calendar has
+   (week-and-month.css). */
 @import "../examples.css";
+@import "../controls.css";
 @import "../week-and-month.css";
 
 body {
-  --page: 78rem;
-  display: block;
-  max-inline-size: var(--page);
-  margin: 0 auto;
-  padding: 0 1rem 3rem;
+  --page: 80rem;
 }
-
 body[data-route="pocket"] {
   --page: 56rem;
 }
-
-/* Top bar */
-nav {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 1rem;
-}
-.brand {
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin: 0 0.5rem 0 0;
-}
-nav > a {
-  padding: 0.35rem 0.65rem;
-  opacity: 0.72;
-}
-nav > a[aria-current="page"] {
-  opacity: 1;
-}
-nav > the-members {
-  margin-inline-start: auto;
-}
-
-/* Two-pane workspace: decks/calendar on the left, open deck on the right */
 main {
   display: grid;
-  grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
+  padding: 0;
+  min-block-size: 0;
 }
-body[data-route="pocket"] main {
-  grid-template-columns: minmax(0, 1fr);
+/* an open deck has the others beside it */
+body[data-route="deck"] main {
+  grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr);
 }
-body[data-route="calendar"] main {
-  grid-template-columns: minmax(0, 1fr);
-}
-body[data-route="calendar"] #open,
-body:not([data-route="pocket"])[data-route="decks"] #open {
-  display: none;
-}
-body:not([data-route="calendar"]) #calendar,
+body:is([data-route="decks"], [data-route="calendar"]) #open,
+body:is([data-route="deck"], [data-route="calendar"]) .head,
+body:is([data-route="decks"], [data-route="deck"]) :is(#calendar, .hint),
 body[data-route="calendar"] #list {
   display: none;
 }
-body:not([data-route="decks"]) #add-deck {
-  display: none;
-}
-@media (max-width: 56rem) {
-  main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  body[data-route="deck"] #lists {
-    display: none;
-  }
-}
-@media (max-width: 42rem) {
-  body > nav,
-  body > [data-catboat-page] > nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 0.6rem;
-  }
-  main {
-    display: grid;
-    min-block-size: 0;
-  }
-}
-
-/* Forms */
-#add-deck,
-#add-card {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-bottom: 1rem;
-  padding: 0.65rem;
-  background: var(--wash);
-  border-radius: 0.75rem;
-}
-#add-card {
-  margin-top: 1.25rem;
-}
-#add-deck input,
-#add-card input,
-#add-card select {
-  font: inherit;
-  font-size: 0.9rem;
-  min-block-size: var(--target);
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: inherit;
-  min-inline-size: 0;
-}
-#add-deck input[name="name"],
-#add-card input[name="name"] {
-  flex: 1 1 13rem;
-}
-#add-deck input[name="place"],
-#add-deck input[name="day"],
-#add-card input[name="area"] {
-  flex: 1 1 7rem;
-}
-#add-card input[name="start"],
-#add-card input[name="mins"],
-#add-card input[name="lat"],
-#add-card input[name="lng"] {
-  inline-size: 5.5rem;
-}
-.opt-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.85rem;
-  padding-inline: 0.25rem;
-}
-#add-deck button,
-#add-card button {
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  min-block-size: var(--target);
-  padding: 0.35rem 0.85rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: var(--blue);
-  color: Canvas;
-  cursor: pointer;
-  margin-inline-start: auto;
+/* signed out, or with the server lost, nothing new is asked for */
+body:has(catboat-doc:is(:state(out), :state(lost))) #new-stop {
+  visibility: hidden;
 }
 
 /* Deck list cards */
 #list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+body[data-route="deck"] #list {
+  grid-template-columns: minmax(0, 1fr);
 }
 a-deck::part(open) {
   display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  gap: 0.75rem;
-  padding: 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: var(--surface);
-  text-decoration: none;
-  color: inherit;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 0.85rem;
   align-items: center;
+  padding: 0.7rem;
+  border: var(--edge);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: inherit;
+  font-weight: 400;
+  text-decoration: none;
 }
 a-deck::part(thumb) {
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
+  inline-size: 5rem;
+  block-size: 5rem;
   border-radius: 0.5rem;
   overflow: hidden;
   background: linear-gradient(135deg, #0ea5e9, #4f46e5);
@@ -181,9 +71,7 @@ a-deck::part(pic) {
 }
 a-deck::part(head) {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.25rem;
+  flex-direction: column;
 }
 a-deck::part(words) {
   font-weight: 600;
@@ -248,131 +136,83 @@ a-plan::part(whose) {
   }
 }
 
-/* Open deck toolbar & Deck / Timeline / Map switcher */
+/* An open deck: how it is looked at, and what is added to it */
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.85rem;
+  gap: var(--gap);
+  margin-block-end: 0.85rem;
 }
 body[data-route="pocket"] .toolbar {
-  padding-top: 0.85rem;
-}
-.back {
-  text-decoration: none;
-  color: inherit;
-  font-size: 0.9rem;
-  opacity: 0.75;
-}
-.views {
-  display: inline-flex;
-  padding: 0.2rem;
-  background: var(--wash);
-  border-radius: 0.6rem;
-  border: 1px solid var(--line);
-}
-.views button {
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 0.35rem 0.85rem;
-  border-radius: 0.45rem;
-  cursor: pointer;
-  opacity: 0.7;
-}
-.views button[aria-selected="true"] {
-  background: var(--surface);
-  opacity: 1;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  margin-block-start: 0.75rem;
 }
 
-/* Deck header (`the-deck`) */
+/* Its head (`the-deck`): what is said of it is written where it stands, in line with what is beneath */
 the-deck {
   display: block;
-  margin-bottom: 1rem;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--line);
+  margin-block-end: 1rem;
+  padding: 0 0 0.85rem;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
 }
-the-deck::part(top) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-the-deck::part(name) {
-  font: inherit;
-  font-size: 1.45rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  border: 1px solid transparent;
-  background: none;
-  color: inherit;
-  flex: 1 1 12rem;
-  min-inline-size: 0;
-  padding: 0.15rem 0.3rem;
-  border-radius: 0.4rem;
-}
-the-deck::part(name):focus {
-  border-color: var(--line);
-  background: var(--surface);
-}
-the-deck::part(actions) {
-  display: flex;
-  gap: 0.4rem;
-}
-the-deck::part(link),
-the-deck::part(qr),
-the-deck::part(drop) {
-  font: inherit;
-  font-size: 0.8rem;
-  min-block-size: var(--target);
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: inherit;
-  cursor: pointer;
-}
+the-deck::part(top),
+the-deck::part(actions),
 the-deck::part(sub) {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
+  gap: var(--gap);
 }
+the-deck::part(sub) {
+  flex-wrap: wrap;
+  margin-block-start: 0.25rem;
+}
+the-deck::part(name),
 the-deck::part(place),
 the-deck::part(day),
 the-deck::part(summary) {
-  font: inherit;
-  font-size: 0.88rem;
+  box-sizing: border-box;
+  field-sizing: content;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 0;
+  margin-inline-start: calc(-0.35rem - 1px);
+  padding: 0.2rem 0.35rem;
   border: 1px solid transparent;
+  border-radius: 0.4rem;
   background: none;
   color: inherit;
-  padding: 0.15rem 0.3rem;
-  border-radius: 0.4rem;
+  font: inherit;
 }
-the-deck::part(place) {
-  inline-size: 9rem;
-}
-the-deck::part(day) {
-  inline-size: 7.5rem;
+the-deck::part(name) {
+  flex: 1;
+  font-size: var(--title);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 the-deck::part(summary) {
   display: block;
-  box-sizing: border-box;
-  inline-size: 100%;
-  margin-top: 0.25rem;
+  inline-size: calc(100% + 0.35rem + 1px);
+  max-inline-size: none;
+  margin-block-start: 0.15rem;
+  line-height: 1.4;
+  resize: none;
   opacity: 0.82;
 }
+the-deck::part(writes):read-write:focus {
+  border-color: var(--blue);
+  background: var(--surface);
+  outline: 0;
+}
+@media (hover: hover) {
+  the-deck::part(writes):read-write:hover:not(:focus) {
+    background: var(--hover);
+  }
+}
 the-deck::part(stats) {
+  margin-inline-start: auto;
   font-size: 0.82rem;
   opacity: 0.72;
-  margin-inline-start: auto;
 }
 the-deck::part(qr-dialog) {
   max-inline-size: 21rem;
@@ -401,10 +241,7 @@ the-deck::part(qr-hint) {
 }
 
 /* --- VIEW 1: DECK (responsive photo card grid) --- */
-#open[data-view="deck"] #map,
-#open[data-view="deck"] .hours,
-#open[data-view="timeline"] #map,
-#open[data-view="map"] .hours {
+#open:not([data-view="map"]) #map {
   display: none;
 }
 
@@ -545,33 +382,19 @@ a-card::part(bar) {
   padding-top: 0.5rem;
   border-top: 1px solid var(--line);
 }
-a-card::part(swap),
-a-card::part(toggle-edit),
-a-card::part(attach),
-a-card::part(drop),
-a-card::part(save),
-a-card::part(unphoto),
-a-card::part(cancel) {
-  font: inherit;
-  font-size: 0.76rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: none;
-  color: inherit;
-  cursor: pointer;
+a-card::part(swap) {
+  white-space: nowrap;
 }
-a-card::part(save) {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: Canvas;
+a-card::part(clip) {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
 }
 a-card::part(drop) {
   margin-inline-start: auto;
 }
 a-card::part(editor) {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.45rem;
   margin-top: 0.65rem;
   padding-top: 0.65rem;
@@ -583,6 +406,16 @@ a-card::part(field) {
   flex-direction: column;
   gap: 0.15rem;
 }
+a-card::part(writes),
+a-card::part(chooses) {
+  inline-size: 100%;
+}
+a-card::part(f-notes) {
+  field-sizing: content;
+  block-size: auto;
+  padding-block: 0.5rem;
+  resize: none;
+}
 a-card::part(wide) {
   grid-column: 1 / -1;
 }
@@ -593,9 +426,6 @@ a-card::part(editor-actions) {
 }
 
 /* --- VIEW 2: TIMELINE (chronological itinerary rail over the exact same `<a-card>` DOM elements) --- */
-#open[data-view="timeline"] .hours {
-  display: none;
-}
 #open[data-view="timeline"] #here {
   display: flex;
   flex-direction: column;
@@ -743,18 +573,9 @@ japan-map::part(controls) {
   flex-direction: column;
   gap: 0.25rem;
 }
-japan-map::part(zoom-in),
-japan-map::part(zoom-out),
-japan-map::part(fit) {
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  min-inline-size: 2rem;
-  min-block-size: 2rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--surface);
-  color: inherit;
+japan-map::part(control) {
+  inline-size: var(--control);
+  padding: 0;
   cursor: pointer;
 }
 japan-map::part(empty) {
@@ -779,64 +600,44 @@ japan-map::part(attrib) {
   opacity: 0.6;
 }
 
-/* --- SPATIAL FULLCALENDAR-STYLE WEEK & MONTH CALENDAR (`japan-calendar`) --- */
+/* The trip's calendar (`japan-calendar`): what is looked at, and how, in its head */
 japan-calendar {
   display: block;
 }
-japan-calendar::part(bar) {
-  display: flex;
-  flex-wrap: wrap;
+
+/* a stop that is an option is said beside its box */
+main dialog .check {
+  flex-direction: row;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.85rem;
-}
-japan-calendar::part(nav) {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-japan-calendar::part(prev),
-japan-calendar::part(next),
-japan-calendar::part(jump) {
-  font: inherit;
+  gap: 0.5rem;
   font-size: 0.85rem;
-  font-weight: 600;
-  min-block-size: var(--target);
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: inherit;
-  cursor: pointer;
 }
-japan-calendar::part(heading) {
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-inline-start: 0.5rem;
+main dialog .check > input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--blue);
 }
-japan-calendar::part(modes) {
-  display: inline-flex;
-  padding: 0.2rem;
-  background: var(--wash);
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-}
-japan-calendar::part(tab) {
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 0.35rem 0.85rem;
-  border-radius: 0.45rem;
-  cursor: pointer;
-  opacity: 0.7;
-}
-japan-calendar::part(active) {
-  background: var(--surface);
-  opacity: 1;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+
+/* A phone: one of them at a time */
+@media (max-width: 45rem) {
+  body[data-route="deck"] main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-route="deck"] #lists {
+    display: none;
+  }
+  /* a stop's are short enough to stay in twos */
+  #add-card .dialog-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  the-deck::part(top) {
+    flex-wrap: wrap;
+  }
+  the-deck::part(name) {
+    flex-basis: 100%;
+  }
+  the-deck::part(stats) {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
 }

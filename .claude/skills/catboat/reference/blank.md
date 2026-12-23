@@ -47,7 +47,8 @@ in `harbour/postgres/`.
 
 ## Starting it, and its MCP endpoint
 
-- `bun run blank` starts `examples/blank/main.ts` (`server.ts` only exports `blank()`). On your own machine it
+- `bun run blank` starts `examples/blank/main.ts`, which is `start()` (`examples/blank/start.ts`, given as
+  `catboat/blank/start`): it reads the settings, and starts `blank()` (`server.ts`) on the store they say. On your own machine it
   prints two addresses: the owner's sign-in link (`/in/foo`) and the writer's MCP endpoint (`/mcp/<token>`, an
   agent's link the owner has from the start). Say neither token anywhere but to the person.
 - `BLANK=:memory:` gives it an in-memory database, gone when it stops; `PORT` its port (3433 unless said).
@@ -122,8 +123,8 @@ Write an assembly with a small script that reads the app's files and calls the M
 
 ## Blank on PostgreSQL
 
-`examples/blank/main.ts` switches to `blankPostgres` (`catboat/postgres`) automatically when `POSTGRES_URL` or
-`DATABASE_URL` is set (unless `BLANK` explicitly pins a SQLite path):
+`start()` (`catboat/blank/start`) starts `blankPostgres` (`catboat/postgres`) where `POSTGRES_URL` or `DATABASE_URL` is
+set, unless `BLANK` names a SQLite file. An app that starts it for itself says:
 
 ```ts
 import { SQL } from "bun";

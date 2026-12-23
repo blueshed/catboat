@@ -138,14 +138,14 @@ body > [data-catboat-page] > * > form > input {
   display: none;
 }
 /* a notice, at the page's top wherever it is scrolled: there a few seconds, then it fades and is gone
-   (`catboat/said` takes it away as its animation ends); held while the pointer is on it, where a pointer
-   hovers: a tap on a phone would leave it held */
+   (`catboat/said` takes it away as its animation ends). Three lines of it at most, and a tap goes through it to
+   what is beneath. Where a pointer hovers, it is held while the pointer is on it, and says it all */
 #said {
   position: fixed;
   inset: calc(0.75rem + env(safe-area-inset-top, 0px)) 0 auto;
   z-index: 11;
   inline-size: fit-content;
-  max-inline-size: calc(100% - 1.5rem);
+  max-inline-size: min(40rem, 100% - 1.5rem);
   margin-inline: auto;
 }
 #said > p {
@@ -157,10 +157,19 @@ body > [data-catboat-page] > * > form > input {
   text-align: center;
   background: Canvas;
   animation: said 6s forwards;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  pointer-events: none;
 }
 @media (hover: hover) {
+  #said > p {
+    pointer-events: auto;
+  }
   #said > p:hover {
     animation-play-state: paused;
+    -webkit-line-clamp: none;
   }
 }
 @keyframes said {
@@ -488,6 +497,12 @@ a-link::part(until):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
+/* letters an iPhone doesn't zoom the page in on, when they are written in */
+@media (pointer: coarse) {
+  a-link::part(until) {
+    font-size: 1rem;
+  }
+}
 a-link[data-ended]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
@@ -586,17 +601,23 @@ an-assembly::part(bar) {
 }
 /* what it adds, replaces and takes away, on a line of its own beneath */
 an-assembly::part(trying-account) {
+  order: 1;
   flex: 1 0 100%;
   font-size: 0.8rem;
   opacity: 0.75;
 }
-/* its words keep room to be read: where the bar is narrow, what follows them goes to the next line */
+/* its name and its buttons are one line; where the bar is narrow, the name has a line of its own above them */
 an-assembly::part(trying-words) {
   flex: 1 1 10rem;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (width < 40rem) {
+  an-assembly::part(trying-words) {
+    flex-basis: 100%;
+  }
 }
 /* Agent, in the bar: a button as Preview is, and the way in to its panel */
 an-assembly::part(agent-toggle) {
@@ -685,8 +706,10 @@ an-assembly::part(copied) {
   font-size: 0.8rem;
   opacity: 0.75;
 }
-/* what the page did with it, once settled: quiet while it runs, red if it fails */
+/* what the page did with it, once settled, on a line beneath the buttons: quiet while it runs, red if it fails */
 an-assembly::part(ran) {
+  order: 1;
+  flex: 1 0 100%;
   font-size: 0.8rem;
   opacity: 0.7;
 }

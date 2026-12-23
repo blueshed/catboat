@@ -4,7 +4,8 @@
 // Preview iframe, that a draft there can't navigate its frame to another server, real Popover Top Layer + double-Escape disarm, real `:state(in)` CustomStateSet CSS, real
 // `dialog::backdrop`, and zero runtime/console/same-origin HTTP errors or horizontal overflow across all 6 example
 // apps at desktop (1280×800) and phone (375×812) viewports; and on blank, one of each module (the import map's), and
-// Compute, Credentials and Needs, each loaded when first opened, within the page, a cell's line drawn in sight.
+// Compute, Credentials and Needs, each loaded when first opened, within the page, a cell's line drawn in sight. In Chrome
+// each app is also a phone touched by a finger: its bar and fields, and an event held and dragged in Japan and Calendar.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -18,6 +19,10 @@ import { calendar } from "../../examples/calendar/server.ts";
 import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
+
+/** Chrome alone can be made a phone here, touched by a finger. */
+const CHROME =
+  process.env.WEBVIEW_BACKEND === "chrome" || (!process.env.WEBVIEW_BACKEND && process.platform === "linux");
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`Assertion failed: ${msg}`);
@@ -445,12 +450,126 @@ async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[],
   }
 }
 
+/** A field of a thing's form written in, and its Save pressed, by a pointer and keys: what was typed is what is kept
+ * (review 096, finding 2). A script's `click()` moves nobody out of the field, so it doesn't see one emptied as it is left. */
+async function savesWhatIsTyped(view: Bun.WebView, thing: string, field: string, name: string, save: string) {
+  for (const width of [375, 1280]) {
+    await view.resize(width, 800);
+    await Bun.sleep(50);
+    const cut = await view.evaluate<string>(`(() => {
+      const el = document.querySelector(${JSON.stringify(thing)});
+      const edge = el.getBoundingClientRect().right + 1;
+      return [...el.shadowRoot.querySelectorAll("input, select, textarea, button")]
+        .filter((e) => e.getBoundingClientRect().right > edge)
+        .map((e) => e.getAttribute("part")).join(", ");
+    })()`);
+    assert(cut === "", `${thing} at ${width} is wide enough for its fields, but for: ${cut}`);
+  }
+  // where it is once it has stopped moving: on a phone, Calendar's event slides in
+  const place = (part: string) =>
+    view.evaluate<[number, number]>(`(() => {
+      const el = document.querySelector(${JSON.stringify(thing)}).shadowRoot.querySelector('[part~="${part}"]');
+      el.scrollIntoView({ block: "center" });
+      const box = el.getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    })()`);
+  const press = async (part: string) => {
+    let was = "";
+    const at = await waitFor(async () => {
+      const now = await place(part);
+      const still = String(now) === was;
+      was = String(now);
+      return still ? now : null;
+    }, `${part} of ${thing} to be still`);
+    await view.click(...at);
+  };
+  await press(field);
+  await view.type("typed here");
+  await press(save);
+  await waitFor(
+    async () =>
+      (await view.evaluate<string | null>(
+        `document.querySelector(${JSON.stringify(thing)})?.getAttribute("data-${name}") ?? ""`,
+      ))!.includes("typed here"),
+    `${thing} keeps what was typed in ${field}`,
+  );
+}
+
+/** The app on a phone touched by a finger: each word of its bar is in the middle of what is pressed, and no field's
+ * letters are so small that an iPhone zooms in on it (under 16px). Then `more`, by finger. */
+async function byFinger(view: Bun.WebView, name: string, more?: (view: Bun.WebView) => Promise<void>) {
+  await view.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await view.cdp("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
+  try {
+    await waitFor(() => view.evaluate(`matchMedia("(pointer: coarse)").matches`), `${name} touched by a finger`);
+    const wrong = await view.evaluate<string>(`(() => {
+      const wrong = [];
+      for (const el of document.querySelectorAll("nav a, nav button")) {
+        const words = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
+        const box = el.getBoundingClientRect();
+        if (!words.length || !box.width) continue;
+        const range = document.createRange();
+        range.selectNodeContents(words[0]);
+        const at = range.getBoundingClientRect();
+        if (at.height && Math.abs(at.top + at.bottom - box.top - box.bottom) > 3)
+          wrong.push(words[0].data.trim() + " isn't in the middle of its button");
+      }
+      const fields = (root) => {
+        for (const el of root.querySelectorAll("*")) {
+          if (el.shadowRoot) fields(el.shadowRoot);
+          if (!el.matches("input:not([type=checkbox], [type=radio], [type=file], [type=hidden], [type=range], [type=color]), select, textarea")) continue;
+          const px = parseFloat(getComputedStyle(el).fontSize);
+          if (px < 16) wrong.push((el.id || el.name || el.getAttribute("part") || el.localName) + " has letters of " + px + "px");
+        }
+      };
+      fields(document);
+      return wrong.join("\\n");
+    })()`);
+    assert(wrong === "", `${name}, by finger:\n${wrong}`);
+    if (more) await more(view);
+  } finally {
+    await view.cdp("Emulation.clearDeviceMetricsOverride");
+    await view.cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+}
+
+/** An event of the week held by a finger, then dragged down an hour: the doc has it an hour later. */
+async function dragsByFinger(view: Bun.WebView, grid: string, thing: string, starts: string) {
+  const all = () =>
+    view.evaluate<string>(
+      `[...document.querySelectorAll("${thing}")].map((el) => el.getAttribute("data-${starts}")).join()`,
+    );
+  const [x, y] = await waitFor(
+    () =>
+      view.evaluate<[number, number] | null>(`(() => {
+        const el = [...(document.querySelector("${grid}")?.shadowRoot?.querySelectorAll('[part~="col"] [data-key]') ?? [])]
+          .find((el) => el.getBoundingClientRect().width > 0);
+        el?.scrollIntoView({ block: "center", inline: "center" });
+        const box = el?.getBoundingClientRect();
+        return box ? [box.x + box.width / 2, box.y + 12] : null;
+      })()`),
+    `an event in ${grid}'s week`,
+  );
+  const was = await all();
+  const touch = (type: string, at: number[][]) =>
+    view.cdp("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y]) => ({ x, y })) });
+  await touch("touchStart", [[x, y]]);
+  await Bun.sleep(450);
+  for (let i = 1; i <= 10; i++) {
+    await touch("touchMove", [[x, y + 8.4 * i]]);
+    await Bun.sleep(20);
+  }
+  await touch("touchEnd", []);
+  await waitFor(async () => (await all()) !== was, `${grid}'s event dragged by a finger`, 3_000);
+}
+
 async function smokeApp(
   view: Bun.WebView,
   consoleErrors: string[],
   name: string,
   start: () => { server: { port?: number; stop: (close?: boolean) => void }; db: { close: () => void } },
   extra?: (view: Bun.WebView) => Promise<void>,
+  finger?: (view: Bun.WebView) => Promise<void>,
 ) {
   const started = start();
   const origin = `http://localhost:${started.server.port}`;
@@ -483,6 +602,7 @@ async function smokeApp(
 
     await view.resize(1280, 800);
     if (extra) await extra(view);
+    if (CHROME) await byFinger(view, name, finger);
 
     const { errors, badHttp } = await collectFailures(view, origin, consoleErrors, false);
     assert(errors.length === 0, `${name} had browser errors:\n${errors.join("\n")}`);
@@ -497,12 +617,11 @@ async function smokeApp(
 async function main() {
   const t0 = performance.now();
   const dir = mkdtempSync(`${tmpdir()}/catboat-browser-smoke-`);
-  const backendEnv = process.env.WEBVIEW_BACKEND as "webkit" | "chrome" | undefined;
   const chromePath = process.env.CHROME_PATH || process.env.BUN_CHROME_PATH || undefined;
   const backend: "webkit" | "chrome" | { type: "chrome"; path?: string; argv?: string[] } | undefined =
-    backendEnv === "webkit"
+    process.env.WEBVIEW_BACKEND === "webkit"
       ? "webkit"
-      : backendEnv === "chrome" || process.platform === "linux"
+      : CHROME
         ? {
             type: "chrome",
             ...(chromePath ? { path: chromePath } : {}),
@@ -690,6 +809,16 @@ async function main() {
             `japan (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${nav.sw} > innerWidth=${nav.iw}`,
           );
         }
+        await v.resize(1280, 800);
+        await v.evaluate(`location.hash = "#/deck/1"`);
+        const card = `document.querySelector("#here > a-card")`;
+        await waitFor(async () => Boolean(await v.evaluate(`Boolean(${card}?.shadowRoot)`)), "japan's deck rendered");
+        await v.evaluate(`${card}.shadowRoot.querySelector('[part~="toggle-edit"]').click()`);
+        await savesWhatIsTyped(v, "#here > a-card", "f-notes", "notes", "save");
+      },
+      async (v) => {
+        await v.evaluate(`location.hash = "#/calendar"`);
+        await dragsByFinger(v, "japan-calendar", "a-plan", "start");
       },
     );
     await smokeApp(
@@ -778,6 +907,7 @@ async function main() {
             `calendar event (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${ev.sw} > innerWidth=${ev.iw}`,
           );
         }
+        await savesWhatIsTyped(v, "#ev > the-event", "location", "location", "action");
 
         await v.evaluate(`location.hash = "#/calendars"`);
         await waitFor(
@@ -808,6 +938,10 @@ async function main() {
             `calendar calendars (${label} ${w}×${h}) overflowed horizontally: scrollWidth=${cals.sw} > innerWidth=${cals.iw}`,
           );
         }
+      },
+      async (v) => {
+        await v.evaluate(`document.querySelector('.tabs > [data-mode="week"]').click()`);
+        await dragsByFinger(v, "calendar-grid", "an-event", "starts");
       },
     );
     // blank's store, written to as an agent of its member's would
