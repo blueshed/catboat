@@ -1,5 +1,8 @@
 # Store contract and progression
 
+Archived: each of its three stores is built (todos 297, 303 and 304). How they work is [the guide's](../guide.md), and the
+contract itself is `src/store.ts`. The portable subset under Two authoring modes isn't built: an app's SQL is written for its own store.
+
 One async boundary at runtime phase 8 (`triggers`) keeps the phases above it (`delta`, `publish`, `dom-change`, `component-again`), the building loop's UI/MCP layer, and web components unchanged across three Bun built-in backends.
 
 > **Spec note:** `docs/spec.md` defines `database` as an app's SQLite file or its Postgres database (`catboat/postgres`), and names the async boundary `DocStore` (`catboat/store`) to stay distinct from `database` and `catboat/files`'s blob `Store`.

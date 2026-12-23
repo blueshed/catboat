@@ -1,7 +1,7 @@
 # History
 
 The changelog as it was kept until 0.1.0: each change, newest first, in the words of its day, quoting Peter
-where it was his. From 0.1.0 on, what changes is in [CHANGELOG.md](../CHANGELOG.md).
+where it was his. From 0.1.0 on, what changes is in [CHANGELOG.md](../../CHANGELOG.md).
 
 ## Before 0.1.0
 

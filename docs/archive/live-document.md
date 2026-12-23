@@ -55,4 +55,4 @@ Run `bun test --isolate tests/blank/due-dates.test.ts` against a disposable stor
 
 Blank now exposes a private `trial` ID in the Preview bar so a member's authorised agent can join the same copy over MCP (`tests/blank/shared-trial.test.ts`), relaying agent writes live to the preview frame and ending access for both when Preview closes, the draft changes, another assembly is approved, or the link is revoked.
 
-[CB-03 · Priorities through MCP](../benchmark.md) tests whether an agent can introduce a feature that Lists has never heard of.
+[CB-03 · Priorities through MCP](benchmark.md) tests whether an agent can introduce a feature that Lists has never heard of.

@@ -26,7 +26,7 @@ nothing else, in JavaScript, and say what the repository holds as its.
   build is deferred (`docs/deferred.md`, A). Run it to look. Tests hold behaviour and deterministic counts.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
-  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/history.md`. How a version is released,
+  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/archive/history.md`. How a version is released,
   to the blank template and public presets too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
   todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo in `todo.jsonl` is `open` (the spec's picture shows it). The commit that does it, or finds it no longer so, marks
@@ -35,7 +35,7 @@ nothing else, in JavaScript, and say what the repository holds as its.
   in `docs/deferred.md`, which says how it is kept.
 - **What is finished is archived, so what is open is all there is to read.** `CHANGELOG.md` holds the versions of one
   minor (0.5.0, 0.5.1…): the next minor's release moves them to `docs/archive/changelog-<minor>.md`. A closed todo, a
-  settled review and a deferred entry since built or dropped each go in the commit that closes them. A link in what is
+  settled review, a deferred entry since built or dropped and a plan since built each go in the commit that closes them. A link in what is
   moved is made to work from where it now is.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
   `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming

@@ -1,4 +1,4 @@
-// Postgres (`Bun.SQL`) DocStore adapter (todo 304, rung 3 of `docs/store-contract.md`):
+// Postgres (`Bun.SQL`) DocStore adapter (todo 304; `docs/guide.md`, PostgreSQL):
 // transactional writes with `NOTIFY` on commit, session-mode `LISTEN` across Bun processes (with `onResubscribe`
 // re-checking open docs by `rev`), `UNNEST` batched part queries, `EXPLAIN (FORMAT JSON)` dependency/scan analysis,
 // in-process `LINK_KEY` sealing (never sent to Postgres), multi-instance presence, isolated `trial_<id>` schemas,

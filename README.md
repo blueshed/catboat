@@ -193,7 +193,8 @@ done about what each found.
 - [CLAUDE.md](CLAUDE.md) — how work is done here: the files, the tests, and the rules
 - [LICENSE](LICENSE) — MIT, copyright blueshed.co.uk Ltd
 - [CHANGELOG.md](CHANGELOG.md) — what each version changes, and where the earlier ones are
-- [docs/history.md](docs/history.md) — every change before 0.1.0, and why, day by day
+- [docs/archive/](docs/archive/) — what is finished and kept: plans since built, what is no longer deferred, and
+  [every change before 0.1.0](docs/archive/history.md), day by day
 
 Run the full verification gate (formatting, typechecking, and tests at 100% line & function coverage):
 

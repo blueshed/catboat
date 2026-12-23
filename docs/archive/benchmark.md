@@ -2,6 +2,9 @@
 
 Draft for review · CB-03 · Case 01 · Lists priorities
 
+Archived. What blocked it was built: an agent reads an app's `code` at Blank's door, writes a change to `assemblies`, and a
+person previews it. What a run of it found is todos 299 to 302 and 305, all closed.
+
 **Can an agent extend a running application through MCP alone?** A person should be able to try the change with their own data, then adopt it or throw it away. The benchmark measures how much code and reasoning the agent needs, and which parts CatBoat can do once for every application.
 
 ## Give every agent the same request
@@ -40,7 +43,7 @@ Seed Shopping with **Coffee, Milk, Bread, Tea** in that order. Ann and Bo share 
 | 10  | Change the proposal or adopt another assembly after review. Separately, force one part of installation to fail.            | Stale approval requires a new review. A failed installation exposes no partial change. Ordinary live data edits such as Rice do not invalidate review.                                               |
 | 11  | Let a trial expire, then attempt adoption from its open page.                                                              | Explain that the trial ended and offer a fresh trial from live Lists. No dead page, silent adoption or lost live edits.                                                                              |
 
-The evaluator drives the human decisions on disposable stores. Check the browser, MCP responses, live schema and socket traffic independently of the agent’s account. Apply [CB-01 and CB-02](archive/live-document.md) throughout.
+The evaluator drives the human decisions on disposable stores. Check the browser, MCP responses, live schema and socket traffic independently of the agent’s account. Apply [CB-01 and CB-02](live-document.md) throughout.
 
 ## First discovery check · Delta Lists
 

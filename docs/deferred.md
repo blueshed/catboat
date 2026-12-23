@@ -2,7 +2,7 @@
 
 What catboat deliberately doesn't do: a limit kept, or an idea not built until an app needs it. None of it is a todo.
 
-Each entry has a letter, and the number of the todo it was, where it was one. Neither is used again; the next letter is Z.
+Each entry has a letter, and the number of the todo it was, where it was one. Neither is used again; the next letter is AB.
 Each ends with **When**, what would make it worth doing. When that happens, it becomes a todo. Built, no longer so, or
 decided against, it moves to [the archive](archive/deferred-closed.md) in the same commit, so what is here is so now.
 
@@ -346,3 +346,27 @@ Both were measured on 22 Dec 2026 for Blank on Cloud Run, with Bun 1.5.0.
   and 47 MB.
 
 **When:** a store of more than a few megabytes is kept in a bucket, or `bun compile` is no longer experimental.
+
+## Z. Four ideas from other builds of the spec
+
+Two builds were made from [the spec](spec.md) alone. What they do that catboat doesn't, each weighed in
+[the comparison](archive/clean-room-builds.md):
+
+- **SQLite saying what a statement reads and writes** (`setAuthorizer`), where `src/touched.ts` keeps triggers and
+  `src/assembly-sql.ts` reads the words. `node:sqlite` has it in Bun, and `bun:sqlite` doesn't.
+- **A draft's modules linked by the engine** (`node:vm`'s `SourceTextModule`), where a trial bundles them.
+- **Blank's controls in a corner of the page,** and an assembly offered to start with, for whoever has no agent yet.
+- **One walk through both loops in a browser:** two people and an agent, from a draft to a restart.
+
+**When:** `bun:sqlite` has an authorizer (the first), a trial's bundle fails where the engine wouldn't (the second), people
+come to Blank with no agent (the third), or a fault passes the suites that such a walk would have met (the fourth).
+
+## AA. A guess said to be one
+
+Claude, building with compute, puts in numbers nobody gave it, and the page shows them as if they had been given. A need
+could say what it asks, its value marked a guess until its member answers. It was tried on the harbour in a scratch copy:
+catboat can hold a guess and carry it to each formula that reads it. A guess written inside a formula isn't found, and
+whether the marks help anyone isn't known ([what was found](archive/usage-compute.md)).
+
+**When:** someone has watched Claude build a thing they want, and what it got wrong about them can be set beside what the
+page said.

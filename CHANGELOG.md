@@ -2,7 +2,7 @@
 
 What each version of catboat changes, newest first; how a line is written is [CLAUDE.md](CLAUDE.md)'s. Earlier versions:
 [0.4](docs/archive/changelog-0.4.md), [0.1 to 0.3](docs/archive/changelog-0.1-0.3.md), and before 0.1.0, day by day,
-[docs/history.md](docs/history.md).
+[docs/archive/history.md](docs/archive/history.md).
 
 ## [Unreleased]
 
@@ -37,6 +37,11 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **`docs/` holds what is so now, and `docs/archive/` what is finished.** The history before 0.1.0, the store contract (its three
+  stores are built), the benchmark of an agent at the door and the built half of the sign-in plan are archived. So are two
+  notes not kept here before, a comparison with other builds of the spec and what using compute was like: what they left
+  to do is deferred, Z and AA, but for a fault, todo 447: a field loses the keyboard when another's write moves its thing. The
+  points left about the café are kept as [cafe-points.md](docs/archive/cafe-points.md).
 - **Japan's stops are dragged to another day or hour, and made longer by their foot (`japan.sql`, `japan-calendar.ts`,
   `examples/week-and-month.ts`, `tests/japan/`).** `doc_calendar` takes a planned stop's `day`, `start` and `mins`; a stop whose day
   isn't changed goes on following its deck's. A mouse takes a stop at once, and a finger once it is held; the arrow keys on
